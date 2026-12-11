@@ -1,0 +1,52 @@
+/**
+ * What the home "Hoy" and "Ayer" cards show: the driver's paid trips completed
+ * in a window, net of the commission, with the tips and what the server paid for
+ * a rider's discount (TG-109).
+ */
+import { attachDiscountCovers, getSupabaseClient } from '@tricigo/api';
+import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
+import { homeEarnings } from '@/utils/tripNetEarnings';
+
+/**
+ * The columns each paid trip needs: the fare, the tip, and the discount columns that
+ * say whether the server covered a rider's discount (00481, 00560).
+ */
+const EARNINGS_COLUMNS =
+  'id, final_fare_cup, tip_amount, completed_at, discount_amount_cup, shared_ride_discount_cup, promo_code_id, partner_discount_cup';
+
+interface EarningsRow {
+  id: string;
+  final_fare_cup: number | null;
+  tip_amount: number | null;
+  completed_at: string | null;
+  discount_amount_cup: number | null;
+  shared_ride_discount_cup: number | null;
+  promo_code_id: string | null;
+  partner_discount_cup: number | null;
+}
+
+/**
+ * The earnings of the paid trips completed from `sinceIso` (inclusive) to `untilIso`
+ * (exclusive; open when null). Throws the query's error; a ledger that cannot be read
+ * leaves the covers out (attachDiscountCovers logs it).
+ */
+export async function fetchHomeEarnings(
+  driverProfileId: string,
+  sinceIso: string,
+  untilIso: string | null,
+  commissionRate: number,
+): Promise<{ amount: number; trips: number; gross: number }> {
+  let query = getSupabaseClient()
+    .from('rides')
+    .select(EARNINGS_COLUMNS)
+    .eq('driver_id', driverProfileId)
+    // A disputed trip was paid when it completed (the refund, if any, comes out of
+    // platform_revenue): it stays in the day's earnings.
+    .in('status', [...PAID_TRIP_STATUSES])
+    .gte('completed_at', sinceIso);
+  if (untilIso) query = query.lt('completed_at', untilIso);
+  const { data, error } = await query;
+  if (error) throw error;
+  const rows = await attachDiscountCovers((data ?? []) as unknown as EarningsRow[]);
+  return homeEarnings(rows, commissionRate);
+}

@@ -33,6 +33,8 @@
 // cash (00637). Only final_fare_cup on a completed ride is fixed.
 // ============================================================
 
+import { hasCoveredDiscount } from '@tricigo/utils';
+
 /** Where the ride is: an offer still searching, on the way, at the destination, or closed. */
 export type DriverPaymentPhase = 'offer' | 'before' | 'arrived' | 'closed';
 
@@ -56,6 +58,8 @@ export interface DriverPaymentView {
   commissionCup: number;
   /** What TriciGo adds to the driver's credit for the rider's promo discount (00481). */
   promoCup: number;
+  /** True when promoCup is what the server paid (read from the ledger), not a recomputation. */
+  coverExact: boolean;
   /** The rider's tip, whole to the driver's credit (closed rides only). */
   tipCup: number;
   /** What stays with the driver: the fare less the commission, plus the promo cover and the tip. */
@@ -82,6 +86,8 @@ export interface DriverPaymentInput {
   tip_amount?: number | null;
   /** The commission the server charged (the RPC's answer or the final snapshot), when known. */
   commission_amount?: number | null;
+  /** What the server paid for the discount (the ledger's `promo_subsidy:<ride>`), when read. */
+  discount_cover_cup?: number | null;
 }
 
 /** The platform's default commission, the server's own fallback (00494). */
@@ -136,10 +142,8 @@ function promoCover(
   driverEarnings: number,
   waitCup: number,
 ): number {
+  if (!hasCoveredDiscount(ride)) return 0;
   const shared = whole(ride.shared_ride_discount_cup);
-  const promoDiscount = Math.max(whole(ride.discount_amount_cup) - shared, 0);
-  const covered = ride.promo_code_id != null || whole(ride.partner_discount_cup) > 0;
-  if (promoDiscount <= 0 || !covered) return 0;
   const grossNoPromo = Math.max(whole(ride.estimated_fare_cup) - shared, 0) + waitCup;
   const driverShould = grossNoPromo - roundLikeServer(grossNoPromo * rate);
   return Math.max(driverShould - driverEarnings, 0);
@@ -179,7 +183,12 @@ export function driverPaymentView(
     : roundLikeServer(fareCup * rate);
   const earnings = fareCup - commissionCup;
   const waitCup = fixed ? whole(ride.wait_time_charge_cup) : 0;
-  const promoCup = promoCover(ride, rate, earnings, waitCup);
+  // On a charged ride, what the server paid wins over the recomputation: the server used the
+  // rate of the moment the ride closed.
+  const coverExact = fixed && ride.discount_cover_cup != null;
+  const promoCup = coverExact
+    ? whole(ride.discount_cover_cup)
+    : promoCover(ride, rate, earnings, waitCup);
   const tipCup = fixed ? whole(ride.tip_amount) : 0;
 
   let cashCup = 0;
@@ -211,6 +220,7 @@ export function driverPaymentView(
     walletCup,
     commissionCup,
     promoCup,
+    coverExact,
     tipCup,
     netCup: earnings + promoCup + tipCup,
   };

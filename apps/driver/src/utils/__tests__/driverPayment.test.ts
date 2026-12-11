@@ -163,6 +163,35 @@ describe('driverPaymentView — fixed', () => {
     expect(v).toMatchObject({ cashCup: 2250, commissionCup: 338, promoCup: 553, netCup: 2465 });
   });
 
+  it('what the server paid for the discount wins over the recomputation', () => {
+    // The rate changed after the ride closed: the ledger says 600, the live rate would say 553.
+    const v = driverPaymentView(
+      {
+        status: 'completed', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650, promo_code_id: 'p1',
+        final_fare_cup: 1950, commission_amount: 293, discount_cover_cup: 600,
+      },
+      0.15,
+    )!;
+    expect(v).toMatchObject({ promoCup: 600, coverExact: true, netCup: 1950 - 293 + 600 });
+  });
+
+  it('a paid cover of 0 is exact, and an unread one is recomputed', () => {
+    const ride = {
+      status: 'completed', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650, promo_code_id: 'p1',
+      final_fare_cup: 1950, commission_amount: 293,
+    };
+    expect(driverPaymentView({ ...ride, discount_cover_cup: 0 }, 0.15)).toMatchObject({ promoCup: 0, coverExact: true });
+    expect(driverPaymentView({ ...ride, discount_cover_cup: null }, 0.15)).toMatchObject({ promoCup: 553, coverExact: false });
+  });
+
+  it('before the close a cover from the ledger is ignored: nothing was paid yet', () => {
+    const v = driverPaymentView(
+      { status: 'in_progress', payment_method: 'cash', estimated_fare_cup: 2600, discount_amount_cup: 650, promo_code_id: 'p1', discount_cover_cup: 999 },
+      0.15,
+    )!;
+    expect(v).toMatchObject({ promoCup: 553, coverExact: false });
+  });
+
   it('a disputed ride the server charged keeps its figures; one never charged has none', () => {
     expect(driverPaymentView({ ...base, status: 'disputed', payment_method: 'cash', final_fare_cup: 2600 }, 0.15)?.fixed).toBe(true);
     expect(driverPaymentView({ ...base, status: 'disputed', payment_method: 'cash' }, 0.15)).toBeNull();

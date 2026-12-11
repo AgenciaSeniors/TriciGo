@@ -9,9 +9,9 @@ import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
-import { disputeService, lostItemService, blockService } from '@tricigo/api';
+import { disputeService, lostItemService, blockService, fetchDiscountCovers } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { formatCUP, getErrorMessage, cubaTimeZone, rideCharge } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, cubaTimeZone, rideCharge, hasCoveredDiscount } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
@@ -27,6 +27,9 @@ export default function TripDetailScreen() {
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
+  // What the server paid for the rider's discount (TG-109); null until read, or if the ledger
+  // could not be read (the line then recomputes it and says "~").
+  const [discountCover, setDiscountCover] = useState<number | null>(null);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -50,6 +53,14 @@ export default function TripDetailScreen() {
               const d = await disputeService.getDisputeByRide(id);
               if (!cancelled) setDispute(d);
             } catch { /* no dispute */ }
+          }
+
+          // What the server paid the driver for the rider's discount, read from the ledger.
+          if (rideData && isPaidTrip(rideData) && hasCoveredDiscount(rideData)) {
+            try {
+              const covers = await fetchDiscountCovers([id]);
+              if (!cancelled) setDiscountCover(covers.get(id) ?? 0);
+            } catch { /* the line recomputes it */ }
           }
 
           // Fetch lost item if the ride completed (a disputed ride did too)
@@ -127,6 +138,7 @@ export default function TripDetailScreen() {
   const paymentRide = {
     ...ride,
     commission_amount: pricing?.snapshot_type === 'final' ? pricing.commission_amount : null,
+    discount_cover_cup: discountCover,
   };
   const commissionRate = pricing?.commission_rate;
   const hasPaymentLine = driverPaymentView(paymentRide, commissionRate) != null;

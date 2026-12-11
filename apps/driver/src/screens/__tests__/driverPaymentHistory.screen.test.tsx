@@ -112,6 +112,33 @@ describe("TG-109: a past trip's money", () => {
     expect(screenText()).toContain(tr('trip_payment.note_tip', { ...D, amount: formatTRC(100) }));
   }, 30000);
 
+  describe("a promo trip: TriciGo's cover for the rider's discount", () => {
+    // A 2,600 ride with a 650 promo: the rider paid 1,950 and the commission was 293.
+    const promoRide = { ...RIDE, final_fare_cup: 1950, discount_amount_cup: 650, promo_code_id: 'p1090000-0000-4000-8000-000000000001' };
+    const promoSnap = { ...SNAPSHOT, commission_amount: 293 };
+
+    it('shows what the server paid, read from the ledger, as exact', async () => {
+      // The ledger says 600: the rate changed after the ride (the live one would say 553).
+      backend.onPath('/rest/v1/ledger_transactions', () =>
+        json([{ idempotency_key: `promo_subsidy:${RIDE_ID}`, ledger_entries: [{ amount: 600 }] }]),
+      );
+      await showDetail(promoRide, promoSnap);
+
+      expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(1950 - 293 + 600)}`);
+      expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: formatTRC(600) }));
+    }, 30000);
+
+    it("without the ledger it falls back to the server's formula, with the commission it charged", async () => {
+      backend.onPath('/rest/v1/ledger_transactions', () =>
+        json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 }),
+      );
+      await showDetail(promoRide, promoSnap);
+
+      expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(2210)}`);
+      expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: formatTRC(553) }));
+    }, 30000);
+  });
+
   it('a canceled trip: nothing was charged, no commission', async () => {
     await showDetail(
       { ...RIDE, status: 'canceled', final_fare_cup: null, completed_at: null, canceled_at: '2026-12-08T12:05:00Z' },

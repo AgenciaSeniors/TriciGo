@@ -134,7 +134,7 @@ export function DriverPaymentLine({
   }
   if (view.promoCup > 0) {
     noteLines.push(t('trip_payment.note_promo', {
-      amount: `${view.commissionExact ? '' : '~'}${formatTRC(view.promoCup)}`,
+      amount: `${view.coverExact || view.commissionExact ? '' : '~'}${formatTRC(view.promoCup)}`,
       defaultValue: 'Incluye {{amount}} que TriciGo pone por el descuento del pasajero.',
     }));
   }
