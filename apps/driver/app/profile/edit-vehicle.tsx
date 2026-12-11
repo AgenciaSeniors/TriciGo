@@ -16,6 +16,7 @@ import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { AppError, driverService } from '@tricigo/api';
 import {
   BICYCLE_MAX_WEIGHT_KG,
+  isUnreadablePickedPhoto,
   isValidPlateNumber,
   isValidVehicleYear,
   requiredDocumentTypes,
@@ -25,11 +26,7 @@ import {
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 import type { VehicleType, DocumentType } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'edit-vehicle-photo';
@@ -216,26 +213,26 @@ export default function EditVehicleScreen() {
     try {
       // Mark the launch so the relaunched app can recover the photo if the OS
       // kills our process while the camera/gallery is open (cameraRecovery.ts).
-      await markPickerLaunch(RECOVERY_FLOW, { index: String(index) });
-      const result = useCamera
-        ? await ImagePicker.launchCameraAsync({
-            mediaTypes: ['images'],
-            quality: 0.7,
-            allowsEditing: false,
-          })
-        : await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
-            quality: 0.7,
-            // Vehicle photos are rectangular — skip the forced OS square crop
-            // (the crop window was too cramped to frame the whole vehicle).
-            allowsEditing: false,
-          });
-      await clearPickerMarker(); // returned alive — no recovery needed
+      const result = await launchPickerWithRecovery(RECOVERY_FLOW, { index: String(index) }, () =>
+        useCamera
+          ? ImagePicker.launchCameraAsync({
+              mediaTypes: ['images'],
+              quality: 0.7,
+              allowsEditing: false,
+            })
+          : ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              quality: 0.7,
+              // Vehicle photos are rectangular — skip the forced OS square crop
+              // (the crop window was too cramped to frame the whole vehicle).
+              allowsEditing: false,
+            }),
+      );
 
       if (result.canceled || !result.assets?.[0]) return;
       await applyPickedPhoto(index, result.assets[0]);
-    } catch {
-      Alert.alert('Error', tc('errors.generic'));
+    } catch (err) {
+      Alert.alert('Error', isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.generic'));
     }
   }, [tc, applyPickedPhoto]);
 

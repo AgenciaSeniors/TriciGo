@@ -984,7 +984,7 @@ export default function BookPage() {
         } else {
           const walletPart = selectedEstimate.estimated_fare_cup * walletRatio;
           if (available < walletPart * 1.2) {
-            setError(t('book.insufficient_balance_mixed', { defaultValue: 'Saldo insuficiente para la parte wallet del pago mixto. Ajusta el porcentaje o recarga tu wallet.' }));
+            setError(t('book.insufficient_balance_mixed', { defaultValue: 'Saldo insuficiente para la parte del pago mixto que sale de tu billetera. Ajusta el porcentaje o recarga tu billetera.' }));
             return;
           }
         }
@@ -2095,7 +2095,7 @@ export default function BookPage() {
                 {paymentMethod === 'mixed' && selectedEstimate && (
                   <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'var(--bg-light)', borderRadius: '0.5rem' }}>
                     <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
-                      {t('book.wallet_percentage', { defaultValue: 'Porcentaje desde wallet' })}
+                      {t('book.wallet_percentage', { defaultValue: 'Porcentaje desde la billetera' })}
                     </label>
                     <input
                       type="range"

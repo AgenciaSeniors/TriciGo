@@ -968,7 +968,7 @@
     "mail_body_help": "Write to support with your registered phone number and full name. We verify your identity and process the deletion within 5 business days.",
     "mail_cta": "Email support",
     "what_deletes_title": "What is deleted",
-    "what_deletes_1": "Your account and active sessions (you can't sign in again with the same number).",
+    "what_deletes_1": "Your account and active sessions. If you sign up again with the same number, you start with a new account.",
     "what_deletes_2": "Your profile: name, email, photo, preferred language.",
     "what_deletes_3": "TriciCoin balance (non-refundable unless requested in writing beforehand).",
     "what_deletes_4": "Trusted contacts, notifications, preferences.",
