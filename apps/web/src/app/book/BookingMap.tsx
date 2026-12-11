@@ -799,7 +799,7 @@ export default function BookingMap({
               borderRadius: '0.75rem',
               fontSize: '0.875rem',
               fontWeight: 600,
-              color: '#FF4D00',
+              color: '#fff',
             }}
           >
             {t('book.route_loading', { defaultValue: 'Calculando ruta...' })}

@@ -600,7 +600,7 @@ body {
   height: 56px;
   border-radius: 50%;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);  /* TG-57 */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2147,7 +2147,7 @@ a.bento-tile:hover {
 }
 
 .footer-social-icon:hover {
-  color: #fff;
+  color: var(--on-primary);  /* TG-57: black on the orange, as the buttons */
   background: var(--primary);
   border-color: var(--primary);
   transform: translateY(-2px);
@@ -2280,7 +2280,7 @@ html {
   height: 40px;
   border-radius: var(--radius-full);
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);  /* TG-57 */
 }
 
 /* Expanding ring while a driver is still being looked for. */

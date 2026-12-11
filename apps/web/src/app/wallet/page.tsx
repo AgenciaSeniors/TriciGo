@@ -551,7 +551,7 @@ export default function WalletPage() {
               </p>
               <button
                 onClick={() => { localStorage.setItem('tricigo_wallet_migration_ack', '1'); setMigrationDismissed(true); }}
-                style={{ background: '#ea580c', color: '#fff', border: 'none', borderRadius: '999px', padding: '0.4rem 1rem', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
+                style={{ background: '#ea580c', color: 'var(--on-primary)', border: 'none', borderRadius: '999px', padding: '0.4rem 1rem', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
               >
                 {t('wallet.migration_ack', { defaultValue: 'Entendido' })}
               </button>

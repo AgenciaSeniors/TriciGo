@@ -209,7 +209,7 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
                 borderRadius: '0.6rem',
                 border: 'none',
                 background: 'var(--primary, #FF4D00)',
-                color: '#fff',
+                color: 'var(--on-primary)',
                 cursor: busy ? 'default' : 'pointer',
                 opacity: busy ? 0.6 : 1,
                 fontSize: '0.82rem',

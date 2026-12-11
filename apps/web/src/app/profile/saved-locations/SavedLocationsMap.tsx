@@ -88,7 +88,7 @@ function createClickMarkerEl(): HTMLDivElement {
         display:flex;
         align-items:center;
         justify-content:center;
-        color:white;
+        color:var(--on-primary, #000);
         font-size:16px;
       ">+</div>
       <div style="

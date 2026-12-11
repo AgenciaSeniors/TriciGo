@@ -104,7 +104,7 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
               type="button"
               disabled={!selected || resolving}
               onClick={() => { if (selected) onConfirm(selected); }}
-              style={{ flex: 1, padding: '0.7rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: '#fff', cursor: selected && !resolving ? 'pointer' : 'not-allowed', opacity: selected && !resolving ? 1 : 0.6, fontSize: '0.85rem', fontWeight: 700 }}
+              style={{ flex: 1, padding: '0.7rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: 'var(--on-primary)', cursor: selected && !resolving ? 'pointer' : 'not-allowed', opacity: selected && !resolving ? 1 : 0.6, fontSize: '0.85rem', fontWeight: 700 }}
             >
               Confirmar parada
             </button>

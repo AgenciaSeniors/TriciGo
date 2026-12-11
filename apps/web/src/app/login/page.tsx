@@ -362,7 +362,7 @@ export default function LoginPage() {
     borderRadius: 'var(--radius-md)',
     border: 'none',
     background: enabled ? 'var(--primary)' : 'var(--border)',
-    color: enabled ? 'white' : 'var(--text-tertiary)',
+    color: enabled ? 'var(--on-primary)' : 'var(--text-tertiary)',
     fontSize: 'var(--text-lg)',
     fontWeight: 600 as const,
     fontFamily: 'inherit' as const,

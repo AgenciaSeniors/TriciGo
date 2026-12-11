@@ -137,12 +137,12 @@
 
 .track-stepper-dot--done {
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);  /* TG-57 */
 }
 
 .track-stepper-dot--active {
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);  /* TG-57 */
   animation: glowPulse 2s ease-in-out infinite;
 }
 
@@ -260,7 +260,7 @@
   height: 52px;
   border-radius: 50%;
   background: var(--gradient-primary, linear-gradient(135deg, #FF4D00 0%, #FF6B2C 100%));
-  color: white;
+  color: var(--on-primary);  /* TG-57 */
   display: flex;
   align-items: center;
   justify-content: center;

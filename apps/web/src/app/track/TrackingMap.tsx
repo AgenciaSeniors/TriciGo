@@ -622,7 +622,7 @@ export default function TrackingMap({
         <div style="position:relative;width:24px;height:24px;">
           <div style="position:absolute;inset:0;border-radius:50%;background:#FF4D00;opacity:0.25;"></div>
           <div style="position:relative;width:24px;height:24px;border-radius:50%;background:white;border:3px solid #FF4D00;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.25);">
-            <span style="font-size:11px;font-weight:700;color:#FF4D00;line-height:1;">${idx + 1}</span>
+            <span style="font-size:11px;font-weight:700;color:var(--primary-on-white, #b23600);line-height:1;">${idx + 1}</span>
           </div>
         </div>`;
       const marker = new mapboxgl.Marker({ element: el, anchor: 'center' })

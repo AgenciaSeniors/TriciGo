@@ -287,7 +287,7 @@ export default function SharedTrackingPage() {
           {/* Shared branding */}
           <div style={{ textAlign: 'center', paddingBottom: 4 }}>
             <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 800, margin: 0 }}>
-              Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
+              Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
             </h2>
             <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>
               {t('track.shared_tracking', { defaultValue: 'Seguimiento compartido' })}

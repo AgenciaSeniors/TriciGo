@@ -135,7 +135,7 @@ export default function VerifyPhonePage() {
 
   const btnStyle = (enabled: boolean) => ({
     width: '100%', padding: '0.875rem', borderRadius: 'var(--radius-md)', border: 'none',
-    background: enabled ? 'var(--primary)' : 'var(--border)', color: enabled ? 'white' : 'var(--text-tertiary)',
+    background: enabled ? 'var(--primary)' : 'var(--border)', color: enabled ? 'var(--on-primary)' : 'var(--text-tertiary)',
     fontSize: '1rem', fontWeight: 600 as const, fontFamily: 'inherit' as const,
     cursor: enabled ? 'pointer' : ('not-allowed' as const),
   });

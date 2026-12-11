@@ -38,7 +38,7 @@ export default function ProfileGuard({ children }: { children: React.ReactNode }
       }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary, #999)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary, #00C853)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>{t('loading')}</p>
         </div>

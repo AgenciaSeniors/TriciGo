@@ -12,6 +12,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
+import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tricigo/api', () => ({ useFeatureFlag: () => true }));
@@ -27,6 +28,16 @@ function tokens(selector: string): Record<string, string> {
   const body = CSS.slice(start, CSS.indexOf('}', start));
   const out: Record<string, string> = {};
   for (const m of body.matchAll(/(--[a-z-]+):\s*(#[0-9a-fA-F]{3,6})\s*;/g)) out[m[1]!] = m[2]!.toLowerCase();
+  return out;
+}
+
+/** Every custom property of that block with its raw value: sizes and gradients too. */
+function rawTokens(selector: string): Record<string, string> {
+  const start = CSS.indexOf(`${selector} {`);
+  if (start < 0) throw new Error(`no block ${selector}`);
+  const body = CSS.slice(start, CSS.indexOf('}', start));
+  const out: Record<string, string> = {};
+  for (const m of body.matchAll(/(--[\w-]+):\s*([^;]+);/g)) out[m[1]!] = m[2]!.trim();
   return out;
 }
 
@@ -154,35 +165,15 @@ describe('orange text and orange buttons (TG-57)', () => {
   });
 
   it('no text in the web uses the brand orange as its color', () => {
-    const offenders: string[] = [];
-    for (const path of sourceFiles(SRC)) {
-      readFileSync(path, 'utf8').split('\n').forEach((line, i) => {
-        // `color:` itself, not border-color or backgroundColor.
-        for (const m of line.matchAll(/(?<![A-Za-z-])color\s*:\s*([^,;}]*)/g)) {
-          if (/var\(--primary\)(?![-\w])/.test(m[1]!)) offenders.push(`${path.slice(SRC.length)}:${i + 1}`);
-        }
-      });
-    }
-    expect(offenders).toEqual([]);
+    // Every `color` of the source: style objects (also with a fallback, `var(--primary, #FF4D00)`,
+    // and orange literals), DOM style strings, style assignments and the CSS files.
+    expect(orangeTextColors()).toEqual([]);
   });
 
-  it('no orange button has white text', () => {
-    const FILL = /background(?:Color)?\s*:\s*([^,\n}]*)/;
-    const WHITE = /['"](#fff|#ffffff|white)['"]/i;
-    const ORANGE = /var\(--primary\)(?!-)|var\(--gradient-primary\)|var\(--primary-dark\)|#ff4d00/i;
-    const offenders: string[] = [];
-    for (const path of sourceFiles(SRC).filter((p) => /\.tsx?$/.test(p))) {
-      const source = readFileSync(path, 'utf8');
-      for (const m of source.matchAll(/\{\{([\s\S]*?)\}\}/g)) {
-        const bg = m[1]!.match(FILL)?.[1] ?? '';
-        const color = m[1]!.match(/(?<![A-Za-z-])color\s*:\s*([^,\n}]*)/)?.[1] ?? '';
-        // A fixed orange fill with a fixed white text. Fills and colors that depend on a
-        // condition were set by hand: white only where the fill is not orange.
-        if (ORANGE.test(bg) && !bg.includes('?') && WHITE.test(color) && !color.includes('?')) {
-          offenders.push(`${path.slice(SRC.length)}:${source.slice(0, m.index).split('\n').length}`);
-        }
-      }
-    }
+  it('no orange fill has a text color under 4.5:1, in any branch of a condition', () => {
+    // Fills and colors that depend on a condition are evaluated branch by branch, and a fill
+    // with a fallback (`var(--primary, #FF4D00)`) or a gradient counts as orange.
+    const offenders = orangeFillTextColors();
     for (const rule of ['.btn-primary-solid', '.btn-primary', '.rides-filter-tab--active']) {
       const body = CSS.slice(CSS.indexOf(`${rule} {`), CSS.indexOf('}', CSS.indexOf(`${rule} {`)));
       if (!/color:\s*var\(--on-primary\)/.test(body)) offenders.push(`globals.css ${rule}`);
@@ -270,17 +261,24 @@ interface StyleRule {
   /** The @media conditions the rule sits in, outermost first. */
   media: string[];
   /** Its selectors without pseudo-elements, the state pseudo-classes mapped to `data-state-*`. */
-  selectors: Array<{ marked: string; spec: number }>;
+  selectors: Array<{ text: string; marked: string; spec: number }>;
   declarations: Record<string, { value: string; important: boolean }>;
 }
 
 let STYLE_RULES: StyleRule[] | undefined;
 
-/** The style rules of globals.css in source order, parsed once by jsdom. */
+/**
+ * Every CSS file of the web, globals.css first: the track pages load track.css after it.
+ * Its classes are only used on those pages, so one cascade over all of them is safe.
+ */
+const ALL_CSS = [CSS, ...sourceFiles(SRC).filter((p) => p.endsWith('.css') && !p.endsWith('globals.css')).map((p) => readFileSync(p, 'utf8'))].join('\n');
+
+/** The style rules of the web's CSS files in source order, parsed once by jsdom. */
 function styleRules(): StyleRule[] {
   if (STYLE_RULES) return STYLE_RULES;
   const style = document.createElement('style');
-  style.textContent = CSS;
+  // jsdom drops a font-size it cannot parse, clamp() included; a custom property keeps it as written.
+  style.textContent = ALL_CSS.replace(/([{;]\s*)font-size(\s*:)/g, '$1--raw-font-size$2');
   document.head.appendChild(style);
   const out: StyleRule[] = [];
   const walk = (list: CSSRule[], media: string[]) => {
@@ -295,6 +293,7 @@ function styleRules(): StyleRule[] {
       const selectors = splitSelectors(rule.selectorText)
         .filter((selector) => !PSEUDO_ELEMENT.test(selector))
         .map((selector) => ({
+          text: selector,
           marked: selector.replace(STATE_PSEUDO, (_m, state: string) => `[data-state-${state}]`),
           spec: specificity(selector),
         }));
@@ -308,7 +307,7 @@ function styleRules(): StyleRule[] {
 }
 
 /**
- * The value of the winning declaration of any of `props` for `el`, as globals.css
+ * The value of the winning declaration of any of `props` for `el`, as the web's CSS
  * cascades it. A state pseudo-class matches through the `data-state-*` marks of mount().
  */
 function cascaded(el: Element, props: string[], env: Env): string | undefined {
@@ -418,4 +417,649 @@ describe('the text on an orange fill keeps its color in every state (TG-57)', ()
       expect(cascaded(mount(INACTIVE_TAB, '.rides-filter-tab', env), ['color'], env), env.name).toBe('var(--text-secondary)');
     }
   });
+});
+
+// ------------------------------------------------------------
+// Every orange of the source, wherever its color is written (TG-57, second round).
+//
+// The first checks read `var(--primary)` and `{{ … }}` style blocks with regexes, and
+// four forms got past them: a fallback (`var(--primary, #FF4D00)`, white text on the
+// "Sí, lo veo" button of /track), a style object returned by a function (the login and
+// verify-phone buttons), a branch of a condition (`color: enabled ? 'white' : …`) and a
+// gradient (`linear-gradient(135deg, var(--primary), #FB923C)`, cut at its first comma).
+// So the source is parsed with TypeScript: every style object, every DOM style string
+// (`style="…"`, `el.style.cssText`), every `el.style.x = …` of a handler and every rule
+// of the CSS files. A value that depends on conditions is evaluated for every
+// combination of them, and a color is resolved in each theme, fallbacks and gradients
+// included.
+// ------------------------------------------------------------
+
+interface Stop {
+  hex: string;
+  alpha: number;
+}
+
+const LIGHT_RAW = rawTokens(':root');
+const THEMES: Array<[string, Record<string, string>]> = [
+  ['light', LIGHT_RAW],
+  ['dark', { ...LIGHT_RAW, ...rawTokens('[data-theme="dark"]') }],
+  ['system dark', { ...LIGHT_RAW, ...rawTokens(':root:not([data-theme="light"]):not([data-theme="dark"])') }],
+];
+
+function hexStop(value: string): Stop {
+  let h = value.replace('#', '').toLowerCase();
+  if (h.length <= 4) h = h.split('').map((c) => c + c).join('');
+  return { hex: `#${h.slice(0, 6)}`, alpha: h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1 };
+}
+
+/**
+ * The colors a CSS value paints, resolved in `theme`: one stop for a color, every stop of
+ * a gradient, none for `transparent`. Undefined when it cannot be known (`inherit`, an
+ * unknown variable, a value built at run time).
+ */
+function colorStops(value: string | undefined, theme: Record<string, string>, depth = 0): Stop[] | undefined {
+  if (value === undefined || depth > 10) return undefined;
+  const v = value.replace(/!important/i, '').trim();
+  if (/^(transparent|none)$/i.test(v)) return [];
+  if (/^white$/i.test(v)) return [{ hex: '#ffffff', alpha: 1 }];
+  if (/^black$/i.test(v)) return [{ hex: '#000000', alpha: 1 }];
+  if (/^#[0-9a-f]{3,8}$/i.test(v)) return [hexStop(v)];
+  const fn = v.match(/^([a-z-]+)\(([\s\S]*)\)$/i);
+  if (!fn) return undefined;
+  const [, name, body] = fn as unknown as [string, string, string];
+  const args = splitSelectors(body);
+  if (name === 'var') {
+    const own = theme[args[0]!];
+    if (own !== undefined) return colorStops(own, theme, depth + 1);
+    return args.length > 1 ? colorStops(args.slice(1).join(', '), theme, depth + 1) : undefined;
+  }
+  if (name === 'rgb' || name === 'rgba') {
+    const n = body.split(/[\s,/]+/).filter(Boolean).map(Number);
+    if (n.length < 3 || n.some(Number.isNaN)) return undefined;
+    const hex = `#${n.slice(0, 3).map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
+    return [{ hex, alpha: n[3] ?? 1 }];
+  }
+  if (/gradient$/i.test(name)) {
+    const out: Stop[] = [];
+    for (const part of args) {
+      if (/^(to\s|-?[\d.]+(deg|turn|rad)|circle|ellipse|closest|farthest|at\s)/i.test(part)) continue;
+      const color = part.replace(/(\s+-?[\d.]+(%|px|rem|em)?)+$/, '').trim();
+      const stops = colorStops(color, theme, depth + 1);
+      if (!stops) return undefined;
+      out.push(...stops);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+/** The brand orange family by hue (the tokens, #FB923C, #ea580c…), not amber nor red. */
+function isOrange({ hex, alpha }: Stop): boolean {
+  if (alpha < 0.5) return false;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max === min || max !== r) return false;
+  const hue = 60 * ((g - b) / (max - min));
+  const light = (max + min) / 2;
+  const sat = (max - min) / (1 - Math.abs(2 * light - 1));
+  return hue >= 8 && hue <= 32 && sat >= 0.6 && light >= 0.25 && light <= 0.8;
+}
+
+/** The orange tokens a text may use; --primary-display only on large text (checked below). */
+const ORANGE_TEXT_TOKENS = /var\(\s*--(primary-text|primary-on-white|on-primary|primary-display)\s*[,)]/;
+
+// ---------- A value of the source, evaluated branch by branch ----------
+
+type Source = { sf: ts.SourceFile; consts: Map<string, ts.Expression> };
+type Value = ts.Expression | string;
+
+function unwrap(e: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+  return e;
+}
+
+const atomKey = (e: ts.Expression, src: Source) => e.getText(src.sf).replace(/\s+/g, ' ');
+
+/** The conditions a value depends on. */
+function atoms(value: Value | undefined, src: Source, out: Set<string>, seen = new Set<ts.Node>()): Set<string> {
+  if (!value || typeof value === 'string' || seen.has(value)) return out;
+  seen.add(value);
+  const e = unwrap(value);
+  const condition = (c: ts.Expression): void => {
+    c = unwrap(c);
+    if (ts.isPrefixUnaryExpression(c) && c.operator === ts.SyntaxKind.ExclamationToken) return condition(c.operand);
+    if (ts.isBinaryExpression(c) && (c.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || c.operatorToken.kind === ts.SyntaxKind.BarBarToken)) {
+      condition(c.left);
+      condition(c.right);
+      return;
+    }
+    if (c.kind === ts.SyntaxKind.TrueKeyword || c.kind === ts.SyntaxKind.FalseKeyword) return;
+    out.add(atomKey(c, src));
+  };
+  if (ts.isConditionalExpression(e)) {
+    condition(e.condition);
+    atoms(e.whenTrue, src, out, seen);
+    atoms(e.whenFalse, src, out, seen);
+  } else if (ts.isBinaryExpression(e) && [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.QuestionQuestionToken].includes(e.operatorToken.kind)) {
+    if (evaluate(e.left, new Map(), src) === undefined) condition(e.left);
+    atoms(e.left, src, out, seen);
+    atoms(e.right, src, out, seen);
+  } else if (ts.isIdentifier(e) && src.consts.has(e.text)) {
+    atoms(src.consts.get(e.text), src, out, seen);
+  } else if (ts.isTemplateExpression(e)) {
+    for (const span of e.templateSpans) atoms(span.expression, src, out, seen);
+  }
+  return out;
+}
+
+function truth(c: ts.Expression, env: Map<string, boolean>, src: Source): boolean {
+  c = unwrap(c);
+  if (ts.isPrefixUnaryExpression(c) && c.operator === ts.SyntaxKind.ExclamationToken) return !truth(c.operand, env, src);
+  if (ts.isBinaryExpression(c) && c.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return truth(c.left, env, src) && truth(c.right, env, src);
+  if (ts.isBinaryExpression(c) && c.operatorToken.kind === ts.SyntaxKind.BarBarToken) return truth(c.left, env, src) || truth(c.right, env, src);
+  if (c.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (c.kind === ts.SyntaxKind.FalseKeyword) return false;
+  return env.get(atomKey(c, src)) ?? false;
+}
+
+/** The text of a value under one combination of its conditions; undefined when unknown. */
+function evaluate(value: Value | undefined, env: Map<string, boolean>, src: Source, depth = 0): string | undefined {
+  if (value === undefined || depth > 10) return undefined;
+  if (typeof value === 'string') return value;
+  const e = unwrap(value);
+  if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return e.text;
+  if (ts.isNumericLiteral(e)) return e.text;
+  if (ts.isConditionalExpression(e)) return evaluate(truth(e.condition, env, src) ? e.whenTrue : e.whenFalse, env, src, depth + 1);
+  if (ts.isIdentifier(e)) return evaluate(src.consts.get(e.text), env, src, depth + 1);
+  if (ts.isTemplateExpression(e)) {
+    let text = e.head.text;
+    for (const span of e.templateSpans) {
+      const part = evaluate(span.expression, env, src, depth + 1);
+      if (part === undefined) return undefined;
+      text += part + span.literal.text;
+    }
+    return text;
+  }
+  if (ts.isBinaryExpression(e)) {
+    const op = e.operatorToken.kind;
+    if (op === ts.SyntaxKind.PlusToken) {
+      const [l, r] = [evaluate(e.left, env, src, depth + 1), evaluate(e.right, env, src, depth + 1)];
+      return l === undefined || r === undefined ? undefined : l + r;
+    }
+    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.QuestionQuestionToken) {
+      const left = evaluate(e.left, env, src, depth + 1);
+      const leftTrue = left !== undefined ? left !== '' : truth(e.left, env, src);
+      if (op === ts.SyntaxKind.AmpersandAmpersandToken) return leftTrue ? evaluate(e.right, env, src, depth + 1) : left;
+      return leftTrue ? left : evaluate(e.right, env, src, depth + 1);
+    }
+  }
+  return undefined;
+}
+
+/** Every combination of the conditions of `values`. */
+function combinations(values: Array<Value | undefined>, src: Source): Array<Map<string, boolean>> {
+  const keys = [...values.reduce((set, v) => atoms(v, src, set), new Set<string>())];
+  if (keys.length > 12) throw new Error(`too many conditions: ${keys.join(' | ')}`);
+  return Array.from({ length: 2 ** keys.length }, (_, mask) => new Map(keys.map((k, i) => [k, !!(mask & (1 << i))])));
+}
+
+// ---------- Where a fill and a text color are written ----------
+
+interface Decl {
+  where: string;
+  src: Source;
+  fill?: Value;
+  color?: Value;
+  /** The JSX element whose `style` this is, for the text it holds and the size it draws at. */
+  jsx?: ts.JsxOpeningLikeElement;
+}
+
+const declOf = (props: Record<string, Value>) => ({
+  fill: props['background'] ?? props['backgroundImage'] ?? props['background-image'] ?? props['backgroundColor'] ?? props['background-color'],
+  color: props['color'],
+});
+
+/** The declarations of a CSS declaration list (`a: b; c: d`), with names as written. */
+function declarationList(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of text.split(';')) {
+    const i = part.indexOf(':');
+    if (i > 0) out[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
+/** The JSX element whose `style={…}` holds `node`, through parentheses and conditions. */
+function styleOwner(node: ts.Node): ts.JsxOpeningLikeElement | undefined {
+  let n = node.parent;
+  while (n && (ts.isParenthesizedExpression(n) || ts.isConditionalExpression(n) || ts.isAsExpression(n))) n = n.parent;
+  if (!n || !ts.isJsxExpression(n) || !ts.isJsxAttribute(n.parent) || n.parent.name.getText() !== 'style') return undefined;
+  return n.parent.parent.parent as ts.JsxOpeningLikeElement;
+}
+
+/** Files that draw an image (the share cards of next/og), not a page: their text is pixels. */
+const isImageFile = (text: string) => /from ['"]next\/og['"]/.test(text);
+
+let DECLS: Decl[] | undefined;
+
+/** Every place of the web's TS and TSX that sets a fill or a text color. */
+function sourceDecls(): Decl[] {
+  if (DECLS) return DECLS;
+  const out: Decl[] = [];
+  for (const path of sourceFiles(SRC).filter((p) => /\.tsx?$/.test(p))) {
+    const text = readFileSync(path, 'utf8');
+    if (isImageFile(text)) continue;
+    const sf = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const consts = new Map<string, ts.Expression>();
+    const src: Source = { sf, consts };
+    const at = (node: ts.Node) => `${path.slice(SRC.length)}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}`;
+    const visit = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isVariableDeclarationList(node.parent) && node.parent.flags & ts.NodeFlags.Const) {
+        consts.set(node.name.text, node.initializer);
+      }
+      // A style object: not the options of a constructor (`new mapboxgl.Marker({ color })`).
+      if (ts.isObjectLiteralExpression(node) && !(node.parent && ts.isNewExpression(node.parent))) {
+        const props: Record<string, Value> = {};
+        for (const p of node.properties) {
+          if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) props[p.name.text] = p.initializer;
+        }
+        const { fill, color } = declOf(props);
+        if (fill || color) out.push({ where: at(node), src, fill, color, jsx: styleOwner(node) });
+      }
+      // `el.style.x = …` in a handler: the assignments of one function body go together.
+      if (ts.isFunctionLike(node) && 'body' in node && node.body) {
+        const props: Record<string, Value> = {};
+        const collect = (n: ts.Node) => {
+          if (n !== node.body && ts.isFunctionLike(n)) return;
+          if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(n.left)) {
+            const target = n.left.expression;
+            if (ts.isPropertyAccessExpression(target) && target.name.text === 'style') props[n.left.name.text] = n.right;
+            if (n.left.name.text === 'cssText') {
+              const css = evaluate(n.right, new Map(), src);
+              if (css !== undefined) out.push({ where: at(n), src, ...declOf(declarationList(css)) });
+            }
+          }
+          ts.forEachChild(n, collect);
+        };
+        collect(node.body as ts.Node);
+        const { fill, color } = declOf(props);
+        if (fill || color) out.push({ where: at(node), src, fill, color });
+      }
+      // `style="…"` inside an HTML string (map markers built with innerHTML).
+      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) {
+        const html = ts.isTemplateExpression(node) ? [node.head.text, ...node.templateSpans.map((s) => s.literal.text)].join('\u0000') : node.text;
+        for (const m of html.matchAll(/style\s*=\s*"([^"]*)"|style\s*=\s*'([^']*)'/g)) {
+          const { fill, color } = declOf(declarationList(m[1] ?? m[2]!));
+          if (fill || color) out.push({ where: at(node), src, fill, color });
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  DECLS = out;
+  return out;
+}
+
+/** Whether a JSX child can be text: a string, a call, a variable. Not an element nor null. */
+function mayBeText(e: ts.Expression | undefined): boolean {
+  if (!e) return false;
+  e = unwrap(e);
+  if (ts.isJsxElement(e) || ts.isJsxSelfClosingElement(e) || ts.isJsxFragment(e)) return false;
+  if (e.kind === ts.SyntaxKind.NullKeyword || e.kind === ts.SyntaxKind.FalseKeyword) return false;
+  if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return mayBeText(e.right);
+  if (ts.isConditionalExpression(e)) return mayBeText(e.whenTrue) || mayBeText(e.whenFalse);
+  return true;
+}
+
+/** Whether text is painted on this element's own fill: its children, and theirs without a fill of their own. */
+function holdsText(opening: ts.JsxOpeningLikeElement): boolean {
+  if (ts.isJsxSelfClosingElement(opening)) return false;
+  const walk = (children: ts.NodeArray<ts.JsxChild>): boolean =>
+    children.some((child) => {
+      if (ts.isJsxText(child)) return child.text.trim() !== '';
+      if (ts.isJsxExpression(child)) return mayBeText(child.expression);
+      if (ts.isJsxElement(child)) {
+        const style = child.openingElement.attributes.properties.find((a) => ts.isJsxAttribute(a) && a.name.getText() === 'style');
+        if (style && /background/.test(style.getText())) return false;
+        return walk(child.children);
+      }
+      return false;
+    });
+  return walk((opening.parent as ts.JsxElement).children);
+}
+
+/** `text` drawn on `fill` reaches 4.5:1 in `theme`: every stop of the fill, alpha composed. */
+function textOnFill(color: string, fill: Stop[], theme: Record<string, string>): string | undefined {
+  const text = colorStops(color, theme);
+  if (!text || text.length !== 1) return `${color} does not resolve to a color`;
+  for (const stop of fill) {
+    const bg = stop.alpha < 1 ? over(stop.hex, stop.alpha, colorStops('var(--bg)', theme)![0]!.hex) : stop.hex;
+    const fg = text[0]!.alpha < 1 ? over(text[0]!.hex, text[0]!.alpha, bg) : text[0]!.hex;
+    const ratio = contrast(fg, bg);
+    if (ratio < 4.5) return `${color} on ${bg} = ${ratio.toFixed(2)}:1`;
+  }
+  return undefined;
+}
+
+/** Every fill of the source that is orange in some branch and theme, with a text color under 4.5:1. */
+function orangeFillTextColors(): string[] {
+  const offenders = new Set<string>();
+  for (const decl of sourceDecls()) {
+    if (!decl.fill) continue;
+    for (const env of combinations([decl.fill, decl.color], decl.src)) {
+      const fillValue = evaluate(decl.fill, env, decl.src);
+      const colorValue = evaluate(decl.color, env, decl.src);
+      for (const [themeName, theme] of THEMES) {
+        const fill = colorStops(fillValue, theme);
+        if (!fill?.some(isOrange)) continue;
+        if (decl.color === undefined) {
+          if (decl.jsx && holdsText(decl.jsx)) offenders.add(`${decl.where} (${themeName}): text on ${fillValue} with no color of its own`);
+          continue;
+        }
+        const problem = colorValue === undefined ? `${decl.color && typeof decl.color !== 'string' ? decl.color.getText(decl.src.sf) : decl.color} cannot be resolved` : textOnFill(colorValue, fill, theme);
+        if (problem) offenders.add(`${decl.where} (${themeName}): ${problem}`);
+      }
+    }
+  }
+  return [...offenders];
+}
+
+/**
+ * The fill an element's text is painted on, from its own style up the JSX of its file: the
+ * first element with an opaque fill (alpha 0.9 or more) in every branch. Undefined when it
+ * is not known there (translucent, built at run time, or set by a CSS class or a parent).
+ */
+function backdrop(target: ts.JsxOpeningLikeElement, src: Source, theme: Record<string, string>): Stop[] | undefined {
+  const chain: ts.JsxOpeningLikeElement[] = [target];
+  for (let n: ts.Node | undefined = target.parent; n; n = n.parent) {
+    if (ts.isJsxElement(n) && n.openingElement !== target) chain.push(n.openingElement);
+  }
+  for (const el of chain) {
+    const style = el.attributes.properties.find((a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === 'style')?.initializer;
+    const object = style && ts.isJsxExpression(style) && style.expression ? unwrap(style.expression) : undefined;
+    if (!object || !ts.isObjectLiteralExpression(object)) continue;
+    const props: Record<string, Value> = {};
+    for (const p of object.properties) if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name)) props[p.name.text] = p.initializer;
+    const { fill } = declOf(props);
+    if (!fill) continue;
+    const stops = combinations([fill], src).map((env) => colorStops(evaluate(fill, env, src), theme));
+    if (stops.every((s) => s?.length === 0)) continue;
+    if (stops.some((s) => !s?.length || s.some((stop) => stop.alpha < 0.9))) return undefined;
+    return stops.flat() as Stop[];
+  }
+  return undefined;
+}
+
+/**
+ * Every text color of the source and the CSS files that is an orange under 4.5:1 on white
+ * (the brand orange and its tints) without one of the text tokens, unless the JSX of its
+ * file paints it on a known opaque fill where it reaches 4.5:1 (an orange label on the
+ * black of the photo cropper).
+ */
+function orangeTextColors(): string[] {
+  const offenders = new Set<string>();
+  const check = (where: string, value: string | undefined, jsx?: { el: ts.JsxOpeningLikeElement; src: Source }) => {
+    if (value === undefined || ORANGE_TEXT_TOKENS.test(value)) return;
+    for (const [themeName, theme] of THEMES) {
+      // Not the dark amber of the warnings (#b45309, #92400e): 5:1 or more on white.
+      const light = colorStops(value, theme)?.filter((stop) => isOrange(stop) && contrast(stop.hex, '#ffffff') < 4.5);
+      if (!light?.length) continue;
+      const fill = jsx && backdrop(jsx.el, jsx.src, theme);
+      if (fill && !textOnFill(value, fill, theme)) continue;
+      offenders.add(`${where}: color ${value} is orange in the ${themeName} theme`);
+    }
+  };
+  for (const decl of sourceDecls()) {
+    if (decl.color === undefined) continue;
+    const jsx = decl.jsx && { el: decl.jsx, src: decl.src };
+    for (const env of combinations([decl.color], decl.src)) check(decl.where, evaluate(decl.color, env, decl.src), jsx);
+  }
+  for (const rule of styleRules()) {
+    const color = rule.declarations['color']?.value;
+    if (color) check(rule.selectors.map((s) => s.text).join(', ') || '(pseudo-element)', color);
+  }
+  return [...offenders];
+}
+
+// ---------- The size --primary-display is drawn at (WCAG large text) ----------
+
+/** The JSX elements from the outermost of the file down to `target`: tag, classes and inline font. */
+function jsxChain(target: ts.JsxOpeningLikeElement, src: Source) {
+  const chain: ts.JsxOpeningLikeElement[] = [target];
+  for (let n: ts.Node | undefined = target.parent; n; n = n.parent) {
+    if (ts.isJsxElement(n) && n.openingElement !== target) chain.push(n.openingElement);
+  }
+  chain.reverse();
+  const attr = (el: ts.JsxOpeningLikeElement, name: string) =>
+    el.attributes.properties.find((a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === name);
+  return chain.map((el) => {
+    const name = el.tagName.getText();
+    const tag = /^[a-z]/.test(name) ? name : name === 'Link' ? 'a' : 'div';
+    const words: string[] = [];
+    const collectWords = (n: ts.Node) => {
+      if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) words.push(n.text);
+      else if (ts.isTemplateExpression(n)) words.push(n.head.text, ...n.templateSpans.map((s) => s.literal.text));
+      ts.forEachChild(n, collectWords);
+    };
+    const className = attr(el, 'className')?.initializer;
+    if (className) collectWords(className);
+    const style = attr(el, 'style')?.initializer;
+    const object = style && ts.isJsxExpression(style) && style.expression && ts.isObjectLiteralExpression(unwrap(style.expression)) ? (unwrap(style.expression) as ts.ObjectLiteralExpression) : undefined;
+    const props: Record<string, ts.Expression> = {};
+    for (const p of object?.properties ?? []) {
+      if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name)) props[p.name.text] = p.initializer;
+    }
+    const values = (key: string) => (props[key] ? combinations([props[key]], src).map((env) => evaluate(props[key], env, src)) : []);
+    return {
+      tag,
+      classes: words.join(' ').split(/\s+/).filter((w) => /^[\w-]+$/.test(w)),
+      fontSize: values('fontSize'),
+      fontWeight: values('fontWeight'),
+    };
+  });
+}
+
+/** A font size in px, `parent` giving the parent's; undefined when it cannot be known. */
+function toPx(value: string | undefined, parent: () => number | undefined, env: Env, theme: Record<string, string>, depth = 0): number | undefined {
+  if (value === undefined || depth > 10) return undefined;
+  const v = value.trim();
+  const fn = v.match(/^([a-z-]+)\(([\s\S]*)\)$/i);
+  if (fn) {
+    const args = splitSelectors(fn[2]!);
+    if (fn[1] === 'var') return toPx(theme[args[0]!] ?? (args.slice(1).join(', ') || undefined), parent, env, theme, depth + 1);
+    const n = args.map((a) => toPx(a, parent, env, theme, depth + 1));
+    if (n.some((x) => x === undefined)) return undefined;
+    const [a, b, c] = n as number[];
+    if (fn[1] === 'clamp') return Math.max(a!, Math.min(b!, c!));
+    if (fn[1] === 'min') return Math.min(...(n as number[]));
+    if (fn[1] === 'max') return Math.max(...(n as number[]));
+    return undefined;
+  }
+  const m = v.match(/^(-?[\d.]+)(px|rem|em|%|vw)?$/);
+  if (!m) return undefined;
+  const n = parseFloat(m[1]!);
+  switch (m[2]) {
+    case 'rem':
+      return n * 16;
+    case 'em':
+      return parent() === undefined ? undefined : n * parent()!;
+    case '%':
+      return parent() === undefined ? undefined : (n / 100) * parent()!;
+    case 'vw':
+      return (n / 100) * env.width;
+    default:
+      return n;
+  }
+}
+
+const UA_SIZE: Record<string, string> = { h1: '2em', h2: '1.5em', h3: '1.17em', h4: '1em', h5: '0.83em', h6: '0.67em', small: '0.83em' };
+const UA_BOLD = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'b', 'strong', 'th']);
+
+/**
+ * The size and weight a JSX element draws its text at, in `env`: its inline style first,
+ * then the CSS rules that match it and its ancestors (the cascade above), then the
+ * browser's defaults for a heading, then the parent. Undefined size: nothing in the file
+ * fixes it, so it depends on who renders the component.
+ */
+function drawnSize(target: ts.JsxOpeningLikeElement, src: Source, env: Env) {
+  const chain = jsxChain(target, src);
+  const theme = { ...THEMES[0]![1] };
+  const html = chain.reduceRight(
+    (inner, el, i) => `<${el.tag} class="${el.classes.join(' ')}" data-chain="${i}">${inner}</${el.tag}>`,
+    '',
+  );
+  mount(html, `[data-chain="${chain.length - 1}"]`, env);
+  const els = chain.map((_, i) => document.body.querySelector(`[data-chain="${i}"]`)!);
+  const size = (i: number): number | undefined => {
+    if (i < 0) return undefined;
+    const declared = chain[i]!.fontSize.length ? chain[i]!.fontSize : [cascaded(els[i]!, ['--raw-font-size', 'font-size'], env) ?? UA_SIZE[chain[i]!.tag]];
+    if (declared[0] === undefined || declared[0] === 'inherit') return size(i - 1);
+    const px = declared.map((v) => toPx(v, () => size(i - 1), env, theme));
+    return px.some((x) => x === undefined) ? undefined : Math.min(...(px as number[]));
+  };
+  const weight = (i: number): number => {
+    if (i < 0) return 400;
+    const declared = chain[i]!.fontWeight.length ? chain[i]!.fontWeight : [cascaded(els[i]!, ['font-weight'], env) ?? (UA_BOLD.has(chain[i]!.tag) ? '700' : undefined)];
+    if (declared[0] === undefined || declared[0] === 'inherit') return weight(i - 1);
+    return Math.min(...declared.map((v) => (v === 'bold' || v === 'bolder' ? 700 : v === 'normal' || v === undefined ? 400 : Number(v) || 400)));
+  };
+  return { px: size(chain.length - 1), weight: weight(chain.length - 1) };
+}
+
+/** WCAG large text: 24px, or 14pt (18.67px) and bold. */
+const isLarge = (px: number, weight: number) => px >= 24 || (px >= 18.66 && weight >= 700);
+
+describe('--primary-display is only on large text (TG-57, second round)', () => {
+  it('every element with --primary-display draws its text at 24px, or at 18.66px and bold', () => {
+    const offenders: string[] = [];
+    let uses = 0;
+    for (const decl of sourceDecls()) {
+      if (decl.color === undefined) continue;
+      const shown = combinations([decl.color], decl.src).some((env) => /--primary-display/.test(evaluate(decl.color, env, decl.src) ?? ''));
+      if (!shown) continue;
+      uses++;
+      if (!decl.jsx) {
+        offenders.push(`${decl.where}: --primary-display outside a JSX style, where its size cannot be checked`);
+        continue;
+      }
+      for (const env of ENVS) {
+        const { px, weight } = drawnSize(decl.jsx, decl.src, env);
+        if (px === undefined) offenders.push(`${decl.where} (${env.name}): the file does not fix the size of this text`);
+        else if (!isLarge(px, weight)) offenders.push(`${decl.where} (${env.name}): ${px}px, weight ${weight}`);
+      }
+    }
+    // The CSS files and the HTML strings never use it: there its size is not checked.
+    for (const rule of styleRules()) {
+      for (const [prop, { value }] of Object.entries(rule.declarations)) {
+        if (/--primary-display/.test(value)) offenders.push(`CSS ${rule.selectors.map((s) => s.text).join(', ')} { ${prop}: ${value} }`);
+      }
+    }
+    expect(offenders).toEqual([]);
+    expect(uses).toBeGreaterThan(0);
+  }, 20_000);
+
+  it('the size check reads inline sizes, tokens, rem, clamp() and the CSS of a heading', () => {
+    const sf = ts.createSourceFile(
+      'probe.tsx',
+      `const a = <div className="hero"><h1>x <span style={{ color: 'var(--primary-display)' }}>y</span></h1></div>;
+       const b = <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 800 }}>x<span style={{ color: 'var(--primary-display)' }}>y</span></h2>;
+       const c = <div style={{ fontSize: '1.25rem', fontWeight: 700 }}><span style={{ color: 'var(--primary-display)' }}>y</span></div>;
+       const d = <p><span style={{ color: 'var(--primary-display)' }}>y</span></p>;`,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    );
+    const src: Source = { sf, consts: new Map() };
+    const spans: ts.JsxOpeningLikeElement[] = [];
+    const visit = (n: ts.Node) => {
+      if (ts.isJsxOpeningElement(n) && n.tagName.getText() === 'span') spans.push(n);
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    const phone = ENVS.find((e) => e.width === 375)!;
+    // .hero h1 is clamp(2.25rem, 4.5vw, 3.5rem): 36px on a phone.
+    expect(drawnSize(spans[0]!, src, phone)).toEqual({ px: 36, weight: 800 });
+    // The share page's title: --text-lg is 1rem, 16px, below large text even in bold.
+    expect(drawnSize(spans[1]!, src, phone)).toEqual({ px: 16, weight: 800 });
+    expect(isLarge(16, 800)).toBe(false);
+    expect(isLarge(20, 700)).toBe(true);
+    expect(drawnSize(spans[2]!, src, phone)).toEqual({ px: 20, weight: 700 });
+    // Nothing in the file fixes the size of a <p>: unknown, so the check fails.
+    expect(drawnSize(spans[3]!, src, phone).px).toBeUndefined();
+  });
+});
+
+// ---------- Every orange fill of the CSS files, in every state ----------
+
+/**
+ * Elements with an orange fill and no text inside, so no text color to check. A new
+ * orange fill with no color of its own fails the test until it is added here.
+ */
+const NO_TEXT_FILLS: Record<string, string> = {
+  '.active-ride-banner__pulse': 'the ring that pulses behind the banner icon, an empty span',
+  '.track-stepper-line--done': 'the line between two steps of the tracker, an empty div',
+  '.profile-avatar-ring': 'a 3px ring around the avatar; the avatar inside has its own fill',
+};
+
+/**
+ * An element (and its ancestors) for a selector of the CSS, marked `data-contrast-target`.
+ * A modifier class `block--mod` also gets `block`, as the markup always has both. The
+ * theme part (`:root`, `[data-theme]`) comes from the environment, and the state
+ * pseudo-classes from mount(). Undefined when the selector cannot be built.
+ */
+function elementFor(selector: string): string | undefined {
+  const plain = selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replace(STATE_PSEUDO, '').trim();
+  if (/[+~]/.test(plain)) return undefined;
+  // The theme scope (`:root`, `html`, `[data-theme="dark"]`) is set by mount().
+  const compounds = plain.split(/\s*>\s*|\s+/).filter((p) => p && !/^(:root|html)?(\[data-theme[^\]]*\])?$/.test(p));
+  if (!compounds.length || compounds.some((p) => !/^([a-z][\w-]*)?(\.[\w-]+|\[[^\]]+\])*$/i.test(p))) return undefined;
+  return compounds.reduceRight((inner, part, i) => {
+    const tag = part.match(/^[a-z][\w-]*/i)?.[0] ?? 'div';
+    const classes = [...part.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!);
+    for (const c of [...classes]) if (c.includes('--')) classes.push(c.split('--')[0]!);
+    const attrs = [...part.matchAll(/\[([\w-]+)(?:="?([^"\]]*)"?)?\]/g)].map((m) => ` ${m[1]}="${m[2] ?? ''}"`).join('');
+    const target = i === compounds.length - 1 ? ' data-contrast-target=""' : '';
+    return `<${tag} class="${[...new Set(classes)].join(' ')}"${attrs}${target}>${inner || 'Texto'}</${tag}>`;
+  }, '');
+}
+
+describe('every orange fill of the CSS files keeps its text at 4.5:1 (TG-57, second round)', () => {
+  it('in every theme, at rest, on hover, on focus and when pressed', () => {
+    const failures: string[] = [];
+    const seen = new Set<string>();
+    for (const rule of styleRules()) {
+      const fill = rule.declarations['background'] ?? rule.declarations['background-color'];
+      if (!fill || !THEMES.some(([, theme]) => colorStops(fill.value, theme)?.some(isOrange))) continue;
+      for (const { text } of rule.selectors) {
+        const html = elementFor(text);
+        if (!html) {
+          failures.push(`${text}: cannot build an element for it; add it to ORANGE_FILLS by hand`);
+          continue;
+        }
+        if (seen.has(html)) continue;
+        seen.add(html);
+        for (const env of ENVS) {
+          const theme = THEMES[env.theme === 'dark' ? 1 : env.theme === null && env.prefersDark ? 2 : 0]![1];
+          for (const states of STATES) {
+            const el = mount(html, '[data-contrast-target]', env, states);
+            const fillValue = cascaded(el, ['background', 'background-color'], env);
+            const stops = colorStops(fillValue, theme);
+            if (!stops?.some(isOrange)) continue;
+            const colorValue = cascaded(el, ['color'], env);
+            const where = `${text} (${env.name}, ${states.join('+') || 'rest'})`;
+            if (colorValue === undefined) {
+              if (!NO_TEXT_FILLS[text]) failures.push(`${where}: orange fill with no text color`);
+              continue;
+            }
+            const problem = textOnFill(colorValue, stops, theme);
+            if (problem) failures.push(`${where}: ${problem}`);
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(seen.size).toBeGreaterThan(10);
+  }, 20_000);
 });
