@@ -638,12 +638,13 @@ BEGIN
 
   -- (0) An online Moto Deportiva pilot works with a moto, whoever writes: he gets only Moto
   -- Deportiva offers, which go only to motos (00679), and the service would show him available. The
-  -- app cannot change the chosen vehicle online; an admin's write can. The driver's profile is locked
-  -- already (the vehicle guard locks it for every writer, and the 00745 functions that write with
-  -- app.vehicles_internal lock it themselves), so going online and becoming a pilot run before or
-  -- after this write, and this reads what they committed.
+  -- app cannot change the chosen vehicle online; an admin's write can, whatever it changes (a new
+  -- vehicle, another one chosen, a change of type, a vehicle moved into his account), so this looks
+  -- at the row as it ends up. The profile of NEW.driver_id is locked already (the vehicle guard locks
+  -- it for every writer, and the 00745 functions that write with app.vehicles_internal lock it
+  -- themselves), so going online and becoming a pilot run before or after this write, and this reads
+  -- what they committed.
   IF NEW.is_active AND NEW.type::text <> 'moto'
-     AND (TG_OP = 'INSERT' OR NOT OLD.is_active OR OLD.type IS DISTINCT FROM NEW.type)
      AND EXISTS (SELECT 1 FROM driver_profiles dp WHERE dp.id = NEW.driver_id AND dp.is_online)
      AND EXISTS (SELECT 1 FROM moto_deportiva_pilots WHERE driver_profile_id = NEW.driver_id) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',

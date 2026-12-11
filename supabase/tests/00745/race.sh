@@ -22,9 +22,12 @@
 #   R10 a driver who works with a moto becomes a Moto Deportiva pilot while he chooses his auto: in
 #       either order one of the two is refused (pilot_needs_moto), never a pilot with an auto;
 #   R11 an admin turns a pilot's moto into an auto while he goes online: in either order one of the
-#       two is refused, never a pilot online with an auto. The controls (R6): without the pilots'
+#       two is refused, never a pilot online with an auto;
+#   R12 an admin moves another account's Confort into a pilot's (taking his moto off) while he goes
+#       online: in either order one of the two is refused. The controls (R6): without the pilots'
 #       trigger lock R10 ends with a pilot who works with an auto, and without the profile lock of
-#       the vehicle guard R11 ends with a pilot online with an auto.
+#       the vehicle guard R11 and R12 end with a pilot online with an auto or a Confort (R12 with going
+#       online first needs the plate lock removed too: the moto taken off waits on its plate).
 #   supabase/tests/00745/race.sh supabase/migrations/00745_multi_vehicle_drivers.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
@@ -44,6 +47,7 @@ NEW_MOTO=c0000000-0000-4000-8000-000000000202
 NEW_CAR=c0000000-0000-4000-8000-000000000201; NEW_PHOTO=e0000000-0000-4000-8000-000000000201; NEW_CIRC=e0000000-0000-4000-8000-000000000202
 DORIS_USER=a0000000-0000-4000-8000-000000000020; DORIS=b0000000-0000-4000-8000-000000000010
 DORIS_MOTO=c0000000-0000-4000-8000-000000000010; DORIS_CAR=c0000000-0000-4000-8000-000000000203
+DINO_CONFORT=c0000000-0000-4000-8000-000000000007
 as_user() {  # $1 user id, $2 SQL, run inside BEGIN ... COMMIT with that JWT subject
   echo "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '$1', true); $2 COMMIT;"
 }
@@ -119,8 +123,7 @@ race_register_approve() {  # $1 migration: R7
   local a=$!; sleep 1
   local out; out=$(db -c "UPDATE public.driver_profiles SET status = 'approved' WHERE id = '$NEW_DRIVER';" 2>&1)
   wait "$a"
-  echo "$(db -c "SELECT review_status || ':' || coalesce(plate_key, 'unconfirmed') FROM public.vehicles WHERE id = '$NEW_MOTO'")|$(db -c "SELECT count(*) FROM public.vehicles WHERE id = '$NEW_CAR'")|${out//$'
-'/ }"
+  echo "$(db -c "SELECT review_status || ':' || coalesce(plate_key, 'unconfirmed') FROM public.vehicles WHERE id = '$NEW_MOTO'")|$(db -c "SELECT count(*) FROM public.vehicles WHERE id = '$NEW_CAR'")|${out//$'\n'/ }"
 }
 race_other_account_review() {  # $1 migration, $2 SQL Delia runs: R8
   fresh "$1"
@@ -193,6 +196,21 @@ race_online_then_retype() {  # $1 migration, $2 "unlock" for the control: R11, g
   local out; out=$(db -c "UPDATE public.vehicles SET type = 'auto' WHERE id = '$DORIS_MOTO';" 2>&1)
   wait "$a"; echo "$(pilot_state)|${out//$'\n'/ }"
 }
+TRANSFER="UPDATE public.vehicles SET is_active = false WHERE id = '$DORIS_MOTO'; UPDATE public.vehicles SET driver_id = '$DORIS' WHERE id = '$DINO_CONFORT';"
+race_transfer_then_online() {  # $1 migration, $2 "unlock" for the control: R12, the admin's transfer first
+  pilot_setup "$1" pilot; [ "${2:-}" = unlock ] && unlock_guard
+  db -c "BEGIN; $TRANSFER SELECT pg_sleep(3); COMMIT;" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$DORIS_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DORIS';")" 2>&1)
+  wait "$a"; echo "$(pilot_state)|${out//$'\n'/ }"
+}
+race_online_then_transfer() {  # $1 migration, $2 "unlock" for the control: R12, going online first
+  pilot_setup "$1" pilot; [ "${2:-}" = unlock ] && unlock_guard
+  db -c "$(as_user "$DORIS_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DORIS'; SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "BEGIN; $TRANSFER COMMIT;" 2>&1)
+  wait "$a"; echo "$(pilot_state)|${out//$'\n'/ }"
+}
 
 failed=0
 check() {  # $1 name, $2 result, $3 shell pattern the result must match
@@ -213,6 +231,8 @@ check "R10 becoming a pilot first: choosing the auto is refused" "$(race_pilot_t
 check "R10 choosing the auto first: becoming a pilot is refused" "$(race_choose_then_pilot "$MIG")" "auto|0|f|*pilot_needs_moto*"
 check "R11 the admin's write first: going online is refused" "$(race_retype_then_online "$MIG")" "auto|1|f|*pilot_needs_moto*"
 check "R11 going online first: the admin's write is refused" "$(race_online_then_retype "$MIG")" "moto|1|t|*pilot_needs_moto*"
+check "R12 the admin's transfer first: going online is refused" "$(race_transfer_then_online "$MIG")" "confort|1|f|*pilot_needs_moto*"
+check "R12 going online first: the admin's transfer is refused" "$(race_online_then_transfer "$MIG")" "moto|1|t|*pilot_needs_moto*"
 
 nolock="$(mktemp)"
 sed '/PERFORM pg_advisory_xact_lock(hashtextextended(.vehicle_plate_online:/d' "$MIG" > "$nolock"
@@ -248,5 +268,12 @@ fi
 rm -f "$nopilotlock"
 check "R6 without the guard's profile lock, R11 (write first) leaves a pilot online with an auto" "$(race_retype_then_online "$MIG" unlock)" "auto|1|t|$DORIS_USER"
 check "R6 without the guard's profile lock, R11 (online first) leaves a pilot online with an auto" "$(race_online_then_retype "$MIG" unlock)" "auto|1|t|"
+check "R6 without the guard's profile lock, R12 (transfer first) leaves a pilot online with a Confort" "$(race_transfer_then_online "$MIG" unlock)" "confort|1|t|$DORIS_USER"
+# Going online first, the transfer also waits on the plate of the moto it takes off (going online
+# holds it): the control removes both locks.
+bothlocks="$(mktemp)"
+sed '/PERFORM pg_advisory_xact_lock(hashtextextended(.vehicle_plate_online:/d' "$MIG" > "$bothlocks"
+check "R6 without the guard's profile lock and the plate lock, R12 (online first) leaves a pilot online with a Confort" "$(race_online_then_transfer "$bothlocks" unlock)" "confort|1|t|"
+rm -f "$bothlocks"
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 exit $failed

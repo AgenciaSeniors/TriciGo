@@ -1014,6 +1014,16 @@ BEGIN
   IF (SELECT type::text || ':' || is_active FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000f41') <> 'moto:true' THEN
     PERFORM rehearsal.fail('T24f-g he still works with his moto');
   END IF;
+  -- Nor can an admin move another account's Confort into his, after taking his moto off.
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000f41';
+    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f24' WHERE id = 'c0000000-0000-4000-8000-000000000007'$q$);
+  IF v <> 'pilot_needs_moto' THEN
+    PERFORM rehearsal.fail('T24j online, a Confort moved into his account is refused', v);
+  END IF;
+  IF (SELECT driver_id FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000007') <> 'b0000000-0000-4000-8000-000000000006' THEN
+    PERFORM rehearsal.fail('T24j the Confort stays in its account');
+  END IF;
   -- Offline, the same write goes through (he cannot go online with it).
   PERFORM rehearsal.run_as('a0000000-0000-4000-8000-000000000f24', $q$
     UPDATE public.driver_profiles SET is_online = false WHERE id = 'b0000000-0000-4000-8000-000000000f24'$q$);
