@@ -49,7 +49,7 @@ import { logger } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { registerPushTokenForUser, resolveExpoPushToken } from '@/hooks/useNotifications';
+import { registerPushTokenForUser, unregisterPushTokenForUser } from '@/hooks/useNotifications';
 import { useNotificationPermission } from '@/hooks/useNotificationsBlocked';
 import { useVoiceGuidancePref } from '@/hooks/useVoiceGuidancePref';
 import { SettingsRow } from '@/components/settings/SettingsRow';
@@ -295,11 +295,9 @@ export default function DriverSettingsScreen() {
 
     if (!enabled) {
       try {
-        // Through the proxy when Expo will not answer this phone: otherwise the
-        // token cannot be resolved, the row is never deleted, and the person
-        // keeps receiving pushes after switching them off.
-        const token = await resolveExpoPushToken();
-        if (token) await notificationService.removePushToken(userId, token);
+        // Also tells useNotificationSetup that the token is gone, so switching
+        // back on and allowing them in system Settings registers it again.
+        await unregisterPushTokenForUser(userId);
       } catch {
         /* best-effort */
       }

@@ -15,7 +15,7 @@ import { useNotificationPermission } from '@/hooks/useNotificationPermission';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import {
   registerPushTokenForUser,
-  resolveExpoPushToken,
+  unregisterPushTokenForUser,
   syncNotifPrefsToDevice,
   readDeviceNotifPrefs,
   type ServerNotifPref,
@@ -219,11 +219,9 @@ export default function SettingsScreen() {
 
     if (!enabled) {
       try {
-        // Through the proxy when Expo will not answer this phone: otherwise the
-        // token cannot be resolved, the row is never deleted, and the person
-        // keeps receiving pushes after switching them off.
-        const token = await resolveExpoPushToken();
-        if (token) await notificationService.removePushToken(userId, token);
+        // Also tells useNotificationSetup that the token is gone, so switching
+        // back on and allowing them in system Settings registers it again.
+        await unregisterPushTokenForUser(userId);
       } catch {
         /* best-effort */
       }

@@ -35,7 +35,7 @@ import { WebMapView } from '@/components/WebMapView';
 import type { WebMapViewRef } from '@/components/WebMapView';
 import { WebAddressInput } from '@/components/WebAddressInput';
 import { useNearbyVehicles } from '@/hooks/useNearbyVehicles';
-import { registerPushTokenForUser } from '@/hooks/useNotifications';
+import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNotifications';
 import { useDeliveryVehicles } from '@/hooks/useDeliveryVehicles';
 import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -3321,6 +3321,9 @@ function SelectingView({ openPicker }: {
       const uid = useAuthStore.getState().user?.id;
       if (perm.status !== 'granted' && uid) {
         if (shouldSpendPushPrompt(perm)) {
+          // Asking for the notice is asking for notifications: the app's
+          // switch follows, or the token would not be kept.
+          await switchNotificationsOn();
           await registerPushTokenForUser(uid, { promptIfNeeded: true });
         } else {
           // The OS will not ask again (denied, with or without canAskAgain):

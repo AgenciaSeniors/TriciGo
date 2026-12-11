@@ -19,13 +19,16 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import SettingsScreen from '../../../app/profile/settings';
 
-const TOKEN = 'ExponentPushToken[driver-test]';
+// The token the screen-test stub of expo-notifications mints.
+const TOKEN = 'ExponentPushToken[screen-test]';
 
 const notif = vi.hoisted(() => ({
-  resolveExpoPushToken: vi.fn(async () => 'ExponentPushToken[driver-test]'),
   registerPushTokenForUser: vi.fn(async (): Promise<'registered' | 'denied'> => 'registered'),
 }));
-vi.mock('@/hooks/useNotifications', () => notif);
+vi.mock('@/hooks/useNotifications', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useNotifications')>()),
+  ...notif,
+}));
 vi.mock('../../../modules/driver-overlay', () => ({
   default: { canDrawOverlays: () => true, openOverlaySettings: () => undefined },
   isDriverOverlayAvailable: false,
@@ -95,7 +98,7 @@ describe('driver settings: switching notifications off', () => {
       expect.any(Array),
       expect.anything(),
     );
-    expect(notif.resolveExpoPushToken).not.toHaveBeenCalled();
+    expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
     expect(deleteRequests()).toHaveLength(0);
     expect(getSwitch(tr('profile.notifications_toggle')).checked).toBe(true);
   });
@@ -110,7 +113,7 @@ describe('driver settings: switching notifications off', () => {
     });
     await flush();
 
-    expect(notif.resolveExpoPushToken).not.toHaveBeenCalled();
+    expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
     expect(deleteRequests()).toHaveLength(0);
     expect(getSwitch(tr('profile.notifications_toggle')).checked).toBe(true);
     expect(await AsyncStorage.getItem('@tricigo/notifications_enabled')).not.toBe('false');
@@ -127,7 +130,6 @@ describe('driver settings: switching notifications off', () => {
     });
     await flush();
 
-    expect(notif.resolveExpoPushToken).toHaveBeenCalled();
     const deletes = deleteRequests();
     expect(deletes).toHaveLength(1);
     expect(decodeURIComponent(deletes[0]!.path)).toContain(`push_token=eq.${TOKEN}`);
