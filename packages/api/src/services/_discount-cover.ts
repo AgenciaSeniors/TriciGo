@@ -19,6 +19,13 @@ import { DISCOUNT_COVER_KEY_PREFIX, hasCoveredDiscount, type DiscountCoverInput 
 /** Idempotency keys per request: 100 keys of ~50 characters keep the URL well under its limit. */
 const KEYS_PER_REQUEST = 100;
 
+/**
+ * Only ride ids go into the filter: postgrest-js quotes a value with `,()` but does not escape
+ * a `"` inside it, so a crafted string could add keys of its own. RLS would still hide other
+ * drivers' rows; this keeps the filter to what the caller meant.
+ */
+const RIDE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 interface CoverRow {
   idempotency_key: string;
   ledger_entries: { amount: number | null }[] | null;
@@ -31,7 +38,7 @@ interface CoverRow {
  */
 export async function fetchDiscountCovers(rideIds: readonly string[]): Promise<Map<string, number>> {
   const covers = new Map<string, number>();
-  const ids = [...new Set(rideIds)];
+  const ids = [...new Set(rideIds)].filter((id) => RIDE_ID.test(id));
   if (ids.length === 0) return covers;
   const supabase = getSupabaseClient();
   for (let i = 0; i < ids.length; i += KEYS_PER_REQUEST) {

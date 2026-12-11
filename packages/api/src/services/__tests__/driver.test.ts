@@ -1195,14 +1195,14 @@ describe('driverService', () => {
     it("adds what the server paid for a partner-place discount (TG-109)", async () => {
       const rides = createMockQueryChain({
         data: [{
-          id: 'r-partner', status: 'completed', final_fare_cup: 2300, discount_amount_cup: 300,
+          id: 'a1090000-0000-4000-8000-000000000003', status: 'completed', final_fare_cup: 2300, discount_amount_cup: 300,
           shared_ride_discount_cup: 0, promo_code_id: null, partner_discount_cup: 300,
           ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 345 }],
         }],
         error: null,
       });
       const ledger = createMockQueryChain({
-        data: [{ idempotency_key: 'promo_subsidy:r-partner', ledger_entries: [{ amount: 255 }] }],
+        data: [{ idempotency_key: 'promo_subsidy:a1090000-0000-4000-8000-000000000003', ledger_entries: [{ amount: 255 }] }],
         error: null,
       });
       mockFrom.mockReturnValueOnce(rides).mockReturnValueOnce(ledger);
@@ -1279,12 +1279,12 @@ describe('driverService', () => {
       const rides = createMockQueryChain({
         data: [
           {
-            id: 'r-promo', status: 'completed', final_fare_cup: 1950, discount_amount_cup: 650,
+            id: 'a1090000-0000-4000-8000-000000000001', status: 'completed', final_fare_cup: 1950, discount_amount_cup: 650,
             shared_ride_discount_cup: 0, promo_code_id: 'p-1', partner_discount_cup: 0,
             ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 293 }],
           },
           {
-            id: 'r-plain', status: 'completed', final_fare_cup: 2600, discount_amount_cup: 0,
+            id: 'a1090000-0000-4000-8000-000000000002', status: 'completed', final_fare_cup: 2600, discount_amount_cup: 0,
             shared_ride_discount_cup: 0, promo_code_id: null, partner_discount_cup: 0,
             ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 390 }],
           },
@@ -1292,7 +1292,7 @@ describe('driverService', () => {
         error: null,
       });
       const ledger = createMockQueryChain({
-        data: [{ idempotency_key: 'promo_subsidy:r-promo', ledger_entries: [{ amount: 553 }] }],
+        data: [{ idempotency_key: 'promo_subsidy:a1090000-0000-4000-8000-000000000001', ledger_entries: [{ amount: 553 }] }],
         error: null,
       });
       mockFrom.mockReturnValueOnce(rides).mockReturnValueOnce(ledger);
@@ -1308,7 +1308,7 @@ describe('driverService', () => {
         'discount_amount_cup', 'shared_ride_discount_cup', 'promo_code_id', 'partner_discount_cup',
       ]));
       expect(mockFrom).toHaveBeenNthCalledWith(2, 'ledger_transactions');
-      expect(ledger.in).toHaveBeenCalledWith('idempotency_key', ['promo_subsidy:r-promo']);
+      expect(ledger.in).toHaveBeenCalledWith('idempotency_key', ['promo_subsidy:a1090000-0000-4000-8000-000000000001']);
       const covers = result.map((r) => (r as unknown as { discount_cover_cup?: number }).discount_cover_cup);
       expect(covers).toEqual([553, 0]);
     });

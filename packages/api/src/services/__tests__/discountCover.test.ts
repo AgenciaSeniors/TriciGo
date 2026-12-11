@@ -43,7 +43,7 @@ async function fakeFetch(input: RequestInfo | URL): Promise<Response> {
   return new Response(JSON.stringify(rows), { status: 200, headers: { 'content-type': 'application/json' } });
 }
 
-const id = (n: number) => `r0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const id = (n: number) => `a0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 beforeEach(() => {
   requests = [];
@@ -139,5 +139,19 @@ describe('attachDiscountCovers', () => {
     expect(rows).toHaveLength(2);
     expect(rows.every((r) => !('discount_cover_cup' in r))).toBe(true);
     expect(console.warn).toHaveBeenCalled();
+  });
+});
+
+describe('fetchDiscountCovers only puts ride ids in the filter', () => {
+  it('drops a string that is not a ride id, so it cannot add keys of its own', async () => {
+    const crafted = 'x","promo_subsidy:b2222222-0000-4000-8000-000000000002';
+    await fetchDiscountCovers([crafted, id(1)]);
+    expect(requests).toHaveLength(1);
+    expect(keysOf(requests[0] as URL)).toEqual([`promo_subsidy:${id(1)}`]);
+  });
+
+  it('asks nothing when no id is a ride id', async () => {
+    expect((await fetchDiscountCovers(['r-1', ''])).size).toBe(0);
+    expect(requests).toHaveLength(0);
   });
 });
