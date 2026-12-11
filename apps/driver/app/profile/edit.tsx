@@ -249,7 +249,7 @@ export default function EditProfileScreen() {
     setPhoneError('');
 
     if (email.trim() && !isValidEmail(email.trim())) {
-      setEmailError(td('profile.invalid_email', { defaultValue: 'El correo no es válido' }));
+      setEmailError(td('profile.invalid_email', { defaultValue: 'El correo electrónico no es válido' }));
       return;
     }
 
@@ -262,7 +262,7 @@ export default function EditProfileScreen() {
     if (phoneChanged) {
       const normalized = normalizeCubanPhone(phone.trim());
       if (!normalized) {
-        setPhoneError(td('profile.invalid_phone', { defaultValue: 'El número no es válido' }));
+        setPhoneError(td('profile.invalid_phone', { defaultValue: 'El número de teléfono no es válido' }));
         return;
       }
 
@@ -280,14 +280,14 @@ export default function EditProfileScreen() {
       }
 
       if (!otpCode || otpCode.length < 6) {
-        Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), td('profile.invalid_otp', { defaultValue: 'Código incorrecto' }));
+        Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), td('profile.invalid_otp', { defaultValue: 'El código de verificación es incorrecto' }));
         return;
       }
       try {
         const normalized2 = normalizeCubanPhone(phone.trim())!;
         await authService.verifyPhoneLink(normalized2, otpCode);
       } catch {
-        Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), td('profile.invalid_otp', { defaultValue: 'Código incorrecto' }));
+        Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), td('profile.invalid_otp', { defaultValue: 'El código de verificación es incorrecto' }));
         return;
       }
     }
@@ -402,7 +402,7 @@ export default function EditProfileScreen() {
         {otpStep && (
           <View className="mb-4 p-4 rounded-xl border" style={{ backgroundColor: midnightEmber.screen.bg.sunken, borderColor: `${midnightEmber.accent[500]}4D` }}>
             <Text variant="bodySmall" color="primary" className="mb-2">
-              {td('profile.otp_sent', { phone: phone.trim(), defaultValue: 'Código enviado' })}
+              {td('profile.otp_sent', { phone: phone.trim(), defaultValue: 'Código enviado a {{phone}}' })}
             </Text>
             <Input
               label={td('profile.enter_otp', { defaultValue: 'Código de verificación' })}
@@ -428,7 +428,7 @@ export default function EditProfileScreen() {
                     : '--'}
                 </Text>
                 <Text variant="caption" color="primary" className="opacity-50">
-                  {td('earnings.rating', { defaultValue: 'Rating' })}
+                  {td('earnings.rating', { defaultValue: 'Tu calificación' })}
                 </Text>
               </View>
               <View className="items-center flex-1">
@@ -440,7 +440,7 @@ export default function EditProfileScreen() {
               <View className="items-center flex-1">
                 <Text variant="h4" color="accent">{driverProfile.total_rides_completed ?? driverProfile.total_rides ?? 0}</Text>
                 <Text variant="caption" color="primary" className="opacity-50">
-                  {td('trips_history.title', { defaultValue: 'Viajes' })}
+                  {td('trips_history.title', { defaultValue: 'Mis viajes' })}
                 </Text>
               </View>
             </View>
@@ -555,7 +555,7 @@ export default function EditProfileScreen() {
 
         {/* Save button */}
         <Button
-          title={otpStep ? td('profile.verify_phone', { defaultValue: 'Verificar y guardar' }) : t('save')}
+          title={otpStep ? td('profile.verify_phone', { defaultValue: 'Verificar teléfono' }) : t('save')}
           onPress={handleSave}
           loading={saving || sendingOtp}
           fullWidth

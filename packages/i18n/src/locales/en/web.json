@@ -461,7 +461,10 @@
     "request_now_aria": "Request a ride now",
     "error_page_title": "Couldn't load the booking",
     "error_page_body": "There was a problem loading this page. Try reloading it to get the latest version.",
-    "error_page_reload": "Reload page"
+    "error_page_reload": "Reload page",
+    "nearby_vehicles_one": "{{count}} vehicle nearby",
+    "nearby_vehicles_many": "{{count}} vehicles nearby",
+    "nearby_vehicles_other": "{{count}} vehicles nearby"
   },
   "privacy": {
     "title": "Privacy Policy",
@@ -1234,11 +1237,11 @@
     "wallet_body_before": "We processed your payment. Tap",
     "wallet_body_after": "to go back to the app and see the result.",
     "open_client_app": "Open in TriciGo",
-    "open_driver_app": "Open in TriciGo Conductor",
+    "open_driver_app": "Open in TriciGo Driver",
     "wallet_footnote": "If the app didn't open automatically, tap the button above or open it yourself — the balance is already in your account.",
     "driver_badge": "Driver",
     "documents_title": "Upload your document again from the app",
-    "documents_body_intro": "Documents are uploaded in the TriciGo Conductor app, from your phone. Open it, go to",
+    "documents_body_intro": "Documents are uploaded in the TriciGo Driver app, from your phone. Open it, go to",
     "documents_body_then": "and then",
     "documents_body_and_tap": ", and tap",
     "documents_reupload": "Re-upload document",

@@ -129,7 +129,7 @@ export default function DriverReviewsScreen() {
               await reviewService.reportReview(review.id, 'Reseña reportada como abusiva');
               Toast.show({ type: 'success', text1: t('review.reported_ok', { defaultValue: 'Reseña reportada' }) });
             } catch {
-              Toast.show({ type: 'error', text1: t('errors.generic', { defaultValue: 'Algo salió mal' }) });
+              Toast.show({ type: 'error', text1: t('errors.generic', { defaultValue: 'Ocurrió un error. Inténtalo de nuevo.' }) });
             }
           },
         },

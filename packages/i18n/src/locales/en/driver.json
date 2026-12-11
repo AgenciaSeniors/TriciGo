@@ -18,7 +18,7 @@
     "required_body": "You need to allow access to your location to receive rides. Turn on location in your device settings.",
     "required_ok": "Got it",
     "background_title": "Stay online in the background",
-    "background_body": "TriciGo Conductor uses your location in the background while you are online, so you keep receiving rides and the rider can watch you arrive in real time even when the app is minimized or the screen is off. With the \"Always\" / \"Allow all the time\" option, your connection can also come back by itself if the system closes the app.",
+    "background_body": "TriciGo Driver uses your location in the background while you are online, so you keep receiving rides and the rider can watch you arrive in real time even when the app is minimized or the screen is off. With the \"Always\" / \"Allow all the time\" option, your connection can also come back by itself if the system closes the app.",
     "background_later": "Later",
     "background_allow": "Allow"
   },
@@ -422,7 +422,8 @@
     "otp_input_a11y": "4-digit code",
     "pickup_photo_preview": "Pickup photo preview",
     "delivery_photo_preview": "Delivery photo preview",
-    "cargo_badge": "CARGO"
+    "cargo_badge": "CARGO",
+    "receipt_dialog_title": "TriciGo receipt"
   },
 
   "ride": {
@@ -720,7 +721,7 @@
     "error_year_invalid": "Invalid year",
     "error_color_required": "Color is required",
     "error_plate_invalid": "Invalid plate (format: X12345 or X123456)",
-    "error_capacity_invalid": "Capacity must be between 1 and 10",
+    "error_capacity_invalid": "Capacity must be between 1 and {{max}}.",
     "error_documents_incomplete": "Upload all required documents",
     "error_upload_failed": "Failed to upload document. Try again.",
     "preparing_profile": "Preparing your profile…",
@@ -814,7 +815,9 @@
     "vehicle_color_placeholder": "Blue",
     "cargo_length_placeholder": "L (cm)",
     "cargo_width_placeholder": "W (cm)",
-    "cargo_height_placeholder": "H (cm)"
+    "cargo_height_placeholder": "H (cm)",
+    "step_personal_short": "Your info",
+    "vehicle_details_title": "Vehicle details"
   },
 
   "chat": {
@@ -880,7 +883,8 @@
     "no_results_description": "No trips match the selected filters.",
     "no_trips_title": "You haven't made any trips yet",
     "no_trips_description": "Once you complete your first trip, it will show up here with all the details.",
-    "go_online_cta": "Go to Home"
+    "go_online_cta": "Go to Home",
+    "export_dialog_title": "Export history"
   },
 
   "pricing": {
@@ -1088,7 +1092,9 @@
     "no_vehicle": "No vehicle registered",
     "vehicle_model_placeholder": "Electric tricycle",
     "ticket_resolved_notice": "This ticket is resolved",
-    "ticket_closed_notice": "This ticket is closed"
+    "ticket_closed_notice": "This ticket is closed",
+    "referral_code_applied_title": "Code applied!",
+    "referral_enter_manually": "Enter code manually"
   },
 
   "wallet": {
@@ -1160,7 +1166,8 @@
     "recharge_pending": "Checking your payment…",
     "recharge_pending_hint": "We'll send you a notification when it's done.",
     "balance_title": "TriciCoin",
-    "recharge_charge_note": "You'll pay ${{charge}} USD (includes a ${{fee}} service fee)"
+    "recharge_charge_note": "You'll pay ${{charge}} USD (includes a ${{fee}} service fee)",
+    "export_dialog_title": "Export transactions"
   },
 
   "map": {
@@ -1293,7 +1300,7 @@
       "auto_standard": "Car",
       "triciclo_cargo": "Cargo"
     },
-    "request_intro": "Register your fleet so your drivers are linked automatically when they download TriciGo Conductor with their phone number.",
+    "request_intro": "Register your fleet so your drivers are linked automatically when they download TriciGo Driver with their phone number.",
     "request_fleet": "Fleet",
     "request_fleet_name": "Fleet name *",
     "request_fleet_name_placeholder": "E.g. TaxiHabana",
@@ -1416,7 +1423,8 @@
     "confirm_msg_rider": "You won't be matched with this passenger again.",
     "block_action": "Block",
     "blocked_ok_rider": "Passenger blocked",
-    "block_rider": "Block passenger"
+    "block_rider": "Block passenger",
+    "this_user_fallback": "this user"
   },
   "excess": {
     "reason_extra_stop": "The customer asked for an extra stop",

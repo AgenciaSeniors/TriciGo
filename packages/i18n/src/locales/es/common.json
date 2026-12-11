@@ -189,7 +189,7 @@
     "coming_soon": "Próximamente",
     "no_account": "Todavía no tienes TriciCoin",
     "request_recharge": "Solicitar recarga",
-    "recharge_success": "Solicitud de recarga enviada correctamente",
+    "recharge_success": "¡Recarga exitosa!",
     "recharge_amount": "Monto a recargar",
     "pending_recharges": "Recargas pendientes",
     "recharge_card": "Recargar con tarjeta",
@@ -584,7 +584,7 @@
 
   "trusted_contacts": {
     "phone_abroad_hint": "Si es de otro país, escribe + y el código del país.",
-    "title": "Contactos de Confianza",
+    "title": "Contactos de confianza",
     "desc": "Agrega personas que recibirán automáticamente un link para seguir tus viajes en tiempo real",
     "add_contact": "Agregar Contacto",
     "edit_contact": "Editar Contacto",

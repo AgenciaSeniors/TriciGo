@@ -422,7 +422,8 @@
     "otp_input_a11y": "OTP de 4 dígitos",
     "pickup_photo_preview": "Vista previa de la foto de recogida",
     "delivery_photo_preview": "Vista previa de la foto de entrega",
-    "cargo_badge": "CARGO"
+    "cargo_badge": "CARGO",
+    "receipt_dialog_title": "Recibo de TriciGo"
   },
 
   "ride": {
@@ -720,7 +721,7 @@
     "error_year_invalid": "Año inválido",
     "error_color_required": "El color es obligatorio",
     "error_plate_invalid": "Placa inválida (formato: X12345 o X123456)",
-    "error_capacity_invalid": "Capacidad debe ser entre 1 y 10",
+    "error_capacity_invalid": "La capacidad debe estar entre 1 y {{max}}.",
     "error_documents_incomplete": "Sube todos los documentos requeridos",
     "error_upload_failed": "Error al subir documento. Intenta de nuevo.",
     "preparing_profile": "Preparando tu perfil…",
@@ -814,7 +815,9 @@
     "vehicle_color_placeholder": "Azul",
     "cargo_length_placeholder": "L (cm)",
     "cargo_width_placeholder": "A (cm)",
-    "cargo_height_placeholder": "H (cm)"
+    "cargo_height_placeholder": "H (cm)",
+    "step_personal_short": "Tus datos",
+    "vehicle_details_title": "Detalles del vehículo"
   },
 
   "chat": {
@@ -880,7 +883,8 @@
     "no_results_description": "No hay viajes que coincidan con los filtros seleccionados.",
     "no_trips_title": "Aún no has hecho viajes",
     "no_trips_description": "Cuando completes tu primer viaje aparecerá aquí con todos los detalles.",
-    "go_online_cta": "Ir a Inicio"
+    "go_online_cta": "Ir a Inicio",
+    "export_dialog_title": "Exportar historial"
   },
 
   "pricing": {
@@ -1088,7 +1092,9 @@
     "no_vehicle": "No hay vehículo registrado",
     "vehicle_model_placeholder": "Triciclo Eléctrico",
     "ticket_resolved_notice": "Este ticket está resuelto",
-    "ticket_closed_notice": "Este ticket está cerrado"
+    "ticket_closed_notice": "Este ticket está cerrado",
+    "referral_code_applied_title": "¡Código aplicado!",
+    "referral_enter_manually": "Ingresar código manualmente"
   },
 
   "wallet": {
@@ -1160,7 +1166,8 @@
     "recharge_pending": "Verificando tu pago…",
     "recharge_pending_hint": "Te avisaremos por notificación cuando termine.",
     "balance_title": "TriciCoin",
-    "recharge_charge_note": "Pagarás ${{charge}} USD (incluye ${{fee}} de comisión de servicio)"
+    "recharge_charge_note": "Pagarás ${{charge}} USD (incluye ${{fee}} de comisión de servicio)",
+    "export_dialog_title": "Exportar movimientos"
   },
 
   "map": {
@@ -1416,7 +1423,8 @@
     "confirm_msg_rider": "No volverás a emparejarte con este pasajero en el futuro.",
     "block_action": "Bloquear",
     "blocked_ok_rider": "Pasajero bloqueado",
-    "block_rider": "Bloquear pasajero"
+    "block_rider": "Bloquear pasajero",
+    "this_user_fallback": "este usuario"
   },
   "excess": {
     "reason_extra_stop": "El cliente pidió una parada extra",

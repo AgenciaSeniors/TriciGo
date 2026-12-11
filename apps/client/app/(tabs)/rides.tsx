@@ -177,8 +177,8 @@ function WebRidesScreen() {
 
   const filterTabs: { key: WebFilterTab; label: string }[] = useMemo(() => [
     { key: 'all', label: t('rider:rides_history.all_statuses', { defaultValue: 'Todos' }) },
-    { key: 'completed', label: t('rider:rides_history.completed', { defaultValue: 'Completados' }) },
-    { key: 'canceled', label: t('rider:rides_history.canceled', { defaultValue: 'Cancelados' }) },
+    { key: 'completed', label: t('rider:rides_history.completed', { defaultValue: 'Completado' }) },
+    { key: 'canceled', label: t('rider:rides_history.canceled', { defaultValue: 'Cancelado' }) },
   ], [t]);
 
   const webLabel = (labels: Record<string, { labelKey: string; defaultLabel: string }>, value: string) => {
@@ -198,7 +198,7 @@ function WebRidesScreen() {
 
       <div style={{ maxWidth: 560, margin: '0 auto', padding: '24px 20px' }}>
         <h1 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: 800, marginBottom: 20, color: c.text }}>
-          {t('rider:rides_history.title', { defaultValue: 'Historial de viajes' })}
+          {t('rider:rides_history.title', { defaultValue: 'Mis viajes' })}
         </h1>
 
         {/* Filter tabs — identical to web */}
@@ -461,7 +461,7 @@ function WebRidesScreen() {
                   opacity: loadingMore ? 0.5 : 1,
                 }}
               >
-                {loadingMore ? 'Cargando...' : t('rider:rides_history.load_more', { defaultValue: 'Cargar más viajes' })}
+                {loadingMore ? 'Cargando...' : t('rider:rides_history.load_more', { defaultValue: 'Cargar más' })}
               </button>
             )}
           </div>
@@ -653,7 +653,7 @@ function NativeRidesScreen() {
       const csv = generateHistoryCSV(rides.map((r) => ({ ...r, pickup_address: shownAddress(r.pickup_address), dropoff_address: shownAddress(r.dropoff_address) })), 'es');
       const fileUri = cacheDir + 'historial_viajes.csv';
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar historial' });
+      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: t('rides_history.export_dialog_title', { defaultValue: 'Exportar historial' }) });
     } catch (err) {
       logger.error('Error exporting CSV', { error: String(err) });
     }
@@ -873,7 +873,7 @@ function NativeRidesScreen() {
                 pressed && { transform: [{ scale: 0.94 }] },
               ]}
               accessibilityRole="button"
-              accessibilityLabel={t('rides_history.export_csv', { defaultValue: 'Export CSV' })}
+              accessibilityLabel={t('rides_history.export_csv', { defaultValue: 'Exportar CSV' })}
             >
               <Ionicons name="download-outline" size={18} color={tokens.ink.secondary} />
             </Pressable>

@@ -392,7 +392,7 @@ export function RideCompleteView() {
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       stage = 'share';
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Recibo TriciGo' });
+        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: t('ride.receipt_dialog_title', { defaultValue: 'Recibo de TriciGo' }) });
       } else {
         // Print succeeded but Sharing is unavailable on this device.
         // BUG-291: tell the rider the PDF was generated so they don't
@@ -763,9 +763,9 @@ export function RideCompleteView() {
             }}
             className="mb-4"
             accessibilityRole="button"
-            accessibilityLabel={t('ride.skip_rating', { defaultValue: 'Omitir por ahora' })}
+            accessibilityLabel={t('ride.skip_rating', { defaultValue: 'Omitir' })}
           >
-            <Text variant="bodySmall" color="tertiary" className="text-center mt-2">{t('ride.skip_rating', { defaultValue: 'Omitir por ahora' })}</Text>
+            <Text variant="bodySmall" color="tertiary" className="text-center mt-2">{t('ride.skip_rating', { defaultValue: 'Omitir' })}</Text>
           </Pressable>
 
           {/* Tip section (alongside rating). Percentage chips compute the
@@ -831,11 +831,11 @@ export function RideCompleteView() {
                   className="flex-row items-center justify-center gap-1 mt-2 py-2"
                   accessibilityRole="button"
                   accessibilityState={{ expanded: customTipOpen }}
-                  accessibilityLabel={t('ride.tip_custom', { defaultValue: 'Otro monto' })}
+                  accessibilityLabel={t('ride.tip_custom', { defaultValue: 'Otra cantidad' })}
                 >
                   <Ionicons name={customTipOpen ? 'chevron-up' : 'add'} size={14} color={isDark ? darkColors.text.secondary : '#888888'} />
                   <Text variant="bodySmall" color="secondary">
-                    {t('ride.tip_custom', { defaultValue: 'Otro monto' })}
+                    {t('ride.tip_custom', { defaultValue: 'Otra cantidad' })}
                   </Text>
                 </Pressable>
               )}

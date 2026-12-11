@@ -189,7 +189,7 @@
     "coming_soon": "Em breve",
     "no_account": "Você ainda não tem TriciCoin",
     "request_recharge": "Solicitar recarga",
-    "recharge_success": "Solicitação de recarga enviada com sucesso",
+    "recharge_success": "Recarga realizada com sucesso!",
     "recharge_amount": "Valor da recarga",
     "pending_recharges": "Recargas pendentes",
     "recharge_card": "Recarregar com cartão",
@@ -287,7 +287,7 @@
     "email_optional": "E-mail (opcional)",
     "logout_confirm_title": "Sair",
     "logout_confirm_msg": "Tem certeza de que quer sair?",
-    "driver_app_name": "TriciGo Conductor",
+    "driver_app_name": "TriciGo Motorista",
     "title": "Perfil",
     "complete_title": "Complete seu perfil",
     "complete_subtitle": "Precisamos do seu nome para os motoristas saberem quem é você",
@@ -584,7 +584,7 @@
 
   "trusted_contacts": {
     "phone_abroad_hint": "Se for de outro país, digite + e o código do país.",
-    "title": "Contatos de Confiança",
+    "title": "Contatos de confiança",
     "desc": "Adicione pessoas que receberão automaticamente um link para acompanhar suas viagens em tempo real",
     "add_contact": "Adicionar Contato",
     "edit_contact": "Editar Contato",

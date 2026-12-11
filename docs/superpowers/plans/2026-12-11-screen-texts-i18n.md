@@ -42,6 +42,16 @@ The guard's allowlist names each one with its reason:
 4. **Maps of labels** (`REASON_LABELS`, `STATUS_LABELS`, service names): the map holds keys (`labelKey`), as the TG-92 rule for constants asks, or the existing keyed call keeps the map as its default and the map goes in the allowlist.
 5. **Docs.** CLAUDE.md, § "Claves i18n": the guard and its allowlist, and the line "No revisa … el texto en español escrito fuera de `t()`" goes.
 
+## Defaults that differ from the Spanish of their key
+
+Measured on `origin/master` (a0390555) while setting up the guard: 199 calls pass a plain `defaultValue` that is not the Spanish text of their key (76 passenger, 66 driver, 57 web). TG-92 compared the defaults of the keys it added; these keys existed before it. With the key in es the default never shows, so the screen shows the locale text, and in some places that text does not fit:
+
+- `common:errors.generic` used as a title with the default "Error" shows "Algo salió mal. Inténtalo de nuevo." as the title;
+- `common:block.this_user` is used inside a sentence with the default "este usuario" and shows "Usuario";
+- `common:profile.about_description` in the driver app has a default about the "Tríplice Fronteira", which shows nowhere but misleads whoever reads the code.
+
+Each one is read in its place: a stale default takes the Spanish of its key; a call that needs another text gets a key of its own (the TG-92 rule "two texts are two keys"). Then `checkDefaults` (`@tricigo/screen-test/i18n-keys`) runs in each app's `i18nKeys.test.ts`, so a default and its Spanish cannot drift apart again. These calls are in the same files as the texts above, so they go in this branch: a separate PR would conflict with it.
+
 ## Order
 
 1. Scanner and its tests; the three app tests, red with today's code.

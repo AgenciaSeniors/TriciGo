@@ -461,7 +461,10 @@
     "request_now_aria": "Solicitar viaje ahora",
     "error_page_title": "Error al cargar la reserva",
     "error_page_body": "Hubo un problema cargando esta página. Intenta recargar para obtener la versión más reciente.",
-    "error_page_reload": "Recargar página"
+    "error_page_reload": "Recargar página",
+    "nearby_vehicles_one": "{{count}} vehículo cerca",
+    "nearby_vehicles_many": "{{count}} vehículos cerca",
+    "nearby_vehicles_other": "{{count}} vehículos cerca"
   },
   "privacy": {
     "title": "Política de Privacidad",

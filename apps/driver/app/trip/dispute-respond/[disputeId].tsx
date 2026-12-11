@@ -80,7 +80,7 @@ export default function DisputeRespondScreen() {
             {t('dispute.responded_description')}
           </Text>
           <Button
-            title={t('trip.back_to_home')}
+            title={t('common:back', { defaultValue: 'Volver' })}
             variant="primary"
             size="lg"
             fullWidth
@@ -96,7 +96,7 @@ export default function DisputeRespondScreen() {
       <View className="pt-4 pb-8">
         {/* Header */}
         <Pressable onPress={() => router.back()} className="mb-4">
-          <Text variant="body" color="accent">← {t('trip.back_to_home', { defaultValue: 'Volver' })}</Text>
+          <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
         </Pressable>
 
         <Text variant="h3" color="primary" className="mb-6">{t('dispute.respond')}</Text>

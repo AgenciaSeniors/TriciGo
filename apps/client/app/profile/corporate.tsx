@@ -176,7 +176,7 @@ export default function CorporateProfileScreen() {
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
       Alert.alert(
-        t('common:error', { defaultValue: 'Error' }),
+        t('common:errors.generic_title', { defaultValue: 'Error' }),
         code === 'USER_NOT_FOUND'
           ? t('corporate.employee_not_found', { defaultValue: 'No hay ninguna cuenta TriciGo con ese teléfono confirmado.' })
           : code === 'EMPLOYEE_ALREADY_EXISTS'
@@ -203,7 +203,7 @@ export default function CorporateProfileScreen() {
               await corporateService.removeEmployee(expandedAccountId, empUserId);
               await loadEmployees(expandedAccountId);
             } catch (err) {
-              Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+              Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
             }
           },
         },
@@ -299,7 +299,7 @@ export default function CorporateProfileScreen() {
         Alert.alert('PDF', t('corporate.invoice_saved', { defaultValue: 'Factura generada' }));
       }
     } catch (err) {
-      Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setGeneratingInvoice(false);
     }
@@ -335,7 +335,7 @@ export default function CorporateProfileScreen() {
     const amountUsd = parseFloat(rechargeAmount.trim());
     if (!Number.isFinite(amountUsd) || amountUsd < 100 || amountUsd > 10000) {
       Alert.alert(
-        t('common:error', { defaultValue: 'Error' }),
+        t('common:errors.generic_title', { defaultValue: 'Error' }),
         t('corporate.recharge_invalid_range', { defaultValue: 'Monto inválido (rango: $100–$10,000 USD)' }),
       );
       return;
@@ -385,7 +385,7 @@ export default function CorporateProfileScreen() {
         await refreshBilling(accountId);
       } else if (final.status === 'failed') {
         Alert.alert(
-          t('common:error', { defaultValue: 'Error' }),
+          t('common:errors.generic_title', { defaultValue: 'Error' }),
           t('corporate.recharge_failed', { defaultValue: 'El pago no se procesó.' }),
         );
       } else {
@@ -395,7 +395,7 @@ export default function CorporateProfileScreen() {
         );
       }
     } catch (err) {
-      Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setRecharging(false);
     }
@@ -504,7 +504,7 @@ export default function CorporateProfileScreen() {
       setPolicyExpanded(null);
       refetchAccounts();
     } catch (err) {
-      Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setSavingPolicy(false);
     }

@@ -146,7 +146,7 @@ export default function TicketDetailPage() {
             )}
             {messages.length === 0 && !ticket?.description ? (
               <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem', textAlign: 'center', padding: '2rem' }}>
-                {t('profile.ticket_no_messages', { defaultValue: 'Sin mensajes todavía.' })}
+                {t('profile.ticket_no_messages', { defaultValue: 'No hay mensajes aún. Escribe el primero.' })}
               </p>
             ) : (
               messages.map((m) => {
@@ -162,7 +162,7 @@ export default function TicketDetailPage() {
                     }}>
                       {m.is_admin && (
                         <p style={{ margin: '0 0 0.2rem', fontSize: '0.7rem', fontWeight: 700, color: 'var(--info, #3B82F6)' }}>
-                          {t('profile.support_label', { defaultValue: 'Soporte TriciGo' })}
+                          {t('profile.support_label', { defaultValue: 'Soporte' })}
                         </p>
                       )}
                       <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.4 }}>{m.message}</p>

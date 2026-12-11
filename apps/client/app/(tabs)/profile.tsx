@@ -99,7 +99,7 @@ function WebProfileScreen() {
     {
       title: t('profile.section_business', { defaultValue: 'Negocios' }),
       items: [
-        { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Cuentas corporativas' }), href: '/profile/corporate', iconBg: 'neutral' as const },
+        { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Corporativo' }), href: '/profile/corporate', iconBg: 'neutral' as const },
       ],
     },
     {

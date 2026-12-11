@@ -1702,13 +1702,13 @@ export default function BookPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
                 <span style={{ fontSize: '1.25rem' }}>📦</span>
                 <div>
-                  <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('book.delivery_title', { defaultValue: 'Datos del envío' })}</div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('book.delivery_title', { defaultValue: 'Detalles del envío' })}</div>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>{t('book.delivery_subtitle', { defaultValue: 'Completa los datos del destinatario' })}</div>
                 </div>
               </div>
               {/* Vehicle selector for delivery */}
               <div id={DELIVERY_FIELD_IDS.vehicle} tabIndex={-1} style={{ marginBottom: '0.75rem', outline: 'none' }}>
-                <label style={labelStyle}>{t('book.delivery_choose_vehicle', { defaultValue: 'Vehículo para el envío' })} *</label>
+                <label style={labelStyle}>{t('book.delivery_choose_vehicle', { defaultValue: 'Elige vehículo para tu envío' })} *</label>
                 <DeliveryVehiclePicker
                   selected={deliveryVehicle}
                   onSelect={setDeliveryVehicle}
@@ -1729,7 +1729,7 @@ export default function BookPage() {
                 {/* Recipient row */}
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <div style={{ flex: 1 }}>
-                    <label htmlFor="delivery-recipient-name" style={labelStyle}>{t('book.delivery_recipient_name', { defaultValue: 'Destinatario' })} *</label>
+                    <label htmlFor="delivery-recipient-name" style={labelStyle}>{t('book.delivery_recipient_name', { defaultValue: 'Nombre destinatario' })} *</label>
                     <input id="delivery-recipient-name" type="text" value={deliveryDetails.recipient_name} maxLength={DELIVERY_MAX_RECIPIENT_NAME}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, recipient_name: e.target.value }))}
                       placeholder={t('book.delivery_recipient_name_ph', { defaultValue: 'Nombre completo' })}
@@ -1739,7 +1739,7 @@ export default function BookPage() {
                     {fieldError('recipient_name')}
                   </div>
                   <div style={{ flex: 1 }}>
-                    <label htmlFor="delivery-recipient-phone" style={labelStyle}>{t('book.delivery_recipient_phone', { defaultValue: 'Teléfono' })} *</label>
+                    <label htmlFor="delivery-recipient-phone" style={labelStyle}>{t('book.delivery_recipient_phone', { defaultValue: 'Teléfono destinatario' })} *</label>
                     <input id="delivery-recipient-phone" type="tel" value={deliveryDetails.recipient_phone}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, recipient_phone: e.target.value }))}
                       placeholder={t('book.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
@@ -2127,7 +2127,7 @@ export default function BookPage() {
           {/* ═══ Promo code (W1.3) ═══ */}
           <div style={{ marginTop: '0.75rem' }}>
             <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              {t('book.promo_question', { defaultValue: 'Código promocional' })}
+              {t('book.promo_question', { defaultValue: '¿Tienes un código promo?' })}
             </label>
             <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
               <input
@@ -2135,7 +2135,7 @@ export default function BookPage() {
                 value={promoCode}
                 onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); promoReqRef.current++; setPromoResult(null); }}
                 placeholder={t('book.promo_placeholder', { defaultValue: 'Ingresa tu código' })}
-                aria-label={t('book.promo_question', { defaultValue: 'Código promocional' })}
+                aria-label={t('book.promo_question', { defaultValue: '¿Tienes un código promo?' })}
                 disabled={promoResult?.valid === true && !showsSignupPromo}
                 style={{
                   flex: 1,
@@ -2390,7 +2390,7 @@ export default function BookPage() {
               {isRequesting
                 ? t('book.requesting')
                 : selectedEstimate
-                  ? `${t('book.request_ride', { defaultValue: 'Solicitar' })} ${serviceLabel(serviceType)} · ${formatPrice(displayFareCup, displayFareTrc)}`
+                  ? t('rider:home.web_request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Solicitar {{service}} · {{price}}' })
                   : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
               }
             </button>
@@ -2451,7 +2451,7 @@ export default function BookPage() {
             {isRequesting
               ? t('book.requesting')
               : selectedEstimate
-                ? `${t('book.request_ride', { defaultValue: 'Solicitar' })} ${serviceLabel(serviceType)} \u00b7 ${formatPrice(displayFareCup, displayFareTrc)}`
+                ? t('rider:home.web_request_service', { service: serviceLabel(serviceType), price: formatPrice(displayFareCup, displayFareTrc), defaultValue: 'Solicitar {{service}} · {{price}}' })
                 : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
             }
           </button>

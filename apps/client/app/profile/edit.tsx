@@ -89,8 +89,8 @@ export default function EditProfileScreen() {
       if (!asset.width || !asset.height) {
         // Fallback: shouldn't happen, but if dimensions are missing we abort.
         Alert.alert(
-          t('error', { defaultValue: 'Error' }),
-          t('errors.profile_upload_failed', {
+          t('errors.generic_title', { defaultValue: 'Error' }),
+          t('rider:profile.photo_process_failed', {
             defaultValue: 'No se pudo procesar la imagen. Intenta otra vez.',
           }),
         );
@@ -106,10 +106,10 @@ export default function EditProfileScreen() {
       const msg = String((err as { message?: string } | undefined)?.message ?? err ?? '');
       console.error('[ProfileEdit] Image pick failed:', pickErrorCode(err));
       Alert.alert(
-        t('error', { defaultValue: 'Error' }),
+        t('errors.generic_title', { defaultValue: 'Error' }),
         isUnreadablePickedPhoto(err)
           ? t('errors.photo_unreadable')
-          : t('errors.profile_upload_failed', {
+          : t('rider:profile.photo_open_failed', {
               defaultValue: 'No se pudo abrir la imagen. Intenta otra vez.',
             }) + (msg ? `\n\n${msg}` : ''),
       );
@@ -132,9 +132,9 @@ export default function EditProfileScreen() {
       const msg = String((err as { message?: string } | undefined)?.message ?? err ?? '');
       console.error('[ProfileEdit] Avatar upload failed:', msg);
       Alert.alert(
-        t('error', { defaultValue: 'Error' }),
+        t('errors.generic_title', { defaultValue: 'Error' }),
         t('errors.profile_upload_failed', {
-          defaultValue: 'No se pudo subir la foto. Intenta con una imagen más pequeña.',
+          defaultValue: 'Error al subir la foto',
         }) + (msg ? `\n\n${msg}` : ''),
       );
     } finally {

@@ -285,7 +285,7 @@ export default function DocumentsScreen() {
         ) : documents.length === 0 ? (
           <EmptyState
             icon="document-text-outline"
-            title={t('verification.no_documents', { defaultValue: 'No hay documentos' })}
+            title={t('verification.no_documents', { defaultValue: 'No hay documentos cargados' })}
             description={t('verification.no_documents_desc', { defaultValue: 'Aún no has cargado documentos de verificación' })}
           />
         ) : (

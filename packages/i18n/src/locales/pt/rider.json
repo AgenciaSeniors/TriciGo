@@ -326,7 +326,7 @@
     "duration": "Duração",
     "distance": "Distância",
     "cancel_ride": "Cancelar viagem",
-    "cancel_confirm": "Tem certeza que deseja cancelar a viagem?",
+    "cancel_confirm": "Sim, cancelar",
     "cancel_penalty_warning": "Será aplicada uma penalidade de {{amount}} CUP",
     "cancel_penalty_applied": "Foi aplicada uma penalidade de {{amount}} CUP",
     "cancel_no_penalty": "Sem penalidade",
@@ -759,7 +759,8 @@
     "mixed_cash_pct": "Dinheiro: {{pct}}%",
     "mixed_split_amounts": "{{wallet}} carteira + {{cash}} dinheiro",
     "promo_discount_applied_exclaim": "Desconto de {{amount}} aplicado!",
-    "submit_review_hint": "Enviar a avaliação ao motorista"
+    "submit_review_hint": "Enviar a avaliação ao motorista",
+    "receipt_dialog_title": "Recibo do TriciGo"
   },
 
   "dispute": {
@@ -962,7 +963,8 @@
     "empty_completed_title": "Nenhuma viagem concluída",
     "empty_canceled_title": "Nenhuma viagem cancelada",
     "empty_all_body": "Quando você concluir uma viagem, ela aparecerá aqui com todos os detalhes.",
-    "empty_filter_body": "Nenhuma viagem com este filtro."
+    "empty_filter_body": "Nenhuma viagem com este filtro.",
+    "export_dialog_title": "Exportar histórico"
   },
 
   "nearby": {
@@ -1276,7 +1278,8 @@
     "referral_applied_title": "Código de indicação aplicado!",
     "referral_applied_body": "Seu bônus foi creditado.",
     "promo_saved_title": "Código promocional salvo",
-    "promo_saved_body": "Será aplicado na sua próxima viagem."
+    "promo_saved_body": "Será aplicado na sua próxima viagem.",
+    "referral_enter_manually": "Inserir código manualmente"
   },
   "web": {
     "ride_load_error": "Erro ao carregar a viagem",
@@ -1285,5 +1288,12 @@
   "auth": {
     "phone_placeholder_local": "5XXXXXXX ou 6XXXXXXX",
     "resend_code_countdown": "Reenviar código ({{seconds}}s)"
+  },
+  "block": {
+    "this_user_in_sentence": "este usuário"
+  },
+  "profile": {
+    "photo_process_failed": "Não foi possível processar a imagem. Tente novamente.",
+    "photo_open_failed": "Não foi possível abrir a imagem. Tente novamente."
   }
 }

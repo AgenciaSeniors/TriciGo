@@ -70,6 +70,7 @@ const ALLOWED: Allowed[] = [
   { text: 'km', file: 'src/components/RideCompleteView.tsx', reason: 'unit (kilometres)' },
   { text: 'min', file: 'src/components/RideCompleteView.tsx', reason: 'unit (minutes)' },
   { text: 'SOS activado por pasajero durante viaje', file: 'src/components/SafetySheet.tsx', reason: 'SOS description sent to the server; the team reads it' },
+  { text: 'TriciGo', file: 'src/components/WebActiveRideView.tsx', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'e/', file: 'src/components/WebAddressInput.tsx', reason: 'Cuban address form \'X e/ Y y Z\': the row shows the exact address that is searched and saved, which the driver reads' },
   { text: 'Local', file: 'src/components/WebAddressInput.tsx', reason: 'source tag of a result from our own places, the same word in es, en and pt' },
   { text: 'y', file: 'src/components/WebAddressInput.tsx', reason: 'Cuban address form \'X e/ Y y Z\': the row shows the exact address that is searched and saved, which the driver reads' },

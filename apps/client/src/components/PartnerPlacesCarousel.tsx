@@ -54,7 +54,7 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
         fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 10, letterSpacing: 2,
         color: tokens.ink.subtle, marginBottom: 8,
       }}>
-        {t('home.partner_places_label', { defaultValue: 'LUGARES CON BENEFICIO' })}
+        {t('home.partner_places_label', { defaultValue: 'LUGARES CON DESCUENTO' })}
       </Text>
 
       {/* One card per swipe. `pagingEnabled` is deliberately NOT set: it snaps

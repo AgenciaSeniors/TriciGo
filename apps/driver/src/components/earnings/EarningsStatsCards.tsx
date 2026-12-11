@@ -163,7 +163,7 @@ export function EarningsStatsCards({
             variant="badge"
             style={{ color: midnightEmber.screen.text.secondary }}
           >
-            {stats.completedCount} {t('earnings.total_trips', { defaultValue: 'viajes' }).toLowerCase()}
+            {stats.completedCount} {t('earnings.total_trips', { defaultValue: 'Viajes completados' }).toLowerCase()}
           </Text>
 
           {stats.totalHours > 0 && (

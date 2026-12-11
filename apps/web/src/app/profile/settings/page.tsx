@@ -271,7 +271,7 @@ export default function SettingsPage() {
           vive en customer_profiles.default_payment_method, no en el auth user). */}
       <div style={{ marginBottom: '2rem' }}>
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-          {t('profile.payment_method', { defaultValue: 'Método de pago' })}
+          {t('profile.payment_method', { defaultValue: 'Método de pago predeterminado' })}
         </h2>
         <div style={{ background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', overflow: 'hidden', display: 'flex' }}>
           {PAYMENT_METHODS.map((method) => {
@@ -394,7 +394,7 @@ export default function SettingsPage() {
           }}>
             <div>
               <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('web.sms', { defaultValue: 'SMS' })}</p>
-              <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.sms_updates', { defaultValue: 'Actualizaciones por mensaje de texto' })}</p>
+              <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.sms_updates', { defaultValue: 'Avisos de tus viajes por mensaje de texto' })}</p>
             </div>
             <button type="button" role="switch" aria-checked={smsNotifications} aria-label={t('web.sms')} onClick={handleToggleSms} disabled={prefsLoading} style={toggleStyle(smsNotifications)}>
               <div style={toggleKnobStyle(smsNotifications)} />
@@ -431,7 +431,7 @@ export default function SettingsPage() {
           href="/account/delete"
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1rem 1.25rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid rgba(239,68,68,0.3)', textDecoration: 'none', color: 'var(--error, #dc2626)', fontSize: '0.95rem', fontWeight: 600 }}
         >
-          {t('profile.delete_account', { defaultValue: 'Eliminar mi cuenta' })}
+          {t('profile.delete_account', { defaultValue: 'Eliminar cuenta' })}
           <span aria-hidden="true">›</span>
         </Link>
       </div>

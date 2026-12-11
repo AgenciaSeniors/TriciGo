@@ -129,11 +129,11 @@ export default function TrustedContactsPage() {
     } catch (err: any) {
       console.error('Error adding trusted contact:', err);
       if (err?.message === 'Maximum contacts reached') {
-        alert(t('web.max_contacts_reached', { defaultValue: 'Máximo de contactos alcanzado ({{max}}).', max: MAX_CONTACTS }));
+        alert(t('web.max_contacts_reached', { defaultValue: 'Has alcanzado el máximo de {{max}} contactos.', max: MAX_CONTACTS }));
       } else if (err?.message?.includes('duplicate')) {
         alert(t('web.duplicate_contact', { defaultValue: 'Este contacto ya existe. Verifica el número de teléfono.' }));
       } else {
-        alert(t('web.add_contact_error', { defaultValue: 'Error al agregar contacto: {{error}}', error: err?.message || t('web.unknown_error', { defaultValue: 'Error desconocido. Intenta de nuevo.' }) }));
+        alert(t('web.add_contact_error', { defaultValue: 'Error al agregar contacto: {{error}}', error: err?.message || t('web.unknown_error', { defaultValue: 'Error desconocido' }) }));
       }
     } finally {
       setAdding(false);
@@ -304,7 +304,7 @@ export default function TrustedContactsPage() {
           </div>
 
           <div style={{ marginBottom: '1rem' }}>
-            <label htmlFor="tc-email" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.email_optional', { defaultValue: 'Email (opcional)' })}</label>
+            <label htmlFor="tc-email" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.email_optional', { defaultValue: 'Correo (opcional)' })}</label>
             <input
               id="tc-email"
               type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)}

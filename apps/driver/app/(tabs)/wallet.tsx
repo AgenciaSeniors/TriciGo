@@ -265,7 +265,7 @@ export default function WalletScreen() {
       const today = new Date().toISOString().slice(0, 10);
       const fileUri = `${cacheDir}tricigo-wallet-${today}.csv`;
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar wallet' });
+      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: t('wallet.export_dialog_title', { defaultValue: 'Exportar movimientos' }) });
     } catch (err) {
       console.error('Error exporting wallet CSV:', err);
       Alert.alert(

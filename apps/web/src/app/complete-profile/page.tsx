@@ -111,7 +111,7 @@ export default function CompleteProfilePage() {
       // sends an account without a phone to /verify-phone.
       router.push(updated && !updated.phone ? '/verify-phone' : popReturnTo() ?? '/book');
     } catch {
-      setError(t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+      setError(t('errors.generic', { defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }));
     } finally {
       setSaving(false);
     }

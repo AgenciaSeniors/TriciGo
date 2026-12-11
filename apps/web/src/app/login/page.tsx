@@ -569,7 +569,7 @@ export default function LoginPage() {
             </button>
             {resendConfirm && (
               <p style={{ color: 'var(--success, #16a34a)', fontSize: '0.8rem', textAlign: 'center', margin: 0 }}>
-                {t('auth.resend_success_body', { defaultValue: 'Código reenviado. Revisa tus mensajes.' })}
+                {t('auth.resend_success_body', { defaultValue: 'Revisa los mensajes del teléfono.' })}
               </p>
             )}
             <button

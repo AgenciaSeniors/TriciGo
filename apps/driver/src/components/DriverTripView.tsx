@@ -122,8 +122,8 @@ function useActionLabels(): Partial<Record<RideStatus, string>> {
     accepted: t('trip.action_en_route', { defaultValue: 'Voy en camino' }),
     driver_en_route: t('trip.action_arrived', { defaultValue: 'Llegué al pasajero' }),
     arrived_at_pickup: t('trip.action_start', { defaultValue: 'Iniciar viaje' }),
-    in_progress: t('trip.action_arrived_destination', { defaultValue: 'Llegué' }),
-    arrived_at_destination: t('trip.action_finish', { defaultValue: 'Finalizar' }),
+    in_progress: t('trip.action_arrived_destination', { defaultValue: 'Llegué al destino' }),
+    arrived_at_destination: t('trip.action_finish', { defaultValue: 'Finalizar viaje' }),
   };
 }
 

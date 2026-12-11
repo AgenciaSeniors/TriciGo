@@ -2670,7 +2670,7 @@ function IdleView() {
           label={t('home.balance_label', { defaultValue: 'Saldo disponible' })}
           note={
             homeBalance.kind === 'cached'
-              ? t('home.balance_last_known', { defaultValue: 'Último saldo conocido. Sin conexión.' })
+              ? t('home.balance_last_known', { defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
               : homeBalance.kind === 'unavailable'
                 ? t('home.balance_unavailable', { defaultValue: 'Sin datos de saldo. Revisa tu conexión.' })
                 : undefined
@@ -4406,7 +4406,7 @@ function SelectingView({ openPicker }: {
                       <ActivityIndicator
                         size="small"
                         color={colors.brand.orange}
-                        accessibilityLabel={t('home.calculating', { defaultValue: 'Calculando tarifa...' })}
+                        accessibilityLabel={t('home.calculating', { defaultValue: 'Calculando...' })}
                       />
                     ) : null}
                   </View>
@@ -4877,11 +4877,11 @@ function SelectingView({ openPicker }: {
                 : ctaState.kind === 'too_close'
                 ? t('ride.too_close_cta', { defaultValue: 'La recogida y el destino están muy cerca' })
                 : ctaState.kind === 'calculating'
-                  ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
+                  ? t('home.calculating', { defaultValue: 'Calculando...' })
                   : ctaState.kind === 'no_price'
                     ? t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' })
                     : selectedEstimate
-                      ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
+                      ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${t('ride.request', { defaultValue: 'Solicitar viaje' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
                       : t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
             }
             size="lg"
@@ -5202,7 +5202,7 @@ function ReviewingView() {
               {t('home.surge_active_label', { defaultValue: 'Recargo por mal tiempo' })} (x{fareEstimate.surge_multiplier})
             </Text>
             <Text variant="caption" style={{ color: '#92400E' }}>
-              {t('home.surge_explanation', { defaultValue: 'Los precios suben temporalmente por el mal tiempo (lluvia, tormenta o frío).' })}
+              {t('home.surge_explanation', { defaultValue: 'Los precios suben temporalmente por el mal tiempo (lluvia, tormenta o frío)' })}
             </Text>
           </View>
         </View>
@@ -5475,7 +5475,7 @@ function ReviewingView() {
               <View className="flex-row gap-2">
                 <View className="flex-1">
                   <Input
-                    placeholder={t('ride.promo_code_label', { defaultValue: 'Ingresa tu código' })}
+                    placeholder={t('ride.promo_code_placeholder', { defaultValue: 'Ingresa tu código' })}
                     value={promoCode}
                     onChangeText={setPromoCode}
                     autoCapitalize="characters"
@@ -5878,7 +5878,7 @@ function SearchingView() {
       return t('home.searching_offline', { defaultValue: 'Sin conexión. Seguimos buscando unos minutos; verás al conductor cuando vuelva la red.' });
     }
     if (showExpandingMsg) {
-      return t('home.expanding_moment', { defaultValue: 'Ampliando búsqueda…' });
+      return t('home.expanding_moment', { defaultValue: 'Ampliando la búsqueda, un momento...' });
     }
     const pending = shownDriverCount;
     if (pending > 0) {

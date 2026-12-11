@@ -448,12 +448,12 @@ function SheetContent({
           icon="navigate"
           message={t('home.high_demand_zone', {
             seconds: navCountdown,
-            defaultValue: 'Navegando a zona en {{seconds}}s',
+            defaultValue: 'Navegando a zona con alta demanda en {{seconds}}s',
           })}
           subtitle={t('home.active_zone_nearby', {
             distance: nearestHotZone.distance,
           })}
-          actionLabel={t('home.stay_here', { defaultValue: 'Quedar' })}
+          actionLabel={t('home.stay_here', { defaultValue: 'Quedarme aquí' })}
           onActionPress={onCancelAutoNav}
           palette={palette}
         />
@@ -603,7 +603,7 @@ function SheetContent({
                 }}
               >
                 {toggling
-                  ? t('home.connecting', { defaultValue: 'Conectando…' })
+                  ? t('home.connecting', { defaultValue: 'Conectando...' })
                   : t('home.go_online', { defaultValue: 'Conectarme' })}
               </RNText>
             </LinearGradient>
@@ -682,7 +682,7 @@ function SheetContent({
               marginBottom: 6,
             }}
           >
-            {t('home.earnings_today_label', { defaultValue: 'Hoy' })}
+            {t('home.earnings_today_label', { defaultValue: 'HOY' })}
           </RNText>
           <RNText
             style={{
@@ -833,7 +833,7 @@ function SheetContent({
                   marginBottom: 4,
                 }}
               >
-                {t('home.suggestion_label', { defaultValue: 'Sugerencia' })}
+                {t('home.suggestion_label', { defaultValue: 'SUGERENCIA' })}
               </RNText>
               <RNText
                 style={{
@@ -922,7 +922,7 @@ function SheetContent({
                 }}
               >
                 {toggling
-                  ? t('home.disconnecting', { defaultValue: 'Desconectando…' })
+                  ? t('home.disconnecting', { defaultValue: 'Desconectando...' })
                   : t('home.disconnect', { defaultValue: 'Desconectar' })}
               </RNText>
             </Pressable>

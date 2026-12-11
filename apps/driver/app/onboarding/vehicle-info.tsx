@@ -27,7 +27,7 @@ import { PACKAGE_CATEGORIES } from '@tricigo/types';
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
@@ -163,7 +163,7 @@ export default function VehicleInfoScreen() {
     if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid');
     const c = parseInt(capacity, 10);
     const maxCap = selectedConfig?.maxCapacity || 4;
-    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid');
+    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid', { max: maxCap });
     if (acceptsCargo) {
       if (!maxCargoWeight || parseFloat(maxCargoWeight) <= 0 || isNaN(parseFloat(maxCargoWeight))) {
         e.cargo_weight = t('onboarding.error_cargo_weight_required', { defaultValue: 'Ingresa el peso máximo de carga' });
@@ -339,7 +339,7 @@ export default function VehicleInfoScreen() {
                       <Ionicons name="information-circle" size={20} color={midnightEmber.accent[500]} />
                     </View>
                     <Text variant="h3" color="inverse">
-                      {t('onboarding.step_vehicle', { defaultValue: 'Detalles del vehículo' })}
+                      {t('onboarding.vehicle_details_title', { defaultValue: 'Detalles del vehículo' })}
                     </Text>
                   </View>
                 </AnimatedCard>

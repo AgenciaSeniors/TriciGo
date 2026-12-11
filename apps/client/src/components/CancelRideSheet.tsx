@@ -222,7 +222,7 @@ function CancelRideSheetInner({
         className="mb-2"
       />
       <Button
-        title={t('ride.cancel_go_back', { defaultValue: 'Mantener viaje' })}
+        title={t('ride.cancel_go_back', { defaultValue: 'Volver' })}
         variant="outline"
         size="lg"
         fullWidth

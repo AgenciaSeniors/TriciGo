@@ -571,7 +571,7 @@ export default function RechargeScreen() {
           <Ionicons name="information-circle-outline" size={18} color={colors.brand.orange} />
           <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary, flex: 1 }}>
             {t('wallet.recharge_non_refundable', {
-              defaultValue: 'Estos créditos son no reembolsables y solo sirven para pagar comisiones de plataforma.',
+              defaultValue: 'Estos TriciCoin no son reembolsables y solo sirven para pagar comisiones de la plataforma.',
             })}
           </Text>
         </View>

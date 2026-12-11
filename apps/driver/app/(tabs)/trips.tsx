@@ -218,7 +218,7 @@ function NativeTripsScreen() {
       }
       const fileUri = cacheDir + 'historial_viajes.csv';
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar historial' });
+      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: t('trips_history.export_dialog_title', { defaultValue: 'Exportar historial' }) });
     } catch (err) {
       console.error('Error exporting CSV:', err);
       Alert.alert(

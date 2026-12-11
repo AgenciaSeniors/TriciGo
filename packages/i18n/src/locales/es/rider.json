@@ -759,7 +759,8 @@
     "mixed_cash_pct": "Efectivo: {{pct}}%",
     "mixed_split_amounts": "{{wallet}} billetera + {{cash}} efectivo",
     "promo_discount_applied_exclaim": "¡Descuento de {{amount}} aplicado!",
-    "submit_review_hint": "Enviar calificación al conductor"
+    "submit_review_hint": "Enviar calificación al conductor",
+    "receipt_dialog_title": "Recibo de TriciGo"
   },
 
   "dispute": {
@@ -962,7 +963,8 @@
     "empty_completed_title": "Sin viajes completados",
     "empty_canceled_title": "Sin viajes cancelados",
     "empty_all_body": "Cuando completes un viaje, aparecerá aquí con todos los detalles.",
-    "empty_filter_body": "No hay viajes con este filtro."
+    "empty_filter_body": "No hay viajes con este filtro.",
+    "export_dialog_title": "Exportar historial"
   },
 
   "nearby": {
@@ -1276,7 +1278,8 @@
     "referral_applied_title": "¡Código de referido aplicado!",
     "referral_applied_body": "Tu bono ha sido acreditado.",
     "promo_saved_title": "Código promocional guardado",
-    "promo_saved_body": "Se aplicará en tu próximo viaje."
+    "promo_saved_body": "Se aplicará en tu próximo viaje.",
+    "referral_enter_manually": "Ingresar código manualmente"
   },
   "web": {
     "ride_load_error": "Error al cargar el viaje",
@@ -1285,5 +1288,12 @@
   "auth": {
     "phone_placeholder_local": "5XXXXXXX o 6XXXXXXX",
     "resend_code_countdown": "Reenviar código ({{seconds}}s)"
+  },
+  "block": {
+    "this_user_in_sentence": "este usuario"
+  },
+  "profile": {
+    "photo_process_failed": "No se pudo procesar la imagen. Intenta otra vez.",
+    "photo_open_failed": "No se pudo abrir la imagen. Intenta otra vez."
   }
 }

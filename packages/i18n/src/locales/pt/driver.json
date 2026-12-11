@@ -18,7 +18,7 @@
     "required_body": "Você precisa permitir o acesso à sua localização para receber viagens. Ative a localização nas configurações do seu dispositivo.",
     "required_ok": "Entendi",
     "background_title": "Ficar online em segundo plano",
-    "background_body": "O TriciGo Conductor usa sua localização em segundo plano enquanto você está online, para que continue recebendo viagens e o passageiro possa ver você chegando em tempo real, mesmo com o app minimizado ou a tela apagada. Com a opção \"Sempre\" / \"Permitir o tempo todo\", sua conexão também pode se restabelecer sozinha se o sistema fechar o app.",
+    "background_body": "O TriciGo Motorista usa sua localização em segundo plano enquanto você está online, para que continue recebendo viagens e o passageiro possa ver você chegando em tempo real, mesmo com o app minimizado ou a tela apagada. Com a opção \"Sempre\" / \"Permitir o tempo todo\", sua conexão também pode se restabelecer sozinha se o sistema fechar o app.",
     "background_later": "Mais tarde",
     "background_allow": "Permitir"
   },
@@ -422,7 +422,8 @@
     "otp_input_a11y": "Código de 4 dígitos",
     "pickup_photo_preview": "Prévia da foto da coleta",
     "delivery_photo_preview": "Prévia da foto da entrega",
-    "cargo_badge": "CARGA"
+    "cargo_badge": "CARGA",
+    "receipt_dialog_title": "Recibo do TriciGo"
   },
 
   "ride": {
@@ -720,7 +721,7 @@
     "error_year_invalid": "Ano inválido",
     "error_color_required": "A cor é obrigatória",
     "error_plate_invalid": "Placa inválida (formato: X12345 ou X123456)",
-    "error_capacity_invalid": "Capacidade deve ser entre 1 e 10",
+    "error_capacity_invalid": "A capacidade deve estar entre 1 e {{max}}.",
     "error_documents_incomplete": "Envie todos os documentos necessários",
     "error_upload_failed": "Erro ao enviar documento. Tente novamente.",
     "preparing_profile": "Preparando seu perfil…",
@@ -814,7 +815,9 @@
     "vehicle_color_placeholder": "Azul",
     "cargo_length_placeholder": "C (cm)",
     "cargo_width_placeholder": "L (cm)",
-    "cargo_height_placeholder": "A (cm)"
+    "cargo_height_placeholder": "A (cm)",
+    "step_personal_short": "Seus dados",
+    "vehicle_details_title": "Detalhes do veículo"
   },
 
   "chat": {
@@ -880,7 +883,8 @@
     "no_results_description": "Nenhuma viagem corresponde aos filtros selecionados.",
     "no_trips_title": "Você ainda não fez viagens",
     "no_trips_description": "Quando você concluir sua primeira viagem, ela vai aparecer aqui com todos os detalhes.",
-    "go_online_cta": "Ir para Início"
+    "go_online_cta": "Ir para Início",
+    "export_dialog_title": "Exportar histórico"
   },
 
   "pricing": {
@@ -1088,7 +1092,9 @@
     "no_vehicle": "Nenhum veículo cadastrado",
     "vehicle_model_placeholder": "Triciclo elétrico",
     "ticket_resolved_notice": "Este ticket está resolvido",
-    "ticket_closed_notice": "Este ticket está fechado"
+    "ticket_closed_notice": "Este ticket está fechado",
+    "referral_code_applied_title": "Código aplicado!",
+    "referral_enter_manually": "Digitar código manualmente"
   },
 
   "wallet": {
@@ -1160,7 +1166,8 @@
     "recharge_pending": "Verificando seu pagamento…",
     "recharge_pending_hint": "Vamos avisar por notificação quando terminar.",
     "balance_title": "TriciCoin",
-    "recharge_charge_note": "Você pagará ${{charge}} USD (inclui ${{fee}} de taxa de serviço)"
+    "recharge_charge_note": "Você pagará ${{charge}} USD (inclui ${{fee}} de taxa de serviço)",
+    "export_dialog_title": "Exportar movimentações"
   },
 
   "map": {
@@ -1293,7 +1300,7 @@
       "auto_standard": "Carro",
       "triciclo_cargo": "Carga"
     },
-    "request_intro": "Cadastre sua frota para que seus motoristas sejam vinculados automaticamente ao baixar o TriciGo Conductor com o número de telefone deles.",
+    "request_intro": "Cadastre sua frota para que seus motoristas sejam vinculados automaticamente ao baixar o TriciGo Motorista com o número de telefone deles.",
     "request_fleet": "Frota",
     "request_fleet_name": "Nome da frota *",
     "request_fleet_name_placeholder": "Ex.: TaxiHabana",
@@ -1416,7 +1423,8 @@
     "confirm_msg_rider": "Você não será pareado com este passageiro novamente.",
     "block_action": "Bloquear",
     "blocked_ok_rider": "Passageiro bloqueado",
-    "block_rider": "Bloquear passageiro"
+    "block_rider": "Bloquear passageiro",
+    "this_user_fallback": "este usuário"
   },
   "excess": {
     "reason_extra_stop": "O cliente pediu uma parada extra",

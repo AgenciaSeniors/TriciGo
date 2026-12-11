@@ -110,7 +110,7 @@ const IconMail = () => (
 function useStatusSteps() {
   const { t } = useTranslation('web');
   return useMemo(() => [
-    { key: 'searching' as RideStatus, label: t('track.step_searching', { defaultValue: 'Buscando el mejor conductor para ti...' }), stepNumber: 1 },
+    { key: 'searching' as RideStatus, label: t('track.step_searching', { defaultValue: 'Buscando conductor' }), stepNumber: 1 },
     { key: 'accepted' as RideStatus, label: t('track.step_accepted', { defaultValue: 'Conductor asignado' }), stepNumber: 2 },
     { key: 'driver_en_route' as RideStatus, label: t('track.step_en_route', { defaultValue: 'En camino a recogerte' }), stepNumber: 3 },
     { key: 'arrived_at_pickup' as RideStatus, label: t('track.step_arrived', { defaultValue: 'Llegó al punto' }), stepNumber: 4 },
@@ -320,11 +320,11 @@ export default function TrackRidePage() {
         setError(null);
       } else if (!rideStatusRef.current) {
         notFoundStreakRef.current += 1;
-        setError(t('track.not_found', { defaultValue: 'Viaje no encontrado' }));
+        setError(t('track.not_found', { defaultValue: 'Viaje no encontrado.' }));
       }
     } catch {
       if (!rideStatusRef.current) {
-        setError(t('track.error_loading', { defaultValue: 'Error al cargar el viaje' }));
+        setError(t('track.error_loading', { defaultValue: 'Error al cargar el viaje.' }));
       }
     } finally {
       setLoading(false);
@@ -782,8 +782,8 @@ export default function TrackRidePage() {
         <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(239,68,68,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <IconX />
         </div>
-        <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error ?? t('track.not_found', { defaultValue: 'Viaje no encontrado' })}</p>
-        <Link href="/" className="track-back-link"><IconArrowLeft /> {t('track.back_home', { defaultValue: 'Volver al inicio' })}</Link>
+        <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error ?? t('track.not_found', { defaultValue: 'Viaje no encontrado.' })}</p>
+        <Link href="/" className="track-back-link"><IconArrowLeft /> {t('rides.back_home', { defaultValue: 'Volver al inicio' })}</Link>
       </div>
     );
   }
@@ -816,9 +816,9 @@ export default function TrackRidePage() {
     : ride.status === 'searching' ? 'track-status-badge--searching'
     : 'track-status-badge--active';
 
-  const statusLabel = ride.status === 'completed' ? t('track.step_completed', { defaultValue: 'Completado' })
-    : ride.status === 'searching' ? t('track.step_searching', { defaultValue: 'Buscando' })
-    : t('track.step_in_progress', { defaultValue: 'En curso' });
+  const statusLabel = ride.status === 'completed' ? t('track.step_completed', { defaultValue: 'Viaje completado' })
+    : ride.status === 'searching' ? t('track.step_searching', { defaultValue: 'Buscando conductor' })
+    : t('track.step_in_progress', { defaultValue: 'Viaje en curso' });
 
   return (
     <div className="track-page">
@@ -907,7 +907,7 @@ export default function TrackRidePage() {
         <TrackPanel>
           {/* Header */}
           <div>
-            <Link href="/" className="track-back-link"><IconArrowLeft /> {t('track.back_home', { defaultValue: 'Volver al inicio' })}</Link>
+            <Link href="/" className="track-back-link"><IconArrowLeft /> {t('rides.back_home', { defaultValue: 'Volver al inicio' })}</Link>
           </div>
 
           <div className="track-panel-header">

@@ -13,7 +13,9 @@
 //   - jsx: JSX text with a letter in it;
 //   - prop: a string or template given to a prop a person reads (placeholder,
 //     title, label, accessibilityLabel, aria-label, alt…), also through ?:, ??
-//     and ||;
+//     and ||; or to an object property a screen or the system shows as it is
+//     (title, headerTitle, dialogTitle of the share sheet, a notification's
+//     body), unless it is a list of style classes;
 //   - call: a string given to Alert.alert, Toast.show, alert, confirm or
 //     prompt, including the text of Alert's buttons and Toast's text1/text2;
 //   - string: any other string or template with a letter only Spanish uses
@@ -87,6 +89,15 @@ const VISIBLE_PROPS = new Set([
   'helperText',
   'errorText',
 ]);
+
+/**
+ * Object properties a screen or the system shows as they are: the title of a
+ * screen (Stack.Screen options), of the share sheet (Share.share,
+ * Sharing.shareAsync) and of a notification.
+ */
+const VISIBLE_OBJECT_PROPS = new Set(['title', 'headerTitle', 'headerBackTitle', 'tabBarLabel', 'dialogTitle', 'subject', 'body']);
+/** A list of style classes (`text-base font-normal`), which a variant map keys by title or body. */
+const CLASS_LIST = /^[a-z0-9]+(?:[-:/][\w.[\]/-]+)+(?:\s+[a-z0-9]+(?:[-:/][\w.[\]/-]+)+)*$/;
 
 /** Props that never hold text a person reads. */
 const NOT_TEXT_PROPS = new Set([
@@ -305,6 +316,14 @@ export function scanUntranslated(source: string, file: string): Finding[] {
     return !!call && ts.isCallExpression(call) && call.expression !== holder && SHOWING_CALLEE.test(call.expression.getText(sf));
   };
 
+  /** The name of the object property a value is given to, if any. */
+  const propertyOf = (node: ts.Node): string | null => {
+    const holder = valueHolder(node);
+    const parent = holder.parent;
+    if (!parent || !ts.isPropertyAssignment(parent) || parent.initializer !== holder) return null;
+    return ts.isIdentifier(parent.name) || ts.isStringLiteral(parent.name) ? parent.name.text : null;
+  };
+
   const visit = (node: ts.Node) => {
     if (ts.isJsxText(node)) {
       const text = collapse(node.text);
@@ -312,8 +331,11 @@ export function scanUntranslated(source: string, file: string): Finding[] {
     } else if (isStringLike(node) && !isSilenced(node)) {
       const text = textOf(node);
       const attribute = attributeOf(node);
+      const property = propertyOf(node);
       if (attribute && VISIBLE_PROPS.has(attribute)) {
         if (LETTER.test(text)) report(node, 'prop', text);
+      } else if (property && VISIBLE_OBJECT_PROPS.has(property)) {
+        if (LETTER.test(text) && !CLASS_LIST.test(text)) report(node, 'prop', text);
       } else if (isShown(node)) {
         if (LETTER.test(text)) report(node, 'call', text);
       } else if (looksSpanish(text)) {

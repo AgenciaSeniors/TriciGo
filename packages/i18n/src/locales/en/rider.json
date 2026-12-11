@@ -759,7 +759,8 @@
     "mixed_cash_pct": "Cash: {{pct}}%",
     "mixed_split_amounts": "{{wallet}} wallet + {{cash}} cash",
     "promo_discount_applied_exclaim": "{{amount}} discount applied!",
-    "submit_review_hint": "Send your rating to the driver"
+    "submit_review_hint": "Send your rating to the driver",
+    "receipt_dialog_title": "TriciGo receipt"
   },
 
   "dispute": {
@@ -962,7 +963,8 @@
     "empty_completed_title": "No completed rides",
     "empty_canceled_title": "No canceled rides",
     "empty_all_body": "When you complete a ride, it will show up here with all its details.",
-    "empty_filter_body": "No rides match this filter."
+    "empty_filter_body": "No rides match this filter.",
+    "export_dialog_title": "Export history"
   },
 
   "nearby": {
@@ -1276,7 +1278,8 @@
     "referral_applied_title": "Referral code applied!",
     "referral_applied_body": "Your bonus has been credited.",
     "promo_saved_title": "Promo code saved",
-    "promo_saved_body": "It will be applied to your next ride."
+    "promo_saved_body": "It will be applied to your next ride.",
+    "referral_enter_manually": "Enter code manually"
   },
   "web": {
     "ride_load_error": "Error loading ride",
@@ -1285,5 +1288,12 @@
   "auth": {
     "phone_placeholder_local": "5XXXXXXX or 6XXXXXXX",
     "resend_code_countdown": "Resend code ({{seconds}}s)"
+  },
+  "block": {
+    "this_user_in_sentence": "this user"
+  },
+  "profile": {
+    "photo_process_failed": "We couldn't process the image. Try again.",
+    "photo_open_failed": "We couldn't open the image. Try again."
   }
 }

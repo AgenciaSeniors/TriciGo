@@ -23,6 +23,19 @@ describe('what the scanner reports', () => {
     expect(scan(`const A = ({ x }) => <Button title={x ?? \`Total: \${x}\`} />;`)).toEqual([{ kind: 'prop', text: 'Total: ${}' }]);
   });
 
+  it('reports a title a screen or the share sheet shows, and leaves a map of style classes', () => {
+    expect(
+      scan(`
+        await Sharing.shareAsync(uri, { mimeType: 'text/csv', dialogTitle: 'Exportar historial' });
+        const options = { headerTitle: 'Recibo' };
+        const VARIANTS = { title: 'text-2xl font-bold', body: 'text-base font-normal dark:text-white' };
+      `, 'lib.ts'),
+    ).toEqual([
+      { kind: 'prop', text: 'Exportar historial' },
+      { kind: 'prop', text: 'Recibo' },
+    ]);
+  });
+
   it('reports what Alert.alert and Toast.show show, the buttons and text1/text2 included', () => {
     expect(
       scan(`Alert.alert('Cancelar el pago', 'Si sales ahora, se pierde.', [{ text: 'Seguir', style: 'cancel' }]);`),
