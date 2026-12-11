@@ -37,6 +37,14 @@
   gap: var(--space-md);
 }
 
+/* Desktop: no handle, and the cards are laid out by the panel itself. */
+.track-panel-handle {
+  display: none;
+}
+.track-panel-body {
+  display: contents;
+}
+
 .track-panel-header {
   display: flex;
   align-items: center;
@@ -694,6 +702,8 @@
     grid-template-columns: 1fr;
     grid-template-rows: 1fr;
     position: relative;
+    /* The texts over the map stay above the panel at rest. */
+    --track-map-overlay-bottom: calc(55vh + 16px);
   }
 
   .track-map-hero {
@@ -704,43 +714,92 @@
     z-index: 0;
   }
 
+  /* A sheet the rider drags (TrackPanel): its height is --track-panel-pct % of the screen. */
   .track-panel {
-    position: relative;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
     z-index: 1;
-    margin-top: 55vh;
-    max-height: 45vh;
-    overflow-y: auto;
+    height: calc(var(--track-panel-pct, 55) * 1vh);
+    max-height: none;
+    overflow: hidden;
+    gap: 0;
     border-left: none;
     border-radius: 20px 20px 0 0;
     background: rgba(255, 255, 255, 0.92);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     box-shadow: 0 -4px 32px rgba(0, 0, 0, 0.08);
-    padding: 12px var(--space-lg) var(--space-xl);
+    padding: 0;
+    transition: height 0.25s ease;
   }
 
-  .track-panel::before {
-    content: '';
-    display: block;
+  .track-panel--dragging {
+    transition: none;
+  }
+
+  @supports (height: 1dvh) {
+    .track-panel {
+      height: calc(var(--track-panel-pct, 55) * 1dvh);
+    }
+  }
+
+  .track-panel-handle {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 32px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .track-panel-handle span {
     width: 36px;
     height: 4px;
-    background: rgba(0, 0, 0, 0.15);
     border-radius: 2px;
-    margin: 0 auto 12px;
+    background: rgba(0, 0, 0, 0.25);
+  }
+
+  .track-panel-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: var(--space-md);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 var(--space-lg) max(var(--space-xl), env(safe-area-inset-bottom));
+  }
+
+  /* A flex column shrinks its children before it scrolls. */
+  .track-panel-body > * {
+    flex-shrink: 0;
+  }
+
+  /* The map covers the whole screen, so the footer could only be seen behind it. */
+  body:has(.track-layout) .footer-enhanced {
+    display: none;
   }
 
   [data-theme="dark"] .track-panel {
     background: rgba(15, 15, 35, 0.92);
   }
 
-  [data-theme="dark"] .track-panel::before {
-    background: rgba(255, 255, 255, 0.2);
+  [data-theme="dark"] .track-panel-handle span {
+    background: rgba(255, 255, 255, 0.35);
   }
 }
 
 @media (max-width: 480px) {
-  .track-panel {
-    padding: 12px var(--space-md) var(--space-lg);
+  .track-panel-body {
+    padding-left: var(--space-md);
+    padding-right: var(--space-md);
   }
 
   .track-actions {
@@ -766,4 +825,130 @@
   .track-card {
     animation: none;
   }
+  .track-panel {
+    transition: none;
+  }
+}
+
+/* ── Cancel dialog (TG-131): centered, and a sheet from the bottom on a phone ── */
+.track-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.5);
+}
+.track-dialog {
+  width: 100%;
+  max-width: 420px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+  outline: none;
+}
+.track-dialog-title {
+  margin: 0 0 12px;
+  font-size: var(--text-lg);
+  font-weight: 800;
+}
+.track-dialog-text {
+  margin: 0 0 16px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.track-dialog-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.1);
+  font-size: var(--text-sm);
+}
+.track-dialog-note--ok {
+  border-color: rgba(0, 200, 83, 0.4);
+  background: rgba(0, 200, 83, 0.1);
+}
+.track-dialog-error {
+  margin: 0 0 12px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--error);
+}
+.track-dialog-reasons {
+  margin: 0 0 12px;
+  padding: 0;
+  border: none;
+}
+.track-dialog-reasons legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.track-dialog-reasons label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.track-dialog-reasons input {
+  accent-color: var(--primary);
+}
+.track-dialog-btn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+.track-dialog-btn--danger {
+  border-color: transparent;
+  background: #dc2626;
+  color: #fff;
+}
+.track-dialog-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+@media (max-width: 768px) {
+  .track-dialog-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .track-dialog {
+    max-width: none;
+    max-height: 92%;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+  }
+}
+
+/* ── Rating: a card only when RateDriverCard has something to show ── */
+.track-rating:empty {
+  display: none;
+}
+.track-rating:not(:empty) {
+  padding: var(--space-lg);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
 }

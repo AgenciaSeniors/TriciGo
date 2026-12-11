@@ -55,9 +55,9 @@ export default function ClientAppWalletBridge() {
   }, [intent, router]);
 
   // Initial render (SSR / pre-effect): nothing, to avoid flashing the mobile
-  // UI before we know the platform.
+  // UI before we know the platform. Only the page's name, for screen readers.
   if (mobile === null) {
-    return null;
+    return <h1 className="sr-only">Tu recarga en TriciGo</h1>;
   }
 
   // Desktop: the effect already kicked off router.replace('/wallet'). Render a
@@ -66,6 +66,7 @@ export default function ClientAppWalletBridge() {
   if (!mobile) {
     return (
       <main className="page-main" style={{ justifyContent: 'center' }}>
+        <h1 className="sr-only">Tu recarga en TriciGo</h1>
         <a
           href={intent ? `/wallet?intent=${encodeURIComponent(intent)}` : '/wallet'}
           className="btn-base btn-primary-solid"

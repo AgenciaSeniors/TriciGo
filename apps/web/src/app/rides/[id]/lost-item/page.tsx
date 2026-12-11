@@ -19,11 +19,13 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams } from 'next/navigation';
 import { getSupabaseClient, rideService, lostItemService, useFeatureFlag } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getErrorMessage } from '@tricigo/utils';
 import type { RideWithDriver, LostItem, LostItemCategory } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
+import { useRideHelpUrl } from '@/lib/useRideHelpUrl';
 
 // Spanish fallbacks match packages/i18n/src/locales/es/rider.json exactly —
 // real translations (es/en/pt) resolve from the shared `rider` namespace.
@@ -52,6 +54,7 @@ export default function RideLostItemPage() {
   const router = useRouter();
   const params = useParams();
   const rideId = params?.id as string | undefined;
+  const helpUrl = useRideHelpUrl(rideId);
 
   const lostFoundEnabled = useFeatureFlag('lost_and_found_enabled');
 
@@ -138,7 +141,7 @@ export default function RideLostItemPage() {
     );
   }
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 
@@ -163,7 +166,9 @@ export default function RideLostItemPage() {
           icon="🚧"
           title={t('dispute.feature_unavailable', { defaultValue: 'Función no disponible' })}
           description={t('lost_found.feature_unavailable_desc', { defaultValue: 'Los reportes de objetos perdidos no están disponibles por ahora.' })}
-          action={{ label: t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' }), href: backHref }}
+          action={helpUrl
+            ? { label: t('dispute.whatsapp_cta'), href: helpUrl }
+            : { label: t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' }), href: backHref }}
         />
       </main>
     );

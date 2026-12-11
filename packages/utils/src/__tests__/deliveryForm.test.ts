@@ -1,5 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { deliveryAmount, deliveryFormProblems, isValidRecipientPhone, normalizeRecipientPhone } from '../deliveryForm';
+import {
+  deliveryAmount,
+  deliveryDetailsErrorText,
+  deliveryFormProblems,
+  isValidRecipientPhone,
+  normalizeRecipientPhone,
+} from '../deliveryForm';
 
 // TG-9 point 6: the rider app, the web and the app's web build validated the
 // delivery form three different ways. The recipient's phone is also the number
@@ -122,5 +131,62 @@ describe('deliveryAmount', () => {
       expect(deliveryAmount(raw, 'weight'), raw).toBeUndefined();
       expect(deliveryAmount(raw, 'measure'), raw).toBeUndefined();
     }
+  });
+});
+
+// Cross-review TG-117 (round 3, R1): createRide wrote these sentences in
+// Spanish and both screens showed them as they came, also in English and
+// Portuguese. createRide now says which field and its limit, and this turns
+// that into the rider's language.
+describe('deliveryDetailsErrorText', () => {
+  const LOCALES = join(dirname(fileURLToPath(import.meta.url)), '../../../i18n/src/locales');
+
+  /** A t() backed by one locale file only: a key missing there comes back as the key. */
+  function translator(locale: string) {
+    const rider = JSON.parse(readFileSync(join(LOCALES, locale, 'rider.json'), 'utf8')) as Record<string, unknown>;
+    return (key: string, options?: Record<string, unknown>): string => {
+      const path = key.replace(/^rider:/, '').split('.');
+      const value = path.reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], rider);
+      return typeof value === 'string' ? value.replace(/\{\{(\w+)\}\}/g, (_m, name: string) => String(options?.[name])) : key;
+    };
+  }
+
+  const refused = (details?: Record<string, unknown>) => ({ code: 'DELIVERY_DETAILS_INVALID', message: 'x', details });
+
+  it.each([
+    ['es', 'special_instructions', 1000, 'Las instrucciones especiales pueden tener hasta 1000 caracteres.'],
+    ['es', 'package_description', 1000, 'La descripción puede tener hasta 1000 caracteres.'],
+    ['es', 'recipient_name', 200, 'El nombre puede tener hasta 200 caracteres.'],
+    ['en', 'special_instructions', 1000, 'The special instructions can be up to 1000 characters long.'],
+    ['en', 'package_description', 1000, 'The description can be up to 1000 characters long.'],
+    ['en', 'recipient_name', 200, 'The name can be up to 200 characters long.'],
+    ['pt', 'special_instructions', 1000, 'As instruções especiais podem ter até 1000 caracteres.'],
+    ['pt', 'package_description', 1000, 'A descrição pode ter até 1000 caracteres.'],
+    ['pt', 'recipient_name', 200, 'O nome pode ter até 200 caracteres.'],
+  ])('%s: names %s and its limit', (locale, field, max, sentence) => {
+    expect(deliveryDetailsErrorText(refused({ field, max }), translator(locale))).toBe(sentence);
+  });
+
+  it.each([
+    ['es', 'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.'],
+    ['en', 'The delivery details could not be saved. Check the package and the recipient.'],
+    ['pt', 'Não foi possível salvar os dados da entrega. Revise o pacote e o destinatário.'],
+  ])('%s: any other refusal asks to check the package and the recipient', (locale, sentence) => {
+    const t = translator(locale);
+    // The server's refusal (00733) carries only a hint.
+    expect(deliveryDetailsErrorText(refused({ field: null, max: null, hint: 'invalid input' }), t)).toBe(sentence);
+    expect(deliveryDetailsErrorText(refused({ field: 'recipient_phone', max: null }), t)).toBe(sentence);
+    expect(deliveryDetailsErrorText(refused({ field: 'recipient_name', max: null }), t)).toBe(sentence);
+    expect(deliveryDetailsErrorText(refused(), t)).toBe(sentence);
+    expect(deliveryDetailsErrorText(null, t)).toBe(sentence);
+  });
+
+  it('without translations loaded it still reads as a sentence', () => {
+    const onlyDefaults = (key: string, options?: Record<string, unknown>) =>
+      String(options?.defaultValue ?? key).replace('{{max}}', String(options?.max));
+    expect(deliveryDetailsErrorText(refused({ field: 'special_instructions', max: 1000 }), onlyDefaults))
+      .toBe('Las instrucciones especiales pueden tener hasta 1000 caracteres.');
+    expect(deliveryDetailsErrorText(refused(), onlyDefaults))
+      .toBe('No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.');
   });
 });

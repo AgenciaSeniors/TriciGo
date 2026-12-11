@@ -160,6 +160,27 @@ export const campaignService = {
     return data as Record<SegmentCountKey, number>;
   },
 
+  /**
+   * How many people a campaign of this segment and audience would reach now (00735, the same
+   * function send-campaign reads). Before that migration it counts passengers through the Segments
+   * page RPC; drivers have no count there: null.
+   */
+  async audienceCount(
+    segment: CampaignSegment,
+    audience: CampaignAudience,
+    cityId: string | null = null,
+  ): Promise<number | null> {
+    const { data, error } = await getSupabaseClient().rpc('admin_campaign_audience_count', {
+      p_segment: segment,
+      p_audience: audience,
+      p_city_id: cityId,
+    });
+    if (!error) return data as number;
+    if (error.code !== 'PGRST202') throw segmentError(error);
+    if (audience !== 'customer') return null;
+    return (await campaignService.segmentUsers(segment, { cityId, limit: 1 })).total;
+  },
+
   /** One page of the passengers of a segment, newest account first (00707). */
   async segmentUsers(
     segment: CampaignSegment,

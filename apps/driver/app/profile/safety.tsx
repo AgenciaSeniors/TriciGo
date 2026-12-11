@@ -103,7 +103,6 @@ export default function DriverSafetyCenterScreen() {
                   type: 'success',
                   text1: t('safety.sos_contacts_notified', {
                     count: res.contacts_notified,
-                    defaultValue: `${res.contacts_notified} contactos avisados por SMS`,
                   }),
                 });
               } else if (res.contacts_total === 0) {

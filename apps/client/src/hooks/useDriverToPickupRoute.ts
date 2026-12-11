@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { fetchRoute, fetchMultiStopRoute, haversineDistance, distanceToPolyline } from '@tricigo/utils';
-import type { GeoPoint } from '@tricigo/utils';
+import type { GeoPoint, TripRoute } from '@tricigo/utils';
 
 /**
  * BUG-279 — live driver route with deviation detection.
@@ -50,14 +50,18 @@ const NEAR_TARGET_M = 50;
  * → target via fetchMultiStopRoute, instead of pointing straight at the
  * target — so a newly added stop is actually drawn on the rider's map.
  * A change in the waypoint list forces an immediate refetch.
+ *
+ * The route comes with the stops it was asked to go through: until the new one
+ * answers, the one returned is still the previous route, which skips a stop
+ * just added.
  */
 export function useLiveDriverRoute(
   driverPosition: GeoPoint | null,
   target: GeoPoint | null,
   enabled: boolean,
   waypoints?: GeoPoint[],
-): GeoPoint[] | null {
-  const [coordinates, setCoordinates] = useState<GeoPoint[] | null>(null);
+): TripRoute | null {
+  const [route, setRoute] = useState<TripRoute | null>(null);
   const lastFetchTimeRef = useRef(0);
   const currentRouteRef = useRef<GeoPoint[] | null>(null);
   const inFlightRef = useRef(false);
@@ -72,7 +76,7 @@ export function useLiveDriverRoute(
   // Clear route when disabled
   useEffect(() => {
     if (!enabled) {
-      setCoordinates(null);
+      setRoute(null);
       currentRouteRef.current = null;
       lastFetchTimeRef.current = 0;
     }
@@ -95,7 +99,7 @@ export function useLiveDriverRoute(
     // Skip if already very close to target
     const distToTarget = haversineDistance(driverPosition, target);
     if (distToTarget < NEAR_TARGET_M) {
-      setCoordinates(null);
+      setRoute(null);
       currentRouteRef.current = null;
       return;
     }
@@ -173,7 +177,7 @@ export function useLiveDriverRoute(
       if (result) {
         const coords = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
         currentRouteRef.current = coords;
-        setCoordinates(coords);
+        setRoute({ coordinates: coords, stops: waypoints ?? [] });
         if (__DEV__) {
           // eslint-disable-next-line no-console
           console.log('[useLiveDriverRoute] route updated', {
@@ -201,7 +205,7 @@ export function useLiveDriverRoute(
     JSON.stringify(waypoints),
   ]);
 
-  return coordinates;
+  return route;
 }
 
 /**
@@ -213,9 +217,10 @@ export function useDriverToPickupRoute(
   pickupLocation: GeoPoint | null,
   rideStatus: string | null,
 ): GeoPoint[] | null {
-  return useLiveDriverRoute(
+  const route = useLiveDriverRoute(
     driverPosition,
     pickupLocation,
     rideStatus === 'accepted' || rideStatus === 'driver_en_route',
   );
+  return route?.coordinates ?? null;
 }

@@ -1,19 +1,23 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { legalUpdatedText } from '@/lib/legalDates';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
+// The root template adds " | TriciGo" to the title (TG-50). The share card
+// keeps the brand: the template does not apply to it.
 export const metadata: Metadata = {
-  title: 'Política de Reembolsos y Cancelaciones — TriciGo',
+  title: 'Política de Reembolsos y Cancelaciones',
   description:
     'Conoce las condiciones de cancelación de viajes, reembolso de créditos no consumidos y disputas en TriciGo.',
   alternates: {
     canonical: 'https://tricigo.com/refunds',
   },
-  openGraph: {
-    title: 'Política de Reembolsos y Cancelaciones — TriciGo',
+  ...pageShareMetadata({
+    title: 'Política de Reembolsos y Cancelaciones | TriciGo',
     description:
       'Condiciones de cancelación de viajes, reembolso de créditos y disputas en TriciGo.',
     url: 'https://tricigo.com/refunds',
-  },
+  }),
 };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -39,7 +43,7 @@ export default function RefundsPage() {
         Cómo gestionamos cancelaciones, reembolsos y disputas en TriciGo.
       </p>
       <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem', marginBottom: '2.5rem' }}>
-        Última actualización: 30 de mayo de 2026
+        Última actualización: {legalUpdatedText('/refunds')}
       </p>
 
       <Section title="Cancelación de viajes">

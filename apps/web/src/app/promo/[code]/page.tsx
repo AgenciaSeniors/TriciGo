@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseClient } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 // Shared with /book so the code survives the guest → login round-trip.
 const PENDING_PROMO_KEY = 'tricigo_pending_promo';
@@ -80,9 +80,9 @@ export default function PromoLandingPage() {
       >
         {/* Logo */}
         <div style={{ marginBottom: 'var(--space-lg)' }}>
-          <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+          <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
             Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
-          </h1>
+          </div>
         </div>
 
         {/* Discount icon */}
@@ -101,9 +101,9 @@ export default function PromoLandingPage() {
           <span style={{ fontSize: '2.25rem', lineHeight: 1 }}>🏷️</span>
         </div>
 
-        <h2 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 var(--space-sm)' }}>
+        <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 var(--space-sm)' }}>
           {t('promo.title', { defaultValue: '¡Tienes un descuento!' })}
-        </h2>
+        </h1>
 
         <p style={{ color: 'var(--text-secondary)', margin: '0 0 var(--space-sm)', lineHeight: 1.5 }}>
           {t('promo.subtitle', { defaultValue: 'Aplica este código promocional en tu próximo viaje con TriciGo.' })}

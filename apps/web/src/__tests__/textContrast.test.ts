@@ -75,6 +75,13 @@ describe('gray text contrast (TG-57)', () => {
     expect(SYSTEM_DARK['--text-secondary']).toBe(DARK['--text-secondary']);
   });
 
+  it('dark: a switch that is off stands out from the card, and its white knob from it (TG-125)', () => {
+    for (const theme of [DARK, SYSTEM_DARK]) {
+      expect(contrast(theme['--switch-off']!, theme['--bg-card']!)).toBeGreaterThanOrEqual(3);
+      expect(contrast(theme['--switch-off']!, '#ffffff')).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it('the footer legal line is not faded below the tertiary color', () => {
     const html = renderToString(React.createElement(WebFooter));
     const line = html.match(/<div class="footer-copy" style="([^"]*)">TriciGo es un servicio operado/);

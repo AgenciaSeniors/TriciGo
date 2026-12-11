@@ -64,14 +64,22 @@ describe('blockService', () => {
       expect(result).toEqual(rows);
     });
 
-    it('returns [] when the RPC errors (migration not applied — tolerant)', async () => {
+    it('returns [] when the RPC is not deployed (PGRST202, migration not applied)', async () => {
       mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'function not found', code: 'PGRST202' } });
       expect(await blockService.getBlockedUsers()).toEqual([]);
     });
 
-    it('returns [] when the RPC throws', async () => {
-      mockRpc.mockRejectedValueOnce(new Error('network'));
-      expect(await blockService.getBlockedUsers()).toEqual([]);
+    // An empty list on a failure told a person who had blocked someone that
+    // they had blocked nobody. The screens show an error with a retry instead.
+    it('throws any other RPC error', async () => {
+      const err = { message: 'canceling statement due to statement timeout', code: '57014' };
+      mockRpc.mockResolvedValueOnce({ data: null, error: err });
+      await expect(blockService.getBlockedUsers()).rejects.toEqual(err);
+    });
+
+    it('throws when the request itself fails', async () => {
+      mockRpc.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await expect(blockService.getBlockedUsers()).rejects.toThrow('Failed to fetch');
     });
 
     it('returns [] when data is null', async () => {

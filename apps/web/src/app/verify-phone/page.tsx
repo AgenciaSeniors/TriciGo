@@ -10,8 +10,9 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { authService, getSupabaseClient, isSmsPausedError } from '@tricigo/api';
 import { isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '../providers';
+import { loginHref, peekReturnTo, pendingProfileStep, popReturnTo } from '@/lib/loginReturn';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';
 
 type Step = 'phone' | 'otp';
@@ -22,17 +23,32 @@ export default function VerifyPhonePage() {
   const { user, isLoading, isAuthenticated, signOut } = useAuth();
 
   const [step, setStep] = useState<Step>('phone');
-  const [phone, setPhone] = useState(DEMO_MODE ? '' : '+53');
+  const [phone, setPhone] = useState('');
   const [dialCode, setDialCode] = useState<string>(DEMO_MODE ? DEMO_DIAL_CODES[0]!.code : '+53');
   const [otp, setOtp] = useState('');
   const [normalizedPhone, setNormalizedPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendTimer, setResendTimer] = useState(0);
+  // The form waits for the profile: an account that has its phone never sees it.
+  const [needsPhone, setNeedsPhone] = useState(false);
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) router.replace('/login');
+    if (!isLoading && !isAuthenticated) router.replace(loginHref(peekReturnTo()));
   }, [isLoading, isAuthenticated, router]);
+
+  // users.phone, what the session guard in providers also reads: deciding by
+  // anything else could bounce the person between the two pages.
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    authService.getUserById(user.id).then((profile) => {
+      if (cancelled) return;
+      if (profile?.phone) router.replace(pendingProfileStep(profile) ?? popReturnTo() ?? '/book');
+      else setNeedsPhone(true);
+    }).catch(() => { if (!cancelled) setNeedsPhone(true); });
+    return () => { cancelled = true; };
+  }, [user?.id, router]);
 
   useEffect(() => {
     if (resendTimer <= 0) return;
@@ -43,7 +59,7 @@ export default function VerifyPhonePage() {
   async function handleSendCode() {
     const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone);
     if (!valid) {
-      setError(t('auth.invalid_phone', { defaultValue: 'Número de teléfono inválido' }));
+      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'auth.cuban_mobile_invalid'));
       return;
     }
     const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeCubanPhone(phone);
@@ -77,7 +93,7 @@ export default function VerifyPhonePage() {
         const updated = await authService.updateProfile(uid, { phone: normalizedPhone });
         if (!updated?.full_name) { router.push('/complete-profile'); return; }
       }
-      router.push('/book');
+      router.push(popReturnTo() ?? '/book');
     } catch (err) {
       // Surface the EF's stable error code (set by verifyPhoneLink): a phone
       // that already belongs to another account (typical OTP-then-Google case)
@@ -113,7 +129,7 @@ export default function VerifyPhonePage() {
     try {
       await signOut();
     } finally {
-      router.push('/login');
+      router.push(loginHref(peekReturnTo()));
     }
   }
 
@@ -123,6 +139,14 @@ export default function VerifyPhonePage() {
     fontSize: '1rem', fontWeight: 600 as const, fontFamily: 'inherit' as const,
     cursor: enabled ? 'pointer' : ('not-allowed' as const),
   });
+
+  if (!needsPhone) {
+    return (
+      <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-page)' }}>
+        <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>{t('loading')}</p>
+      </main>
+    );
+  }
 
   return (
     <main style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '2rem', background: 'var(--bg-page)' }}>
@@ -169,18 +193,29 @@ export default function VerifyPhonePage() {
                 />
               </div>
             ) : (
-              <input
-                type="tel"
-                value={phone}
-                onChange={(e) => { setPhone(e.target.value); setError(null); }}
-                placeholder="+53 5XXXXXXX o 6XXXXXXX"
-                className="input-base"
-                autoFocus
-                style={{ width: '100%', fontSize: '1.125rem', letterSpacing: '0.05em' }}
-              />
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ fontSize: '1.125rem', fontWeight: 600 }}>+53</span>
+                  <input
+                    type="tel"
+                    value={phone}
+                    // A pasted or autofilled number can bring its own +53.
+                    onChange={(e) => { setPhone(e.target.value.replace(/^\s*\+53\s*/, '')); setError(null); }}
+                    placeholder="5XXXXXXX o 6XXXXXXX"
+                    aria-label={t('auth.phone_label')}
+                    aria-describedby="verify-phone-hint"
+                    className="input-base"
+                    autoFocus
+                    style={{ flex: 1, minWidth: 0, fontSize: '1.125rem', letterSpacing: '0.05em' }}
+                  />
+                </div>
+                <p id="verify-phone-hint" style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0' }}>
+                  {t('auth.cuban_mobile_only_verify')}
+                </p>
+              </div>
             )}
-            {error && <p style={{ color: 'var(--error)', fontSize: '0.875rem', textAlign: 'center' }}>{error}</p>}
-            <button onClick={handleSendCode} disabled={(DEMO_MODE ? !isValidDemoPhone(phone) : !isValidCubanPhone(phone)) || loading} style={btnStyle((DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone)) && !loading)}>
+            {error && <p role="alert" style={{ color: 'var(--error)', fontSize: '0.875rem', textAlign: 'center' }}>{error}</p>}
+            <button onClick={handleSendCode} disabled={loading} style={btnStyle(!loading)}>
               {loading ? t('auth.sending', { defaultValue: 'Enviando...' }) : t('auth.send_code', { defaultValue: 'Enviar código' })}
             </button>
           </div>
@@ -201,7 +236,7 @@ export default function VerifyPhonePage() {
               className="input-base"
               style={{ fontSize: '1.5rem', textAlign: 'center', letterSpacing: '0.3em' }}
             />
-            {error && <p style={{ color: 'var(--error)', fontSize: '0.875rem', textAlign: 'center' }}>{error}</p>}
+            {error && <p role="alert" style={{ color: 'var(--error)', fontSize: '0.875rem', textAlign: 'center' }}>{error}</p>}
             <button onClick={() => handleVerify()} disabled={otp.length < 6 || loading} style={btnStyle(otp.length === 6 && !loading)}>
               {loading ? t('auth.verifying', { defaultValue: 'Verificando...' }) : t('auth.verify', { defaultValue: 'Verificar' })}
             </button>

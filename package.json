@@ -25,6 +25,8 @@
     "test:pr-gate": "node --test scripts/check-pr.test.mjs",
     "review:cross": "node scripts/cross-review-tricigo.mjs",
     "test:cross-review": "node --test scripts/cross-review-tricigo.test.mjs",
+    "test:release": "node scripts/release/run-tests.mjs",
+    "check:release-notes": "node scripts/release/release-notes.mjs client driver",
     "clean": "turbo run clean",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\""
   },

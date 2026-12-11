@@ -30,17 +30,18 @@ export const blockService = {
 
   /**
    * The caller's block list (with name + avatar resolved).
-   * Tolerant: if the RPC isn't deployed yet (migration not applied), returns []
-   * so the "Blocked users" screen renders empty instead of crashing.
+   *
+   * Only a missing RPC (PGRST202, migration 00436 not applied) reads as an
+   * empty list. Any other failure throws: the screens show an error with a
+   * retry, instead of "you haven't blocked anyone" to a person who has.
    */
   async getBlockedUsers(): Promise<BlockedUser[]> {
     const supabase = getSupabaseClient();
-    try {
-      const { data, error } = await supabase.rpc('get_blocked_users');
-      if (error) return [];
-      return (data ?? []) as BlockedUser[];
-    } catch {
-      return [];
+    const { data, error } = await supabase.rpc('get_blocked_users');
+    if (error) {
+      if (error.code === 'PGRST202') return [];
+      throw error;
     }
+    return (data ?? []) as BlockedUser[];
   },
 };

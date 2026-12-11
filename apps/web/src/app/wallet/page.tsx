@@ -15,10 +15,11 @@ import {
   translateNetopiaError,
   classifyWalletTxn,
 } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { LedgerTransaction, WalletAccount, PaymentProviderConfig } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 // Minimal `t` signature so the module-scope helpers below can take the
 // translator without depending on the full i18n types.
@@ -285,6 +286,10 @@ export default function WalletPage() {
     setRechargeStep('verifying');
 
     (async () => {
+      // Without a session the payment cannot be read, and the cleanup below would
+      // take ?intent= out of the URL before the login guard keeps it.
+      const { data: { session } } = await getSupabaseClient().auth.getSession();
+      if (!session || cancelled) return;
       try {
         const intent = await paymentService.pollIntentStatus(intentId, 20, 2000);
         if (cancelled) return;
@@ -390,7 +395,7 @@ export default function WalletPage() {
     );
   }
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 
@@ -521,10 +526,12 @@ export default function WalletPage() {
         </Link>
 
         <h1 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: 800, marginTop: '1rem', marginBottom: '1.5rem' }}>
-          {t('wallet.title', { defaultValue: 'Mis créditos de viaje' })}
+          {t('wallet.title', { defaultValue: 'TriciCoin' })}
         </h1>
 
-        {/* ═══ Wallet v2 migration banner (dismissible) ═══ */}
+        {/* ═══ Wallet v2 migration banner (dismissible) ═══
+            1 TriciCoin = 1 CUP: the card below shows TriciCoin and, under it, the dollar value. It said
+            "1 TriciCoin ≡ 1 USD" until cross-review R1-01 (text chosen by Eduardo, 2026-12-09). */}
         {!migrationDismissed && balance.availableUsdCents != null && balance.migrationBonusPct != null && (() => {
           const bonusPct = balance.migrationBonusPct ?? 0;
           const usdCents = balance.availableUsdCents ?? 0;
@@ -539,8 +546,8 @@ export default function WalletPage() {
               </p>
               <p style={{ fontSize: '0.8rem', color: '#92400e', margin: '0 0 0.75rem', lineHeight: 1.4 }}>
                 {showsBonus
-                  ? t('wallet.migration_bonus_text', { bonus: bonusUsd.toFixed(2), percent: bonusPct.toFixed(0), defaultValue: 'Tu saldo ahora se muestra en USD (1 TC ≡ 1 USD). Te regalamos ~${{bonus}} ({{percent}}%) como bienvenida al nuevo modelo.' })
-                  : t('wallet.migration_text', { defaultValue: 'Tu saldo ahora se muestra en USD (1 TC ≡ 1 USD). Mismo importe, nueva unidad para reflejar el valor real.' })}
+                  ? t('wallet.migration_bonus_text', { bonus: bonusUsd.toFixed(2), percent: bonusPct.toFixed(0), defaultValue: 'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP) y, debajo, cuánto vale en USD. Te regalamos ~${{bonus}} ({{percent}}%) como bienvenida al nuevo modelo.' })
+                  : t('wallet.migration_text', { defaultValue: 'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP) y, debajo, cuánto vale en USD.' })}
               </p>
               <button
                 onClick={() => { localStorage.setItem('tricigo_wallet_migration_ack', '1'); setMigrationDismissed(true); }}
@@ -614,13 +621,13 @@ export default function WalletPage() {
         {/* ═══ Recharge section ═══ */}
         <div id="wallet-recharge" className="wallet-section-card" style={{ marginBottom: '1rem' }}>
           <p style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 0.75rem' }}>
-            {t('wallet.recharge_title', { defaultValue: 'Comprar créditos de viaje' })}
+            {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
           </p>
 
           {rechargeStep === 'amount' && (
             <>
               <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem' }}>
-                {t('wallet.recharge_desc', { defaultValue: 'Compra créditos de viaje con tarjeta de crédito o débito. Te vamos a llevar al sitio seguro del procesador para que completes el pago.' })}
+                {t('wallet.recharge_desc', { defaultValue: 'Compra TriciCoin con tarjeta de crédito o débito. Te vamos a llevar al sitio seguro del procesador para que completes el pago.' })}
               </p>
 
               {/* Quick amounts (USD) */}

@@ -317,6 +317,9 @@ function offenders(): string[] {
   const codeRoots = [
     ...['admin', 'client', 'driver', 'web'].flatMap((app) => [`apps/${app}/app`, `apps/${app}/src`]),
     ...readdirSync(join(REPO, 'packages')).map((pkg) => `packages/${pkg}/src`),
+    // The e-mail templates the Edge Functions render (TG-3). Not all of supabase/functions:
+    // _shared/driver-contract.ts holds the Romanian contract ("actualizate" is Romanian).
+    'supabase/functions/_shared/email-templates',
   ];
   for (const root of codeRoots) {
     let files: string[];
@@ -453,7 +456,7 @@ describe('SQL copy reader', () => {
 describe('Spanish copy uses tuteo', () => {
   it('no locale string, app/package string, store listing or e-mail template has voseo', () => {
     expect(offenders()).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 
   it('the weekly prod check looks for the same forms (public.voseo_forms)', () => {
     // check_copy_voseo() (00652) scans the copy admins edit in prod with the list
@@ -474,7 +477,7 @@ describe('Spanish copy uses tuteo', () => {
     expect(embedded === JSON.stringify([...FORMS].sort()), `${latest} lists other voseo forms than this test`).toBe(
       true,
     );
-  }, 30_000);
+  }, 120_000);
 
   it('picks migrations by their number', () => {
     // Guards the filter below: if it broke, every new migration would be

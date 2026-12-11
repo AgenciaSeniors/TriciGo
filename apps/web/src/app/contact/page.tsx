@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { pageShareMetadata } from '@/lib/siteMetadata';
+import { CONTACT_PHONE, SUPPORT_EMAIL } from '@/lib/contact';
 
 export const metadata: Metadata = {
   title: 'Contacto',
@@ -9,13 +10,11 @@ export const metadata: Metadata = {
     canonical: 'https://tricigo.com/contact',
   },
   ...pageShareMetadata({
-    title: 'Contacto — TriciGo',
+    title: 'Contacto | TriciGo',
     description: 'Ponte en contacto con el equipo de TriciGo.',
     url: 'https://tricigo.com/contact',
   }),
 };
-
-const CONTACT_PHONE = '+5545998622511';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -44,10 +43,10 @@ export default function ContactPage() {
         <p>
           Para dudas, incidencias o solicitudes, escríbenos a{' '}
           <a
-            href="mailto:soporte@tricigo.com"
+            href={`mailto:${SUPPORT_EMAIL}`}
             style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
           >
-            soporte@tricigo.com
+            {SUPPORT_EMAIL}
           </a>
           . Nuestro equipo de soporte revisa cada mensaje y te responderá lo antes posible.
         </p>
