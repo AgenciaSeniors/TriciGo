@@ -1101,6 +1101,7 @@
     "title": "Enviar presente",
     "your_balance": "Seu saldo",
     "balance_load_error": "Não foi possível carregar seu saldo. Tente novamente.",
+    "balance_last_known": "Último saldo conhecido. Não conseguimos atualizá-lo.",
     "code_load_error": "Não foi possível carregar seu código. Tente novamente.",
     "find_recipient": "Para quem é o presente?",
     "by_code": "Código",

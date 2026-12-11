@@ -1101,6 +1101,7 @@
     "title": "Enviar regalo",
     "your_balance": "Tu saldo",
     "balance_load_error": "No pudimos cargar tu saldo. Inténtalo de nuevo.",
+    "balance_last_known": "Último saldo conocido. No pudimos actualizarlo.",
     "code_load_error": "No pudimos cargar tu código. Inténtalo de nuevo.",
     "find_recipient": "¿A quién le regalas?",
     "by_code": "Código",
