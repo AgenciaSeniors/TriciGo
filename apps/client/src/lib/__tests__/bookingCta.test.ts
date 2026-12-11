@@ -54,6 +54,12 @@ describe('bookingCtaState', () => {
     expect(bookingCtaState(base)).toEqual({ kind: 'request', disabled: false });
   });
 
+  // TG-106: "Calculando…" next to a price already on screen. The button stays
+  // off while the price is redone (TG-79), and says it is updating.
+  it('says the price on screen is updating, and waits for it', () => {
+    expect(bookingCtaState({ ...base, estimating: true })).toEqual({ kind: 'updating', disabled: true });
+  });
+
   it('asks for the places only while one is missing', () => {
     expect(bookingCtaState({ ...base, hasPickup: false, hasEstimate: false })).toEqual({ kind: 'select_locations', disabled: true });
     expect(bookingCtaState({ ...base, hasDropoff: false, hasEstimate: false })).toEqual({ kind: 'select_locations', disabled: true });
@@ -64,7 +70,24 @@ describe('bookingCtaState', () => {
   });
 
   it('does not ask for places that are already chosen when there is no price (QA R5-05)', () => {
-    expect(bookingCtaState({ ...base, hasEstimate: false })).toEqual({ kind: 'no_price', disabled: true });
+    expect(bookingCtaState({ ...base, hasEstimate: false })).toEqual({ kind: 'no_price', disabled: false });
+  });
+
+  // TG-106: "Solicitar envío · 3,371 CUP" with no vehicle chosen showed the flat
+  // mensajería price, which matches no vehicle. Without one, no price.
+  it('asks for the vehicle of a delivery before any price', () => {
+    const delivery = { ...base, isDelivery: true, deliveryComplete: false, deliveryVehicleChosen: false };
+    expect(bookingCtaState(delivery)).toEqual({ kind: 'choose_vehicle', disabled: true });
+    expect(bookingCtaState({ ...delivery, hasEstimate: false })).toEqual({ kind: 'choose_vehicle', disabled: true });
+    expect(bookingCtaState({ ...delivery, deliveryVehicleChosen: true })).toEqual({ kind: 'complete_delivery', disabled: true });
+    // A passenger ride has no vehicle to choose.
+    expect(bookingCtaState({ ...base, deliveryVehicleChosen: false })).toEqual({ kind: 'request', disabled: false });
+  });
+
+  // TG-106: with no price the button is "Reintentar", so it stays on.
+  it('lets the rider retry when there is no price, a delivery too', () => {
+    expect(bookingCtaState({ ...base, hasEstimate: false, isDelivery: true, deliveryComplete: false }))
+      .toEqual({ kind: 'no_price', disabled: false });
   });
 
   // TG-83: a trip shorter than the minimum says so, before "calculating" or "no price".

@@ -3845,6 +3845,7 @@ function SelectingView({ openPicker }: {
     estimating: isFareEstimating,
     isDelivery,
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
+    deliveryVehicleChosen: !!draft.delivery.deliveryVehicleType,
   });
   // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
   // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
@@ -4531,7 +4532,8 @@ function SelectingView({ openPicker }: {
 
             {/* Paso 4: Fare estimate summary box. Never for a trip too short to
                 price (TG-83), even if a late answer for the previous trip lands. */}
-            {selectedEstimate && !tooClose && (
+            {/* TG-106: not for a delivery with no vehicle chosen: its price is the vehicle's. */}
+            {selectedEstimate && !tooClose && ctaState.kind !== 'choose_vehicle' && (
               <View style={{ borderWidth: 2, borderColor: colors.brand.orange, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: 'rgba(255,77,0,0.03)' }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text variant="caption" color="secondary">{t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}</Text>
@@ -4552,6 +4554,17 @@ function SelectingView({ openPicker }: {
                 {selectedEstimate.estimated_distance_m > 0 && (
                   <Text variant="caption" color="tertiary" style={{ marginTop: 4 }}>
                     {t('ride.cup_per_km', { amount: Math.round(selectedEstimate.estimated_fare_cup / (selectedEstimate.estimated_distance_m / 1000)), defaultValue: '{{amount}} CUP por km' })}
+                  </Text>
+                )}
+                {/* TG-106: a stop raised the price with no line saying so. The
+                    surcharge is the server's (00633), already in the fare above. */}
+                {(selectedEstimate.stops_surcharge_cup ?? 0) > 0 && (
+                  <Text variant="caption" color="secondary" style={{ marginTop: 4 }}>
+                    {t('ride.stops_surcharge', {
+                      count: draft.waypoints.filter((w) => w.location).length,
+                      amount: formatCUP(selectedEstimate.stops_surcharge_cup ?? 0),
+                      defaultValue: '+{{amount}} por las paradas',
+                    })}
                   </Text>
                 )}
                 {shareDiscountCup > 0 && (
@@ -4674,7 +4687,12 @@ function SelectingView({ openPicker }: {
                     <Text variant="caption" color="tertiary">
                       {draft.shareRide && shareFreeSeats > 0
                         ? t('ride.share_ride_active', { defaultValue: '{{count}} asientos libres · −{{pct}}%', count: shareFreeSeats, pct: shareFreeSeats * SHARE_PCT })
-                        : t('ride.share_ride_desc', { defaultValue: 'El chofer puede recoger gente en los asientos libres y pagas menos' })}
+                        // TG-106: say how much, not just "pagas menos": the same rule as
+                        // shareDiscountCup, with the seats the rider would leave free.
+                        : t('ride.share_ride_desc_amount', {
+                            amount: formatCUP(Math.floor((discountBase * (4 - shareOcc) * SHARE_PCT) / 100)),
+                            defaultValue: 'El conductor puede recoger a otras personas en los asientos libres. Pagas {{amount}} menos.',
+                          })}
                     </Text>
                   </View>
                   <Switch
@@ -4716,7 +4734,12 @@ function SelectingView({ openPicker }: {
               onPayCash={() => handlePaymentMethodChange('cash')}
             />
           )}
-          {(ctaState.kind === 'no_price' || ctaState.kind === 'request') && error
+          {/* TG-106: with no price, the reason always sits here, never inside the button. */}
+          {ctaState.kind === 'no_price' ? (
+            <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
+              {error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' })}
+            </Text>
+          ) : ctaState.kind === 'request' && error
             && !(walletShort && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {error}
@@ -4734,18 +4757,23 @@ function SelectingView({ openPicker }: {
                 ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
                 : ctaState.kind === 'too_close'
                 ? t('ride.too_close_cta', { defaultValue: 'La recogida y el destino están muy cerca' })
+                : ctaState.kind === 'choose_vehicle'
+                ? t('delivery.choose_vehicle_cta', { defaultValue: 'Elige el vehículo del envío' })
                 : ctaState.kind === 'calculating'
                   ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
+                  : ctaState.kind === 'updating'
+                  ? t('home.updating_fare', { defaultValue: 'Actualizando tarifa…' })
                   : ctaState.kind === 'no_price'
-                    ? t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' })
+                    ? t('home.retry_estimate', { defaultValue: 'Reintentar' })
                     : selectedEstimate
                       ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
                       : t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
             }
             size="lg"
             fullWidth
-            onPress={debouncedConfirmRide}
-            loading={isFareEstimating || validatingPromo}
+            // TG-106: "Reintentar" prices the trip again now (keeping the promo code).
+            onPress={ctaState.kind === 'no_price' ? () => { void refreshEstimate(); } : debouncedConfirmRide}
+            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || validatingPromo}
             disabled={ctaState.disabled}
             style={{ marginTop: 8 }}
           />
@@ -5302,7 +5330,7 @@ function ReviewingView() {
                 <Text variant="caption" color="secondary">
                   {draft.shareRide && shareFreeSeats > 0
                     ? t('ride.share_ride_active', { defaultValue: '{{count}} asientos libres · −{{pct}}%', count: shareFreeSeats, pct: shareFreeSeats * 7 })
-                    : t('ride.share_ride_desc', { defaultValue: 'El chofer puede recoger gente en los asientos libres y pagas menos' })}
+                    : t('ride.share_ride_desc', { defaultValue: 'El conductor puede recoger gente en los asientos libres y pagas menos' })}
                 </Text>
               </View>
               <Switch
