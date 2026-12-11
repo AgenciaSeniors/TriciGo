@@ -1,18 +1,22 @@
 // ============================================================
-// QA R9-04: the passenger app shows times on the server's clock
+// QA R9-04: what the server's clock is used for, and what not
 //
 // A phone whose clock was set by hand on 2026-11-01 (an hour forward, to undo
-// Android's old Cuba rule) reads UTC 59 min ahead of the server. The arrival
-// time was worked out from Date.now() and came out an hour late: "Llegas
-// ~2:28 a. m." with the clock at 1:27. installServerClock() makes the date
-// helpers of @tricigo/utils read serverNowMs(), which learns the offset from
-// the Date header of every Supabase response.
+// Android's old Cuba rule) reads UTC 59 min ahead of the server, and the arrival
+// time worked out from Date.now() comes out an hour late: "Llegas ~2:28 a. m."
+// with the clock at 1:27. #1319 had the apps plug serverNowMs() into the date
+// helpers of @tricigo/utils (installServerClock). serverNowMs() is the phone's
+// clock plus an offset learnt from the Date header of each answer, and after a
+// late answer, a sleep or a change of the hour that offset is wrong until the
+// next quick answer. On 2026-12-10 the times shown went back to the phone's clock,
+// and which scheduled rides are due is asked to the database's own clock.
 // ============================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatArrivalTime, formatTimestamp, setClockSource } from '@tricigo/utils/date';
+import { formatArrivalTime, formatTimestamp } from '@tricigo/utils/date';
 import { setSupabaseClient } from '../client';
-import { installServerClock, noteServerDate, resetServerClock } from '../serverClock';
+import * as serverClock from '../serverClock';
+import { noteServerDate, resetServerClock, serverClockOffsetMs } from '../serverClock';
 import { rideService } from '../services/ride.service';
 
 // 05:27 UTC is 1:27 a. m. in Cuba (UTC−4 until 2027-11-07).
@@ -26,30 +30,21 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  setClockSource(null);
   resetServerClock();
   vi.useRealTimers();
 });
 
-describe('installServerClock (R9-04)', () => {
-  it('a phone 59 min ahead of the server shows the server time plus a minute: 1:28, not 2:28', () => {
-    installServerClock();
-    // A Supabase response arrives: its Date header carries the server's clock.
+describe('the date helpers and the server clock (R9-04)', () => {
+  it('nothing installs the server clock in the date helpers', () => {
+    expect(Object.keys(serverClock)).not.toContain('installServerClock');
+  });
+
+  it('an answer that says the server is 59 min behind changes no time shown', () => {
     noteServerDate(new Date(SERVER_MS).toUTCString(), PHONE_MS);
-    expect(formatArrivalTime(1)).toMatch(/^1:28\s?a\.\s?m\.$/);
-    expect(formatTimestamp(new Date(SERVER_MS - 60_000).toISOString(), 'relative')).toBe('hace 1 min');
-  });
-
-  it('a phone with automatic time (R6-05) is unchanged: no offset, its own UTC', () => {
-    vi.setSystemTime(SERVER_MS);
-    installServerClock();
-    noteServerDate(new Date(SERVER_MS).toUTCString(), SERVER_MS);
-    expect(formatArrivalTime(1)).toMatch(/^1:28\s?a\.\s?m\.$/);
-  });
-
-  it('before any response there is no offset yet: the phone clock', () => {
-    installServerClock();
+    expect(serverClockOffsetMs()).not.toBe(0);
+    // The phone's clock: 06:26 UTC, so a minute from now reads 2:27.
     expect(formatArrivalTime(1)).toMatch(/^2:27\s?a\.\s?m\.$/);
+    expect(formatTimestamp(new Date(PHONE_MS - 60_000).toISOString(), 'relative')).toBe('hace 1 min');
   });
 });
 
