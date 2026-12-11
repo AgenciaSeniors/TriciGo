@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { View, FlatList, Pressable, RefreshControl, Alert, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
@@ -830,7 +830,7 @@ function NativeRidesScreen() {
   }, [t, tokens, isDark, CARD_SHADOW]);
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View
         className="pt-4 flex-1"
         style={{ backgroundColor: tokens.bg.paper }}

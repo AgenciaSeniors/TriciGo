@@ -3,7 +3,8 @@ import { View, ActivityIndicator, Pressable, ScrollView, Share, useColorScheme, 
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -35,6 +36,7 @@ type Recipient = { id: string; full_name: string };
  * shared UI components (same as the driver referral screen).
  */
 export default function DriverGiftScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const isDark = useColorScheme() === 'dark';
@@ -196,11 +198,16 @@ export default function DriverGiftScreen() {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
+        >
           {/* Balance */}
           <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
             <View className="flex-row items-center justify-between">

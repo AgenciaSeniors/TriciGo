@@ -5,12 +5,23 @@ import {
   ScrollView,
   type ViewProps,
 } from 'react-native';
-import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 import { useRevealFocusedField } from './useRevealFocusedField';
 
+/**
+ * Safe-area edges for a screen whose content handles the bottom itself: its own
+ * list ends with the bottom inset, or it rests on a visible tab bar, which already
+ * covers the home indicator (TG-99).
+ */
+export const SCREEN_EDGES_NO_BOTTOM: ReadonlyArray<Edge> = ['top', 'left', 'right'];
+
 export interface ScreenProps extends ViewProps {
-  /** Use scroll view for scrollable content */
+  /**
+   * Use scroll view for scrollable content. Without `edges`, the scroll view
+   * runs to the bottom edge and its content ends with the bottom inset, so the
+   * last card shows whole instead of being cut 34 pt above the edge (TG-99).
+   */
   scroll?: boolean;
   /** Status bar style */
   statusBarStyle?: 'light-content' | 'dark-content';
@@ -80,6 +91,14 @@ export function Screen({
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
 
+  const insets = useSafeAreaInsets();
+
+  // TG-99: a scroll screen leaves the bottom edge to its content, which ends
+  // with the inset. A fixed layout keeps the edge, so a button at its foot stays
+  // above the home indicator. Given `edges`, the screen's content owns the bottom.
+  const scrollOwnsBottom = scroll && edges === undefined;
+  const safeEdges = scrollOwnsBottom ? SCREEN_EDGES_NO_BOTTOM : edges;
+
   let statusBarBg: string | undefined;
   let resolvedBarStyle: 'light-content' | 'dark-content' = statusBarStyle;
   if (bg === 'dark') {
@@ -97,7 +116,7 @@ export function Screen({
   }
 
   return (
-    <SafeAreaView className={`flex-1 ${bgClasses[bg]}`} edges={edges}>
+    <SafeAreaView className={`flex-1 ${bgClasses[bg]}`} edges={safeEdges}>
       <StatusBar
         barStyle={resolvedBarStyle}
         backgroundColor={statusBarBg}
@@ -105,7 +124,7 @@ export function Screen({
       {scroll ? (
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: scrollOwnsBottom ? insets.bottom : 0 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           // iOS only: the line being typed in scrolls above the keyboard, and the

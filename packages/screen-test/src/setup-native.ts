@@ -7,6 +7,7 @@ import { cleanupScreens } from './dom';
 import { setSearchParams } from './stubs/expo-router';
 import { clearSecureStore } from './stubs/expo-secure-store';
 import { resetFakeLocation } from './stubs/expo-location';
+import { resetSafeAreaInsets } from './safeAreaInsets';
 import { clearNetworkAttempts, FAKE_SUPABASE_KEY, FAKE_SUPABASE_URL, installNoNetwork } from './noNetwork';
 
 // The store builds: the Cuban +53 number field, not the demo dial-code picker.
@@ -34,6 +35,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   clearSecureStore();
   resetFakeLocation();
+  resetSafeAreaInsets();
 });
 
 afterEach(async () => {

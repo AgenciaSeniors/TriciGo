@@ -20,7 +20,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, ScrollView, ActivityIndicator, StyleSheet, Text as RNText, useColorScheme } from 'react-native';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
@@ -131,6 +132,7 @@ function MetricCard({ label, value, hint, warning }: MetricCardProps) {
 }
 
 export default function PerformanceScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -207,7 +209,7 @@ export default function PerformanceScreen() {
 
   if (!driverId) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -225,7 +227,7 @@ export default function PerformanceScreen() {
 
   if (loadingSnapshot) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -241,7 +243,7 @@ export default function PerformanceScreen() {
 
   if (!snapshot) {
     return (
-      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+      <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScreenHeader
           title={t('performance.title', { defaultValue: 'Mi desempeño' })}
@@ -260,13 +262,13 @@ export default function PerformanceScreen() {
   const cancellationOverPolicy = snapshot.cancellationRate > 0.15;
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <ScreenHeader
         title={t('performance.title', { defaultValue: 'Mi desempeño' })}
         onBack={() => router.back()}
       />
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: 40 + insets.bottom }]}>
         {/* Alerts (above the cards, at most one shown at a time, danger > warning) */}
         {cancellationOverPolicy && (
           <Card variant="outlined" padding="md" style={styles.alertCard}>

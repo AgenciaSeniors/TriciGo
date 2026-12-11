@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, FlatList, Alert, Share, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -24,6 +25,7 @@ const STATUS_DISPLAY: Record<string, { key: string }> = {
 };
 
 export default function DriverReferralScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
   const colorScheme = useColorScheme();
@@ -132,7 +134,7 @@ export default function DriverReferralScreen() {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
         <ScreenHeader
           title={t('profile.referral_title')}
@@ -140,6 +142,7 @@ export default function DriverReferralScreen() {
         />
 
         <FlatList
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={referrals}
           keyExtractor={(item) => item.id}
           renderItem={renderReferral}

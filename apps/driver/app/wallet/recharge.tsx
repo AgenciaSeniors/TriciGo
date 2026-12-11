@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
@@ -306,7 +306,7 @@ export default function RechargeScreen() {
   // again or navigates back to the wallet list.
   if (successView) {
     return (
-      <Screen bg="dark" statusBarStyle="light-content">
+      <Screen bg="dark" statusBarStyle="light-content" edges={SCREEN_EDGES_NO_BOTTOM}>
         <ScrollView
           contentContainerStyle={{
             paddingTop: insets.top + 8,
@@ -448,7 +448,7 @@ export default function RechargeScreen() {
   }
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content">
+    <Screen bg="dark" statusBarStyle="light-content" edges={SCREEN_EDGES_NO_BOTTOM}>
       {netopiaCheckoutElement}
       <PaymentLoadingOverlay
         visible={preparingPayment}

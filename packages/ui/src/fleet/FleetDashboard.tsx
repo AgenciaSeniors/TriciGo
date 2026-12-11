@@ -31,7 +31,8 @@ import {
   membershipCard,
   rejectionReason,
 } from '@tricigo/utils/fleet/corporateScreen';
-import { Screen, type ScreenProps } from '../Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM, type ScreenProps } from '../Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../Text';
 import { Button } from '../Button';
 import { Card } from '../Card';
@@ -85,6 +86,7 @@ export function FleetDashboard({
   onNotify,
   screenBg,
 }: FleetDashboardProps) {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -168,11 +170,12 @@ export function FleetDashboard({
       bg={screenBg ?? (isDark ? 'dark' : 'white')}
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
       padded
+      edges={SCREEN_EDGES_NO_BOTTOM}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor={colors.brand.orange} />
       }
     >
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4 pb-8">
         <ProfileScreenHeader
           title={t('fleet.screen_title', { defaultValue: 'Corporativo' })}

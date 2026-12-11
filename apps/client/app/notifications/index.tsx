@@ -2,7 +2,8 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { View, FlatList, Pressable, RefreshControl, useColorScheme } from 'react-native';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
@@ -62,6 +63,7 @@ function timeAgo(dateStr: string): string {
 }
 
 export default function NotificationsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('rider');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -241,7 +243,7 @@ export default function NotificationsScreen() {
   };
 
   return (
-    <Screen bg="cuban" padded={false}>
+    <Screen bg="cuban" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScreenHeader
         title={t('notifications.title')}
         onBack={() => router.back()}
@@ -323,7 +325,7 @@ export default function NotificationsScreen() {
           }
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.3}
-          contentContainerStyle={{ paddingBottom: 40 }}
+          contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
         />
       )}
     </Screen>

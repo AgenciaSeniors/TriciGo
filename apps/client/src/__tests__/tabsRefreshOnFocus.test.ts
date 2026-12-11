@@ -48,7 +48,10 @@ vi.mock('@/hooks/useTokens', async () => {
   return { useTokens: () => s.tokensStub };
 });
 
-vi.mock('@tricigo/ui/Screen', async () => ({ Screen: (await import('./tabScreenStubs')).stub() }));
+vi.mock('@tricigo/ui/Screen', async () => ({
+  Screen: (await import('./tabScreenStubs')).stub(),
+  SCREEN_EDGES_NO_BOTTOM: ['top', 'left', 'right'],
+}));
 vi.mock('@tricigo/ui/Text', async () => ({ Text: (await import('./tabScreenStubs')).stub('span') }));
 vi.mock('@tricigo/ui/Button', async () => ({ Button: (await import('./tabScreenStubs')).ButtonStub }));
 vi.mock('@tricigo/ui/BottomSheet', async () => ({ BottomSheet: (await import('./tabScreenStubs')).BottomSheetStub }));

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, ActivityIndicator, Image, useColorScheme } from 'react-native';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
@@ -23,6 +24,7 @@ const VEHICLE_IMAGES: Record<string, any> = {
 };
 
 export default function VehicleScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const driverProfile = useDriverStore((s) => s.profile);
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
@@ -77,8 +79,8 @@ export default function VehicleScreen() {
   if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchVehicle(); }} />;
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }} className="pt-4">
         <ProfileScreenHeader
           title={t('profile.vehicle_info')}
           onBack={() => router.back()}
