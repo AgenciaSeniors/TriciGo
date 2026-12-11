@@ -37,7 +37,11 @@ Jira: TG-106 (epic TG-1, version 2.0.0: no OTA before it). It completes TG-79, T
 
 - **"CUP por km" goes away.** Its numbers do not match the distance shown (it divides the minimum fare too), it does not follow the discount, and TG-84 and TG-88 report that it scares. The card keeps the fare, the distance, the minutes and the USD figure.
 - **The applied code is a line of the fare card:** "Código BIENVENIDA · −461 CUP" (green, in the payment currency), next to the crossed-out price, instead of a box under the code field that the button covered. An invalid code keeps its message under the field. The signup code's line keeps its text ("Descuento de tu código {{code}}: {{amount}}").
-- **"Compartir viaje" says how much:** off, "El conductor puede llevar a otras personas en los asientos libres y pagas hasta {{amount}} menos" (computed with the current passenger count, the server's 00347 rule: 7 % of the fare without stops per free seat); on, "{{count}} asientos libres: pagas {{amount}} menos". "Conductor", never "chofer".
+- **"Compartir viaje" says how much, with the server's own numbers.** Off: "El conductor puede llevar a otras personas en los asientos libres y pagas hasta {{amount}} menos". On: "{{count}} asientos libres: pagas {{amount}} menos". "Conductor", never "chofer".
+  - The amount follows the rule of `tg_rides_validate_promo_discount` (00559, unchanged by later patches): capacity `max_passengers` of `triciclo_basico` (4 when null), occupied seats clamped to 1 … capacity − 1, free seats = capacity − occupied, discount = `min(floor(base × free × pct / 100), base)`, with `pct = shared_ride_discount_per_seat_pct` (7 when the key is missing) and the base the fare without stops (`discountBaseCup`). A pure helper `shareRideDiscount` holds it.
+  - Today the screen hard-codes 7 % and 4 seats, so a changed setting already shows a wrong price. The terms are read instead: new `rideService.getShareRideTerms()` reads the setting (a public `platform_config` key, like the ones `getConfigValue` reads) and the capacity (public `service_type_configs`), both without a filter the server does not use. A missing key or a null capacity give the server's defaults, which is exact.
+  - **When the terms cannot be read** (a failed request, a value that is not a positive number), nothing is guessed: the toggle says "…y pagas menos" with no amount, the fare card has no share line, and the price on the card and the button does not subtract a share discount. The rider then sees at most what the server charges. The terms are read again when the sheet comes back into focus.
+  - The seats stepper goes up to capacity − 1 (today a fixed 3).
 - **The button is one line:** the label on the left, the price on the right, each in one line (the label shrinks before it wraps). Its accessible name does not change ("Solicitar viaje Triciclo · 1,250 CUP").
 - **"Calculando…" only when there is no price yet.** Re-pricing the same trip (the 60-second refresh, a change of payment method) keeps the price on the button and the button usable: that price is the one on screen and it is younger than `FARE_ESTIMATE_TTL_MS`, which `confirmRide` checks.
 - **A fare that could not be calculated is said above the button, with the reason, and the button becomes "Reintentar"** (enabled; it prices the trip again). The reason is the estimate's error ("Sin conexión…") or, without one, "No pudimos calcular el precio de este viaje.". A point outside Cuba keeps its reason and a disabled "Fuera del área de servicio": trying again cannot fix it.
@@ -47,13 +51,16 @@ Jira: TG-106 (epic TG-1, version 2.0.0: no OTA before it). It completes TG-79, T
 
 - **No tab bar on the home tab while booking** (`flowStep === 'selecting'`). Only on that tab: "Recargar" opens the TriciCoin tab, which keeps its bar to come back. A pure helper `tabBarHidden(flowStep, routeName)` holds the rule.
 - **A 20 pt fade above the button** (`LinearGradient`, from transparent to the sheet's colour) and 20 pt of padding at the end of the list, so the last row scrolls above it.
-- **The map frames the trip in the part the rider sees.** `RideMapView` takes an optional `fitPadding`; the booking passes the bottom of the address card plus 16 at the top and the sheet's height plus 16 at the bottom (both measured with `onLayout`, the bottom capped at 60 % of the map). A new padding moves the camera only when it changes by 8 pt or more. The route pill sits 8 pt above the sheet instead of at 52 %.
+- **The map frames the trip in the band the rider sees,** between the address card and the sheet. Geometry, with every number measured with `onLayout` in the booking screen's coordinates: `mapHeight` (the screen, which the map fills), `topReserved` (the bottom of the address card) and `sheetTop` (the top of the sheet: `mapHeight − sheetBottom − sheetHeight`, so the keyboard offset on iOS counts). A pure helper `bookingMapPadding({ mapHeight, topReserved, sheetTop })` returns `{ top: topReserved + 16, bottom: mapHeight − sheetTop + 16 }`, so the fitted box ends 16 pt above the sheet. There is no percentage cap.
+  - **Not enough room:** when the band left between those paddings is under 120 pt (the keyboard open, a very short screen), the helper returns `hold` and the camera keeps its last framing; it frames again as soon as the band is back (the keyboard closes). Before the first measurement, the map keeps today's padding.
+  - `RideMapView` takes an optional `fitPadding` (`{ top, bottom } | 'hold'`); without it, every other screen keeps its 60 pt. A new padding moves the camera only when it changes by 8 pt or more.
+  - The route pill sits 8 pt above the sheet instead of at 52 %.
 
 ### Delivery
 
 - **No delivery price without a vehicle.** The Envío card says "Según vehículo" with no amount and the fare card is hidden until a vehicle is chosen; the button says "Elige el vehículo del envío" (disabled). The flat `mensajeria` price (3,371 in the audit) is never shown.
 - **Each vehicle chip shows its price** for this trip under its name.
-- **The form gets room:** with Envío selected the sheet can grow up to the address card (and, with the keyboard open on iOS, up to the top safe area) instead of stopping at 50 %.
+- **The form gets room, and the map keeps a band for the trip:** with Envío selected the sheet can grow up to `mapHeight − topReserved − 152` (the 120 pt band plus its two 16 pt paddings) instead of stopping at 50 %. At 780 pt with the address card ending at 175 pt that is 453 pt, against 390 today. With the keyboard open on iOS the sheet goes over the address card as today, up to the top safe area, and the camera holds (above).
 - **Recipient and phone on their own full-width rows,** the phone with a fixed "+53" before it. The prefix hides while the typed number starts with "+" (a number from another country). The field's accessible name is "Teléfono del destinatario"; what is stored does not change.
 
 ### The code after a cancel ("verificar" in the ticket)
@@ -62,7 +69,8 @@ Checked in the code: `cancelRide` calls `resetAll()`, which empties the code fie
 
 ## Acceptance
 
-- At 360 dp, in light and dark: no price wraps under the button's label; the applied code, the stop line (once TG-87 merges) and the fare error are visible without scrolling under the button; the map shows the pickup and the destination above the sheet.
+- At 360 dp, in light and dark: no price wraps under the button's label; the applied code, the stop line (once TG-87 merges) and the fare error are visible without scrolling under the button; the map shows the pickup and the destination in the band between the address card and the sheet, with the ride sheet and with the delivery form; with the keyboard open the camera holds and frames again when it closes.
+- The share amount on screen equals what the server's rule gives for the current setting and capacity (also a setting other than 7 %), and with terms that cannot be read no amount is shown and no share discount is subtracted.
 - No "Económico", no "CUP por km", no "chofer" on the sheet.
 - With no history the cheapest vehicle with seats is selected; with history, the last one used; a vehicle the rider tapped is never replaced.
 - The button never says "Calculando…" next to a price on screen, and a failed price leaves a usable "Reintentar".
@@ -76,7 +84,8 @@ Checked in the code: `cancelRide` calls `resetAll()`, which empties the code fie
 - `apps/client/app/(tabs)/_layout.tsx`.
 - `apps/client/src/components/RideMapView.tsx` (optional prop, the other callers unchanged).
 - `apps/client/src/stores/ride.store.ts`, `apps/client/src/hooks/useRide.ts`.
-- New: `apps/client/src/lib/defaultService.ts`, `apps/client/src/lib/tabBar.ts`, a component for the one-line button, their tests.
+- New: `apps/client/src/lib/defaultService.ts`, `apps/client/src/lib/tabBar.ts`, `apps/client/src/lib/shareRide.ts` (`shareRideDiscount`), `apps/client/src/lib/mapPadding.ts` (`bookingMapPadding`), a component for the one-line button, their tests.
+- `packages/api/src/services/ride.service.ts` (`getShareRideTerms`, a read) and its test.
 - `apps/client/src/lib/bookingCta.ts` and its test.
 - `packages/i18n/src/locales/{es,en,pt}/rider.json`.
 - Screen tests under `apps/client/src/screens/__tests__/`.
@@ -86,10 +95,10 @@ Checked in the code: `cancelRide` calls `resetAll()`, which empties the code fie
 - **The button stays usable while the same trip is re-priced.** The ride then carries the price on screen, which is at most `FARE_ESTIMATE_TTL_MS` old and which `confirmRide` checks; it is what happens today when the rider taps one second before the 60-second refresh starts. A change of payment method also clears the code's result (existing behaviour); the button then shows the fare without the code, and the server still applies a signup code on its own (00665).
 - **The vehicle changes without a tap** when the prices land. The rider sees the selected card and the price on the button before asking. It never changes after a tap, and never to Moto Deportiva or Envío.
 - **The code kept after a cancel is validated without a tap** (`validate_promo_code`, a read the server logs, 00684). It is sent with the ride only if valid, and the server checks it again at insert.
-- **A fit padding larger than the map** makes Mapbox zoom out to nothing: the bottom is capped at 60 % of the map's height.
+- **A fit padding larger than the map** makes Mapbox zoom out to nothing: the helper never returns one that leaves less than 120 pt; it holds the camera instead.
 - **Without the tab bar** the booking still has its ways out: the ✕ and Android's back (both discard the draft, as today).
 - **Many existing screen tests assume Triciclo is selected** (their configs make Moto cheaper). They seed "last used: Triciclo", so they keep testing what they tested; the new tests cover the default itself.
-- **The share amount is a preview.** It uses the formula already on the screen (00347: 7 % of the fare without stops per free seat, occupied seats clamped to 1–3); the server computes the real discount.
+- **The share amount is a preview.** It mirrors 00559's rule with the setting and capacity read from the server; the server still computes the real discount at insert. A setting changed between the read and the request makes the preview off until the next focus; it never subtracts a discount the app could not read.
 
 ## Verification commands for the reviewer
 
@@ -106,19 +115,23 @@ grep -n "paddingBottom: 60" apps/client/src/components/RideMapView.tsx
 grep -n "serviceType: 'triciclo_basico'\|deliveryVehicleType: 'moto'\|paymentMethodChosen\|promoCode: ''" apps/client/src/stores/ride.store.ts
 grep -n "resetAll();" apps/client/src/hooks/useRide.ts
 grep -n "service_desc\|\"triciclo_basico\": \"Económico\"" packages/i18n/src/locales/es/rider.json
+# The server's share rule (plan review P1-01) and the hard-coded 7 % / 4 seats on today's screen.
+grep -n "max_passengers\|shared_ride_discount_per_seat_pct\|v_occ :=\|v_free :=\|FLOOR(v_fare_base" supabase/migrations/00559_partner_discount_trigger.sql
+grep -n "SHARE_PCT = 7\|4 - shareOcc\|Math.min(3, (draft.passengerCount" "apps/client/app/(tabs)/index.tsx"
+
 # The stop line lives in Lucía's TG-87 branch, not on master.
 git show origin/claude/tg87-ride-stops:apps/client/src/components/BookingStopRows.tsx | grep -n "export function StopsFareLine"
 ```
 
 ## Tasks
 
-- [ ] 1. Helpers and their unit tests: `pickDefaultService` (`apps/client/src/lib/defaultService.ts`), `tabBarHidden` (`apps/client/src/lib/tabBar.ts`), `bookingCtaState` gets `outOfArea` and `retry` (a `no_price` that can be retried is enabled) and "calculating only without a price" (`bookingCta.test.ts`).
+- [ ] 1. Helpers and their unit tests: `pickDefaultService` (`apps/client/src/lib/defaultService.ts`), `tabBarHidden` (`apps/client/src/lib/tabBar.ts`), `shareRideDiscount` (cases: pct 5 → 150 on 1,000 with 3 free seats; capacity 4 and 5; occupied 0 and above capacity clamped; the base cap), `bookingMapPadding` (cases: a 50 % sheet; Codex's 800/640 case returns `hold` instead of a box under the sheet; the keyboard offset; the delivery sheet at its maximum leaves exactly 120 pt), `bookingCtaState` gets `outOfArea` and `retry` (a `no_price` that can be retried is enabled) and "calculating only without a price" (`bookingCta.test.ts`).
 - [ ] 2. Store: `serviceTypeChosen`, `applyDefaultServiceType`, `carriedPromoCode`; `useRide`: save the last used vehicle after `createRide`, keep the code after the rider's cancel.
 - [ ] 3. Sheet: default vehicle effect, fare card (no per-km line, code line), share text with the amount, one-line button, fare error notice with "Reintentar", payment chip lines, fade, measured sheet and address card, route pill.
 - [ ] 4. Delivery: no flat price, chip prices, taller sheet, recipient rows and "+53".
-- [ ] 5. `RideMapView` `fitPadding`; `_layout.tsx` with `tabBarHidden`.
+- [ ] 5. `RideMapView` `fitPadding` (`{ top, bottom }` or `hold`); `_layout.tsx` with `tabBarHidden`; `rideService.getShareRideTerms()` with its test (setting missing → 7, capacity null → 4, a failed read → null).
 - [ ] 6. Texts es/en/pt in `rider.json` (`i18nKeys.test.ts` checks the three).
-- [ ] 7. Screen tests (new file `bookingSheetTg106.screen.test.tsx`, plus `rideMap.screen.test.tsx` for the padding): Triciclo's description; default vehicle (no history → Moto; last used Triciclo → Triciclo; two passengers → the cheapest with seats; a tap stays after re-pricing); no "CUP por km"; payment chip lines; share amount; re-pricing keeps the button; fare error with "Reintentar" that prices again; outside Cuba disabled; code line in the card; code kept after a cancel; delivery without vehicle has no price and chips show theirs; "+53" before the phone. The existing booking tests seed "last used: Triciclo" so they keep testing what they tested.
+- [ ] 7. Screen tests (new file `bookingSheetTg106.screen.test.tsx`, plus `rideMap.screen.test.tsx`: the camera uses the given padding, ignores a change under 8 pt and keeps its bounds while `hold`): Triciclo's description; default vehicle (no history → Moto; last used Triciclo → Triciclo; two passengers → the cheapest with seats; a tap stays after re-pricing); no "CUP por km"; payment chip lines; share amount with the setting at 7 and at 5, and with the terms read failing (no amount, price without the share discount); re-pricing keeps the button; fare error with "Reintentar" that prices again; outside Cuba disabled; code line in the card; code kept after a cancel; delivery without vehicle has no price and chips show theirs; "+53" before the phone. The existing booking tests seed "last used: Triciclo" so they keep testing what they tested.
 - [ ] 8. `pnpm check-types`, `pnpm lint`, the client tests, `pnpm review:areas`; zone reviewers (money and dispatch: `index.tsx`, `useRide`, the store); cross-review; PR with the template.
 
 ## Expected conflicts
