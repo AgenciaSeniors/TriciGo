@@ -280,6 +280,37 @@ describe('web /verify-phone after a 429', () => {
     expect(backend.calls('send-sms-otp')).toHaveLength(2);
   });
 
+  // Counted to a deadline, not by ticks: a background tab runs its timers late, and a counter
+  // that loses one second per tick would come back hours behind (Codex review of #1441, R3).
+  it('with the tab asleep for the whole wait, the first tick back turns "Enviar código" on', async () => {
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(7_200));
+    await renderScreen(VerifyPhonePage);
+    await typeInto(getField(VERIFY_FIELD), ABROAD);
+    await press(getButton(SEND));
+    expect(isDisabled(getButton(`${SEND} (2:00:00)`))).toBe(true);
+
+    // Two hours pass with no timer running, then one tick.
+    vi.setSystemTime(Date.now() + 7_200_000);
+    await advance(1_000);
+    expect(isDisabled(getButton(SEND))).toBe(false);
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await press(getButton(SEND));
+    expect(backend.calls('send-sms-otp')).toHaveLength(2);
+  });
+
+  it('the same on the code step: after the whole wait asleep, the first tick back turns "Reenviar código" on', async () => {
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(7_200));
+    await renderScreen(VerifyPhonePage);
+    await typeInto(getField(VERIFY_FIELD), ABROAD);
+    await press(getButton(SEND));
+    await press(getButton(tr('auth.have_code_enter_it')));
+    expect(isDisabled(getButton(`${RESEND} (2:00:00)`))).toBe(true);
+
+    vi.setSystemTime(Date.now() + 7_200_000);
+    await advance(1_000);
+    expect(isDisabled(getButton(RESEND))).toBe(false);
+  });
+
   it('a Cuban mobile is sent at once', async () => {
     await hitTheCap();
     await typeInto(getField(VERIFY_FIELD), '50000001');

@@ -17,7 +17,10 @@ import {
   isValidContactPhone,
   isValidOTP,
   normalizeContactPhone,
+  otpCountdownLeft,
   otpResendSeconds,
+  startOtpCountdown,
+  tickOtpCountdown,
   triggerHaptic,
   withoutCubanCode,
 } from '@tricigo/utils';
@@ -53,7 +56,14 @@ export default function VerifyPhoneScreen() {
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [resendTimer, setResendTimer] = useState(0);
+  // The send and resend buttons count down to a deadline, not by ticks (as on verify-otp): JS
+  // timers stop while the app is in the background, and after a 429 the wait can be hours, so a
+  // counter that lost one second per tick came back still holding the send (Codex review of
+  // #1441, R3). A phone clock set back does not make it grow.
+  const [countdown, setCountdown] = useState(() => startOtpCountdown(0, Date.now()));
+  const resendTimer = otpCountdownLeft(countdown);
+  const counting = resendTimer > 0;
+  const holdResend = (sec: number) => setCountdown(startOtpCountdown(sec, Date.now()));
   const [normalizedPhone, setNormalizedPhone] = useState('');
   // After a 429 the number gets no new code for a while, but one from an earlier
   // send can still be valid: offer the code step, as the login does.
@@ -66,7 +76,7 @@ export default function VerifyPhoneScreen() {
   // wait ends, as "Reenviar código" does on the code step, and as in the login. Editing the
   // number or its dial code turns it back on.
   const [sendBlocked, setSendBlocked] = useState(false);
-  const sendHeld = sendBlocked && resendTimer > 0;
+  const sendHeld = sendBlocked && counting;
   // The number or its dial code changed: answers still out belong to the old number, and its
   // block does not hold the new one.
   const numberChanged = () => {
@@ -88,20 +98,13 @@ export default function VerifyPhoneScreen() {
     if (!nameTouched && user?.full_name) setFullName(user.full_name);
   }, [user?.full_name, nameTouched]);
 
+  // One tick a second while it runs; each tick reads the clock, so the first one after the app
+  // comes back to the foreground already shows what is left.
   useEffect(() => {
-    if (resendTimer <= 0) return;
-    const interval = setInterval(() => {
-      setResendTimer((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    if (!counting) return;
+    const interval = setInterval(() => setCountdown((c) => tickOtpCountdown(c, Date.now())), 1000);
     return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resendTimer > 0]);
+  }, [counting]);
 
   const handleSendCode = async () => {
     if (sendHeld) return;
@@ -125,11 +128,11 @@ export default function VerifyPhoneScreen() {
       if (!otpGate.current(ticket)) return;
       setStep('otp');
       setSendBlocked(false);
-      setResendTimer(60);
+      holdResend(60);
     } catch (err) {
       if (!otpGate.current(ticket)) return;
       if (isRateLimitError(err)) {
-        setResendTimer(otpResendSeconds(err.retryAfterSec));
+        holdResend(otpResendSeconds(err.retryAfterSec));
         setSendBlocked(true);
         setOfferCode(true);
         setError(otpWaitText(t, err));
@@ -187,7 +190,7 @@ export default function VerifyPhoneScreen() {
       // "Cambiar número" was tapped while this resend was out: it belongs to the old number.
       if (!otpGate.current(ticket)) return;
       setSendBlocked(false);
-      setResendTimer(60);
+      holdResend(60);
       // UX: mirrors verify-otp + driver R5 — silent resend makes the
       // user wonder if the send actually fired.
       triggerHaptic('light');
@@ -200,7 +203,7 @@ export default function VerifyPhoneScreen() {
     } catch (err) {
       if (!otpGate.current(ticket)) return;
       if (isRateLimitError(err)) {
-        setResendTimer(otpResendSeconds(err.retryAfterSec));
+        holdResend(otpResendSeconds(err.retryAfterSec));
         setSendBlocked(true);
         setError(otpWaitText(t, err));
       } else {
