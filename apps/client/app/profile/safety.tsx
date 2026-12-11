@@ -7,9 +7,10 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
-import { customerService, incidentService, rideService, trustedContactService } from '@tricigo/api';
+import { incidentService, rideService, trustedContactService } from '@tricigo/api';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useTokens } from '@/hooks/useTokens';
-import { getErrorMessage, logger, cubaTimeZone } from '@tricigo/utils';
+import { logger, cubaTimeZone } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { rememberRideShareToken } from '@/lib/rideShareToken';
@@ -17,7 +18,6 @@ import Toast from 'react-native-toast-message';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
-import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { IncidentReport } from '@tricigo/types';
 
 const SAFETY_TIPS = ['tip_1', 'tip_2', 'tip_3', 'tip_4', 'tip_5'] as const;
@@ -36,39 +36,18 @@ export default function SafetyCenterScreen() {
   };
   const user = useAuthStore((s) => s.user);
   const activeRide = useRideStore((s) => s.activeRide);
-  const [emergencyContact, setEmergencyContact] = useState<{ name: string; phone: string } | null>(null);
-  const [trustedCount, setTrustedCount] = useState(0);
+  // null until the list loads: a failed load must not read as "no contacts".
+  const [trustedCount, setTrustedCount] = useState<number | null>(null);
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [tipsExpanded, setTipsExpanded] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
   const loadSafetyData = useCallback(async () => {
     if (!user) { setLoading(false); return; }
     setLoading(true);
 
     await Promise.allSettled([
-      // Load emergency contact
-      customerService.ensureProfile(user.id).then((cp) => {
-        if (cp.emergency_contact) {
-          setEmergencyContact({ name: cp.emergency_contact.name, phone: cp.emergency_contact.phone });
-        }
-      }).catch((err) => setError(getErrorMessage(err))),
-
-      // Load trusted contacts count
-      trustedContactService.getContacts(user.id).then((contacts) => {
-        setTrustedCount(contacts.length);
-        // Use emergency contact from trusted_contacts if available
-        const emergency = contacts.find((c) => c.is_emergency);
-        if (emergency) {
-          setEmergencyContact({ name: emergency.name, phone: emergency.phone });
-        }
-      }).catch((err) => {
-        logger.error('Error loading trusted contacts', { error: String(err) });
-        Toast.show({ type: 'error', text1: t('errors.contacts_load_failed', { ns: 'common' }) });
-      }),
-
       // Load incidents
       incidentService.getMyIncidents(user.id).then(setIncidents).catch((err) => {
         logger.error('Error loading incidents', { error: String(err) });
@@ -82,6 +61,16 @@ export default function SafetyCenterScreen() {
   useEffect(() => {
     loadSafetyData();
   }, [loadSafetyData]);
+
+  // On focus too: the contacts are edited in the next screen of the stack.
+  const loadTrustedCount = useCallback(() => {
+    if (!user) return;
+    trustedContactService.getContacts(user.id).then((contacts) => setTrustedCount(contacts.length)).catch((err) => {
+      logger.error('Error loading trusted contacts', { error: String(err) });
+      Toast.show({ type: 'error', text1: t('errors.contacts_load_failed', { ns: 'common' }) });
+    });
+  }, [user, t]);
+  useRefreshOnFocus(loadTrustedCount);
 
   const handleShareTrip = async () => {
     if (!activeRide) return;
@@ -116,8 +105,6 @@ export default function SafetyCenterScreen() {
     const key = `safety.report_status_${status}` as const;
     return t(key, { defaultValue: status });
   };
-
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); loadSafetyData(); }} />;
 
   return (
     <Screen scroll bg="cuban" padded>
@@ -157,37 +144,6 @@ export default function SafetyCenterScreen() {
           />
         </View>
 
-        {/* Emergency contact — its own entry point.
-            This used to be a read-only line inside the Trusted Contacts
-            card: it reported "sin contacto de emergencia" while the only
-            screen that can set one (profile/emergency-contact) had no
-            navigation to it anywhere in the app, so the passenger was
-            told about a gap they had no way to close. The web already
-            links it from its safety page; this restores parity. */}
-        <View style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, padding: 16, marginBottom: 12, ...CARD_SHADOW }}>
-          <Pressable
-            className="flex-row items-center"
-            onPress={() => router.push('/profile/emergency-contact')}
-            accessibilityRole="button"
-            accessibilityLabel={t('profile.emergency_contact_title')}
-          >
-            <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: '#EF44441A', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-              <Ionicons name="medkit-outline" size={20} color="#EF4444" />
-            </View>
-            <View className="flex-1">
-              <Text variant="body" className="font-semibold" style={{ color: tokens.ink.primary }}>{t('profile.emergency_contact_title')}</Text>
-              {emergencyContact ? (
-                <Text variant="caption" style={{ color: tokens.ink.secondary }}>
-                  {emergencyContact.name} — {emergencyContact.phone}
-                </Text>
-              ) : (
-                <Text variant="caption" style={{ color: tokens.ink.secondary }}>{t('profile.no_emergency_contact')}</Text>
-              )}
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={tokens.ink.subtle} />
-          </Pressable>
-        </View>
-
         {/* Trusted Contacts */}
         <View style={{ backgroundColor: tokens.bg.elev1, borderRadius: 16, padding: 16, marginBottom: 12, ...CARD_SHADOW }}>
           <Pressable
@@ -201,9 +157,11 @@ export default function SafetyCenterScreen() {
             </View>
             <View className="flex-1">
               <Text variant="body" className="font-semibold" style={{ color: tokens.ink.primary }}>{t('trusted_contacts.title')}</Text>
-              {trustedCount > 0 && (
+              {trustedCount !== null && (
                 <Text variant="caption" style={{ color: tokens.ink.secondary }}>
-                  {t('safety.trusted_contacts_count', { count: trustedCount })}
+                  {trustedCount > 0
+                    ? t('safety.trusted_contacts_count', { count: trustedCount })
+                    : t('trusted_contacts.no_contacts_desc')}
                 </Text>
               )}
             </View>

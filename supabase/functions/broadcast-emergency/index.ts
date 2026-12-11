@@ -3,7 +3,8 @@
 // Authenticated edge function que dispara una alerta SOS:
 //   1. Verifica que el caller está autenticado (Supabase JWT en
 //      Authorization: Bearer).
-//   2. Lee `trusted_contacts` con `auto_share=true` del usuario.
+//   2. Lee los `trusted_contacts` del usuario con `auto_share` o `is_emergency`:
+//      la misma regla que el trigger del SOS en la base (TG-93).
 //   3. Por cada contacto, llama internamente a `send-sms` (que es
 //      service-role only) con un mensaje preformateado que incluye:
 //        · Nombre e inicial del que pidió ayuda (de users, no del request)
@@ -97,13 +98,13 @@ Deno.serve(async (req) => {
     }
     const locale = (body.locale === 'en' || body.locale === 'pt') ? body.locale : 'es';
 
-    // ─── Get trusted contacts (auto_share = true) ───
+    // ─── Get trusted contacts (auto_share or is_emergency) ───
     const admin = createClient(supabaseUrl, serviceRoleKey);
     const { data: contacts, error: contactsErr } = await admin
       .from('trusted_contacts')
-      .select('id, name, phone, auto_share')
+      .select('id, name, phone')
       .eq('user_id', user.id)
-      .eq('auto_share', true);
+      .or('auto_share.eq.true,is_emergency.eq.true');
     if (contactsErr) {
       return new Response(JSON.stringify({ error: contactsErr.message }),
         { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
@@ -112,7 +113,7 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({
         success: true,
         contacts_notified: 0,
-        message: 'No trusted contacts configured for auto-share',
+        message: 'No trusted contacts to alert',
       }), { status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
     }
 

@@ -8,19 +8,18 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
+import { isPushSheetDue, PUSH_SHEET_RESHOW_MS } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
+import { readPushPermission } from '@/lib/pushPermission';
 import { registerForPushNotifications } from '@/services/push.service';
 import { registerPushTokenForUser } from '@/hooks/useNotifications';
 
-// Timestamp (ms) of the last time we surfaced the soft-ask. We re-surface at
-// most once per RESHOW_INTERVAL_MS while notifications are NOT granted, so a
-// user who dismissed or denied isn't stranded forever (the previous version
-// showed this once and never again). The OS never re-prompts after the first
-// denial — the only recovery is system Settings — so when the permission is
-// already 'denied' the primary button deep-links there instead of firing a
-// silent no-op requestPermissions().
+// Timestamp (ms) of the last answer to the soft-ask. While notifications are
+// NOT granted it comes back when isPushSheetDue says so: the next day if the
+// system never asked, after 7 days if it did. Once the system asked, the way
+// back is system Settings, so the primary button deep-links there instead of
+// firing a silent no-op requestPermissions().
 const PROMPT_LAST_SHOWN_KEY = '@tricigo/notification_prompt_last_shown';
-const RESHOW_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 // A registration that FAILED is not an answer. Until now, saying yes and then
 // losing the token — the Cuban 403 from Google Cloud's edge in front of
 // exp.host is the case seen in production — cost the same 7 days of silence as
@@ -32,7 +31,7 @@ const ERROR_RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 // Lets other screens (the Moto Deportiva "Avísame" button) open this sheet on
 // demand when the OS will not ask again. The sheet stays the only owner of the
-// Settings deep-link and of the 7-day cooldown.
+// Settings deep-link and of the cooldown.
 const openRequestListeners = new Set<() => void>();
 export function requestNotificationPermissionSheet(): void {
   openRequestListeners.forEach((fn) => fn());
@@ -40,8 +39,8 @@ export function requestNotificationPermissionSheet(): void {
 
 /**
  * Friendly bottom sheet explaining why notifications are needed. Re-surfaces
- * periodically while permission is not granted (capped to once per 7 days so
- * it informs without nagging) and routes denied users to system Settings.
+ * while permission is not granted (see isPushSheetDue) and routes whoever
+ * already answered the system to its Settings.
  */
 export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?: boolean } = {}) {
   const { t } = useTranslation('common');
@@ -52,7 +51,14 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
   const [denied, setDenied] = useState(false);
 
   useEffect(() => {
-    const open = () => { setDenied(true); setVisible(true); };
+    const open = () => {
+      readPushPermission()
+        .catch(() => 'denied' as const)
+        .then((state) => {
+          setDenied(state !== 'never_asked');
+          setVisible(true);
+        });
+    };
     openRequestListeners.add(open);
     return () => { openRequestListeners.delete(open); };
   }, []);
@@ -64,16 +70,11 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
 
     async function check() {
       try {
-        const { status } = await Notifications.getPermissionsAsync();
-        if (status === 'granted') return; // already on — nothing to nudge
-
-        // Re-show at most once per interval so we inform without nagging.
-        const lastRaw = await AsyncStorage.getItem(PROMPT_LAST_SHOWN_KEY);
-        const last = lastRaw ? parseInt(lastRaw, 10) : 0;
-        if (last && Number.isFinite(last) && Date.now() - last < RESHOW_INTERVAL_MS) return;
+        const state = await readPushPermission();
+        if (!isPushSheetDue(state, await AsyncStorage.getItem(PROMPT_LAST_SHOWN_KEY))) return;
 
         if (!cancelled) {
-          setDenied(status === 'denied');
+          setDenied(state !== 'never_asked');
           // Show after a short delay (let the home screen load first)
           setTimeout(() => {
             if (!cancelled) setVisible(true);
@@ -94,9 +95,9 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
    * second key: the check above needs no change, and a value written by an
    * older build still means exactly what it always meant.
    */
-  const markShown = useCallback(async (retryAfterMs: number = RESHOW_INTERVAL_MS) => {
+  const markShown = useCallback(async (retryAfterMs: number = PUSH_SHEET_RESHOW_MS) => {
     try {
-      const backdate = Math.max(0, RESHOW_INTERVAL_MS - retryAfterMs);
+      const backdate = Math.max(0, PUSH_SHEET_RESHOW_MS - retryAfterMs);
       await AsyncStorage.setItem(PROMPT_LAST_SHOWN_KEY, String(Date.now() - backdate));
     } catch {
       // best-effort
@@ -107,12 +108,12 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
     // Default to the full cooldown. Only a registration that actually failed
     // earns the short one — a dismissal or a refusal is an answer, and
     // re-asking tomorrow would be nagging.
-    let retryAfterMs = RESHOW_INTERVAL_MS;
+    let retryAfterMs = PUSH_SHEET_RESHOW_MS;
     try {
       // Re-read status fresh: if the OS already denied us, requestPermissions
       // is a silent no-op, so the only way back is system Settings.
-      const { status } = await Notifications.getPermissionsAsync();
-      if (status === 'denied') {
+      const state = await readPushPermission();
+      if (state === 'denied' || state === 'blocked') {
         await Linking.openSettings();
       } else {
         // This tap is the informed consent the OS dialog was missing, so it
@@ -130,7 +131,10 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
         const id = useAuthStore.getState().user?.id;
         if (id) {
           const result = await registerPushTokenForUser(id, { promptIfNeeded: true });
-          if (result === 'error') retryAfterMs = ERROR_RETRY_INTERVAL_MS;
+          // If the system has still not asked, the plain stamp already means tomorrow.
+          if (result === 'error' && (await readPushPermission()) !== 'never_asked') {
+            retryAfterMs = ERROR_RETRY_INTERVAL_MS;
+          }
         } else {
           // Store not hydrated yet. push.service resolves the user from the
           // session instead, so the tap is never wasted — it just cannot say

@@ -245,7 +245,7 @@ export const authService = {
   },
 
   /**
-   * Record the user's consent to marketing by WhatsApp, SMS and email (00618).
+   * Record the user's consent to marketing (00618; see User.marketing_opt_in).
    * The database stamps the time. Returns `null` while the consent columns do
    * not exist yet, so a signup never fails on it: the user is asked again later.
    */

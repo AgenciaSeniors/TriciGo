@@ -28,7 +28,6 @@ import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
 import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
 import { notificationService } from './notification.service';
-import { exchangeRateService } from './exchange-rate.service';
 
 /** 00697: driver_finish_ride closed and charged the ride. */
 export interface FinishRideCompleted {
@@ -1288,83 +1287,6 @@ export const driverService = {
 
     // Real per-ride balance gate happens inside accept_ride_v2 (00153).
     return this.acceptRide(rideId, driverId);
-  },
-
-  // ==================== CUSTOM PRICING ====================
-
-  /**
-   * Get the driver's custom rate configuration.
-   * Returns current rate in CUP, default rate, max multiplier, and exchange rate.
-   */
-  async getCustomRateConfig(driverId: string): Promise<{
-    currentRate: number | null;
-    defaultRate: number;
-    maxMultiplier: number;
-    exchangeRate: number;
-  }> {
-    const supabase = getSupabaseClient();
-
-    // Fetch driver's custom rate
-    const { data: profile, error: profileErr } = await supabase
-      .from('driver_profiles')
-      .select('custom_per_km_rate_cup')
-      .eq('id', driverId)
-      .single();
-    if (profileErr) throw profileErr;
-
-    // Fetch platform config for defaults
-    const { data: configs, error: configErr } = await supabase
-      .from('platform_config')
-      .select('key, value')
-      .in('key', ['default_per_km_rate_cup', 'max_driver_rate_multiplier']);
-    if (configErr) throw configErr;
-
-    const configMap = Object.fromEntries(
-      (configs ?? []).map((c: { key: string; value: string }) => [c.key, c.value]),
-    );
-
-    // Fetch the current exchange rate via the shared service, which reads the
-    // live `is_current` row and has its own fallback chain (platform_config →
-    // DEFAULT_EXCHANGE_RATE). Avoids the old hardcoded 510 that drifted ~24%
-    // below the real rate (~670) and was shown to the driver as the USD hint.
-    const exchangeRate = await exchangeRateService.getUsdCupRate();
-
-    return {
-      currentRate: profile?.custom_per_km_rate_cup ?? null,
-      defaultRate: Number(configMap.default_per_km_rate_cup ?? '150'),
-      maxMultiplier: Number(configMap.max_driver_rate_multiplier ?? '2.0'),
-      exchangeRate,
-    };
-  },
-
-  /**
-   * Update the driver's custom per-km rate (in CUP whole pesos).
-   * Validates against platform limits before saving.
-   */
-  async updateCustomRate(
-    driverId: string,
-    customPerKmRate: number | null,
-  ): Promise<void> {
-    const supabase = getSupabaseClient();
-
-    // If setting a custom rate, validate against platform limits
-    if (customPerKmRate !== null) {
-      const config = await this.getCustomRateConfig(driverId);
-      const maxRate = Math.round(config.defaultRate * config.maxMultiplier);
-
-      if (customPerKmRate < config.defaultRate) {
-        throw new Error('Rate cannot be below the minimum default rate');
-      }
-      if (customPerKmRate > maxRate) {
-        throw new Error(`Rate cannot exceed ${maxRate} (${config.maxMultiplier}x default)`);
-      }
-    }
-
-    const { error } = await supabase
-      .from('driver_profiles')
-      .update({ custom_per_km_rate_cup: customPerKmRate })
-      .eq('id', driverId);
-    if (error) throw error;
   },
 
   /**

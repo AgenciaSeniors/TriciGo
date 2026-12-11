@@ -153,7 +153,7 @@ export default function TrustedContactsScreen() {
                       {t('trusted_contacts.auto_share')}
                     </Text>
                     <Text variant="caption" color="secondary" style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
-                      {t('trusted_contacts.auto_share_description', { defaultValue: 'Recibe enlace de seguimiento automáticamente al iniciar un viaje' })}
+                      {t('trusted_contacts.auto_share_desc')}
                     </Text>
                   </View>
                   <Switch

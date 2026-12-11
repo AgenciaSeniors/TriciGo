@@ -151,6 +151,15 @@ describe('web /profile/settings', () => {
     expect(screenText()).not.toContain('Recibos y promociones');
     expect(screenText()).toContain(tr('web.payment_mixed_hint'));
   });
+
+  // TG-93: nothing on the server reads the language, and only the campaign emails the consent.
+  it('says the language is the one of the site and the consent only for email', async () => {
+    userRow.marketing_opt_in = true;
+    await renderScreen(SettingsPage);
+    expect(screenText()).toContain('Cambia los textos del sitio. Las notificaciones, los SMS y los correos que te enviamos llegan en español.');
+    await waitFor(() => expect(screenText()).toContain('Novedades por correo'));
+    expect(screenText()).not.toMatch(/WhatsApp/);
+  });
 });
 
 describe('web /profile/devices', () => {

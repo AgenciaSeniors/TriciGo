@@ -458,7 +458,8 @@ describe('CLI', () => {
     const admin = areasOf('apps/admin/src/app/drivers/[id]/page.tsx\n');
     assert.ok(admin.includes('access') && admin.includes('money'), admin.join());
     assert.ok(areasOf('apps/web/src/app/profile/corporate/page.tsx\n').includes('money'));
-    assert.ok(areasOf('apps/driver/app/profile/pricing.tsx\n').includes('money'));
+    // A driver screen that calls driverService (profile/pricing.tsx was removed in TG-93).
+    assert.ok(areasOf('apps/driver/app/profile/settings.tsx\n').includes('money'));
   });
 
   test('review checklists and AGENTS.md are access', () => {

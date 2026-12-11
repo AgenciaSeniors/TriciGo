@@ -2,17 +2,19 @@
 // TriciGo Client — Theme Store (persisted with AsyncStorage)
 // ============================================================
 
+import { Appearance } from 'react-native';
 import { useStore } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createThemeStore, type ThemeMode } from '@tricigo/theme';
 
 const THEME_STORAGE_KEY = '@tricigo/theme_mode';
 
-// Singleton store instance
-const themeStore = createThemeStore('light');
+// Singleton store instance. Whoever never chose follows the phone (TG-93): it
+// starts with the phone's scheme, and useThemeSync (themeSync.ts) keeps it.
+const themeStore = createThemeStore('system');
+themeStore.getState().setSystemScheme(Appearance.getColorScheme() === 'dark' ? 'dark' : 'light');
 
-// Load persisted theme on startup. "system" starts with the scheme on screen,
-// and useThemeSync (themeSync.ts) brings the phone's.
+// Load what the person chose, if they did.
 AsyncStorage.getItem(THEME_STORAGE_KEY).then((stored) => {
   if (stored === 'light' || stored === 'dark' || stored === 'system') {
     themeStore.getState().setMode(stored);

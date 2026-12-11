@@ -378,7 +378,7 @@ export default function CorporatePage() {
       // Company info
       doc.setFontSize(11);
       doc.text(data.account_name, 14, 40);
-      if (data.tax_id) doc.text(`RUC/NIT: ${data.tax_id}`, 14, 46);
+      if (data.tax_id) doc.text(`NIT: ${data.tax_id}`, 14, 46);
       doc.text(`Contacto: ${data.contact_phone}`, 14, data.tax_id ? 52 : 46);
 
       // Period

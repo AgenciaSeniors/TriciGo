@@ -244,7 +244,7 @@ export default function CorporateProfileScreen() {
 
       doc.setFontSize(11);
       doc.text(data.account_name, 14, 40);
-      if (data.tax_id) doc.text(`RUC/NIT: ${data.tax_id}`, 14, 46);
+      if (data.tax_id) doc.text(`NIT: ${data.tax_id}`, 14, 46);
 
       doc.setFontSize(12);
       doc.text(`Período: ${data.period}`, 130, 40);

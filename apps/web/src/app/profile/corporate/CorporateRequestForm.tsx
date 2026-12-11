@@ -157,7 +157,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         <label style={labelStyle}>Nombre comercial *</label>
         <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej: Hotel Palmares S.A." />
         <div style={{ height: '0.75rem' }} />
-        <label style={labelStyle}>RUC / Tax ID</label>
+        <label style={labelStyle}>NIT</label>
         <input style={inputStyle} value={taxId} onChange={(e) => setTaxId(e.target.value)} placeholder="Opcional" />
 
         <p style={{ ...labelStyle, marginTop: '0.85rem' }}>Sector *</p>
@@ -184,7 +184,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         <label style={labelStyle}>Teléfono *</label>
         <input style={inputStyle} type="tel" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="+53 5XXXXXXX o 6XXXXXXX" />
         <div style={{ height: '0.75rem' }} />
-        <label style={labelStyle}>Email</label>
+        <label style={labelStyle}>Correo</label>
         <input style={inputStyle} type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
       </div>
 

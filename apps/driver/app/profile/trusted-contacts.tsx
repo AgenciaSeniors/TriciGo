@@ -107,7 +107,7 @@ export default function TrustedContactsScreen() {
           />
 
           <Text variant="bodySmall" color="secondary" className="mb-4">
-            {t('trusted_contacts.desc')}
+            {t('trusted_contacts.desc_driver')}
           </Text>
 
           {loading && contacts.length === 0 && (

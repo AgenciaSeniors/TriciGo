@@ -49,8 +49,11 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       selected: '',
     };
     let limit = Infinity;
+    // or('a.eq.true,b.eq.true'), the only form the handler uses.
+    let anyTrue: string[] = [];
     const matches = (row: Row) =>
-      call.filters.every(([key, value]) => row[key] === value);
+      call.filters.every(([key, value]) => row[key] === value) &&
+      (anyTrue.length === 0 || anyTrue.some((key) => row[key] === true));
     const result = () => {
       db.queries.push(structuredClone(call));
       const rows = db.rows[table] ?? [];
@@ -64,6 +67,14 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       },
       eq: (key: string, value: unknown) => {
         call.filters.push([key, value]);
+        return q;
+      },
+      or: (expr: string) => {
+        anyTrue = expr.split(',').map((part) => {
+          const m = /^(\w+)\.eq\.true$/.exec(part);
+          if (!m) throw new Error(`Unexpected or(): ${expr}`);
+          return m[1];
+        });
         return q;
       },
       limit: (n: number) => {
@@ -296,6 +307,15 @@ describe('broadcast-emergency handler', () => {
       Authorization: `Bearer ${SERVICE}`,
     });
     expect(JSON.stringify(sent)).not.toContain('REQUEST ATTACK');
+  });
+  it('texts an emergency contact who does not get the rides (TG-93)', async () => {
+    db.rows.trusted_contacts.push(
+      { id: 'emergency', user_id: USER, auto_share: false, is_emergency: true, phone: '+5355550104' },
+      { id: 'foreign-emergency', user_id: OTHER, auto_share: false, is_emergency: true, phone: '+5355550105' },
+    );
+    const response = await sos();
+    expect(await response.json()).toMatchObject({ contacts_notified: 2, contacts_total: 2 });
+    expect(sent.map((s) => s.body.phone).sort()).toEqual(['+5355550101', '+5355550104']);
   });
   it('includes the ride reference for its driver without passenger-only driver data', async () => {
     db.rows.rides[0].customer_id = 'stranger';

@@ -143,7 +143,6 @@ apps/client/
 │   │   ├── edit.tsx
 │   │   ├── settings.tsx
 │   │   ├── saved-locations.tsx
-│   │   ├── emergency-contact.tsx
 │   │   ├── trusted-contacts.tsx
 │   │   ├── safety.tsx
 │   │   ├── referral.tsx
@@ -639,7 +638,6 @@ useChat(rideId)  // Load messages, subscribe to new ones, send
 | `/profile/edit` | Edit name, email, avatar |
 | `/profile/settings` | Language, notifications, theme |
 | `/profile/saved-locations` | CRUD saved addresses (with map) |
-| `/profile/emergency-contact` | Single emergency contact |
 | `/profile/trusted-contacts` | Multiple contacts for ride sharing |
 | `/profile/safety` | SOS button, safety preferences |
 | `/profile/referral` | Referral code, invite tracking |

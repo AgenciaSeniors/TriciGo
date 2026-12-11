@@ -153,6 +153,8 @@ export default function RidePreferencesScreen() {
       />
 
       <View className="flex-1 px-4 pt-4 gap-4">
+        <Text variant="bodySmall" color="secondary">{t('preferences.desc')}</Text>
+
         {/* Quiet Mode */}
         <Card>
           <View className="flex-row items-center justify-between py-1">

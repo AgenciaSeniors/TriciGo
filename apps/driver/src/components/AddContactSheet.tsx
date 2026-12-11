@@ -118,7 +118,7 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         hint={t('trusted_contacts.phone_abroad_hint')}
       />
       <Input
-        label={t('trusted_contacts.email_optional', { defaultValue: 'Email (opcional)' })}
+        label={t('trusted_contacts.email_optional', { defaultValue: 'Correo (opcional)' })}
         value={email}
         onChangeText={setEmail}
         keyboardType="email-address"
