@@ -19,14 +19,14 @@
 #       decides on the card loaded before: the decision waits and is refused as stale;
 #   R9  two accounts that share two vehicles swap them in opposite orders at the same instant: both
 #       swaps go through.
-#   supabase/tests/00740/race.sh supabase/migrations/00740_multi_vehicle_drivers.sql
+#   supabase/tests/00745/race.sh supabase/migrations/00745_multi_vehicle_drivers.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MIG="${1:?usage: race.sh <migration file>}"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
-DB="rehearsal_00740_race"
+DB="rehearsal_00745_race"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 ADMIN=a0000000-0000-4000-8000-000000000001
 DIEGO_USER=a0000000-0000-4000-8000-000000000014; DIEGO=b0000000-0000-4000-8000-000000000004

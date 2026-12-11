@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Applying 00740 a second time, after the apps and the panel used it, changes no row: the backfill
+# Applying 00745 a second time, after the apps and the panel used it, changes no row: the backfill
 # runs on the first application only. Then the control: the same against a copy without that
 # guard must change rows (a vehicle added after the first application gets removed), so the first
 # result comes from the guard.
-#   supabase/tests/00740/reapply.sh supabase/migrations/00740_multi_vehicle_drivers.sql
+#   supabase/tests/00745/reapply.sh supabase/migrations/00745_multi_vehicle_drivers.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MIG="${1:?usage: reapply.sh <migration file>}"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
-DB="rehearsal_00740_reapply"
+DB="rehearsal_00745_reapply"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 snapshot() {
   db -c "SELECT md5(coalesce((SELECT string_agg(t::text, ',' ORDER BY t.id) FROM public.vehicles t), ''))
@@ -51,7 +51,7 @@ res=$(run "$MIG")
 case "$res" in same) echo "ok A1 a second application changes no row" ;; *) echo "FAIL A1 a second application changes no row: $res"; failed=1 ;; esac
 
 edited="$(mktemp)"
-sed "s/IF current_setting('tricigo.m00740_backfill', true) IS DISTINCT FROM 'run' THEN/IF false THEN/" "$MIG" > "$edited"
+sed "s/IF current_setting('tricigo.m00745_backfill', true) IS DISTINCT FROM 'run' THEN/IF false THEN/" "$MIG" > "$edited"
 if cmp -s "$MIG" "$edited"; then echo "FAIL A2: the edit changed nothing"; failed=1
 else
   res=$(run "$edited")

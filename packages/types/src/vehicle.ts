@@ -4,7 +4,7 @@
 
 import type { VehicleType, PackageCategory } from './enums';
 
-/** 00740: each vehicle is reviewed on its own. */
+/** 00745: each vehicle is reviewed on its own. */
 export type VehicleReviewStatus = 'pending' | 'approved' | 'rejected';
 
 export interface Vehicle {
@@ -28,7 +28,7 @@ export interface Vehicle {
   photo_url: string | null;
   created_at: string;
   updated_at: string;
-  // 00740. Optional: inserts do not send them, and rows read before the migration do not have them.
+  // 00745. Optional: inserts do not send them, and rows read before the migration do not have them.
   review_status?: VehicleReviewStatus;
   /**
    * Why a reviewer rejected it, shown to the driver. Not a column of vehicles:

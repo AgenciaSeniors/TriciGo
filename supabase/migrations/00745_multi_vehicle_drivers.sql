@@ -1,4 +1,4 @@
--- 00740: a driver keeps up to three vehicles, each reviewed on its own, and chooses the one he works
+-- 00745: a driver keeps up to three vehicles, each reviewed on its own, and chooses the one he works
 -- with.
 --
 -- Deliveries 2 and 3 of docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md; plan
@@ -40,7 +40,7 @@
 --    vehicle documents the app uploaded before it; a plate that another account has (plate_key)
 --    notifies that account (push and inbox, once per plate, registering account and day).
 -- 6. tg_driver_documents_vehicle: the vehicle of a registration, a vehicle photo or an operating
---    license (apps before 00740 do not send it); a new document for a rejected vehicle sends it back
+--    license (apps before 00745 do not send it); a new document for a rejected vehicle sends it back
 --    to review.
 -- 7. driver_profiles_approve_vehicle: approving a driver approves the vehicle he registered with.
 -- 8. Going online (patch of tg_driver_profiles_protect_admin_fields, md5 eb950c28...): the chosen
@@ -54,7 +54,7 @@
 --    (_vehicle_review_token: the whole card of _vehicle_review_card, so nothing it shows is left out).
 -- 11. Self-checks.
 --
--- Rehearsal: supabase/tests/00740/run.sh, negative.sh, race.sh and reapply.sh.
+-- Rehearsal: supabase/tests/00745/run.sh, negative.sh, race.sh and reapply.sh.
 
 -- Half of prod's deadlock_timeout (1 s): the app takes these tables in both orders (dispatch reads
 -- vehicles and then writes driver_profiles; a driver going online locks his profile and then reads
@@ -79,18 +79,18 @@ BEGIN
      OR to_regclass('public.ride_offers') IS NULL
      OR NOT EXISTS (SELECT 1 FROM information_schema.columns
                     WHERE table_schema = 'public' AND table_name = 'rides' AND column_name = 'vehicle_id') THEN
-    RAISE EXCEPTION '00740: 00713 is not applied';
+    RAISE EXCEPTION '00745: 00713 is not applied';
   END IF;
   SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc
   WHERE oid = 'public.tg_vehicles_client_guard()'::regprocedure;
-  IF v_md5 IS NULL OR v_md5 NOT IN ('e73b942bf8f3cebb15de8cd8d2b46ae2', '15a75d7ea5ff52a815938631e41be41c') THEN
-    RAISE EXCEPTION '00740: tg_vehicles_client_guard has an unknown body (md5 %): not replaced', v_md5;
+  IF v_md5 IS NULL OR v_md5 NOT IN ('e73b942bf8f3cebb15de8cd8d2b46ae2', 'c116901fe7e652479dbc3abd49adc00f') THEN
+    RAISE EXCEPTION '00745: tg_vehicles_client_guard has an unknown body (md5 %): not replaced', v_md5;
   END IF;
   -- The backfill (section 3) runs on the first application only: run again, it would take the
   -- vehicles added since for rows of a redone onboarding. The column the migration adds tells the
   -- first time. A setting of this transaction: when it is lost, the backfill does not run and the
   -- self-check (an approved driver on a vehicle that is not approved) stops a first application.
-  PERFORM set_config('tricigo.m00740_backfill',
+  PERFORM set_config('tricigo.m00745_backfill',
     CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
                        AND table_name = 'vehicles' AND column_name = 'review_status')
          THEN 'done' ELSE 'run' END, true);
@@ -99,7 +99,7 @@ $guard$;
 
 -- Patches a live body: md5 checked before (old) or already patched (new); the old text must appear
 -- exactly once. Literals lose \r, so a CRLF paste patches the same.
-CREATE OR REPLACE FUNCTION pg_temp.patch_00740(p_fn regprocedure, p_old_md5 text, p_new_md5 text,
+CREATE OR REPLACE FUNCTION pg_temp.patch_00745(p_fn regprocedure, p_old_md5 text, p_new_md5 text,
                                                p_old text, p_new text)
 RETURNS void LANGUAGE plpgsql AS $fn$
 DECLARE
@@ -111,16 +111,16 @@ BEGIN
   IF v_md5 = p_new_md5 THEN
     RETURN;
   ELSIF v_md5 IS DISTINCT FROM p_old_md5 THEN
-    RAISE EXCEPTION '00740: % has an unknown body (md5 %): not patched', p_fn, v_md5;
+    RAISE EXCEPTION '00745: % has an unknown body (md5 %): not patched', p_fn, v_md5;
   END IF;
   v_def := pg_get_functiondef(p_fn);
   IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
-    RAISE EXCEPTION '00740: % does not carry the text to patch exactly once', p_fn;
+    RAISE EXCEPTION '00745: % does not carry the text to patch exactly once', p_fn;
   END IF;
   EXECUTE replace(v_def, v_old, replace(p_new, chr(13), ''));
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = p_fn;
   IF v_md5 IS DISTINCT FROM p_new_md5 THEN
-    RAISE EXCEPTION '00740: % patched to an unexpected body (md5 %)', p_fn, v_md5;
+    RAISE EXCEPTION '00745: % patched to an unexpected body (md5 %)', p_fn, v_md5;
   END IF;
 END
 $fn$;
@@ -133,15 +133,15 @@ ALTER TABLE public.vehicles
   ADD COLUMN IF NOT EXISTS has_plate boolean NOT NULL DEFAULT true,
   ADD COLUMN IF NOT EXISTS plate_key text;
 COMMENT ON COLUMN public.vehicles.is_active IS
-  '00740: the vehicle the driver works with (his chosen vehicle): at most one per driver, and for an approved or suspended driver always an approved one. Dispatch reads it.';
+  '00745: the vehicle the driver works with (his chosen vehicle): at most one per driver, and for an approved or suspended driver always an approved one. Dispatch reads it.';
 COMMENT ON COLUMN public.vehicles.review_status IS
-  '00740: pending, approved or rejected. Written by the review (ops_review_vehicle, the approval of the driver); a driver''s change of type or plate sets it back to pending.';
+  '00745: pending, approved or rejected. Written by the review (ops_review_vehicle, the approval of the driver); a driver''s change of type or plate sets it back to pending.';
 COMMENT ON COLUMN public.vehicles.removed_at IS
-  '00740: deleted by the driver (remove_my_vehicle) or replaced by a redone registration. The row stays for the rides that used it.';
+  '00745: deleted by the driver (remove_my_vehicle) or replaced by a redone registration. The row stays for the rides that used it.';
 COMMENT ON COLUMN public.vehicles.has_plate IS
-  '00740: false for a moto or triciclo without a plate; plate_number is then ''Sin chapa''.';
+  '00745: false for a moto or triciclo without a plate; plate_number is then ''Sin chapa''.';
 COMMENT ON COLUMN public.vehicles.plate_key IS
-  '00740: the confirmed real plate (letters and digits, upper case), set only by an approval. A vehicle with a plate_key is online in one account at a time.';
+  '00745: the confirmed real plate (letters and digits, upper case), set only by an approval. A vehicle with a plate_key is online in one account at a time.';
 
 ALTER TABLE public.driver_documents
   ADD COLUMN IF NOT EXISTS vehicle_id uuid REFERENCES public.vehicles(id) ON DELETE SET NULL;
@@ -157,7 +157,7 @@ CREATE TABLE IF NOT EXISTS public.vehicle_review_notes (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 COMMENT ON TABLE public.vehicle_review_notes IS
-  '00740: the reason of a vehicle''s rejection, readable by its driver only. Shown while the vehicle is rejected.';
+  '00745: the reason of a vehicle''s rejection, readable by its driver only. Shown while the vehicle is rejected.';
 ALTER TABLE public.vehicle_review_notes ENABLE ROW LEVEL SECURITY;
 DO $policy$
 BEGIN
@@ -174,7 +174,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.vehicle_review_notes TO service_r
 CREATE INDEX IF NOT EXISTS idx_driver_documents_vehicle_id
   ON public.driver_documents (vehicle_id) WHERE vehicle_id IS NOT NULL;
 COMMENT ON COLUMN public.driver_documents.vehicle_id IS
-  '00740: the vehicle of a registration, a vehicle photo or an operating license. Filled by tg_driver_documents_vehicle when the app does not send it.';
+  '00745: the vehicle of a registration, a vehicle photo or an operating license. Filled by tg_driver_documents_vehicle when the app does not send it.';
 
 -- 2. Plates ------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public._plate_key(p_plate text)
@@ -183,7 +183,7 @@ LANGUAGE sql
 IMMUTABLE
 SET search_path = ''
 AS $fn$
-  -- 00740: a plate reduced to its letters and digits, upper case; NULL when nothing is left. The
+  -- 00745: a plate reduced to its letters and digits, upper case; NULL when nothing is left. The
   -- rule of plateKey in @tricigo/utils and of the 00650 guard.
   SELECT nullif(upper(regexp_replace(coalesce(p_plate, ''), '[^A-Za-z0-9]', '', 'g')), '')
 $fn$;
@@ -194,7 +194,7 @@ LANGUAGE sql
 IMMUTABLE
 SET search_path = ''
 AS $fn$
-  -- 00740: no plate, or one the forms gave as an example (P123456, X12345, P00000...). Anchored, so
+  -- 00745: no plate, or one the forms gave as an example (P123456, X12345, P00000...). Anchored, so
   -- a real plate that only contains 12345 is not one. isPlaceholderPlate in @tricigo/utils is the
   -- same rule.
   SELECT p_key IS NULL
@@ -214,9 +214,9 @@ BEGIN
   SELECT string_agg(driver_id::text, ', ') INTO v_bad FROM (
     SELECT driver_id FROM public.vehicles WHERE is_active GROUP BY driver_id HAVING count(*) > 1) d;
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '00740: drivers with more than one active vehicle: %', v_bad;
+    RAISE EXCEPTION '00745: drivers with more than one active vehicle: %', v_bad;
   END IF;
-  IF current_setting('tricigo.m00740_backfill', true) IS DISTINCT FROM 'run' THEN
+  IF current_setting('tricigo.m00745_backfill', true) IS DISTINCT FROM 'run' THEN
     RETURN;  -- applied before: every row written since follows the triggers below
   END IF;
 
@@ -236,7 +236,7 @@ BEGIN
   SELECT '00000000-0000-0000-0000-000000000001', 'vehicle_no_plate', 'vehicle', v.id::text,
          jsonb_build_object('plate_number', v.plate_number),
          jsonb_build_object('plate_number', 'Sin chapa', 'has_plate', false),
-         '00740: the plate was a form example'
+         '00745: the plate was a form example'
     FROM public.vehicles v
    WHERE v.removed_at IS NULL AND v.has_plate AND v.type::text IN ('moto', 'triciclo')
      AND public._plate_is_placeholder(public._plate_key(v.plate_number))
@@ -312,7 +312,7 @@ DECLARE
   v_client boolean;
   v_review boolean;
 BEGIN
-  -- 00740. The 00740 functions (set_current_vehicle, remove_my_vehicle, ops_review_vehicle, the
+  -- 00745. The 00745 functions (set_current_vehicle, remove_my_vehicle, ops_review_vehicle, the
   -- approval of a driver, the document trigger) and this function set app.vehicles_internal around
   -- exactly the write they need.
   IF coalesce(current_setting('app.vehicles_internal', true), '') = '1' THEN
@@ -388,7 +388,7 @@ BEGIN
     NEW.removed_at := OLD.removed_at;
   END IF;
 
-  -- An app before 00740 does not send has_plate: a real plate written on a vehicle without one
+  -- An app before 00745 does not send has_plate: a real plate written on a vehicle without one
   -- means it has one now.
   IF TG_OP = 'UPDATE' AND NOT OLD.has_plate AND NOT NEW.has_plate
      AND NEW.plate_number IS DISTINCT FROM OLD.plate_number
@@ -415,7 +415,7 @@ BEGIN
   END IF;
 
   -- A new type, or a different real plate (adding or removing it included). Without a plate the
-  -- text does not count: an app before 00740 cannot leave "Sin chapa" in its form and retypes a
+  -- text does not count: an app before 00745 cannot leave "Sin chapa" in its form and retypes a
   -- filler, which the plate trigger turns back into "Sin chapa".
   IF TG_OP = 'UPDATE' THEN
     v_review := NEW.type IS DISTINCT FROM OLD.type OR NEW.has_plate IS DISTINCT FROM OLD.has_plate
@@ -494,7 +494,7 @@ LANGUAGE plpgsql
 SET search_path = ''
 AS $fn$
 BEGIN
-  -- 00740: the installed apps show plate_number, so a vehicle without a plate says "Sin chapa".
+  -- 00745: the installed apps show plate_number, so a vehicle without a plate says "Sin chapa".
   -- plate_key is the confirmed plate: it stays only on an approved vehicle, not removed, whose real
   -- plate did not change.
   IF NOT NEW.has_plate THEN
@@ -524,7 +524,7 @@ DECLARE
   v_name text;
   v_service_key text;
 BEGIN
-  -- 00740: never fails the registration that fired it.
+  -- 00745: never fails the registration that fired it.
   BEGIN
     SELECT array_agg(DISTINCT dp.user_id) INTO v_users
       FROM vehicles o JOIN driver_profiles dp ON dp.id = o.driver_id
@@ -573,7 +573,7 @@ AS $fn$
 DECLARE
   v_key text;
 BEGIN
-  -- 00740: until the transaction ends. Several plates in one order, so two writers cannot wait for
+  -- 00745: until the transaction ends. Several plates in one order, so two writers cannot wait for
   -- each other. Nothing for no plate or a filler: those identify no vehicle.
   FOR v_key IN SELECT DISTINCT k FROM unnest(p_keys) AS k
                 WHERE k IS NOT NULL AND NOT public._plate_is_placeholder(k) ORDER BY k LOOP
@@ -593,7 +593,7 @@ SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog'
 AS $fn$
 BEGIN
-  -- 00740: true when another account is online with a chosen vehicle whose confirmed plate is p_key.
+  -- 00745: true when another account is online with a chosen vehicle whose confirmed plate is p_key.
   -- The plate's lock comes first, so two writers that would put the same plate online in two
   -- accounts run one after the other, and the second one reads the first one's commit (a new
   -- snapshot per statement in READ COMMITTED).
@@ -619,7 +619,7 @@ DECLARE
   v_key text := CASE WHEN NEW.has_plate THEN public._plate_key(NEW.plate_number) END;
   v_old_key text;
 BEGIN
-  -- 00740. What the review card of another account with this plate shows of this vehicle (its plate,
+  -- 00745. What the review card of another account with this plate shows of this vehicle (its plate,
   -- its review, whether it is confirmed, chosen or removed), written by anyone, takes the plate's
   -- lock: a review of that other vehicle waits for it and finds its card stale, or it waits for the
   -- review. First of all, so every read of other accounts below comes after the lock.
@@ -683,13 +683,13 @@ SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog'
 AS $fn$
 BEGIN
-  -- 00740: a registration, a vehicle photo and an operating license belong to a vehicle.
+  -- 00745: a registration, a vehicle photo and an operating license belong to a vehicle.
   IF NEW.document_type::text NOT IN ('vehicle_registration', 'vehicle_photo', 'operating_license') THEN
     NEW.vehicle_id := NULL;
     RETURN NEW;
   END IF;
   IF NEW.vehicle_id IS NULL THEN
-    -- Apps before 00740 do not send it: the chosen vehicle, else the newest not removed, else none
+    -- Apps before 00745 do not send it: the chosen vehicle, else the newest not removed, else none
     -- yet (the onboarding uploads documents before the vehicle; its registration takes them). Only
     -- for a new document: a vehicle deleted with SQL sets its documents' vehicle_id to NULL (ON
     -- DELETE SET NULL), and they must not move to another vehicle.
@@ -725,7 +725,7 @@ AS $fn$
 DECLARE
   v_key text;
 BEGIN
-  -- 00740: the reviewer approved the profile with its vehicle (ops_set_driver_status, auto-admin, an
+  -- 00745: the reviewer approved the profile with its vehicle (ops_set_driver_status, auto-admin, an
   -- admin edit). The 00491 gate already required an active vehicle.
   -- The plate's lock first: a registration of the same plate in flight in another account commits
   -- before the check below reads, or it waits for this approval and its notice finds the plate.
@@ -761,7 +761,7 @@ DECLARE
   v_review text;
   v_key text;
 BEGIN
-  -- 00740: called by tg_driver_profiles_protect_admin_fields when a driver goes online, whoever
+  -- 00745: called by tg_driver_profiles_protect_admin_fields when a driver goes online, whoever
   -- writes (admins and the 00540 auto-restore included). The 00491 gate above it already refused a
   -- driver without a chosen vehicle.
   SELECT v.id, v.review_status, v.plate_key INTO v_vehicle, v_review, v_key
@@ -785,16 +785,16 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION public._vehicle_online_check(uuid) FROM PUBLIC, anon, authenticated;
 
-SELECT pg_temp.patch_00740(
+SELECT pg_temp.patch_00745(
   'public.tg_driver_profiles_protect_admin_fields()'::regprocedure,
-  'eb950c28105cc3066e433bebcca03322', 'd0dbd4c97ec555763b6be7ce4f51bb31',
+  'eb950c28105cc3066e433bebcca03322', '2474931927c9bcea069408d40968e1f2',
 $old1$    RAISE EXCEPTION 'driver_has_no_active_vehicle_for_online: register an active vehicle before going online (driver %)', NEW.id;
   END IF;
 $old1$,
 $new1$    RAISE EXCEPTION 'driver_has_no_active_vehicle_for_online: register an active vehicle before going online (driver %)', NEW.id;
   END IF;
 
-  -- 00740: the chosen vehicle is approved, and a vehicle with a confirmed plate is online in one
+  -- 00745: the chosen vehicle is approved, and a vehicle with a confirmed plate is online in one
   -- account at a time. Above every bypass, like the 00491 gates.
   IF NEW.is_online IS DISTINCT FROM OLD.is_online AND NEW.is_online = true THEN
     PERFORM public._vehicle_online_check(NEW.id);
@@ -802,9 +802,9 @@ $new1$    RAISE EXCEPTION 'driver_has_no_active_vehicle_for_online: register an 
 $new1$);
 
 -- 12. A released ride comes back only with a vehicle that serves it -------------------------------
-SELECT pg_temp.patch_00740(
+SELECT pg_temp.patch_00745(
   'public._reclaim_released_ride(uuid)'::regprocedure,
-  '638c90286e1a40992a3e236014a0bf24', '8c83fc749aa82ad8f86ef88866aee58e',
+  '638c90286e1a40992a3e236014a0bf24', '9d51a1b2e70d44c87c19f21c3c3591c6',
 $old2$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT NULL THEN
     RETURN NULL;
   END IF;
@@ -813,7 +813,7 @@ $new2$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT 
     RETURN NULL;
   END IF;
 
-  -- 00740: only with a vehicle that serves this ride. While it was searching he could choose
+  -- 00745: only with a vehicle that serves this ride. While it was searching he could choose
   -- another vehicle (offline, no ride in progress).
   IF NOT EXISTS (SELECT 1 FROM public.vehicles v
                  WHERE v.driver_id = p_driver_id AND v.is_active
@@ -837,7 +837,7 @@ DECLARE
   v_prev uuid;
   v_expired integer := 0;
 BEGIN
-  -- 00740: the driver chooses the vehicle he works with: his, approved, not removed; he is offline
+  -- 00745: the driver chooses the vehicle he works with: his, approved, not removed; he is offline
   -- and has no ride in progress. His pending offers expire (they were for the other vehicle).
   SELECT v.driver_id INTO v_driver FROM vehicles v
     JOIN driver_profiles dp ON dp.id = v.driver_id
@@ -912,7 +912,7 @@ DECLARE
   v_online boolean;
   v_expired integer := 0;
 BEGIN
-  -- 00740: the driver deletes a vehicle. The row stays (rides keep showing it). The chosen one only
+  -- 00745: the driver deletes a vehicle. The row stays (rides keep showing it). The chosen one only
   -- offline and without a ride; then nothing is chosen until he picks another.
   SELECT v.driver_id INTO v_driver FROM vehicles v
     JOIN driver_profiles dp ON dp.id = v.driver_id
@@ -965,7 +965,7 @@ STABLE
 SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog'
 AS $fn$
-  -- 00740.
+  -- 00745.
   SELECT jsonb_build_object(
            'id', v.id, 'driver_id', v.driver_id, 'type', v.type, 'make', v.make, 'model', v.model,
            'year', v.year, 'color', v.color, 'plate_number', v.plate_number, 'has_plate', v.has_plate,
@@ -1022,7 +1022,7 @@ SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog'
 SET "TimeZone" TO 'UTC'
 AS $fn$
-  -- 00740.
+  -- 00745.
   SELECT md5(jsonb_build_object(
            'card', public._vehicle_review_card(v.id),
            'vehicle', to_jsonb(v) - 'updated_at',
@@ -1056,7 +1056,7 @@ DECLARE
   v_title text;
   v_body text;
 BEGIN
-  -- 00740: a vehicle added or changed after the driver's approval (pending), or an approved one
+  -- 00745: a vehicle added or changed after the driver's approval (pending), or an approved one
   -- whose plate is not confirmed yet (confirm: approve again). Bound to the card the reviewer saw.
   IF NOT public.is_ops_staff() THEN
     RETURN jsonb_build_object('error', 'forbidden');
@@ -1189,7 +1189,7 @@ SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog'
 AS $fn$
 BEGIN
-  -- 00740: without a driver, the review queue: vehicles in review, and approved ones whose plate is
+  -- 00745: without a driver, the review queue: vehicles in review, and approved ones whose plate is
   -- not confirmed, of approved or suspended drivers, oldest first. With a driver: all his vehicles,
   -- removed ones included, the chosen one first. Each with its documents and the other accounts
   -- that have the same plate.
@@ -1265,38 +1265,38 @@ DECLARE
 BEGIN
   SELECT string_agg(f.fn || ' ' || coalesce(md5(p.prosrc), 'missing'), ', ') INTO v_bad
   FROM (VALUES
-    ('public.tg_vehicles_client_guard()', '15a75d7ea5ff52a815938631e41be41c'),
-    ('public.tg_driver_profiles_protect_admin_fields()', 'd0dbd4c97ec555763b6be7ce4f51bb31'),
-    ('public._reclaim_released_ride(uuid)', '8c83fc749aa82ad8f86ef88866aee58e')
+    ('public.tg_vehicles_client_guard()', 'c116901fe7e652479dbc3abd49adc00f'),
+    ('public.tg_driver_profiles_protect_admin_fields()', '2474931927c9bcea069408d40968e1f2'),
+    ('public._reclaim_released_ride(uuid)', '9d51a1b2e70d44c87c19f21c3c3591c6')
   ) AS f(fn, want)
   LEFT JOIN pg_proc p ON p.oid = to_regprocedure(f.fn)
   WHERE md5(p.prosrc) IS DISTINCT FROM f.want;
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '00740: bodies are not the ones of git: %', v_bad;
+    RAISE EXCEPTION '00745: bodies are not the ones of git: %', v_bad;
   END IF;
 
   -- One chosen vehicle per driver, approved for an approved driver.
   IF EXISTS (SELECT 1 FROM vehicles v JOIN driver_profiles dp ON dp.id = v.driver_id
              WHERE v.is_active AND v.review_status <> 'approved' AND dp.status::text = 'approved') THEN
-    RAISE EXCEPTION '00740: an approved driver works with a vehicle that is not approved';
+    RAISE EXCEPTION '00745: an approved driver works with a vehicle that is not approved';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = 'public.vehicles'::regclass
                  AND i.indexrelid = 'public.vehicles_one_chosen_per_driver'::regclass AND i.indisunique
                  AND pg_get_expr(i.indpred, i.indrelid) = 'is_active') THEN
-    RAISE EXCEPTION '00740: the one-chosen-vehicle index is missing';
+    RAISE EXCEPTION '00745: the one-chosen-vehicle index is missing';
   END IF;
 
   -- The triggers, in an order that matters: the 00650 guard before the plate trigger.
   IF (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled = 'O' AND tgname IN
        ('trg_vehicles_client_guard', 'vehicles_plate', 'vehicles_after_write', 'driver_documents_vehicle',
         'driver_profiles_approve_vehicle')) <> 5 THEN
-    RAISE EXCEPTION '00740: a trigger is missing or disabled';
+    RAISE EXCEPTION '00745: a trigger is missing or disabled';
   END IF;
 
   -- No client writes what only the review writes: the guard resets it, and nothing else lets a
   -- client update vehicles (v_update is the only UPDATE policy).
   IF (SELECT count(*) FROM pg_policy WHERE polrelid = 'public.vehicles'::regclass AND polcmd IN ('w', '*')) <> 1 THEN
-    RAISE EXCEPTION '00740: vehicles has an UPDATE policy this migration does not know';
+    RAISE EXCEPTION '00745: vehicles has an UPDATE policy this migration does not know';
   END IF;
 
   -- Clients cannot run the internals; drivers and staff can run their RPCs.
@@ -1307,14 +1307,14 @@ BEGIN
                               'public._vehicle_plate_lock(text[])', 'public._vehicle_review_card(uuid)',
                               'public._vehicle_review_token(uuid)'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
-      RAISE EXCEPTION '00740: clients can execute %', v_fn;
+      RAISE EXCEPTION '00745: clients can execute %', v_fn;
     END IF;
   END LOOP;
   FOREACH v_fn IN ARRAY ARRAY['public.set_current_vehicle(uuid)', 'public.remove_my_vehicle(uuid)',
                               'public.ops_review_vehicle(uuid,text,text,text)', 'public.ops_vehicles(uuid)',
                               'public._plate_key(text)', 'public._plate_is_placeholder(text)'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR NOT has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
-      RAISE EXCEPTION '00740: wrong grants on %', v_fn;
+      RAISE EXCEPTION '00745: wrong grants on %', v_fn;
     END IF;
   END LOOP;
 
@@ -1326,11 +1326,11 @@ BEGIN
      OR has_table_privilege('authenticated', 'public.vehicle_review_notes', 'DELETE')
      OR has_table_privilege('authenticated', 'public.vehicle_review_notes', 'TRUNCATE')
      OR (SELECT count(*) FROM pg_policy WHERE polrelid = 'public.vehicle_review_notes'::regclass) <> 1 THEN
-    RAISE EXCEPTION '00740: vehicle_review_notes is open to clients';
+    RAISE EXCEPTION '00745: vehicle_review_notes is open to clients';
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'vehicles'
              AND column_name IN ('review_reason', 'reviewed_by')) THEN
-    RAISE EXCEPTION '00740: vehicles keeps a review note that passengers could read';
+    RAISE EXCEPTION '00745: vehicles keeps a review note that passengers could read';
   END IF;
 END
 $check$;

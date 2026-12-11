@@ -1,6 +1,6 @@
 # Drivers with more than one vehicle
 
-Jira: TG-6. Date: 2026-11-26, model changed on 2026-12-03. Status: decisions taken; delivery 1 merged (#1311, `00713`), not applied in prod yet; deliveries 2 and 3 planned together in `docs/superpowers/plans/2026-12-09-multi-vehicle-2-choose-vehicle.md` (`00740`). Migration numbers: check master and every open PR before writing each migration (00707 was taken by master on 2026-11-28).
+Jira: TG-6. Date: 2026-11-26, model changed on 2026-12-03. Status: decisions taken; delivery 1 merged (#1311, `00713`), not applied in prod yet; deliveries 2 and 3 planned together in `docs/superpowers/plans/2026-12-09-multi-vehicle-2-choose-vehicle.md` (`00745`). Migration numbers: check master and every open PR before writing each migration (00707 was taken by master on 2026-11-28).
 
 ## Why
 
@@ -25,7 +25,7 @@ Taken by Eduardo in TG-6 (27/11) and confirmed by Luis Manuel on 2026-12-03, on 
 - **Deleting keeps the row:** old rides still show which vehicle did them.
 - **Changing the type or the plate of an approved vehicle sends only that vehicle back to review.** Today it sends the whole profile back and the driver stops working. If it is the chosen vehicle, the change is allowed only offline, and until the vehicle is approved again the driver goes online with another approved vehicle or not at all.
 - **Changing the chosen vehicle expires the driver's pending offers.**
-- **A Moto Deportiva pilot works only with a moto.** He only receives Moto Deportiva offers, and that service goes only to motos (00679), so with another vehicle chosen nobody could reach him while the passenger's card said a pilot was available. He cannot choose a vehicle that is not a moto, and approving one does not choose it for him (found by the dispatch and money reviewers of 00740).
+- **A Moto Deportiva pilot works only with a moto.** He only receives Moto Deportiva offers, and that service goes only to motos (00679), so with another vehicle chosen nobody could reach him while the passenger's card said a pilot was available. He cannot choose a vehicle that is not a moto, and approving one does not choose it for him (found by the dispatch and money reviewers of 00745).
 
 ## Current behaviour this builds on (verified in prod, 2026-11-26)
 
@@ -44,7 +44,7 @@ Taken by Eduardo in TG-6 (27/11) and confirmed by Luis Manuel on 2026-12-03, on 
 `vehicles.is_active` keeps its meaning for every reader: **the vehicle the driver works with**. That is why dispatch, the passenger map and the cargo capabilities do not change: they already read the active vehicle, and there is still one per driver. `vehicles` gains:
 
 - A partial unique index `(driver_id) WHERE is_active`: at most one chosen vehicle per driver. It makes TG-6's duplicate-dispatch risk impossible instead of handling it in `find_best_drivers`. Before creating it, the migration checks that no driver has two active vehicles (none on 2026-11-27).
-- `review_status text NOT NULL DEFAULT 'pending'`, `CHECK (review_status IN ('pending', 'approved', 'rejected'))`, plus `reviewed_at timestamptz`. Why a vehicle was rejected, and who rejected it, go in `vehicle_review_notes` (one row per vehicle), which only its driver reads: a passenger reads the vehicle row of any of his rides (00713), and the reason is free text about the driver's papers (found by the access reviewer of 00740). Backfill: the active vehicle of every approved or suspended driver becomes `approved`; every other vehicle stays `pending`.
+- `review_status text NOT NULL DEFAULT 'pending'`, `CHECK (review_status IN ('pending', 'approved', 'rejected'))`, plus `reviewed_at timestamptz`. Why a vehicle was rejected, and who rejected it, go in `vehicle_review_notes` (one row per vehicle), which only its driver reads: a passenger reads the vehicle row of any of his rides (00713), and the reason is free text about the driver's papers (found by the access reviewer of 00745). Backfill: the active vehicle of every approved or suspended driver becomes `approved`; every other vehicle stays `pending`.
 - `removed_at timestamptz`: a deleted vehicle, or one replaced during onboarding. Backfill: the inactive rows left by a redone onboarding get `removed_at`. A removed vehicle is hidden from the driver app, never chosen, and does not count toward the limit.
 - `has_plate boolean NOT NULL DEFAULT true`, with `CHECK (has_plate OR type IN ('moto', 'triciclo'))`. When it is `false`, a trigger keeps `plate_number = 'Sin chapa'`: the column stays `NOT NULL`, and the installed apps, which show `plate_number`, show "Sin chapa" without an update.
 - `plate_key text`: the plate with only letters and digits, upper case (the same normalization as `plateKey` in `@tricigo/utils` and the 00650 guard). Set by trigger only for an approved vehicle with a plate that passes the checks, `NULL` otherwise (see Plates).

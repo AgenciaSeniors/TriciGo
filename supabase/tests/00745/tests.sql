@@ -1,4 +1,4 @@
--- Checks of the rehearsal of 00740. Each check that does not hold inserts a row into
+-- Checks of the rehearsal of 00745. Each check that does not hold inserts a row into
 -- rehearsal._t_fail. Without the migration nearly all of them fail.
 CREATE FUNCTION rehearsal.fail(p_name text, p_detail text DEFAULT NULL) RETURNS void LANGUAGE sql AS $$
   INSERT INTO rehearsal._t_fail VALUES (p_name, p_detail) $$;
@@ -555,7 +555,7 @@ BEGIN
   IF v <> 'ok' OR (SELECT review_status FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000003') <> 'approved' THEN
     PERFORM rehearsal.fail('T8e the make saves without a review', v);
   END IF;
-  -- An app before 00740 cannot leave "Sin chapa" in its form: to save a color it retypes the filler.
+  -- An app before 00745 cannot leave "Sin chapa" in its form: to save a color it retypes the filler.
   v := rehearsal.run_as('a0000000-0000-4000-8000-000000000012', $q$
     UPDATE public.vehicles SET plate_number = 'X12345', color = 'azul' WHERE id = 'c0000000-0000-4000-8000-000000000003'$q$);
   SELECT * INTO r FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000003';
@@ -563,7 +563,7 @@ BEGIN
      OR r.review_status <> 'approved' OR NOT r.is_active THEN
     PERFORM rehearsal.fail('T8g a filler retyped on a Sin chapa vehicle saves the color without a review', v || ' ' || row_to_json(r)::text);
   END IF;
-  -- An app before 00740 writes the real plate of a Sin chapa triciclo without has_plate.
+  -- An app before 00745 writes the real plate of a Sin chapa triciclo without has_plate.
   v := rehearsal.run_as('a0000000-0000-4000-8000-000000000012', $q$
     UPDATE public.vehicles SET plate_number = 'T202020' WHERE id = 'c0000000-0000-4000-8000-000000000003'$q$);
   SELECT * INTO r FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000003';

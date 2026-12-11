@@ -8,7 +8,7 @@
 
 **Two stacked PRs for deliveries 2 and 3.** The server change alone gives the driver nothing to use, and the screens alone cannot save anything, so they were written as one branch (Luis Manuel, 2026-12-09: as few PRs as the rules allow). Its cross-review could not cover 60 files and 648k characters of diff in one round (twice the reviewer stopped with the review incomplete), so it was split the same day: PR 1, the server (`supabase/`, `packages/api`, `packages/types`, the plate rules of `packages/utils`, these docs), and PR 2 on top of it, the apps (`apps/driver`, `apps/admin`, `packages/i18n`, the panel routes). They merge one after the other. The spec's "Deliveries" section is updated in PR 1.
 
-**Architecture:** `vehicles.is_active` keeps its meaning for every reader: the vehicle the driver works with, now called his *chosen vehicle*. Dispatch (`find_best_drivers`, `dispatch_ride`, `accept_ride_v2`, `_driver_can_serve_ride`, `admin_ride_assist_candidates`, `find_nearby_vehicles`, `notify_offline_drivers_for_searching_rides`) already reads "the active vehicle" and is **not touched**. What changes is who can make a vehicle active: for an approved or suspended driver it is always one vehicle, and an approved one, enforced by a unique index, the rewritten vehicle guard and a check after every write of `vehicles`. One migration, `00740_multi_vehicle_drivers.sql`; the apps and the panel are JS only (OTA for the driver app, the deploy for the panel).
+**Architecture:** `vehicles.is_active` keeps its meaning for every reader: the vehicle the driver works with, now called his *chosen vehicle*. Dispatch (`find_best_drivers`, `dispatch_ride`, `accept_ride_v2`, `_driver_can_serve_ride`, `admin_ride_assist_candidates`, `find_nearby_vehicles`, `notify_offline_drivers_for_searching_rides`) already reads "the active vehicle" and is **not touched**. What changes is who can make a vehicle active: for an approved or suspended driver it is always one vehicle, and an approved one, enforced by a unique index, the rewritten vehicle guard and a check after every write of `vehicles`. One migration, `00745_multi_vehicle_drivers.sql`; the apps and the panel are JS only (OTA for the driver app, the deploy for the panel).
 
 **Tech stack:** Postgres 17 (plpgsql triggers, SECURITY DEFINER RPCs, md5-guarded in-place patches), `@tricigo/api` / `@tricigo/utils` / `@tricigo/types` (vitest), Expo Router driver app, Next.js admin panel.
 
@@ -29,20 +29,20 @@
 - **A driver who edits his vehicle at the same instant a reviewer approves his profile** can make one of the two fail with a deadlock (40P01): the approval locks the profile and then the vehicle, the edit locks the vehicle and then the profile (the 00650 order). Postgres aborts one after `deadlock_timeout` (1 s); the panel shows the error and the reviewer approves again, or the driver saves again. Both are rare and the second try works.
 - **An installed app cannot save an edit of a vehicle that became "Sin chapa"** without writing a plate: its form validates the plate with `isValidPlateNumber`, and "Sin chapa" does not pass. A filler plate typed there is turned back into "Sin chapa"; a real plate is a plate change and sends that vehicle to review. The OTA of this PR removes the case; until a driver updates, he rarely edits his vehicle.
 - **A suspended driver who deleted all his vehicles cannot be approved again** until support registers one for him (00491 needs a chosen vehicle; a suspended driver cannot add one). Support can insert it from the panel's SQL path.
-- **Approving a driver approves his vehicle as it is at that moment.** Before approval the driver can still edit it (as before 00740), so a change made while the reviewer looks at the profile is approved with it. The same race existed before 00740, when the approval accepted the active vehicle implicitly; `ops_set_driver_status` binds only the profile status (00672).
+- **Approving a driver approves his vehicle as it is at that moment.** Before approval the driver can still edit it (as before 00745), so a change made while the reviewer looks at the profile is approved with it. The same race existed before 00745, when the approval accepted the active vehicle implicitly; `ops_set_driver_status` binds only the profile status (00672).
 
 ## Verification commands for the reviewer
 
 ```bash
 cd C:/SENORES/TriciGo-actual/.claude/worktrees/multi-vehicle-2
-# 00740 is free: master's top and every open PR's migrations.
+# 00745 is free: master's top and every open PR's migrations.
 git fetch -q origin master && git ls-tree origin/master supabase/migrations/ | awk -F'\t' '{print $2}' | sort -r | head -3
 for pr in $(gh pr list --state open --limit 100 --json number --jq '.[].number'); do gh pr view $pr --json files --jq '.files[].path' | grep supabase/migrations; done | sort | tail -5
-# Nothing in master after 00713, nor in an open PR, redefines the three bodies 00740 patches or rewrites.
+# Nothing in master after 00713, nor in an open PR, redefines the three bodies 00745 patches or rewrites.
 grep -lE "tg_driver_profiles_protect_admin_fields|tg_vehicles_client_guard|_reclaim_released_ride" supabase/migrations/007[1-3]*.sql
 # The vehicles policies in git: one UPDATE policy (v_update); the self-check counts it.
 grep -nE "POLICY[^;]*ON (public\.)?vehicles" supabase/migrations/*.sql
-# Where the online gate sits in the profile guard: above every bypass (00491), which is where 00740 adds its check.
+# Where the online gate sits in the profile guard: above every bypass (00491), which is where 00745 adds its check.
 grep -n "driver_has_no_active_vehicle_for_online\|is_admin() OR public._ops_acting_on\|auth.uid() IS NULL" supabase/migrations/00672_operator_driver_onboarding.sql | head
 # Every reader of the active vehicle (unchanged on purpose).
 grep -rn "is_active', true)\|is_active = true\|v.is_active" packages/api/src apps --include=*.ts --include=*.tsx | grep -i vehic | head -30
@@ -52,7 +52,7 @@ grep -rn "is_active', true)\|is_active = true\|v.is_active" packages/api/src app
 -- Prod, read only (MCP execute_sql). Each must give what the comment says.
 -- (a) No driver with two active vehicles (the migration stops if one appears).
 SELECT driver_id, count(*) FROM vehicles WHERE is_active GROUP BY 1 HAVING count(*) > 1;            -- 0 rows
--- (b) The three bodies 00740 rewrites or patches are the ones of git.
+-- (b) The three bodies 00745 rewrites or patches are the ones of git.
 SELECT p.oid::regprocedure, md5(replace(p.prosrc, chr(13), '')) FROM pg_proc p
  WHERE p.oid IN ('public.tg_vehicles_client_guard()'::regprocedure,                                 -- e73b942bf8f3cebb15de8cd8d2b46ae2
                  'public.tg_driver_profiles_protect_admin_fields()'::regprocedure,                 -- eb950c28105cc3066e433bebcca03322
@@ -72,8 +72,8 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 
 ## Files
 
-- Create: `supabase/migrations/00740_multi_vehicle_drivers.sql` (Task 2).
-- Create: `supabase/tests/00740/run.sh` (copy of `_template/run.sh`), `scaffold.sql`, `tests.sql`, `negative.sh`, `race.sh`, `reapply.sh` (Tasks 1 and 3).
+- Create: `supabase/migrations/00745_multi_vehicle_drivers.sql` (Task 2).
+- Create: `supabase/tests/00745/run.sh` (copy of `_template/run.sh`), `scaffold.sql`, `tests.sql`, `negative.sh`, `race.sh`, `reapply.sh` (Tasks 1 and 3).
 - Modify: `packages/types/src/vehicle.ts`, `packages/types/src/driver.ts` (Task 4).
 - Modify: `packages/utils/src/validation.ts` and its test (Task 4).
 - Modify: `packages/api/src/services/driver.service.ts`, `packages/api/src/services/__tests__/driver.test.ts`; create `packages/api/src/services/vehicle-review.service.ts` and its test; modify `packages/api/src/index.ts`; modify `packages/api/src/services/admin.service.ts` (fleet cache TTL) (Tasks 4 and 6).
@@ -84,7 +84,7 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 ## Order of release
 
 1. Delivery 1 in prod (Eduardo's OK for each): rehearsal in prod of 00713, apply 00713, redeploy `broadcast-emergency`, passenger OTA.
-2. 00740: rehearsal in prod (Task 8), then apply (OK) at a quiet hour, right before the merge. It yields its locks after 500 ms (55P03) or loses a deadlock (40P01) instead of blocking the apps: re-run it. With 00740 applied and the panel not deployed yet, the old panel and the installed apps read `is_active` as before, but the old panel has no vehicle queue: a vehicle a driver sends back to review waits with nobody to approve it, so the merge follows the apply.
+2. 00745: rehearsal in prod (Task 8), then apply (OK) at a quiet hour, right before the merge. It yields its locks after 500 ms (55P03) or loses a deadlock (40P01) instead of blocking the apps: re-run it. With 00745 applied and the panel not deployed yet, the old panel and the installed apps read `is_active` as before, but the old panel has no vehicle queue: a vehicle a driver sends back to review waits with nobody to approve it, so the merge follows the apply.
 3. Merge (OK for each) PR 1 and then PR 2, one right after the other: PR 2 deploys the panel with the vehicle queue.
 4. Driver OTA for the store runtime (1.8.x) after `@expo/fingerprint` confirms no native change (Task 7).
 5. FAQ (TG-32), the driver guide and the pinned message of the drivers' group: "¿Puedo tener más de un vehículo?" → yes, up to 3.
@@ -92,7 +92,7 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 ### Task 0: Preflight
 
 - [x] **Step 1: Worktree and branch.** `git -C C:/SENORES/TriciGo-actual/.claude/worktrees/multi-vehicle-2 status -sb` shows `feat/multi-vehicle-2`, created from `origin/master`. Before the first commit, `git merge --ff-only origin/master` if master moved (no review has happened yet, so updating the base is free; after the cross-review, master is merged in, never rebased).
-- [x] **Step 2: 00740 is still free.** The first verification command. Written as 00729 on 2026-12-09 (master's top was 00727, the open PRs reached 00728); renumbered to 00740 on 2026-12-10, when master had taken 00729 (#1405) and the open PRs reached 00739.
+- [x] **Step 2: 00745 is still free.** The first verification command. Written as 00729 on 2026-12-09 (master's top was 00727, the open PRs reached 00728); renumbered to 00745 on 2026-12-10, when master had taken 00729 (#1405) and the open PRs reached 00739.
 - [ ] **Step 3: Delivery 1 is applied in prod** (query (d)). If not, stop: the migration refuses with "00713 is not applied".
 - [ ] **Step 4: The prod measurements** (queries (a), (b), (c), (e)), written into the PR description. (b) has to give exactly the three md5 of the comments; if it does not, re-capture the live body into the scaffold and rewrite the patch before going on.
 - [x] **Step 5: Dependencies.** `pnpm install --frozen-lockfile` once per worktree; `git checkout HEAD -- pnpm-lock.yaml` if it moved.
@@ -100,9 +100,9 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 
 ### Task 1: Rehearsal scaffold and failing checks
 
-**Files:** `supabase/tests/00740/{run.sh, scaffold.sql, tests.sql}`.
+**Files:** `supabase/tests/00745/{run.sh, scaffold.sql, tests.sql}`.
 
-- [x] **Step 1: Copy the runner.** `cp supabase/tests/_template/run.sh supabase/tests/00740/run.sh`.
+- [x] **Step 1: Copy the runner.** `cp supabase/tests/_template/run.sh supabase/tests/00745/run.sh`.
 - [x] **Step 2: `scaffold.sql`.** Generated once from git (its header says from which migration each object comes) and committed as is; owned by `postgres`, which is not a superuser, as in prod:
   - roles `postgres`, `anon`, `authenticated`, `service_role`; `auth.uid()` reading `request.jwt.claim.sub`; `net.http_post` recording into `net.sent` instead of calling; a `vault.decrypted_secrets` view with a fake service key;
   - the enums (`user_role` with `operator`, `ride_status`, `driver_status`, `vehicle_type`, `document_type` with `operating_license`);
@@ -130,8 +130,8 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
   | T14a–f | `ops_vehicles`: a passenger is refused; the operator reads the queue; it lists a vehicle in review, not the vehicle of a driver in review, and the other account with the same plate; with a driver, all his vehicles, the chosen first |
   | T15 | `anon` cannot run the four RPCs; `authenticated` can |
 
-- [x] **Step 5: Run it without the migration.** `PGBIN=/usr/lib/postgresql/18/bin bash supabase/tests/00740/run.sh none` → exit 1 with 20 `FAIL` lines (T1, T2a–b, T3–T14 and T7f "no migration", T15). T2a and T2b are the risk TG-6 asked about: today the database accepts two active vehicles for one driver.
-- [x] **Step 6: Commit** `test(db): rehearsal of 00740, multi-vehicle drivers`.
+- [x] **Step 5: Run it without the migration.** `PGBIN=/usr/lib/postgresql/18/bin bash supabase/tests/00745/run.sh none` → exit 1 with 20 `FAIL` lines (T1, T2a–b, T3–T14 and T7f "no migration", T15). T2a and T2b are the risk TG-6 asked about: today the database accepts two active vehicles for one driver.
+- [x] **Step 6: Commit** `test(db): rehearsal of 00745, multi-vehicle drivers`.
 
 ### Task 2: The migration
 
@@ -139,30 +139,30 @@ SELECT count(*) FILTER (WHERE NOT v.is_active) AS will_be_removed,
 > is in the commit "docs: close the two points the second plan review left open (TG-6)" (`d4df4add`)
 > of PR 1; the file differs from it where "Implementation notes" (at the end of this plan) says.
 
-- [x] **Step 1: Write `supabase/migrations/00740_multi_vehicle_drivers.sql`.** Its header lists its sections in order; section 17 holds the self-checks and the md5 of the bodies it writes.
+- [x] **Step 1: Write `supabase/migrations/00745_multi_vehicle_drivers.sql`.** Its header lists its sections in order; section 17 holds the self-checks and the md5 of the bodies it writes.
 
-- [x] **Step 2: Run the rehearsal with it.** `bash supabase/tests/00740/run.sh supabase/migrations/00740_multi_vehicle_drivers.sql` → `PASS` (the migration runs twice, the second time as a no-op).
-- [x] **Step 3: From a CRLF copy.** `sed 's/$/\r/' <migration> > /tmp/00740_crlf.sql && bash supabase/tests/00740/run.sh /tmp/00740_crlf.sql` → `PASS` (the literals of the patches drop `\r`; section 16 recreates the new bodies without it; the self-check compares the md5 without `\r`).
-- [x] **Step 4: Commit** `feat(db): drivers keep up to three vehicles and choose one (00740)`.
+- [x] **Step 2: Run the rehearsal with it.** `bash supabase/tests/00745/run.sh supabase/migrations/00745_multi_vehicle_drivers.sql` → `PASS` (the migration runs twice, the second time as a no-op).
+- [x] **Step 3: From a CRLF copy.** `sed 's/$/\r/' <migration> > /tmp/00745_crlf.sql && bash supabase/tests/00745/run.sh /tmp/00745_crlf.sql` → `PASS` (the literals of the patches drop `\r`; section 16 recreates the new bodies without it; the self-check compares the md5 without `\r`).
+- [x] **Step 4: Commit** `feat(db): drivers keep up to three vehicles and choose one (00745)`.
 
 ### Task 3: Negative tests, the races and the second application
 
-- [x] **Step 1: `supabase/tests/00740/negative.sh`** — every self-check has to refuse the thing it guards.
+- [x] **Step 1: `supabase/tests/00745/negative.sh`** — every self-check has to refuse the thing it guards.
 
-- [x] **Step 2: `supabase/tests/00740/race.sh`** — two sessions at the same instant: two accounts going online with the same confirmed plate; a confirmation against a driver going online, in both orders; two confirmations of the same plate on two online accounts; a document verified while the review decides. The controls, without the plate lock and without the documents' lock, prove the results come from the locks:
+- [x] **Step 2: `supabase/tests/00745/race.sh`** — two sessions at the same instant: two accounts going online with the same confirmed plate; a confirmation against a driver going online, in both orders; two confirmations of the same plate on two online accounts; a document verified while the review decides. The controls, without the plate lock and without the documents' lock, prove the results come from the locks:
 
-- [x] **Step 3: `supabase/tests/00740/reapply.sh`** — after the apps used the migration (a vehicle added and approved, a document uploaded before a vehicle), a second application changes no row of `vehicles`, `driver_documents` or `admin_actions`; the control without the first-application guard removes the added vehicle:
+- [x] **Step 3: `supabase/tests/00745/reapply.sh`** — after the apps used the migration (a vehicle added and approved, a document uploaded before a vehicle), a second application changes no row of `vehicles`, `driver_documents` or `admin_actions`; the control without the first-application guard removes the added vehicle:
 
 - [x] **Step 4: Run them.** `negative.sh` → 14 `ok` (12 when written; N13 and N14 came with the access review); `race.sh` → `ok` R1 to R5, R7 to R9 and seven `ok R6` (four when written; R7 to R9 came with the code review); `reapply.sh` → `ok A1`, `ok A2`; each exit 0.
-- [x] **Step 5: Commit** `test(db): 00740 self-checks, plate races and a second application`.
+- [x] **Step 5: Commit** `test(db): 00745 self-checks, plate races and a second application`.
 
 ### Task 4: Shared packages
 
-- [x] **Step 1: Types.** `packages/types/src/vehicle.ts`: `export type VehicleReviewStatus = 'pending' | 'approved' | 'rejected'`; `Vehicle` gains optional `review_status?`, `review_reason?: string | null`, `reviewed_at?: string | null`, `removed_at?: string | null`, `has_plate?: boolean`, `plate_key?: string | null`. Optional, so `registerVehicle`'s `Omit<Vehicle, …>` callers compile unchanged and rows read before 00740 type-check. `DriverDocument` gains `vehicle_id?: string | null`.
+- [x] **Step 1: Types.** `packages/types/src/vehicle.ts`: `export type VehicleReviewStatus = 'pending' | 'approved' | 'rejected'`; `Vehicle` gains optional `review_status?`, `review_reason?: string | null`, `reviewed_at?: string | null`, `removed_at?: string | null`, `has_plate?: boolean`, `plate_key?: string | null`. Optional, so `registerVehicle`'s `Omit<Vehicle, …>` callers compile unchanged and rows read before 00745 type-check. `DriverDocument` gains `vehicle_id?: string | null`.
 - [x] **Step 2: Plate rules in `@tricigo/utils`** (`validation.ts`), the same as the SQL: `isPlaceholderPlate(plate)` (the two anchored patterns plus `SINCHAPA`/`SINPLACA`, on `plateKey(plate)`), `NO_PLATE_TEXT = 'Sin chapa'`, `vehicleCanHaveNoPlate(type)` (moto, triciclo), `MAX_VEHICLES_PER_DRIVER = 3`. Tests first (red, then green): `X12345`, `P123456`, `P00000`, `x-123 45`, `M111111`, `B 777 777` and `sin chapa` are fillers; `P123450`, `A372819`, `C556071`, `T12345A` are not.
 - [x] **Step 3: `driver.service.ts`.** Tests first in `__tests__/driver.test.ts`, then:
   - `DRIVER_GUARD_CODES` adds `vehicle_limit`, `vehicle_removed`, `vehicle_plate_placeholder`, `vehicle_plate_required`, `vehicle_add_while_suspended`, `vehicle_change_while_online`, `vehicle_not_approved`, `vehicle_in_use_elsewhere`, `document_vehicle_not_own`, `vehicle_not_found`, `driver_online`, `driver_on_ride`;
-  - `getVehicles(driverId)`: the driver's vehicles not removed, chosen first, then oldest first. If the column does not exist yet (`42703`, 00740 not applied), falls back to `[getVehicle()]`;
+  - `getVehicles(driverId)`: the driver's vehicles not removed, chosen first, then oldest first. If the column does not exist yet (`42703`, 00745 not applied), falls back to `[getVehicle()]`;
   - `setCurrentVehicle(vehicleId)` → `rpc('set_current_vehicle', { p_vehicle_id })`; `removeVehicle(vehicleId)` → `rpc('remove_my_vehicle', …)`; both turn a DETAIL code into an `AppError` (`driverGuardError`), and a missing function (`PGRST202`) into `AppError('VEHICLES_UNAVAILABLE')`;
   - `registerVehicle` accepts `has_plate?`; `updateVehicle` accepts `has_plate?`; when PostgREST does not know the column (`PGRST204` naming `has_plate`), they retry without it, as `createRide` does with its notes;
   - `uploadDocument(…, vehicleId?: string)` sends `vehicle_id` when given, with the same `PGRST204` retry;
@@ -195,7 +195,7 @@ Every screen that shows vehicles refreshes on focus (`useRefreshOnFocus`, the st
 
 ### Task 7: Whole-repo checks
 
-- [x] **Step 1:** `pnpm check-types`, `pnpm test`, `pnpm lint`, `pnpm check:migration-grants` (00740 creates `vehicle_review_notes`, with its GRANTs), `pnpm review:areas` (it lists access, dispatch, money and schema; not native).
+- [x] **Step 1:** `pnpm check-types`, `pnpm test`, `pnpm lint`, `pnpm check:migration-grants` (00745 creates `vehicle_review_notes`, with its GRANTs), `pnpm review:areas` (it lists access, dispatch, money and schema; not native).
 - [x] **Step 2: Native fingerprint.** `npx @expo/fingerprint` on `apps/driver` against `origin/master`: same hash (no new native module). If it changes, stop and ask before going on.
 - [ ] **Step 3: Area reviewers** (`reviewer-schema`, `reviewer-access`, `reviewer-dispatch`, `reviewer-money`: done, see "Implementation notes"), then `cross-review-tricigo`. Fix and re-run until each comes back clean; record the results at the end of this plan.
 
@@ -213,9 +213,9 @@ Every screen that shows vehicles refreshes on focus (`useRefreshOnFocus`, the st
 
 ### Task 9: PR, apply, merge, document
 
-- [ ] **Step 1: Push and open the two PRs** (Eduardo's OK for the push), PR 2 with PR 1's branch as its base, each with the template complete: the prod measurements of Task 0, the rehearsal outputs, the `Cross-review:` line, "Migración: 00740 sin aplicar; se aplica antes del merge".
-- [ ] **Step 2: Apply 00740** (Eduardo's OK for this migration) with `apply_migration` named `00740_multi_vehicle_drivers`, so the registry has it by name (CLAUDE.md, `docs/review/schema.md`). Its query is the `DO` of 00671–00686: read the file of the commit to merge with `net.http_get` (a call before), check its md5 against the file's, and `EXECUTE` it only if it matches, which avoids copying 1100 lines by hand. Then verify by object: the three md5 of the self-check, the triggers enabled, the grants, and the entry in `supabase_migrations.schema_migrations`.
-- [ ] **Step 3: CLAUDE.md**, on the same branch: a section "Conductores con varios vehículos (00740)" with the rules a future migration must keep (the three bodies and their `-- 00740` blocks, the invariant, `app.vehicles_internal`, the lock order, the plate rule shared with `@tricigo/utils`).
+- [ ] **Step 1: Push and open the two PRs** (Eduardo's OK for the push), PR 2 with PR 1's branch as its base, each with the template complete: the prod measurements of Task 0, the rehearsal outputs, the `Cross-review:` line, "Migración: 00745 sin aplicar; se aplica antes del merge".
+- [ ] **Step 2: Apply 00745** (Eduardo's OK for this migration) with `apply_migration` named `00745_multi_vehicle_drivers`, so the registry has it by name (CLAUDE.md, `docs/review/schema.md`). Its query is the `DO` of 00671–00686: read the file of the commit to merge with `net.http_get` (a call before), check its md5 against the file's, and `EXECUTE` it only if it matches, which avoids copying 1100 lines by hand. Then verify by object: the three md5 of the self-check, the triggers enabled, the grants, and the entry in `supabase_migrations.schema_migrations`.
+- [ ] **Step 3: CLAUDE.md**, on the same branch: a section "Conductores con varios vehículos (00745)" with the rules a future migration must keep (the three bodies and their `-- 00745` blocks, the invariant, `app.vehicles_internal`, the lock order, the plate rule shared with `@tricigo/utils`).
 - [ ] **Step 4: Merge** PR 1 and then PR 2 (Eduardo's OK for each PR). PR 2 deploys the panel.
 - [ ] **Step 5: Driver OTA** (Eduardo's OK), then the FAQ, the guide and the pinned message.
 
@@ -223,9 +223,9 @@ Every screen that shows vehicles refreshes on focus (`useRefreshOnFocus`, the st
 
 The migration file is the reference; the SQL of Task 2 is the draft the plan review approved. What changed while implementing and reviewing it:
 
-### The number: 00729 became 00740
+### The number: 00729 became 00740, then 00745
 
-Master took 00729 (`00729_driver_stats_truth`, #1405) on 2026-12-10, before this branch was pushed. The migration was not applied anywhere, so everything moved to 00740: the files, the comments and messages, and the md5 of the three bodies whose text carries the number. Commits and reviews from before that day, the plan review's draft included, say 00729.
+Master took 00729 (`00729_driver_stats_truth`, #1405) on 2026-12-10, before this branch was pushed, and everything moved to 00740. The same day, while the cross-reviews ran, the open PR #1434 took 00740 (`00740_scheduled_rides_search_early`), and the next free number was 00745 (master had 00741; open PRs had 00742 to 00744). The migration was not applied anywhere, so each time everything moved: the files, the comments and messages, and the md5 of the bodies whose text carries the number. Commits and reviews say the number of their day: the plan review 00729, the code reviews of PR 1 and of PR 2 00740.
 
 ### Two PRs
 
@@ -245,11 +245,11 @@ The cross-review of the whole branch (60 files, 648,747 characters of diff) ende
 - **Schema.**
   - Applying takes `ACCESS EXCLUSIVE` on `vehicles` and `driver_documents` while dispatch reads them. `SET lock_timeout = '500ms'` (half of `deadlock_timeout`) makes the migration yield instead of blocking the apps (the 00668 pattern; see "Order of release").
   - Section 0 checked the guard's md5 with `NOT IN`, which a missing function (NULL) passes: now `IS NULL OR NOT IN`.
-  - An app before 00740 cannot leave "Sin chapa" in its form and retypes the filler; the guard compared the plate text and sent an approved vehicle to review for a change of color. It compares the effective plate now (none without a plate). T8g.
+  - An app before 00745 cannot leave "Sin chapa" in its form and retypes the filler; the guard compared the plate text and sent an approved vehicle to review for a change of color. It compares the effective plate now (none without a plate). T8g.
   - A driver put back in review by a direct write could change the type or plate of a vehicle approved before and keep it approved. It goes back to review now, and approving the driver again approves only the vehicle he works with. T17.
   - Deleting a vehicle with SQL sets its documents' `vehicle_id` to NULL, and the document trigger then moved them to another vehicle. It fills the vehicle only on INSERT now. T16.
   - The invariant refused every write of a suspended driver whose chosen vehicle was in a 00650 re-review. It holds for approved drivers now; rejecting a vehicle also un-chooses it, so approving the driver again cannot approve it with him. T19.
-- **Dispatch (P2) and money (P3): a Moto Deportiva pilot could work with an auto.** He chose an approved auto and went online; `_moto_deportiva_raw_status` (00679) said "available", but Moto Deportiva goes only to motos and a pilot gets no other offer. `set_current_vehicle` refuses it (`pilot_needs_moto`), approving a pilot's non-moto does not choose it, and the push says why. T18. The money reviewer found nothing else: the migration writes only `vehicles`, `driver_documents`, `ride_offers` (pending to expired) and `admin_actions`, and the approval bonus (00691) is unchanged, checked with a copy of its sequence around the 00740 triggers.
+- **Dispatch (P2) and money (P3): a Moto Deportiva pilot could work with an auto.** He chose an approved auto and went online; `_moto_deportiva_raw_status` (00679) said "available", but Moto Deportiva goes only to motos and a pilot gets no other offer. `set_current_vehicle` refuses it (`pilot_needs_moto`), approving a pilot's non-moto does not choose it, and the push says why. T18. The money reviewer found nothing else: the migration writes only `vehicles`, `driver_documents`, `ride_offers` (pending to expired) and `admin_actions`, and the approval bonus (00691) is unchanged, checked with a copy of its sequence around the 00745 triggers.
 - **Access.**
   - P2: the rejection reason and the reviewer's id were columns of `vehicles`, which a passenger reads for any of his rides (`v_select`, 00713). They are in `vehicle_review_notes` now: only the vehicle's driver reads them, no client writes them, `service_role` has CRUD. `ops_review_vehicle` writes the note and `ops_vehicles` shows it while the vehicle is rejected. The self-check aborts if the table opens to clients or the columns come back (N13, N14). T20.
   - P3: a client inserting a vehicle for another driver got that driver's state from the guard's error (suspended, three vehicles) and took his profile's lock, because row-level security checks an insert after the BEFORE triggers. The guard stops first now: the insert is left to RLS, an update is refused (`vehicle_owner_locked`). T21.
@@ -275,11 +275,11 @@ RED 28 failures (the 20 of before and T16 to T23); GREEN, applied twice; CRLF; `
 Work id `multi-vehicle-2-plan` (`cross-plan-tricigo`: Claude Code wrote the plan, Codex reviews it).
 
 - **Round 1 (2026-12-09): BLOQUEADO**, three blockers and one reservation. Each was checked against the plan's SQL and reproduced locally before the fix:
-  - **B1.** A second application of the migration removed the vehicles added after the first one: the backfill marked every inactive row as removed. Fixed: the backfill runs on the first application only (`tricigo.m00740_backfill`, set from whether `vehicles.review_status` existed). `reapply.sh` A1 checks that a second application changes no row; A2 shows the check fails without the guard.
+  - **B1.** A second application of the migration removed the vehicles added after the first one: the backfill marked every inactive row as removed. Fixed: the backfill runs on the first application only (`tricigo.m00745_backfill`, set from whether `vehicles.review_status` existed). `reapply.sh` A1 checks that a second application changes no row; A2 shows the check fails without the guard.
   - **B2.** Confirming a plate while both accounts were online left two accounts online with it: the lock and the check ran only when going online. Fixed: `_plate_online_elsewhere` (the per-plate lock and the check) is called when going online, by `ops_review_vehicle` before a confirmation (`plate_in_use_elsewhere`), and by `vehicles_after_write` for any other writer (`vehicle_in_use_elsewhere`). Tests T7f–g; `race.sh` R2 and R3, with the control R4.
   - **B3.** A review bound to status and plate approved a type change the reviewer had not seen. Fixed: the decision is bound to the card's `review_token` (the vehicle row, its documents and the driver's license). Tests T5k–m.
-  - **R1.** The apply has to register the migration by its name: Task 9 uses `apply_migration` named `00740_multi_vehicle_drivers`.
-  - Same class elsewhere: the driver-approval path approves the vehicle as it is at the click (it was so before 00740; listed under accepted limits); every other path that can make a confirmed plate effective goes through `_plate_online_elsewhere`; no other step of the migration changes rows on a second application (A1).
+  - **R1.** The apply has to register the migration by its name: Task 9 uses `apply_migration` named `00745_multi_vehicle_drivers`.
+  - Same class elsewhere: the driver-approval path approves the vehicle as it is at the click (it was so before 00745; listed under accepted limits); every other path that can make a confirmed plate effective goes through `_plate_online_elsewhere`; no other step of the migration changes rows on a second application (A1).
 - **Round 2 (2026-12-09): FIX_NAO_CONFIRMADO.** B1 confirmed. Two points left, fixed in the plan without a third round (as the skill says for a plan), each with a test that fails without the fix:
   - **B2:** the plan had no test of two confirmations of the same plate at the same instant on two online accounts. Added `race.sh` R4 (one confirmation is effective, the other is refused) and its control in R6 (without the plate lock both are effective). The review now takes the plate's lock before reading the card, so the second confirmation reads the first one's commit.
   - **B3:** the token covered the documents' id, type and path and only the license's id, so a verification, a rejection or a license replaced in place by another reviewer left it unchanged, and nothing serialized such a change with the decision. The token now covers every field of the documents and of the license, and the vehicles of other accounts with the same plate; the review locks the documents and licenses `FOR SHARE` and takes the plate's lock before reading the card, and every write of a plate takes that lock too. Tests T5n–p, `race.sh` R5 and its control in R6.

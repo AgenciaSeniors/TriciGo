@@ -1,8 +1,8 @@
 // ============================================================
-// TriciGo — reviewing drivers' vehicles from the panel (00740)
+// TriciGo — reviewing drivers' vehicles from the panel (00745)
 //
 // A driver keeps up to three vehicles, each reviewed on its own
-// (supabase/migrations/00740_multi_vehicle_drivers.sql). The panel reads them with ops_vehicles: the
+// (supabase/migrations/00745_multi_vehicle_drivers.sql). The panel reads them with ops_vehicles: the
 // review queue (vehicles in review, and approved ones whose plate is not confirmed, of approved or
 // suspended drivers) or every vehicle of one driver. Each card carries a review_token, and
 // ops_review_vehicle refuses a decision taken on another version of the card (vehicle_changed):
@@ -14,7 +14,7 @@
 import type { DocumentType, DriverStatus, VehicleReviewStatus, VehicleType } from '@tricigo/types';
 import { callOpsRpc, trimmedText } from './_ops-rpc';
 
-/** An ops function the database does not have yet (00740 not applied). */
+/** An ops function the database does not have yet (00745 not applied). */
 export const VEHICLES_UNAVAILABLE = 'VEHICLES_UNAVAILABLE';
 
 /** `approve` on an approved card whose plate is to confirm confirms the plate. `reject` applies to pending ones. */

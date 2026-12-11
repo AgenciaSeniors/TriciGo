@@ -161,7 +161,7 @@ async function withUsdAnchors(updates: Record<string, unknown>): Promise<Record<
     Module-level so it survives the 30s poll + realtime refetch churn of the
     live map. A `null` type is a cached miss (driver without an active vehicle
     row). `at` is when it was read: an entry older than
-    ONLINE_FLEET_VEHICLE_TTL_MS counts as missing, because since 00740 a driver
+    ONLINE_FLEET_VEHICLE_TTL_MS counts as missing, because since 00745 a driver
     can change the vehicle he works with (it used to stay until page reload). */
 const onlineFleetVehicleCache = new Map<
   string,
@@ -1943,7 +1943,7 @@ export const adminService = {
     // directly (same embed the drivers list uses). Cached per driver_id
     // because fetchFleet re-runs on every realtime driver_profiles UPDATE
     // (~1/s during active trips); an entry lasts a minute, so a driver who
-    // chose another vehicle (00740) shows it within a minute.
+    // chose another vehicle (00745) shows it within a minute.
     // Non-fatal: on any failure the map falls back to plain dot markers.
     const now = Date.now();
     const missing = fleet
