@@ -148,3 +148,12 @@ Nothing to deploy on the server. The web and the panel do not change. The app ge
 
 - The web's `/book`: it has no per-km line and already says "conductor"; its own audit items are tracked apart.
 - Keeping the code after a driver cancel or an expired search.
+
+## Plan review
+
+Work id `tg106-booking-plan` (Codex, `cross-plan-tricigo`).
+
+- **Round 1: BLOQUEADO**, two findings, both checked in the repository and right.
+  - P1-01: the share amount used a fixed 7 %, while 00559 reads `shared_ride_discount_per_seat_pct` and the triciclo's `max_passengers`. Fixed: `shareRideDiscount` mirrors 00559, `getShareRideTerms()` reads both, and terms that cannot be read show no amount and subtract nothing.
+  - P1-02: the 60 % cap left part of the fitted box under a tall delivery sheet. Fixed: the padding comes from the sheet's real top (keyboard included), the camera holds when the band left is under 120 pt, and the delivery sheet leaves that band.
+- **Round 2: FIX_CONFIRMADO**, no reservations. Codex ran the current booking suites (65 tests) and the geometry and discount calculations for the reviewer's cases.
