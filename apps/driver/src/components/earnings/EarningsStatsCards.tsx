@@ -185,15 +185,20 @@ export function EarningsStatsCards({
         </View>
       </Card>
 
-      {/* ── Rating + Más métricas toggle ── */}
-      <View className="flex-row gap-3 mb-4">
+      {/* ── Rating + Más métricas toggle ──
+          Plain styles, and cards that grow from their content (flexGrow) instead
+          of flex-1. With flex-1 each card had a zero flex basis inside a
+          Pressable whose height came from that same card; on the first layout
+          the row came out zero-high and "Actividad por hora", drawn after it,
+          covered both cards until the period changed (TG-97, improvement 8). */}
+      <View style={{ flexDirection: 'row', gap: 12, marginBottom: 16 }}>
         <Pressable
           onPress={() => router.push('/profile/reviews')}
           accessibilityRole="button"
           accessibilityLabel={t('earnings.see_reviews', { defaultValue: 'Ver reseñas' })}
           style={{ flex: 1 }}
         >
-          <Card variant="filled" padding="md" className="flex-1" style={surfaceStyle}>
+          <Card variant="filled" padding="md" style={{ ...surfaceStyle, flexGrow: 1 }}>
             <Text
               variant="badge"
               style={{ color: midnightEmber.screen.text.secondary }}
@@ -242,9 +247,9 @@ export function EarningsStatsCards({
           <Card
             variant="filled"
             padding="md"
-            className="flex-1"
             style={{
               ...surfaceStyle,
+              flexGrow: 1,
               alignItems: 'center',
               justifyContent: 'center',
               minHeight: 96,
