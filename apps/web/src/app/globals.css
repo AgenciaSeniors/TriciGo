@@ -416,9 +416,28 @@ body {
   gap: 0.5rem;
 }
 
+/* The header is sticky, so scrolling the page never brought the end of a long
+   phone menu into view: «Blog» was out of reach on a 320×568 screen. The header
+   is at most as tall as the screen and the open menu scrolls on its own under
+   the bar, rows unchanged (review of #1406, R1). */
 .nav-mobile-menu {
   display: none;
   flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.header-glass {
+  display: flex;
+  flex-direction: column;
+  max-height: 100vh;
+  max-height: 100dvh;
+}
+
+.header-bar {
+  flex-shrink: 0;
+  width: 100%;
 }
 
 .nav-login {
@@ -436,6 +455,22 @@ body {
     display: flex !important;
   }
   .nav-mobile-menu {
+    display: flex !important;
+  }
+}
+
+/* With a session the bar has «Pedir viaje», five more links, the avatar and the
+   theme button. In Portuguese, with the «9+» bubble, they need 850 px to stay
+   inside the bar's padding (measured in Chrome), plus up to 17 px for a classic
+   scrollbar. Until then the phone menu stays (review of #1406, R2). */
+@media (max-width: 900px) {
+  .header-signed-in .nav-desktop {
+    display: none !important;
+  }
+  .header-signed-in .nav-mobile-toggle {
+    display: flex !important;
+  }
+  .header-signed-in .nav-mobile-menu {
     display: flex !important;
   }
 }

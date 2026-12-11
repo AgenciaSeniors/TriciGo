@@ -364,7 +364,9 @@ export function WebHeader() {
 
   return (
     <header
-      className="header-glass"
+      // With a session the links need more room: globals.css keeps the phone
+      // menu up to 900 px for header-signed-in (review of #1406, R2).
+      className={isAuthenticated ? 'header-glass header-signed-in' : 'header-glass'}
       style={{ position: 'sticky', top: 0, zIndex: 50 }}
     >
       <div className="header-bar" style={{
