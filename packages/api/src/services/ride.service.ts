@@ -213,6 +213,26 @@ export interface CreateRideParams {
 // four times in parallel. TTL short enough that stale data is never
 // an issue for fare previews.
 const _dedupeCache = new Map<string, { at: number; promise: Promise<unknown> }>();
+
+/** What identifies the rider of a ride on the driver's screens. */
+export interface KnownRider {
+  customer_id: string;
+  rider_name: string;
+  rider_avatar_url: string | null;
+  rider_rating: number;
+}
+
+/** Riders the server already told us about, by ride (TG-96). In memory, the last few rides. */
+const _knownRiders = new Map<string, KnownRider>();
+const KNOWN_RIDERS_MAX = 20;
+
+function rememberRider(rideId: string, rider: KnownRider): void {
+  _knownRiders.delete(rideId);
+  _knownRiders.set(rideId, rider);
+  if (_knownRiders.size > KNOWN_RIDERS_MAX) {
+    _knownRiders.delete(_knownRiders.keys().next().value as string);
+  }
+}
 const DEDUPE_TTL_MS = 20_000;
 
 function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
@@ -1436,6 +1456,14 @@ export const rideService = {
   },
 
   /**
+   * The rider of a ride that getRideWithRider already answered for, without asking again: the
+   * chat opens with the name the trip screen has, also with no connection (TG-96).
+   */
+  getKnownRider(rideId: string): KnownRider | null {
+    return _knownRiders.get(rideId) ?? null;
+  },
+
+  /**
    * Get a ride with rider details (for driver display).
    * Joins user info + customer_profiles for name, avatar, and rating.
    */
@@ -1463,6 +1491,16 @@ export const rideService = {
         rider_avatar_url: string | null;
         rider_rating: number;
       }>();
+    if (parties?.rider_name) {
+      rememberRider(rideId, {
+        customer_id: rideData.customer_id,
+        rider_name: parties.rider_name,
+        rider_avatar_url: parties.rider_avatar_url ?? null,
+        rider_rating: parties.rider_rating ?? 5.0,
+      });
+    }
+    // The profile call failed but an earlier one answered: keep that rider, not "Pasajero".
+    const rider = parties ?? _knownRiders.get(rideId);
 
     // Phone for the in-ride "Llamar al pasajero" button. Best-effort + tolerant:
     // get_ride_contact_info is a membership + active-trip-window gated
@@ -1481,9 +1519,9 @@ export const rideService = {
 
     return {
       ...rideData,
-      rider_name: parties?.rider_name ?? 'Pasajero',
-      rider_avatar_url: parties?.rider_avatar_url ?? null,
-      rider_rating: parties?.rider_rating ?? 5.0,
+      rider_name: rider?.rider_name ?? 'Pasajero',
+      rider_avatar_url: rider?.rider_avatar_url ?? null,
+      rider_rating: rider?.rider_rating ?? 5.0,
       rider_phone: riderPhone,
       rider_masked_phone: riderPhone ? maskPhone(riderPhone) : null,
     };

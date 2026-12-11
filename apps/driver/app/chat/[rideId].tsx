@@ -44,6 +44,13 @@ function getDateLabel(dateStr: string): { key: string; isToday: boolean; isYeste
   return { key: `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`, isToday, isYesterday, dateString };
 }
 
+interface RiderInfo { name: string; avatarUrl: string | null; userId: string | null }
+
+function knownRider(rideId: string | undefined): RiderInfo | null {
+  const rider = rideId ? rideService.getKnownRider(rideId) : null;
+  return rider && { name: rider.rider_name, avatarUrl: rider.rider_avatar_url, userId: rider.customer_id };
+}
+
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
   const { t } = useTranslation('driver');
@@ -144,10 +151,13 @@ export default function ChatScreen() {
 
   // BUG-241: fetch rider name + avatar so the header shows the actual
   // passenger instead of the generic "Pasajero" placeholder.
-  const [riderInfo, setRiderInfo] = useState<{ name: string; avatarUrl: string | null; userId: string | null } | null>(null);
+  // TG-96: it starts from the rider the trip screen already loaded, so without a connection the
+  // header keeps the name instead of "Pasajero" and a "?".
+  const [riderInfo, setRiderInfo] = useState<RiderInfo | null>(() => knownRider(rideId));
   useEffect(() => {
     if (!rideId) return;
     let cancelled = false;
+    setRiderInfo(knownRider(rideId));
     rideService.getRideWithRider(rideId)
       .then((data: RideWithRider | null) => {
         if (cancelled || !data) return;
@@ -157,12 +167,12 @@ export default function ChatScreen() {
           userId: data.customer_id ?? null,
         });
       })
-      .catch(() => { /* fallback to placeholder */ });
+      .catch(() => { /* keep the rider we already had, or the placeholder */ });
     return () => { cancelled = true; };
   }, [rideId]);
   const riderName = riderInfo?.name;
   const riderAvatarUrl = riderInfo?.avatarUrl;
-  const riderInitial = (riderName ?? '?').trim().charAt(0).toUpperCase();
+  const riderInitial = riderName?.trim().charAt(0).toUpperCase();
   const riderUserId = riderInfo?.userId ?? null;
 
   // ── Safety: block / report the rider from the chat (Apple Guideline 1.2) ──
@@ -256,10 +266,12 @@ export default function ChatScreen() {
           <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#FFE5D9', alignItems: 'center', justifyContent: 'center', marginRight: 10, overflow: 'hidden' }}>
             {riderAvatarUrl ? (
               <Image source={{ uri: riderAvatarUrl }} style={{ width: 40, height: 40 }} resizeMode="cover" />
-            ) : (
+            ) : riderInitial ? (
               <Text style={{ fontSize: 16, fontWeight: '700', color: '#FF4D00', fontFamily: 'Inter' }}>
                 {riderInitial}
               </Text>
+            ) : (
+              <Ionicons name="person" size={20} color="#FF4D00" />
             )}
           </View>
           <View style={{ flex: 1 }}>
