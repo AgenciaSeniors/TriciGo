@@ -35,6 +35,7 @@ import type { RideWithRider } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useDriverStore } from '@/stores/driver.store';
+import { completedTripDistance } from '@/utils/completedTripDistance';
 import { midnightEmber } from '@tricigo/theme';
 import { RiderRatingSheet } from '../RiderRatingSheet';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
@@ -152,6 +153,13 @@ export function TripCompleteView() {
     : HARD_DISTANCE_CEILING_M;
   const displayDistanceM = Math.min(rawActualM, sanityCapM);
   const distanceWasCapped = rawActualM > sanityCapM;
+  // TG-96: "0.0 km" when no distance was measured. The estimate, labelled as one, or nothing.
+  const distance = completedTripDistance(displayDistanceM, estimatedM);
+  const distancePart = !distance
+    ? ''
+    : distance.estimated
+      ? `${t('trip.distance_estimated', { km: distance.km, defaultValue: '{{km}} km estimados' })} · `
+      : `${distance.km} km · `;
 
   const handleDownloadReceipt = async () => {
     if (!activeTrip || downloadingReceipt) return;
@@ -282,7 +290,7 @@ export function TripCompleteView() {
             marginBottom: distanceWasCapped ? 4 : 12,
           }}
         >
-          {fmtMoney(activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup)} · {(displayDistanceM / 1000).toFixed(1)} km · {Math.ceil((activeTrip.actual_duration_s || 0) / 60)} min
+          {fmtMoney(activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup)} · {distancePart}{Math.ceil((activeTrip.actual_duration_s || 0) / 60)} min
         </Text>
         {distanceWasCapped && (
           <Text

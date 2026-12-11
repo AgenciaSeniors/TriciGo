@@ -45,7 +45,7 @@
  *     `midnightEmber.text.*` styles explícitamente.
  */
 import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react';
-import { View, Animated, Pressable, Text as RNText, Easing, ActivityIndicator, AppState } from 'react-native';
+import { View, Animated, Image, Pressable, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { formatCUP, cupToTrcCentavos, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
@@ -59,6 +59,7 @@ import type { Ride, SearchingDriverPresence } from '@tricigo/types';
 
 import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
 import { reportOfferShown } from '@/utils/offerEvents';
+import { offerVehicle } from '@/utils/offerVehicle';
 import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 
 interface ServiceConfig {
@@ -386,13 +387,8 @@ function IncomingRideCardInner({
 
   const fare = driverFare.cup || 0;
 
-  // Service type → icono.
-  const vehicleIcon =
-    ride.service_type === 'triciclo_basico' || ride.service_type === 'triciclo_cargo'
-      ? ('bicycle-outline' as const)
-      : ride.service_type === 'moto_standard' || ride.service_type === 'moto_deportiva'
-        ? ('flash-outline' as const)
-        : ('car-outline' as const);
+  // The vehicle's own picture: the triciclo used to show a bicycle icon (TG-96).
+  const vehicle = offerVehicle(ride.service_type);
 
   const paymentLabel =
     ride.payment_method === 'cash'
@@ -641,7 +637,7 @@ function IncomingRideCardInner({
           gap: 6,
           marginBottom: 16,
         }}>
-          <Chip icon={vehicleIcon} />
+          {vehicle && <Chip image={vehicle.image} imageLabel={t(vehicle.labelKey)} />}
           {ride.service_type === 'moto_deportiva' && (
             <Chip
               icon="flash"
@@ -831,11 +827,14 @@ function IncomingRideCardInner({
 
 interface ChipProps {
   icon?: keyof typeof Ionicons.glyphMap;
+  image?: ImageSourcePropType;
+  /** What the picture shows, for screen readers. */
+  imageLabel?: string;
   label?: string;
   variant?: 'default' | 'accent';
 }
 
-function Chip({ icon, label, variant = 'default' }: ChipProps) {
+function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps) {
   const isAccent = variant === 'accent';
   return (
     <View
@@ -860,6 +859,14 @@ function Chip({ icon, label, variant = 'default' }: ChipProps) {
           name={icon}
           size={13}
           color={isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary}
+        />
+      )}
+      {image && (
+        <Image
+          source={image}
+          style={{ width: 30, height: 30, marginVertical: -6 }}
+          resizeMode="contain"
+          accessibilityLabel={imageLabel}
         />
       )}
       {label && (
