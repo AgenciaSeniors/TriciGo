@@ -1,9 +1,9 @@
 // Tests the checks of smoke-web-browser.mjs on fixed pages served from memory, without a Next
 // build: a clean page passes, and each kind of breakage the smoke must catch is caught, also when
-// it shows up during the final wait. An image or a font of another site that does not answer must
-// not fail a page, a local one must. Also its arguments and how it finds the standalone server of
-// each app. Needs the
-// Chromium headless shell (`pnpm exec playwright install --only-shell chromium`).
+// it shows up during the final wait, content a page must show that disappears during it included.
+// An image or a font of another site that does not answer must not fail a page, a local one must.
+// Also its arguments and how it finds the standalone server of each app. Needs the Chromium
+// headless shell (`pnpm exec playwright install --only-shell chromium`).
 //   node --test scripts/ci/smoke-web-browser.test.mjs
 // build.yml runs the PR's copy of this test after the smoke, which runs master's copy of the
 // script: a broken check is caught here before it reaches master.
@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { chromium } from '@playwright/test';
-import { findServers, inspectPage, parseArgs } from './smoke-web-browser.mjs';
+import { adminPages, findServers, inspectPage, parseArgs, webPages } from './smoke-web-browser.mjs';
 
 const doc = (body) =>
   '<!doctype html><html lang="es"><head><meta charset="utf-8">' +
@@ -48,8 +48,20 @@ const PAGES = {
       'wide: () => document.body.insertAdjacentHTML("beforeend", \'<div style="width:600px">caja tardía</div>\'),' +
       'boundary: () => { document.body.innerHTML = "<h1>Algo salió mal</h1><p>Ha ocurrido un error inesperado.</p>"; },' +
       'suspense: () => document.body.insertAdjacentHTML("beforeend", \'<div hidden id="S:7"><p>tarde</p></div>\'),' +
+      'vanish: () => document.querySelector("main").remove(),' +
       '};</script>',
   ),
+  // The panel's /login, with the phone field the web's /book lands on. breakLater() empties it, or
+  // leaves it for another page.
+  '/login': doc(
+    '<main><h1>Panel</h1><form><input type="email"><input type="password"><input type="tel">' +
+      '<button type="submit">Entrar</button></form></main><script>window.breakPage = {' +
+      'vanish: () => document.querySelector("main").remove(),' +
+      'leave: () => location.assign("/clean"),' +
+      '};</script>',
+  ),
+  // Nothing a page must show: the check of every page of the smoke has something to report here.
+  '/empty': doc(''),
   '/local-unavailable-asset': doc('<h1>x</h1><img src="/unavailable.png" alt="">'),
   // An image of another site that is down, and one that fails only the first time it is asked for.
   '/external-image-down': () => doc(`<h1>x</h1><img src="${external}/down/cover.png" alt="">`),
@@ -157,12 +169,21 @@ after(async () => {
 const inspect = (path, options = {}) =>
   inspectPage(browser, base + path, { suspenseTimeoutMs: 600, settleMs: 500, onNote: () => {}, ...options });
 
-// A check that breaks /breaks-later 300 ms after it returns: inside the final wait of inspectPage,
-// which runs after the page's own check.
-const breakLater = (how) => async (page) => {
-  await page.evaluate((key) => setTimeout(() => window.breakPage[key](), 300), how);
-  return [];
-};
+// A check that runs `check` and then breaks the page (window.breakPage[how]) 300 ms after it
+// returns: inside the final wait of inspectPage, which comes after the page's own check. Only the
+// first call breaks it; the call after the final wait (settled) only runs `check`.
+const breakLater =
+  (how, check = async () => []) =>
+  async (page, phase = {}) => {
+    const problems = await check(page, phase);
+    if (!phase.settled) await page.evaluate((key) => setTimeout(() => window.breakPage[key](), 300), how);
+    return problems;
+  };
+
+// The texts the checks of the smoke look for. The fixture /login's button says "Entrar"; any other
+// text is one no fixture shows.
+const text = (key) => ({ 'login.login_button': 'Entrar' })[key] ?? `texto de ${key}`;
+const pageCheck = (pages, path) => pages(text).find((spec) => spec.path === path).check;
 
 function assertCaught(problems, pattern) {
   assert.ok(
@@ -264,6 +285,62 @@ describe('smoke-web-browser checks', { concurrency: true }, () => {
 
   test('a local resource that fails is still caught, also when the failure could be passing', async () => {
     assertCaught(await inspect('/local-unavailable-asset'), /^console error: Failed to load resource.*503/);
+  });
+});
+
+// The real checks of the smoke's pages, on fixtures that show what they look for and then lose it
+// during the final wait.
+describe('smoke-web-browser content that must remain', { concurrency: true }, () => {
+  test("the panel's /login check passes on a login page that stays", async () => {
+    assert.deepEqual(await inspect('/login', { check: pageCheck(adminPages, '/login'), settleMs: 1000 }), []);
+  });
+
+  test('required login content must remain after settling', async () => {
+    const check = breakLater('vanish', pageCheck(adminPages, '/login'));
+    assert.deepEqual(await inspect('/login', { check, settleMs: 1000 }), [
+      'after the final wait: /login does not show the e-mail and password fields and its button',
+    ]);
+  });
+
+  test('a visitor sent to /login who is taken elsewhere during the final wait', async () => {
+    const check = breakLater('leave', pageCheck(webPages, '/book'));
+    assert.deepEqual(await inspect('/login', { check, settleMs: 1000 }), [
+      'after the final wait: did not send a visitor without a session to /login (now at /clean)',
+    ]);
+  });
+
+  test('a heading that disappears during the final wait', async () => {
+    const check = breakLater('vanish', pageCheck(webPages, '/'));
+    assert.deepEqual(await inspect('/breaks-later', { check, settleMs: 1000 }), [
+      'after the final wait: no visible <h1>',
+    ]);
+  });
+
+  // After the final wait each check is called again with { settled: true }: it reads the page as it
+  // is, without waiting again for what it looks for (that wait, up to 20 s, would let content that
+  // disappeared come back unseen, and would slow every page that fails).
+  test("after the final wait, every page's check reads the page without waiting", async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${base}/empty`);
+      const failures = [];
+      for (const [app, pages] of [['web', webPages], ['admin', adminPages]]) {
+        for (const spec of pages(text)) {
+          const name = `${app} ${spec.label ?? spec.path}`;
+          const started = Date.now();
+          const problems = await Promise.race([
+            spec.check(page, { settled: true }),
+            new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
+          ]);
+          if (problems === null) failures.push(`${name}: still waiting after 2 s`);
+          else if (problems.length === 0) failures.push(`${name}: reported nothing on an empty page`);
+          else if (Date.now() - started > 2000) failures.push(`${name}: took ${Date.now() - started} ms`);
+        }
+      }
+      assert.deepEqual(failures, []);
+    } finally {
+      await page.close();
+    }
   });
 });
 

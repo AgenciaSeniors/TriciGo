@@ -16,9 +16,11 @@
 //     included (Chromium logs a 4xx/5xx or a network failure as a console error);
 //   - a streamed Suspense boundary stays hidden (<div hidden id="S:n">): its script never ran;
 //   - it scrolls sideways in a 360 px wide window;
-//   - its own check fails (the content it must show, listed in PAGES).
+//   - its own check fails (the content it must show, in webPages and adminPages), when the network
+//     goes idle or after the final wait.
 // The checks of the DOM (error boundary, hidden Suspense, sideways scrolling) run after the final
-// wait, so a page that breaks a moment after its content shows up is caught.
+// wait, and the page's own check runs again then, without waiting: a page that breaks a moment
+// after its content shows up, or loses that content, is caught.
 // The browser talks to production Supabase with the public key, as tricigo.com does: it only reads.
 // Images and fonts of other sites (tricigo.com, Supabase Storage, Google Fonts, which the panel
 // imports) get a local answer: the build is under test, not those sites, and one that is slow or
@@ -192,7 +194,10 @@ async function externalImageFails(href) {
 }
 
 // Opens `url` in a fresh 360 px window and returns what is wrong with it: a non-200 document,
-// console errors, uncaught exceptions, the problems of `check(page)` and those of genericProblems.
+// console errors, uncaught exceptions, the problems of `check` and those of genericProblems.
+// `check(page, { settled })` runs twice: with settled false once the network went idle, when it may
+// wait for what the page must show, and with settled true after the final wait, when it reads the
+// page as it is. A problem only the second call finds is reported as "after the final wait: …".
 // `shot` (a path without extension) saves a screenshot and the page text when there is a problem.
 // `onNote` receives what is worth knowing but is not a problem (an external image replaced).
 export async function inspectPage(
@@ -227,12 +232,17 @@ export async function inspectPage(
     if (status !== 200) problems.push(`the document answered ${status}, expected 200`);
     // Let client code fetch and render. Pages that keep polling never go idle: that is fine.
     await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
-    problems.push(...(await check(page)));
+    const firstProblems = await check(page, { settled: false });
+    problems.push(...firstProblems);
     // Errors that client effects log a moment after the content shows up, and what they do to the
     // page in that moment (a crash into the error boundary, a box too wide, a boundary left
-    // hidden): the checks of the DOM run after this wait, not before it.
+    // hidden, the content gone): the checks of the DOM run after this wait, not before it.
     await page.waitForTimeout(settleMs);
     problems.push(...(await genericProblems(page, { suspenseTimeoutMs })));
+    // The page's own check again, last: what the page showed must still be there.
+    for (const problem of await check(page, { settled: true })) {
+      if (!firstProblems.includes(problem)) problems.push(`after the final wait: ${problem}`);
+    }
   } catch (err) {
     problems.push(`could not open or check the page: ${err.message.split('\n')[0]}`);
   }
@@ -247,23 +257,46 @@ export async function inspectPage(
 }
 
 // ---------------------------------------------------------------------------------------------
-// The pages. `check` returns the problems it finds, and may leave in `found` what a later page
-// opens (the first blog post, a province). This file runs from master, so a check must not depend
-// on copy that a PR can change: texts come from the Spanish locale of the checkout, and headings
-// are only required to be there.
-function webPages(webText) {
+// The pages. `check(page, phase)` returns the problems it finds, and may leave in `found` what a
+// later page opens (the first blog post, a province). inspectPage calls it twice (see there): every
+// wait for content goes through shown() and atPath(), which only wait on the first call, so the
+// call after the final wait sees content that is gone. This file runs from master, so a check must
+// not depend on copy that a PR can change: texts come from the Spanish locale of the checkout, and
+// headings are only required to be there.
+
+// Whether `locator` is visible: on the first call waits up to `timeout` for it, after the final
+// wait (settled) only looks. Waiting again there would let content that left and came back pass,
+// and would keep a broken page open for up to 20 s more.
+async function shown(locator, timeout, { settled = false } = {}) {
+  if (settled) return locator.isVisible().catch(() => false);
+  return locator.waitFor({ state: 'visible', timeout }).then(
+    () => true,
+    () => false,
+  );
+}
+
+// Whether the page is at `pathname`, waiting for it the same way as shown().
+async function atPath(page, pathname, timeout, { settled = false } = {}) {
+  if (settled) return new URL(page.url()).pathname === pathname;
+  return page.waitForURL((url) => url.pathname === pathname, { timeout }).then(
+    () => true,
+    () => false,
+  );
+}
+
+export function webPages(webText) {
   const found = {};
 
-  async function visibleHeading(page) {
+  async function visibleHeading(page, phase) {
     const heading = page.locator('h1').first();
     try {
-      await heading.waitFor({ state: 'visible', timeout: 10_000 });
-      return (await heading.innerText()).trim() || null;
+      if (!(await shown(heading, 10_000, phase))) return null;
+      return (await heading.innerText({ timeout: 1_000 })).trim() || null;
     } catch {
       return null;
     }
   }
-  const hasHeading = async (page) => ((await visibleHeading(page)) ? [] : ['no visible <h1>']);
+  const hasHeading = async (page, phase) => ((await visibleHeading(page, phase)) ? [] : ['no visible <h1>']);
 
   async function notFoundPage(page) {
     return page.evaluate(() => {
@@ -276,8 +309,8 @@ function webPages(webText) {
     { path: '/', check: hasHeading },
     {
       path: '/blog',
-      async check(page) {
-        const problems = await hasHeading(page);
+      async check(page, phase) {
+        const problems = await hasHeading(page, phase);
         const href = await page.evaluate(() => {
           const link = [...document.querySelectorAll('main a[href^="/blog/"]')].find((a) =>
             /^\/blog\/[^/?#]+$/.test(a.getAttribute('href') ?? ''),
@@ -292,9 +325,9 @@ function webPages(webText) {
     {
       path: () => found.post,
       label: 'first blog post',
-      async check(page) {
+      async check(page, phase) {
         if (await notFoundPage(page)) return ['shows the not-found page'];
-        return hasHeading(page);
+        return hasHeading(page, phase);
       },
     },
     {
@@ -306,31 +339,28 @@ function webPages(webText) {
         const provinces = hrefs.filter(
           (h) => /^\/transporte\/[a-z0-9-]+$/.test(h) && h !== '/transporte/aeropuerto-la-habana',
         );
-        found.province = provinces.includes('/transporte/la-habana') ? '/transporte/la-habana' : provinces[0];
-        return found.province ? [] : ['lists no province (/transporte/<slug> link)'];
+        const province = provinces.includes('/transporte/la-habana') ? '/transporte/la-habana' : provinces[0];
+        if (province) found.province = province;
+        return province ? [] : ['lists no province (/transporte/<slug> link)'];
       },
     },
     {
       path: () => found.province,
       label: 'province page',
-      async check(page) {
+      async check(page, phase) {
         if (await notFoundPage(page)) return ['shows the not-found page'];
-        return hasHeading(page);
+        return hasHeading(page, phase);
       },
     },
     { path: '/recargar', check: hasHeading },
     {
       // Without a session the page sends the visitor to /login.
       path: '/book',
-      async check(page) {
-        try {
-          await page.waitForURL((url) => url.pathname === '/login', { timeout: 20_000 });
-        } catch {
+      async check(page, phase) {
+        if (!(await atPath(page, '/login', 20_000, phase))) {
           return [`did not send a visitor without a session to /login (now at ${new URL(page.url()).pathname})`];
         }
-        try {
-          await page.locator('input[type="tel"]').first().waitFor({ state: 'visible', timeout: 10_000 });
-        } catch {
+        if (!(await shown(page.locator('input[type="tel"]').first(), 10_000, phase))) {
           return ['/login shows no phone field'];
         }
         return [];
@@ -339,35 +369,27 @@ function webPages(webText) {
     {
       // Without a session the page asks the visitor to sign in.
       path: '/support',
-      async check(page) {
+      async check(page, phase) {
         const prompt = webText('support.login_prompt');
-        try {
-          await page.getByText(prompt, { exact: true }).first().waitFor({ state: 'visible', timeout: 15_000 });
-          await page
-            .locator('a[href^="/login?return=/support"]')
-            .filter({ hasText: webText('support.login_link'), visible: true })
-            .first()
-            .waitFor({ state: 'visible', timeout: 5_000 });
-          return [];
-        } catch {
-          return [`does not show "${prompt}" with a link to /login`];
-        }
+        const link = page
+          .locator('a[href^="/login?return=/support"]')
+          .filter({ hasText: webText('support.login_link'), visible: true })
+          .first();
+        const prompted = await shown(page.getByText(prompt, { exact: true }).first(), 15_000, phase);
+        if (prompted && (await shown(link, 5_000, phase))) return [];
+        return [`does not show "${prompt}" with a link to /login`];
       },
     },
     {
       // A share link nobody has: the page must say the link is not valid. "Error al cargar el viaje"
       // means the lookup itself failed.
       path: `/track/share/${UNKNOWN_SHARE_TOKEN}`,
-      async check(page) {
+      async check(page, phase) {
         const invalid = webText('track.invalid_link');
         const loadError = webText('track.error_loading');
-        try {
-          await page.getByText(invalid, { exact: true }).first().waitFor({ state: 'visible', timeout: 15_000 });
-          return [];
-        } catch {
-          const failedLookup = await page.getByText(loadError, { exact: true }).count();
-          return [failedLookup ? `shows "${loadError}": the share-link lookup failed` : `does not show "${invalid}"`];
-        }
+        if (await shown(page.getByText(invalid, { exact: true }).first(), 15_000, phase)) return [];
+        const failedLookup = await page.getByText(loadError, { exact: true }).count();
+        return [failedLookup ? `shows "${loadError}": the share-link lookup failed` : `does not show "${invalid}"`];
       },
     },
   ];
@@ -377,11 +399,9 @@ function webPages(webText) {
 // The panel's pages, opened without a session: the public ones, and two protected ones the
 // middleware must send to /login with the page in `redirect`. Texts come from the Spanish admin
 // locale of the checkout.
-function adminPages(adminText) {
-  async function landsOnLogin(page, from) {
-    try {
-      await page.waitForURL((url) => url.pathname === '/login', { timeout: 20_000 });
-    } catch {
+export function adminPages(adminText) {
+  async function landsOnLogin(page, from, phase) {
+    if (!(await atPath(page, '/login', 20_000, phase))) {
       return [`did not send a visitor without a session to /login (now at ${new URL(page.url()).pathname})`];
     }
     const problems = [];
@@ -389,43 +409,32 @@ function adminPages(adminText) {
       const redirect = new URL(page.url()).searchParams.get('redirect');
       if (redirect !== from) problems.push(`/login has redirect=${redirect}, expected ${from}`);
     }
-    try {
-      await page.locator('input[type="email"]').first().waitFor({ state: 'visible', timeout: 10_000 });
-      await page.locator('input[type="password"]').first().waitFor({ state: 'visible', timeout: 5_000 });
-      await page
-        .locator('button[type="submit"]')
-        .filter({ hasText: adminText('login.login_button'), visible: true })
-        .first()
-        .waitFor({ state: 'visible', timeout: 5_000 });
-    } catch {
-      problems.push('/login does not show the e-mail and password fields and its button');
-    }
+    const button = page
+      .locator('button[type="submit"]')
+      .filter({ hasText: adminText('login.login_button'), visible: true })
+      .first();
+    const form =
+      (await shown(page.locator('input[type="email"]').first(), 10_000, phase)) &&
+      (await shown(page.locator('input[type="password"]').first(), 5_000, phase)) &&
+      (await shown(button, 5_000, phase));
+    if (!form) problems.push('/login does not show the e-mail and password fields and its button');
     return problems;
   }
 
-  async function showsText(page, key, timeout = 15_000) {
+  async function showsText(page, key, phase, timeout = 15_000) {
     const text = adminText(key);
-    try {
-      await page.getByText(text, { exact: true }).first().waitFor({ state: 'visible', timeout });
-      return [];
-    } catch {
-      return [`does not show "${text}"`];
-    }
+    return (await shown(page.getByText(text, { exact: true }).first(), timeout, phase)) ? [] : [`does not show "${text}"`];
   }
 
   return [
-    { path: '/login', check: (page) => landsOnLogin(page, null) },
-    { path: '/', check: (page) => landsOnLogin(page, '/') },
-    { path: '/drivers', check: (page) => landsOnLogin(page, '/drivers') },
+    { path: '/login', check: (page, phase) => landsOnLogin(page, null, phase) },
+    { path: '/', check: (page, phase) => landsOnLogin(page, '/', phase) },
+    { path: '/drivers', check: (page, phase) => landsOnLogin(page, '/drivers', phase) },
     {
       path: '/forgot-password',
-      async check(page) {
-        const problems = await showsText(page, 'forgot_password.title');
-        try {
-          await page.locator('input[type="email"]').first().waitFor({ state: 'visible', timeout: 5_000 });
-        } catch {
-          problems.push('shows no e-mail field');
-        }
+      async check(page, phase) {
+        const problems = await showsText(page, 'forgot_password.title', phase);
+        if (!(await shown(page.locator('input[type="email"]').first(), 5_000, phase))) problems.push('shows no e-mail field');
         return problems;
       },
     },
@@ -433,15 +442,15 @@ function adminPages(adminText) {
       // An invitation nobody has: the page asks Supabase and must say it does not exist.
       // "No pudimos cargar la invitación" means the lookup itself failed.
       path: `/invitacion/${UNKNOWN_INVITATION_TOKEN}`,
-      async check(page) {
-        const problems = await showsText(page, 'invitation.not_found');
+      async check(page, phase) {
+        const problems = await showsText(page, 'invitation.not_found', phase);
         if (problems.length && (await page.getByText(adminText('invitation.load_error'), { exact: true }).count())) {
           return [`shows "${adminText('invitation.load_error')}": the invitation lookup failed`];
         }
         return problems;
       },
     },
-    { path: '/sin-acceso', check: (page) => showsText(page, 'no_access.title') },
+    { path: '/sin-acceso', check: (page, phase) => showsText(page, 'no_access.title', phase) },
   ];
 }
 
