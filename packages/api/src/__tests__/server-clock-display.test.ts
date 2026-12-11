@@ -54,7 +54,7 @@ describe('installServerClock (R9-04)', () => {
 });
 
 describe('getScheduledRides (R9-04)', () => {
-  it('asks for rides after the server time: a phone an hour ahead keeps the next hour', async () => {
+  it("asks for rides after Postgres's own 'now': a phone an hour ahead keeps the next hour", async () => {
     const asked: Array<[string, unknown]> = [];
     const query: Record<string, unknown> = {
       select: () => query,
@@ -66,9 +66,11 @@ describe('getScheduledRides (R9-04)', () => {
       from: () => query,
       auth: { onAuthStateChange: () => undefined, getSession: async () => ({ data: { session: null }, error: null }) },
     } as never);
+    // Before any answer, and after one that said the server time: the same limit, which the
+    // database reads with its own clock. No time worked out on the phone goes in the query.
+    await rideService.getScheduledRides('rider-1');
     noteServerDate(new Date(SERVER_MS).toUTCString(), PHONE_MS);
     await rideService.getScheduledRides('rider-1');
-    // The Date header has no milliseconds: the clock takes the middle of its second.
-    expect(asked).toEqual([['scheduled_at', new Date(SERVER_MS + 500).toISOString()]]);
+    expect(asked).toEqual([['scheduled_at', 'now'], ['scheduled_at', 'now']]);
   });
 });
