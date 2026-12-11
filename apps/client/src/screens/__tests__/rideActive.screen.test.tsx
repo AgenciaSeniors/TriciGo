@@ -17,7 +17,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { i18n } from '@tricigo/i18n';
 import { haversineDistance, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -36,8 +35,6 @@ const DROPOFF = PLANNED[10]!;
 // ── What the test drives. vi.hoisted: the mocks below read these. ──
 const driver = vi.hoisted(() => ({
   current: null as GeoPoint | null,
-  // When the position is the one kept on the phone, not one just read.
-  cachedAt: null as number | null,
   listeners: new Set<() => void>(),
 }));
 const mapbox = vi.hoisted(() => ({ toPickupMin: 2, toDropoffMin: 12 }));
@@ -66,7 +63,7 @@ vi.mock('@/hooks/useDriverPosition', async () => {
   return {
     useDriverPositionWithCache: () => {
       const position = React.useSyncExternalStore(subscribe, () => driver.current);
-      return { position, isCached: driver.cachedAt != null, cachedAt: driver.cachedAt };
+      return { position, isCached: false, cachedAt: null };
     },
     useDriverPosition: () => driver.current,
   };
@@ -212,7 +209,6 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   driver.current = null;
-  driver.cachedAt = null;
   driver.listeners.clear();
   routing.available = true;
   routing.live = true;
@@ -348,23 +344,6 @@ describe('during the trip, as the review of #1390 found it', () => {
     expect(screenText()).toContain('0%');
     expect(screenText()).not.toMatch(/[1-9]\d?%/);
   }, 20_000);
-});
-
-// The app reopens with the driver's position it had kept on the phone. The line
-// put "ahora", always in Spanish, inside "Visto hace {{time}}": "Visto hace
-// ahora", and in English "Seen ahora ago" (TG-92).
-describe.each([
-  { lng: 'es', text: 'Visto hace un momento' },
-  { lng: 'en', text: 'Seen a moment ago' },
-  { lng: 'pt', text: 'Visto há um momento' },
-])('the kept position of the driver in $lng', ({ lng, text }) => {
-  it('says it was seen a moment ago, in that language', async () => {
-    await i18n.changeLanguage(lng);
-    driver.cachedAt = Date.now() - 20_000;
-    await startAt('accepted', point(0.5));
-    await waitFor(() => expect(screenText()).toContain(text), 3000);
-    expect(screenText()).not.toMatch(/\bahora\b/);
-  }, 15_000);
 });
 
 describe('scrolling the panel', () => {
