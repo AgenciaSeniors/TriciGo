@@ -15,24 +15,25 @@
  * Returns the same data shape the inline implementation owned, so the
  * orchestrator can keep its render code unchanged.
  *
- * Bug-for-bug behaviour preserved:
- *   - The original `onRefresh` reset transactions array but did NOT
- *     re-trigger the load (because `txPage` stayed at 0). We mirror
- *     that here: `refetch()` clears the list but waits for the next
- *     expand or page bump to actually re-fetch. Documented with a
- *     // BUG-marker comment for a follow-up PR.
+ * The movements are read one page after the other: "Ver más" asks for the
+ * next page only once the one before it is on screen, and a refresh re-reads
+ * the pages on screen without freeing a page still being read (below).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Toast from 'react-native-toast-message';
 import { walletService } from '@tricigo/api/services/wallet';
 import { driverService } from '@tricigo/api/services/driver';
 import { reviewService } from '@tricigo/api/services/review';
 import { questService } from '@tricigo/api/services/quest';
 import type { Ride, QuestWithProgress, LedgerTransaction } from '@tricigo/types';
+import { appendNewById } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { tripNetEarnings } from '@/utils/tripNetEarnings';
 
 export type Period = 'day' | 'week' | 'month';
+
+/** Movements read per "Ver más". */
+const TX_PAGE_SIZE = 10;
 
 export type TransactionWithAmount = LedgerTransaction & {
   ledger_entries: { account_id: string; amount: number }[];
@@ -108,7 +109,7 @@ export interface UseEarningsDataResult {
   txLoading: boolean;
   /** Load the next page of recent activity. */
   loadMoreTransactions: () => void;
-  /** Pull-to-refresh handler. Resets transactions + refetches all primary data. */
+  /** Pull-to-refresh and focus handler: refetches all primary data and re-reads the movements on screen. */
   refetch: () => void;
 }
 
@@ -133,9 +134,26 @@ export function useEarningsData({
   const [driverStats, setDriverStats] = useState<DriverStats | null>(null);
 
   const [transactions, setTransactions] = useState<TransactionWithAmount[]>([]);
-  const [txPage, setTxPage] = useState(0);
   const [txHasMore, setTxHasMore] = useState(true);
-  const [txLoading, setTxLoading] = useState(false);
+  // The movements, TX_PAGE_SIZE at a time. `shown` is the last page in the list
+  // (-1: none yet) and `asked` the page being read, equal to `shown` when none
+  // is. The refresh and "Ver más" shared one `txLoading`: with a page pending, a
+  // refresh emptied the list and its read of the first page was skipped, so the
+  // pending page landed alone; and a tap with a page pending, or after one that
+  // failed, moved the page on without reading it, skipping that page.
+  const [txPages, setTxPagesState] = useState({ shown: -1, asked: -1 });
+  const txPagesRef = useRef(txPages);
+  const setTxPages = useCallback((next: { shown: number; asked: number }) => {
+    txPagesRef.current = next;
+    setTxPagesState(next);
+  }, []);
+  // Reads go on screen in the order they started: an older one that answers
+  // after a newer one is dropped. A collapsed refresh starts the list over.
+  const txSeqRef = useRef(0);
+  const txAppliedSeqRef = useRef(0);
+  const txGenerationRef = useRef(0);
+  const txExpandedRef = useRef(txExpanded);
+  txExpandedRef.current = txExpanded;
 
   const fetchData = useCallback(async () => {
     if (!userId || !driverProfileId) return;
@@ -237,21 +255,19 @@ export function useEarningsData({
     fetchData();
   }, [fetchData]);
 
-  const refetch = useCallback(() => {
-    setRefreshing(true);
-    // BUG (preserved verbatim): resetting txPage to 0 when it was already
-    // 0 doesn't re-trigger the tx-load effect, so transactions appear
-    // empty until the user expands or scrolls to "Ver mas". A follow-up
-    // PR should reload transactions explicitly here.
-    setTransactions([]);
-    setTxPage(0);
-    setTxHasMore(true);
-    fetchData();
-  }, [fetchData]);
-
-  const loadTransactions = useCallback(async () => {
-    if (!userId || txLoading) return;
-    setTxLoading(true);
+  /**
+   * Reads one page of movements, or with `reread` pages 0..page in one query.
+   * A page goes in only right after the one before it; a re-read only if it
+   * covers every page on screen. A re-read never ends the wait of a page being
+   * read: if it fails, that page still lands, and if it covers it, the page's
+   * own answer is dropped as older.
+   */
+  const readTransactions = useCallback(async (page: number, reread: boolean) => {
+    if (!userId) return;
+    const generation = txGenerationRef.current;
+    const seq = ++txSeqRef.current;
+    if (!reread) setTxPages({ shown: txPagesRef.current.shown, asked: page });
+    let applied = false;
     try {
       // Driver wallet is `tricicoin` (single-wallet model since 00300). The old
       // `driver_cash` is the deprecated/frozen Gen-A wallet — reading it showed
@@ -259,31 +275,61 @@ export function useEarningsData({
       // payments, cargo bonus). Switch to tricicoin to match the main wallet.
       const account = await walletService.getAccount(userId, 'tricicoin');
       if (!account) return;
+      const limit = reread ? (page + 1) * TX_PAGE_SIZE : TX_PAGE_SIZE;
+      const data = (await walletService.getTransactions(account.id, reread ? 0 : page, limit)) as TransactionWithAmount[];
+      if (generation !== txGenerationRef.current || seq <= txAppliedSeqRef.current) return;
+      const { shown, asked } = txPagesRef.current;
+      if (reread ? page < shown : shown !== page - 1) return;
+      txAppliedSeqRef.current = seq;
       setTxAccountId(account.id);
-      const data = await walletService.getTransactions(account.id, txPage, 10);
-      if (data.length < 10) setTxHasMore(false);
-      setTransactions(prev =>
-        txPage === 0 ? (data as TransactionWithAmount[]) : [...prev, ...(data as TransactionWithAmount[])],
-      );
+      // A movement that lands on top between two pages shifts the next one: keep
+      // the first copy (hasMore counts the page as it came).
+      setTransactions((prev) => (reread || page === 0 ? data : appendNewById(prev, data)));
+      setTxHasMore(data.length >= limit);
+      setTxPages({ shown: page, asked: Math.max(asked, page) });
+      applied = true;
     } catch {
       // silent fail — non-critical
     } finally {
-      setTxLoading(false);
+      // A page that did not land can be asked for again ("Ver más" reads it, not the next one).
+      if (!reread && !applied && generation === txGenerationRef.current) {
+        const { shown, asked } = txPagesRef.current;
+        if (asked === page && shown < page) setTxPages({ shown, asked: shown });
+      }
     }
-  }, [userId, txPage, txLoading]);
+  }, [userId, setTxPages]);
 
-  // Load transactions when section is expanded or page changes — same
-  // gating as the original useEffect on [txExpanded, txPage].
-  useEffect(() => {
-    if (txExpanded) {
-      loadTransactions();
+  const refetch = useCallback(() => {
+    setRefreshing(true);
+    if (txExpandedRef.current) {
+      // Re-read the movements on screen, and the page being read, in one query,
+      // keeping the list up meanwhile.
+      void readTransactions(Math.max(txPagesRef.current.asked, 0), true);
+    } else {
+      // Collapsed: start over from the first page when it opens.
+      txGenerationRef.current++;
+      setTransactions([]);
+      setTxPages({ shown: -1, asked: -1 });
+      setTxHasMore(true);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [txExpanded, txPage]);
+    fetchData();
+  }, [fetchData, readTransactions, setTxPages]);
+
+  // The first page, when the section opens.
+  useEffect(() => {
+    if (!txExpanded) return;
+    const { shown, asked } = txPagesRef.current;
+    if (shown < 0 && asked < 0) void readTransactions(0, false);
+  }, [txExpanded, readTransactions]);
 
   const loadMoreTransactions = useCallback(() => {
-    setTxPage((p) => p + 1);
-  }, []);
+    // From the ref: a second tap in the same frame sees the page being read.
+    const { shown, asked } = txPagesRef.current;
+    if (!txHasMore || shown < 0 || asked !== shown) return;
+    void readTransactions(shown + 1, false);
+  }, [txHasMore, readTransactions]);
+
+  const txLoading = txPages.asked > txPages.shown;
 
   return {
     loading,

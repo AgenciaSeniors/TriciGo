@@ -1,0 +1,210 @@
+// ============================================================
+// Driver Ganancias tab (app/(tabs)/earnings.tsx): the "Movimientos" list.
+//
+// It reads 10 movements at a time, and the tab refreshes on every return
+// (useRefreshOnFocus). The refresh emptied the list and asked for the first
+// page through the same `txLoading` as "Ver más": with a page pending, the
+// first page was never read and the pending one landed alone. A tap on "Ver
+// más" with a page pending, or after one that failed, moved the page counter
+// on without reading it, and that page was skipped. Same class as the Mis
+// viajes finding of the #1274 cross-review.
+// ============================================================
+
+import { act } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, getButton, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import {
+  emptyRestResponse,
+  installFakeSupabase,
+  json,
+  restRowsResponse,
+  type FakeRequest,
+  type FakeSupabase,
+} from '@tricigo/screen-test/fakeSupabase';
+import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
+import EarningsScreen from '../../../app/(tabs)/earnings';
+
+// react-native-svg is native code. The day view, which this file opens, has no bar chart.
+vi.mock('@/components/EarningsBarChart', () => ({ EarningsBarChart: () => null }));
+
+const DRIVER = 'd0000000-0000-4000-8000-000000000002';
+const PROFILE = 'p0000000-0000-4000-8000-000000000002';
+const ACCOUNT = 'a0000000-0000-4000-8000-000000000002';
+/** Movement i credits BASE + i CUP: its amount on screen says which one it is. */
+const BASE = 900000;
+
+function movement(i: number) {
+  return {
+    id: `m${i}`,
+    type: 'adjustment',
+    status: 'posted',
+    reference_type: null,
+    metadata: null,
+    description: null,
+    created_at: '2026-12-01T15:00:00Z',
+    ledger_entries: [{ account_id: ACCOUNT, amount: BASE + i }],
+  };
+}
+const movements = (from: number, count: number) => Array.from({ length: count }, (_, k) => movement(from + k));
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+function trip() {
+  const at = new Date().toISOString();
+  return {
+    id: 't1', status: 'completed', created_at: at, completed_at: at,
+    final_fare_cup: 5000, estimated_fare_cup: 5000, final_fare_trc: 5000, tip_amount: 0,
+    actual_distance_m: 4000, actual_duration_s: 1800, service_type: 'triciclo_basico', payment_method: 'cash',
+    pickup_address: 'El Capitolio', dropoff_address: 'Hotel Nacional',
+    ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 750 }],
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
+const failed = () => json({ code: 'XX000', message: 'Network request failed' }, { status: 500 });
+
+let backend: FakeSupabase;
+/** Each read of the movements, as `offset x limit`. */
+let reads: string[];
+/** The answers to the next reads, in order. */
+let answers: (() => Response | Promise<Response>)[];
+
+beforeEach(async () => {
+  reads = [];
+  answers = [];
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json([]));
+  backend.onPath('/rest/v1/rides', (req: FakeRequest) =>
+    req.method === 'GET' && req.path.includes('completed_at=gte.') ? restRowsResponse(req, [trip()]) : emptyRestResponse(req));
+  backend.onPath('/rest/v1/wallet_accounts', (req) =>
+    restRowsResponse(req, [{ id: ACCOUNT, user_id: DRIVER, account_type: 'tricicoin', balance: 5000, held_balance: 0 }]));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', (req) => {
+    const body = req.body as { p_limit: number; p_offset: number };
+    reads.push(`${body.p_offset}x${body.p_limit}`);
+    const next = answers.shift();
+    if (!next) throw new Error(`unexpected read of the movements: ${body.p_offset}x${body.p_limit}`);
+    return next();
+  });
+  await backend.signIn({ id: DRIVER });
+  useAuthStore.setState({ user: { id: DRIVER } as never, isAuthenticated: true });
+  useDriverStore.setState({ profile: { id: PROFILE, user_id: DRIVER, total_rides_completed: 1 } as never });
+});
+
+/** The movements on screen, by number, in order. */
+function shown(): number[] {
+  return queryAllByText(/^\+[\d.,\s]+CUP$/)
+    .map((el) => Number((el.textContent ?? '').replace(/\D/g, '')) - BASE)
+    .filter((n) => n >= 0);
+}
+
+async function openMovements(): Promise<void> {
+  await renderScreen(EarningsScreen);
+  const header = await waitFor(() => getButton('Movimientos'));
+  await press(header);
+}
+
+const viewMore = () => getButton('Ver más');
+
+/** Under the 5 s test timeout, so a failure shows what was on screen. */
+const soon = <T,>(check: () => T) => waitFor(check, 2000);
+
+async function comeBack(): Promise<void> {
+  await act(async () => { refocusScreens(); });
+  await flush();
+}
+
+describe('driver Ganancias: Movimientos, one page after the other', () => {
+  it('a return to the tab that fails with a page pending does not let the next one skip it', async () => {
+    answers.push(() => json(movements(0, 10)));
+    await openMovements();
+    await soon(() => expect(shown()).toEqual(upTo(10)));
+
+    const second = deferred<Response>();
+    answers.push(() => second.promise);
+    await press(viewMore());
+    answers.push(failed);
+    await comeBack();
+    // The list stays, and another tap does not ask for the page after the pending one.
+    expect(shown()).toEqual(upTo(10));
+    await press(viewMore());
+    expect(reads).toEqual(['0x10', '10x10', '0x20']);
+
+    second.resolve(json(movements(10, 10)));
+    await soon(() => expect(shown()).toEqual(upTo(20)));
+
+    answers.push(() => json(movements(20, 5)));
+    await press(viewMore());
+    await soon(() => expect(shown()).toEqual(upTo(25)));
+    expect(reads.at(-1)).toBe('20x10');
+    expect(queryAllButtons('Ver más')).toHaveLength(0);
+  });
+
+  it('a return to the tab that answers with the pending page in it lets the list go on', async () => {
+    answers.push(() => json(movements(0, 10)));
+    await openMovements();
+    await soon(() => expect(shown()).toEqual(upTo(10)));
+
+    const second = deferred<Response>();
+    answers.push(() => second.promise);
+    await press(viewMore());
+    answers.push(() => json(movements(0, 20)));
+    await comeBack();
+    await soon(() => expect(shown()).toEqual(upTo(20)));
+
+    answers.push(() => json(movements(20, 5)));
+    await press(viewMore());
+    await soon(() => expect(shown()).toEqual(upTo(25)));
+    second.resolve(failed());
+    await flush();
+    expect(shown()).toEqual(upTo(25));
+    expect(reads).toEqual(['0x10', '10x10', '0x20', '20x10']);
+  });
+
+  it('two taps in the same frame ask for one page', async () => {
+    answers.push(() => json(movements(0, 10)));
+    await openMovements();
+    await soon(() => expect(shown()).toEqual(upTo(10)));
+
+    answers.push(() => json(movements(10, 10)));
+    const button = viewMore();
+    await act(async () => { button.click(); button.click(); });
+    await flush();
+    await soon(() => expect(shown()).toEqual(upTo(20)));
+    expect(reads).toEqual(['0x10', '10x10']);
+  });
+
+  it('a page that failed is asked for again, not skipped', async () => {
+    answers.push(() => json(movements(0, 10)));
+    await openMovements();
+    await soon(() => expect(shown()).toEqual(upTo(10)));
+
+    answers.push(failed);
+    await press(viewMore());
+    await soon(() => expect(reads).toHaveLength(2));
+    await flush();
+    answers.push(() => json(movements(10, 10)));
+    await press(viewMore());
+    await soon(() => expect(shown()).toEqual(upTo(20)));
+    expect(reads).toEqual(['0x10', '10x10', '10x10']);
+  });
+
+  it('a return to the tab reads the movements again and keeps them on screen', async () => {
+    answers.push(() => json(movements(0, 10)));
+    await openMovements();
+    await soon(() => expect(shown()).toEqual(upTo(10)));
+
+    // A movement that landed meanwhile comes first.
+    answers.push(() => json([movement(50), ...movements(0, 9)]));
+    await comeBack();
+    await soon(() => expect(shown()).toEqual([50, ...upTo(9)]));
+    expect(screenText()).not.toContain('Sin transacciones');
+    expect(reads).toEqual(['0x10', '0x10']);
+  });
+});
