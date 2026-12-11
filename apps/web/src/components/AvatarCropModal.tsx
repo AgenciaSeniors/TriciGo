@@ -17,7 +17,7 @@
  * upload source.
  */
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 const FRAME_SIZE = 320;
 const FRAME_RADIUS = FRAME_SIZE / 2;

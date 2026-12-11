@@ -43,6 +43,13 @@ describe('answerKeepaliveNudge', () => {
     expect(d.answer).toHaveBeenCalledWith('dp-1', null);
   });
 
+  // TG-77 (cross-review): a keepalive skipped for lack of a session was logged as answered.
+  it('says when the answer was skipped for lack of a session', async () => {
+    const d = deps({ answer: vi.fn(async () => 'no_session' as const) });
+    await expect(answerKeepaliveNudge(d)).resolves.toBe('no_session');
+    expect(d.answer).toHaveBeenCalledWith('dp-1', { latitude: 23.1352, longitude: -82.3597 });
+  });
+
   it('does nothing when no driver is on shift on this device', async () => {
     const d = deps({ readShiftDriverId: async () => null });
     await expect(answerKeepaliveNudge(d)).resolves.toBe('no_shift');

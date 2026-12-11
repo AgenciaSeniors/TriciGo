@@ -12,13 +12,14 @@ import {
 } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import type { DriverStatus } from '@tricigo/types';
-import { CUBA_PROVINCES, getErrorMessage } from '@tricigo/utils';
+import { CUBA_PROVINCES, getErrorMessage, hasRecentSignal } from '@tricigo/utils';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { useSortableTable } from '@/hooks/useSortableTable';
 import { SortableHeader } from '@/components/ui/SortableHeader';
 import { exportToCsv } from '@/lib/exportCsv';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useUrlFilter } from '@/hooks/useUrlFilter';
 import {
   Search,
   Download,
@@ -32,9 +33,12 @@ import {
   X,
   Users,
 } from 'lucide-react';
+import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
 
 const PAGE_SIZE = 20;
 
+const STATUS_IDS: readonly DriverStatus[] = ['pending_verification', 'under_review', 'approved', 'rejected', 'suspended'];
+const CONNECTION_IDS: readonly DriverConnectionFilter[] = ['online', 'active_7d', 'inactive_7d'];
 type StatusFilter = DriverStatus | 'all';
 
 // ─── Status visual tokens ────────────────────────────────────
@@ -97,23 +101,15 @@ export default function DriversPage() {
   // Unified filter state
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
-  // Seed the status from the ?status= query param so dashboard CTAs like
-  // /drivers?status=pending_verification actually filter. Done in a mount
-  // effect (not a lazy initializer) to avoid a hydration mismatch, and via
-  // window.location to avoid the useSearchParams Suspense requirement.
-  useEffect(() => {
-    const param = new URLSearchParams(window.location.search).get('status');
-    const valid: StatusFilter[] = ['pending_verification', 'under_review', 'approved', 'rejected', 'suspended'];
-    if (param && (valid as string[]).includes(param)) {
-      setStatusFilter(param as StatusFilter);
-    }
-  }, []);
+  // The home and the bell link here: ?status=under_review, ?connection=online.
+  useUrlFilter('status', STATUS_IDS, setStatusFilter);
   const [search, setSearch] = useState('');
   const [ratingMin, setRatingMin] = useState('');
   const [vehicleType, setVehicleType] = useState('');
   // Province, not city: no driver has a city, but most have a province (2026-11-27: 532 of 1,191).
   const [province, setProvince] = useState('');
   const [connection, setConnection] = useState<DriverConnectionFilter | ''>('');
+  useUrlFilter('connection', CONNECTION_IDS, setConnection);
   const [trips, setTrips] = useState<DriverTripsFilter | ''>('');
   const [registered, setRegistered] = useState<DriverRegisteredFilter | ''>('');
 
@@ -162,8 +158,8 @@ export default function DriversPage() {
   const canGoNext = drivers.length === PAGE_SIZE;
 
   // Summary counts (from current page — not global totals)
-  const pendingCount = sortedData.filter((d) => d.status === 'pending_verification' || d.status === 'under_review').length;
-  const onlineCount = sortedData.filter((d) => d.is_online).length;
+  const pendingCount = sortedData.filter((d) => d.status === 'under_review').length;
+  const onlineCount = sortedData.filter((d) => d.is_online && hasRecentSignal(d.last_heartbeat_at)).length;
 
   // ─── Handlers ──────────────────────────────────────────────
   const clearFilters = useCallback(() => {
@@ -184,7 +180,8 @@ export default function DriversPage() {
         ...d,
         name: d.users?.full_name ?? '',
         phone: d.users?.phone ?? '',
-        vehicle: d.vehicles?.[0] ? `${d.vehicles[0].type} — ${d.vehicles[0].plate_number}` : '',
+        vehicle: d.vehicles?.[0] ? `${labelFor(t, VEHICLE_TYPE_LABEL, d.vehicles[0].type)} · ${d.vehicles[0].plate_number}` : '',
+        status: t(STATUS_LABEL_KEYS[d.status]),
       })) as unknown as Record<string, unknown>[],
       [
         { key: 'name', label: t('drivers.col_name') },
@@ -218,7 +215,7 @@ export default function DriversPage() {
             </h1>
             <p className="mt-1 text-sm text-ink-muted">
               {sortedData.length} {t('drivers.in_page', { defaultValue: 'en esta página' })}
-              {pendingCount > 0 && <> · <span className="text-yellow-700">{pendingCount} {t('drivers.pending_label', { defaultValue: 'pendientes' })}</span></>}
+              {pendingCount > 0 && <> · <span className="text-yellow-700">{pendingCount} {t('drivers.pending_label', { defaultValue: 'por aprobar' })}</span></>}
               {onlineCount > 0 && <> · <span className="text-green-700">{onlineCount} {t('drivers.online_label', { defaultValue: 'en línea' })}</span></>}
             </p>
           </div>
@@ -253,7 +250,7 @@ export default function DriversPage() {
           className="h-9 px-3 rounded-md border border-line bg-surface text-sm text-ink hover:border-line-strong focus:outline-none focus:ring-2 focus:ring-primary-500"
         >
           <option value="all">{t('drivers.filter_all', { defaultValue: 'Todos los estados' })}</option>
-          <option value="pending_verification">{t('drivers.status_pending', { defaultValue: 'Pendiente' })}</option>
+          <option value="pending_verification">{t('drivers.status_pending', { defaultValue: 'Registro sin terminar' })}</option>
           <option value="under_review">{t('drivers.status_in_review', { defaultValue: 'En revisión' })}</option>
           <option value="approved">{t('drivers.status_approved', { defaultValue: 'Aprobado' })}</option>
           <option value="rejected">{t('drivers.status_rejected', { defaultValue: 'Rechazado' })}</option>
@@ -426,7 +423,7 @@ export default function DriversPage() {
                           <div className="flex items-center gap-2">
                             <VIcon size={16} className="text-ink-subtle" />
                             <div>
-                              <div className="text-sm text-ink-muted capitalize">{vehicle.type}</div>
+                              <div className="text-sm text-ink-muted">{labelFor(t, VEHICLE_TYPE_LABEL, vehicle.type)}</div>
                               <div className="text-xs text-ink-muted">{vehicle.plate_number}</div>
                             </div>
                           </div>

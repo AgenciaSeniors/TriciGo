@@ -9,7 +9,7 @@ import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { formatAdminDate } from '@/lib/formatDate';
-import { USER_LEVEL_LABEL, labelFor } from '@/lib/labels';
+import { USER_LEVEL_LABEL, USER_ROLE_LABEL, labelFor } from '@/lib/labels';
 import { Field } from './Field';
 import { ReviewsReadOnly } from './ReviewsReadOnly';
 
@@ -57,7 +57,7 @@ export function UserDetailReadOnly({ userId }: { userId: string }) {
       <div className="flex flex-col gap-5">
         <header className="flex flex-wrap items-center gap-3">
           <h1 className="text-lg font-semibold text-ink">{u.full_name || '—'}</h1>
-          <span className="text-[12.5px] text-ink-muted">{t(`users.role_${u.role}`, { defaultValue: u.role })}</span>
+          <span className="text-[12.5px] text-ink-muted">{labelFor(t, USER_ROLE_LABEL, u.role)}</span>
         </header>
         <SectionCard title={t('panel_view.user_profile', { defaultValue: 'Datos' })}>
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

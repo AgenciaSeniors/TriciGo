@@ -136,4 +136,42 @@ jobs:
       # Metro cache.
       - name: expo export
         working-directory: apps/${{ matrix.app }}
-        run: npx expo export --platform android --platform ios --output-dir "$RUNNER_TEMP/export" --clear
+        run: npx expo export --platform android --platform ios --output-dir "$RUNNER_TEMP/export" --clear --source-maps
+
+      # eas-update.yml uploads each bundle's source map to Sentry, which pairs an error with its
+      # map through the debug ID that metro.config.js (getSentryExpoConfig) writes into both.
+      # Without the ID the export and the upload still succeed and the stack traces stay
+      # minified, so nothing else would notice.
+      - name: Bundles carry their Sentry debug ID
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const files = [];
+            const walk = (dir) => {
+              for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+                const p = path.join(dir, e.name);
+                if (e.isDirectory()) walk(p);
+                else files.push(p);
+              }
+            };
+            walk(path.join(process.env.RUNNER_TEMP, "export", "_expo", "static", "js"));
+            const bundles = files.filter((f) => f.endsWith(".hbc"));
+            let bad = bundles.length === 0;
+            if (bad) console.log("::error::No Hermes bundle in the export.");
+            for (const bundle of bundles) {
+              const name = path.relative(process.env.RUNNER_TEMP, bundle);
+              const map = bundle + ".map";
+              const id = fs.existsSync(map) ? JSON.parse(fs.readFileSync(map, "utf8")).debugId : undefined;
+              if (!id) {
+                console.log(`::error::${name}: no source map, or a source map without a debugId.`);
+                bad = true;
+              } else if (!fs.readFileSync(bundle).includes(id)) {
+                console.log(`::error::${name}: the bundle does not carry the debug ID of its source map.`);
+                bad = true;
+              } else {
+                console.log(`  OK   ${name} ${id}`);
+              }
+            }
+            process.exit(bad ? 1 : 0);
+          '

@@ -15,11 +15,14 @@ import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { formatAdminDate } from '@/lib/formatDate';
+import { INCIDENT_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { useUrlFilter } from '@/hooks/useUrlFilter';
 
 const PAGE_SIZE = 20;
 
-type StatusFilter = 'all' | 'open' | 'investigating' | 'resolved';
+const STATUS_IDS = ['open', 'investigating', 'resolved'] as const;
+type StatusFilter = 'all' | (typeof STATUS_IDS)[number];
 
 type Severity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -42,11 +45,6 @@ type Incident = {
   created_at: string;
 };
 
-function typeLabel(raw: string, t: (k: string, opts?: { defaultValue?: string }) => string) {
-  const key = `incidents.type_${raw}`;
-  return t(key, { defaultValue: raw.replace(/_/g, ' ') });
-}
-
 export default function IncidentsPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
@@ -60,6 +58,7 @@ export default function IncidentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  useUrlFilter('status', STATUS_IDS, setStatusFilter);
 
   const STATUS_TABS: StatusTab<StatusFilter>[] = useMemo(() => [
     { id: 'all', label: t('incidents.filter_label_all', { defaultValue: 'Todos' }) },
@@ -126,7 +125,7 @@ export default function IncidentsPage() {
       {
         id: 'type',
         header: t('incidents.col_type', { defaultValue: 'Tipo' }),
-        cell: (i) => <span className="font-medium text-ink">{typeLabel(i.type, t)}</span>,
+        cell: (i) => <span className="font-medium text-ink">{labelFor(t, INCIDENT_TYPE_LABEL, i.type)}</span>,
         primary: true,
       },
       {
@@ -231,19 +230,15 @@ export default function IncidentsPage() {
         rowActions={canAct ? [
           {
             label: t('incidents.action_investigate', { defaultValue: 'Investigar' }),
-            onClick: (i) => {
-              if (i.status === 'open') {
-                void advanceStatus(i, 'investigating', t('incidents.toast_now_investigating', { defaultValue: 'Incidente pasado a investigación' }));
-              }
-            },
+            visible: (i) => i.status === 'open',
+            onClick: (i) =>
+              void advanceStatus(i, 'investigating', t('incidents.toast_now_investigating', { defaultValue: 'Incidente pasado a investigación' })),
           },
           {
             label: t('incidents.action_resolve', { defaultValue: 'Resolver' }),
-            onClick: (i) => {
-              if (i.status === 'investigating') {
-                void advanceStatus(i, 'resolved', t('incidents.toast_resolved', { defaultValue: 'Incidente resuelto' }));
-              }
-            },
+            visible: (i) => i.status === 'investigating',
+            onClick: (i) =>
+              void advanceStatus(i, 'resolved', t('incidents.toast_resolved', { defaultValue: 'Incidente resuelto' })),
           },
         ] : undefined}
         pagination={{ page, pageSize: PAGE_SIZE, hasMore: incidents.length === PAGE_SIZE }}

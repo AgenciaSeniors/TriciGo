@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Runs the real send-sms-otp handler. Replaced: supabase-js (esm.sh) with a small
 // in-memory database (otp_codes and platform_config rows, with the filters the
@@ -62,6 +62,10 @@ const db = vi.hoisted(() => ({
   /** Updates on otp_codes after this many succeed answer { error } like PostgREST (null = never). */
   failUpdatesAfter: null as null | number,
   updates: 0,
+  /** Inserts into these tables never answer (a slow sms_deliveries write after the provider accepted). */
+  hangInsertTables: new Set<string>(),
+  /** How many inserts were left hanging. */
+  hungInserts: 0,
 }));
 
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
@@ -77,6 +81,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
     let single: 'none' | 'maybe' | 'one' = 'none';
     const rows = () => db.tables[table] ?? (db.tables[table] = []);
     const run = async () => {
+      if (op === 'insert' && db.hangInsertTables.has(table)) {
+        db.hungInserts += 1;
+        return new Promise<never>(() => {});
+      }
       if (op === 'insert') {
         const row = { id: `row-${db.nextId++}`, attempts: 0, verified_at: null, created_at: new Date().toISOString(), ...toInsert };
         rows().push(row);
@@ -187,6 +195,8 @@ beforeEach(() => {
   db.rpcCalls = [];
   db.failUpdatesAfter = null;
   db.updates = 0;
+  db.hangInsertTables.clear();
+  db.hungInserts = 0;
 });
 
 /** Buckets whose key starts with one of `prefixes` are over their limit. */
@@ -581,7 +591,7 @@ describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
     expect(res.status).toBe(200);
     expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
     expect(d7.sendSmsViaD7.mock.calls[0][0]).toBe(PHONE);
-    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp' });
+    expect(d7.sendSmsViaD7.mock.calls[0][2]).toEqual({ tracker: expect.anything(), eventType: 'otp', signal: expect.any(AbortSignal), onAccepted: expect.any(Function) });
   });
 
   it.each([['{oops'], [{ '+535': ['messaggio'] }], [['d7']]])(
@@ -594,4 +604,128 @@ describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
       expect(smsText()).toContain(String(db.inserted[0]?.code));
     },
   );
+});
+
+// TG-37 delivery 2: the real _shared/digits.ts behind the real _shared/sms.ts; only fetch is replaced.
+describe('send-sms-otp through Digits Cloud (_shared/digits.ts)', () => {
+  const ROUTES = { default: ['d7', 'digits'], '+5355': ['digits', 'd7'] };
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let digitsAnswer: { status: number; json: unknown };
+
+  beforeEach(() => {
+    env.DIGITS_PUBLIC_KEY = 'pk_test';
+    env.DIGITS_SECRET_KEY = 'sk_test';
+    digitsAnswer = { status: 200, json: { success: true, message: 'ok', data: { id: 'msg-1', status: 1, phone: PHONE } } };
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify(digitsAnswer.json), { status: digitsAnswer.status }),
+    );
+  });
+  afterEach(() => {
+    fetchSpy.mockRestore();
+    delete env.DIGITS_PUBLIC_KEY;
+    delete env.DIGITS_SECRET_KEY;
+  });
+
+  const digitsBody = (i = 0) => JSON.parse(String((fetchSpy.mock.calls[i][1] as RequestInit).body));
+  const storedCode = () => String(db.inserted.find((r) => typeof r.code === 'string')?.code);
+
+  it('sends the code it stored to Digits first for a number whose prefix routes there, and D7 is not called', async () => {
+    db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0][0])).toBe('https://api.totp.digits-cloud.com/api/Otp/Send');
+    expect(digitsBody()).toMatchObject({ phone: PHONE, code: storedCode(), language: 'es' });
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+    expect(db.inserted.find((r) => r.provider === 'digits')).toMatchObject({ request_id: 'msg-1', status: 'sent' });
+  });
+
+  // Cross-review R1-01: the provider's time limit covers the acceptance, never the bookkeeping after it.
+  it('counts the code as sent when Digits accepted and the sms_deliveries insert never finishes: no D7, no refund', async () => {
+    const { DIGITS_SEND_TIMEOUT_MS } = await import('../_shared/sms.ts');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      db.hangInsertTables.add('sms_deliveries');
+      db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
+      const pending = send();
+      // Digits answered and the insert started: only then let its time limit pass.
+      await vi.waitFor(() => expect(db.hungInserts).toBe(1));
+      await vi.advanceTimersByTimeAsync(DIGITS_SEND_TIMEOUT_MS);
+      const res = await pending;
+      expect(res.status).toBe(200);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+      expect(limiter.refundRateLimit).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // 2026-12-06 12:08 UTC: Digits took more than 10 s to accept the first send after the deploy, the limit cut it,
+  // and the code also went out through D7 (paid twice; Digits delivered it, with no sms_deliveries row).
+  it('waits for Digits when it takes 12 s to accept, instead of also sending the code through D7', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
+      fetchSpy.mockImplementation((_url, init) =>
+        new Promise<Response>((resolve, reject) => {
+          const signal = (init as RequestInit | undefined)?.signal;
+          const timer = setTimeout(
+            () => resolve(new Response(JSON.stringify(digitsAnswer.json), { status: digitsAnswer.status })),
+            12_000,
+          );
+          signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new DOMException('The signal has been aborted', 'AbortError'));
+          });
+        }),
+      );
+      const pending = send();
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(12_000);
+      const res = await pending;
+      expect(res.status).toBe(200);
+      expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+      expect(db.inserted.find((r) => r.provider === 'digits')).toMatchObject({ request_id: 'msg-1', status: 'sent' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('falls back to D7 with the same code when Digits refuses', async () => {
+    db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
+    digitsAnswer = { status: 400, json: { success: false, message: 'refused' } };
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(smsText()).toContain(digitsBody().code);
+    expect(digitsBody().code).toBe(storedCode());
+  });
+
+  it('goes to D7 when the Digits keys are missing', async () => {
+    delete env.DIGITS_SECRET_KEY;
+    db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES });
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps D7 first for a number on the default route', async () => {
+    db.tables.platform_config.push({ key: 'sms_routes', value: { default: ['d7', 'digits'] } });
+    await send();
+    expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('tries Digits first on the default route while the D7 balance is empty', async () => {
+    db.tables.platform_config.push({ key: 'sms_routes', value: { default: ['d7', 'digits'] } });
+    db.tables.platform_config.push({ key: 'sms_balance_status', value: 'empty' });
+    db.tables.platform_config.push({ key: 'sms_balance_at', value: new Date().toISOString() });
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(digitsBody().code).toBe(storedCode());
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+  });
 });
