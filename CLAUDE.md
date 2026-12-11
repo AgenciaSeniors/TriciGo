@@ -4898,6 +4898,22 @@ Hasta la 00650, `vehicles` no tenía ningún trigger. Medido en prod con la cuen
 
 Ensayo: `supabase/tests/00650/run.sh` (RED: 18 fallos; GREEN 42/42, con copia CRLF y 6 pruebas negativas). Ensayo en prod, en un bloque revertido, con la cuenta demo: los mismos resultados.
 
+### Conductores con varios vehículos (00745, TG-6)
+
+Un conductor tiene hasta tres vehículos, cada uno con su propia revisión, y elige con cuál trabaja. Diseño: `docs/superpowers/specs/2026-11-26-multi-vehicle-drivers-design.md`. Plan, con las revisiones cruzadas y lo que cambió en cada una: `docs/superpowers/plans/2026-12-09-multi-vehicle-2-choose-vehicle.md`. Necesita la 00713 (cada viaje y cada oferta guardan su vehículo) aplicada antes.
+
+- **`vehicles.is_active` es el vehículo elegido.** Uno por conductor (índice único parcial `vehicles_one_chosen_per_driver`), y el de un conductor aprobado está aprobado, lo escriba quien lo escriba (`vehicles_after_write`). Por eso el despacho no cambió: sigue leyendo el vehículo activo.
+- **Revisión por vehículo** (`review_status`: `pending`, `approved`, `rejected`). Agregar uno, o cambiar el tipo o la chapa de uno aprobado, lo manda a revisión a él solo; el conductor sigue aprobado. Con el elegido, ese cambio se rechaza en línea o con un viaje en curso, y desconectado lo deja sin elegir. El motivo de un rechazo vive en `vehicle_review_notes`, que lee solo el conductor de ese vehículo: un pasajero lee los vehículos de sus viajes (00713) y no tiene que ver la nota.
+- **Elegir y eliminar** pasan por `set_current_vehicle` y `remove_my_vehicle`: solo desconectado y sin viaje, y expiran las ofertas pendientes del conductor. Eliminar deja la fila (`removed_at`) para los viajes que la usaron.
+- **"Sin chapa"** (`has_plate = false`) solo para motos y triciclos. Las chapas de relleno (P123456, la que mostraba el formulario viejo) no se aceptan como chapa: las reglas están en `_plate_key`/`_plate_is_placeholder` y en `packages/utils/src/validation.ts`, y tienen que decir lo mismo.
+- **Una chapa real confirmada está en línea en una sola cuenta.** `plate_key` es la chapa confirmada. Todo lo que pone en línea una chapa, la confirma o cambia lo que la tarjeta de revisión muestra de otra cuenta con esa chapa toma antes el candado de la chapa, `_vehicle_plate_lock` (de a varias, en un orden fijo). Una escritura nueva sobre `vehicles` que toque esas columnas pasa por `vehicles_after_write`, que ya lo toma.
+- **La revisión** (`ops_review_vehicle`, admins y operadores) va atada a la tarjeta que vio el revisor: `review_token` es el md5 de toda la tarjeta (`_vehicle_review_card`), así que un campo nuevo de la tarjeta queda cubierto solo. La tarjeta no dice quién está en línea: cambia todo el tiempo, y el servidor lo revisa al decidir (`plate_in_use_elsewhere`). Si cambió algo, responde `vehicle_changed` y el panel recarga.
+- **Un piloto de Moto Deportiva trabaja solo con una moto** (`pilot_needs_moto`): ese servicio va solo a motos y un piloto no recibe otras ofertas.
+- **Cuerpos tras 00745** (verja md5): `tg_vehicles_client_guard` `c116901f…` (reescrito), `tg_driver_profiles_protect_admin_fields` `24749319…` y `_reclaim_released_ride` `9d51a1b2…` (parcheados). Una migración que redefina cualquiera parte de estos cuerpos y conserva sus líneas `-- 00745`.
+- **Ensayo:** `supabase/tests/00745/run.sh` (rojo 28 fallas; verde, aplicada dos veces), `negative.sh` (14), `race.sh` (dos sesiones, con un control sin candado por cada carrera) y `reapply.sh` (una segunda aplicación no cambia filas).
+- **Orden de despliegue:** 00713, después 00745 justo antes de mergear el PR del servidor, después el PR de las apps (despliega el panel) y el OTA del conductor. La migración cede sus candados a los 500 ms: si falla con 55P03 o 40P01, se vuelve a correr.
+- **Estado:** sin aplicar en prod.
+
 ### El conductor de un viaje terminado, a cualquier edad (00734, TG-149, 2026-12-09)
 
 `get_assigned_driver_info` (00180) solo le responde al pasajero que tiene un viaje con ese conductor creado en las últimas 24 horas. El detalle del viaje (app y web) lo usa para saber quién manejó, así que un día después perdía el conductor y, con él, "Calificar al conductor", "Objeto perdido" y bloquear o reportar. Medido el 2026-12-09: 79 de los 80 viajes completados de más de un día estaban así.
