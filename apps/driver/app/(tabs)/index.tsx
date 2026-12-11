@@ -29,7 +29,7 @@ import {
   emailNoticeVisible,
   formatTime,
 } from '@tricigo/utils';
-import { systemDropNotice } from '@/lib/systemDropNotice';
+import { useSystemDropNotice } from '@/hooks/useSystemDropNotice';
 import { openNavigation } from '@/utils/navigation';
 import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
 import { homeEarnings } from '@/utils/tripNetEarnings';
@@ -757,9 +757,9 @@ function NativeDriverHomeScreen() {
   const [whatsappGroupUrl, setWhatsappGroupUrl] = useState<string | null>(null);
   const [whatsappBannerDismissed, setWhatsappBannerDismissed] = useState(false);
   // The phone stopped the app and the system took the driver offline: say so
-  // above "Conectarme" (lib/systemDropNotice). Closing it lasts until the next drop.
+  // under "Conectarme" (lib/systemDropNotice). Closing it lasts until the next drop.
   const [dismissedDropAt, setDismissedDropAt] = useState<string | null>(null);
-  const systemDrop = systemDropNotice(profile, isOnline, serverNowMs(), dismissedDropAt);
+  const systemDrop = useSystemDropNotice(profile, isOnline, dismissedDropAt);
   // 00726 (TG-64): no offers until this time after cancelling a ride.
   const offerPausedUntil = useOfferPause();
   useEffect(() => {
