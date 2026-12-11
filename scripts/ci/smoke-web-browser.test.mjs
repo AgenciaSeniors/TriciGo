@@ -1,6 +1,8 @@
 // Tests the checks of smoke-web-browser.mjs on fixed pages served from memory, without a Next
-// build: a clean page passes, and each kind of breakage the smoke must catch is caught. Also its
-// arguments and how it finds the standalone server of each app. Needs the
+// build: a clean page passes, and each kind of breakage the smoke must catch is caught, also when
+// it shows up during the final wait. An image or a font of another site that does not answer must
+// not fail a page, a local one must. Also its arguments and how it finds the standalone server of
+// each app. Needs the
 // Chromium headless shell (`pnpm exec playwright install --only-shell chromium`).
 //   node --test scripts/ci/smoke-web-browser.test.mjs
 // build.yml runs the PR's copy of this test after the smoke, which runs master's copy of the
@@ -40,35 +42,127 @@ const PAGES = {
     '<h1>x</h1><div hidden id="S:0"><p>tarde</p></div>' +
       '<script>setTimeout(() => document.getElementById("S:0").remove(), 150)</script>',
   ),
+  // Fine when the checks start; breakLater() breaks it during the final wait.
+  '/breaks-later': doc(
+    '<main><h1>Bien por ahora</h1></main><script>window.breakPage = {' +
+      'wide: () => document.body.insertAdjacentHTML("beforeend", \'<div style="width:600px">caja tardía</div>\'),' +
+      'boundary: () => { document.body.innerHTML = "<h1>Algo salió mal</h1><p>Ha ocurrido un error inesperado.</p>"; },' +
+      'suspense: () => document.body.insertAdjacentHTML("beforeend", \'<div hidden id="S:7"><p>tarde</p></div>\'),' +
+      '};</script>',
+  ),
+  '/local-unavailable-asset': doc('<h1>x</h1><img src="/unavailable.png" alt="">'),
+  // An image of another site that is down, and one that fails only the first time it is asked for.
+  '/external-image-down': () => doc(`<h1>x</h1><img src="${external}/down/cover.png" alt="">`),
+  '/external-image-flaky': () => doc(`<h1>x</h1><img src="${external}/flaky/direct.png" alt="">`),
+  // A font of another site that is down, and Google Fonts imported as the panel's globals.css does,
+  // with Google unreachable (see GOOGLE_DOWN): neither may reach the network.
+  '/external-font-down': () =>
+    doc(
+      `<style>@font-face{font-family:Gone;src:url(${external}/down/font.woff2) format("woff2")}` +
+        'h1{font-family:Gone,sans-serif}</style><h1>x</h1>',
+    ),
+  '/google-fonts': doc(
+    "<style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&display=swap');" +
+      'h1{font-family:"Instrument Sans",sans-serif}</style><h1>x</h1>',
+  ),
+  // Images of another site through the local optimizer, as next/image asks for them.
+  '/optimized-down': () => doc(`<h1>x</h1><img src="${optimized('/down/opt.png')}" alt="">`),
+  '/optimized-flaky': () => doc(`<h1>x</h1><img src="${optimized('/flaky/opt.png')}" alt="">`),
+  '/optimized-broken': () => doc(`<h1>x</h1><img src="${optimized('/ok/broken.png', '&broken=1')}" alt="">`),
+  '/optimized-not-allowed': () => doc(`<h1>x</h1><img src="${optimized('/ok/rejected.png', '&reject=1')}" alt="">`),
 };
 
+// A 1×1 PNG, what the external site answers when it is up.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+const optimized = (externalPath, extra = '') =>
+  `/_next/image?url=${encodeURIComponent(external + externalPath)}&w=64&q=75${extra}`;
+
+// Requests per path to the external site. /down/* never answers 200; /flaky/* fails the first
+// request; /ok/* always answers.
+const externalHits = new Map();
+
+// The local optimizer: downloads the external image like next/image does, and answers Next's
+// error when the download fails. broken=1 is an optimizer that fails on its own (sharp gone);
+// reject=1 is a URL that remotePatterns does not allow.
+async function optimizer(url, res) {
+  if (url.searchParams.has('broken')) return res.writeHead(500, { 'content-type': 'text/plain' }).end('Internal Server Error');
+  if (url.searchParams.has('reject')) return res.writeHead(400, { 'content-type': 'text/plain' }).end('"url" parameter is not allowed');
+  try {
+    const upstream = await fetch(url.searchParams.get('url'));
+    if (!upstream.ok) {
+      return res
+        .writeHead(upstream.status, { 'content-type': 'text/plain' })
+        .end('"url" parameter is valid but upstream response is invalid');
+    }
+    res.writeHead(200, { 'content-type': 'image/png' }).end(Buffer.from(await upstream.arrayBuffer()));
+  } catch {
+    res.writeHead(500, { 'content-type': 'text/plain' }).end('Internal Server Error');
+  }
+}
+
+// Google Fonts does not answer in these tests: its hosts resolve to a closed port, as when Google
+// is down or blocked. A request that reached the network would log ERR_CONNECTION_REFUSED.
+const GOOGLE_DOWN = '--host-resolver-rules=MAP fonts.googleapis.com 127.0.0.1:9, MAP fonts.gstatic.com 127.0.0.1:9';
+
 let server;
+let externalServer;
 let base;
+let external;
 let browser;
 
 before(async () => {
   server = http.createServer((req, res) => {
-    const path = new URL(req.url, 'http://x').pathname;
+    const url = new URL(req.url, 'http://x');
+    const path = url.pathname;
+    const page = typeof PAGES[path] === 'function' ? PAGES[path]() : PAGES[path];
     if (path === '/status-500') {
       res.writeHead(500, { 'content-type': 'text/html; charset=utf-8' }).end(doc('<h1>500</h1>'));
-    } else if (PAGES[path]) {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(PAGES[path]);
+    } else if (path === '/unavailable.png') {
+      res.writeHead(503, { 'content-type': 'text/plain' }).end('unavailable');
+    } else if (path === '/_next/image') {
+      optimizer(url, res);
+    } else if (page) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page);
     } else {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
     }
   });
+  // Another origin (another port): tricigo.com, Supabase Storage or a font host.
+  externalServer = http.createServer((req, res) => {
+    const path = new URL(req.url, 'http://x').pathname;
+    const hits = (externalHits.get(path) ?? 0) + 1;
+    externalHits.set(path, hits);
+    if (path.startsWith('/down/') || (path.startsWith('/flaky/') && hits === 1)) {
+      res.writeHead(503, { 'content-type': 'text/plain' }).end('unavailable');
+    } else {
+      res.writeHead(200, { 'content-type': 'image/png' }).end(PNG);
+    }
+  });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => externalServer.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch();
+  external = `http://127.0.0.1:${externalServer.address().port}`;
+  browser = await chromium.launch({ args: [GOOGLE_DOWN] });
 });
 
 after(async () => {
   await browser?.close();
   await new Promise((resolve) => server?.close(resolve));
+  await new Promise((resolve) => externalServer?.close(resolve));
 });
 
 const inspect = (path, options = {}) =>
-  inspectPage(browser, base + path, { suspenseTimeoutMs: 600, settleMs: 500, ...options });
+  inspectPage(browser, base + path, { suspenseTimeoutMs: 600, settleMs: 500, onNote: () => {}, ...options });
+
+// A check that breaks /breaks-later 300 ms after it returns: inside the final wait of inspectPage,
+// which runs after the page's own check.
+const breakLater = (how) => async (page) => {
+  await page.evaluate((key) => setTimeout(() => window.breakPage[key](), 300), how);
+  return [];
+};
 
 function assertCaught(problems, pattern) {
   assert.ok(
@@ -141,6 +235,79 @@ describe('smoke-web-browser checks', { concurrency: true }, () => {
 
   test('a document that does not answer 200', async () => {
     assertCaught(await inspect('/status-500'), /^the document answered 500, expected 200/);
+  });
+
+  test('a page that only breaks during the final wait is fine before it breaks', async () => {
+    assert.deepEqual(await inspect('/breaks-later', { settleMs: 1000 }), []);
+  });
+
+  test('sideways scrolling that starts during the final wait', async () => {
+    assertCaught(
+      await inspect('/breaks-later', { check: breakLater('wide'), settleMs: 1000 }),
+      /^scrolls sideways at 360 px .*"caja tardía"/,
+    );
+  });
+
+  test('the error boundary shown during the final wait', async () => {
+    assertCaught(
+      await inspect('/breaks-later', { check: breakLater('boundary'), settleMs: 1000 }),
+      /error boundary global-error\.tsx/,
+    );
+  });
+
+  test('a streamed Suspense boundary left hidden during the final wait', async () => {
+    assertCaught(
+      await inspect('/breaks-later', { check: breakLater('suspense'), settleMs: 1000 }),
+      /^1 streamed Suspense boundary\(ies\) still hidden/,
+    );
+  });
+
+  test('a local resource that fails is still caught, also when the failure could be passing', async () => {
+    assertCaught(await inspect('/local-unavailable-asset'), /^console error: Failed to load resource.*503/);
+  });
+});
+
+describe('smoke-web-browser external images and fonts', { concurrency: true }, () => {
+  test('an image of another site that is down does not fail the page, and is never asked for', async () => {
+    assert.deepEqual(await inspect('/external-image-down'), []);
+    assert.equal(externalHits.get('/down/cover.png') ?? 0, 0);
+  });
+
+  test('an image of another site that fails for a while: three runs, three passes', async () => {
+    for (let run = 0; run < 3; run++) assert.deepEqual(await inspect('/external-image-flaky'), []);
+    assert.equal(externalHits.get('/flaky/direct.png') ?? 0, 0);
+  });
+
+  test('a font of another site that is down does not fail the page, and is never asked for', async () => {
+    assert.deepEqual(await inspect('/external-font-down'), []);
+    assert.equal(externalHits.get('/down/font.woff2') ?? 0, 0);
+  });
+
+  test('Google Fonts that does not answer does not fail the page: it never reaches the network', async () => {
+    assert.deepEqual(await inspect('/google-fonts'), []);
+  });
+
+  test('an optimized image whose external source is down gets the placeholder, with a note', async () => {
+    const notes = [];
+    assert.deepEqual(await inspect('/optimized-down', { onNote: (note) => notes.push(note) }), []);
+    assert.equal(notes.length, 1, JSON.stringify(notes));
+    assert.match(notes[0], /\/down\/opt\.png did not answer \(status 503\)/);
+  });
+
+  test('an optimized image whose external source failed once goes through the optimizer again', async () => {
+    const notes = [];
+    assert.deepEqual(await inspect('/optimized-flaky', { onNote: (note) => notes.push(note) }), []);
+    assert.deepEqual(notes, []);
+    // The optimizer's failed download, the direct check, and the optimizer's second download.
+    assert.equal(externalHits.get('/flaky/opt.png'), 3);
+  });
+
+  test('an optimizer that fails on its own is still caught', async () => {
+    assertCaught(await inspect('/optimized-broken'), /^console error: Failed to load resource.*500/);
+  });
+
+  test('an image that remotePatterns does not allow is still caught', async () => {
+    assertCaught(await inspect('/optimized-not-allowed'), /^console error: Failed to load resource.*400/);
   });
 });
 

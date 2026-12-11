@@ -17,7 +17,13 @@
 //   - a streamed Suspense boundary stays hidden (<div hidden id="S:n">): its script never ran;
 //   - it scrolls sideways in a 360 px wide window;
 //   - its own check fails (the content it must show, listed in PAGES).
+// The checks of the DOM (error boundary, hidden Suspense, sideways scrolling) run after the final
+// wait, so a page that breaks a moment after its content shows up is caught.
 // The browser talks to production Supabase with the public key, as tricigo.com does: it only reads.
+// Images and fonts of other sites (tricigo.com, Supabase Storage, Google Fonts, which the panel
+// imports) get a local answer: the build is under test, not those sites, and one that is slow or
+// down for a moment made the gate fail. See routeExternalAssets. Local resources and scripts are
+// never rerouted, so a missing local asset or a JavaScript error still fails.
 // The panel is opened without a session (CI has no panel account), so it covers the public pages
 // and the middleware sending a visitor to /login.
 // On a failure it saves a screenshot and the page text under $RUNNER_TEMP/web-browser-smoke/<app>/.
@@ -36,6 +42,17 @@ const UNKNOWN_SHARE_TOKEN = '000000000000000000000000';
 // A token that matches the team invitation format (64 hex characters) and belongs to no invitation.
 const UNKNOWN_INVITATION_TOKEN = '0'.repeat(64);
 const DEFAULT_PORTS = { web: 3103, admin: 3104 };
+// The hosts of Google Fonts: the stylesheet and the font files.
+const GOOGLE_FONTS_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+// A transparent 1×1 PNG: the local answer for an image of another site.
+const PLACEHOLDER_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+// Times /_next/image is asked for an image of another site while that site answers.
+const OPTIMIZER_ATTEMPTS = 3;
+// How long the direct check of an external image waits: the optimizer's own limit (7 s in Next 15).
+const EXTERNAL_CHECK_MS = 7_000;
 
 // ---------------------------------------------------------------------------------------------
 // The checks every page goes through.
@@ -108,17 +125,91 @@ async function genericProblems(page, { suspenseTimeoutMs }) {
   return problems;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Images and fonts of other sites. An image or a font the browser asks another site for gets the
+// placeholder or an empty font, and Google Fonts' stylesheet an empty one, without reaching the
+// network. An image of another site that the local optimizer downloads (/_next/image?url=https://…,
+// what next/image asks for) still goes through the optimizer, which a PR can break (remotePatterns,
+// sharp): only when the image itself does not answer from here is the placeholder used, with a
+// note in the log. Otherwise the optimizer is asked again, up to OPTIMIZER_ATTEMPTS times, and its
+// last answer reaches the page. Everything else, Supabase included, goes out as it is.
+async function routeExternalAssets(context, origin, note) {
+  await context.route(
+    (url) => url.origin !== origin || url.pathname === '/_next/image',
+    async (route) => {
+      try {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin === origin) return await optimizedExternalImage(route, url, origin, note);
+        const type = request.resourceType();
+        if (type === 'image') return await route.fulfill({ contentType: 'image/png', body: PLACEHOLDER_PNG });
+        // A font is a CORS request: without the header the browser blocks the answer.
+        if (type === 'font') {
+          return await route.fulfill({ contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' }, body: '' });
+        }
+        if (GOOGLE_FONTS_HOSTS.has(url.hostname)) return await route.fulfill({ contentType: 'text/css', body: '' });
+        return await route.continue();
+      } catch {
+        // The page closed, or the local server did not answer: the request goes out as it is, and a
+        // failure is the browser's to report.
+        await route.continue().catch(() => {});
+      }
+    },
+  );
+}
+
+async function optimizedExternalImage(route, url, origin, note) {
+  let external;
+  try {
+    external = new URL(url.searchParams.get('url') ?? '');
+  } catch {
+    return route.continue();
+  }
+  if (!/^https?:$/.test(external.protocol) || external.origin === origin) return route.continue();
+  let response;
+  for (let attempt = 1; ; attempt++) {
+    response = await route.fetch();
+    if (response.ok() || attempt === OPTIMIZER_ATTEMPTS) break;
+    const down = await externalImageFails(external.href);
+    if (down) {
+      note(`${external.href} did not answer (${down}): ${url.pathname} answered with a placeholder`);
+      return route.fulfill({ contentType: 'image/png', body: PLACEHOLDER_PNG });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return route.fulfill({ response });
+}
+
+// Why `href` cannot be downloaded from here, or null when it answers 2xx.
+async function externalImageFails(href) {
+  try {
+    const res = await fetch(href, { signal: AbortSignal.timeout(EXTERNAL_CHECK_MS) });
+    await res.body?.cancel();
+    return res.ok ? null : `status ${res.status}`;
+  } catch (err) {
+    return err.name === 'TimeoutError' ? `no answer in ${EXTERNAL_CHECK_MS / 1000} s` : err.message;
+  }
+}
+
 // Opens `url` in a fresh 360 px window and returns what is wrong with it: a non-200 document,
 // console errors, uncaught exceptions, the problems of `check(page)` and those of genericProblems.
 // `shot` (a path without extension) saves a screenshot and the page text when there is a problem.
+// `onNote` receives what is worth knowing but is not a problem (an external image replaced).
 export async function inspectPage(
   browser,
   url,
-  { check = async () => [], shot = null, suspenseTimeoutMs = 10_000, settleMs = 1000 } = {},
+  {
+    check = async () => [],
+    shot = null,
+    suspenseTimeoutMs = 10_000,
+    settleMs = 1000,
+    onNote = (message) => console.log(`      note: ${message}`),
+  } = {},
 ) {
   const context = await browser.newContext({ viewport: { width: WIDTH, height: 780 }, locale: 'es-ES' });
-  const page = await context.newPage();
   const origin = new URL(url).origin;
+  await routeExternalAssets(context, origin, onNote);
+  const page = await context.newPage();
   const problems = [];
   page.on('console', (msg) => {
     if (msg.type() !== 'error') return;
@@ -137,9 +228,11 @@ export async function inspectPage(
     // Let client code fetch and render. Pages that keep polling never go idle: that is fine.
     await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
     problems.push(...(await check(page)));
-    problems.push(...(await genericProblems(page, { suspenseTimeoutMs })));
-    // Errors that client effects log a moment after the content shows up.
+    // Errors that client effects log a moment after the content shows up, and what they do to the
+    // page in that moment (a crash into the error boundary, a box too wide, a boundary left
+    // hidden): the checks of the DOM run after this wait, not before it.
     await page.waitForTimeout(settleMs);
+    problems.push(...(await genericProblems(page, { suspenseTimeoutMs })));
   } catch (err) {
     problems.push(`could not open or check the page: ${err.message.split('\n')[0]}`);
   }
