@@ -623,15 +623,15 @@ DECLARE
   v_old_key text;
 BEGIN
   -- 00745. What the review card of another account with this plate shows of this vehicle (its plate,
-  -- its review, whether it is confirmed, chosen or removed), written by anyone, takes the plate's
-  -- lock: a review of that other vehicle waits for it and finds its card stale, or it waits for the
-  -- review. First of all, so every read of other accounts below comes after the lock.
+  -- its review, whether it is confirmed, chosen or removed, and whose it is), written by anyone, takes
+  -- the plate's lock: a review of that other vehicle waits for it and finds its card stale, or it
+  -- waits for the review. First of all, so every read of other accounts below comes after the lock.
   IF TG_OP = 'UPDATE' THEN
     v_old_key := CASE WHEN OLD.has_plate THEN public._plate_key(OLD.plate_number) END;
   END IF;
   IF TG_OP = 'INSERT' OR v_old_key IS DISTINCT FROM v_key
-     OR (OLD.review_status, OLD.plate_key, OLD.is_active, OLD.removed_at)
-        IS DISTINCT FROM (NEW.review_status, NEW.plate_key, NEW.is_active, NEW.removed_at) THEN
+     OR (OLD.review_status, OLD.plate_key, OLD.is_active, OLD.removed_at, OLD.driver_id)
+        IS DISTINCT FROM (NEW.review_status, NEW.plate_key, NEW.is_active, NEW.removed_at, NEW.driver_id) THEN
     PERFORM public._vehicle_plate_lock(v_old_key, v_key);
   END IF;
   SELECT dp.status::text INTO v_status FROM driver_profiles dp WHERE dp.id = NEW.driver_id;
@@ -662,10 +662,11 @@ BEGIN
       DETAIL = 'vehicle_not_approved';
   END IF;
 
-  -- (1b) A confirmed plate that becomes effective on the chosen vehicle of an online driver (a
-  -- confirmation, an admin write): no other account may be online with it, as when going online.
+  -- (1b) A confirmed plate on the chosen vehicle of an online driver: no other account may be online
+  -- with it, as when going online, whatever the write changed (a confirmation, a vehicle chosen now,
+  -- or an admin's write that moves a vehicle into an online driver's account), so this looks at the
+  -- row as it ends up. _plate_online_elsewhere takes the plate's lock before it reads.
   IF NEW.plate_key IS NOT NULL AND NEW.is_active
-     AND (TG_OP = 'INSERT' OR OLD.plate_key IS DISTINCT FROM NEW.plate_key OR NOT OLD.is_active)
      AND EXISTS (SELECT 1 FROM driver_profiles dp WHERE dp.id = NEW.driver_id AND dp.is_online)
      AND public._plate_online_elsewhere(NEW.plate_key, NEW.driver_id) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
