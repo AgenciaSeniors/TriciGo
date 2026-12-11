@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Rehearsal of 00744 (the bicicleta vehicle type). Contract: supabase/tests/README.md.
-#   supabase/tests/00744/run.sh none | supabase/migrations/<file>
+# Rehearsal of 00747 (the bicycle delivery service and its price). Contract: supabase/tests/README.md.
+#   supabase/tests/00747/run.sh none | supabase/migrations/<file>
 # Connection: PGHOST, PGPORT, PGUSER, PGBIN, as in supabase/tests/_template/run.sh.
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C

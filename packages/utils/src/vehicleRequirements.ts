@@ -31,7 +31,7 @@ export function vehicleNeedsPlate(type: VehicleType | null | undefined): boolean
 
 export interface ReviewedVehicle {
   type?: VehicleType | null;
-  /** Set by the server when an existing vehicle changes to or from bicycle (00746). */
+  /** Set by the server when an existing vehicle changes to or from bicycle (00748). */
   photo_required_since?: string | null;
 }
 

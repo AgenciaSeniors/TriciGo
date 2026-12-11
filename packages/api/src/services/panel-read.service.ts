@@ -111,7 +111,7 @@ export interface PanelDriverRow {
   vehicle_model: string | null;
   vehicle_color: string | null;
   vehicle_year: number | null;
-  /** "Solo mensajería". Absent before 00746. */
+  /** "Solo mensajería". Absent before 00748. */
   cargo_only?: boolean;
 }
 
@@ -143,7 +143,7 @@ export interface PanelDriverFilters {
   connection?: DriverConnectionFilter;
   trips?: DriverTripsFilter;
   registered?: DriverRegisteredFilter;
-  /** Only the drivers on "Solo mensajería" (00746). */
+  /** Only the drivers on "Solo mensajería" (00748). */
   cargoOnly?: boolean;
 }
 
@@ -359,7 +359,7 @@ export const panelReadService = {
     return (data as PanelDriverRow[]).map(toListItem);
   },
 
-  /** How many approved drivers are on "Solo mensajería", or null when it cannot be read (before 00746). */
+  /** How many approved drivers are on "Solo mensajería", or null when it cannot be read (before 00748). */
   async countCargoOnlyDrivers(): Promise<number | null> {
     const { count, error } = await getSupabaseClient()
       .from('panel_driver_profiles')

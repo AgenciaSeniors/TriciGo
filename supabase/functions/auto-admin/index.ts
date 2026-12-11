@@ -72,9 +72,9 @@ async function autoApproveDrivers(supabase: ReturnType<typeof getSupabase>, conf
   for (const driver of drivers) {
     try {
       const { data: docs } = await supabase.from('driver_documents').select('document_type, is_verified, uploaded_at, verified_at').eq('driver_id', driver.id)
-        // The newest first, ties by id: the order the server's approval check uses (00746).
+        // The newest first, ties by id: the order the server's approval check uses (00748).
         .order('uploaded_at', { ascending: false }).order('id', { ascending: false });
-      // select('*'): photo_required_since does not exist until 00746 is applied.
+      // select('*'): photo_required_since does not exist until 00748 is applied.
       const { data: vehicle } = await supabase.from('vehicles').select('*').eq('driver_id', driver.id).eq('is_active', true)
         .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
       if (!vehicle) continue;
@@ -85,7 +85,7 @@ async function autoApproveDrivers(supabase: ReturnType<typeof getSupabase>, conf
       // based on doc verification alone. Re-add the gate after provider
       // integration.
       const { error: approveError } = await supabase.from('driver_profiles').update({ status: 'approved', approved_at: new Date().toISOString() }).eq('id', driver.id);
-      // The server checks the photo again when it approves (00746). A refusal must not
+      // The server checks the photo again when it approves (00748). A refusal must not
       // be recorded or announced as an approval.
       if (approveError) throw new Error(approveError.message);
       await supabase.from('admin_actions').insert({ admin_id: SYSTEM_USER, action: 'auto_approve_driver', target_type: 'driver_profile', target_id: driver.id, new_values: { auto: true, selfie_gated: false } });

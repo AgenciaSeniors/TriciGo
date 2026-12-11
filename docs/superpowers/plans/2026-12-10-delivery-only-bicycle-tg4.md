@@ -32,17 +32,17 @@ The three choices a driver ends up with:
 
 ## Migrations
 
-Numbers on 2026-12-10 in the afternoon: #1319 took 00741, so this work uses 00744, 00745 and 00746. Check master and every open PR again before each push.
+Numbers on 2026-12-10 in the afternoon: #1319 took 00741, so this work uses 00746, 00747 and 00748. Check master and every open PR again before each push.
 
-### 00744: the enum value, alone in its file
+### 00746: the enum value, alone in its file
 
 `ALTER TYPE public.vehicle_type ADD VALUE IF NOT EXISTS 'bicicleta'`. It cannot be used in the transaction that adds it, and it cannot be removed afterwards.
 
-### 00745 (service and price) and 00746 (mode and dispatch)
+### 00747 (service and price) and 00748 (mode and dispatch)
 
-Split in two while implementing, so that the price can be rehearsed and reviewed on its own. 00745 is "Service and price" below; 00746 is the rest. Between the two, only a test account could order a bicycle, and no driver would get it.
+Split in two while implementing, so that the price can be rehearsed and reviewed on its own. 00747 is "Service and price" below; 00748 is the rest. Between the two, only a test account could order a bicycle, and no driver would get it.
 
-**Base.** 00726 is in master and was not applied in production on 10/12. 00746 requires it: the patches start from the bodies 00726 leaves and stop on any other body. Before writing the patches, read the live bodies again.
+**Base.** 00726 is in master and was not applied in production on 10/12. 00748 requires it: the patches start from the bodies 00726 leaves and stop on any other body. Before writing the patches, read the live bodies again.
 
 **Service and price**
 
@@ -56,7 +56,7 @@ Split in two while implementing, so that the price can be rehearsed and reviewed
 - A direct edit of the bicycle's prices is overwritten by the sync in the same transaction. The panel shows them read-only.
 - The normal quote, the fare floor, the ceiling (00631), the stop surcharge (00633), the waiting charge and the snapshot read these rows, so `getLocalFareEstimate` needs no special case. Each component is rounded to whole CUP, so a quote can differ from exactly 80 % by a few CUP.
 - A BEFORE INSERT OR UPDATE OF `service_type`, `ride_mode` guard on `rides` refuses `bicicleta_envio` unless `ride_mode = 'cargo'` (DETAIL `bicycle_delivery_only`), for every caller. On INSERT it also refuses a customer who is not a test account while `bicicleta_public` is false (DETAIL `bicycle_not_available`).
-- **15 kg on the server:** a BEFORE INSERT OR UPDATE guard on `delivery_details` refuses a missing weight (DETAIL `bicycle_weight_required`) or one above 15 (DETAIL `bicycle_weight_limit`) for a `bicicleta_envio` ride. A deferred constraint trigger on `rides` refuses, at commit, a `bicicleta_envio` ride without its `delivery_details` row (DETAIL `bicycle_needs_package`). The two-request fallback of `createRide` therefore cannot leave a bicycle ride without its package: only `create_ride_with_delivery` (00733) can create one, and 00746 stops if that function does not exist. As a second barrier, the offer and ride triggers below refuse a bicycle ride without a package row or above 15 kg. A package without a declared weight is allowed, as for any vehicle.
+- **15 kg on the server:** a BEFORE INSERT OR UPDATE guard on `delivery_details` refuses a missing weight (DETAIL `bicycle_weight_required`) or one above 15 (DETAIL `bicycle_weight_limit`) for a `bicicleta_envio` ride. A deferred constraint trigger on `rides` refuses, at commit, a `bicicleta_envio` ride without its `delivery_details` row (DETAIL `bicycle_needs_package`). The two-request fallback of `createRide` therefore cannot leave a bicycle ride without its package: only `create_ride_with_delivery` (00733) can create one, and 00748 stops if that function does not exist. As a second barrier, the offer and ride triggers below refuse a bicycle ride without a package row or above 15 kg. A package without a declared weight is allowed, as for any vehicle.
 - `_ride_service_change_error` already refuses a cargo ride and a service with `max_passengers <= 0`, so support cannot change a ride to or from the bicycle. A test covers it.
 
 **Mode**
@@ -111,7 +111,7 @@ Reading eligibility and writing the offer or the ride are separate steps in disp
 3. **Passenger app and web:** the bicycle appears only in the delivery picker, only while `bicicleta_public` is true or the account is a test one, and is quoted only for deliveries, never in the ride list. Images, map markers and ETA records.
 4. **Driver app**
    - Bicycle card in sign-up and in `edit-vehicle`, with a line saying a bicimoto is registered as a moto.
-   - No plate, year or passenger capacity asked for a bicycle. `vehicles.year`, `capacity` and `plate_number` are `NOT NULL` (00001) and no migration adds a range CHECK, so a bicycle stores `0`, `0` and `''`, and every screen leaves out an empty plate, year or capacity. Confirm against the live table before writing 00746.
+   - No plate, year or passenger capacity asked for a bicycle. `vehicles.year`, `capacity` and `plate_number` are `NOT NULL` (00001) and no migration adds a range CHECK, so a bicycle stores `0`, `0` and `''`, and every screen leaves out an empty plate, year or capacity. Confirm against the live table before writing 00748.
    - Cargo is always on for a bicycle and its switch is hidden. Weight field limited to 15.
    - Home: the "Viajes y mensajería / Solo mensajería" switch next to "Conectarme", and "Solo recibes envíos" while it is on. With cargo off, it explains how to turn cargo on. A bicycle sees the text without the switch.
    - The switch calls `set_my_cargo_only` and shows the new state only after the server confirms it. Then it removes the passenger offers on screen. Before the migration is applied the switch is hidden.
@@ -137,7 +137,7 @@ Reading eligibility and writing the offer or the ride are separate steps in disp
 
 ## Tests
 
-- **SQL rehearsals** `supabase/tests/00744`, `00745` and `00746`: RED without the migration, GREEN with it, applied twice, with a CRLF copy and negative tests of each md5 guard. The scaffold loads captured production bodies and checks their md5. Cases:
+- **SQL rehearsals** `supabase/tests/00746`, `00747` and `00748`: RED without the migration, GREEN with it, applied twice, with a CRLF copy and negative tests of each md5 guard. The scaffold loads captured production bodies and checks their md5. Cases:
   - each acceptance point and each DETAIL; the bicycle slug refused on a passenger ride by INSERT and by UPDATE; `cargo_only` not writable directly, neither on the caller's row nor on another's;
   - **two sessions, in both orders, with no deadlock:** accepting and switching on the same offer; switching between dispatch's read and its INSERT; the same for a re-arm, a support offer and a support assignment, this one also with the driver's own offer pending and each session paused after its first lock; turning cargo off while switching the mode on;
   - acceptance rate before the switch, after it and after the next normal offer, with a passenger and a delivery offer pending; a withdrawn offer re-armed later; an offer past `expires_at` before the cron runs, which still counts;
@@ -155,7 +155,7 @@ Reading eligibility and writing the offer or the ride are separate steps in disp
 ## Order of release
 
 1. Cross-review of the code, then the PR.
-2. With an explicit OK for each step: 00721, 00726 and 00733 if still pending, 00744, 00745, 00746, `auto-admin` and the functions that use `ride_receipt.ts`. 00746 stops if `get_offer_package` or `create_ride_with_delivery` does not exist.
+2. With an explicit OK for each step: 00721, 00726 and 00733 if still pending, 00746, 00747, 00748, `auto-admin` and the functions that use `ride_receipt.ts`. 00748 stops if `get_offer_package` or `create_ride_with_delivery` does not exist.
 3. Merge, which deploys web and panel. `bicicleta_public` is still false, so only test accounts can order a bicycle delivery.
 4. OTA for both apps if the native fingerprint does not change.
 5. With a QA rider and a QA bicycle, create a delivery with a declared weight and check that the published driver version shows it before accepting. If it does not, stop here.
@@ -170,9 +170,10 @@ Installed driver apps do not know the type `bicicleta`. They matter only if a bi
 - **The passenger map can show a `cargo_only` moto, triciclo or car** that will not take a ride. Hiding it would also hide it from someone sending a package. If it matters, `find_nearby_vehicles` needs a mode parameter, in its own change.
 - **TG-6 (several vehicles per driver)** adds `has_plate` with a CHECK that allows no plate only for moto and triciclo. Its next delivery has to include `bicicleta`, and choosing another vehicle has to run the mode triggers.
 - **#1357 (00719)** replaces `get_cargo_vehicle_caps`. This plan does not touch it; both versions group by type, so the bicycle appears in either.
-- **#1377 (00725, open)** patches `_write_ride_estimate_snapshot` from the same base as 00745 and adds `zone_fare_minimums` per service type: whichever lands second takes the other's body as its base, and `bicicleta_envio` needs a decision on its zone minimums (today the sync copies none).
+- **TG-6, #1459 (00745) and #1460 (open drafts, 2026-12-11)** rework vehicles: per-vehicle review, `tg_vehicles_client_guard` replaced, and `vehicles_plate_needed` requires a plate for every type but moto and triciclo, which a bicycle does not have. Whichever lands second integrates the other: the bicycle joins the no-plate types, and the photo rule here (`photo_required_since`) has to be reconciled with the per-vehicle review there.
+- **#1377 (00725, open)** patches `_write_ride_estimate_snapshot` from the same base as 00747 and adds `zone_fare_minimums` per service type: whichever lands second takes the other's body as its base, and `bicicleta_envio` needs a decision on its zone minimums (today the sync copies none).
 - **A withdrawn offer can still push.** `ride_offers_withdraw_check` takes back an offer that landed during the switch, but the new-offer push triggers have already queued the push with the row as it was. Only in that race window; fixing it means patching `notify_driver_new_offer`.
-- **#1434 (00739, open on 2026-12-10)** patches `admin_offer_ride_to_driver`, `admin_assign_ride_to_driver` and `notify_offline_drivers_for_searching_rides`, three of the bodies 00746 patches. Whichever lands second is refused by its own md5 guard and has to take the other's bodies as its base.
+- **#1434 (00739, open on 2026-12-10)** patches `admin_offer_ride_to_driver`, `admin_assign_ride_to_driver` and `notify_offline_drivers_for_searching_rides`, three of the bodies 00748 patches. Whichever lands second is refused by its own md5 guard and has to take the other's bodies as its base.
 - **#1377, #1360 and #1434** also edit `ride.service.ts` or dispatch. Re-read the live bodies and merge master, not rebase, after the review.
 - **Abuse:** a client that declares the bicycle slug to pay less on a passenger ride is refused by the guard. On a real delivery it gets the bicycle price and only bicycles receive it.
 

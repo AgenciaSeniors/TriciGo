@@ -197,7 +197,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },
   support_offer_ttl_s: { type: 'number', helpKey: 'platform_config.support_offer_ttl_s_help' },
   support_proposal_ttl_s: { type: 'number', helpKey: 'platform_config.support_proposal_ttl_s_help' },
-  // ── Envíos en bicicleta (00745) ──
+  // ── Envíos en bicicleta (00747) ──
   bicicleta_public: { type: 'select', helpKey: 'platform_config.bicicleta_public_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   bicicleta_discount_pct: { type: 'number', helpKey: 'platform_config.bicicleta_discount_pct_help' },
   fare_raise_enabled: { type: 'select', helpKey: 'platform_config.fare_raise_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },

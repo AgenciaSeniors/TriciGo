@@ -1,4 +1,4 @@
--- The twelve functions 00746 patches, as the migrations before it leave them. scaffold.sql checks
+-- The twelve functions 00748 patches, as the migrations before it leave them. scaffold.sql checks
 -- each md5. Built from the production copies of earlier rehearsals (00683, 00714, 00726) and from
 -- the migrations that came after them.
 

@@ -326,7 +326,7 @@ export const deliveryService = {
    * Whether this account can send a package by bicycle (TG-4): everyone once
    * platform_config.bicicleta_public is true, and test accounts before that.
    * Only decides what the pickers show: the server refuses the order itself
-   * (bicycle_not_available, 00745). False before that migration.
+   * (bicycle_not_available, 00747). False before that migration.
    */
   async canOrderBicycle(userId: string): Promise<boolean> {
     const supabase = getSupabaseClient();

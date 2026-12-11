@@ -149,7 +149,7 @@ const DRIVER_GUARD_CODES = new Set([
   'vehicle_change_during_ride',
   'vehicle_change_while_suspended',
   'document_path_not_own',
-  // 00746: a bicycle only does deliveries and carries up to 15 kg.
+  // 00748: a bicycle only does deliveries and carries up to 15 kg.
   'bicycle_cargo_required',
   'bicycle_weight_limit',
 ]);
@@ -353,7 +353,7 @@ export const driverService = {
   },
 
   /**
-   * "Solo mensajería" (00746): only deliveries, or rides and deliveries. Throws an AppError whose
+   * "Solo mensajería" (00748): only deliveries, or rides and deliveries. Throws an AppError whose
    * code is the server's reason: cargo_only_requires_cargo, bicycle_cargo_only, busy, not_a_driver.
    */
   async setCargoOnly(on: boolean): Promise<void> {
@@ -362,7 +362,7 @@ export const driverService = {
 
   /**
    * The vehicle chosen during sign-up, before the vehicle row exists: the follow-up of an unfinished
-   * sign-up must not ask a cyclist for a license (00746). Best effort, it never blocks the form.
+   * sign-up must not ask a cyclist for a license (00748). Best effort, it never blocks the form.
    */
   async saveSignupVehicleType(driverId: string, type: VehicleType): Promise<void> {
     const { error } = await getSupabaseClient()

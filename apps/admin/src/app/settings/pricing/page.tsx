@@ -28,7 +28,7 @@ const SERVICE_TAB_KEYS = [
   { labelKey: 'drivers.type_bicicleta', value: 'bicicleta_envio' },
 ] as const;
 
-// Without bicicleta_envio: its rules are written by the server from the moto's (00745).
+// Without bicicleta_envio: its rules are written by the server from the moto's (00747).
 const SERVICE_OPTIONS = [
   'triciclo_basico',
   'moto_standard',

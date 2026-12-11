@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rehearsal of 00746 ("Solo mensajería", and bicycles in dispatch). Contract: supabase/tests/README.md.
+# Rehearsal of 00746 (the bicicleta vehicle type). Contract: supabase/tests/README.md.
 #   supabase/tests/00746/run.sh none | supabase/migrations/<file>
 # Connection: PGHOST, PGPORT, PGUSER, PGBIN, as in supabase/tests/_template/run.sh.
 set -u

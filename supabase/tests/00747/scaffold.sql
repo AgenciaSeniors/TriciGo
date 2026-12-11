@@ -1,4 +1,4 @@
--- Scaffold of 00745: the price tables, the columns the guards read, and the two band readers as
+-- Scaffold of 00747: the price tables, the columns the guards read, and the two band readers as
 -- 00628/00660 + 00670 leave them (the md5 check at the end compares them with 00670).
 SET client_min_messages = warning;
 
@@ -58,7 +58,7 @@ CREATE TABLE public.ride_pricing_snapshots (
 CREATE FUNCTION public.cuba_tz(p_at timestamptz DEFAULT now()) RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'Etc/GMT+4' $$;
 CREATE FUNCTION public.get_platform_config_numeric(p_key text, p_default numeric) RETURNS numeric LANGUAGE sql STABLE AS
 $$ SELECT COALESCE((SELECT (value #>> '{}')::numeric FROM public.platform_config WHERE key = p_key), p_default) $$;
--- Only its presence matters to 00745.
+-- Only its presence matters to 00747.
 CREATE FUNCTION public.create_ride_with_delivery(p_ride jsonb, p_delivery jsonb, p_waypoints jsonb DEFAULT NULL)
 RETURNS public.rides LANGUAGE sql AS $$ SELECT NULL::public.rides $$;
 CREATE OR REPLACE FUNCTION public.recompute_cup_from_usd_prices()
