@@ -12,7 +12,7 @@ MIG="${1:?usage: run.sh none|<migration file>}"
 BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_$(basename "$DIR")"
-PATCHED="handle_new_user notify_trusted_contacts_on_accept notify_trusted_contacts_on_complete"
+PATCHED="handle_new_user notify_trusted_contacts_on_accept notify_trusted_contacts_on_complete notify_ride_status_sms"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
 
 # A fresh database with the scaffold and the failure table.
@@ -72,7 +72,7 @@ if [ "$MIG" != none ]; then
                     CREATE TABLE rehearsal._took AS SELECT extract(epoch FROM clock_timestamp() - t) AS s; END \$l\$;
                   SELECT s < 2 FROM rehearsal._took") || exit 2
   [ "$took" = t ] || fails+=$'\n'"L1 a ride does not wait for a counter that another one holds"
-  got=$(read_db "SELECT (SELECT status FROM public.rides WHERE id = '$ride') || ' ' || (SELECT count(*) FROM net._calls) || ' ' ||
+  got=$(read_db "SELECT (SELECT status FROM public.rides WHERE id = '$ride') || ' ' || (SELECT count(*) FROM net._calls WHERE body->>'event_type' = 'trusted_contact_share') || ' ' ||
                         (SELECT metadata::text FROM public.rpc_attempt_log WHERE target_id = '$ride')") || exit 2
   [ "$got" = 'accepted 0 {"event": "trusted_contact_share", "reason": "limiter_error", "sqlstate": "55P03"}' ] \
     || fails+=$'\n'"L2 it is accepted, its SMS abroad is held back and leaves its trace: $got"
@@ -103,7 +103,7 @@ if [ "$MIG" != none ]; then
   # N3: an SOS that asks for the cap stops it.
   fresh
   db -c "SET ROLE postgres; CREATE OR REPLACE FUNCTION public.notify_trusted_contacts_on_sos() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
-         SET search_path TO 'public', 'pg_catalog' AS \$f\$ BEGIN PERFORM public._trusted_contact_sms_allowed('', NULL, NULL, 'sos'); RETURN NEW; END; \$f\$" >/dev/null \
+         SET search_path TO 'public', 'pg_catalog' AS \$f\$ BEGIN PERFORM public._sms_abroad_allowed('trusted_contact', '', NULL, NULL, 'sos'); RETURN NEW; END; \$f\$" >/dev/null \
     || { echo "could not replace the SOS function"; exit 2; }
   must_stop "N3 an SOS that uses the cap stops the migration" "these use it too: notify_trusted_contacts_on_sos"
 

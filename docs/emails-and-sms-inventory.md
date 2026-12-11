@@ -94,7 +94,7 @@ Part counts below are computed for UCS-2 (or GSM-7 where noted) with sample valu
 | # | Trigger | Where the text lives | Recipient | Exact current text | Accents / emoji | Coding, length, parts |
 |---|---|---|---|---|---|---|
 | 1 | Login / verify phone / reset by phone (`send-sms-otp`; `request-password-reset` phone path calls it too) | `supabase/functions/send-sms-otp/index.ts:449` | The phone being verified | `Tu código TriciGo es {code}. Vence en 10 min. No lo compartas.` | ó | UCS-2, 62 chars, 1 part |
-| 2 | rides → `accepted` | SQL `notify_ride_status_sms()` (trigger `trg_sms_ride_status`, any status change). Only if `users.sms_notifications_enabled` (default **true**) and `can_send_sms()` | Rider | `TriciGo: Un conductor acepto tu viaje.` | none (stripped) | UCS-2 (no gsm7 flag), 38, 1 |
+| 2 | rides → `accepted` | SQL `notify_ride_status_sms()` (trigger `trg_sms_ride_status`, any status change). Only if `users.sms_notifications_enabled` (default **true**) and `can_send_sms()`. To a number outside Cuba, at most 20 a day of #2 to #7 together, all accounts (00743) | Rider | `TriciGo: Un conductor acepto tu viaje.` | none (stripped) | UCS-2 (no gsm7 flag), 38, 1 |
 | 3 | rides → `arrived_at_pickup` | same | Rider | `TriciGo: Tu conductor llego al punto de recogida.` | none (stripped) | UCS-2, 49, 1 |
 | 4 | rides → `completed` (passenger) | same | Rider | `TriciGo: Viaje completado. Gracias!` | none, no "¡" | UCS-2, 35, 1 |
 | 5 | rides → `completed` (cargo) | same (00704) | Sender | `TriciGo: Tu paquete fue entregado. Gracias!` | none, no "¡" | UCS-2, 43, 1 |

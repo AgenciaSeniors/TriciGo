@@ -36,19 +36,20 @@ outside Cuba get a cap of 20 a day in total; SOS never counts and is never held 
   again, and that a Cuban mobile works. It does not mention accounts. Google and Apple are not offered as
   a way out: both end in `/verify-phone`, which needs the same SMS.
 - **Migration 00743:** `handle_new_user` stores the "+", the rows without it get it, and
-  `_trusted_contact_sms_allowed` caps the two ride notices to contacts. Patched from the live bodies.
+  `_sms_abroad_allowed` caps the ride SMS to numbers abroad: the two notices to contacts and, since
+  Eduardo's decision of 2026-12-10 21:50, the status SMS too. Patched from the live bodies.
 
-## What the cap on contacts covers
+## What the caps cover
 
 | Sender | Capped |
 |---|---|
-| `notify_trusted_contacts_on_accept`, `notify_trusted_contacts_on_complete` (SMS to a contact abroad) | yes, 20 a UTC day, all riders together |
+| `notify_trusted_contacts_on_accept`, `notify_trusted_contacts_on_complete` (SMS to a contact abroad) | yes, 20 a UTC day, all riders together (`trusted-contact-sms:abroad`) |
+| `notify_ride_status_sms` (status SMS to the rider, and to the driver when the rider cancels), to a number abroad | yes, 20 a UTC day, all accounts together, a counter of its own (`ride-status-sms:abroad`) |
 | `notify_trusted_contacts_on_sos`, `broadcast-emergency` | no, and they do not count |
 | `notify_delivery_recipient_on_accept` (the code to receive a package) | no |
-| `notify_ride_status_sms` (the rider's own SMS) | no |
 
-A notice held back leaves `trusted_contact_sms` / `held_back` in `rpc_attempt_log`, without the number.
-The counter is one row for everybody: the check waits at most 500 ms for it and never raises, so it
+A message held back leaves `trusted_contact_sms` or `ride_status_sms` / `held_back` in `rpc_attempt_log`,
+without the number. Each counter is one row for everybody: the check waits at most 500 ms for it and never raises, so it
 cannot stop a ride.
 
 ## Order

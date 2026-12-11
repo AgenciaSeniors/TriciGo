@@ -1,6 +1,6 @@
 -- Scaffold of the rehearsal of migration 00743. The functions are the production bodies, read on
 -- 2026-12-10 (the last block checks every md5): the two ride notices to trusted contacts, the SOS
--- one, handle_new_user, the phone trigger of users, check_rate_limit, log_rpc_attempt and the two
+-- one, the status SMS of notify_ride_status_sms, handle_new_user, the phone trigger of users, check_rate_limit, log_rpc_attempt and the two
 -- helpers. The tables have only the columns those functions use. net.http_post records each SMS or
 -- e-mail in net._calls instead of sending it.
 SET client_min_messages = warning;
@@ -31,10 +31,15 @@ CREATE TABLE auth.users (
   email text,
   raw_user_meta_data jsonb
 );
-CREATE TABLE public.users (id uuid PRIMARY KEY, phone text, full_name text, email text, role text);
+CREATE TABLE public.users (
+  id uuid PRIMARY KEY, phone text, full_name text, email text, role text,
+  sms_notifications_enabled boolean DEFAULT true
+);
 CREATE TABLE public.rides (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   customer_id uuid,
+  driver_id uuid,
+  canceled_by uuid,
   status public.ride_status NOT NULL DEFAULT 'searching',
   ride_mode text NOT NULL DEFAULT 'passenger',
   share_token text DEFAULT 'tok'
@@ -65,6 +70,11 @@ LANGUAGE sql AS $f$ INSERT INTO net._calls (url, body) VALUES (url, body) RETURN
 
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql AS $f$ SELECT 'rehearsal-key'::text $f$;
 CREATE FUNCTION public._trusted_contact_email_allowed(p_rider_id uuid, p_email text) RETURNS boolean
+LANGUAGE sql AS $f$ SELECT true $f$;
+-- The driver of every ride here is the account ...a1.
+CREATE FUNCTION public.get_driver_user_id(p_driver_id uuid) RETURNS uuid
+LANGUAGE sql AS $f$ SELECT '00000000-0000-0000-0000-0000000000a1'::uuid $f$;
+CREATE FUNCTION public.can_send_sms(p_user_id uuid, p_max_per_hour integer DEFAULT 5) RETURNS boolean
 LANGUAGE sql AS $f$ SELECT true $f$;
 
 CREATE OR REPLACE FUNCTION public._normalize_cuban_phone(p_phone text)
@@ -412,9 +422,60 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $function$;
 
+
+CREATE OR REPLACE FUNCTION public.notify_ride_status_sms()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_recipient_id UUID; v_phone TEXT; v_sms_enabled BOOLEAN;
+  v_body TEXT; v_event_type TEXT; v_payload JSONB;
+  v_service_key TEXT; v_headers JSONB;
+BEGIN
+  -- 00694: driver_finish_ride walks the missing steps in one go; only 'completed' is news.
+  IF COALESCE(current_setting('app.ride_finish_walk', true), '') = '1' AND NEW.status <> 'completed' THEN
+    RETURN NEW;
+  END IF;
+  CASE NEW.status
+    WHEN 'accepted' THEN v_recipient_id := NEW.customer_id; v_body := 'TriciGo: Un conductor acepto tu viaje.'; v_event_type := 'accepted';
+    WHEN 'arrived_at_pickup' THEN v_recipient_id := NEW.customer_id; v_body := 'TriciGo: Tu conductor llego al punto de recogida.'; v_event_type := 'arrived_at_pickup';
+    -- 00704: a delivery (ride_mode = cargo) gets package copy; its sender is usually not in the car (QA R9-05).
+    WHEN 'completed' THEN v_recipient_id := NEW.customer_id; v_body := CASE WHEN COALESCE(NEW.ride_mode, '') = 'cargo' THEN 'TriciGo: Tu paquete fue entregado. Gracias!' ELSE 'TriciGo: Viaje completado. Gracias!' END; v_event_type := 'completed';
+    WHEN 'canceled' THEN
+      IF NEW.canceled_by = NEW.customer_id THEN
+        IF NEW.driver_id IS NOT NULL THEN
+          v_recipient_id := get_driver_user_id(NEW.driver_id); v_body := 'TriciGo: El pasajero cancelo el viaje.'; v_event_type := 'canceled_by_rider';
+        ELSE RETURN NEW; END IF;
+      ELSE
+        v_recipient_id := NEW.customer_id; v_body := 'TriciGo: Tu viaje fue cancelado.'; v_event_type := 'canceled_by_driver';
+      END IF;
+    ELSE RETURN NEW;
+  END CASE;
+
+  IF v_recipient_id IS NULL THEN RETURN NEW; END IF;
+  SELECT phone, sms_notifications_enabled INTO v_phone, v_sms_enabled FROM users WHERE id = v_recipient_id;
+  IF v_phone IS NULL OR NOT v_sms_enabled THEN RETURN NEW; END IF;
+  IF NOT can_send_sms(v_recipient_id) THEN RETURN NEW; END IF;
+
+  v_service_key := get_service_role_key();
+  IF v_service_key IS NULL OR v_service_key = '' THEN RETURN NEW; END IF;
+
+  v_headers := jsonb_build_object('Content-Type','application/json','apikey',v_service_key,'Authorization','Bearer '||v_service_key);
+  v_payload := jsonb_build_object('user_id',v_recipient_id::text,'phone',v_phone,'body',v_body,'ride_id',NEW.id::text,'event_type',v_event_type);
+
+  PERFORM net.http_post(
+    url := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-sms',
+    headers := v_headers, body := v_payload
+  );
+  RETURN NEW;
+EXCEPTION WHEN OTHERS THEN RETURN NEW;
+END; $function$;
+
 -- As in production: no client executes these.
 REVOKE ALL ON FUNCTION public.handle_new_user(), public.notify_trusted_contacts_on_accept(),
-  public.notify_trusted_contacts_on_complete(), public.notify_trusted_contacts_on_sos() FROM PUBLIC;
+  public.notify_trusted_contacts_on_complete(), public.notify_trusted_contacts_on_sos(), public.notify_ride_status_sms() FROM PUBLIC;
 
 CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
@@ -426,6 +487,8 @@ CREATE TRIGGER trg_notify_trusted_contacts AFTER UPDATE OF status ON public.ride
 CREATE TRIGGER trg_notify_trusted_contacts_complete AFTER UPDATE OF status ON public.rides
   FOR EACH ROW WHEN (((new.status = 'completed'::public.ride_status) AND (old.status <> 'completed'::public.ride_status)))
   EXECUTE FUNCTION public.notify_trusted_contacts_on_complete();
+CREATE TRIGGER trg_sms_ride_status AFTER UPDATE OF status ON public.rides
+  FOR EACH ROW WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION public.notify_ride_status_sms();
 CREATE TRIGGER incident_reports_notify_sos AFTER INSERT ON public.incident_reports
   FOR EACH ROW EXECUTE FUNCTION public.notify_trusted_contacts_on_sos();
 
@@ -453,7 +516,8 @@ BEGIN
     ('handle_new_user', 'c42fa89f6155a50a1cc4198255dd9d77'),
     ('notify_trusted_contacts_on_accept', '0b637c1b98647db4fa5282bdfc23bf0a'),
     ('notify_trusted_contacts_on_complete', '57f54421394181c9cc17bb90c02cb75d'),
-    ('notify_trusted_contacts_on_sos', 'b7cfe2656fe4503faee0987d65f089f3')
+    ('notify_trusted_contacts_on_sos', 'b7cfe2656fe4503faee0987d65f089f3'),
+    ('notify_ride_status_sms', '4e293aec7d8247a2eff0ff1b2e0d9344')
   ) AS w(name, want)
   LEFT JOIN pg_proc p ON p.proname = w.name AND p.pronamespace = 'public'::regnamespace
   WHERE md5(p.prosrc) IS DISTINCT FROM w.want;
