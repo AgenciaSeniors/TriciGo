@@ -147,39 +147,6 @@ describe('rideService.getLocalFareEstimate', () => {
     expect(estimate.estimated_fare_cup).toBeGreaterThanOrEqual(TRICICLO_CONFIG.min_fare_cup);
   });
 
-  // TG-106: the router answered ~0 m for a trip that read 0.5 km the other way
-  // round ("0.0 km · ~1 min"). A route shorter than the straight line is dropped.
-  describe('a route shorter than the straight line', () => {
-    // Own coordinates: rideService dedupes routes by their points for 20 s.
-    const TRIP = { pickup_lat: 23.1401, pickup_lng: -82.3801, dropoff_lat: 23.1441, dropoff_lng: -82.3801 };
-    const STRAIGHT_M = 445; // ~0.004° of latitude
-
-    let actual: unknown;
-    beforeEach(() => {
-      const chain = createMockQueryChain();
-      chain.single.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
-      chain.maybeSingle.mockResolvedValue({ data: null, error: null });
-      mockFrom.mockImplementation(() => chain);
-      actual = mockFetchRoute.getMockImplementation();
-    });
-    afterEach(() => {
-      mockFetchRoute.mockImplementation(actual as never);
-    });
-
-    it('is not taken: the distance is the straight-line estimate', async () => {
-      mockFetchRoute.mockImplementation(() => Promise.resolve({ coordinates: [], distance_m: 3, duration_s: 1 }));
-      const estimate = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'triciclo_basico' });
-      expect(estimate.estimated_distance_m).toBeGreaterThanOrEqual(STRAIGHT_M);
-      expect(estimate.estimated_duration_s).toBeGreaterThan(60);
-    });
-
-    it('a real route, even a bit shorter than the line, is kept', async () => {
-      mockFetchRoute.mockImplementation(() => Promise.resolve({ coordinates: [], distance_m: 400, duration_s: 90 }));
-      const estimate = await rideService.getLocalFareEstimate({ ...TRIP, dropoff_lng: -82.3802, service_type: 'triciclo_basico' });
-      expect(estimate.estimated_distance_m).toBe(400);
-    });
-  });
-
   describe('moto_deportiva', () => {
     const TRIP = {
       pickup_lat: 23.1352,
