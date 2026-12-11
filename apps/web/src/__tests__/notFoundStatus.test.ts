@@ -12,9 +12,16 @@
 // loading.tsx is one too: Next wraps its segment's pages in <Suspense>.
 // ============================================================
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createElement, type ReactNode } from 'react';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { i18n } from '@tricigo/i18n';
+import { renderScreen, screenText } from '@tricigo/screen-test/dom';
+
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => createElement('a', { href }, children),
+}));
 
 // jsdom gives import.meta.url a non-file scheme, so resolve from the test's folder.
 const APP = [resolve(__dirname, '../app'), resolve(process.cwd(), 'src/app'), resolve(process.cwd(), 'apps/web/src/app')].find((p) =>
@@ -41,12 +48,16 @@ describe('not-found pages answer 404', () => {
   });
 
   // Next's default not-found page is in English and titles the tab
-  // "404: This page could not be found.".
-  it('the site has its own not-found page, in Spanish', async () => {
-    const { metadata } = await import('../app/not-found');
+  // "404: This page could not be found.". The site's own page is in the web's
+  // language; its tab title is the server's, in Spanish.
+  it('the site has its own not-found page, in the web language', async () => {
+    const { metadata, default: NotFound } = await import('../app/not-found');
     expect(metadata.title).toBe('Página no encontrada');
-    const page = readFileSync(join(APP, 'not-found.tsx'), 'utf8');
-    expect(page).toContain('No encontramos esta página');
+    await renderScreen(NotFound);
+    expect(screenText()).toContain('No encontramos esta página');
+    await i18n.changeLanguage('en');
+    await renderScreen(NotFound);
+    expect(screenText()).toContain("We couldn't find this page");
   });
 
   it('the blog post page still calls notFound() for a slug that does not exist', () => {

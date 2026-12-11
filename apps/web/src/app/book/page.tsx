@@ -54,13 +54,22 @@ const BookingMap = dynamic(() => import('./BookingMap'), {
   loading: () => <MapLoadingFallback />,
 });
 
-const SERVICE_TYPE_KEYS: { slug: ServiceTypeSlug; abbr: string; label: string; desc: string; icon: string }[] = [
-  { slug: 'triciclo_basico', abbr: 'TC', label: 'Triciclo', desc: 'Econ\u00f3mico', icon: '/images/vehicles/triciclo.png' },
-  { slug: 'moto_standard', abbr: 'MT', label: 'Moto', desc: 'R\u00e1pido', icon: '/images/vehicles/moto.png' },
-  { slug: 'moto_deportiva', abbr: 'MD', label: 'Moto Deportiva', desc: 'Exclusiva', icon: '/images/vehicles/moto_deportiva.png' },
-  { slug: 'auto_standard', abbr: 'AT', label: 'Auto', desc: 'C\u00f3modo', icon: '/images/vehicles/auto.png' },
-  { slug: 'auto_confort', abbr: 'CF', label: 'Confort', desc: 'Premium', icon: '/images/vehicles/confort.png' },
-  { slug: 'mensajeria', abbr: 'DL', label: 'Env\u00edo', desc: 'Delivery', icon: '/images/vehicles/mensajeria.png' },
+// Each service with the keys of its name and its line, and their Spanish defaults.
+const SERVICE_TYPE_KEYS: {
+  slug: ServiceTypeSlug;
+  abbr: string;
+  labelKey: string;
+  defaultLabel: string;
+  descKey: string;
+  defaultDesc: string;
+  icon: string;
+}[] = [
+  { slug: 'triciclo_basico', abbr: 'TC', labelKey: 'book.service_triciclo', defaultLabel: 'Triciclo', descKey: 'book.service_triciclo_desc', defaultDesc: 'Econ\u00f3mico', icon: '/images/vehicles/triciclo.png' },
+  { slug: 'moto_standard', abbr: 'MT', labelKey: 'book.service_moto', defaultLabel: 'Moto', descKey: 'book.service_moto_desc', defaultDesc: 'R\u00e1pido', icon: '/images/vehicles/moto.png' },
+  { slug: 'moto_deportiva', abbr: 'MD', labelKey: 'rider:service_type.moto_deportiva', defaultLabel: 'Moto Deportiva', descKey: 'rider:service_desc.moto_deportiva', defaultDesc: 'Exclusiva', icon: '/images/vehicles/moto_deportiva.png' },
+  { slug: 'auto_standard', abbr: 'AT', labelKey: 'book.service_auto', defaultLabel: 'Auto', descKey: 'book.service_auto_desc', defaultDesc: 'C\u00f3modo', icon: '/images/vehicles/auto.png' },
+  { slug: 'auto_confort', abbr: 'CF', labelKey: 'book.service_confort', defaultLabel: 'Confort', descKey: 'book.service_confort_desc', defaultDesc: 'Premium', icon: '/images/vehicles/confort.png' },
+  { slug: 'mensajeria', abbr: 'DL', labelKey: 'book.service_mensajeria', defaultLabel: 'Env\u00edo', descKey: 'book.service_mensajeria_desc', defaultDesc: 'Delivery', icon: '/images/vehicles/mensajeria.png' },
 ];
 
 type SelectionStep = 'pickup' | 'dropoff' | 'done';
@@ -83,6 +92,11 @@ const CARGO_CAPS_MAX_AGE_MS = 60_000;
 export default function BookPage() {
   const router = useRouter();
   const { t, i18n } = useTranslation('web');
+  /** The name of a service in the page's language. */
+  const serviceLabel = (slug: string): string => {
+    const svc = SERVICE_TYPE_KEYS.find((s) => s.slug === slug);
+    return svc ? t(svc.labelKey, { defaultValue: svc.defaultLabel }) : '';
+  };
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN || '';
 
@@ -1115,11 +1129,11 @@ export default function BookPage() {
         setError(msg);
         void motoDeportivaService.getStatus().then((st) => refreshMotoDeportivaStatus(st));
       } else if (msg.includes('Not authenticated') || msg.includes('Missing')) {
-        setError('Debes iniciar sesión para solicitar un viaje.');
+        setError(t('book.error_auth', { defaultValue: 'Debes iniciar sesión para solicitar un viaje.' }));
       } else if (msg.includes('outside the service area')) {
-        setError('La ubicación está fuera del área de servicio.');
+        setError(t('book.error_outside_area', { defaultValue: 'La ubicación está fuera del área de servicio.' }));
       } else if ((err as { code?: string } | null)?.code === 'VALIDATION_ERROR') {
-        setError('Datos del viaje incompletos. Verifica origen y destino.');
+        setError(t('book.error_incomplete', { defaultValue: 'Datos del viaje incompletos. Verifica origen y destino.' }));
       } else {
         // Friendly message (network/abort/PostgREST) instead of the raw English
         // err.message — getErrorMessage is the canonical helper used across web.
@@ -1172,7 +1186,7 @@ export default function BookPage() {
       <div className="page-container page-container--book">
         <Link
           href="/"
-          aria-label="Volver al inicio"
+          aria-label={t('rides.back_home', { defaultValue: 'Volver al inicio' })}
           style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}
         >
           {t('book.back')}
@@ -1232,7 +1246,7 @@ export default function BookPage() {
               <button
                 type="button"
                 onClick={handleSwapLocations}
-                aria-label="Intercambiar origen y destino"
+                aria-label={t('book.swap_aria', { defaultValue: 'Intercambiar origen y destino' })}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -1314,7 +1328,7 @@ export default function BookPage() {
             type="button"
             onClick={handleResetMap}
             disabled={!pickup && !dropoff}
-            aria-label="Reiniciar selección de mapa"
+            aria-label={t('book.map_reset_aria', { defaultValue: 'Reiniciar selección de mapa' })}
             style={{
               width: '100%',
               marginTop: '0.5rem',
@@ -1448,13 +1462,13 @@ export default function BookPage() {
                           flexShrink: 0,
                         }}
                       />
-                      <span style={{ fontWeight: 600 }}>Parada {idx + 1}:</span>
+                      <span style={{ fontWeight: 600 }}>{t('book.stop_number', { defaultValue: 'Parada {{n}}:', n: idx + 1 })}</span>
                       <span style={{ color: 'var(--text-secondary)' }}>{shownName(wp.label)}</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => { setWaypoints((prev) => prev.filter((_, i) => i !== idx)); setAllEstimates({}); }}
-                      aria-label={`Eliminar parada ${idx + 1}`}
+                      aria-label={t('book.remove_stop_aria', { defaultValue: 'Eliminar parada {{n}}', n: idx + 1 })}
                       style={{
                         background: 'none',
                         border: 'none',
@@ -1592,15 +1606,17 @@ export default function BookPage() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                         <img
                           src={svc.icon}
-                          alt={svc.label}
+                          alt={t(svc.labelKey, { defaultValue: svc.defaultLabel })}
                           style={{ width: 40, height: 40, objectFit: 'contain' }}
                         />
                         <div>
                           <div style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--text-primary)' }}>
-                            {svc.label}
+                            {t(svc.labelKey, { defaultValue: svc.defaultLabel })}
                           </div>
                           <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                            {isMensajeria ? 'Según vehículo' : svc.desc}
+                            {isMensajeria
+                              ? t('rider:delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })
+                              : t(svc.descKey, { defaultValue: svc.defaultDesc })}
                             {pickupEta != null && (
                               <span style={{ color: '#16a34a', fontWeight: 600, marginLeft: 6 }}>
                                 · {t('book.pickup_eta', { min: pickupEta })}
@@ -1726,7 +1742,7 @@ export default function BookPage() {
                     <label htmlFor="delivery-recipient-phone" style={labelStyle}>{t('book.delivery_recipient_phone', { defaultValue: 'Teléfono' })} *</label>
                     <input id="delivery-recipient-phone" type="tel" value={deliveryDetails.recipient_phone}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, recipient_phone: e.target.value }))}
-                      placeholder="+53 5XXXXXXX o 6XXXXXXX"
+                      placeholder={t('book.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                       {...invalidAt('recipient_phone')}
                       style={{ ...inputBase, ...borderAt('recipient_phone', phoneInvalid) }}
                     />
@@ -1782,18 +1798,18 @@ export default function BookPage() {
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
                     <input id={DELIVERY_FIELD_IDS.measures} type="number" value={deliveryDetails.package_length_cm}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_length_cm: e.target.value }))}
-                      placeholder="Largo" min="1" step="1" aria-label="Largo en cm"
+                      placeholder={t('rider:delivery.length', { defaultValue: 'Largo' })} min="1" step="1" aria-label={t('book.delivery_length_aria', { defaultValue: 'Largo en cm' })}
                       {...invalidAt('measures')}
                       style={{ ...inputBase, marginTop: 0, ...borderAt('measures') }}
                     />
                     <input type="number" value={deliveryDetails.package_width_cm}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_width_cm: e.target.value }))}
-                      placeholder="Ancho" min="1" step="1" aria-label="Ancho en cm"
+                      placeholder={t('rider:delivery.width', { defaultValue: 'Ancho' })} min="1" step="1" aria-label={t('book.delivery_width_aria', { defaultValue: 'Ancho en cm' })}
                       style={{ ...inputBase, marginTop: 0, ...borderAt('measures') }}
                     />
                     <input type="number" value={deliveryDetails.package_height_cm}
                       onChange={(e) => setDeliveryDetails(d => ({ ...d, package_height_cm: e.target.value }))}
-                      placeholder="Alto" min="1" step="1" aria-label="Alto en cm"
+                      placeholder={t('rider:delivery.height', { defaultValue: 'Alto' })} min="1" step="1" aria-label={t('book.delivery_height_aria', { defaultValue: 'Alto en cm' })}
                       style={{ ...inputBase, marginTop: 0, ...borderAt('measures') }}
                     />
                   </div>
@@ -1801,10 +1817,10 @@ export default function BookPage() {
                 </div>
                 {/* Instructions */}
                 <div>
-                  <label htmlFor="delivery-instructions" style={labelStyle}>Instrucciones especiales</label>
+                  <label htmlFor="delivery-instructions" style={labelStyle}>{t('rider:ride.special_instructions', { defaultValue: 'Instrucciones especiales' })}</label>
                   <input id="delivery-instructions" type="text" value={deliveryDetails.special_instructions} maxLength={DELIVERY_MAX_INSTRUCTIONS}
                     onChange={(e) => setDeliveryDetails(d => ({ ...d, special_instructions: e.target.value }))}
-                    placeholder="Ej: Tocar timbre, preguntar por Juan..."
+                    placeholder={t('book.delivery_instructions_ph', { defaultValue: 'Ej: Tocar timbre, preguntar por Juan...' })}
                     style={{ ...inputBase, border: '1px solid var(--border)' }}
                   />
                 </div>
@@ -1833,10 +1849,10 @@ export default function BookPage() {
                   </div>
                   <div>
                     <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      Voy con el envío
+                      {t('book.delivery_accompany_title', { defaultValue: 'Voy con el envío' })}
                     </div>
                     <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>
-                      Acompaña tu paquete sin costo adicional
+                      {t('book.delivery_accompany_desc', { defaultValue: 'Acompaña tu paquete sin costo adicional' })}
                     </div>
                   </div>
                 </button>
@@ -1997,7 +2013,7 @@ export default function BookPage() {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash')}
-                    aria-label="Pagar en efectivo"
+                    aria-label={t('book.wallet_short_pay_cash', { defaultValue: 'Pagar en efectivo' })}
                     aria-pressed={paymentMethod === 'cash'}
                     style={{
                       flex: 1,
@@ -2019,7 +2035,7 @@ export default function BookPage() {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('tricicoin')}
-                    aria-label="Pagar con TriciCoin"
+                    aria-label={t('book.pay_tricicoin_aria', { defaultValue: 'Pagar con TriciCoin' })}
                     aria-pressed={paymentMethod === 'tricicoin'}
                     style={{
                       flex: 1,
@@ -2046,7 +2062,7 @@ export default function BookPage() {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('mixed' as PaymentMethod)}
-                    aria-label="Pago mixto"
+                    aria-label={t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
                     aria-pressed={paymentMethod === 'mixed'}
                     style={{
                       flex: 1,
@@ -2149,7 +2165,7 @@ export default function BookPage() {
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  Quitar
+                  {t('book.promo_remove', { defaultValue: 'Quitar' })}
                 </button>
               )) : (
                 <button
@@ -2168,7 +2184,9 @@ export default function BookPage() {
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {promoValidating ? 'Validando...' : 'Aplicar'}
+                  {promoValidating
+                    ? t('book.promo_validating', { defaultValue: 'Validando...' })
+                    : t('rider:ride.apply_promo', { defaultValue: 'Aplicar' })}
                 </button>
               )}
             </div>
@@ -2242,9 +2260,9 @@ export default function BookPage() {
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.5rem', padding: '0 0.25rem' }}>
                         <span style={sectionLabel}>{t('book.seats_you_use', { defaultValue: 'Asientos que ocupas' })}</span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                          <button type="button" onClick={() => setPassengerCount(Math.max(1, passengerCount - 1))} aria-label="Menos asientos" style={stepBtn}>−</button>
+                          <button type="button" onClick={() => setPassengerCount(Math.max(1, passengerCount - 1))} aria-label={t('book.seats_fewer_aria', { defaultValue: 'Menos asientos' })} style={stepBtn}>−</button>
                           <span style={{ minWidth: 20, textAlign: 'center', fontWeight: 700 }}>{shareOcc}</span>
-                          <button type="button" onClick={() => setPassengerCount(Math.min(3, passengerCount + 1))} aria-label="Más asientos" style={stepBtn}>+</button>
+                          <button type="button" onClick={() => setPassengerCount(Math.min(3, passengerCount + 1))} aria-label={t('book.seats_more_aria', { defaultValue: 'Más asientos' })} style={stepBtn}>+</button>
                         </div>
                       </div>
                     )}
@@ -2355,7 +2373,7 @@ export default function BookPage() {
             <button
               onClick={handleRequest}
               disabled={isRequesting || !selectedEstimate}
-              aria-label="Solicitar viaje ahora"
+              aria-label={t('book.request_now_aria', { defaultValue: 'Solicitar viaje ahora' })}
               style={{
                 width: '100%',
                 padding: '1rem',
@@ -2372,7 +2390,7 @@ export default function BookPage() {
               {isRequesting
                 ? t('book.requesting')
                 : selectedEstimate
-                  ? `${t('book.request_ride', { defaultValue: 'Solicitar' })} ${(SERVICE_TYPE_KEYS.find(s => s.slug === serviceType)?.label || '')} · ${formatPrice(displayFareCup, displayFareTrc)}`
+                  ? `${t('book.request_ride', { defaultValue: 'Solicitar' })} ${serviceLabel(serviceType)} · ${formatPrice(displayFareCup, displayFareTrc)}`
                   : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
               }
             </button>
@@ -2433,7 +2451,7 @@ export default function BookPage() {
             {isRequesting
               ? t('book.requesting')
               : selectedEstimate
-                ? `${t('book.request_ride', { defaultValue: 'Solicitar' })} ${(SERVICE_TYPE_KEYS.find(s => s.slug === serviceType)?.label || '')} \u00b7 ${formatPrice(displayFareCup, displayFareTrc)}`
+                ? `${t('book.request_ride', { defaultValue: 'Solicitar' })} ${serviceLabel(serviceType)} \u00b7 ${formatPrice(displayFareCup, displayFareTrc)}`
                 : t('book.request_ride', { defaultValue: 'Solicitar viaje' })
             }
           </button>

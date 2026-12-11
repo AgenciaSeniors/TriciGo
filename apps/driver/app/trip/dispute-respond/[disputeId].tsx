@@ -12,17 +12,18 @@ import { TintedCard } from '@tricigo/ui/TintedCard';
 import { colors } from '@tricigo/theme';
 import type { RideDispute } from '@tricigo/types';
 
-const REASON_LABELS: Record<string, string> = {
-  wrong_fare: 'Tarifa incorrecta',
-  wrong_route: 'Ruta incorrecta',
-  driver_behavior: 'Comportamiento del conductor',
-  vehicle_condition: 'Condición del vehículo',
-  safety_issue: 'Problema de seguridad',
-  unauthorized_charge: 'Cobro no autorizado',
-  service_not_rendered: 'Servicio no prestado',
-  excessive_wait: 'Espera excesiva',
-  lost_item: 'Objeto perdido',
-  other: 'Otro',
+// The dispute reasons the rider can pick, with their Spanish defaults.
+const REASON_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  wrong_fare: { labelKey: 'dispute.reason_wrong_fare', defaultLabel: 'Tarifa incorrecta' },
+  wrong_route: { labelKey: 'dispute.reason_wrong_route', defaultLabel: 'Ruta incorrecta' },
+  driver_behavior: { labelKey: 'dispute.reason_driver_behavior', defaultLabel: 'Comportamiento del conductor' },
+  vehicle_condition: { labelKey: 'dispute.reason_vehicle_condition', defaultLabel: 'Condición del vehículo' },
+  safety_issue: { labelKey: 'dispute.reason_safety_issue', defaultLabel: 'Problema de seguridad' },
+  unauthorized_charge: { labelKey: 'dispute.reason_unauthorized_charge', defaultLabel: 'Cobro no autorizado' },
+  service_not_rendered: { labelKey: 'dispute.reason_service_not_rendered', defaultLabel: 'Servicio no prestado' },
+  excessive_wait: { labelKey: 'dispute.reason_excessive_wait', defaultLabel: 'Espera excesiva' },
+  lost_item: { labelKey: 'dispute.reason_lost_item', defaultLabel: 'Objeto perdido' },
+  other: { labelKey: 'dispute.reason_other', defaultLabel: 'Otro' },
 };
 
 export default function DisputeRespondScreen() {
@@ -61,7 +62,7 @@ export default function DisputeRespondScreen() {
       await disputeService.respondToDispute(disputeId, userId, message.trim(), []);
       setSubmitted(true);
     } catch (err: any) {
-      Alert.alert(t('common.error'), err?.message ?? 'Error');
+      Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
     } finally {
       setSubmitting(false);
     }
@@ -110,7 +111,9 @@ export default function DisputeRespondScreen() {
           {dispute && (
             <View className="mt-3">
               <Text variant="label" color="primary">
-                {REASON_LABELS[dispute.reason] ?? dispute.reason}
+                {REASON_LABELS[dispute.reason]
+                  ? t(REASON_LABELS[dispute.reason]!.labelKey, { defaultValue: REASON_LABELS[dispute.reason]!.defaultLabel })
+                  : dispute.reason}
               </Text>
               {dispute.ride_final_fare_trc != null && (
                 <Text variant="bodySmall" color="primary" className="mt-1">

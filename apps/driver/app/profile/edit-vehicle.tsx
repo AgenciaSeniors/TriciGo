@@ -210,7 +210,7 @@ export default function EditVehicleScreen() {
       if (result.canceled || !result.assets?.[0]) return;
       await applyPickedPhoto(index, result.assets[0]);
     } catch (err) {
-      Alert.alert('Error', isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.generic'));
+      Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.generic'));
     }
   }, [tc, applyPickedPhoto]);
 
@@ -330,7 +330,7 @@ export default function EditVehicleScreen() {
             idx === i ? { ...p, uploading: false, error: tc('errors.generic') } : p,
           ));
           setSaving(false);
-          Alert.alert('Error', tc('errors.generic'));
+          Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), tc('errors.generic'));
           return;
         }
       }
@@ -367,7 +367,7 @@ export default function EditVehicleScreen() {
         [{ text: 'OK', onPress: () => router.back() }],
       );
     } catch (err) {
-      Alert.alert('Error', err instanceof AppError ? err.message : tc('errors.generic'));
+      Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), err instanceof AppError ? err.message : tc('errors.generic'));
     } finally {
       setSaving(false);
     }
@@ -460,7 +460,7 @@ export default function EditVehicleScreen() {
                 label={t('onboarding.vehicle_model', { defaultValue: 'Modelo' })}
                 value={model}
                 onChangeText={setModel}
-                placeholder="Triciclo Eléctrico"
+                placeholder={t('profile.vehicle_model_placeholder', { defaultValue: 'Triciclo Eléctrico' })}
                 variant="light"
               />
               {errors.model ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.model}</Text> : null}
@@ -482,7 +482,7 @@ export default function EditVehicleScreen() {
                     label={t('onboarding.vehicle_color', { defaultValue: 'Color' })}
                     value={color}
                     onChangeText={setColor}
-                    placeholder="Azul"
+                    placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })}
                     variant="light"
                   />
                   {errors.color ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.color}</Text> : null}

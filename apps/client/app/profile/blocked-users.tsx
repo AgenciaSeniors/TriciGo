@@ -77,7 +77,7 @@ export default function BlockedUsersScreen() {
   };
 
   if (error) {
-    return <ErrorState title="Error" description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />;
+    return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />;
   }
 
   return (

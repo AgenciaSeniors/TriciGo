@@ -12,12 +12,14 @@ import { darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from '@tricigo/i18n';
 
 /**
  * Enhanced offline banner with expandable pending actions queue.
  * Shows sync progress and individual mutation status.
  */
 export function OfflineBanner() {
+  const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const [isOnline, setIsOnline] = useState(true);
@@ -75,10 +77,23 @@ export function OfflineBanner() {
           />
           <Text variant="caption" className="font-semibold text-neutral-900 dark:text-yellow-100 flex-1" numberOfLines={1}>
             {processing.isProcessing && processing.currentAction
-              ? `Sincronizando ${processing.currentIndex}/${processing.total}: ${getOfflineActionLabel(processing.currentAction)}...`
+              ? t('offline_banner.syncing_action', {
+                  defaultValue: 'Sincronizando {{current}}/{{total}}: {{action}}...',
+                  current: processing.currentIndex,
+                  total: processing.total,
+                  action: getOfflineActionLabel(processing.currentAction),
+                })
               : !isOnline
-                ? `Sin conexión${pending > 0 ? ` · ${pending} pendiente${pending > 1 ? 's' : ''}` : ''}`
-                : `Sincronizando ${pending} cambio${pending > 1 ? 's' : ''}...`}
+                ? pending > 0
+                  ? t('offline_banner.offline_pending', {
+                      defaultValue: 'Sin conexión · {{count}} pendientes',
+                      count: pending,
+                    })
+                  : t('network.offline', { defaultValue: 'Sin conexión' })
+                : t('offline_banner.syncing_changes', {
+                    defaultValue: 'Sincronizando {{count}} cambios...',
+                    count: pending,
+                  })}
           </Text>
         </View>
         {pending > 0 && (

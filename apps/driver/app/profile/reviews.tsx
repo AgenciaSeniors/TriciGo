@@ -179,7 +179,7 @@ export default function DriverReviewsScreen() {
     </View>
   );
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchReviews(0, true); }} />;
+  if (error) return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchReviews(0, true); }} />;
 
   return (
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>

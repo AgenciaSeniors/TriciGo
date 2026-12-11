@@ -54,28 +54,33 @@ const WEB_RIDES_CSS = `
   }
 `;
 
-const WEB_SERVICE_LABELS: Record<string, string> = {
-  triciclo_basico: 'Triciclo',
-  triciclo_premium: 'Triciclo Premium',
-  triciclo_cargo: 'Triciclo Cargo',
-  moto_standard: 'Moto',
-  moto_deportiva: 'Moto Deportiva',
-  auto_standard: 'Auto',
-  auto_confort: 'Confort',
-  mensajeria: 'Envío',
+// Keys carry their namespace: this file has a common and a rider hook.
+const WEB_SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo_basico: { labelKey: 'rider:service_type.triciclo_basico', defaultLabel: 'Triciclo' },
+  triciclo_premium: { labelKey: 'rider:service_type.triciclo_premium', defaultLabel: 'Triciclo Premium' },
+  triciclo_cargo: { labelKey: 'rider:service_type.triciclo_cargo', defaultLabel: 'Triciclo Cargo' },
+  moto_standard: { labelKey: 'rider:service_type.moto_standard', defaultLabel: 'Moto' },
+  moto_deportiva: { labelKey: 'rider:service_type.moto_deportiva', defaultLabel: 'Moto Deportiva' },
+  auto_standard: { labelKey: 'rider:service_type.auto_standard', defaultLabel: 'Auto' },
+  auto_confort: { labelKey: 'rider:service_type.auto_confort', defaultLabel: 'Confort' },
+  mensajeria: { labelKey: 'rider:delivery_trip.list_label', defaultLabel: 'Envío' },
 };
 
-const WEB_PAYMENT_LABELS: Record<string, string> = {
-  cash: 'Efectivo',
-  tricicoin: 'TriciCoin',
-  mixed: 'Mixto',
-  corporate: 'Corporativo',
+const WEB_PAYMENT_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  cash: { labelKey: 'rider:payment.cash', defaultLabel: 'Efectivo' },
+  tricicoin: { labelKey: 'rider:payment.tricicoin', defaultLabel: 'TriciCoin' },
+  mixed: { labelKey: 'rider:payment.mixed', defaultLabel: 'Mixto' },
+  corporate: { labelKey: 'rider:payment.corporate', defaultLabel: 'Corporativo' },
 };
 
-function webGroupRidesByDate(rides: Ride[]): { label: string; rides: Ride[] }[] {
+function webGroupRidesByDate(
+  rides: Ride[],
+  todayLabel: string,
+  yesterdayLabel: string,
+): { label: string; rides: Ride[] }[] {
   const groups: Map<string, Ride[]> = new Map();
   for (const ride of rides) {
-    const label = getRelativeDay(ride.created_at, 'Hoy', 'Ayer');
+    const label = getRelativeDay(ride.created_at, todayLabel, yesterdayLabel);
     if (!groups.has(label)) groups.set(label, []);
     groups.get(label)!.push(ride);
   }
@@ -176,7 +181,15 @@ function WebRidesScreen() {
     { key: 'canceled', label: t('rider:rides_history.canceled', { defaultValue: 'Cancelados' }) },
   ], [t]);
 
-  const dateGroups = webGroupRidesByDate(rides);
+  const webLabel = (labels: Record<string, { labelKey: string; defaultLabel: string }>, value: string) => {
+    const entry = labels[value];
+    return entry ? t(entry.labelKey, { defaultValue: entry.defaultLabel }) : value;
+  };
+  const dateGroups = webGroupRidesByDate(
+    rides,
+    t('today', { defaultValue: 'Hoy' }),
+    t('yesterday', { defaultValue: 'Ayer' }),
+  );
   let globalCardIdx = 0;
 
   return (
@@ -243,12 +256,18 @@ function WebRidesScreen() {
           <div style={{ textAlign: 'center', padding: '60px 20px', color: c.textSubtle }}>
             <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke={isDark ? '#3A4661' : '#ccc'} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ margin: '0 auto 16px' }}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9L18 10l-2.7-3.6A2 2 0 0013.7 5H10l-2.7 1.4L5 10 2.5 11.1C1.7 11.3 1 12.1 1 13v3c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>
             <div style={{ fontSize: 18, fontWeight: 700, color: c.text, marginBottom: 8 }}>
-              {activeTab === 'all' ? 'Sin viajes todavía' : activeTab === 'completed' ? 'Sin viajes completados' : 'Sin viajes cancelados'}
+              {activeTab === 'all'
+                ? t('rider:rides_history.empty_all_title', { defaultValue: 'Sin viajes todavía' })
+                : activeTab === 'completed'
+                  ? t('rider:rides_history.empty_completed_title', { defaultValue: 'Sin viajes completados' })
+                  : t('rider:rides_history.empty_canceled_title', { defaultValue: 'Sin viajes cancelados' })}
             </div>
             <div style={{ fontSize: 14, color: c.textSubtle, marginBottom: 20 }}>
               {activeTab === 'all'
-                ? 'Cuando completes un viaje, aparecerá aquí con todos los detalles.'
-                : 'No hay viajes con este filtro.'}
+                ? t('rider:rides_history.empty_all_body', {
+                    defaultValue: 'Cuando completes un viaje, aparecerá aquí con todos los detalles.',
+                  })
+                : t('rider:rides_history.empty_filter_body', { defaultValue: 'No hay viajes con este filtro.' })}
             </div>
             {activeTab === 'all' ? (
               <button
@@ -260,7 +279,7 @@ function WebRidesScreen() {
                   fontWeight: 600, cursor: 'pointer',
                 }}
               >
-                Pide tu primer viaje
+                {t('rider:rides_history.request_cta', { defaultValue: 'Pide tu primer viaje' })}
               </button>
             ) : (
               <button
@@ -273,7 +292,7 @@ function WebRidesScreen() {
                   border: '1px solid ' + colors.brand.orange,
                 }}
               >
-                Mostrar todos
+                {t('wallet.show_all', { defaultValue: 'Mostrar todos' })}
               </button>
             )}
           </div>
@@ -345,7 +364,7 @@ function WebRidesScreen() {
                             </div>
                             <div>
                               <div style={{ fontSize: 14, fontWeight: 600, color: c.text, lineHeight: '1.3' }}>
-                                {WEB_SERVICE_LABELS[serviceType] ?? serviceType}
+                                {webLabel(WEB_SERVICE_LABELS, serviceType)}
                               </div>
                               <div style={{ fontSize: 12, color: c.textSubtle, marginTop: 1 }}>
                                 {formatTime(ride.created_at)}
@@ -389,11 +408,11 @@ function WebRidesScreen() {
                           </div>
                           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12, minWidth: 0 }}>
                             <div>
-                              <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>Desde</div>
+                              <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>{t('rider:rides_history.date_from', { defaultValue: 'Desde' })}</div>
                               <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(ride.pickup_address)}</div>
                             </div>
                             <div>
-                              <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>Hasta</div>
+                              <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase' as const, letterSpacing: '0.04em', color: c.textSubtle, marginBottom: 1 }}>{t('rider:rides_history.date_to', { defaultValue: 'Hasta' })}</div>
                               <div style={{ fontSize: 13, fontWeight: 500, color: c.text, lineHeight: '1.3', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shownAddress(ride.dropoff_address)}</div>
                             </div>
                           </div>
@@ -418,7 +437,7 @@ function WebRidesScreen() {
                             {ride.estimated_distance_m != null && ride.estimated_distance_m > 0 && (
                               <span>{(ride.estimated_distance_m / 1000).toFixed(1)} km ·</span>
                             )}
-                            <span>{WEB_PAYMENT_LABELS[ride.payment_method] ?? ride.payment_method}</span>
+                            <span>{webLabel(WEB_PAYMENT_LABELS, ride.payment_method)}</span>
                           </div>
                         </div>
                       </div>

@@ -227,7 +227,7 @@ export default function HelpScreen() {
     );
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchTickets(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchTickets(); }} />;
 
   return (
     <Screen bg="cuban" padded>

@@ -15,17 +15,20 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, corporateService } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 
+// Labels are keys of the web namespace (the same as the form in
+// /profile/corporate), translated where the chips render.
 const SECTORS = [
-  { id: 'tourism', label: 'Turismo' },
-  { id: 'gastronomy', label: 'Gastronomía' },
-  { id: 'health', label: 'Salud' },
-  { id: 'education', label: 'Educación' },
-  { id: 'tech', label: 'Tecnología' },
-  { id: 'logistics', label: 'Logística' },
-  { id: 'other', label: 'Otro' },
+  { id: 'tourism', labelKey: 'corporate_form.sector_tourism', defaultLabel: 'Turismo' },
+  { id: 'gastronomy', labelKey: 'corporate_form.sector_gastronomy', defaultLabel: 'Gastronomía' },
+  { id: 'health', labelKey: 'corporate_form.sector_health', defaultLabel: 'Salud' },
+  { id: 'education', labelKey: 'corporate_form.sector_education', defaultLabel: 'Educación' },
+  { id: 'tech', labelKey: 'corporate_form.sector_tech', defaultLabel: 'Tecnología' },
+  { id: 'logistics', labelKey: 'corporate_form.sector_logistics', defaultLabel: 'Logística' },
+  { id: 'other', labelKey: 'corporate_form.sector_other', defaultLabel: 'Otro' },
 ];
 
 const SIZE_RANGES = [
@@ -37,12 +40,13 @@ const SIZE_RANGES = [
 
 const PAYMENT_OPTIONS: Array<{
   id: 'cash' | 'tricicoin' | 'mixed' | 'card';
-  label: string;
+  labelKey: string;
+  defaultLabel: string;
 }> = [
-  { id: 'cash', label: 'Efectivo' },
-  { id: 'tricicoin', label: 'TriciCoin' },
-  { id: 'mixed', label: 'Mixto' },
-  { id: 'card', label: 'Tarjeta' },
+  { id: 'cash', labelKey: 'corporate_form.payment_cash', defaultLabel: 'Efectivo' },
+  { id: 'tricicoin', labelKey: 'corporate_form.payment_tricicoin', defaultLabel: 'TriciCoin' },
+  { id: 'mixed', labelKey: 'corporate_form.payment_mixed', defaultLabel: 'Mixto' },
+  { id: 'card', labelKey: 'corporate_form.payment_card', defaultLabel: 'Tarjeta' },
 ];
 
 const labelStyle: React.CSSProperties = {
@@ -95,6 +99,7 @@ function Chip({
 
 export default function EmpresasRegistroPage() {
   const router = useRouter();
+  const { t } = useTranslation('web');
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
@@ -179,9 +184,9 @@ export default function EmpresasRegistroPage() {
         }}
       >
         <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
-          Registra tu empresa
+          {t('company_signup.title', { defaultValue: 'Registra tu empresa' })}
         </h1>
-        <p style={{ color: 'var(--text-secondary)' }}>Verificando sesión...</p>
+        <p style={{ color: 'var(--text-secondary)' }}>{t('company_signup.checking_session', { defaultValue: 'Verificando sesión...' })}</p>
       </main>
     );
   }
@@ -205,7 +210,7 @@ export default function EmpresasRegistroPage() {
             color: 'var(--text-primary)',
           }}
         >
-          Solicitud enviada
+          {t('company_signup.sent_title', { defaultValue: 'Solicitud enviada' })}
         </h1>
         <p
           style={{
@@ -215,9 +220,8 @@ export default function EmpresasRegistroPage() {
             marginBottom: '2rem',
           }}
         >
-          Recibimos tu solicitud para <strong>{name}</strong>. Un administrador
-          la revisará en menos de 24 horas hábiles y recibirás una notificación
-          cuando esté aprobada.
+          {t('company_signup.sent_desc_before', { defaultValue: 'Recibimos tu solicitud para' })} <strong>{name}</strong>
+          {t('company_signup.sent_desc_after', { defaultValue: '. Un administrador la revisará en menos de 24 horas hábiles y recibirás una notificación cuando esté aprobada.' })}
         </p>
         <Link
           href="/profile/corporate"
@@ -232,7 +236,7 @@ export default function EmpresasRegistroPage() {
             textDecoration: 'none',
           }}
         >
-          Ver mi solicitud
+          {t('company_signup.view_request', { defaultValue: 'Ver mi solicitud' })}
         </Link>
       </main>
     );
@@ -248,7 +252,7 @@ export default function EmpresasRegistroPage() {
           color: 'var(--text-primary)',
         }}
       >
-        Registra tu empresa
+        {t('company_signup.title', { defaultValue: 'Registra tu empresa' })}
       </h1>
       <p
         style={{
@@ -258,11 +262,9 @@ export default function EmpresasRegistroPage() {
           lineHeight: 1.6,
         }}
       >
-        Llena este formulario para solicitar tu cuenta corporativa TriciGo. Un
-        admin revisa cada solicitud en menos de 24 horas hábiles. Si tienes
-        dudas antes,{' '}
+        {t('company_signup.intro', { defaultValue: 'Llena este formulario para solicitar tu cuenta corporativa TriciGo. Un admin revisa cada solicitud en menos de 24 horas hábiles. Si tienes dudas antes,' })}{' '}
         <Link href="/contact" style={{ color: 'var(--primary)' }}>
-          contáctanos
+          {t('company_signup.contact_us', { defaultValue: 'contáctanos' })}
         </Link>
         .
       </p>
@@ -271,7 +273,7 @@ export default function EmpresasRegistroPage() {
         {/* Company name */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label style={labelStyle} htmlFor="name">
-            Nombre de la empresa *
+            {t('company_signup.name_label', { defaultValue: 'Nombre de la empresa *' })}
           </label>
           <input
             id="name"
@@ -279,7 +281,7 @@ export default function EmpresasRegistroPage() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            placeholder="Ej: Hotel Habana Libre"
+            placeholder={t('company_signup.name_placeholder', { defaultValue: 'Ej: Hotel Habana Libre' })}
             style={inputStyle}
           />
         </div>
@@ -287,21 +289,21 @@ export default function EmpresasRegistroPage() {
         {/* Tax ID */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label style={labelStyle} htmlFor="taxId">
-            ID fiscal / CUIT (opcional)
+            {t('company_signup.tax_id_label', { defaultValue: 'ID fiscal / CUIT (opcional)' })}
           </label>
           <input
             id="taxId"
             type="text"
             value={taxId}
             onChange={(e) => setTaxId(e.target.value)}
-            placeholder="Si tu empresa está registrada"
+            placeholder={t('company_signup.tax_id_placeholder', { defaultValue: 'Si tu empresa está registrada' })}
             style={inputStyle}
           />
         </div>
 
         {/* Sector chips */}
         <div style={{ marginBottom: '1.25rem' }}>
-          <label style={labelStyle}>Sector *</label>
+          <label style={labelStyle}>{t('corporate_form.sector_label', { defaultValue: 'Sector *' })}</label>
           <div
             style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}
           >
@@ -310,7 +312,7 @@ export default function EmpresasRegistroPage() {
                 key={s.id}
                 selected={sector === s.id}
                 onClick={() => setSector(s.id)}
-                label={s.label}
+                label={t(s.labelKey, { defaultValue: s.defaultLabel })}
               />
             ))}
           </div>
@@ -318,7 +320,7 @@ export default function EmpresasRegistroPage() {
 
         {/* Size chips */}
         <div style={{ marginBottom: '1.25rem' }}>
-          <label style={labelStyle}>Cantidad de empleados *</label>
+          <label style={labelStyle}>{t('company_signup.size_label', { defaultValue: 'Cantidad de empleados *' })}</label>
           <div
             style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}
           >
@@ -336,7 +338,7 @@ export default function EmpresasRegistroPage() {
         {/* Contact phone */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label style={labelStyle} htmlFor="phone">
-            Teléfono de contacto *
+            {t('company_signup.phone_label', { defaultValue: 'Teléfono de contacto *' })}
           </label>
           <input
             id="phone"
@@ -344,7 +346,7 @@ export default function EmpresasRegistroPage() {
             value={contactPhone}
             onChange={(e) => setContactPhone(e.target.value)}
             required
-            placeholder="+53 5XXXXXXX o 6XXXXXXX"
+            placeholder={t('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
             style={inputStyle}
           />
         </div>
@@ -352,14 +354,14 @@ export default function EmpresasRegistroPage() {
         {/* Contact email */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label style={labelStyle} htmlFor="email">
-            Correo de contacto (opcional)
+            {t('company_signup.email_label', { defaultValue: 'Correo de contacto (opcional)' })}
           </label>
           <input
             id="email"
             type="email"
             value={contactEmail}
             onChange={(e) => setContactEmail(e.target.value)}
-            placeholder="ceo@empresa.com"
+            placeholder={t('company_signup.email_placeholder', { defaultValue: 'ceo@empresa.com' })}
             style={inputStyle}
           />
         </div>
@@ -367,7 +369,7 @@ export default function EmpresasRegistroPage() {
         {/* Estimated rides */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label style={labelStyle} htmlFor="rides">
-            Viajes estimados por mes (opcional)
+            {t('company_signup.rides_label', { defaultValue: 'Viajes estimados por mes (opcional)' })}
           </label>
           <input
             id="rides"
@@ -375,7 +377,7 @@ export default function EmpresasRegistroPage() {
             min={0}
             value={estimatedRides}
             onChange={(e) => setEstimatedRides(e.target.value)}
-            placeholder="Ej: 80"
+            placeholder={t('company_signup.rides_placeholder', { defaultValue: 'Ej: 80' })}
             style={inputStyle}
           />
         </div>
@@ -391,7 +393,7 @@ export default function EmpresasRegistroPage() {
         >
           <div>
             <label style={labelStyle} htmlFor="hstart">
-              Horario inicio (opcional)
+              {t('company_signup.hours_start_label', { defaultValue: 'Horario inicio (opcional)' })}
             </label>
             <input
               id="hstart"
@@ -403,7 +405,7 @@ export default function EmpresasRegistroPage() {
           </div>
           <div>
             <label style={labelStyle} htmlFor="hend">
-              Horario fin (opcional)
+              {t('company_signup.hours_end_label', { defaultValue: 'Horario fin (opcional)' })}
             </label>
             <input
               id="hend"
@@ -417,7 +419,7 @@ export default function EmpresasRegistroPage() {
 
         {/* Payment chips */}
         <div style={{ marginBottom: '1.25rem' }}>
-          <label style={labelStyle}>Método de pago preferido (opcional)</label>
+          <label style={labelStyle}>{t('company_signup.payment_label', { defaultValue: 'Método de pago preferido (opcional)' })}</label>
           <div
             style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}
           >
@@ -426,7 +428,7 @@ export default function EmpresasRegistroPage() {
                 key={p.id}
                 selected={payment === p.id}
                 onClick={() => setPayment(payment === p.id ? '' : p.id)}
-                label={p.label}
+                label={t(p.labelKey, { defaultValue: p.defaultLabel })}
               />
             ))}
           </div>
@@ -449,20 +451,20 @@ export default function EmpresasRegistroPage() {
               checked={requiresInvoice}
               onChange={(e) => setRequiresInvoice(e.target.checked)}
             />
-            Necesito factura mensual con razón social
+            {t('company_signup.invoice_label', { defaultValue: 'Necesito factura mensual con razón social' })}
           </label>
         </div>
 
         {/* Comments */}
         <div style={{ marginBottom: '1.5rem' }}>
           <label style={labelStyle} htmlFor="comments">
-            Comentarios adicionales (opcional)
+            {t('company_signup.comments_label', { defaultValue: 'Comentarios adicionales (opcional)' })}
           </label>
           <textarea
             id="comments"
             value={comments}
             onChange={(e) => setComments(e.target.value)}
-            placeholder="Cualquier info que nos ayude a entender tu caso"
+            placeholder={t('company_signup.comments_placeholder', { defaultValue: 'Cualquier info que nos ayude a entender tu caso' })}
             rows={4}
             style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }}
           />
@@ -499,7 +501,9 @@ export default function EmpresasRegistroPage() {
             opacity: canSubmit ? 1 : 0.7,
           }}
         >
-          {submitting ? 'Enviando solicitud...' : 'Enviar solicitud'}
+          {submitting
+            ? t('company_signup.submitting', { defaultValue: 'Enviando solicitud...' })
+            : t('corporate_form.submit', { defaultValue: 'Enviar solicitud' })}
         </button>
 
         <p
@@ -510,13 +514,13 @@ export default function EmpresasRegistroPage() {
             textAlign: 'center',
           }}
         >
-          Al enviar aceptas los{' '}
+          {t('company_signup.consent_before', { defaultValue: 'Al enviar aceptas los' })}{' '}
           <Link href="/terms" style={{ color: 'var(--primary)' }}>
-            términos
+            {t('company_signup.consent_terms', { defaultValue: 'términos' })}
           </Link>{' '}
-          y la{' '}
+          {t('company_signup.consent_and', { defaultValue: 'y la' })}{' '}
           <Link href="/privacy" style={{ color: 'var(--primary)' }}>
-            política de privacidad
+            {t('company_signup.consent_privacy', { defaultValue: 'política de privacidad' })}
           </Link>
           .
         </p>

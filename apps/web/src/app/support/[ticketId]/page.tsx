@@ -14,14 +14,6 @@ import type { SupportTicket, TicketMessage } from '@tricigo/types';
 import { cubaTimeZone } from '@tricigo/utils';
 import { redirectToLogin } from '@/lib/loginReturn';
 
-const STATUS_LABELS: Record<string, string> = {
-  open: 'Abierto',
-  in_progress: 'En progreso',
-  waiting_user: 'Esperando tu respuesta',
-  resolved: 'Resuelto',
-  closed: 'Cerrado',
-};
-
 const STATUS_COLORS: Record<string, string> = {
   open: 'var(--info, #3B82F6)',
   in_progress: 'var(--warning, #F59E0B)',
@@ -34,6 +26,14 @@ export default function TicketDetailPage() {
   const { ticketId } = useParams<{ ticketId: string }>();
   const router = useRouter();
   const { t } = useTranslation();
+
+  const STATUS_LABELS: Record<string, string> = {
+    open: t('web:support.status_open', { defaultValue: 'Abierto' }),
+    in_progress: t('web:support.status_in_progress', { defaultValue: 'En progreso' }),
+    waiting_user: t('web:support.status_waiting_you', { defaultValue: 'Esperando tu respuesta' }),
+    resolved: t('web:support.status_resolved', { defaultValue: 'Resuelto' }),
+    closed: t('web:support.status_closed', { defaultValue: 'Cerrado' }),
+  };
 
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -102,7 +102,7 @@ export default function TicketDetailPage() {
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
             Trici<span style={{ color: 'var(--primary)' }}>Go</span>
           </div>
-          <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
+          <p style={{ fontSize: '0.875rem' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
         </div>
       </div>
     );
@@ -115,7 +115,7 @@ export default function TicketDetailPage() {
     <main style={{ maxWidth: 600, margin: '0 auto', display: 'flex', flexDirection: 'column', height: 'calc(100vh - 120px)' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '1rem', borderBottom: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
-        <Link href="/support" style={{ color: 'var(--text-primary)', textDecoration: 'none' }} aria-label="Volver a soporte">
+        <Link href="/support" style={{ color: 'var(--text-primary)', textDecoration: 'none' }} aria-label={t('web:support.back_aria', { defaultValue: 'Volver a soporte' })}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
         </Link>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -185,7 +185,7 @@ export default function TicketDetailPage() {
           <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-tertiary)' }}>
             {/* The key exists in common.json with a {{status}} placeholder —
                 without passing the variable the literal "{{status}}" rendered. */}
-            {t('profile.ticket_closed_message', { status: STATUS_LABELS[status]?.toLowerCase() ?? 'cerrado' })}
+            {t('profile.ticket_closed_message', { status: (STATUS_LABELS[status] ?? status).toLowerCase() })}
           </p>
         </div>
       ) : (
@@ -202,7 +202,7 @@ export default function TicketDetailPage() {
             type="submit"
             disabled={!messageText.trim() || sending}
             style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: messageText.trim() ? 'var(--primary)' : 'var(--border)', color: 'white', cursor: messageText.trim() ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
-            aria-label="Enviar mensaje"
+            aria-label={t('web:support.send_message_aria', { defaultValue: 'Enviar mensaje' })}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
           </button>

@@ -417,7 +417,10 @@ function NativeDriverProfileScreen() {
                   marginRight: 16,
                 }}
                 accessible
-                accessibilityLabel={`Avatar de ${user?.full_name ?? td('common.driver_label')}`}
+                accessibilityLabel={t('ui.avatar.label_named', {
+                  defaultValue: 'Avatar de {{name}}',
+                  name: user?.full_name ?? td('common.driver_label'),
+                })}
               >
                 {/* Decorative initial in a fixed-size circle — lock font
                     scaling so max accessibility text size can't clip it. */}

@@ -120,14 +120,22 @@ function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000
 }
 
 // Service type definitions for web booking
-const WEB_SERVICES: { name: string; desc: string; slug: ServiceTypeSlug; img: any }[] = [
-  { name: 'Triciclo', desc: 'Económico', slug: 'triciclo_basico', img: require('../../assets/vehicles/selection/triciclo.png') },
-  { name: 'Moto', desc: 'Rápido', slug: 'moto_standard', img: require('../../assets/vehicles/selection/moto.png') },
-  { name: 'Moto Deportiva', desc: 'Exclusiva', slug: 'moto_deportiva', img: require('../../assets/vehicles/selection/moto_deportiva.png') },
+// Names and descriptions are keys (service_type.*, service_desc.*) with their Spanish default.
+const WEB_SERVICES: {
+  nameKey: string;
+  defaultName: string;
+  descKey: string;
+  defaultDesc: string;
+  slug: ServiceTypeSlug;
+  img: any;
+}[] = [
+  { nameKey: 'service_type.triciclo_basico', defaultName: 'Triciclo', descKey: 'service_desc.triciclo_basico', defaultDesc: 'Económico', slug: 'triciclo_basico', img: require('../../assets/vehicles/selection/triciclo.png') },
+  { nameKey: 'service_type.moto_standard', defaultName: 'Moto', descKey: 'service_desc.moto_standard', defaultDesc: 'Rápido', slug: 'moto_standard', img: require('../../assets/vehicles/selection/moto.png') },
+  { nameKey: 'service_type.moto_deportiva', defaultName: 'Moto Deportiva', descKey: 'service_desc.moto_deportiva', defaultDesc: 'Exclusiva', slug: 'moto_deportiva', img: require('../../assets/vehicles/selection/moto_deportiva.png') },
   // TODO: dedicated side-view almendrón asset pending. Using selection/auto.png
   // until then (top-down markers/auto_clasico.png looked off in card UI).
-  { name: 'Auto', desc: 'Cómodo', slug: 'auto_standard', img: require('../../assets/vehicles/selection/auto.png') },
-  { name: 'Confort', desc: 'Premium', slug: 'auto_confort', img: require('../../assets/vehicles/selection/confort.png') },
+  { nameKey: 'service_type.auto_standard', defaultName: 'Auto', descKey: 'service_desc.auto_standard', defaultDesc: 'Cómodo', slug: 'auto_standard', img: require('../../assets/vehicles/selection/auto.png') },
+  { nameKey: 'service_type.auto_confort', defaultName: 'Confort', descKey: 'service_desc.auto_confort', defaultDesc: 'Premium', slug: 'auto_confort', img: require('../../assets/vehicles/selection/confort.png') },
   // TG-9 point 5: no "Envío" here. This screen is the app's web build, which is
   // not deployed anywhere, and its delivery form validated and saved the package
   // differently from the app and from tricigo.com/book. Deliveries on the web go
@@ -135,19 +143,19 @@ const WEB_SERVICES: { name: string; desc: string; slug: ServiceTypeSlug; img: an
   // is removed.
 ];
 
-const DELIVERY_VEHICLES: { slug: ServiceTypeSlug; label: string; img: any }[] = [
-  { slug: 'moto_standard', label: 'Moto', img: require('../../assets/vehicles/selection/moto.png') },
-  { slug: 'triciclo_basico', label: 'Triciclo', img: require('../../assets/vehicles/selection/triciclo.png') },
-  { slug: 'auto_standard', label: 'Auto', img: require('../../assets/vehicles/selection/auto.png') },
-  { slug: 'auto_confort', label: 'Confort', img: require('../../assets/vehicles/selection/confort.png') },
+const DELIVERY_VEHICLES: { slug: ServiceTypeSlug; labelKey: string; defaultLabel: string; img: any }[] = [
+  { slug: 'moto_standard', labelKey: 'service_type.moto_standard', defaultLabel: 'Moto', img: require('../../assets/vehicles/selection/moto.png') },
+  { slug: 'triciclo_basico', labelKey: 'service_type.triciclo_basico', defaultLabel: 'Triciclo', img: require('../../assets/vehicles/selection/triciclo.png') },
+  { slug: 'auto_standard', labelKey: 'service_type.auto_standard', defaultLabel: 'Auto', img: require('../../assets/vehicles/selection/auto.png') },
+  { slug: 'auto_confort', labelKey: 'service_type.auto_confort', defaultLabel: 'Confort', img: require('../../assets/vehicles/selection/confort.png') },
 ];
 
 const DELIVERY_CATS = [
-  { value: 'documentos' as PackageCategory, icon: '📄', label: 'Documentos' },
-  { value: 'comida' as PackageCategory, icon: '🍔', label: 'Comida' },
-  { value: 'paquete_pequeno' as PackageCategory, icon: '📦', label: 'Pequeño' },
-  { value: 'paquete_grande' as PackageCategory, icon: '📫', label: 'Grande' },
-  { value: 'fragil' as PackageCategory, icon: '⚠️', label: 'Frágil' },
+  { value: 'documentos' as PackageCategory, icon: '📄', labelKey: 'delivery.category_documents', defaultLabel: 'Documentos' },
+  { value: 'comida' as PackageCategory, icon: '🍔', labelKey: 'delivery.web_category_food', defaultLabel: 'Comida' },
+  { value: 'paquete_pequeno' as PackageCategory, icon: '📦', labelKey: 'delivery.web_category_small', defaultLabel: 'Pequeño' },
+  { value: 'paquete_grande' as PackageCategory, icon: '📫', labelKey: 'delivery.web_category_large', defaultLabel: 'Grande' },
+  { value: 'fragil' as PackageCategory, icon: '⚠️', labelKey: 'delivery.category_fragile', defaultLabel: 'Frágil' },
 ];
 
 type WebSelectionStep = 'pickup' | 'dropoff' | 'done';
@@ -192,10 +200,10 @@ const WEB_SEARCHING_CSS = `
 // TG-70: no message claims drivers are looking at the request. This panel has
 // no offer-stats poll, so it cannot know.
 const WEB_SEARCH_MESSAGES = [
-  'Buscando el mejor conductor para ti...',
-  'Verificando conductores cercanos...',
-  'Ampliando el radio de búsqueda...',
-  'Ningún conductor aceptó todavía. Seguimos buscando...',
+  { msgKey: 'home.searching_best', defaultMsg: 'Buscando el mejor conductor para ti...' },
+  { msgKey: 'home.web_search_checking', defaultMsg: 'Verificando conductores cercanos...' },
+  { msgKey: 'home.web_search_expanding', defaultMsg: 'Ampliando el radio de búsqueda...' },
+  { msgKey: 'home.few_drivers', defaultMsg: 'Ningún conductor aceptó todavía. Seguimos buscando...' },
 ];
 
 /* ── Premium Web Searching State ── */
@@ -215,6 +223,7 @@ function WebSearchingState({
   font: { fontFamily: string };
   paymentMethod: string;
 }) {
+  const { t } = useTranslation('rider');
   const [searchPhase, setSearchPhase] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
 
@@ -272,7 +281,8 @@ function WebSearchingState({
     elapsedSeconds: elapsedSec,
   });
 
-  const searchMessage = WEB_SEARCH_MESSAGES[searchPhase] ?? WEB_SEARCH_MESSAGES[0];
+  const searchEntry = WEB_SEARCH_MESSAGES[searchPhase] ?? WEB_SEARCH_MESSAGES[0];
+  const searchMessage = searchEntry ? t(searchEntry.msgKey, { defaultValue: searchEntry.defaultMsg }) : '';
   const fmtCUP = (v: number) => `${Math.round(v).toLocaleString('es-CU')} CUP`;
   const fmtPrice = (cupAmount: number, trcAmount?: number) =>
     paymentMethod === 'tricicoin' ? formatTRC(trcAmount ?? cupAmount) : fmtCUP(cupAmount);
@@ -320,10 +330,12 @@ function WebSearchingState({
         {/* Header */}
         <div style={{ animation: 'ws-fadeIn 0.3s ease both' }}>
           <div style={{ fontSize: 11, fontWeight: 600, color: c.textFaint, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 4 }}>
-            {serviceType === 'mensajeria' ? 'Seguimiento de envío' : 'Seguimiento de viaje'}
+            {serviceType === 'mensajeria'
+              ? t('home.web_tracking_delivery', { defaultValue: 'Seguimiento de envío' })
+              : t('home.web_tracking_ride', { defaultValue: 'Seguimiento de viaje' })}
           </div>
           <div style={{ fontSize: 22, fontWeight: 800, color: c.text, letterSpacing: '-0.02em' }}>
-            ¡Viaje solicitado!
+            {t('home.web_ride_requested', { defaultValue: '¡Viaje solicitado!' })}
           </div>
         </div>
 
@@ -368,10 +380,10 @@ function WebSearchingState({
             }}>
               <div style={{ fontSize: 28, marginBottom: 8 }}>&#10003;</div>
               <div style={{ fontSize: 18, fontWeight: 800, color: '#15803d', marginBottom: 4 }}>
-                Conductor encontrado!
+                {t('searching.accepted_title', { defaultValue: '¡Conductor encontrado!' })}
               </div>
               <div style={{ fontSize: 14, color: '#16a34a', marginBottom: 12 }}>
-                {acceptedDriver.name} va en camino
+                {t('searching.accepted_subtitle', { defaultValue: '{{name}} va en camino', name: acceptedDriver.name })}
               </div>
               <div style={{
                 display: 'flex', alignItems: 'center', gap: 10,
@@ -388,7 +400,9 @@ function WebSearchingState({
                 </div>
                 <div style={{ flex: 1, textAlign: 'left' as const }}>
                   <div style={{ fontWeight: 700, fontSize: 14, color: '#1a1a1a' }}>{acceptedDriver.name}</div>
-                  <div style={{ fontSize: 12, color: '#6b7280' }}>{formatRating(acceptedDriver.rating, 'Nuevo')}</div>
+                  <div style={{ fontSize: 12, color: '#6b7280' }}>
+                    {formatRating(acceptedDriver.rating, t('common:rating_new', { defaultValue: 'Nuevo' }))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -409,7 +423,10 @@ function WebSearchingState({
                   animation: 'ws-pulse 2s ease-in-out infinite',
                 }} />
                 <span style={{ fontSize: 13, fontWeight: 600, color: c.text }}>
-                  {searchingDrivers.length} {searchingDrivers.length === 1 ? 'conductor revisando' : 'conductores revisando'}
+                  {t('home.web_drivers_reviewing', {
+                    defaultValue: '{{count}} conductores revisando',
+                    count: searchingDrivers.length,
+                  })}
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' as const }}>
@@ -433,7 +450,9 @@ function WebSearchingState({
                     <span style={{ fontSize: 12, fontWeight: 500, color: c.text }}>
                       {d.name.split(' ')[0]}
                     </span>
-                    <span style={{ fontSize: 11, color: c.textFaint }}>{formatRating(d.rating, 'Nuevo')}</span>
+                    <span style={{ fontSize: 11, color: c.textFaint }}>
+                      {formatRating(d.rating, t('common:rating_new', { defaultValue: 'Nuevo' }))}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -441,7 +460,7 @@ function WebSearchingState({
           )}
 
           <div style={{ fontSize: 15, fontWeight: 700, color: c.text, textAlign: 'center' as const, marginBottom: 4 }}>
-            {acceptedDriver ? '' : 'Buscando conductor'}
+            {acceptedDriver ? '' : t('home.web_step_searching', { defaultValue: 'Buscando conductor' })}
           </div>
           {!acceptedDriver && (
           <div key={searchPhase} style={{
@@ -459,9 +478,13 @@ function WebSearchingState({
               textAlign: 'center' as const,
               animation: 'ws-fadeIn 0.3s ease both',
             }}>
-              <strong style={{ color: c.text }}>Está tardando más de lo normal.</strong>{' '}
-              Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados.
-              Puedes esperar o cancelar sin costo.
+              <strong style={{ color: c.text }}>
+                {t('home.long_wait_title', { defaultValue: 'Está tardando más de lo normal' })}.
+              </strong>{' '}
+              {t('home.long_wait_body', {
+                defaultValue:
+                  'Ampliamos la búsqueda a toda la ciudad y avisamos a los conductores desconectados. Puedes esperar o cancelar sin costo.',
+              })}
             </div>
           )}
 
@@ -483,7 +506,11 @@ function WebSearchingState({
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 11, color: c.textFaint }}>
               <span>{Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, '0')}</span>
-              <span>{webWait.progress === 'sweep' ? 'Buscando' : 'Espera habitual 2:00'}</span>
+              <span>
+                {webWait.progress === 'sweep'
+                  ? t('ride.step_searching', { defaultValue: 'Buscando' })
+                  : t('home.web_typical_wait', { defaultValue: 'Espera habitual 2:00' })}
+              </span>
             </div>
           </div>
         </div>
@@ -494,10 +521,10 @@ function WebSearchingState({
           padding: 16, animation: 'ws-fadeIn 0.4s ease both 0.1s',
         }}>
           {[
-            { label: 'Buscando conductor', active: true },
-            { label: 'Conductor asignado', active: false },
-            { label: 'En camino a recogerte', active: false },
-            { label: 'Viaje en curso', active: false },
+            { label: t('home.web_step_searching', { defaultValue: 'Buscando conductor' }), active: true },
+            { label: t('notifications.type_driver_assigned', { defaultValue: 'Conductor asignado' }), active: false },
+            { label: t('home.web_step_en_route', { defaultValue: 'En camino a recogerte' }), active: false },
+            { label: t('home.web_step_in_progress', { defaultValue: 'Viaje en curso' }), active: false },
           ].map((step, idx) => (
             <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, paddingBottom: idx < 3 ? 12 : 0 }}>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 24, flexShrink: 0 }}>
@@ -546,11 +573,11 @@ function WebSearchingState({
             </div>
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
-                <div style={{ fontSize: 10, fontWeight: 600, color: c.textFaint, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 2 }}>Desde</div>
+                <div style={{ fontSize: 10, fontWeight: 600, color: c.textFaint, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 2 }}>{t('rides_history.date_from', { defaultValue: 'Desde' })}</div>
                 <div style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: '1.4' }}>{shownAddress(pickupAddress) || 'Origen'}</div>
               </div>
               <div>
-                <div style={{ fontSize: 10, fontWeight: 600, color: c.textFaint, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 2 }}>Hasta</div>
+                <div style={{ fontSize: 10, fontWeight: 600, color: c.textFaint, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 2 }}>{t('rides_history.date_to', { defaultValue: 'Hasta' })}</div>
                 <div style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: '1.4' }}>{shownAddress(dropoffAddress) || 'Destino'}</div>
               </div>
             </div>
@@ -565,7 +592,9 @@ function WebSearchingState({
             animation: 'ws-fadeIn 0.4s ease both 0.2s',
           }}>
             <div>
-              <div style={{ fontSize: 13, color: c.textMuted, fontWeight: 500 }}>Tarifa estimada</div>
+              <div style={{ fontSize: 13, color: c.textMuted, fontWeight: 500 }}>
+                {t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}
+              </div>
               {selectedEstimate.estimated_distance_m && (
                 <div style={{ fontSize: 11, color: c.textFaint, marginTop: 2 }}>
                   {(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km
@@ -583,13 +612,17 @@ function WebSearchingState({
             padding: 14, borderRadius: 12, border: `1px solid ${colors.brand.orange}`,
             background: 'rgba(255,77,0,0.06)', animation: 'ws-fadeIn 0.3s ease both',
           }}>
-            <div style={{ fontWeight: 700, fontSize: 14, color: c.text }}>La Moto Deportiva no respondió</div>
-            <div style={{ fontSize: 12, color: c.textMuted, margin: '4px 0 10px' }}>Puedes pedir una Moto normal con el mismo destino.</div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: c.text }}>
+              {t('moto_deportiva.fallback_title', { defaultValue: 'La Moto Deportiva no respondió' })}
+            </div>
+            <div style={{ fontSize: 12, color: c.textMuted, margin: '4px 0 10px' }}>
+              {t('moto_deportiva.fallback_body', { defaultValue: 'Puedes pedir una Moto normal con el mismo destino.' })}
+            </div>
             <button onClick={onSwitchToMoto} style={{
               width: '100%', padding: '10px 16px', borderRadius: 10, border: 'none',
               background: colors.brand.orange, color: '#fff', fontWeight: 700, fontSize: 14, cursor: 'pointer', ...font,
             }}>
-              Cambiar a Moto
+              {t('moto_deportiva.fallback_cta', { defaultValue: 'Cambiar a Moto' })}
             </button>
           </div>
         )}
@@ -606,7 +639,7 @@ function WebSearchingState({
         onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#ef4444'; e.currentTarget.style.color = '#ef4444'; }}
         onMouseLeave={(e) => { e.currentTarget.style.borderColor = c.border; e.currentTarget.style.color = c.textMuted; }}
         >
-          Cancelar búsqueda
+          {t('ride.cancel_search_confirm', { defaultValue: 'Cancelar búsqueda' })}
         </button>
 
         {/* Live indicator */}
@@ -619,7 +652,7 @@ function WebSearchingState({
             width: 8, height: 8, borderRadius: '50%', background: '#22c55e',
             animation: 'ws-pulse 2s ease-in-out infinite',
           }} />
-          Búsqueda en tiempo real
+          {t('home.web_live_search', { defaultValue: 'Búsqueda en tiempo real' })}
         </div>
       </div>
     </div>
@@ -962,7 +995,11 @@ function WebHomeScreen() {
         setPromoResult({ valid: false, discount: 0, error: msgs[result.error || 'invalid'] || t('ride.promo_error_invalid', { defaultValue: 'Código no válido' }) });
       }
     } catch {
-      setPromoResult({ valid: false, discount: 0, error: 'Error al validar código' });
+      setPromoResult({
+        valid: false,
+        discount: 0,
+        error: t('ride.promo_error_generic', { defaultValue: 'Error al validar código' }),
+      });
     } finally {
       setPromoValidating(false);
     }
@@ -988,8 +1025,14 @@ function WebHomeScreen() {
     }
 
     if (serviceType === 'mensajeria') {
-      if (!deliveryName.trim()) { setError('Ingresa el nombre del destinatario'); return; }
-      if (!deliveryPhone.trim() || !/^\+?[\d\s-]{6,}$/.test(deliveryPhone.trim())) { setError('Ingresa un teléfono válido'); return; }
+      if (!deliveryName.trim()) {
+        setError(t('delivery.web_recipient_required', { defaultValue: 'Ingresa el nombre del destinatario' }));
+        return;
+      }
+      if (!deliveryPhone.trim() || !/^\+?[\d\s-]{6,}$/.test(deliveryPhone.trim())) {
+        setError(t('delivery.web_phone_required', { defaultValue: 'Ingresa un teléfono válido' }));
+        return;
+      }
     }
     setIsRequesting(true);
     setError(null);
@@ -1010,7 +1053,12 @@ function WebHomeScreen() {
         const oldFare = selectedEstimate.estimated_fare_cup;
         const newFare = reEstimated.estimated_fare_cup;
         if (oldFare > 0 && Math.abs(newFare - oldFare) / oldFare > 0.05) {
-          setError(`El precio se actualizó a ${newFare.toLocaleString()} CUP. Revisa y confirma de nuevo.`);
+          setError(
+            t('home.web_price_updated', {
+              defaultValue: 'El precio se actualizó a {{amount}} CUP. Revisa y confirma de nuevo.',
+              amount: newFare.toLocaleString(),
+            }),
+          );
           setIsRequesting(false);
           return;
         }
@@ -1086,8 +1134,10 @@ function WebHomeScreen() {
       } else if ((err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID') {
         setError(deliveryDetailsErrorText(err, (key, options) => t(key, options)));
       } else if (isNetworkError(err)) setError(getErrorMessage(err));
-      else if (msg.includes('Not authenticated')) setError('Debes iniciar sesión.');
-      else if (msg.includes('outside the service area')) setError('Ubicación fuera del área de servicio.');
+      else if (msg.includes('Not authenticated')) setError(t('home.web_sign_in_required', { defaultValue: 'Debes iniciar sesión.' }));
+      else if (msg.includes('outside the service area')) {
+        setError(t('home.web_outside_area', { defaultValue: 'Ubicación fuera del área de servicio.' }));
+      }
       else setError(`Error: ${msg}`);
     } finally {
       setIsRequesting(false);
@@ -1146,7 +1196,11 @@ function WebHomeScreen() {
     } catch (err) {
       // Already closed server-side is fine; any other failure keeps the search on screen.
       if ((err as { code?: string } | null)?.code !== 'RIDE_ALREADY_CLOSED') {
-        window.alert('No se pudo cancelar el viaje. Verifica tu conexión e intenta de nuevo.');
+        window.alert(
+          t('home.web_cancel_failed', {
+            defaultValue: 'No se pudo cancelar el viaje. Verifica tu conexión e intenta de nuevo.',
+          }),
+        );
         return;
       }
     }
@@ -1169,7 +1223,7 @@ function WebHomeScreen() {
         } catch { /* fallback */ }
         handleSetPickup({ address, latitude: loc.latitude, longitude: loc.longitude });
       },
-      () => setError('No se pudo obtener tu ubicación'),
+      () => setError(t('ride.location_error', { defaultValue: 'No se pudo obtener tu ubicación' })),
       { enableHighAccuracy: true, timeout: 10000 },
     );
   };
@@ -1260,10 +1314,10 @@ function WebHomeScreen() {
             {/* Header */}
             <div style={{ marginBottom: 20 }}>
               <h2 style={{ fontSize: 22, fontWeight: 800, color: c.text, margin: 0 }}>
-                Solicita tu viaje
+                {t('home.web_request_title', { defaultValue: 'Solicita tu viaje' })}
               </h2>
               <p style={{ fontSize: 13, color: c.textFaint, margin: '4px 0 0' }}>
-                Selecciona origen y destino
+                {t('home.web_request_subtitle', { defaultValue: 'Selecciona origen y destino' })}
               </p>
             </div>
 
@@ -1271,7 +1325,7 @@ function WebHomeScreen() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
               <div style={{ position: 'relative', zIndex: 30 }}>
                 <WebAddressInput
-                  placeholder="Origen — ¿Dónde te recogemos?"
+                  placeholder={t('home.web_pickup_placeholder', { defaultValue: 'Origen — ¿Dónde te recogemos?' })}
                   value={shownAddress(pickupAddress)}
                   onSelect={handleSetPickup}
                   onClear={() => { setPickup(null); setPickupAddress(''); setAllEstimates({}); setSelectionStep('pickup'); }}
@@ -1294,7 +1348,7 @@ function WebHomeScreen() {
 
               <div style={{ position: 'relative', zIndex: 20 }}>
                 <WebAddressInput
-                  placeholder="Destino — ¿A dónde vas?"
+                  placeholder={t('home.web_dropoff_placeholder', { defaultValue: 'Destino — ¿A dónde vas?' })}
                   value={shownAddress(dropoffAddress)}
                   onSelect={handleSetDropoff}
                   onClear={() => { setDropoff(null); setDropoffAddress(''); setAllEstimates({}); setSelectionStep('dropoff'); }}
@@ -1317,7 +1371,10 @@ function WebHomeScreen() {
                    ride and the history-driven dropdown takes over. */}
               {(savedLocations?.length ?? 0) === 0 && (recentAddresses?.length ?? 0) === 0 && (
                 <p style={{ fontSize: 11, color: c.textFaint, marginTop: -4, marginBottom: 0, paddingLeft: 2 }}>
-                  💡 Escribe una calle, esquina o lugar conocido — verás sugerencias al tipear.
+                  💡{' '}
+                  {t('home.web_search_hint', {
+                    defaultValue: 'Escribe una calle, esquina o lugar conocido — verás sugerencias al tipear.',
+                  })}
                 </p>
               )}
             </div>
@@ -1326,7 +1383,7 @@ function WebHomeScreen() {
             <Pressable onPress={handleUseMyLocation} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, marginBottom: 12 }}>
               <Ionicons name="locate" size={18} color={colors.brand.orange} />
               <Text style={{ fontSize: 13, color: colors.brand.orange, fontWeight: '600', marginLeft: 8, ...font }}>
-                Usar mi ubicación
+                {t('ride.use_my_location', { defaultValue: 'Usar mi ubicación' })}
               </Text>
             </Pressable>
 
@@ -1351,7 +1408,7 @@ function WebHomeScreen() {
                 )}
                 {hasBothLocations && (
                   <button onClick={handleReset} type="button" style={{ padding: '6px 12px', borderRadius: 20, border: `1px solid ${c.border}`, backgroundColor: c.panel, fontSize: 12, color: c.textMuted, cursor: 'pointer' }}>
-                    Limpiar
+                    {t('home.web_clear', { defaultValue: 'Limpiar' })}
                   </button>
                 )}
               </div>
@@ -1368,7 +1425,7 @@ function WebHomeScreen() {
             {/* ═══ Service cards ═══ */}
             <div style={{ marginBottom: 16 }}>
               <p style={{ fontSize: 13, fontWeight: 600, color: c.textMuted, marginBottom: 8 }}>
-                Elige tu servicio
+                {t('home.web_choose_service', { defaultValue: 'Elige tu servicio' })}
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, opacity: hasBothLocations ? 1 : 0.5, pointerEvents: hasBothLocations ? 'auto' : 'none' }}>
                 {WEB_SERVICES.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
@@ -1396,9 +1453,13 @@ function WebHomeScreen() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                         <Image source={svc.img} style={{ width: 40, height: 40 }} resizeMode="contain" />
                         <div>
-                          <div style={{ fontWeight: 600, fontSize: 14, color: c.text }}>{svc.name}</div>
+                          <div style={{ fontWeight: 600, fontSize: 14, color: c.text }}>
+                            {t(svc.nameKey, { defaultValue: svc.defaultName })}
+                          </div>
                           <div style={{ fontSize: 11, color: c.textFaint, marginTop: 2 }}>
-                            {isMensajeria ? 'Según vehículo' : svc.desc}
+                            {isMensajeria
+                              ? t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })
+                              : t(svc.descKey, { defaultValue: svc.defaultDesc })}
                           </div>
                         </div>
                       </div>
@@ -1443,10 +1504,12 @@ function WebHomeScreen() {
                              state, so hitting this branch means we have a
                              definitive no-estimate answer. Say so. */
                           <div
-                            title="Este servicio no está disponible para el trayecto seleccionado"
+                            title={t('home.web_service_unavailable_hint', {
+                              defaultValue: 'Este servicio no está disponible para el trayecto seleccionado',
+                            })}
                             style={{ fontSize: 11, color: c.textFaint, fontStyle: 'italic' }}
                           >
-                            No disponible
+                            {t('home.web_not_available', { defaultValue: 'No disponible' })}
                           </div>
                         )}
                       </div>
@@ -1462,14 +1525,20 @@ function WebHomeScreen() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                   <span style={{ fontSize: 20 }}>📦</span>
                   <div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: c.text }}>Datos del envío</div>
-                    <div style={{ fontSize: 11, color: c.textFaint }}>Completa los datos del destinatario</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: c.text }}>
+                      {t('delivery.details', { defaultValue: 'Datos del envío' })}
+                    </div>
+                    <div style={{ fontSize: 11, color: c.textFaint }}>
+                      {t('delivery.web_recipient_hint', { defaultValue: 'Completa los datos del destinatario' })}
+                    </div>
                   </div>
                 </div>
 
                 {/* Delivery vehicle selector */}
                 <div style={{ marginBottom: 10 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>Vehículo *</label>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
+                    {t('delivery.web_vehicle_label', { defaultValue: 'Vehículo *' })}
+                  </label>
                   <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
                     {DELIVERY_VEHICLES.map((v) => {
                       const sel = deliveryVehicle === v.slug;
@@ -1477,7 +1546,9 @@ function WebHomeScreen() {
                         <button key={v.slug} type="button" onClick={() => { setDeliveryVehicle(v.slug); setAllEstimates({}); }}
                           style={{ flex: 1, padding: '8px 6px', borderRadius: 10, border: sel ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`, background: sel ? c.cardSel : c.panel, cursor: 'pointer', textAlign: 'center' }}>
                           <Image source={v.img} style={{ width: 28, height: 28, marginBottom: 2 }} resizeMode="contain" />
-                          <div style={{ fontSize: 11, fontWeight: sel ? 700 : 500, color: sel ? colors.brand.orange : c.textMuted }}>{v.label}</div>
+                          <div style={{ fontSize: 11, fontWeight: sel ? 700 : 500, color: sel ? colors.brand.orange : c.textMuted }}>
+                            {t(v.labelKey, { defaultValue: v.defaultLabel })}
+                          </div>
                         </button>
                       );
                     })}
@@ -1486,8 +1557,11 @@ function WebHomeScreen() {
 
                 {/* Recipient name */}
                 <div style={{ marginBottom: 8 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>Destinatario *</label>
-                  <input type="text" value={deliveryName} onChange={(e) => setDeliveryName(e.target.value)} placeholder="Nombre completo"
+                  <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
+                    {t('delivery.web_recipient_label', { defaultValue: 'Destinatario *' })}
+                  </label>
+                  <input type="text" value={deliveryName} onChange={(e) => setDeliveryName(e.target.value)}
+                    placeholder={t('common:profile.name', { defaultValue: 'Nombre completo' })}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, marginTop: 4, boxSizing: 'border-box', outline: 'none', background: c.inputBg, color: c.text }} />
                 </div>
 
@@ -1503,8 +1577,11 @@ function WebHomeScreen() {
                   const phoneShowError = deliveryPhone.length > 0 && !phoneLooksValid;
                   return (
                     <div style={{ marginBottom: 8 }}>
-                      <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>Teléfono *</label>
-                      <input type="tel" value={deliveryPhone} onChange={(e) => setDeliveryPhone(e.target.value)} placeholder="+53 5XXXXXXX o 6XXXXXXX"
+                      <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
+                        {t('delivery.web_phone_label', { defaultValue: 'Teléfono *' })}
+                      </label>
+                      <input type="tel" value={deliveryPhone} onChange={(e) => setDeliveryPhone(e.target.value)}
+                        placeholder={t('common:contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                         style={{
                           width: '100%', padding: '8px 10px', borderRadius: 8,
                           border: phoneShowError ? '1px solid #ef4444' : `1px solid ${c.border}`,
@@ -1513,7 +1590,9 @@ function WebHomeScreen() {
                         }} />
                       {phoneShowError && (
                         <p style={{ fontSize: 11, color: isDark ? '#fca5a5' : '#b91c1c', marginTop: 4 }}>
-                          Usa formato internacional con +: ej. +5356622516
+                          {t('delivery.web_phone_format_hint', {
+                            defaultValue: 'Usa formato internacional con +: ej. +5356622516',
+                          })}
                         </p>
                       )}
                     </div>
@@ -1522,14 +1601,16 @@ function WebHomeScreen() {
 
                 {/* Package category */}
                 <div style={{ marginBottom: 8 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>Tipo de paquete</label>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
+                    {t('delivery.web_package_type', { defaultValue: 'Tipo de paquete' })}
+                  </label>
                   <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
                     {DELIVERY_CATS.map((cat) => {
                       const sel = deliveryCategory === cat.value;
                       return (
                         <button key={cat.value} type="button" onClick={() => setDeliveryCategory(cat.value)}
                           style={{ padding: '6px 10px', borderRadius: 8, border: sel ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`, background: sel ? c.cardSel : c.panel, cursor: 'pointer', fontSize: 12, color: c.text }}>
-                          {cat.icon} {cat.label}
+                          {cat.icon} {t(cat.labelKey, { defaultValue: cat.defaultLabel })}
                         </button>
                       );
                     })}
@@ -1538,15 +1619,20 @@ function WebHomeScreen() {
 
                 {/* Instructions */}
                 <div style={{ marginBottom: 8 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>Instrucciones</label>
-                  <input type="text" value={deliveryInstructions} onChange={(e) => setDeliveryInstructions(e.target.value)} maxLength={DELIVERY_MAX_INSTRUCTIONS} placeholder="Instrucciones especiales"
+                  <label style={{ fontSize: 12, fontWeight: 600, color: c.textMuted }}>
+                    {t('delivery.web_instructions_label', { defaultValue: 'Instrucciones' })}
+                  </label>
+                  <input type="text" value={deliveryInstructions} onChange={(e) => setDeliveryInstructions(e.target.value)} maxLength={DELIVERY_MAX_INSTRUCTIONS}
+                    placeholder={t('ride.special_instructions', { defaultValue: 'Instrucciones especiales' })}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, marginTop: 4, boxSizing: 'border-box', outline: 'none', background: c.inputBg, color: c.text }} />
                 </div>
 
                 {/* Client accompanies toggle */}
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer', color: c.text }}>
                   <input type="checkbox" checked={clientAccompanies} onChange={(e) => setClientAccompanies(e.target.checked)} />
-                  <span style={{ fontWeight: 500 }}>Voy con el envío</span>
+                  <span style={{ fontWeight: 500 }}>
+                    {t('delivery.web_accompany', { defaultValue: 'Voy con el envío' })}
+                  </span>
                 </label>
               </div>
             )}
@@ -1560,13 +1646,15 @@ function WebHomeScreen() {
             }}>
               {!selectedEstimate && (
                 <p style={{ textAlign: 'center', fontSize: 13, color: c.textFaint, margin: 0, padding: '8px 0' }}>
-                  Selecciona origen y destino para ver el estimado
+                  {t('home.web_estimate_hint', { defaultValue: 'Selecciona origen y destino para ver el estimado' })}
                 </p>
               )}
               {selectedEstimate && (
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                    <span style={{ fontSize: 13, color: c.textMuted }}>Tarifa estimada</span>
+                    <span style={{ fontSize: 13, color: c.textMuted }}>
+                      {t('ride.estimated_fare', { defaultValue: 'Tarifa estimada' })}
+                    </span>
                     <div style={{ textAlign: 'right' }}>
                       {webDiscount > 0 ? (
                         <>
@@ -1602,20 +1690,29 @@ function WebHomeScreen() {
                   )}
                   {(selectedEstimate.surge_multiplier || 0) > 1 && (
                     <span style={{ display: 'inline-block', marginTop: 8, color: '#fff', background: colors.brand.orange, fontWeight: 700, padding: '2px 10px', borderRadius: 12, fontSize: 11 }}>
-                      {selectedEstimate.surge_multiplier.toFixed(1)}x · mal tiempo
+                      {t('home.web_surge_badge', {
+                        defaultValue: '{{multiplier}}x · mal tiempo',
+                        multiplier: selectedEstimate.surge_multiplier.toFixed(1),
+                      })}
                     </span>
                   )}
 
                   {/* Payment method */}
                   <div style={{ marginTop: 14 }}>
-                    <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6, color: c.text }}>Método de pago</label>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6, color: c.text }}>
+                      {t('ride.payment_method', { defaultValue: 'Método de pago' })}
+                    </label>
                     <div style={{ display: 'flex', gap: 8 }}>
                       {(['cash', 'tricicoin', 'mixed'] as const).map((pm) => {
                         const sel = paymentMethod === pm;
                         return (
                           <button key={pm} type="button" onClick={() => setPaymentMethod(pm)}
                             style={{ flex: 1, padding: '8px', borderRadius: 8, border: sel ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`, background: sel ? c.cardSel : c.panel, cursor: 'pointer', fontSize: 13, fontWeight: sel ? 700 : 400, color: sel ? colors.brand.orange : c.text }}>
-                            {pm === 'cash' ? 'Efectivo' : pm === 'tricicoin' ? 'TriciCoin' : 'Mixto'}
+                            {pm === 'cash'
+                              ? t('payment.cash', { defaultValue: 'Efectivo' })
+                              : pm === 'tricicoin'
+                                ? t('payment.tricicoin', { defaultValue: 'TriciCoin' })
+                                : t('payment.mixed', { defaultValue: 'Mixto' })}
                           </button>
                         );
                       })}
@@ -1623,7 +1720,11 @@ function WebHomeScreen() {
                     {paymentMethod === 'mixed' && (
                       <div style={{ marginTop: 10 }}>
                         <label htmlFor="wallet-ratio" style={{ display: 'block', fontSize: 12, color: c.textMuted, marginBottom: 4 }}>
-                          Pagar {Math.round(walletRatio * 100)}% con saldo, {100 - Math.round(walletRatio * 100)}% en efectivo
+                          {t('home.web_mixed_split', {
+                            defaultValue: 'Pagar {{wallet}}% con saldo, {{cash}}% en efectivo',
+                            wallet: Math.round(walletRatio * 100),
+                            cash: 100 - Math.round(walletRatio * 100),
+                          })}
                         </label>
                         <input
                           id="wallet-ratio"
@@ -1644,13 +1745,15 @@ function WebHomeScreen() {
 
             {/* ═══ Promo code ═══ */}
             <div style={{ marginBottom: 16 }}>
-              <label style={{ fontSize: 13, fontWeight: 600, color: c.textMuted }}>Código promocional</label>
+              <label style={{ fontSize: 13, fontWeight: 600, color: c.textMuted }}>
+                {t('ride.promo_code', { defaultValue: 'Código promocional' })}
+              </label>
               <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                 <input
                   type="text"
                   value={promoCode}
                   onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); setPromoResult(null); }}
-                  placeholder="Ingresa un código"
+                  placeholder={t('home.web_promo_placeholder', { defaultValue: 'Ingresa un código' })}
                   disabled={promoResult?.valid === true}
                   style={{
                     flex: 1, padding: '8px 10px', borderRadius: 8, fontSize: 13, boxSizing: 'border-box', outline: 'none',
@@ -1662,7 +1765,7 @@ function WebHomeScreen() {
                 {promoResult?.valid ? (
                   <button type="button" onClick={() => { setPromoCode(''); setPromoResult(null); }}
                     style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${c.border}`, background: c.panel, fontSize: 13, cursor: 'pointer', color: c.textMuted }}>
-                    Quitar
+                    {t('home.web_promo_remove', { defaultValue: 'Quitar' })}
                   </button>
                 ) : (
                   <button type="button" onClick={handleApplyPromo}
@@ -1689,13 +1792,20 @@ function WebHomeScreen() {
                         }}
                       />
                     )}
-                    {promoValidating ? 'Validando...' : 'Aplicar'}
+                    {promoValidating
+                      ? t('home.web_promo_validating', { defaultValue: 'Validando...' })
+                      : t('ride.apply_promo', { defaultValue: 'Aplicar' })}
                   </button>
                 )}
               </div>
               {promoResult && (
                 <p style={{ fontSize: 12, marginTop: 4, color: promoResult.valid ? '#22c55e' : '#ef4444' }}>
-                  {promoResult.valid ? `Descuento: -${fmtPrice(promoResult.discount)}` : promoResult.error}
+                  {promoResult.valid
+                    ? t('home.web_promo_discount', {
+                        defaultValue: 'Descuento: -{{amount}}',
+                        amount: fmtPrice(promoResult.discount),
+                      })
+                    : promoResult.error}
                 </p>
               )}
             </div>
@@ -1704,7 +1814,9 @@ function WebHomeScreen() {
             <div style={{ marginBottom: 16 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                 <input type="checkbox" checked={isScheduled} onChange={(e) => { setIsScheduled(e.target.checked); if (!e.target.checked) setScheduleDate(''); }} />
-                <span style={{ fontSize: 13, fontWeight: 600, color: c.text }}>Programar viaje</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: c.text }}>
+                  {t('ride.schedule_ride', { defaultValue: 'Programar viaje' })}
+                </span>
               </label>
               {isScheduled && (
                 <input
@@ -1737,7 +1849,7 @@ function WebHomeScreen() {
                 <button
                   type="button"
                   onClick={() => setError(null)}
-                  aria-label="Cerrar error"
+                  aria-label={t('home.web_close_error', { defaultValue: 'Cerrar error' })}
                   style={{
                     background: 'transparent', border: 'none', cursor: 'pointer',
                     color: isDark ? '#fca5a5' : '#b91c1c', fontSize: 14, padding: 0, lineHeight: '18px',
@@ -1762,13 +1874,20 @@ function WebHomeScreen() {
               }}
             >
               {isRequesting
-                ? 'Solicitando...'
+                ? t('home.web_requesting', { defaultValue: 'Solicitando...' })
                 : selectedEstimate
-                  ? `Solicitar ${WEB_SERVICES.find((s) => s.slug === serviceType)?.name || ''} · ${fmtPrice(
-                      Math.max(selectedEstimate.estimated_fare_cup - webDiscount, 0),
-                      promoResult?.valid ? undefined : selectedEstimate.estimated_fare_trc,
-                    )}`
-                : 'Solicitar viaje'}
+                  ? t('home.web_request_service', {
+                      defaultValue: 'Solicitar {{service}} · {{price}}',
+                      service: (() => {
+                        const svc = WEB_SERVICES.find((s) => s.slug === serviceType);
+                        return svc ? t(svc.nameKey, { defaultValue: svc.defaultName }) : '';
+                      })(),
+                      price: fmtPrice(
+                        Math.max(selectedEstimate.estimated_fare_cup - webDiscount, 0),
+                        promoResult?.valid ? undefined : selectedEstimate.estimated_fare_trc,
+                      ),
+                    })
+                : t('ride.request', { defaultValue: 'Solicitar viaje' })}
             </button>
           </div>
 
@@ -1820,14 +1939,18 @@ function WebHomeScreen() {
             }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 {centerAddressLoading ? (
-                  <span style={{ fontSize: 13, color: '#9ca3af' }}>Buscando dirección...</span>
+                  <span style={{ fontSize: 13, color: '#9ca3af' }}>
+                    {t('home.web_finding_address', { defaultValue: 'Buscando dirección...' })}
+                  </span>
                 ) : (
                   <span style={{ fontSize: 13, color: '#1a1a1a', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
                     {shownAddress(centerAddress)}
                   </span>
                 )}
                 <span style={{ fontSize: 11, color: '#9ca3af', marginTop: 2, display: 'block' }}>
-                  {selectionStep === 'pickup' ? 'Punto de recogida' : 'Punto de destino'}
+                  {selectionStep === 'pickup'
+                    ? t('ride.enter_pickup', { defaultValue: 'Punto de recogida' })
+                    : t('home.web_dropoff_point', { defaultValue: 'Punto de destino' })}
                 </span>
               </div>
               {centerAddress && !centerAddressLoading && (
@@ -1846,7 +1969,7 @@ function WebHomeScreen() {
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  Confirmar
+                  {t('common:confirm', { defaultValue: 'Confirmar' })}
                 </button>
               )}
             </div>
@@ -2748,7 +2871,11 @@ function IdleView() {
                       padding: 14,
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={`Promo ${promo.code}: ${headline}`}
+                    accessibilityLabel={t('home.promo_card_a11y', {
+                      defaultValue: 'Promo {{code}}: {{headline}}',
+                      code: promo.code,
+                      headline,
+                    })}
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}>
                       <View
@@ -3222,13 +3349,14 @@ function formatCurrency(amount: number): string {
 }
 
 // UBER-1.1: Service metadata for recommendation cards
-const SERVICE_META: Record<string, { label: string; desc: string; maxPax: number; slug: ServiceTypeSlug }> = {
-  moto_standard: { label: 'Moto', desc: 'Rápido', maxPax: 1, slug: 'moto_standard' },
-  moto_deportiva: { label: 'Moto Deportiva', desc: 'Exclusiva', maxPax: 1, slug: 'moto_deportiva' },
-  triciclo_basico: { label: 'Triciclo', desc: 'Económico', maxPax: 3, slug: 'triciclo_basico' },
-  auto_standard: { label: 'Auto', desc: 'Cómodo', maxPax: 4, slug: 'auto_standard' },
-  auto_confort: { label: 'Confort', desc: 'Premium', maxPax: 4, slug: 'auto_confort' },
-  mensajeria: { label: 'Envío', desc: 'Delivery', maxPax: 0, slug: 'mensajeria' },
+// defaultLabel / defaultDesc: the Spanish defaults of service_type.<slug> and service_desc.<slug>.
+const SERVICE_META: Record<string, { defaultLabel: string; defaultDesc: string; maxPax: number; slug: ServiceTypeSlug }> = {
+  moto_standard: { defaultLabel: 'Moto', defaultDesc: 'Rápido', maxPax: 1, slug: 'moto_standard' },
+  moto_deportiva: { defaultLabel: 'Moto Deportiva', defaultDesc: 'Exclusiva', maxPax: 1, slug: 'moto_deportiva' },
+  triciclo_basico: { defaultLabel: 'Triciclo', defaultDesc: 'Económico', maxPax: 3, slug: 'triciclo_basico' },
+  auto_standard: { defaultLabel: 'Auto', defaultDesc: 'Cómodo', maxPax: 4, slug: 'auto_standard' },
+  auto_confort: { defaultLabel: 'Confort', defaultDesc: 'Premium', maxPax: 4, slug: 'auto_confort' },
+  mensajeria: { defaultLabel: 'Envío', defaultDesc: 'Delivery', maxPax: 0, slug: 'mensajeria' },
 };
 
 // Vehicle selection icons (used in service cards)
@@ -4234,9 +4362,9 @@ function SelectingView({ openPicker }: {
                 <Pressable key={slug} disabled={motoLocked} accessibilityRole="button" accessibilityState={{ disabled: motoLocked, selected: isSelected }} onPress={() => { triggerHaptic('light'); setServiceType(slug); }} style={{ opacity: motoLocked ? 0.55 : 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, marginBottom: 8, borderWidth: isSelected ? 2 : 1, borderColor: isSelected ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSelected ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff') }}>
                   <Image source={VEHICLE_ICONS[slug]} style={{ width: 36, height: 36, marginRight: 12 }} resizeMode="contain" />
                   <View style={{ flex: 1 }}>
-                    <Text variant="body" style={{ fontWeight: '600' }}>{t(`service_type.${slug}` as const, { defaultValue: meta?.label ?? slug })}</Text>
+                    <Text variant="body" style={{ fontWeight: '600' }}>{t(`service_type.${slug}` as const, { defaultValue: meta?.defaultLabel ?? slug })}</Text>
                     <Text variant="caption" color="tertiary">
-                      {t(`service_desc.${slug}` as const, { defaultValue: meta?.desc ?? '' })}{eta ? <Text style={{ color: MAP_COLORS.pickup }}> · {eta} min</Text> : null}
+                      {t(`service_desc.${slug}` as const, { defaultValue: meta?.defaultDesc ?? '' })}{eta ? <Text style={{ color: MAP_COLORS.pickup }}> · {eta} min</Text> : null}
                     </Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
@@ -4584,8 +4712,15 @@ function SelectingView({ openPicker }: {
             {draft.paymentMethod === 'mixed' && selectedEstimate && !tooClose && (
               <View style={{ backgroundColor: colors.neutral[50], borderRadius: 12, padding: 12, marginBottom: 8 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <Text variant="caption" color="secondary">Billetera: {Math.round(draft.walletRatio * 100)}%</Text>
-                  <Text variant="caption" color="secondary">Efectivo: {Math.round((1 - draft.walletRatio) * 100)}%</Text>
+                  <Text variant="caption" color="secondary">
+                    {t('ride.mixed_wallet_pct', { defaultValue: 'Billetera: {{pct}}%', pct: Math.round(draft.walletRatio * 100) })}
+                  </Text>
+                  <Text variant="caption" color="secondary">
+                    {t('ride.mixed_cash_pct', {
+                      defaultValue: 'Efectivo: {{pct}}%',
+                      pct: Math.round((1 - draft.walletRatio) * 100),
+                    })}
+                  </Text>
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Pressable onPress={() => { triggerHaptic('light'); setWalletRatio(Math.max(0, draft.walletRatio - 0.1)); }} hitSlop={8} style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.neutral[200], alignItems: 'center', justifyContent: 'center' }}>
@@ -4599,7 +4734,11 @@ function SelectingView({ openPicker }: {
                   </Pressable>
                 </View>
                 <Text variant="caption" color="tertiary" style={{ textAlign: 'center', marginTop: 8 }}>
-                  {formatCUP(selectedEstimate.estimated_fare_cup * draft.walletRatio)} billetera + {formatCUP(selectedEstimate.estimated_fare_cup * (1 - draft.walletRatio))} efectivo
+                  {t('ride.mixed_split_amounts', {
+                    defaultValue: '{{wallet}} billetera + {{cash}} efectivo',
+                    wallet: formatCUP(selectedEstimate.estimated_fare_cup * draft.walletRatio),
+                    cash: formatCUP(selectedEstimate.estimated_fare_cup * (1 - draft.walletRatio)),
+                  })}
                 </Text>
               </View>
             )}
@@ -4645,7 +4784,10 @@ function SelectingView({ openPicker }: {
                         amount: formatCUP(promoResult.discountAmount),
                         defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
                       })
-                    : <>{'¡'}Descuento de {formatCUP(promoResult.discountAmount)} aplicado!</>}
+                    : t('ride.promo_discount_applied_exclaim', {
+                        defaultValue: '¡Descuento de {{amount}} aplicado!',
+                        amount: formatCUP(promoResult.discountAmount),
+                      })}
                 </Text>
               </View>
             )}
@@ -4739,7 +4881,7 @@ function SelectingView({ openPicker }: {
                   : ctaState.kind === 'no_price'
                     ? t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' })
                     : selectedEstimate
-                      ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
+                      ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.defaultLabel ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
                       : t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
             }
             size="lg"
@@ -4864,7 +5006,7 @@ function ReviewingView() {
   const discount = promoDiscount + shareDiscount;
 
   // UBER-1.2: Smart confirm label
-  const selectedServiceLabel = t(`service_type.${selectedSlug}` as const, { defaultValue: SERVICE_META[selectedSlug]?.label ?? selectedSlug });
+  const selectedServiceLabel = t(`service_type.${selectedSlug}` as const, { defaultValue: SERVICE_META[selectedSlug]?.defaultLabel ?? selectedSlug });
   const confirmLabel = fareEstimate
     ? t('home.request_with_details', {
         service: selectedServiceLabel,
@@ -4942,7 +5084,7 @@ function ReviewingView() {
           />
           <View className="flex-1 ml-3">
             <Text variant="h3" className="font-bold">
-              {t(`service_type.${selectedSlug}` as const, { defaultValue: SERVICE_META[selectedSlug]?.label ?? selectedSlug })}
+              {t(`service_type.${selectedSlug}` as const, { defaultValue: SERVICE_META[selectedSlug]?.defaultLabel ?? selectedSlug })}
             </Text>
             <View className="flex-row items-center mt-1">
               {fareEstimate.estimated_duration_s != null && fareEstimate.estimated_duration_s > 0 && (
@@ -5010,7 +5152,7 @@ function ReviewingView() {
                   className="bg-neutral-100 dark:bg-neutral-800 rounded-full px-4 py-2 flex-row items-center"
                   onPress={() => handleServiceSwap(slug)}
                   accessibilityRole="radio"
-                  accessibilityLabel={t(`service_type.${slug}` as const, { defaultValue: SERVICE_META[slug]?.label ?? slug })}
+                  accessibilityLabel={t(`service_type.${slug}` as const, { defaultValue: SERVICE_META[slug]?.defaultLabel ?? slug })}
                   accessibilityState={{ selected: false }}
                 >
                   <Image
@@ -5019,7 +5161,7 @@ function ReviewingView() {
                     resizeMode="contain"
                   />
                   <Text variant="caption" className="text-neutral-600 dark:text-neutral-300 font-medium">
-                    {t(`service_type.${slug}` as const, { defaultValue: SERVICE_META[slug]?.label ?? slug })}
+                    {t(`service_type.${slug}` as const, { defaultValue: SERVICE_META[slug]?.defaultLabel ?? slug })}
                   </Text>
                   {est && (
                     <Text variant="caption" color="accent" className="ml-2 font-semibold">

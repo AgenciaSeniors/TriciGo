@@ -540,15 +540,12 @@ function SheetContent({
   // ── State 1: OFFLINE ──────────────────────────────────────────
   if (!isOnline) {
     const tod = getTimeOfDayKey();
-    const greetingKey = `home.greeting_${tod}`;
-    const greetingDefault =
-      tod === 'morning' ? 'Buen día' :
-      tod === 'afternoon' ? 'Buenas tardes' :
-      'Buenas noches';
+    const greeting =
+      tod === 'morning' ? t('home.greeting_morning', { defaultValue: 'Buen día' }) :
+      tod === 'afternoon' ? t('home.greeting_afternoon', { defaultValue: 'Buenas tardes' }) :
+      t('home.greeting_evening', { defaultValue: 'Buenas noches' });
     const firstName = userName ? (userName.split(' ')[0] ?? userName) : null;
-    const greetingFull = firstName
-      ? `${t(greetingKey, { defaultValue: greetingDefault })}, ${firstName}`
-      : t(greetingKey, { defaultValue: greetingDefault });
+    const greetingFull = firstName ? `${greeting}, ${firstName}` : greeting;
 
     return (
       <View style={styles.sheetContent}>
@@ -964,6 +961,7 @@ function Banner({
   dismissLabel,
   palette,
 }: BannerProps) {
+  const { t } = useTranslation('driver');
   const accent =
     variant === 'danger' ? STATE_DANGER :
     variant === 'warning' ? STATE_WARNING :
@@ -1022,7 +1020,7 @@ function Banner({
           onPress={onDismiss}
           hitSlop={14}
           accessibilityRole="button"
-          accessibilityLabel={dismissLabel ?? 'Cerrar'}
+          accessibilityLabel={dismissLabel ?? t('close', { ns: 'common', defaultValue: 'Cerrar' })}
           style={{ marginTop: 1 }}
         >
           <Ionicons name="close" size={16} color={palette.ink.secondary} />

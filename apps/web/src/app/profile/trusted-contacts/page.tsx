@@ -15,6 +15,7 @@ const MAX_CONTACTS = 5;
 
 export default function TrustedContactsPage() {
   const { t } = useTranslation();
+  const { t: tw } = useTranslation('web');
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -291,7 +292,7 @@ export default function TrustedContactsPage() {
             <input
               id="tc-phone" aria-describedby="tc-phone-hint"
               type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)}
-              placeholder="+53 5XXXXXXX o 6XXXXXXX"
+              placeholder={tw('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
               style={{
                 width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border)',
                 fontSize: '0.95rem', background: 'var(--bg-page)', color: 'var(--text-primary)', boxSizing: 'border-box',
@@ -307,7 +308,7 @@ export default function TrustedContactsPage() {
             <input
               id="tc-email"
               type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)}
-              placeholder="ejemplo@correo.com"
+              placeholder={tw('trusted_contacts.email_placeholder', { defaultValue: 'ejemplo@correo.com' })}
               autoCapitalize="none"
               style={{
                 width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border)',

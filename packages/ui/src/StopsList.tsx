@@ -20,6 +20,7 @@ import React from 'react';
 import { View, Text as RNText, Pressable, StyleSheet } from 'react-native';
 import { cubanLight, cubanDark } from '@tricigo/theme';
 import { StopMarker, type StopStatus } from './StopMarker';
+import { useTranslation } from '@tricigo/i18n';
 
 export interface StopsListItem {
   id?: string;
@@ -47,6 +48,7 @@ function statusOf(stop: StopsListItem): StopStatus {
 }
 
 export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
+  const { t } = useTranslation('common');
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
 
   // Figure out which pending stop is the "next one up" for the driver.
@@ -94,10 +96,10 @@ export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
                 }}
               >
                 {status === 'completed'
-                  ? `PARADA ${stop.sort_order} · YA PASÓ`
+                  ? t('ui.stops_list.stop_passed', { defaultValue: 'PARADA {{n}} · YA PASÓ', n: stop.sort_order })
                   : status === 'current'
-                    ? `PRÓXIMA PARADA`
-                    : `PARADA ${stop.sort_order}`}
+                    ? t('ui.stops_list.next_stop', { defaultValue: 'PRÓXIMA PARADA' })
+                    : t('ui.stops_list.stop', { defaultValue: 'PARADA {{n}}', n: stop.sort_order })}
               </RNText>
               <RNText
                 style={{
@@ -123,7 +125,7 @@ export function StopsList({ stops, onRemove, mode = 'light' }: StopsListProps) {
                   { opacity: pressed ? 0.55 : 1 },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={`Eliminar parada ${stop.sort_order}`}
+                accessibilityLabel={t('ui.stops_list.remove_stop', { defaultValue: 'Eliminar parada {{n}}', n: stop.sort_order })}
               >
                 <CloseGlyph color={tokens.ink.subtle} size={16} />
               </Pressable>

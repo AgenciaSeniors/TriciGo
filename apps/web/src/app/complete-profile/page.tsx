@@ -23,6 +23,7 @@ const INVALID_REFERRAL_CODE_MESSAGE = 'Código de referido inválido';
 export default function CompleteProfilePage() {
   const router = useRouter();
   const { t } = useTranslation('common');
+  const { t: tw } = useTranslation('web');
   const { user, isLoading, isAuthenticated, signOut } = useAuth();
 
   const [fullName, setFullName] = useState('');
@@ -162,7 +163,7 @@ export default function CompleteProfilePage() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="tu@email.com"
+              placeholder={tw('complete_profile.email_placeholder', { defaultValue: 'tu@email.com' })}
               className="input-base"
               style={{ width: '100%' }}
             />

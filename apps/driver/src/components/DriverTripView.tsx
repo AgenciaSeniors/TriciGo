@@ -855,10 +855,10 @@ export function DriverTripView() {
           onStop={inAppNav.stopNavigation}
           destinationLabel={
             activeTrip.status === 'driver_en_route' || activeTrip.status === 'accepted'
-              ? `Pickup: ${activeTrip.pickup_address}`
+              ? t('nav.label_pickup', { defaultValue: 'Recogida: {{address}}', address: activeTrip.pickup_address })
               : nextWaypoint
-                ? `Próxima parada: Parada ${nextWaypoint.sort_order}`
-                : `Destino: ${activeTrip.dropoff_address}`
+                ? t('nav.label_next_stop', { defaultValue: 'Próxima parada: Parada {{n}}', n: nextWaypoint.sort_order })
+                : t('nav.label_destination', { defaultValue: 'Destino: {{address}}', address: activeTrip.dropoff_address })
           }
           voiceEnabled={voiceGuidanceEnabled}
           onToggleVoice={() => setVoiceGuidanceEnabled(!voiceGuidanceEnabled)}

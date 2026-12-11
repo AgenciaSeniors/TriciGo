@@ -274,7 +274,7 @@ export function DeliveryPhotoSheet({
             maxLength={4}
             error={otpError ?? undefined}
             className="mb-2"
-            accessibilityLabel="OTP de 4 dígitos"
+            accessibilityLabel={t('trip.otp_input_a11y', { defaultValue: 'OTP de 4 dígitos' })}
           />
           <Button
             title={
@@ -311,7 +311,11 @@ export function DeliveryPhotoSheet({
                 source={{ uri: photoUri }}
                 style={{ width: 240, height: 240, borderRadius: 12 }}
                 resizeMode="cover"
-                accessibilityLabel={phase === 'pickup' ? 'Pickup photo preview' : 'Delivery photo preview'}
+                accessibilityLabel={
+                  phase === 'pickup'
+                    ? t('trip.pickup_photo_preview', { defaultValue: 'Vista previa de la foto de recogida' })
+                    : t('trip.delivery_photo_preview', { defaultValue: 'Vista previa de la foto de entrega' })
+                }
               />
               <Button
                 title={t('trip.retake_photo', { defaultValue: 'Tomar otra foto' })}

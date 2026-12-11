@@ -9,11 +9,13 @@ import {
 } from '@tricigo/api';
 import { getOfflineActionLabel, getOfflineActionIcon, formatTimeAgo } from '@tricigo/utils/offlineLabels';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from '@tricigo/i18n';
 
 /**
  * Enhanced offline banner (dark theme variant) with expandable pending actions queue.
  */
 export function OfflineBanner() {
+  const { t } = useTranslation('common');
   const [isOnline, setIsOnline] = useState(true);
   const [mutations, setMutations] = useState<QueuedMutation[]>([]);
   const [processing, setProcessing] = useState<ProcessingStatus>({
@@ -76,12 +78,25 @@ export function OfflineBanner() {
           />
           <Text variant="caption" className="font-semibold text-neutral-900 flex-1" numberOfLines={1}>
             {processing.isProcessing && processing.currentAction
-              ? `Sincronizando ${processing.currentIndex}/${processing.total}: ${getOfflineActionLabel(processing.currentAction)}...`
+              ? t('offline_banner.syncing_action', {
+                  defaultValue: 'Sincronizando {{current}}/{{total}}: {{action}}...',
+                  current: processing.currentIndex,
+                  total: processing.total,
+                  action: getOfflineActionLabel(processing.currentAction),
+                })
               : !isOnline
-                ? `Sin conexión${pending > 0 ? ` · ${pending} pendiente${pending > 1 ? 's' : ''}` : ''}`
+                ? pending > 0
+                  ? t('offline_banner.offline_pending', {
+                      defaultValue: 'Sin conexión · {{count}} pendientes',
+                      count: pending,
+                    })
+                  : t('network.offline', { defaultValue: 'Sin conexión' })
                 : isReconnecting
-                  ? 'Reconectando...'
-                  : `Sincronizando ${pending} cambio${pending > 1 ? 's' : ''}...`}
+                  ? t('network.reconnecting', { defaultValue: 'Reconectando...' })
+                  : t('offline_banner.syncing_changes', {
+                      defaultValue: 'Sincronizando {{count}} cambios...',
+                      count: pending,
+                    })}
           </Text>
         </View>
         {pending > 0 && (

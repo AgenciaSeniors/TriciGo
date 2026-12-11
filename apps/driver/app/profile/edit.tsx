@@ -153,7 +153,7 @@ export default function EditProfileScreen() {
 
       const asset = pickerResult.assets[0];
       if (!asset.width || !asset.height) {
-        Alert.alert('Error', t('errors.generic'));
+        Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('errors.generic'));
         return;
       }
       // Downscale to ≤1600px BEFORE the crop modal so a huge photo doesn't
@@ -162,7 +162,7 @@ export default function EditProfileScreen() {
       // Open the shared crop modal — confirm dispara el upload real.
       setPendingCrop({ uri: safe.uri, width: safe.width, height: safe.height });
     } catch (err) {
-      Alert.alert('Error', isUnreadablePickedPhoto(err) ? t('errors.photo_unreadable') : t('errors.generic'));
+      Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), isUnreadablePickedPhoto(err) ? t('errors.photo_unreadable') : t('errors.generic'));
     }
   };
 
@@ -178,7 +178,7 @@ export default function EditProfileScreen() {
       setAvatarUrl(publicUrl);
       setUser({ ...user, avatar_url: publicUrl });
     } catch {
-      Alert.alert('Error', t('errors.generic'));
+      Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('errors.generic'));
     } finally {
       setUploadingAvatar(false);
     }
@@ -232,7 +232,7 @@ export default function EditProfileScreen() {
                 await driverService.updateVehicleCargo(vehicleId, { accepts_cargo: false });
                 setVehicle((prev) => prev ? { ...prev, accepts_cargo: false } : prev);
               } catch {
-                Alert.alert('Error', t('errors.generic'));
+                Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('errors.generic'));
               }
             },
           },
@@ -272,7 +272,7 @@ export default function EditProfileScreen() {
           await authService.sendOTP(normalized);
           setOtpStep(true);
         } catch (err) {
-          Alert.alert('Error', isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
+          Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
         } finally {
           setSendingOtp(false);
         }
@@ -280,14 +280,14 @@ export default function EditProfileScreen() {
       }
 
       if (!otpCode || otpCode.length < 6) {
-        Alert.alert('Error', td('profile.invalid_otp', { defaultValue: 'Código incorrecto' }));
+        Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), td('profile.invalid_otp', { defaultValue: 'Código incorrecto' }));
         return;
       }
       try {
         const normalized2 = normalizeCubanPhone(phone.trim())!;
         await authService.verifyPhoneLink(normalized2, otpCode);
       } catch {
-        Alert.alert('Error', td('profile.invalid_otp', { defaultValue: 'Código incorrecto' }));
+        Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), td('profile.invalid_otp', { defaultValue: 'Código incorrecto' }));
         return;
       }
     }
@@ -339,7 +339,7 @@ export default function EditProfileScreen() {
 
       router.back();
     } catch {
-      Alert.alert('Error', t('errors.generic'));
+      Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('errors.generic'));
     } finally {
       setSaving(false);
     }
@@ -502,12 +502,20 @@ export default function EditProfileScreen() {
                 <View className="flex-row items-center rounded-lg px-3 py-2 mt-1" style={{ backgroundColor: `${midnightEmber.accent[500]}1A` }}>
                   <Ionicons name="cube" size={14} color={midnightEmber.accent[300]} />
                   <Text variant="caption" className="ml-2" style={{ color: midnightEmber.accent[300] }}>
-                    {td('onboarding.accepts_deliveries', { defaultValue: 'Acepta envíos' })} — Max {vehicle.max_cargo_weight_kg} kg
+                    {td('onboarding.accepts_deliveries_max', {
+                      defaultValue: 'Acepta envíos — Máx. {{kg}} kg',
+                      kg: vehicle.max_cargo_weight_kg,
+                    })}
                   </Text>
                 </View>
                 {(vehicle.max_cargo_length_cm || vehicle.max_cargo_width_cm || vehicle.max_cargo_height_cm) ? (
                   <Text variant="caption" color="primary" className="opacity-40 mt-1 ml-1">
-                    {vehicle.max_cargo_length_cm ?? '-'} × {vehicle.max_cargo_width_cm ?? '-'} × {vehicle.max_cargo_height_cm ?? '-'} cm
+                    {td('delivery.measures_cm', {
+                      defaultValue: '{{length}} × {{width}} × {{height}} cm',
+                      length: vehicle.max_cargo_length_cm ?? '-',
+                      width: vehicle.max_cargo_width_cm ?? '-',
+                      height: vehicle.max_cargo_height_cm ?? '-',
+                    })}
                   </Text>
                 ) : null}
                 {vehicle.accepted_cargo_categories?.length > 0 && (

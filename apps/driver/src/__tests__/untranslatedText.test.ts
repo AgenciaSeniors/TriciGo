@@ -15,7 +15,47 @@ import {
 } from '@tricigo/screen-test/untranslated-text';
 
 /** Spanish that stays Spanish in every language, each with its reason. */
-const ALLOWED: Allowed[] = [];
+const ALLOWED: Allowed[] = [
+  { text: 'min', reason: 'a unit, the same in every language (trip detail, trip summary and wait timer)' },
+  { text: 'min)', reason: 'a unit, the same in every language (trip detail and wait timer)' },
+  { text: 'P123456', reason: 'an example Cuban plate number, the same in every language (onboarding and edit vehicle)' },
+  { text: 'SOS activado por conductor durante viaje', reason: 'the SOS description sent to the server; the team reads it in Spanish (profile/safety and the trip screen)' },
+  { text: 'Cuba +53', file: 'app/(auth)/login.tsx', reason: 'a country\'s name and its dialing code, the same in every language' },
+  { text: 'TriciGo', file: 'app/(auth)/login.tsx', reason: 'the brand name, the label of the logo' },
+  { text: 'Vehículos de prueba', file: 'app/(tabs)/index.tsx', reason: 'the vehicle preview switch only dev and demo builds show, never a store build' },
+  { text: 'Reportado por el conductor desde el chat del viaje.', file: 'app/chat/[rideId].tsx', reason: 'the description of the report sent to the server; the team reads it in Spanish' },
+  { text: 'Juan Pérez', file: 'app/onboarding/personal-info.tsx', reason: 'a person\'s name used as a placeholder' },
+  { text: 'Custom', file: 'app/profile/edit-vehicle.tsx', reason: 'an example vehicle make (a name), the same in every language' },
+  { text: 'OK', file: 'app/profile/edit-vehicle.tsx', reason: 'the alert\'s button, the same word in every language' },
+  { text: '/km', file: 'app/profile/pricing.tsx', reason: 'a unit, the same in every language' },
+  { text: '/km (', file: 'app/profile/pricing.tsx', reason: 'a unit, the same in every language' },
+  { text: '/km (~$', file: 'app/profile/pricing.tsx', reason: 'a unit, the same in every language' },
+  { text: '1 USD =', file: 'app/profile/pricing.tsx', reason: 'the exchange rate: currency codes and a number, the same in every language' },
+  { text: 'CUP', file: 'app/profile/pricing.tsx', reason: 'a currency code, the same in every language' },
+  { text: 'CUP/km', file: 'app/profile/pricing.tsx', reason: 'a currency code and a unit, the same in every language' },
+  { text: 'USD/km)', file: 'app/profile/pricing.tsx', reason: 'a currency code and a unit, the same in every language' },
+  { text: 'x)', file: 'app/profile/pricing.tsx', reason: 'the multiplier sign, the same in every language' },
+  { text: 'Reseña reportada como abusiva', file: 'app/profile/reviews.tsx', reason: 'the report reason sent to the server; the team reads it in Spanish' },
+  { text: 'Español', file: 'app/profile/settings.tsx', reason: 'a language\'s name in its own language' },
+  { text: 'km', file: 'app/trip/[id].tsx', reason: 'a unit, the same in every language' },
+  { text: 'km)', file: 'app/trip/[id].tsx', reason: 'a unit, the same in every language' },
+  { text: 'x', file: 'app/trip/[id].tsx', reason: 'the multiplier sign of the bad-weather surcharge, the same in every language' },
+  { text: '+53XXXXXXXX', file: 'app/wallet/gift.tsx', reason: 'the format of a Cuban phone number, the same in every language' },
+  { text: '+${} TriciCoin', file: 'app/wallet/recharge.tsx', reason: 'an amount and the currency\'s name, the same in every language' },
+  { text: '${}-${} USD', file: 'app/wallet/recharge.tsx', reason: 'an amount range and a currency code, the same in every language' },
+  { text: '$${} USD', file: 'app/wallet/recharge.tsx', reason: 'an amount and a currency code, the same in every language' },
+  { text: '$${} USD → +${} TriciCoin', file: 'app/wallet/recharge.tsx', reason: 'amounts, a currency code and the currency\'s name, the same in every language' },
+  { text: 'USD', file: 'app/wallet/recharge.tsx', reason: 'a currency code, the same in every language' },
+  { text: 'Juan Pérez', file: 'src/components/AddContactSheet.tsx', reason: 'a person\'s name used as a placeholder' },
+  { text: '(CUP)', file: 'src/components/earnings/EarningsGoalCard.tsx', reason: 'a currency code, the same in every language' },
+  { text: '/h', file: 'src/components/earnings/EarningsStatsCards.tsx', reason: 'a unit (per hour), the same in every language' },
+  { text: 'sin detalle', file: 'src/components/ExcessDistanceSheet.tsx', reason: 'goes into the excess-distance reason sent to the server; the team reads it in Spanish' },
+  { text: 'LA HABANA', file: 'src/components/RideMapView.tsx', reason: 'a place name, the watermark of the fallback map' },
+  { text: 'SOS', file: 'src/components/trip/TripActionToolbar.tsx', reason: 'the emergency signal, the same in every language' },
+  { text: 'km ·', file: 'src/components/trip/TripCompleteView.tsx', reason: 'a unit, the same in every language' },
+  { text: 'Llegaste a tu destino', file: 'src/hooks/useInAppNavigation.ts', reason: 'spoken by the Spanish (es-ES) voice guidance, whose other spoken instructions come from @tricigo/utils in Spanish' },
+  { text: 'Código de referido inválido', file: 'src/utils/inviteCode.ts', reason: 'compared with the error message the referral service throws; never shown' },
+];
 
 /** Files nothing in is checked, each with its reason. */
 const IGNORED_FILES: IgnoredFile[] = [];

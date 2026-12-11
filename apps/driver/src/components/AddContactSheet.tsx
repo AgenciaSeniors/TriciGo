@@ -114,7 +114,7 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         value={phone}
         onChangeText={setPhone}
         keyboardType="phone-pad"
-        placeholder="+53 5XXXXXXX o 6XXXXXXX"
+        placeholder={t('contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
         hint={t('trusted_contacts.phone_abroad_hint')}
       />
       <Input
@@ -123,13 +123,13 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         onChangeText={setEmail}
         keyboardType="email-address"
         autoCapitalize="none"
-        placeholder="ejemplo@correo.com"
+        placeholder={t('contact_sheet.email_placeholder', { defaultValue: 'ejemplo@correo.com' })}
       />
       <Input
         label={t('trusted_contacts.relationship')}
         value={relationship}
         onChangeText={setRelationship}
-        placeholder="Familiar, Amigo..."
+        placeholder={t('web.relationship_placeholder', { defaultValue: 'Familiar, Amigo...' })}
       />
 
       <View className="flex-row items-center justify-between py-3">

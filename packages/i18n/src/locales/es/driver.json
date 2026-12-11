@@ -13,7 +13,14 @@
     "allow_button": "Permitir ubicación",
     "open_settings_button": "Abrir Ajustes",
     "skip_button": "Ahora no",
-    "dismiss_a11y": "Cerrar"
+    "dismiss_a11y": "Cerrar",
+    "required_title": "Ubicación requerida",
+    "required_body": "Debes permitir el acceso a tu ubicación para recibir viajes. Activa la ubicación en la configuración de tu dispositivo.",
+    "required_ok": "Entendido",
+    "background_title": "Mantenerte en línea en segundo plano",
+    "background_body": "TriciGo Conductor usa tu ubicación en segundo plano mientras estás en línea, para que sigas recibiendo viajes y el pasajero pueda verte llegar en tiempo real aunque la app esté minimizada o la pantalla apagada. Con la opción \"Siempre\" / \"Always\" tu conexión también puede restablecerse sola si el sistema cierra la app.",
+    "background_later": "Más tarde",
+    "background_allow": "Permitir"
   },
 
   "home": {
@@ -408,7 +415,14 @@
     "arrived_pickup_sub": "Espera al pasajero y toca \"Iniciar viaje\"",
     "started_title": "Viaje iniciado",
     "at_dest_title": "Llegaste al destino",
-    "at_dest_sub": "Toca \"Finalizar viaje\" para cobrar"
+    "at_dest_sub": "Toca \"Finalizar viaje\" para cobrar",
+    "cancel_reason_driver_delay": "Demora",
+    "cancel_reason_wrong_price": "Precio incorrecto",
+    "cancel_reason_passenger_gone": "El pasajero no está",
+    "otp_input_a11y": "OTP de 4 dígitos",
+    "pickup_photo_preview": "Vista previa de la foto de recogida",
+    "delivery_photo_preview": "Vista previa de la foto de entrega",
+    "cargo_badge": "CARGO"
   },
 
   "ride": {
@@ -484,7 +498,10 @@
     "merge": "Incorpórate",
     "end_of_road_side": "Al final de la calle, gira a la {{side}}",
     "ramp_side": "Toma la salida a la {{side}}",
-    "ramp": "Toma la salida"
+    "ramp": "Toma la salida",
+    "label_pickup": "Recogida: {{address}}",
+    "label_next_stop": "Próxima parada: Parada {{n}}",
+    "label_destination": "Destino: {{address}}"
   },
 
   "performance": {
@@ -638,7 +655,9 @@
     "by_zone_empty": "Aún no hay datos suficientes por zona",
     "by_zone_trips_one": "{{count}} viaje",
     "by_zone_trips_many": "{{count}} viajes",
-    "by_zone_trips_other": "{{count}} viajes"
+    "by_zone_trips_other": "{{count}} viajes",
+    "load_error": "Error cargando ganancias",
+    "load_error_hint": "Desliza para reintentar"
   },
 
   "onboarding": {
@@ -788,7 +807,14 @@
     "error_phone_required": "El teléfono es obligatorio",
     "error_phone_invalid": "Número cubano inválido (5XXXXXXX o 6XXXXXXX)",
     "validation_summary_title": "Revisa los campos",
-    "validation_summary_sub": "Faltan datos o hay errores marcados en rojo."
+    "validation_summary_sub": "Faltan datos o hay errores marcados en rojo.",
+    "email_placeholder": "email@ejemplo.com",
+    "accepts_deliveries_max": "Acepta envíos — Máx. {{kg}} kg",
+    "vehicle_model_placeholder": "Ej: YBR 125, Piaggio, Geely...",
+    "vehicle_color_placeholder": "Azul",
+    "cargo_length_placeholder": "L (cm)",
+    "cargo_width_placeholder": "A (cm)",
+    "cargo_height_placeholder": "H (cm)"
   },
 
   "chat": {
@@ -824,7 +850,9 @@
     "no_messages_title": "Empieza la conversación",
     "no_messages_hint": "Toca una respuesta rápida o escribe abajo",
     "queued": "Mensaje en cola",
-    "queued_hint": "Se enviará cuando vuelva la conexión"
+    "queued_hint": "Se enviará cuando vuelva la conexión",
+    "audio_message_a11y": "Mensaje de audio",
+    "send_message_a11y": "Enviar mensaje"
   },
 
   "trips_history": {
@@ -900,7 +928,8 @@
     "rejection_reason": "Motivo: {{reason}}",
     "no_documents": "No hay documentos cargados",
     "selfie_history": "Verificaciones de Selfie",
-    "no_documents_desc": "Aún no has cargado documentos de verificación"
+    "no_documents_desc": "Aún no has cargado documentos de verificación",
+    "face_match": "Coincidencia facial"
   },
 
   "dispute": {
@@ -919,7 +948,17 @@
     "status_open": "Abierta",
     "status_under_review": "En revisión",
     "status_resolved": "Resuelta",
-    "status_denied": "Denegada"
+    "status_denied": "Denegada",
+    "reason_wrong_fare": "Tarifa incorrecta",
+    "reason_wrong_route": "Ruta incorrecta",
+    "reason_driver_behavior": "Comportamiento del conductor",
+    "reason_vehicle_condition": "Condición del vehículo",
+    "reason_safety_issue": "Problema de seguridad",
+    "reason_unauthorized_charge": "Cobro no autorizado",
+    "reason_service_not_rendered": "Servicio no prestado",
+    "reason_excessive_wait": "Espera excesiva",
+    "reason_lost_item": "Objeto perdido",
+    "reason_other": "Otro"
   },
 
   "notifications": {
@@ -950,7 +989,8 @@
     "now": "Ahora",
     "minutes_short": "m",
     "hours_short": "h",
-    "days_short": "d"
+    "days_short": "d",
+    "new_ride_request_body": "Nueva solicitud de viaje"
   },
 
   "lost_found": {
@@ -1044,7 +1084,11 @@
     "dimensions_optional": "Opcional — ayuda a asignar envíos compatibles",
     "documents": "Documentos",
     "vehicle_load_failed_title": "No se pudo cargar tu vehículo",
-    "vehicle_load_failed_body": "Revisa tu conexión e inténtalo de nuevo. Si acabas de registrarte, espera la aprobación de tu vehículo."
+    "vehicle_load_failed_body": "Revisa tu conexión e inténtalo de nuevo. Si acabas de registrarte, espera la aprobación de tu vehículo.",
+    "no_vehicle": "No hay vehículo registrado",
+    "vehicle_model_placeholder": "Triciclo Eléctrico",
+    "ticket_resolved_notice": "Este ticket está resuelto",
+    "ticket_closed_notice": "Este ticket está cerrado"
   },
 
   "wallet": {
@@ -1115,11 +1159,15 @@
     "recharge_failed": "El pago no se completó",
     "recharge_pending": "Verificando tu pago…",
     "recharge_pending_hint": "Te avisaremos por notificación cuando termine.",
-    "balance_title": "TriciCoin"
+    "balance_title": "TriciCoin",
+    "recharge_charge_note": "Pagarás ${{charge}} USD (incluye ${{fee}} de comisión de servicio)"
   },
 
   "map": {
-    "recenter": "Recentrar"
+    "recenter": "Recentrar",
+    "center_on_me": "Centrar en mi posición",
+    "preparing": "Preparando mapa…",
+    "rider_location": "Ubicación del pasajero"
   },
 
   "common": {
@@ -1168,7 +1216,9 @@
     "not_in_fleet": "Este viaje es de una flota",
     "not_in_fleet_sub": "No perteneces a la flota corporativa que paga este viaje.",
     "insufficient_balance_detail": "Necesitas {{req}} TriciCoin. Tu saldo actual: {{bal}} TriciCoin.",
-    "accept_failed": "No se pudo aceptar el viaje"
+    "accept_failed": "No se pudo aceptar el viaje",
+    "storage_unavailable": "No se puede acceder al almacenamiento",
+    "phone_placeholder": "5XXXXXXX o 6XXXXXXX"
   },
   "overlay": {
     "prompt_title": "No te pierdas ningún viaje",
@@ -1243,7 +1293,7 @@
       "auto_standard": "Auto",
       "triciclo_cargo": "Cargo"
     },
-    "request_intro": "Registra tu flota para que tus conductores se vinculen automáticamente cuando descarguen TriciGo Driver con su número de teléfono.",
+    "request_intro": "Registra tu flota para que tus conductores se vinculen automáticamente cuando descarguen TriciGo Conductor con su número de teléfono.",
     "request_fleet": "Flota",
     "request_fleet_name": "Nombre de la flota *",
     "request_fleet_name_placeholder": "Ej: TaxiHabana",
@@ -1391,5 +1441,12 @@
   },
   "requests": {
     "expired": "Oferta expirada"
+  },
+  "auth": {
+    "email_placeholder": "tucorreo@ejemplo.com"
+  },
+  "location_service": {
+    "ride_body": "Compartiendo tu ubicación con el pasajero durante el viaje activo.",
+    "online_body": "Estás en línea. Puedes recibir viajes con la app en segundo plano."
   }
 }

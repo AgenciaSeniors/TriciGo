@@ -223,6 +223,7 @@ function WebMapboxView({
   demandHotspots,
   popularLocations,
 }: RideMapViewProps) {
+  const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
   // Web map doesn't render waypoint markers (web is admin/desktop-only for
   // drivers; mobile is canonical). Reference to satisfy lint without
@@ -595,7 +596,7 @@ function WebMapboxView({
             elevation: 4,
           }}
           accessibilityRole="button"
-          accessibilityLabel="Recenter"
+          accessibilityLabel={t('map.recenter', { defaultValue: 'Recentrar' })}
         >
           <Ionicons name="navigate" size={20} color="#fff" />
         </Pressable>
@@ -1181,7 +1182,7 @@ function RideMapViewInner(
           <Pressable
             style={({ pressed }) => [styles.recenterBtn, pressed && { opacity: 0.7 }]}
             onPress={onRecenter}
-            accessibilityLabel="Centrar en mi posición"
+            accessibilityLabel={t('map.center_on_me', { defaultValue: 'Centrar en mi posición' })}
             accessibilityRole="button"
           >
             <Ionicons name="locate" size={20} color="#fff" />
@@ -1216,14 +1217,16 @@ function RideMapViewInner(
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' }} pointerEvents="box-none">
           <ActivityIndicator size="large" color="#fff" />
           <Text style={{ color: '#fff', marginTop: 12, fontSize: 14 }}>
-            {mapboxNetError === 'no_network' ? 'Sin conexión' : 'Preparando mapa…'}
+            {mapboxNetError === 'no_network'
+              ? t('network.offline', { ns: 'common', defaultValue: 'Sin conexión' })
+              : t('map.preparing', { defaultValue: 'Preparando mapa…' })}
           </Text>
           {mapboxNetError === 'no_network' && (
             <Pressable
               onPress={retryMapboxReady}
               style={{ marginTop: 16, paddingHorizontal: 20, paddingVertical: 10, backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 8 }}
             >
-              <Text style={{ color: '#fff', fontWeight: '600' }}>Reintentar</Text>
+              <Text style={{ color: '#fff', fontWeight: '600' }}>{t('common.retry', { defaultValue: 'Reintentar' })}</Text>
             </Pressable>
           )}
         </View>
@@ -1377,14 +1380,14 @@ function RideMapViewInner(
                 source={require('../../assets/markers/dropoff-pin.png')}
                 style={{ width: 44, height: 44, tintColor: MAP_COLORS.brand }}
                 resizeMode="contain"
-                accessibilityLabel="Destino"
+                accessibilityLabel={t('trip.dropoff_address', { defaultValue: 'Destino' })}
               />
             </View>
           </MapboxGL.MarkerView>
         )}
         {isFiniteCoord(riderLocation) && (
           <MapboxGL.PointAnnotation id="rider" coordinate={toCoord(riderLocation)}>
-            <View style={styles.riderMarker} accessibilityLabel="Rider location" />
+            <View style={styles.riderMarker} accessibilityLabel={t('map.rider_location', { defaultValue: 'Ubicación del pasajero' })} />
           </MapboxGL.PointAnnotation>
         )}
         {/* Hoisted vehicle icons — needed by BOTH the driver SymbolLayer below

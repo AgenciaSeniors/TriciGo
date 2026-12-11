@@ -65,9 +65,11 @@ import { AppState } from 'react-native';
 import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import * as SecureStore from 'expo-secure-store';
+import i18next from 'i18next';
 import { driverService, locationService, getSupabaseClient, didAuthStorageReadFail } from '@tricigo/api';
 import { bufferLocation, newClientEventId, type BufferedLocation } from './locationBuffer';
 import { SECURE_STORE_SERVICE } from '@/lib/secureStoreService';
+import { bootI18n } from '@/lib/i18nStartup';
 
 export const LOCATION_TASK = 'tricigo-driver-location-bg';
 const CTX_KEY = 'tricigo_bg_location_ctx';
@@ -213,12 +215,19 @@ export async function clearBgTaskContext(): Promise<void> {
 //     matchable; the foreground service keeps the JS runtime alive so the
 //     hook's setInterval heartbeats also keep firing in background.
 function updateOptionsForMode(mode: BgTaskMode) {
+  // The notification is read in the driver's language. The screens boot i18n before they start the
+  // service; this covers a start with no screen (it boots in Spanish, as the app does).
+  bootI18n();
   const foregroundService = {
     notificationTitle: 'TriciGo Conductor',
     notificationBody:
       mode === 'ride'
-        ? 'Compartiendo tu ubicación con el pasajero durante el viaje activo.'
-        : 'Estás en línea. Puedes recibir viajes con la app en segundo plano.',
+        ? i18next.t('driver:location_service.ride_body', {
+            defaultValue: 'Compartiendo tu ubicación con el pasajero durante el viaje activo.',
+          })
+        : i18next.t('driver:location_service.online_body', {
+            defaultValue: 'Estás en línea. Puedes recibir viajes con la app en segundo plano.',
+          }),
     notificationColor: '#111111',
   };
   if (mode === 'ride') {

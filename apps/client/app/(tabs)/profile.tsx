@@ -43,10 +43,10 @@ const TIER_BADGE: Record<
 
 // Appearance options. `system` follows the phone (Appearance), and is listed
 // first: it is the one a rider who changed it by mistake wants back.
-const THEME_OPTIONS: { mode: ThemeMode; labelKey: string; fallback: string }[] = [
-  { mode: 'system', labelKey: 'profile.theme_auto', fallback: 'Automático' },
-  { mode: 'light', labelKey: 'profile.theme_light', fallback: 'Claro' },
-  { mode: 'dark', labelKey: 'profile.theme_dark', fallback: 'Oscuro' },
+const THEME_OPTIONS: { mode: ThemeMode; labelKey: string; defaultLabel: string }[] = [
+  { mode: 'system', labelKey: 'profile.theme_auto', defaultLabel: 'Automático' },
+  { mode: 'light', labelKey: 'profile.theme_light', defaultLabel: 'Claro' },
+  { mode: 'dark', labelKey: 'profile.theme_dark', defaultLabel: 'Oscuro' },
 ];
 
 // Web profile: uses real user data from auth store
@@ -482,7 +482,7 @@ function NativeProfileScreen() {
               >
                 {THEME_OPTIONS.map((option) => {
                   const selected = themeMode === option.mode;
-                  const label = t(option.labelKey, { defaultValue: option.fallback });
+                  const label = t(option.labelKey, { defaultValue: option.defaultLabel });
                   return (
                     <Pressable
                       key={option.mode}

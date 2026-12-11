@@ -544,7 +544,11 @@ export default function RechargeScreen() {
           return (
             <View style={{ backgroundColor: '#1a1a2e', borderRadius: 12, padding: 12, marginTop: 12 }}>
               <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
-                Pagarás ${charge} USD (incluye ${fee.toFixed(2)} de comisión de servicio)
+                {t('wallet.recharge_charge_note', {
+                  defaultValue: 'Pagarás ${{charge}} USD (incluye ${{fee}} de comisión de servicio)',
+                  charge,
+                  fee: fee.toFixed(2),
+                })}
               </Text>
             </View>
           );

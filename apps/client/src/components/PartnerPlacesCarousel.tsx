@@ -79,7 +79,11 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
             onPress={() => onSelect(p)}
             android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
             accessibilityRole="button"
-            accessibilityLabel={`${p.name}: ${Math.round(p.discount_percent)}% de descuento en tu viaje`}
+            accessibilityLabel={t('home.partner_discount_a11y', {
+              defaultValue: '{{name}}: {{percent}}% de descuento en tu viaje',
+              name: p.name,
+              percent: Math.round(p.discount_percent),
+            })}
           >
             {({ pressed }) => (
               <View style={{

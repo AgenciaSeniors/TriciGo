@@ -301,7 +301,10 @@ export default function ReviewScreen() {
             >
               <Ionicons name="cube" size={14} color={midnightEmber.accent[500]} />
               <Text variant="caption" color="accent" className="ml-2">
-                {t('onboarding.accepts_deliveries')} — Max {vehicle.max_cargo_weight_kg} kg
+                {t('onboarding.accepts_deliveries_max', {
+                  defaultValue: 'Acepta envíos — Máx. {{kg}} kg',
+                  kg: vehicle.max_cargo_weight_kg,
+                })}
               </Text>
             </View>
           )}

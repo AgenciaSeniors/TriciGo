@@ -357,7 +357,7 @@ export default function SharedTrackingPage() {
               )}
               {delivery.package_category && (
                 <div style={{ display: 'inline-block', padding: '2px 8px', background: 'rgba(255,77,0,0.08)', color: 'var(--primary)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontWeight: 600, textTransform: 'capitalize', marginBottom: 8 }}>
-                  {delivery.package_category.replace(/_/g, ' ')}
+                  {t(`book.category_${delivery.package_category}`, { defaultValue: delivery.package_category.replace(/_/g, ' ') })}
                 </div>
               )}
               {(delivery.pickup_photo_url || delivery.delivery_photo_url) && (
@@ -369,7 +369,7 @@ export default function SharedTrackingPage() {
                       </div>
                       <img
                         src={delivery.pickup_photo_url}
-                        alt="Pickup"
+                        alt={t('track.pickup_photo', { defaultValue: 'Recogida' })}
                         style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }}
                       />
                     </div>
@@ -381,7 +381,7 @@ export default function SharedTrackingPage() {
                       </div>
                       <img
                         src={delivery.delivery_photo_url}
-                        alt="Delivery"
+                        alt={t('track.delivery_photo', { defaultValue: 'Entrega' })}
                         style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }}
                       />
                     </div>

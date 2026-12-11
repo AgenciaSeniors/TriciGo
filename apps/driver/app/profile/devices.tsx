@@ -113,7 +113,7 @@ export default function DriverDevicesScreen() {
               await deviceService.revokeDevice(device.id);
               await load();
             } catch {
-              Alert.alert('Error', t('devices.revoke_error', { defaultValue: 'No se pudo quitar el dispositivo.' }));
+              Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('devices.revoke_error', { defaultValue: 'No se pudo quitar el dispositivo.' }));
             }
           },
         },

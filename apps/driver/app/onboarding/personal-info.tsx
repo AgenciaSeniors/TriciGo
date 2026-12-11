@@ -607,7 +607,7 @@ export default function PersonalInfoScreen() {
                         <View className="flex-1">
                           <Input
                             ref={inputRef('phone')}
-                            placeholder="5XXXXXXX o 6XXXXXXX"
+                            placeholder={t('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
                             accessibilityLabel={t('onboarding.phone')}
                             keyboardType="phone-pad"
                             maxLength={8}
@@ -651,7 +651,7 @@ export default function PersonalInfoScreen() {
                   // every locale. Concatenating an extra
                   // t('common.optional_suffix') produced "Correo (opcional) (opcional)".
                   label={t('onboarding.email')}
-                  placeholder="email@ejemplo.com"
+                  placeholder={t('onboarding.email_placeholder', { defaultValue: 'email@ejemplo.com' })}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   value={email}

@@ -20,6 +20,7 @@ type Step = 'phone' | 'otp';
 export default function VerifyPhonePage() {
   const router = useRouter();
   const { t } = useTranslation('common');
+  const { t: tw } = useTranslation('web');
   const { user, isLoading, isAuthenticated, signOut } = useAuth();
 
   const [step, setStep] = useState<Step>('phone');
@@ -201,7 +202,7 @@ export default function VerifyPhonePage() {
                     value={phone}
                     // A pasted or autofilled number can bring its own +53.
                     onChange={(e) => { setPhone(e.target.value.replace(/^\s*\+53\s*/, '')); setError(null); }}
-                    placeholder="5XXXXXXX o 6XXXXXXX"
+                    placeholder={tw('phone_field.placeholder_local', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
                     aria-label={t('auth.phone_label')}
                     aria-describedby="verify-phone-hint"
                     className="input-base"

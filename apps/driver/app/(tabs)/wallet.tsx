@@ -256,7 +256,10 @@ export default function WalletScreen() {
       );
       const cacheDir = FileSystem.cacheDirectory;
       if (!cacheDir) {
-        Alert.alert('Error', 'No se puede acceder al almacenamiento');
+        Alert.alert(
+          t('common.error', { defaultValue: 'Error' }),
+          t('common.storage_unavailable', { defaultValue: 'No se puede acceder al almacenamiento' }),
+        );
         return;
       }
       const today = new Date().toISOString().slice(0, 10);

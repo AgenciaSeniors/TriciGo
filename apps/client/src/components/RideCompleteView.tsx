@@ -972,7 +972,11 @@ export function RideCompleteView() {
             }}
             loading={submitting}
             disabled={hasSubmitted || submitting}
-            accessibilityHint={selectedRating ? 'Enviar calificación al conductor' : undefined}
+            accessibilityHint={
+              selectedRating
+                ? t('ride.submit_review_hint', { defaultValue: 'Enviar calificación al conductor' })
+                : undefined
+            }
           />
         </>
       ) : (

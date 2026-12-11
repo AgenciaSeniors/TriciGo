@@ -29,21 +29,27 @@ interface CancelRideSheetProps {
   rideStatus?: string | null;
 }
 
-const REASON_LABELS: Record<CancellationReasonCode, string> = {
-  changed_plans: 'Cambié de planes',
-  driver_delay: 'El conductor se demora',
-  wrong_price: 'El precio no es el que esperaba',
-  safety: 'Me siento inseguro/a',
-  other: 'Otro motivo',
-  // Not offered to passengers, but typed for completeness.
-  no_show: 'No apareció',
-  passenger_gone: 'El pasajero no está',
-  breakdown: 'Avería',
-  emergency: 'Emergencia',
-  too_far: 'Muy lejos',
-  accepted_by_mistake: 'Aceptado por error',
-  rider_asked: 'El pasajero pidió cancelar',
-  cant_find_rider: 'No encuentro al pasajero',
+// Static keys, so the TG-92 key test can check them; the default is the
+// Spanish of each key.
+const REASON_LABELS: Record<CancellationReasonCode, { labelKey: string; defaultLabel: string }> = {
+  changed_plans: { labelKey: 'ride.cancel_reason_changed_plans', defaultLabel: 'Cambié de planes' },
+  driver_delay: { labelKey: 'ride.cancel_reason_driver_delay', defaultLabel: 'El conductor se demora' },
+  wrong_price: { labelKey: 'ride.cancel_reason_wrong_price', defaultLabel: 'El precio no es el que esperaba' },
+  safety: { labelKey: 'ride.cancel_reason_safety', defaultLabel: 'Me siento inseguro/a' },
+  other: { labelKey: 'ride.cancel_reason_other', defaultLabel: 'Otra razón' },
+  // Not offered to passengers (PASSENGER_CANCELLATION_REASONS), but typed for
+  // completeness: the wording that names the reason on a canceled ride.
+  no_show: { labelKey: 'common:cancel_reason.no_show', defaultLabel: 'El pasajero no apareció' },
+  passenger_gone: { labelKey: 'common:cancel_reason.passenger_gone', defaultLabel: 'El pasajero ya no estaba' },
+  breakdown: { labelKey: 'common:cancel_reason.breakdown', defaultLabel: 'Avería del vehículo' },
+  emergency: { labelKey: 'common:cancel_reason.emergency', defaultLabel: 'Emergencia' },
+  too_far: { labelKey: 'common:cancel_reason.too_far', defaultLabel: 'La recogida estaba muy lejos' },
+  accepted_by_mistake: { labelKey: 'common:cancel_reason.accepted_by_mistake', defaultLabel: 'El conductor aceptó por error' },
+  rider_asked: { labelKey: 'common:cancel_reason.rider_asked', defaultLabel: 'El pasajero pidió cancelar' },
+  cant_find_rider: {
+    labelKey: 'common:cancel_reason.cant_find_rider',
+    defaultLabel: 'El conductor no encontró al pasajero o la dirección',
+  },
 };
 
 function formatStars(value: number | null | undefined): string {
@@ -139,7 +145,7 @@ function CancelRideSheetInner({
                 color={selected ? colors.primary[500] : colors.neutral[400]}
               />
               <Text variant="body" className="ml-2">
-                {t(`ride.cancel_reason_${code}`, { defaultValue: REASON_LABELS[code] })}
+                {t(REASON_LABELS[code].labelKey, { defaultValue: REASON_LABELS[code].defaultLabel })}
               </Text>
             </Pressable>
           );
