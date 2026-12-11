@@ -53,7 +53,7 @@ function Trip() {
   );
 }
 
-function atDestination(payment_method: string): Ride {
+function atDestination(payment_method: string, extra: Record<string, unknown> = {}): Ride {
   return {
     id: RIDE_ID,
     customer_id: '00000000-0000-4000-8000-00000000c001',
@@ -69,6 +69,7 @@ function atDestination(payment_method: string): Ride {
     tip_amount: 0,
     wait_time_minutes: 0,
     wait_time_charge_cup: 0,
+    ...extra,
   } as unknown as Ride;
 }
 
@@ -100,11 +101,15 @@ function completed(over: Record<string, unknown> = {}) {
 const cell = (figure: 'cash' | 'commission' | 'net') =>
   document.querySelector<HTMLElement>(`[data-testid="driver-payment-${figure}"]`)?.textContent ?? '';
 
-async function finish(payment_method: string, answer: Record<string, unknown>) {
-  useDriverRideStore.setState({ activeTrip: atDestination(payment_method), isAdvancing: false });
+async function finish(payment_method: string, answer: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  useDriverRideStore.setState({ activeTrip: atDestination(payment_method, extra), isAdvancing: false });
   backend.onPath('/rest/v1/rpc/complete_ride_and_pay', () => json(answer));
   backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
-    ...atDestination(payment_method), status: 'completed', final_fare_cup: 6271, wait_time_minutes: 45, wait_time_charge_cup: 2200,
+    ...atDestination(payment_method, extra),
+    status: 'completed',
+    final_fare_cup: answer.final_fare_cup ?? 6271,
+    wait_time_minutes: 45,
+    wait_time_charge_cup: answer.wait_time_charge_cup ?? 2200,
   }]));
   await renderScreen(Trip);
   await press(getButton('Finalizar viaje'));
@@ -141,6 +146,32 @@ describe('the close says what to collect and what stays', () => {
     expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
     expect(screenText()).toContain(tr('trip_payment.note_tricicoin_closed', D));
   });
+});
+
+describe("a rider's discount: TriciGo's cover", () => {
+  it('reads what the server paid; until it arrives, what stays says "~"', async () => {
+    // A 4,071 ride with a 1,000 promo: the rider pays 3,071 and the commission is 461. The live
+    // rate would give a cover of 850; the server paid 900 (it used the rate of the ride's creation).
+    let release!: () => void;
+    const ledgerAnswered = new Promise<void>((resolve) => { release = resolve; });
+    backend.onPath('/rest/v1/ledger_transactions', async () => {
+      await ledgerAnswered;
+      return json([{ idempotency_key: `promo_subsidy:${RIDE_ID}`, ledger_entries: [{ amount: 900 }] }]);
+    });
+    await finish(
+      'cash',
+      completed({ final_fare_cup: 3071, final_fare_trc: 3071, commission_amount: 461, driver_earnings: 2610, wait_time_charge_cup: 0 }),
+      { discount_amount_cup: 1000, promo_code_id: '00000000-0000-4000-8000-0000000000a1' },
+    );
+
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}${formatCUP(3071)}`);
+    expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}${formatCUP(461)}`);
+    expect(cell('net')).toBe(`${tr('trip_payment.net', D)}~${formatCUP(2610 + 850)}`);
+
+    release();
+    await waitFor(() => expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(2610 + 900)}`));
+    expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: formatTRC(900) }));
+  }, 15000);
 });
 
 describe('an answer lost on the way', () => {

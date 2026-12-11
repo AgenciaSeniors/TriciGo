@@ -86,13 +86,19 @@ export function DriverPaymentLine({
     commission: view.commissionCup,
     net: view.netCup,
   };
-  // The cash is exact once charged. Before, it is an estimate, also at 0 on a TriciCoin or mixed
-  // ride: a short balance (00637) or an unanswered "Ya terminé" (00697) turns it into cash. A
-  // company never pays in cash, so its 0 is exact. The commission and what stays are exact only
-  // with the commission the server charged.
-  const isApprox = (figure: Figure) => (figure === 'cash'
-    ? !view.fixed && (view.cashCup > 0 || view.kind === 'tricicoin' || view.kind === 'mixed')
-    : !view.commissionExact && amountOf[figure] > 0);
+  // The cash is exact once charged. Before, it is an estimate, also at 0: a short balance (00637)
+  // or an unanswered "Ya terminé" (00697) turns a TriciCoin ride into cash, and the wait charged
+  // at the close adds cash even to a ride a discount left at 0. A company never pays in cash, so
+  // its 0 is exact. The commission and what stays are exact only with the commission the server
+  // charged (before the close the wait can add to a 0 too). What stays is also an estimate while
+  // the discount cover is recomputed and not read from the ledger: the server uses the rate it
+  // snapshotted when the ride was created, and its cover block can fail without failing the ride.
+  const commissionApprox = (amount: number) => !view.commissionExact && (amount > 0 || !view.fixed);
+  const isApprox = (figure: Figure) => {
+    if (figure === 'cash') return !view.fixed && view.kind !== 'corporate';
+    if (figure === 'commission') return commissionApprox(view.commissionCup);
+    return commissionApprox(view.netCup) || (view.promoCup > 0 && !view.coverExact);
+  };
   const shown = (figure: Figure) => `${isApprox(figure) ? '~' : ''}${format(figure, amountOf[figure])}`;
   const spoken = (figure: Figure) => isApprox(figure)
     ? t('trip_payment.approx_spoken', { amount: format(figure, amountOf[figure]), defaultValue: 'unos {{amount}}' })
@@ -134,7 +140,7 @@ export function DriverPaymentLine({
   }
   if (view.promoCup > 0) {
     noteLines.push(t('trip_payment.note_promo', {
-      amount: `${view.coverExact || view.commissionExact ? '' : '~'}${formatTRC(view.promoCup)}`,
+      amount: `${view.coverExact ? '' : '~'}${formatTRC(view.promoCup)}`,
       defaultValue: 'Incluye {{amount}} que TriciGo pone por el descuento del pasajero.',
     }));
   }

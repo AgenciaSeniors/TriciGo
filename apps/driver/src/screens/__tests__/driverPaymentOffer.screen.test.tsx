@@ -91,9 +91,11 @@ describe('the offer card money', () => {
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
   });
 
-  it('a discount that takes the whole fare: still says what stays', async () => {
+  it('a discount that takes the whole fare: still says what stays, and its 0 is an estimate', async () => {
     await showOffer(offer({ discount_amount_cup: 2600, promo_code_id: 'p1000000-0000-0000-0000-000000000001' }));
-    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    // The wait charged at the close turns into cash and commission even here.
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}~${formatCUP(0)}`);
+    expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}~${formatCUP(0)}`);
     expect(cell('net')).toContain(`~${formatCUP(2210)}`);
   });
 

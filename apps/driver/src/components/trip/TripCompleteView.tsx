@@ -29,9 +29,9 @@ import * as Sharing from 'expo-sharing';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
-import { formatCUP, formatTRC, generateReceiptHTML, triggerHaptic } from '@tricigo/utils';
+import { formatCUP, formatTRC, generateReceiptHTML, hasCoveredDiscount, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, rideService } from '@tricigo/api';
+import { walletService, rideService, fetchDiscountCovers } from '@tricigo/api';
 import type { RideWithRider } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
@@ -58,6 +58,9 @@ export function TripCompleteView() {
   // so it sits ABOVE the `if (!activeTrip) return null` guard below —
   // calling useState after an early return violates rules-of-hooks.
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
+  // What the server paid for the rider's discount, read from the ledger (TG-109): until it
+  // arrives, or if it cannot be read, the line recomputes it and marks what stays with "~".
+  const [discountCover, setDiscountCover] = useState<{ rideId: string; cup: number } | null>(null);
 
   useEffect(() => {
     walletService.getConfigValue('commission_rate')
@@ -69,6 +72,17 @@ export function TripCompleteView() {
       })
       .catch(() => { /* best-effort: use default 0.15 */ });
   }, []);
+
+  useEffect(() => {
+    if (!activeTrip || !hasCoveredDiscount(activeTrip)) return;
+    if (activeTrip.status !== 'completed' && activeTrip.status !== 'disputed') return;
+    const rideId = activeTrip.id;
+    let cancelled = false;
+    fetchDiscountCovers([rideId])
+      .then((covers) => { if (!cancelled) setDiscountCover({ rideId, cup: covers.get(rideId) ?? 0 }); })
+      .catch(() => { /* the line recomputes it, marked "~" */ });
+    return () => { cancelled = true; };
+  }, [activeTrip?.id, activeTrip?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch rider info for rating
   useEffect(() => {
@@ -270,7 +284,10 @@ export function TripCompleteView() {
             "collect this in cash". */}
         <View style={surfaceCard}>
           <DriverPaymentLine
-            ride={activeTrip}
+            ride={{
+              ...activeTrip,
+              discount_cover_cup: discountCover?.rideId === activeTrip.id ? discountCover.cup : null,
+            }}
             commissionRate={commissionRate}
             lead="auto"
             testID="trip-complete-payment"

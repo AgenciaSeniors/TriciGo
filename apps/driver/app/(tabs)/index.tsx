@@ -413,6 +413,8 @@ function NativeDriverHomeScreen() {
   // client app + admin.
   useEffect(() => {
     if (!profile?.id) return;
+    // A late answer of an earlier run (activeTrip changed) must not overwrite a newer figure.
+    let cancelled = false;
     const fetchEarnings = async () => {
       try {
         // Fix 4 (display conductor): live commission rate (was hardcoded 0.15)
@@ -442,7 +444,7 @@ function NativeDriverHomeScreen() {
           gross,
           amount,
         });
-        setTodayEarnings({ amount, trips });
+        if (!cancelled) setTodayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings] exception', String(err));
       }
@@ -450,7 +452,7 @@ function NativeDriverHomeScreen() {
     fetchEarnings();
     // Refresh every 60s; cheap and keeps the badge fresh.
     const interval = setInterval(fetchEarnings, 60_000);
-    return () => clearInterval(interval);
+    return () => { cancelled = true; clearInterval(interval); };
   }, [profile?.id, activeTrip?.id]);
 
   // V2 — Fetch yesterday's earnings (Havana wall-clock day) so the
@@ -460,6 +462,8 @@ function NativeDriverHomeScreen() {
   // boundary re-computes after midnight.
   useEffect(() => {
     if (!profile?.id) return;
+    // A late answer of an earlier run must not overwrite a newer figure.
+    let cancelled = false;
     const fetchYesterday = async () => {
       try {
         // Fix 4 (display conductor): live commission rate (was hardcoded 0.15);
@@ -504,7 +508,7 @@ function NativeDriverHomeScreen() {
           return;
         }
         const { amount, trips } = earnings;
-        setYesterdayEarnings({ amount, trips });
+        if (!cancelled) setYesterdayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings/yesterday] exception', String(err));
       }
@@ -514,7 +518,7 @@ function NativeDriverHomeScreen() {
     // midnight; this is mostly to handle the app being left open
     // overnight.
     const interval = setInterval(fetchYesterday, 30 * 60_000);
-    return () => clearInterval(interval);
+    return () => { cancelled = true; clearInterval(interval); };
   }, [profile?.id]);
 
   // DT-2: Crossfade animation when activeTrip changes

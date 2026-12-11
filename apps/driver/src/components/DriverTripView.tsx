@@ -1037,19 +1037,6 @@ export function DriverTripView() {
         </Animated.View>
       )}
 
-      {/* TG-109: the money, in every step, right under the step's action, so it never pushes the
-          action out of the sheet's opening height: the cash to collect, the commission and what
-          stays. At the destination, where the money changes hands, the cash leads and the notes
-          say where it goes; on the way the figures alone (and the promo cover, without which they
-          do not add up). */}
-      <DriverPaymentLine
-        ride={activeTrip}
-        commissionRate={commissionRate}
-        lead={activeTrip.status === 'arrived_at_destination' ? 'auto' : undefined}
-        notes={activeTrip.status === 'arrived_at_destination'}
-        size="compact"
-      />
-
       {/* BUG-246: GPS unavailable + rider consent state */}
       <GpsConsentBanner
         rideId={activeTrip.id}
@@ -1112,6 +1099,20 @@ export function DriverTripView() {
           otpValidatedAt={deliveryDetails?.delivery_otp_validated_at}
         />
       )}
+
+      {/* TG-109: the money, in every step, after all of the step's actions (the main button, a
+          stop's arrive and depart, the delivery photos), so it never pushes an action out of the
+          sheet's opening height: the cash to collect, the commission and what stays. At the
+          destination, where the money changes hands, the cash leads and the notes say where it
+          goes; on the way the figures alone (and the promo cover, without which they do not add
+          up). */}
+      <DriverPaymentLine
+        ride={activeTrip}
+        commissionRate={commissionRate}
+        lead={activeTrip.status === 'arrived_at_destination' ? 'auto' : undefined}
+        notes={activeTrip.status === 'arrived_at_destination'}
+        size="compact"
+      />
 
       {/* Cancel — lower visual hierarchy than the primary action */}
       {canCancel && (

@@ -18,7 +18,7 @@ import { fetchHomeEarnings } from '@/services/homeEarnings';
 const DRIVER = 'dp109000-0000-4000-8000-000000000001';
 
 const PROMO_TRIP = {
-  id: 'r1090000-0000-4000-8000-000000000001',
+  id: 'a1090000-0000-4000-8000-000000000001',
   final_fare_cup: 1950,
   tip_amount: 0,
   completed_at: '2026-12-10T15:00:00Z',
@@ -29,7 +29,7 @@ const PROMO_TRIP = {
 };
 const PLAIN_TRIP = {
   ...PROMO_TRIP,
-  id: 'r1090000-0000-4000-8000-000000000002',
+  id: 'a1090000-0000-4000-8000-000000000002',
   final_fare_cup: 1000,
   tip_amount: 100,
   discount_amount_cup: 0,

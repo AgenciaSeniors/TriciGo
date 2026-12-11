@@ -55,12 +55,12 @@ export default function TripDetailScreen() {
             } catch { /* no dispute */ }
           }
 
-          // What the server paid the driver for the rider's discount, read from the ledger.
+          // What the server paid the driver for the rider's discount, read from the ledger. Not
+          // awaited: the screen shows meanwhile, with what stays marked "~" until it arrives.
           if (rideData && isPaidTrip(rideData) && hasCoveredDiscount(rideData)) {
-            try {
-              const covers = await fetchDiscountCovers([id]);
-              if (!cancelled) setDiscountCover(covers.get(id) ?? 0);
-            } catch { /* the line recomputes it */ }
+            fetchDiscountCovers([id])
+              .then((covers) => { if (!cancelled) setDiscountCover(covers.get(id) ?? 0); })
+              .catch(() => { /* the line recomputes it, marked "~" */ });
           }
 
           // Fetch lost item if the ride completed (a disputed ride did too)
@@ -205,8 +205,12 @@ export default function TripDetailScreen() {
               testID="trip-detail-payment"
             />
           ) : (
+            // A method the line does not cover (a card ride) or a disputed ride never charged: the
+            // fare, said as charged only when the server charged it.
             <Text variant="body" color="primary" testID="trip-detail-charge">
-              {`${t('common:ride_charge.estimated')}: ~${formatCUP(charge.cup)}`}
+              {charge.kind === 'charged'
+                ? `${t('trip.total_fare', { defaultValue: 'Tarifa total' })}: ${formatCUP(ride.final_fare_cup ?? charge.cup)}`
+                : `${t('common:ride_charge.estimated')}: ~${formatCUP(charge.cup)}`}
             </Text>
           )}
 

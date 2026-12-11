@@ -22,7 +22,7 @@ import { formatCUP, formatTRC } from '@tricigo/utils';
 import TripDetailScreen from '../../../app/trip/[id]';
 
 const D = { ns: 'driver' };
-const RIDE_ID = 'r1090000-0000-4000-8000-000000000001';
+const RIDE_ID = 'a1090000-0000-4000-8000-000000000001';
 
 const RIDE = {
   id: RIDE_ID,
@@ -124,20 +124,31 @@ describe("TG-109: a past trip's money", () => {
       );
       await showDetail(promoRide, promoSnap);
 
-      expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(1950 - 293 + 600)}`);
+      // The ledger answers after the screen shows.
+      await waitFor(() => expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(1950 - 293 + 600)}`));
       expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: formatTRC(600) }));
     }, 30000);
 
-    it("without the ledger it falls back to the server's formula, with the commission it charged", async () => {
+    it("without the ledger it falls back to the server's formula, marked \"~\"", async () => {
+      // The server used the rate it snapshotted when the ride was created, and its cover block can
+      // fail: a recomputed cover is an estimate even with the commission it charged.
       backend.onPath('/rest/v1/ledger_transactions', () =>
         json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 }),
       );
       await showDetail(promoRide, promoSnap);
 
-      expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(2210)}`);
-      expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: formatTRC(553) }));
+      expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}${formatCUP(293)}`);
+      expect(cell('net')).toBe(`${tr('trip_payment.net', D)}~${formatCUP(2210)}`);
+      expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: `~${formatTRC(553)}` }));
     }, 30000);
   });
+
+  it('a charged card trip the line does not cover: the fare as charged, not as an estimate', async () => {
+    await showDetail({ ...RIDE, payment_method: 'stripe' }, SNAPSHOT);
+
+    expect(screenText()).toContain(`${tr('trip.total_fare', D)}: ${formatCUP(2600)}`);
+    expect(screenText()).not.toContain(tr('ride_charge.estimated', { ns: 'common' }));
+  }, 30000);
 
   it('a canceled trip: nothing was charged, no commission', async () => {
     await showDetail(
