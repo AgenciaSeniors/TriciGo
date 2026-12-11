@@ -4702,7 +4702,12 @@ function SelectingView({ openPicker }: {
               onPayCash={() => handlePaymentMethodChange('cash')}
             />
           )}
-          {(ctaState.kind === 'no_price' || ctaState.kind === 'request') && error
+          {/* TG-106: with no price, the reason always sits here, never inside the button. */}
+          {ctaState.kind === 'no_price' ? (
+            <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
+              {error || t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' })}
+            </Text>
+          ) : ctaState.kind === 'request' && error
             && !(walletShort && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {error}
@@ -4723,14 +4728,15 @@ function SelectingView({ openPicker }: {
                 : ctaState.kind === 'calculating'
                   ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
                   : ctaState.kind === 'no_price'
-                    ? t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' })
+                    ? t('home.retry_estimate', { defaultValue: 'Reintentar' })
                     : selectedEstimate
                       ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
                       : t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
             }
             size="lg"
             fullWidth
-            onPress={debouncedConfirmRide}
+            // TG-106: "Reintentar" prices the trip again now (keeping the promo code).
+            onPress={ctaState.kind === 'no_price' ? () => { void refreshEstimate(); } : debouncedConfirmRide}
             loading={isFareEstimating || validatingPromo}
             disabled={ctaState.disabled}
             style={{ marginTop: 8 }}

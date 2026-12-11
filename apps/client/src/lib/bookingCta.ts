@@ -84,7 +84,9 @@ export function bookingCtaState(input: {
   if (!input.hasPickup || !input.hasDropoff) return { kind: 'select_locations', disabled: true };
   if (input.tooClose) return { kind: 'too_close', disabled: true };
   if (input.estimating) return { kind: 'calculating', disabled: true };
-  if (!input.hasEstimate) return { kind: 'no_price', disabled: true };
+  // TG-106: no price for chosen places. The button retries: a disabled
+  // "No pudimos calcular la tarifa" left the rider waiting for the 60 s re-price.
+  if (!input.hasEstimate) return { kind: 'no_price', disabled: false };
   if (input.isDelivery && !input.deliveryComplete) return { kind: 'complete_delivery', disabled: true };
   return { kind: 'request', disabled: false };
 }

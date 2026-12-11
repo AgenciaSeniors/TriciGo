@@ -64,7 +64,13 @@ describe('bookingCtaState', () => {
   });
 
   it('does not ask for places that are already chosen when there is no price (QA R5-05)', () => {
-    expect(bookingCtaState({ ...base, hasEstimate: false })).toEqual({ kind: 'no_price', disabled: true });
+    expect(bookingCtaState({ ...base, hasEstimate: false })).toEqual({ kind: 'no_price', disabled: false });
+  });
+
+  // TG-106: with no price the button is "Reintentar", so it stays on.
+  it('lets the rider retry when there is no price, a delivery too', () => {
+    expect(bookingCtaState({ ...base, hasEstimate: false, isDelivery: true, deliveryComplete: false }))
+      .toEqual({ kind: 'no_price', disabled: false });
   });
 
   // TG-83: a trip shorter than the minimum says so, before "calculating" or "no price".
