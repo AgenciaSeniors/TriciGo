@@ -141,11 +141,15 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
     setSearchParams({ id: RIDE_ID });
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [RIDE]));
     backend.onPath('/rest/v1/ride_pricing_snapshots', (req) =>
-      restRowsResponse(req, [{ ride_id: RIDE_ID, commission_rate: 0.15, commission_amount: 300 }]),
+      restRowsResponse(req, [{ ride_id: RIDE_ID, snapshot_type: 'final', commission_rate: 0.15, commission_amount: 300 }]),
     );
     await renderScreen(TripDetailScreen);
-    await waitFor(() => expect(screenText()).toMatch(/\(= 300 TriciCoin\)/));
-    expect(screenText()).toContain('1 CUP = 1 TriciCoin');
+    // TG-109: the detail shows the close's three figures, in TriciCoin on a TriciCoin ride.
+    await waitFor(() => expect(
+      document.querySelector('[data-testid="driver-payment-commission"]')?.textContent,
+    ).toMatch(/300 TriciCoin$/));
+    expect(screenText()).toMatch(/1[.,\s]?700 TriciCoin/);
+    expect(screenText()).not.toMatch(OLD_NAMES);
   }, 30000);
 
   it('the per-km rate shows its dollar figure as USD, not "TRC"', async () => {

@@ -7,6 +7,9 @@
  * `lead` makes one figure big (the offer leads with what stays, the close with
  * the cash to collect); the other two sit below it. Without it the three sit
  * side by side. The notes say where the money goes for this payment method.
+ *
+ * `tone` follows the screen: the trip screens are dark (the map), the trip
+ * history is light.
  */
 import React from 'react';
 import { View, Text as RNText } from 'react-native';
@@ -32,8 +35,30 @@ interface DriverPaymentLineProps {
   notes?: boolean;
   /** 'compact' keeps the lead figure smaller, for the trip sheet. */
   size?: 'hero' | 'compact';
+  /** 'light' for a white screen (the trip history); the trip screens are dark. */
+  tone?: 'dark' | 'light';
   testID?: string;
 }
+
+/**
+ * Colors per tone. On white, the warm gold of the dark screens reads at under
+ * 2:1, so the lead figure goes in the dark orange (5.6:1) and the labels in the
+ * secondary slate (7.6:1): the light tertiary is under AA for small text.
+ */
+const TONES = {
+  dark: {
+    label: midnightEmber.map.text.tertiary,
+    value: midnightEmber.map.text.primary,
+    lead: midnightEmber.accent.warm,
+    note: midnightEmber.map.text.secondary,
+  },
+  light: {
+    label: midnightEmber.screen.text.secondary,
+    value: midnightEmber.screen.text.primary,
+    lead: midnightEmber.accent[700],
+    note: midnightEmber.screen.text.secondary,
+  },
+} as const;
 
 /** Credit-only rides speak TriciCoin; anything with cash speaks CUP (1 TriciCoin = 1 CUP). */
 function inCredit(view: DriverPaymentView): boolean {
@@ -46,9 +71,11 @@ export function DriverPaymentLine({
   lead,
   notes = true,
   size = 'hero',
+  tone = 'dark',
   testID = 'driver-payment-line',
 }: DriverPaymentLineProps) {
   const { t } = useTranslation('driver');
+  const colors = TONES[tone];
   const view = driverPaymentView(ride, commissionRate);
   if (!view) return null;
 
@@ -116,12 +143,12 @@ export function DriverPaymentLine({
 
   const cell = (figure: Figure) => (
     <View key={figure} style={{ flex: 1, minWidth: 0 }} testID={`driver-payment-${figure}`}>
-      <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary }}>
+      <Text variant="caption" style={{ color: colors.label }}>
         {labels[figure]}
       </Text>
       <Text
         variant="bodySmall"
-        style={{ color: midnightEmber.map.text.primary, fontWeight: '700' }}
+        style={{ color: colors.value, fontWeight: '700' }}
       >
         {shown(figure)}
       </Text>
@@ -133,14 +160,14 @@ export function DriverPaymentLine({
       {leadFigure && (
         <View testID={`driver-payment-${leadFigure}`} style={{ marginBottom: 8 }}>
           <RNText
-            style={{ ...midnightEmber.text.meta, color: midnightEmber.map.text.tertiary, marginBottom: 4 }}
+            style={{ ...midnightEmber.text.meta, color: colors.label, marginBottom: 4 }}
           >
             {labels[leadFigure].toUpperCase()}
           </RNText>
           <RNText style={{
             ...midnightEmber.text.hero,
             ...(size === 'compact' ? { fontSize: 24, lineHeight: 28 } : null),
-            color: midnightEmber.accent.warm,
+            color: colors.lead,
           }}>
             {shown(leadFigure)}
           </RNText>
@@ -153,7 +180,7 @@ export function DriverPaymentLine({
         <Text
           key={line}
           variant="caption"
-          style={{ color: midnightEmber.map.text.secondary, marginTop: 6 }}
+          style={{ color: colors.note, marginTop: 6 }}
         >
           {line}
         </Text>
