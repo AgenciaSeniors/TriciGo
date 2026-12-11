@@ -47,6 +47,7 @@ export type { MinimalSentryEvent, MinimalSentryHint } from './sentryNoise';
 // No URL fragment reaches Sentry: the web gets the login session and the digest opt-out token there.
 export { scrubUrlSecrets, stripUrlSecrets } from './sentryPrivacy';
 export { isNetworkError } from './networkError';
+export { isUnreadablePickedPhoto, pickErrorCode } from './photoPicker';
 export { walletCoversFare, WALLET_FARE_MARGIN } from './walletCoverage';
 export { useDebouncePress } from './useDebouncePress';
 // BUG-marker-position-lag: smooth coordinate interpolation for Uber-style
@@ -144,6 +145,7 @@ export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult, Deliv
 export { isValidContactPhone, normalizeContactPhone } from './contactPhone';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
+export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide } from './corporatePolicy';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
@@ -210,6 +212,7 @@ export { coverScale, cropOffsetBounds, clampCropOffset, computeCropRect, compute
 export type { CropInput, CropRect } from './imageCrop';
 export { classifyPushPermission, shouldSpendPushPrompt, describePushError, isRetryablePushTokenError, shouldFallbackToProxy, pushTokenRetryDelayMs, PUSH_DETAIL_MAX_LEN, PUSH_TOKEN_MAX_ATTEMPTS } from './pushRegistration';
 export type { PushPermissionState, PushPermissionSnapshot, PushRegistrationOutcome } from './pushRegistration';
+export { RIDES_CHANNEL_ID, RIDE_OFFERS_CHANNEL_ID } from './pushChannels';
 
 export {
   SEARCH_TYPICAL_WAIT_S,
@@ -295,6 +298,8 @@ export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress
 export { sameStops, routeVisitsStops, pickTripRoute } from './rideProgress';
 export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute } from './rideProgress';
 export * from './cancellationReason';
+export { cancelPenaltyNotice } from './cancelPenaltyNotice';
+export type { CancelPenaltyNotice } from './cancelPenaltyNotice';
 
 export { localizeMapboxAddress } from './mapboxAddress';
 export { shouldSheetCloseOnBack } from './sheetBack';
@@ -303,3 +308,4 @@ export * from './otpWait';
 export { shouldAskForStoreReview, STORE_REVIEW_MIN_DAYS } from './storeReview';
 export type { StoreReviewInput } from './storeReview';
 export { devicePlatformLabel } from './devicePlatform';
+export { DRIVER_SIGNAL_MAX_AGE_MS, hasRecentSignal } from './driverSignal';

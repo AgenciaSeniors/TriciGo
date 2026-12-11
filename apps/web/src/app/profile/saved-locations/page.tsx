@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { getSupabaseClient, customerService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { savedPlaceLabel } from '@tricigo/utils';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { useShownAddress } from '@/lib/useShownAddress';

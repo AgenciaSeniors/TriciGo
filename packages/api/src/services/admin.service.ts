@@ -324,7 +324,7 @@ export const adminService = {
       supabase
         .from('driver_profiles')
         .select(
-          '*, users!inner(full_name, phone, email, wallet_accounts!wallet_accounts_user_id_fkey(account_type, balance, held_balance, is_active, is_frozen, frozen_reason))',
+          '*, users!inner(full_name, phone, email, is_active, wallet_accounts!wallet_accounts_user_id_fkey(account_type, balance, held_balance, is_active, is_frozen, frozen_reason))',
         )
         .eq('id', driverId)
         // Only the work wallet comes back; the embed filter does not drop the profile.
@@ -364,12 +364,13 @@ export const adminService = {
         full_name: string;
         phone: string;
         email: string | null;
+        is_active?: boolean;
         wallet_accounts?: (DriverWallet & { account_type: string })[] | null;
       };
     };
     const { wallet_accounts: wallets, ...userFields } = raw.users ?? ({} as typeof raw.users);
     const profile = { ...raw, users: userFields } as DriverProfile & {
-      users: { full_name: string; phone: string; email: string | null };
+      users: { full_name: string; phone: string; email: string | null; is_active?: boolean };
     };
 
     // Driver's LIVE work wallet (single-wallet model: 'tricicoin' — the

@@ -32,6 +32,10 @@ Deno.serve(async (req) => {
   const J = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
+  // Same body cap as create-netopia-recharge-intent and create-stripe-payment-intent.
+  const contentLength = parseInt(req.headers.get('content-length') ?? '0', 10);
+  if (contentLength > 1_048_576) return J(413, { ok: false, error: 'payload_too_large' });
+
   const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
   const rl = await rateLimit(`create-stripe-recharge:${clientIP}`, 5, 60 * 1000);
   if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);

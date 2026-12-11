@@ -14,6 +14,8 @@ import { getButton, getByText, getField, press, queryAllButtons, renderScreen, s
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
+import { setThemeMode } from '@/stores/theme.store';
+import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 import HelpScreen from '../../../app/profile/help';
 import TicketDetailScreen from '../../../app/profile/ticket-detail';
 
@@ -69,6 +71,11 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
 });
 
+/** "rgb(30, 58, 95)" → "#1E3A5F" */
+function hex(css: string): string {
+  return `#${(css.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
 async function comeBackToTheScreen() {
   await act(async () => {
     refocusScreens();
@@ -110,6 +117,24 @@ describe('support tickets follow the panel', () => {
 
     await waitFor(() => getByText('Hola, ya lo estamos revisando.'));
     expect(screenText()).toContain('En proceso');
+  });
+
+  it.each([['light', false], ['dark', true]] as const)("support's answer uses the colors of the %s theme (TG-150)", async (scheme, isDark) => {
+    messages = [{
+      id: 'd7320000-0000-4000-8000-000000000001', ticket_id: TICKET_ID, sender_id: '44444444-4444-4444-8444-444444444444',
+      message: 'Hola, ya lo estamos revisando.', is_admin: true, created_at: '2026-12-06T22:30:00Z',
+    }];
+    setThemeMode(scheme);
+    try {
+      setSearchParams({ ticketId: TICKET_ID });
+      await renderScreen(TicketDetailScreen);
+      const text = await waitFor(() => getByText('Hola, ya lo estamos revisando.'));
+      const expected = ticketBubbleColors('support', isDark);
+      expect(hex(getComputedStyle(text).color)).toBe(expected.text);
+      expect(hex(getComputedStyle(text.parentElement!).backgroundColor)).toBe(expected.bubble);
+    } finally {
+      setThemeMode('light');
+    }
   });
 
   it('the rider says which ride the ticket is about', async () => {
