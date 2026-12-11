@@ -67,6 +67,7 @@ export function isTooCloseToRide(a: LatLng | null | undefined, b: LatLng | null 
 export type BookingCtaKind =
   | 'request'
   | 'calculating'
+  | 'updating'
   | 'select_locations'
   | 'too_close'
   | 'no_price'
@@ -94,16 +95,16 @@ export function bookingCtaState(input: {
   if (!input.hasPickup || !input.hasDropoff) return { kind: 'select_locations', disabled: true };
   if (input.tooClose) return { kind: 'too_close', disabled: true };
   if (input.isDelivery && input.deliveryVehicleChosen === false) return { kind: 'choose_vehicle', disabled: true };
-  // TG-106: a price on screen is requestable while the same trip is priced
-  // again (the 60 s re-price keeps it until the new one lands, and confirmRide
-  // refuses one older than FARE_ESTIMATE_TTL_MS). "Calculando" only when there
-  // is no price to show.
   if (!input.hasEstimate) {
     if (input.estimating) return { kind: 'calculating', disabled: true };
     // TG-106: no price for chosen places. The button retries: a disabled
     // "No pudimos calcular la tarifa" left the rider waiting for the 60 s re-price.
     return { kind: 'no_price', disabled: false };
   }
+  // TG-106: a price on screen that is being priced again. The button stays off
+  // (TG-79: no request at a price about to change), but it says "updating",
+  // not "Calculando" next to a price already shown.
+  if (input.estimating) return { kind: 'updating', disabled: true };
   if (input.isDelivery && !input.deliveryComplete) return { kind: 'complete_delivery', disabled: true };
   return { kind: 'request', disabled: false };
 }

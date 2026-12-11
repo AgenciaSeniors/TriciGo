@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ExpoLocation from 'expo-location';
 import { act } from 'react';
-import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -246,7 +246,10 @@ describe('prices of the vehicles', () => {
     const priceAgain = () => act(async () => { useRideStore.getState().setPaymentMethod('mixed'); });
     const pending = (slugs: string[]) => waitFor(() => expect(useRideStore.getState().pendingFares).toEqual(slugs));
     const expectNoConfort = () => {
-      expect(isDisabled(getButton('No pudimos calcular la tarifa'))).toBe(true);
+      // TG-106: the reason above the button, and the button retries.
+      expect(screenText()).toContain('No pudimos calcular la tarifa');
+      expect(isDisabled(getButton('Reintentar'))).toBe(false);
+      expect(queryAllButtons(/^Solicitar/)).toHaveLength(0);
       expect(screenText()).not.toContain('1,885 CUP');
       expect(useRideStore.getState().fareEstimate).toBeNull();
     };
@@ -276,7 +279,9 @@ describe('prices of the vehicles', () => {
       await priceAgain();
       await pending(['auto_confort']);
       await press(confortCard());
-      expect(isDisabled(getButton('Calculando...'))).toBe(true);
+      // TG-106: its old price is still shown, so the button says it is
+      // updating, not "Calculando"; it stays off until the new answer (TG-79).
+      expect(isDisabled(getButton('Actualizando tarifa…'))).toBe(true);
 
       failing.add('auto_confort');
       await releaseConfort();

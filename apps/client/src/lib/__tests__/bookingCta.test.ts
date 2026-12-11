@@ -54,10 +54,10 @@ describe('bookingCtaState', () => {
     expect(bookingCtaState(base)).toEqual({ kind: 'request', disabled: false });
   });
 
-  // TG-106: "Calculando…" next to a price already on screen. The 60 s re-price
-  // of the same trip keeps the price, so the button keeps it too.
-  it('keeps a price on screen requestable while the same trip is priced again', () => {
-    expect(bookingCtaState({ ...base, estimating: true })).toEqual({ kind: 'request', disabled: false });
+  // TG-106: "Calculando…" next to a price already on screen. The button stays
+  // off while the price is redone (TG-79), and says it is updating.
+  it('says the price on screen is updating, and waits for it', () => {
+    expect(bookingCtaState({ ...base, estimating: true })).toEqual({ kind: 'updating', disabled: true });
   });
 
   it('asks for the places only while one is missing', () => {

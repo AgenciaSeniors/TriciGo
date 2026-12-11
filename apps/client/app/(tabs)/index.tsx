@@ -4747,6 +4747,8 @@ function SelectingView({ openPicker }: {
                 ? t('delivery.choose_vehicle_cta', { defaultValue: 'Elige el vehículo del envío' })
                 : ctaState.kind === 'calculating'
                   ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
+                  : ctaState.kind === 'updating'
+                  ? t('home.updating_fare', { defaultValue: 'Actualizando tarifa…' })
                   : ctaState.kind === 'no_price'
                     ? t('home.retry_estimate', { defaultValue: 'Reintentar' })
                     : selectedEstimate
@@ -4757,7 +4759,7 @@ function SelectingView({ openPicker }: {
             fullWidth
             // TG-106: "Reintentar" prices the trip again now (keeping the promo code).
             onPress={ctaState.kind === 'no_price' ? () => { void refreshEstimate(); } : debouncedConfirmRide}
-            loading={ctaState.kind === 'calculating' || validatingPromo}
+            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || validatingPromo}
             disabled={ctaState.disabled}
             style={{ marginTop: 8 }}
           />
