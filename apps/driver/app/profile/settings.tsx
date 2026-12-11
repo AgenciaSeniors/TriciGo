@@ -32,11 +32,12 @@
  * Microcopy unification stays out of scope; PR-B3 owns it.
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Pressable, Switch, Alert, useColorScheme, Platform, AppState } from 'react-native';
+import { View, Pressable, Switch, Alert, useColorScheme, Platform, AppState, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
@@ -49,6 +50,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { registerPushTokenForUser, resolveExpoPushToken } from '@/hooks/useNotifications';
+import { useNotificationPermission } from '@/hooks/useNotificationsBlocked';
 import { useVoiceGuidancePref } from '@/hooks/useVoiceGuidancePref';
 import { SettingsRow } from '@/components/settings/SettingsRow';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
@@ -129,7 +131,10 @@ export default function DriverSettingsScreen() {
   // Bumped on every category toggle; a load that started before the bump
   // discards its result instead of overwriting the user's choice.
   const prefsGenerationRef = useRef(0);
+  // What the driver chose. The phone can still block them: the switch shows both.
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const phonePermission = useNotificationPermission();
+  const notificationsOn = notificationsEnabled && !phonePermission.blocked;
   const [categoryPrefs, setCategoryPrefs] = useState<Record<string, boolean>>({});
   const [smsEnabled, setSmsEnabled] = useState(false);
   const [smsLoading, setSmsLoading] = useState(false);
@@ -278,6 +283,10 @@ export default function DriverSettingsScreen() {
     );
   };
 
+  const openPhoneSettings = () => {
+    Linking.openSettings().catch(() => { /* no Settings intent */ });
+  };
+
   const handleNotificationToggle = async (enabled: boolean) => {
     setNotificationsEnabled(enabled);
     await AsyncStorage.setItem(NOTIF_PREF_KEY, String(enabled)).catch(() => {});
@@ -307,17 +316,25 @@ export default function DriverSettingsScreen() {
     // the one-shot OS prompt.
     const result = await registerPushTokenForUser(userId, { promptIfNeeded: true });
 
+    // The system question may have changed it.
+    await phonePermission.recheck();
+
     if (result === 'denied') {
-      // The OS permission is off, so no offer can reach this driver.
-      // Don't leave the switch claiming otherwise.
-      setNotificationsEnabled(false);
-      await AsyncStorage.setItem(NOTIF_PREF_KEY, 'false').catch(() => {});
+      // The phone blocks them, and the switch shows it. The choice stays saved:
+      // coming back from system Settings with the permission is then enough.
       Alert.alert(
         t('profile.notif_permission_title', { defaultValue: 'Notificaciones bloqueadas' }),
         t('profile.notif_permission_msg', {
           defaultValue:
             'Tu teléfono tiene las notificaciones de TriciGo desactivadas. Sin ellas no vas a recibir ofertas de viaje. Actívalas desde los ajustes del sistema.',
         }),
+        [
+          { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+          {
+            text: t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' }),
+            onPress: openPhoneSettings,
+          },
+        ],
       );
     }
     // 'error' is transient (network, Expo token service). Leave the
@@ -491,16 +508,31 @@ export default function DriverSettingsScreen() {
             <SettingsRow
               icon="notifications-outline"
               title={t('profile.notifications_toggle')}
+              subtitle={phonePermission.blocked ? t('profile.notif_phone_off') : undefined}
               right={
                 <Switch
-                  value={notificationsEnabled}
+                  value={notificationsOn}
                   onValueChange={handleNotificationSwitch}
                   trackColor={SWITCH_TRACK}
                   accessibilityLabel={t('profile.notifications_toggle')}
                 />
               }
             />
-            {notificationsEnabled && (
+            {phonePermission.blocked && (
+              <View style={{ marginTop: 12 }}>
+                <Button
+                  title={
+                    phonePermission.canAsk
+                      ? t('notifications.enable_button', { defaultValue: 'Activar notificaciones' })
+                      : t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' })
+                  }
+                  variant="outline"
+                  size="sm"
+                  onPress={phonePermission.canAsk ? () => void handleNotificationToggle(true) : openPhoneSettings}
+                />
+              </View>
+            )}
+            {notificationsOn && (
               <View
                 style={{
                   marginTop: 12,

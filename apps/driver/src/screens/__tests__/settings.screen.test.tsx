@@ -8,11 +8,12 @@
 // driver gets, and the 10 km that makes a trip "long".
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { renderScreen, screenText, flush } from '@tricigo/screen-test/dom';
+import * as Notifications from 'expo-notifications';
+import { getButton, press, queryAllButtons, renderScreen, screenText, flush } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -22,7 +23,7 @@ const TOKEN = 'ExponentPushToken[driver-test]';
 
 const notif = vi.hoisted(() => ({
   resolveExpoPushToken: vi.fn(async () => 'ExponentPushToken[driver-test]'),
-  registerPushTokenForUser: vi.fn(async () => 'registered' as const),
+  registerPushTokenForUser: vi.fn(async (): Promise<'registered' | 'denied'> => 'registered'),
 }));
 vi.mock('@/hooks/useNotifications', () => notif);
 vi.mock('../../../modules/driver-overlay', () => ({
@@ -33,9 +34,19 @@ vi.mock('@/lib/overlayPrompt', () => ({ isXiaomiPhone: () => false, openXiaomiPe
 
 let backend: FakeSupabase;
 
+/** What the phone answers about the notification permission. */
+function phoneSays(status: 'granted' | 'denied' | 'undetermined') {
+  vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue({
+    status,
+    granted: status === 'granted',
+    canAskAgain: status !== 'denied',
+  } as never);
+}
+
 beforeEach(() => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', () => json([]));
+  phoneSays('granted');
   useAuthStore.setState({
     user: { id: '11111111-1111-4111-8111-111111111111', role: 'driver' } as never,
     isAuthenticated: true,
@@ -158,5 +169,103 @@ describe('driver settings: what each row says', () => {
   it('says from how many km a trip is long', async () => {
     await renderScreen(SettingsScreen);
     expect(screenText()).toContain('Si lo apagas, no vas a recibir viajes de más de 10 km');
+  });
+});
+
+// TG-73: the switch said "on" while the phone blocked every notification.
+describe('driver settings: notifications blocked by the phone', () => {
+  const PREF = '@tricigo/notifications_enabled';
+  const OPEN_SETTINGS = tr('notifications.open_settings_button');
+  const isOn = () => getSwitch(tr('profile.notifications_toggle')).checked;
+
+  /** The app comes back to the front, as after a visit to the phone's settings. */
+  let backToFront: () => Promise<void>;
+  beforeEach(() => {
+    const listeners = new Set<(state: string) => void>();
+    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    }) as never);
+    backToFront = async () => {
+      await act(async () => listeners.forEach((listener) => listener('active')));
+      await flush();
+    };
+    Linking.openSettings = vi.fn(async () => undefined);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is off, says why and opens the phone settings', async () => {
+    phoneSays('denied');
+    await renderScreen(SettingsScreen);
+
+    expect(isOn()).toBe(false);
+    expect(screenText()).toContain(tr('profile.notif_phone_off'));
+    expect(screenText()).not.toContain(tr('profile.notif_trip_requests'));
+    await press(getButton(OPEN_SETTINGS));
+    expect(Linking.openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('comes back on when the driver returns with the permission', async () => {
+    phoneSays('denied');
+    await renderScreen(SettingsScreen);
+    expect(isOn()).toBe(false);
+    phoneSays('granted');
+    await backToFront();
+
+    expect(isOn()).toBe(true);
+    expect(screenText()).not.toContain(tr('profile.notif_phone_off'));
+    expect(queryAllButtons(OPEN_SETTINGS)).toHaveLength(0);
+  });
+
+  it('stays off when the driver had turned it off', async () => {
+    await AsyncStorage.setItem(PREF, 'false');
+    phoneSays('denied');
+    await renderScreen(SettingsScreen);
+    phoneSays('granted');
+    await backToFront();
+
+    expect(isOn()).toBe(false);
+    expect(screenText()).not.toContain(tr('profile.notif_phone_off'));
+    expect(await AsyncStorage.getItem(PREF)).toBe('false');
+  });
+
+  it('turning it on while blocked offers the phone settings and remembers the choice', async () => {
+    await AsyncStorage.setItem(PREF, 'false');
+    phoneSays('denied');
+    notif.registerPushTokenForUser.mockResolvedValueOnce('denied');
+    await renderScreen(SettingsScreen);
+    await toggle(getSwitch(tr('profile.notifications_toggle')));
+
+    expect(isOn()).toBe(false);
+    const open = lastAlertButtons().find((b) => b.text === OPEN_SETTINGS)!;
+    await act(async () => open.onPress!());
+    expect(Linking.openSettings).toHaveBeenCalledTimes(1);
+
+    phoneSays('granted');
+    await backToFront();
+    expect(isOn()).toBe(true);
+  });
+
+  it('when the phone never asked, the button asks', async () => {
+    phoneSays('undetermined');
+    notif.registerPushTokenForUser.mockImplementationOnce(async () => {
+      phoneSays('granted');
+      return 'registered';
+    });
+    await renderScreen(SettingsScreen);
+    expect(isOn()).toBe(false);
+
+    await press(getButton(tr('notifications.enable_button')));
+
+    expect(Linking.openSettings).not.toHaveBeenCalled();
+    expect(isOn()).toBe(true);
+  });
+
+  it('says nothing when the permission cannot be read', async () => {
+    vi.mocked(Notifications.getPermissionsAsync).mockRejectedValue(new Error('no module'));
+    await renderScreen(SettingsScreen);
+
+    expect(isOn()).toBe(true);
+    expect(screenText()).not.toContain(tr('profile.notif_phone_off'));
   });
 });
