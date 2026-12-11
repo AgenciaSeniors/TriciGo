@@ -13,6 +13,8 @@
 // the Mapbox map is replaced, by a stand-in that records what it was given.
 // ============================================================
 
+import { act } from 'react';
+import NetInfo from '@react-native-community/netinfo';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
@@ -23,7 +25,7 @@ import {
   type FakeRequest,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
-import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { useAuthStore } from '@/stores/auth.store';
 import RideDetailScreen from '../../../app/ride/[id]';
 
@@ -158,6 +160,66 @@ describe('detail of a completed ride', () => {
     // The other actions are still there.
     expect(getButton('Reportar problema')).toBeTruthy();
     expect(getButton('Objeto perdido')).toBeTruthy();
+  }, 30000);
+
+  // A failed read is not a rating: it used to hide the card until the screen
+  // was opened again (TG-131).
+  describe('when asking for an earlier rating fails', () => {
+    const CHECK_FAILED = 'No pudimos comprobar si ya calificaste al conductor.';
+    let down: boolean;
+    beforeEach(() => {
+      down = true;
+      backend.onPath('/rest/v1/reviews', (req) =>
+        (down ? json({ code: '57014', message: 'timeout' }, { status: 500 }) : restRowsResponse(req, existingReview)));
+    });
+
+    it.each([
+      ['the screen comes back', () => act(async () => { refocusScreens(); })],
+      ['the connection comes back', async () => {
+        const listeners = vi.mocked(NetInfo.addEventListener).mock.calls.map(([listener]) => listener);
+        for (const isConnected of [false, true]) {
+          await act(async () => {
+            listeners.forEach((l) => l({ type: 'wifi', isConnected, isInternetReachable: isConnected } as never));
+          });
+        }
+      }],
+      ['the rider retries', () => press(getButton('Reintentar'))],
+    ])('offers the rating once %s', async (_when, comeBack) => {
+      await openDetail();
+      await waitFor(() => getByText(CHECK_FAILED));
+      expect(screenText()).not.toContain('Calificar al conductor');
+
+      down = false;
+      await comeBack();
+      await waitFor(() => getByText('Calificar al conductor'));
+      expect(screenText()).not.toContain(CHECK_FAILED);
+    }, 30000);
+
+    it('offers nothing when the answer is that it was rated', async () => {
+      existingReview = [{ id: '77777777-7777-4777-8777-777777777777', ride_id: RIDE_ID, reviewer_id: RIDER.id, rating: 5 }];
+      await openDetail();
+      await waitFor(() => getByText(CHECK_FAILED));
+
+      down = false;
+      await act(async () => { refocusScreens(); });
+      await waitFor(() => expect(screenText()).not.toContain(CHECK_FAILED));
+      expect(screenText()).not.toContain('Calificar al conductor');
+    }, 30000);
+  });
+
+  it('offers the rating once who drove can be read again', async () => {
+    let down = true;
+    const timeout = () => json({ code: '57014', message: 'timeout' }, { status: 500 });
+    backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () =>
+      (down ? timeout() : json([{ user_id: DRIVER_USER_ID, rating_avg: 4.8, total_rides_completed: 120 }])));
+    backend.onPath('/rest/v1/rpc/get_finished_ride_driver', timeout);
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Detalle del viaje'));
+    expect(screenText()).not.toContain('Calificar al conductor');
+
+    down = false;
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => getByText('Calificar al conductor'));
   }, 30000);
 
   it('rates the driver from the detail and the card goes away', async () => {

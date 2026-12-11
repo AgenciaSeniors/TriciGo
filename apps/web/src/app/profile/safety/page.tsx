@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, incidentService, rideService, trustedContactService } from '@tricigo/api';
 import type { IncidentReport, Ride, TrustedContact } from '@tricigo/types';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { formatProfileDate } from '@/lib/profileDate';
 import { rememberRideShared } from '@/lib/rideShare';
 
@@ -15,8 +15,9 @@ export default function SafetyPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  // null = not loaded (or failed): the page does not claim there are none.
+  // null = not loaded: the page does not claim there are none.
   const [contacts, setContacts] = useState<TrustedContact[] | null>(null);
+  const [contactsFailed, setContactsFailed] = useState(false);
   const [activeRide, setActiveRide] = useState<Ride | null>(null);
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [sharing, setSharing] = useState(false);
@@ -30,15 +31,24 @@ export default function SafetyPage() {
     });
   }, []);
 
+  const loadContacts = useCallback(async () => {
+    if (!userId) return;
+    setContactsFailed(false);
+    try {
+      setContacts(await trustedContactService.getContacts(userId));
+    } catch (err) {
+      console.error('Error loading trusted contacts:', err);
+      setContactsFailed(true);
+    }
+  }, [userId]);
+
   useEffect(() => {
     if (!userId) return;
-    trustedContactService.getContacts(userId).then(setContacts).catch((err) => {
-      console.error('Error loading trusted contacts:', err);
-    });
+    loadContacts();
     // Active ride (drives the "share my trip" card) + my incident history.
     rideService.getActiveRide(userId).then(setActiveRide).catch(() => setActiveRide(null));
     incidentService.getMyIncidents(userId).then(setIncidents).catch(() => setIncidents([]));
-  }, [userId]);
+  }, [userId, loadContacts]);
 
   const handleShareTrip = async () => {
     if (!activeRide) return;
@@ -159,9 +169,25 @@ export default function SafetyPage() {
                 </li>
               ))}
             </ul>
+          ) : contactsFailed ? (
+            <div style={{ textAlign: 'center' }}>
+              <p role="alert" style={{ fontSize: '0.9rem', color: 'var(--text-primary)', margin: '0 0 0.75rem' }}>
+                {t('web.trusted_contacts_load_error')}
+              </p>
+              <button
+                type="button"
+                onClick={loadContacts}
+                style={{
+                  padding: '0.6rem 1.25rem', background: 'transparent', color: 'var(--text-primary)',
+                  border: '1px solid var(--primary)', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
+                }}
+              >
+                {t('retry')}
+              </button>
+            </div>
           ) : (
             <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: 0, textAlign: 'center' }}>
-              {t('web.trusted_contacts_hint')}
+              {contacts ? t('web.trusted_contacts_hint') : t('loading')}
             </p>
           )}
           <button

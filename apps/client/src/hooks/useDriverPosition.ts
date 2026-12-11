@@ -13,7 +13,8 @@ export interface DriverPosition {
   // BUG-256: speed (m/s) lets the client dead-reckon between samples so the
   // marker keeps moving in real time even when the network is slow.
   speed?: number | null;
-  // Wall-clock time of the GPS fix (server side). Used to decay extrapolation.
+  // The date of the sample. For a point of the ride it is the driver's phone's, so it tells one
+  // sample from another, not how old it is. For that, see isStale.
   recordedAt?: number;
 }
 
@@ -23,6 +24,51 @@ export interface DriverPositionState {
   isCached: boolean;
   /** Timestamp of the cached position (if isCached). */
   cachedAt: number | null;
+  /**
+   * True when the server last heard from the driver more than a minute ago, or when the server
+   * does not know. Checked every second.
+   */
+  isStale: boolean;
+}
+
+const NO_POSITION: DriverPositionState = { position: null, isCached: false, cachedAt: null, isStale: false };
+const STALE_MS = 60_000;
+
+/**
+ * A moment on this phone, on two clocks. The steady one ignores a clock set by hand but can stop
+ * while the phone sleeps; the wall clock is the other way round. The longer of the two times
+ * since a moment never makes a position look more recent than it is.
+ */
+interface Moment {
+  steady: number;
+  wall: number;
+}
+const thisMoment = (): Moment => ({ steady: performance.now(), wall: Date.now() });
+const msSince = (m: Moment): number => Math.max(performance.now() - m.steady, Date.now() - m.wall);
+
+interface PositionRow {
+  latitude: number;
+  longitude: number;
+  heading: number | null;
+  speed: number | null;
+  recorded_at: string | null;
+  /** Seconds since the server heard from the driver, by its clock. Null when it cannot tell. */
+  age_s: number | null;
+}
+
+/** An answer about the position, with the request that brought it. */
+interface PositionAnswer extends PositionRow {
+  /** Requests are numbered as they are sent. */
+  request: number;
+  sentAt: Moment;
+  /** False for get_driver_position, which has no age. */
+  hasAge: boolean;
+}
+
+/** This phone wrote cachedAt, so it is measured with this phone's clock. */
+function isCacheStale(cachedAt: number | null): boolean {
+  const ageMs = cachedAt == null ? null : Date.now() - cachedAt;
+  return ageMs == null || ageMs < 0 || ageMs > STALE_MS;
 }
 
 export function useDriverPosition(rideId: string | null): DriverPosition | null {
@@ -35,17 +81,13 @@ export function useDriverPosition(rideId: string | null): DriverPosition | null 
  * when offline or before realtime data arrives.
  */
 export function useDriverPositionWithCache(rideId: string | null): DriverPositionState {
-  const [state, setState] = useState<DriverPositionState>({
-    position: null,
-    isCached: false,
-    cachedAt: null,
-  });
+  const [state, setState] = useState<DriverPositionState>(NO_POSITION);
   const hasRealtimeRef = useRef(false);
 
   // Load cached position on mount
   useEffect(() => {
     if (!rideId) {
-      setState({ position: null, isCached: false, cachedAt: null });
+      setState(NO_POSITION);
       hasRealtimeRef.current = false;
       return;
     }
@@ -62,6 +104,7 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
           },
           isCached: true,
           cachedAt: cached.timestamp,
+          isStale: isCacheStale(cached.timestamp),
         });
       }
     }).catch(() => { /* best effort */ });
@@ -115,13 +158,11 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
     //   - Keep last known position on failure (caller's dedup handles it)
     let driverIdCache: string | null = null;
     let consecutiveFailures = 0;
-    async function fetchPositionWithRetry(): Promise<{
-      latitude: number;
-      longitude: number;
-      heading: number | null;
-      speed: number | null;
-      recorded_at: string | null;
-    } | null> {
+    let lastRequest = 0;
+    // get_driver_position_v2 (00741) says how old the position is. On a server without it
+    // (PGRST202) the app asks get_driver_position and compares dates, as it did before.
+    let hasAge = true;
+    async function fetchPositionWithRetry(): Promise<PositionAnswer | null> {
       if (!driverIdCache) {
         try {
           const { data: ride } = await supabase
@@ -138,32 +179,33 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
 
       const TIMEOUT_MS = 3_000;
       const callOnce = async () => {
-        const rpcPromise = supabase.rpc('get_driver_position', { p_driver_id: driverIdCache });
+        const sent = { request: ++lastRequest, sentAt: thisMoment(), hasAge };
+        const rpcPromise = supabase.rpc(hasAge ? 'get_driver_position_v2' : 'get_driver_position', {
+          p_driver_id: driverIdCache,
+        });
         const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) =>
           setTimeout(
             () => resolve({ data: null, error: { message: `timeout after ${TIMEOUT_MS}ms` } }),
             TIMEOUT_MS,
           ),
         );
-        return Promise.race([rpcPromise, timeoutPromise]) as Promise<{
+        const { data, error } = (await Promise.race([rpcPromise, timeoutPromise])) as {
           data: unknown;
-          error: { message?: string } | null;
-        }>;
+          error: { message?: string; code?: string } | null;
+        };
+        return { data, error, sent };
       };
 
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          const result = await callOnce();
-          const error = result?.error;
-          const rows = result?.data;
+          let result = await callOnce();
+          if (result.sent.hasAge && result.error?.code === 'PGRST202') {
+            hasAge = false;
+            result = await callOnce();
+          }
+          const { error, data: rows, sent } = result;
           if (!error && rows) {
-            const row = (Array.isArray(rows) ? rows[0] : rows) as {
-              latitude?: number;
-              longitude?: number;
-              heading?: number | null;
-              speed?: number | null;
-              recorded_at?: string | null;
-            } | null;
+            const row = (Array.isArray(rows) ? rows[0] : rows) as Partial<PositionRow> | null;
             if (row && row.latitude != null && row.longitude != null) {
               if (__DEV__ && consecutiveFailures > 0) {
                 console.log('[useDriverPosition] poll recovered after', consecutiveFailures, 'failures');
@@ -175,6 +217,8 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
                 heading: row.heading ?? null,
                 speed: row.speed ?? null,
                 recorded_at: row.recorded_at ?? null,
+                age_s: row.age_s ?? null,
+                ...sent,
               };
             }
             return null;
@@ -207,12 +251,35 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
       return null;
     }
 
+    let cancelled = false;
+
+    // The last answer taken. Its age was true when the server worked it out, so it keeps growing
+    // from the moment the question was sent.
+    let answer: PositionAnswer | null = null;
+    const liveAgeMs = (a: PositionAnswer): number | null => {
+      if (a.hasAge) return a.age_s == null ? null : a.age_s * 1000 + msSince(a.sentAt);
+      // Without 00741: the date of the sample against this phone's clock.
+      return a.recorded_at ? Date.now() - new Date(a.recorded_at).getTime() : 0;
+    };
+    const isLiveStale = () => {
+      const ageMs = answer && liveAgeMs(answer);
+      return ageMs == null || ageMs > STALE_MS;
+    };
+    const refreshStale = () =>
+      setState((prev) => {
+        if (!prev.position) return prev;
+        const isStale = prev.isCached ? isCacheStale(prev.cachedAt) : isLiveStale();
+        return isStale === prev.isStale ? prev : { ...prev, isStale };
+      });
+
     let pollSeq = 0;
     const pollInterval = setInterval(async () => {
       pollSeq += 1;
+      // The age grows with no new sample, and with no answer at all.
+      refreshStale();
       try {
         const row = await fetchPositionWithRetry();
-        if (!row || row.latitude == null || row.longitude == null) {
+        if (!row) {
           // DEBUG-271: log every 5 polls so we know polling is alive even
           // when the RPC has nothing fresh to return.
           if (__DEV__ && pollSeq % 5 === 0) {
@@ -220,12 +287,16 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
           }
           return;
         }
+        // Polls overlap on a slow network: an answer to an earlier question is dropped.
+        if (cancelled || (answer && row.request < answer.request)) return;
+        answer = row;
+        const ageMs = liveAgeMs(row);
         const recordedAt = row.recorded_at ? new Date(row.recorded_at).getTime() : Date.now();
         const pos: DriverPosition = {
           latitude: row.latitude,
           longitude: row.longitude,
-          heading: row.heading ?? null,
-          speed: row.speed ?? null,
+          heading: row.heading,
+          speed: row.speed,
           recordedAt,
         };
         hasRealtimeRef.current = true;
@@ -237,35 +308,37 @@ export function useDriverPositionWithCache(rideId: string | null): DriverPositio
             lat: pos.latitude.toFixed(5),
             lng: pos.longitude.toFixed(5),
             hdg: pos.heading,
-            age_s: Math.round((Date.now() - (recordedAt || Date.now())) / 1000),
+            age_s: ageMs == null ? null : Math.round(ageMs / 1000),
           });
         }
         // BUG-271: relaxed dedup — only skip if EXACT same recordedAt timestamp
         // (true duplicate from server). Coordinate-based dedup at 0.000001 was
         // too tight and could block real movement on Cuban networks.
-        setState((prev) => {
-          if (
-            prev.position &&
-            prev.position.recordedAt != null &&
-            prev.position.recordedAt === recordedAt
-          ) {
-            return prev; // exact same server sample — no need to re-render
-          }
-          return { position: pos, isCached: false, cachedAt: null };
-        });
-        cacheDriverPosition({
-          rideId: rideId!,
-          latitude: pos.latitude,
-          longitude: pos.longitude,
-          heading: pos.heading,
-          timestamp: Date.now(),
-        }).catch(() => {});
+        setState((prev) =>
+          prev.position && !prev.isCached && prev.position.recordedAt === recordedAt
+            ? prev // exact same server sample — no need to re-render
+            : { position: pos, isCached: false, cachedAt: null, isStale: isLiveStale() },
+        );
+        refreshStale();
+        // The cache keeps when the server last heard from the driver, not when this phone last
+        // asked: reopening the app must not make an old position recent. Without 00741 that is
+        // not known, and it keeps the time of the answer, as before.
+        if (ageMs != null) {
+          cacheDriverPosition({
+            rideId: rideId!,
+            latitude: pos.latitude,
+            longitude: pos.longitude,
+            heading: pos.heading,
+            timestamp: row.hasAge ? Date.now() - ageMs : Date.now(),
+          }).catch(() => {});
+        }
       } catch (err) {
         console.warn('[useDriverPosition] poll failed', String(err));
       }
     }, 1_000);
 
     return () => {
+      cancelled = true;
       clearInterval(pollInterval);
     };
   }, [rideId]);

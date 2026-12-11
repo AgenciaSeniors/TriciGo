@@ -9,14 +9,21 @@
 // ============================================================
 
 import { act } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
+import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 import HelpScreen from '../../../app/profile/help';
 import TicketDetailScreen from '../../../app/profile/ticket-detail';
+
+const scheme = vi.hoisted(() => ({ current: 'light' as 'light' | 'dark' }));
+vi.mock('react-native', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useColorScheme: () => scheme.current,
+}));
 
 const DRIVER = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -43,6 +50,7 @@ const TRIPS = [
 ];
 
 beforeEach(async () => {
+  scheme.current = 'light';
   ticket = {
     id: TICKET_ID,
     user_id: DRIVER.id,
@@ -71,6 +79,11 @@ beforeEach(async () => {
   useDriverStore.getState().setProfile({ id: DRIVER_PROFILE_ID, user_id: DRIVER.id, status: 'approved' } as never);
   await backend.signIn(DRIVER);
 });
+
+/** "rgb(30, 58, 95)" → "#1E3A5F" */
+function hex(css: string): string {
+  return `#${(css.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
 
 async function comeBackToTheScreen() {
   await act(async () => {
@@ -150,5 +163,22 @@ describe('support tickets follow the panel', () => {
     const inserts = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/support_tickets'));
     expect(inserts).toHaveLength(1);
     expect(inserts[0]!.body).toMatchObject({ category: 'other', ride_id: null });
+  });
+});
+
+// TG-150: in dark mode support's answer was dark text on a dark bubble.
+describe("support's answer follows the theme", () => {
+  it.each([['light', false], ['dark', true]] as const)('%s', async (name, isDark) => {
+    scheme.current = name;
+    messages = [{
+      id: 'd7320000-0000-4000-8000-000000000001', ticket_id: TICKET_ID, sender_id: '44444444-4444-4444-8444-444444444444',
+      message: 'Hola, ya lo estamos revisando.', is_admin: true, created_at: '2026-12-06T22:30:00Z',
+    }];
+    setSearchParams({ ticketId: TICKET_ID });
+    await renderScreen(TicketDetailScreen);
+    const text = await waitFor(() => getByText('Hola, ya lo estamos revisando.'));
+    const expected = ticketBubbleColors('support', isDark);
+    expect(hex(getComputedStyle(text).color)).toBe(expected.text);
+    expect(hex(getComputedStyle(text.parentElement!).backgroundColor)).toBe(expected.bubble);
   });
 });

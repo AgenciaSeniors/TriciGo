@@ -1,4 +1,4 @@
-const { getDefaultConfig } = require('expo/metro-config');
+const { getSentryExpoConfig } = require('@sentry/react-native/metro');
 const { withNativeWind } = require('nativewind/metro');
 const path = require('path');
 
@@ -6,7 +6,12 @@ const projectRoot = __dirname;
 const monorepoRoot = path.resolve(projectRoot, '../..');
 const rootNodeModules = path.resolve(monorepoRoot, 'node_modules');
 
-const config = getDefaultConfig(projectRoot);
+// Expo's default config plus Sentry's serializer, which writes a debug ID into every
+// bundle and its source map. Sentry matches an error from an OTA bundle to the map that
+// eas-update.yml uploads through that ID. Without it the stack traces arrive minified
+// (TRICIGO-MOBILE-1B, -1C and -14 on 2026-12-04 were read from index.android.bundle
+// line and column numbers).
+const config = getSentryExpoConfig(projectRoot);
 
 // Preserve Expo defaults and add monorepo paths
 const defaultWatchFolders = config.watchFolders || [];

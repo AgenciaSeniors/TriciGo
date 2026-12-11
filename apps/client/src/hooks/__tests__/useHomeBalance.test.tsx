@@ -15,7 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { flush, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { setOnlineStatus, walletService } from '@tricigo/api';
 import { create } from 'zustand';
-import { clearLastBalances, loadLastBalance, useHomeBalance } from '@/hooks/useHomeBalance';
+import { beginBalanceRead, clearLastBalances, loadLastBalance, useHomeBalance } from '@/hooks/useHomeBalance';
 
 const RIDER = '11111111-1111-4111-8111-111111111111';
 
@@ -144,5 +144,23 @@ describe('two balance reads on their way at once', () => {
 
     expect(screenText()).toContain('live:5000');
     expect(await AsyncStorage.getItem(`@tricigo/last_balance:${RIDER}`)).toContain('5000');
+  });
+});
+
+describe('the stored balance', () => {
+  // The home card and the TriciCoin tab read it at the same time.
+  it('keeps the newer read when the older one answers last', async () => {
+    const older = beginBalanceRead('reader');
+    const newer = beginBalanceRead('reader');
+    await newer.save({ available: 2251, anchorUsdCents: null });
+    await older.save({ available: 100, anchorUsdCents: null });
+    expect(await loadLastBalance('reader')).toEqual({ available: 2251, anchorUsdCents: null });
+  });
+
+  it('a newer read of another account does not drop this one', async () => {
+    const mine = beginBalanceRead('reader');
+    await beginBalanceRead('someone-else').save({ available: 7, anchorUsdCents: null });
+    await mine.save({ available: 2251, anchorUsdCents: null });
+    expect(await loadLastBalance('reader')).toEqual({ available: 2251, anchorUsdCents: null });
   });
 });
