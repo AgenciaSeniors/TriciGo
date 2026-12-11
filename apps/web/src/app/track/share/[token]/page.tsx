@@ -96,6 +96,9 @@ export default function SharedTrackingPage() {
   const token = params.token as string;
   const [ride, setRide] = useState<SharedRideView | null>(null);
   const [delivery, setDelivery] = useState<PublicDeliveryView | null>(null);
+  // The delivery as read AFTER this page knew the ride was completed, the only read that
+  // surely has the photo of the delivery. undefined: not read yet; null: not a delivery.
+  const [finalDelivery, setFinalDelivery] = useState<PublicDeliveryView | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [driverLocation, setDriverLocation] = useState<{ lat: number; lng: number; heading: number | null } | null>(null);
@@ -112,7 +115,9 @@ export default function SharedTrackingPage() {
         deliveryService.getPublicDeliveryByToken(token).catch(() => null),
       ]);
       if (rideData) {
-        setRide(rideData);
+        // A late answer (this runs again when the language changes) does not reopen a ride
+        // the poll already saw end.
+        setRide((prev) => (prev?.id === rideData.id && ENDED_STATUSES.includes(prev.status) ? prev : rideData));
         setDelivery(deliveryData);
       } else {
         setError(t('track.invalid_link', { defaultValue: 'Enlace de seguimiento inválido o expirado' }));
@@ -198,6 +203,28 @@ export default function SharedTrackingPage() {
     return () => { cancelled = true; clearInterval(interval); };
   }, [ride?.id, token]);
 
+  // The driver takes the photo of the delivery right before completing it, and
+  // fetchRide reads the ride and the delivery at the same time: its delivery can be
+  // from before the photo even when its ride is already completed. So the photo comes
+  // only from a read that starts once the ride is known to be completed, repeated
+  // every 3s while it fails.
+  const needsFinalDelivery = ride?.status === 'completed' && finalDelivery === undefined;
+  useEffect(() => {
+    if (!needsFinalDelivery) return;
+    let cancelled = false;
+    const read = async () => {
+      try {
+        const data = await deliveryService.getPublicDeliveryByToken(token);
+        if (!cancelled) setFinalDelivery(data);
+      } catch {
+        /* best-effort: the next tick tries again */
+      }
+    };
+    read();
+    const interval = setInterval(read, 3000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [needsFinalDelivery, token]);
+
   /* ── Loading State ── */
   if (loading) {
     return (
@@ -225,16 +252,25 @@ export default function SharedTrackingPage() {
     );
   }
 
-  /* ── The ride is over (TG-131): no route, no driver and nothing left to share ── */
+  /* ── The ride is over (TG-131): no route, no driver and nothing left to share.
+        Whoever receives a delivery still sees its photo while the link is valid. ── */
   if (ENDED_STATUSES.includes(ride.status)) {
     const detail = ride.status === 'canceled' ? t('track.trip_ended_canceled')
       : ride.status !== 'completed' ? null
-      : delivery ? t('track.trip_ended_delivery')
+      : finalDelivery ?? delivery ? t('track.trip_ended_delivery')
       : t('track.trip_ended_completed');
+    const deliveryPhoto = ride.status === 'completed' ? finalDelivery?.delivery_photo_url : null;
     return (
       <div className="track-page" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, textAlign: 'center' }}>
         <h1 className="track-panel-title">{t('track.trip_ended')}</h1>
         {detail && <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{detail}</p>}
+        {deliveryPhoto && (
+          <img
+            src={deliveryPhoto}
+            alt={t('track.delivery_photo_alt')}
+            style={{ maxWidth: 'min(100%, 420px)', maxHeight: '60vh', objectFit: 'contain', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }}
+          />
+        )}
         <Link href="/" className="track-back-link">{t('track.go_tricigo')}</Link>
       </div>
     );
