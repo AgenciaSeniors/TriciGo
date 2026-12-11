@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
-import { triggerHaptic } from '@tricigo/utils';
+import { cancelPenaltyNotice, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import {
@@ -12,7 +12,6 @@ import {
   type CancellationReasonCode,
   PASSENGER_CANCELLATION_REASONS,
 } from '@tricigo/types';
-import { cancelPenaltyNotice } from '@/lib/cancelPenaltyNotice';
 
 interface CancelRideSheetProps {
   visible: boolean;
@@ -41,6 +40,10 @@ const REASON_LABELS: Record<CancellationReasonCode, string> = {
   passenger_gone: 'El pasajero no está',
   breakdown: 'Avería',
   emergency: 'Emergencia',
+  too_far: 'Muy lejos',
+  accepted_by_mistake: 'Aceptado por error',
+  rider_asked: 'El pasajero pidió cancelar',
+  cant_find_rider: 'No encuentro al pasajero',
 };
 
 function formatStars(value: number | null | undefined): string {

@@ -22,6 +22,9 @@ import { fileURLToPath } from 'node:url';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
+/** Clears the app variables a developer's shell may hold; see tools/vitest/isolate-env.ts. */
+const ISOLATE_ENV_SETUP = here('../../../tools/vitest/isolate-env.setup.ts');
+
 // Native-only modules a screen imports, and the stand-in each one gets.
 const NATIVE_STUBS = {
   'react-native': here('./react-native.ts'),
@@ -39,12 +42,14 @@ const NATIVE_STUBS = {
   'expo-device': here('./stubs/expo-device.ts'),
   'expo-constants': here('./stubs/expo-constants.ts'),
   'expo-image-picker': here('./stubs/expo-image-picker.ts'),
+  'expo-document-picker': here('./stubs/expo-document-picker.ts'),
   'expo-image-manipulator': here('./stubs/expo-image-manipulator.ts'),
   'expo-notifications': here('./stubs/expo-notifications.ts'),
   'expo-location': here('./stubs/expo-location.ts'),
   'expo-clipboard': here('./stubs/expo-clipboard.ts'),
   'expo-print': here('./stubs/expo-print.ts'),
   'expo-sharing': here('./stubs/expo-sharing.ts'),
+  '@react-native-community/netinfo': here('./stubs/netinfo.ts'),
   '@gorhom/bottom-sheet': here('./stubs/gorhom-bottom-sheet.tsx'),
   'expo-file-system': here('./stubs/expo-file-system.ts'),
   'expo-file-system/legacy': here('./stubs/expo-file-system.ts'),
@@ -95,7 +100,7 @@ export function nativeScreenProject(appSrc) {
       // Every .test.tsx: the unit project of the apps takes .test.ts, so a .tsx test
       // named any other way would run nowhere.
       include: ['src/**/*.test.tsx'],
-      setupFiles: [here('./setup-native.ts')],
+      setupFiles: [ISOLATE_ENV_SETUP, here('./setup-native.ts')],
     },
   };
 }

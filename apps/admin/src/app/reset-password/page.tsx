@@ -2,8 +2,18 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { Check, Circle, CircleCheck } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
+import {
+  AuthAlert,
+  AuthShell,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  PasswordField,
+  Spinner,
+} from '@/components/auth/AuthShell';
+import { authErrorKey, type AuthErrorKey } from '@/components/auth/authErrors';
 
 // BUG-198: admin password policy. NIST SP 800-63B leans away from
 // strict character-class rules, but for a high-privilege admin panel
@@ -17,27 +27,40 @@ const PASSWORD_POLICY = {
   requireSpecial: true,
 };
 
+type PolicyRule = 'policy_min_length' | 'policy_upper' | 'policy_lower' | 'policy_digit' | 'policy_special';
+
 interface PasswordCheck {
   ok: boolean;
-  label: string;
+  rule: PolicyRule;
 }
 
 function evaluatePassword(pw: string): PasswordCheck[] {
   return [
-    { ok: pw.length >= PASSWORD_POLICY.minLength, label: `Mínimo ${PASSWORD_POLICY.minLength} caracteres` },
-    { ok: /[A-Z]/.test(pw), label: 'Una mayúscula (A-Z)' },
-    { ok: /[a-z]/.test(pw), label: 'Una minúscula (a-z)' },
-    { ok: /\d/.test(pw), label: 'Un número (0-9)' },
-    { ok: /[^A-Za-z0-9]/.test(pw), label: 'Un carácter especial (!@#$...)' },
+    { ok: pw.length >= PASSWORD_POLICY.minLength, rule: 'policy_min_length' },
+    { ok: /[A-Z]/.test(pw), rule: 'policy_upper' },
+    { ok: /[a-z]/.test(pw), rule: 'policy_lower' },
+    { ok: /\d/.test(pw), rule: 'policy_digit' },
+    { ok: /[^A-Za-z0-9]/.test(pw), rule: 'policy_special' },
   ];
 }
+
+/** What the page says: a Supabase answer (auth_errors.*) or one of its own checks. */
+type ResetError =
+  | AuthErrorKey
+  | 'reset_password.error_no_session'
+  | 'reset_password.error_policy'
+  | 'reset_password.error_mismatch';
+
+const ERROR_ID = 'reset-error';
+const POLICY_ID = 'reset-policy';
 
 export default function ResetPasswordPage() {
   const { t } = useTranslation('admin');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const loadingRef = useRef(false);
+  const [error, setError] = useState<ResetError | null>(null);
   const [success, setSuccess] = useState(false);
   const [hasSession, setHasSession] = useState(false);
   const supabaseRef = useRef(createBrowserClient());
@@ -65,24 +88,25 @@ export default function ResetPasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    if (loadingRef.current) return;
+    setError(null);
 
     if (!hasSession) {
-      setError(t('reset_password.error_no_session'));
+      setError('reset_password.error_no_session');
       return;
     }
 
     if (!allChecksPass) {
-      const failed = checks.filter((c) => !c.ok).map((c) => c.label).join(', ');
-      setError(`La contraseña no cumple la política: ${failed}`);
+      setError('reset_password.error_policy');
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setError(t('reset_password.error_mismatch'));
+      setError('reset_password.error_mismatch');
       return;
     }
 
+    loadingRef.current = true;
     setLoading(true);
 
     try {
@@ -110,7 +134,7 @@ export default function ResetPasswordPage() {
       });
 
       if (updateError) {
-        setError(updateError.message);
+        setError(authErrorKey(updateError, 'password_update'));
         return;
       }
 
@@ -121,111 +145,109 @@ export default function ResetPasswordPage() {
       // must die too.
       await supabase.auth.signOut({ scope: 'global' });
       setSuccess(true);
-    } catch {
-      setError(t('reset_password.error_generic'));
+    } catch (err) {
+      setError(authErrorKey(err, 'password_update'));
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
   };
 
+  const goToLogin = (
+    <Link href="/login" className={BUTTON_QUIET}>
+      {t('reset_password.go_to_login')}
+    </Link>
+  );
+
+  if (success) {
+    return (
+      <AuthShell
+        icon={<CircleCheck className="h-6 w-6" aria-hidden="true" />}
+        title={t('reset_password.success_title')}
+        description={<p role="status">{t('reset_password.success_message')}</p>}
+      >
+        <Link href="/login" className={BUTTON_PRIMARY}>
+          {t('reset_password.go_to_login')}
+        </Link>
+      </AuthShell>
+    );
+  }
+
+  const linkGone = error === 'reset_password.error_no_session' || error === 'auth_errors.reset_link_expired';
+  const passwordInvalid =
+    error === 'reset_password.error_policy' ||
+    error === 'auth_errors.weak_password' ||
+    error === 'auth_errors.same_password';
+  const describedBy = [POLICY_ID, error ? ERROR_ID : null].filter(Boolean).join(' ');
+
   return (
-    <div className="min-h-screen bg-neutral-950 flex items-center justify-center px-4">
-      <div className="w-full max-w-sm">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <img
-            src="/logo-wordmark-white.png"
-            alt="TriciGo"
-            className="h-10 w-auto mx-auto mb-2"
-          />
-          <p className="text-neutral-500 text-sm">{t('login.admin_panel')}</p>
+    <AuthShell title={t('reset_password.title')} description={t('reset_password.description')}>
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <PasswordField
+          id="newPassword"
+          name="new-password"
+          label={t('reset_password.new_password_label')}
+          autoComplete="new-password"
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          required
+          minLength={PASSWORD_POLICY.minLength}
+          invalid={passwordInvalid}
+          aria-describedby={describedBy}
+        />
+
+        <PasswordField
+          id="confirmPassword"
+          name="confirm-password"
+          label={t('reset_password.confirm_password_label')}
+          autoComplete="new-password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          required
+          minLength={PASSWORD_POLICY.minLength}
+          invalid={error === 'reset_password.error_mismatch'}
+          aria-describedby={error ? ERROR_ID : undefined}
+        />
+
+        <div id={POLICY_ID} className="rounded-xl border border-line bg-surface px-3.5 py-3">
+          <p className="text-xs font-semibold text-ink">{t('reset_password.policy_title')}</p>
+          <ul className="mt-2 space-y-1.5 text-sm">
+            {checks.map((c) => (
+              <li
+                key={c.rule}
+                className={`flex items-center gap-2 ${c.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-ink-muted'}`}
+              >
+                {c.ok ? (
+                  <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Circle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                )}
+                {t(`reset_password.${c.rule}`, { min: PASSWORD_POLICY.minLength })}
+              </li>
+            ))}
+          </ul>
         </div>
 
-        {success ? (
-          <div className="bg-neutral-900 rounded-xl p-6 space-y-4 text-center">
-            <div className="text-3xl mb-2">✅</div>
-            <p className="text-neutral-300 text-sm">
-              {t('reset_password.success_message')}
-            </p>
-            <Link
-              href="/login"
-              className="block text-sm text-primary-400 hover:text-primary-300 mt-4"
-            >
-              {t('reset_password.go_to_login')}
-            </Link>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="bg-neutral-900 rounded-xl p-6 space-y-4">
-            <h2 className="text-white text-lg font-semibold">
-              {t('reset_password.title')}
-            </h2>
-            <p className="text-neutral-400 text-sm">
-              {t('reset_password.description')}
-            </p>
-
-            <div>
-              <label htmlFor="newPassword" className="block text-sm font-medium text-neutral-300 mb-1">
-                {t('reset_password.new_password_label')}
-              </label>
-              <input
-                id="newPassword"
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                required
-                minLength={PASSWORD_POLICY.minLength}
-                className="w-full px-4 py-2.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white placeholder-neutral-500 focus:outline-none focus:border-primary-500 text-sm"
-                placeholder={t('reset_password.new_password_placeholder')}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="confirmPassword" className="block text-sm font-medium text-neutral-300 mb-1">
-                {t('reset_password.confirm_password_label')}
-              </label>
-              <input
-                id="confirmPassword"
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-                minLength={PASSWORD_POLICY.minLength}
-                className="w-full px-4 py-2.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white placeholder-neutral-500 focus:outline-none focus:border-primary-500 text-sm"
-                placeholder={t('reset_password.confirm_password_placeholder')}
-              />
-            </div>
-
-            {newPassword.length > 0 && (
-              <ul className="space-y-1 text-xs">
-                {checks.map((c) => (
-                  <li key={c.label} className={c.ok ? 'text-emerald-400' : 'text-neutral-500'}>
-                    {c.ok ? '✓' : '○'} {c.label}
-                  </li>
-                ))}
-              </ul>
+        {error && (
+          <AuthAlert id={ERROR_ID}>
+            {t(error)}
+            {linkGone && (
+              <>
+                {' '}
+                <Link href="/forgot-password" className="font-semibold underline underline-offset-4">
+                  {t('reset_password.request_new_link')}
+                </Link>
+              </>
             )}
-
-            {error && (
-              <p role="alert" className="text-red-400 text-sm">{error}</p>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 bg-primary-500 hover:bg-primary-600 disabled:opacity-50 text-white font-medium rounded-lg text-sm transition-colors"
-            >
-              {loading ? t('reset_password.resetting') : t('reset_password.reset_button')}
-            </button>
-
-            <Link
-              href="/login"
-              className="block text-center text-sm text-primary-400 hover:text-primary-300"
-            >
-              {t('reset_password.go_to_login')}
-            </Link>
-          </form>
+          </AuthAlert>
         )}
-      </div>
-    </div>
+
+        <button type="submit" disabled={loading} aria-busy={loading || undefined} className={BUTTON_PRIMARY}>
+          {loading && <Spinner />}
+          {loading ? t('reset_password.resetting') : t('reset_password.reset_button')}
+        </button>
+      </form>
+      {goToLogin}
+    </AuthShell>
   );
 }

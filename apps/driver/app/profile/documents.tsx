@@ -16,16 +16,12 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
-import { getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { getErrorMessage, cubaTimeZone, isUnreadablePickedPhoto } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { DriverDocument, SelfieCheck, DocumentType } from '@tricigo/types';
 
@@ -134,19 +130,19 @@ export default function DocumentsScreen() {
     try {
       // Mark the launch so the relaunched app can recover the photo if the OS
       // kills our process while the camera/gallery is open (cameraRecovery.ts).
-      await markPickerLaunch(RECOVERY_FLOW, { docType });
-      const result = useCamera
-        ? await ImagePicker.launchCameraAsync(
-            isSelfie
-              ? { mediaTypes: 'images', quality: 0.7, cameraType: ImagePicker.CameraType.front }
-              // Vehicle photo is rectangular — back camera, no forced square crop.
-              : { mediaTypes: 'images', quality: 0.7 },
-          )
-        : await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: 'images',
-            quality: 0.7,
-          });
-      await clearPickerMarker(); // returned alive — no recovery needed
+      const result = await launchPickerWithRecovery(RECOVERY_FLOW, { docType }, () =>
+        useCamera
+          ? ImagePicker.launchCameraAsync(
+              isSelfie
+                ? { mediaTypes: 'images', quality: 0.7, cameraType: ImagePicker.CameraType.front }
+                // Vehicle photo is rectangular — back camera, no forced square crop.
+                : { mediaTypes: 'images', quality: 0.7 },
+            )
+          : ImagePicker.launchImageLibraryAsync({
+              mediaTypes: 'images',
+              quality: 0.7,
+            }),
+      );
 
       if (result.canceled || !result.assets?.[0]) {
         setReuploading(null);
@@ -156,7 +152,10 @@ export default function DocumentsScreen() {
       const asset = result.assets[0];
       await processReuploadAsset(docType, asset.uri, asset.mimeType ?? undefined);
     } catch (err) {
-      Alert.alert(t('common.error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(
+        t('common.error', { defaultValue: 'Error' }),
+        isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : getErrorMessage(err),
+      );
       setReuploading(null);
     }
   }, [driverId, processReuploadAsset, t, tc]);
@@ -276,7 +275,7 @@ export default function DocumentsScreen() {
         <ProfileScreenHeader
           title={t('profile.documents', { defaultValue: 'Documentos' })}
           onBack={() => router.back()}
-          backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
+          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
         {loading ? (

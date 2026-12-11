@@ -11,7 +11,7 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { deviceService, authService } from '@tricigo/api';
-import { getErrorMessage, triggerHaptic, cubaTimeZone } from '@tricigo/utils';
+import { getErrorMessage, triggerHaptic, cubaTimeZone, devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { useAuthStore } from '@/stores/auth.store';
@@ -80,7 +80,7 @@ export default function DevicesScreen() {
 
   const handleRevoke = (device: KnownDevice) => {
     const title =
-      [device.model, device.platform].filter(Boolean).join(' · ') ||
+      [device.model, devicePlatformLabel(device.platform)].filter(Boolean).join(' · ') ||
       t('devices.unknown', { defaultValue: 'Dispositivo desconocido' });
     triggerHaptic('warning');
     Alert.alert(
@@ -189,7 +189,7 @@ export default function DevicesScreen() {
           <ProfileSection>
             {devices.map((device, idx) => {
               const title =
-                [device.model, device.platform].filter(Boolean).join(' · ') ||
+                [device.model, devicePlatformLabel(device.platform)].filter(Boolean).join(' · ') ||
                 t('devices.unknown', { defaultValue: 'Dispositivo desconocido' });
               const isCurrent = currentDeviceId !== null && device.device_id === currentDeviceId;
               const isLast = idx === devices.length - 1;
@@ -286,7 +286,7 @@ export default function DevicesScreen() {
           <Ionicons name="log-out-outline" size={20} color="#EF4444" />
           <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
             {signingOutAll
-              ? t('common.processing', { defaultValue: 'Procesando...' })
+              ? t('processing', { defaultValue: 'Procesando...' })
               : t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
           </Text>
         </Pressable>

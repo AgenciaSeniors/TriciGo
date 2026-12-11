@@ -89,3 +89,47 @@ describe('useETA with a destination change', () => {
     },
   );
 });
+
+// TG-71: the hook says which leg its minutes measure, and never passes the
+// trip's own duration off as the wait for the driver.
+function ProbeWithEstimate(props: { rideStatus: string; withDriver: boolean }) {
+  latest = useETA({
+    driverLocation: props.withDriver ? driver : null,
+    pickupLocation: pickup,
+    dropoffLocation: dropoff,
+    rideStatus: props.rideStatus,
+    estimatedDurationS: 720,
+  });
+  return null;
+}
+
+describe('useETA tags its minutes with the leg', () => {
+  it('does not seed the wait for the driver with the trip duration', () => {
+    act(() => root.render(React.createElement(ProbeWithEstimate, { rideStatus: 'accepted', withDriver: false })));
+    expect(latest?.etaMinutes).toBeNull();
+    expect(latest?.etaPhase).toBeNull();
+  });
+
+  it('seeds the trip leg with the estimated duration', () => {
+    act(() => root.render(React.createElement(ProbeWithEstimate, { rideStatus: 'in_progress', withDriver: false })));
+    expect(latest?.etaMinutes).toBe(12);
+    expect(latest?.etaPhase).toBe('dropoff');
+  });
+
+  it('tags each answer with the leg it measured, and none once arrived', async () => {
+    act(() => root.render(React.createElement(ProbeWithEstimate, { rideStatus: 'driver_en_route', withDriver: true })));
+    pending[0]!.resolve({ duration_s: 120, distance_m: 400 });
+    await flush();
+    expect(latest?.etaMinutes).toBe(2);
+    expect(latest?.etaPhase).toBe('pickup');
+
+    act(() => root.render(React.createElement(ProbeWithEstimate, { rideStatus: 'arrived_at_pickup', withDriver: true })));
+    expect(latest?.etaPhase).toBeNull();
+
+    act(() => root.render(React.createElement(ProbeWithEstimate, { rideStatus: 'in_progress', withDriver: true })));
+    pending[pending.length - 1]!.resolve({ duration_s: 540, distance_m: 4600 });
+    await flush();
+    expect(latest?.etaMinutes).toBe(9);
+    expect(latest?.etaPhase).toBe('dropoff');
+  });
+});

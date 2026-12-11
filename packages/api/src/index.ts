@@ -23,7 +23,8 @@ export { queryKeys } from './queries/keys';
 export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
 export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
-export { serverNowMs, serverClockOffsetMs } from './serverClock';
+export { setNetworkFailureListener } from './client';
+export { serverNowMs, serverClockOffsetMs, installServerClock } from './serverClock';
 export { completeAuthCallback } from './authCallback';
 export type { AuthCallbackHooks, AuthCallbackOutcome } from './authCallback';
 export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-upload';
@@ -66,6 +67,8 @@ export type {
 export { rideAssistService, RIDE_ASSIST_UNAVAILABLE, isProposalGone } from './services/ride-assist.service';
 export { AppError } from './errors';
 export { fareRaiseService, FARE_RAISE_UNAVAILABLE } from './services/fare-raise.service';
+export { rideOfferService } from './services/ride-offer.service';
+export type { RideOfferRejectStatus } from './services/ride-offer.service';
 export type { FareRaiseResult, RideFareRaises, FareRaiseRow } from './services/fare-raise.service';
 export type {
   SupportWaitingRide,
@@ -108,6 +111,8 @@ export {
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
 export { registerAllOfflineMutations } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
+export { useRideReviewCheck } from './hooks/useRideReviewCheck';
+export type { RideReviewState } from './hooks/useRideReviewCheck';
 export { useSupportPhones } from './hooks/useSupportPhones';
 export { cmsService, type CmsContent } from './services/cms.service';
 export { questService } from './services/quest.service';
@@ -175,6 +180,8 @@ export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';
 export { buildFleetRequest, createFleetRequestSubmission } from './services/fleetRequestSubmission';
 export type { FleetRequestFormValues } from './services/fleetRequestSubmission';
+export { accountOpsService } from './services/account-ops.service';
+export type { AccountAction, AccountHistoryEntry, OpenRide } from './services/account-ops.service';
 export { onboardingService, ONBOARDING_UNAVAILABLE } from './services/onboarding.service';
 export type {
   DriverDecision,
@@ -187,6 +194,10 @@ export type {
 export { caseOpsService, CASES_UNAVAILABLE } from './services/case-ops.service';
 export type { DisputeEscalation, IncidentDecision, RefundResolution, NoRefundResolution } from './services/case-ops.service';
 export { missedRideService, MISSED_RIDES_UNAVAILABLE } from './services/missed-ride.service';
+export { driverCancellationService, DRIVER_CANCELLATIONS_UNAVAILABLE } from './services/driver-cancellation.service';
+export type {
+  DriverCancellationRow, DriverCancellationFilters, DriverCancellationSummary, DriverCancellationReviewReason,
+} from './services/driver-cancellation.service';
 export type {
   MissedRider, MissedRideCoupon, MissedRiderContact, MissedRiderView, MissedRiderCouponStatus, MissedRideCouponReason,
 } from './services/missed-ride.service';

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { authService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { emailNoticeErrorKey, type EmailNoticeErrorKey } from '@tricigo/utils';
 
 /**
