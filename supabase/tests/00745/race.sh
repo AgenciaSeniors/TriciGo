@@ -24,7 +24,10 @@
 #   R11 an admin turns a pilot's moto into an auto while he goes online: in either order one of the
 #       two is refused, never a pilot online with an auto;
 #   R12 an admin moves another account's Confort into a pilot's (taking his moto off) while he goes
-#       online: in either order one of the two is refused. The controls (R6): without the pilots'
+#       online: in either order one of the two is refused;
+#   R13 an admin moves Delia's auto (plate confirmed) into Doris's account while she is online, and
+#       Diego goes online with the same plate: in either order one of the two is refused; without the
+#       plate lock both end online with it. The controls (R6): without the pilots'
 #       trigger lock R10 ends with a pilot who works with an auto, and without the profile lock of
 #       the vehicle guard R11 and R12 end with a pilot online with an auto or a Confort (R12 with going
 #       online first needs the plate lock removed too: the moto taken off waits on its plate).
@@ -211,6 +214,29 @@ race_online_then_transfer() {  # $1 migration, $2 "unlock" for the control: R12,
   local out; out=$(db -c "BEGIN; $TRANSFER COMMIT;" 2>&1)
   wait "$a"; echo "$(pilot_state)|${out//$'\n'/ }"
 }
+MOVE_PLATE="UPDATE public.vehicles SET is_active = false WHERE id = '$DORIS_MOTO'; UPDATE public.vehicles SET driver_id = '$DORIS' WHERE id = '$DELIA_CAR';"
+plate_move_setup() {  # $1 migration: both autos confirmed, Doris online with her moto, Diego and Delia offline
+  fresh "$1"; both_confirmed
+  db -c "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DORIS';" >/dev/null || { echo "could not prepare R13"; exit 2; }
+}
+online_with_plate() {
+  db -c "SELECT count(*) FROM public.vehicles v JOIN public.driver_profiles d ON d.id = v.driver_id
+         WHERE v.plate_key = 'A372819' AND v.is_active AND d.is_online"
+}
+race_move_then_online() {  # $1 migration: R13, the admin's move first
+  plate_move_setup "$1"
+  db -c "BEGIN; $MOVE_PLATE SELECT pg_sleep(3); COMMIT;" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "$(as_user "$DIEGO_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DIEGO';")" 2>&1)
+  wait "$a"; echo "$(online_with_plate)|${out//$'\n'/ }"
+}
+race_online_then_move() {  # $1 migration: R13, Diego going online first
+  plate_move_setup "$1"
+  db -c "$(as_user "$DIEGO_USER" "UPDATE public.driver_profiles SET is_online = true WHERE id = '$DIEGO'; SELECT pg_sleep(3);")" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "BEGIN; $MOVE_PLATE COMMIT;" 2>&1)
+  wait "$a"; echo "$(online_with_plate)|${out//$'\n'/ }"
+}
 
 failed=0
 check() {  # $1 name, $2 result, $3 shell pattern the result must match
@@ -233,6 +259,8 @@ check "R11 the admin's write first: going online is refused" "$(race_retype_then
 check "R11 going online first: the admin's write is refused" "$(race_online_then_retype "$MIG")" "moto|1|t|*pilot_needs_moto*"
 check "R12 the admin's transfer first: going online is refused" "$(race_transfer_then_online "$MIG")" "confort|1|f|*pilot_needs_moto*"
 check "R12 going online first: the admin's transfer is refused" "$(race_online_then_transfer "$MIG")" "moto|1|t|*pilot_needs_moto*"
+check "R13 the admin's move first: Diego going online with the plate is refused" "$(race_move_then_online "$MIG")" "1|*vehicle_in_use_elsewhere*"
+check "R13 Diego online first: the admin's move is refused" "$(race_online_then_move "$MIG")" "1|*vehicle_in_use_elsewhere*"
 
 nolock="$(mktemp)"
 sed '/PERFORM pg_advisory_xact_lock(hashtextextended(.vehicle_plate_online:/d' "$MIG" > "$nolock"
@@ -243,6 +271,8 @@ else
   check "R6 without the plate lock, R4 confirms both" "$(race_confirm_confirm "$nolock")" "2|*"
   check "R6 without the plate lock, R7 confirms the plate" "$(race_register_approve "$nolock")" "approved:K707070|1|"
   check "R6 without the plate lock, R8 decides on the old card" "$(race_other_account_review "$nolock" "$CHOOSE")" "A372819|*success*"
+  check "R6 without the plate lock, R13 (move first) leaves two accounts online with the plate" "$(race_move_then_online "$nolock")" "2|*"
+  check "R6 without the plate lock, R13 (online first) leaves two accounts online with the plate" "$(race_online_then_move "$nolock")" "2|*"
 fi
 rm -f "$nolock"
 noshare="$(mktemp)"

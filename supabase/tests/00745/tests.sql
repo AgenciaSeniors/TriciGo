@@ -1039,3 +1039,52 @@ BEGIN
   END IF;
 END
 $t$;
+
+-- T25 a vehicle moved into an online account obeys the one-account rule of its plate ---------------
+DO $t$
+DECLARE v text;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T25 (no migration)'); RETURN; END IF;
+  -- Tomás and Ursula have an auto with the same confirmed plate, K252525; Rita works with a moto.
+  INSERT INTO public.users (id, role, full_name, phone) VALUES
+    ('a0000000-0000-4000-8000-000000000f25', 'driver', 'Tomás Auto', '+5350000125'),
+    ('a0000000-0000-4000-8000-000000000f26', 'driver', 'Ursula Auto', '+5350000126'),
+    ('a0000000-0000-4000-8000-000000000f27', 'driver', 'Rita Moto', '+5350000127');
+  INSERT INTO public.driver_profiles (id, user_id, status, approved_at) VALUES
+    ('b0000000-0000-4000-8000-000000000f25', 'a0000000-0000-4000-8000-000000000f25', 'approved', now()),
+    ('b0000000-0000-4000-8000-000000000f26', 'a0000000-0000-4000-8000-000000000f26', 'approved', now()),
+    ('b0000000-0000-4000-8000-000000000f27', 'a0000000-0000-4000-8000-000000000f27', 'approved', now());
+  INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, review_status) VALUES
+    ('c0000000-0000-4000-8000-000000000f51', 'b0000000-0000-4000-8000-000000000f25', 'auto', 'K252525', true, 'approved'),
+    ('c0000000-0000-4000-8000-000000000f52', 'b0000000-0000-4000-8000-000000000f26', 'auto', 'K252525', true, 'approved'),
+    ('c0000000-0000-4000-8000-000000000f53', 'b0000000-0000-4000-8000-000000000f27', 'moto', 'K272727', true, 'approved');
+  UPDATE public.vehicles SET plate_key = 'K252525'
+   WHERE id IN ('c0000000-0000-4000-8000-000000000f51', 'c0000000-0000-4000-8000-000000000f52');
+  -- Tomás and Rita go online. An admin takes Rita's moto off and moves Ursula's auto into her account.
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.driver_profiles SET is_online = true
+     WHERE id IN ('b0000000-0000-4000-8000-000000000f25', 'b0000000-0000-4000-8000-000000000f27')$q$);
+  IF v <> 'ok' THEN
+    PERFORM rehearsal.fail('T25 setup: Tomás and Rita online', v);
+  END IF;
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000f53';
+    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f27' WHERE id = 'c0000000-0000-4000-8000-000000000f52'$q$);
+  IF v <> 'vehicle_in_use_elsewhere' THEN
+    PERFORM rehearsal.fail('T25a a vehicle whose plate is online elsewhere cannot be moved into an online account', v);
+  END IF;
+  IF (SELECT count(*) FROM public.vehicles v JOIN public.driver_profiles d ON d.id = v.driver_id
+       WHERE v.plate_key = 'K252525' AND v.is_active AND d.is_online) <> 1 THEN
+    PERFORM rehearsal.fail('T25b one account online with the plate');
+  END IF;
+  -- With Tomás offline, the move goes through.
+  PERFORM rehearsal.run_as(NULL, $q$
+    UPDATE public.driver_profiles SET is_online = false WHERE id = 'b0000000-0000-4000-8000-000000000f25'$q$);
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000f53';
+    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f27' WHERE id = 'c0000000-0000-4000-8000-000000000f52'$q$);
+  IF v <> 'ok' THEN
+    PERFORM rehearsal.fail('T25c with nobody else online with the plate, the move goes through', v);
+  END IF;
+END
+$t$;
