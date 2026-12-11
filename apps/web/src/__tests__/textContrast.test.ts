@@ -168,7 +168,9 @@ describe('orange text and orange buttons (TG-57)', () => {
     // Every `color` of the source: style objects (also with a fallback, `var(--primary, #FF4D00)`,
     // and orange literals), DOM style strings, style assignments and the CSS files.
     expect(orangeTextColors()).toEqual([]);
-  });
+    // The first test to parse every source file and the CSS: 0.4 s alone; in the CI, where the
+    // web's 80 test files run at once, it went past the default 5 s.
+  }, 30_000);
 
   it('no orange fill has a text color under 4.5:1, in any branch of a condition', () => {
     // Fills and colors that depend on a condition are evaluated branch by branch, and a fill
@@ -179,7 +181,7 @@ describe('orange text and orange buttons (TG-57)', () => {
       if (!/color:\s*var\(--on-primary\)/.test(body)) offenders.push(`globals.css ${rule}`);
     }
     expect(offenders).toEqual([]);
-  });
+  }, 30_000);
 });
 
 // ------------------------------------------------------------
@@ -958,7 +960,7 @@ describe('--primary-display is only on large text (TG-57, second round)', () => 
     }
     expect(offenders).toEqual([]);
     expect(uses).toBeGreaterThan(0);
-  }, 20_000);
+  }, 30_000);
 
   it('the size check reads inline sizes, tokens, rem, clamp() and the CSS of a heading', () => {
     const sf = ts.createSourceFile(
@@ -1061,5 +1063,5 @@ describe('every orange fill of the CSS files keeps its text at 4.5:1 (TG-57, sec
     }
     expect(failures).toEqual([]);
     expect(seen.size).toBeGreaterThan(10);
-  }, 20_000);
+  }, 30_000);
 });
