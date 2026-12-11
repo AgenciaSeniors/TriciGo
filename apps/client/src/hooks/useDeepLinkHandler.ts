@@ -56,7 +56,7 @@ export function useDeepLinkHandler() {
               Toast.show({
                 type: 'success',
                 text1: t('rider:deeplink.referral_applied_title', { defaultValue: '¡Código de referido aplicado!' }),
-                text2: t('rider:deeplink.referral_applied_body', { defaultValue: 'Tu bono ha sido acreditado.' }),
+                text2: t('profile.referral_success_message', { defaultValue: 'Código aplicado exitosamente. Recibirás tu bono pronto.' }),
               });
             }
           } catch (err) {

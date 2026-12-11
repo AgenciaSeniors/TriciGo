@@ -56,6 +56,14 @@ const ALLOWED: Allowed[] = [
   { text: 'Llegaste a tu destino', file: 'src/hooks/useInAppNavigation.ts', reason: 'spoken by the Spanish (es-ES) voice guidance, whose other spoken instructions come from @tricigo/utils in Spanish' },
   { text: 'TriciGo', file: 'src/stores/ride.store.ts', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'Código de referido inválido', file: 'src/utils/inviteCode.ts', reason: 'compared with the error message the referral service throws; never shown' },
+  { text: 'C', file: 'app/(tabs)/profile.tsx', reason: 'avatar initial when the driver has no name: a letter, not a word' },
+  { text: 'PDF: ${}', file: 'app/profile/documents.tsx', reason: 'a file type and the file\'s name, the same in es, en and pt' },
+  { text: 'Ticket', file: 'app/profile/ticket-detail.tsx', reason: 'title while the ticket\'s subject loads: the same word in es, en and pt' },
+  { text: '${}s', file: 'src/components/earnings/PerformanceMetricsSection.tsx', reason: 'a time and its unit (seconds), the same in es, en and pt' },
+  { text: '12am', file: 'src/components/earnings/PersonalPeakHours.tsx', reason: 'an hour of the day on a chart axis, written the same in every language' },
+  { text: '12pm', file: 'src/components/earnings/PersonalPeakHours.tsx', reason: 'an hour of the day on a chart axis, written the same in every language' },
+  { text: '${}pm', file: 'src/components/earnings/PersonalPeakHours.tsx', reason: 'an hour of the day on a chart axis, written the same in every language' },
+  { text: '${}am', file: 'src/components/earnings/PersonalPeakHours.tsx', reason: 'an hour of the day on a chart axis, written the same in every language' },
 ];
 
 /** Files nothing in is checked, each with its reason. */

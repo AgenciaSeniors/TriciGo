@@ -574,11 +574,11 @@ function WebSearchingState({
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
                 <div style={{ fontSize: 10, fontWeight: 600, color: c.textFaint, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 2 }}>{t('rides_history.date_from', { defaultValue: 'Desde' })}</div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: '1.4' }}>{shownAddress(pickupAddress) || 'Origen'}</div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: '1.4' }}>{shownAddress(pickupAddress) || t('common:web.address_origin', { defaultValue: 'Origen' })}</div>
               </div>
               <div>
                 <div style={{ fontSize: 10, fontWeight: 600, color: c.textFaint, textTransform: 'uppercase' as const, letterSpacing: '0.04em', marginBottom: 2 }}>{t('rides_history.date_to', { defaultValue: 'Hasta' })}</div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: '1.4' }}>{shownAddress(dropoffAddress) || 'Destino'}</div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: c.text, lineHeight: '1.4' }}>{shownAddress(dropoffAddress) || t('common:web.address_destination', { defaultValue: 'Destino' })}</div>
               </div>
             </div>
           </div>
@@ -1394,7 +1394,7 @@ function WebHomeScreen() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 20, backgroundColor: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.2)' }}>
                     <div style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#22c55e' }} />
                     <span style={{ fontSize: 12, color: '#16a34a', fontWeight: 500, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {shownAddress(pickupAddress) || 'Origen'}
+                      {shownAddress(pickupAddress) || t('common:web.address_origin', { defaultValue: 'Origen' })}
                     </span>
                   </div>
                 )}
@@ -1402,7 +1402,7 @@ function WebHomeScreen() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 20, backgroundColor: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)' }}>
                     <div style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#ef4444' }} />
                     <span style={{ fontSize: 12, color: '#dc2626', fontWeight: 500, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {shownAddress(dropoffAddress) || 'Destino'}
+                      {shownAddress(dropoffAddress) || t('common:web.address_destination', { defaultValue: 'Destino' })}
                     </span>
                   </div>
                 )}
@@ -1591,7 +1591,7 @@ function WebHomeScreen() {
                       {phoneShowError && (
                         <p style={{ fontSize: 11, color: isDark ? '#fca5a5' : '#b91c1c', marginTop: 4 }}>
                           {t('delivery.web_phone_format_hint', {
-                            defaultValue: 'Usa formato internacional con +: ej. +5356622516',
+                            defaultValue: 'Usa formato internacional con +: ej. +53 5XXXXXXX',
                           })}
                         </p>
                       )}

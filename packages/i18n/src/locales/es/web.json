@@ -464,7 +464,8 @@
     "error_page_reload": "Recargar página",
     "nearby_vehicles_one": "{{count}} vehículo cerca",
     "nearby_vehicles_many": "{{count}} vehículos cerca",
-    "nearby_vehicles_other": "{{count}} vehículos cerca"
+    "nearby_vehicles_other": "{{count}} vehículos cerca",
+    "promo_applied": "Descuento aplicado: -{{amount}}"
   },
   "privacy": {
     "title": "Política de Privacidad",
@@ -1238,7 +1239,7 @@
     "wallet_body_after": "para volver a la app y ver el resultado.",
     "open_client_app": "Abrir en TriciGo",
     "open_driver_app": "Abrir en TriciGo Conductor",
-    "wallet_footnote": "Si la app no se abrió automáticamente, toca el botón de arriba o ábrela manualmente — el saldo ya está acreditado en tu cuenta.",
+    "wallet_footnote": "Si la app no se abrió automáticamente, toca el botón de arriba o ábrela manualmente. El saldo aparecerá en tu billetera cuando se confirme el pago.",
     "driver_badge": "Conductor",
     "documents_title": "Vuelve a subir tu documento desde la app",
     "documents_body_intro": "Los documentos se suben en la app TriciGo Conductor, desde tu celular. Ábrela, entra en",

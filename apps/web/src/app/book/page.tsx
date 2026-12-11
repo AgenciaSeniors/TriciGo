@@ -2199,7 +2199,10 @@ export default function BookPage() {
                           amount: formatPrice(promoResult.discount),
                           defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
                         })
-                      : `Descuento aplicado: -${formatPrice(promoResult.discount)}`)
+                      : t('book.promo_applied', {
+                          amount: formatPrice(promoResult.discount),
+                          defaultValue: 'Descuento aplicado: -{{amount}}',
+                        }))
                   : promoResult.error}
               </p>
             )}

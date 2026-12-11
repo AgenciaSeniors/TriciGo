@@ -190,7 +190,7 @@ export default function DriverAppWalletBridge() {
             lineHeight: 1.4,
           }}
         >
-          {t('app_bridge.wallet_footnote', { defaultValue: 'Si la app no se abrió automáticamente, toca el botón de arriba o ábrela manualmente — el saldo ya está acreditado en tu cuenta.' })}
+          {t('app_bridge.wallet_footnote', { defaultValue: 'Si la app no se abrió automáticamente, toca el botón de arriba o ábrela manualmente. El saldo aparecerá en tu billetera cuando se confirme el pago.' })}
         </p>
       </div>
     </main>

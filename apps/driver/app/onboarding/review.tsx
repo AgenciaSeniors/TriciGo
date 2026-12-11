@@ -28,11 +28,12 @@ function useSteps() {
   ];
 }
 
-const VEHICLE_TYPE_LABELS: Record<string, string> = {
-  triciclo: 'Triciclo',
-  moto: 'Moto',
-  auto: 'Auto',
-  confort: 'Confort',
+// The vehicle's name, in the driver's language (the onboarding's own labels).
+const VEHICLE_TYPE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo: { labelKey: 'onboarding.triciclo', defaultLabel: 'Triciclo' },
+  moto: { labelKey: 'onboarding.moto', defaultLabel: 'Moto' },
+  auto: { labelKey: 'onboarding.auto', defaultLabel: 'Auto' },
+  confort: { labelKey: 'onboarding.vehicle_confort', defaultLabel: 'Confort' },
 };
 
 const VEHICLE_IMAGES: Record<string, any> = {
@@ -266,7 +267,10 @@ export default function ReviewScreen() {
             )}
             <View className="flex-1">
               <Text variant="body" color="inverse" className="font-bold">
-                {vehicle.service_type_slug === 'auto_confort' ? 'Confort' : VEHICLE_TYPE_LABELS[vehicle.type ?? ''] ?? ''}
+                {(() => {
+                  const label = VEHICLE_TYPE_LABELS[vehicle.service_type_slug === 'auto_confort' ? 'confort' : vehicle.type ?? ''];
+                  return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : '';
+                })()}
               </Text>
               <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
                 {vehicle.make} {vehicle.model} ({vehicle.year})

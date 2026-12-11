@@ -464,7 +464,8 @@
     "error_page_reload": "Recarregar página",
     "nearby_vehicles_one": "{{count}} veículo próximo",
     "nearby_vehicles_many": "{{count}} veículos próximos",
-    "nearby_vehicles_other": "{{count}} veículos próximos"
+    "nearby_vehicles_other": "{{count}} veículos próximos",
+    "promo_applied": "Desconto aplicado: -{{amount}}"
   },
   "privacy": {
     "title": "Política de Privacidade",
@@ -1238,7 +1239,7 @@
     "wallet_body_after": "para voltar ao app e ver o resultado.",
     "open_client_app": "Abrir no TriciGo",
     "open_driver_app": "Abrir no TriciGo Motorista",
-    "wallet_footnote": "Se o app não abriu automaticamente, toque no botão acima ou abra-o manualmente — o saldo já está creditado na sua conta.",
+    "wallet_footnote": "Se o app não abriu automaticamente, toque no botão acima ou abra-o manualmente. O saldo aparecerá na sua carteira quando o pagamento for confirmado.",
     "driver_badge": "Motorista",
     "documents_title": "Envie seu documento de novo pelo app",
     "documents_body_intro": "Os documentos são enviados pelo app TriciGo Motorista, no seu celular. Abra-o, entre em",

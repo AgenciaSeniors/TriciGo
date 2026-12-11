@@ -78,6 +78,18 @@ const ALLOWED: Allowed[] = [
   { text: 'La Habana', file: 'src/config/demo.ts', reason: 'place name, demo mode only' },
   { text: 'Rio de Janeiro', file: 'src/config/demo.ts', reason: 'place name, demo mode only' },
   { text: 'En revisión', file: 'src/utils/corporateStatus.ts', reason: 'Spanish default kept next to its labelKey (corporate.status_pending); corporate.tsx calls t(labelKey, { defaultValue: label }) and corporateStatus.test.ts pins the property name' },
+  { text: '${} m', file: 'src/components/AddressSearchInput.tsx', reason: 'a distance and its unit (metres), the same in es, en and pt' },
+  { text: '${} km', file: 'src/components/AddressSearchInput.tsx', reason: 'a distance and its unit (kilometres), the same in es, en and pt' },
+  { text: 'TriciCoin', file: 'src/components/CreateRecurringRideSheet.tsx', reason: 'name of the currency, the same in every language' },
+  { text: 'TriciCoin', file: 'src/components/EditRecurringRideSheet.tsx', reason: 'name of the currency, the same in every language' },
+  { text: '< 1 min', file: 'src/components/ProximityBanner.tsx', reason: 'a time and its unit (minutes), the same in es, en and pt' },
+  { text: '~${} min', file: 'src/components/ProximityBanner.tsx', reason: 'a time and its unit (minutes), the same in es, en and pt' },
+  { text: '< 1 min', file: 'src/components/WebActiveRideView.tsx', reason: 'a time and its unit (minutes), the same in es, en and pt' },
+  { text: '~${} min', file: 'src/components/WebActiveRideView.tsx', reason: 'a time and its unit (minutes), the same in es, en and pt' },
+  { text: 'Weather fare', file: 'packages/ui/src/FareBreakdownCard.tsx', reason: 'fallback of a label prop: the only caller (the booking review) passes it translated' },
+  { text: 'Dynamic pricing', file: 'packages/ui/src/FareBreakdownCard.tsx', reason: 'fallback of a label prop: the only caller (the booking review) passes it translated' },
+  { text: 'Wait time', file: 'packages/ui/src/FareBreakdownCard.tsx', reason: 'fallback of a label prop: the only caller passes no wait charge, so the line is never drawn' },
+  { text: 'Rango estimado', file: 'packages/ui/src/FareBreakdownCard.tsx', reason: 'fallback of a label prop: the only caller (the booking review) passes it translated' },
 ];
 
 /** Files nothing in is checked, each with its reason. */

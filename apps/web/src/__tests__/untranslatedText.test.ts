@@ -77,6 +77,12 @@ const ALLOWED: Allowed[] = [
   { text: 'Brasília', file: 'src/config/demo.ts', reason: 'name of a city, shown only in demo builds' },
   { text: 'La Habana', file: 'src/config/demo.ts', reason: 'name of a city, shown only in demo builds' },
   { text: 'Rio de Janeiro', file: 'src/config/demo.ts', reason: 'name of a city, shown only in demo builds' },
+  { text: 'PDF', file: 'src/app/profile/corporate/page.tsx', reason: 'a file type on the invoice download button, the same in es, en and pt' },
+  { text: 'Ticket', file: 'src/app/support/[ticketId]/page.tsx', reason: 'title while the ticket\'s subject loads: the same word in es, en and pt' },
+  { text: '· ~${} min', file: 'src/app/track/[id]/page.tsx', reason: 'a time and its unit (minutes), the same in es, en and pt' },
+  { text: '${} (${}s)', file: 'src/app/verify-phone/page.tsx', reason: 'a translated label and a countdown in seconds' },
+  { text: '${} m', file: 'src/components/HomeDashboard.tsx', reason: 'a distance and its unit (metres), the same in es, en and pt' },
+  { text: '${} km', file: 'src/components/HomeDashboard.tsx', reason: 'a distance and its unit (kilometres), the same in es, en and pt' },
 ];
 
 const MARKETING = 'marketing and SEO page, written for Spanish searches; translating it is a product decision (plan 2026-12-11-screen-texts-i18n)';

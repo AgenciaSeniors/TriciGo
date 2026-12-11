@@ -505,7 +505,9 @@
     "edit_location": "Editar local",
     "help_subject_required": "Digite um assunto para seu ticket",
     "location_address_placeholder": "Buscar endereço...",
-    "location_saved": "Local salvo"
+    "location_saved": "Local salvo",
+    "name_missing": "Usuário",
+    "phone_missing_hint": "+53 5XXXXXXX ou 6XXXXXXX"
   },
 
   "reviews": {

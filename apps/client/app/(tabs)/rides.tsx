@@ -384,7 +384,9 @@ function WebRidesScreen() {
                               width: 6, height: 6, borderRadius: '50%',
                               background: 'currentColor', flexShrink: 0,
                             }} />
-                            {isCompleted ? 'Completado' : 'Cancelado'}
+                            {isCompleted
+                              ? t('rider:rides_history.completed', { defaultValue: 'Completado' })
+                              : t('rider:rides_history.canceled', { defaultValue: 'Cancelado' })}
                           </span>
                         </div>
 
@@ -461,7 +463,7 @@ function WebRidesScreen() {
                   opacity: loadingMore ? 0.5 : 1,
                 }}
               >
-                {loadingMore ? 'Cargando...' : t('rider:rides_history.load_more', { defaultValue: 'Cargar más' })}
+                {loadingMore ? t('loading', { defaultValue: 'Cargando...' }) : t('rider:rides_history.load_more', { defaultValue: 'Cargar más' })}
               </button>
             )}
           </div>

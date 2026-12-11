@@ -12,6 +12,23 @@ describe('what the scanner reports', () => {
     expect(scan(`const A = () => <Text>{n} · 42 %</Text>;`)).toEqual([]);
   });
 
+  it('reports a string shown as a JSX child inside {}, also through ?:, ?? and &&', () => {
+    // The web's /book showed `Descuento aplicado: -${amount}` this way, in Spanish in
+    // every language, and the rule for loose strings did not see it (no accent and no
+    // common word).
+    expect(scan(`const A = ({ ok, d }) => <p>{ok ? (d ? t('k') : \`Descuento aplicado: -\${d}\`) : 'Total final'}</p>;`)).toEqual([
+      { kind: 'jsx', text: 'Descuento aplicado: -${}' },
+      { kind: 'jsx', text: 'Total final' },
+    ]);
+    expect(scan(`const A = ({ x }) => <><Text>{x && 'Pago pendiente'}</Text>{x ?? 'Recarga'}</>;`)).toEqual([
+      { kind: 'jsx', text: 'Pago pendiente' },
+      { kind: 'jsx', text: 'Recarga' },
+    ]);
+    // A value with no letters, a class list given as a prop, and the CSS of a <style> stay quiet.
+    expect(scan(`const A = () => <style>{'.spin{animation:spin 1s linear infinite}'}</style>;`)).toEqual([]);
+    expect(scan(`const A = ({ n }) => <Text className={n ? 'flex-1 text-sm' : 'p-2'}>{\`\${n} · \${n}\`}</Text>;`)).toEqual([]);
+  });
+
   it('reports a string given to a prop a person reads, also through ?: and ??', () => {
     expect(scan(`const A = () => <TextInput placeholder="Buscar dirección..." />;`)).toEqual([
       { kind: 'prop', text: 'Buscar dirección...' },

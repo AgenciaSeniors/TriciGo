@@ -316,6 +316,24 @@ export function scanUntranslated(source: string, file: string): Finding[] {
     return !!call && ts.isCallExpression(call) && call.expression !== holder && SHOWING_CALLEE.test(call.expression.getText(sf));
   };
 
+  /** Whether the value is shown as a child of a JSX element ({x ? 'a' : 'b'}, {x && 'a'}). */
+  const isJsxChild = (node: ts.Node): boolean => {
+    let holder = valueHolder(node);
+    while (
+      holder.parent &&
+      ts.isBinaryExpression(holder.parent) &&
+      holder.parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+      holder.parent.right === holder
+    ) {
+      holder = valueHolder(holder.parent);
+    }
+    const parent = holder.parent;
+    if (!parent || !ts.isJsxExpression(parent) || !parent.parent) return false;
+    if (ts.isJsxFragment(parent.parent)) return true;
+    // The CSS of a <style> and the code of a <script> are not read by anyone.
+    return ts.isJsxElement(parent.parent) && !/^(style|script)$/.test(parent.parent.openingElement.tagName.getText(sf));
+  };
+
   /** The name of the object property a value is given to, if any. */
   const propertyOf = (node: ts.Node): string | null => {
     const holder = valueHolder(node);
@@ -338,6 +356,8 @@ export function scanUntranslated(source: string, file: string): Finding[] {
         if (LETTER.test(text) && !CLASS_LIST.test(text)) report(node, 'prop', text);
       } else if (isShown(node)) {
         if (LETTER.test(text)) report(node, 'call', text);
+      } else if (isJsxChild(node)) {
+        if (LETTER.test(text)) report(node, 'jsx', text);
       } else if (looksSpanish(text)) {
         report(node, 'string', text);
       }
