@@ -60,6 +60,56 @@ Jira: TG-106 (epic TG-1, version 2.0.0: no OTA before it). It completes TG-79, T
 
 Checked in the code: `cancelRide` calls `resetAll()`, which empties the code field, so the next booking shows the full fare with nothing to explain it. The server returns the use when a ride is canceled (00658/00665), so the code still works. **After the rider cancels, a code that was applied stays in the field and is validated again on the next booking without a tap,** with the same rule as the signup code (`signupPromoAction`, new store field `carriedPromoCode`). Only the rider's own cancel: a driver cancel or a search that expired go through the watcher and are not part of this.
 
+## Acceptance
+
+- At 360 dp, in light and dark: no price wraps under the button's label; the applied code, the stop line (once TG-87 merges) and the fare error are visible without scrolling under the button; the map shows the pickup and the destination above the sheet.
+- No "Económico", no "CUP por km", no "chofer" on the sheet.
+- With no history the cheapest vehicle with seats is selected; with history, the last one used; a vehicle the rider tapped is never replaced.
+- The button never says "Calculando…" next to a price on screen, and a failed price leaves a usable "Reintentar".
+- A delivery shows no price until a vehicle is chosen, and then that vehicle's price.
+- After the rider cancels a ride that had a code, the next booking shows the code applied again.
+- Every existing client test still passes; each new test fails on master.
+
+## Files
+
+- `apps/client/app/(tabs)/index.tsx` (`SelectingView` only; the Expo web branch of the home screen is not touched).
+- `apps/client/app/(tabs)/_layout.tsx`.
+- `apps/client/src/components/RideMapView.tsx` (optional prop, the other callers unchanged).
+- `apps/client/src/stores/ride.store.ts`, `apps/client/src/hooks/useRide.ts`.
+- New: `apps/client/src/lib/defaultService.ts`, `apps/client/src/lib/tabBar.ts`, a component for the one-line button, their tests.
+- `apps/client/src/lib/bookingCta.ts` and its test.
+- `packages/i18n/src/locales/{es,en,pt}/rider.json`.
+- Screen tests under `apps/client/src/screens/__tests__/`.
+
+## Risks
+
+- **The button stays usable while the same trip is re-priced.** The ride then carries the price on screen, which is at most `FARE_ESTIMATE_TTL_MS` old and which `confirmRide` checks; it is what happens today when the rider taps one second before the 60-second refresh starts. A change of payment method also clears the code's result (existing behaviour); the button then shows the fare without the code, and the server still applies a signup code on its own (00665).
+- **The vehicle changes without a tap** when the prices land. The rider sees the selected card and the price on the button before asking. It never changes after a tap, and never to Moto Deportiva or Envío.
+- **The code kept after a cancel is validated without a tap** (`validate_promo_code`, a read the server logs, 00684). It is sent with the ride only if valid, and the server checks it again at insert.
+- **A fit padding larger than the map** makes Mapbox zoom out to nothing: the bottom is capped at 60 % of the map's height.
+- **Without the tab bar** the booking still has its ways out: the ✕ and Android's back (both discard the draft, as today).
+- **Many existing screen tests assume Triciclo is selected** (their configs make Moto cheaper). They seed "last used: Triciclo", so they keep testing what they tested; the new tests cover the default itself.
+- **The share amount is a preview.** It uses the formula already on the screen (00347: 7 % of the fare without stops per free seat, occupied seats clamped to 1–3); the server computes the real discount.
+
+## Verification commands for the reviewer
+
+Run from the repository root (dependencies installed with `pnpm install --frozen-lockfile`):
+
+```bash
+# The current booking tests, which the change must keep green.
+pnpm --filter @tricigo/client exec vitest run src/lib/__tests__/bookingCta.test.ts src/screens/__tests__/bookRide.screen.test.tsx src/screens/__tests__/bookDelivery.screen.test.tsx src/screens/__tests__/pickupWithoutLocation.screen.test.tsx src/screens/__tests__/rideMap.screen.test.tsx src/screens/__tests__/riderOfflineWallet.screen.test.tsx
+
+# What the plan says about today's code.
+grep -n "cup_per_km\|share_ride_desc\|request_delivery\|ctaState.kind === 'no_price'\|maxHeight: '50%'\|placeholder=\"+53 5...\"" "apps/client/app/(tabs)/index.tsx"
+grep -n "inActiveRide" "apps/client/app/(tabs)/_layout.tsx"
+grep -n "paddingBottom: 60" apps/client/src/components/RideMapView.tsx
+grep -n "serviceType: 'triciclo_basico'\|deliveryVehicleType: 'moto'\|paymentMethodChosen\|promoCode: ''" apps/client/src/stores/ride.store.ts
+grep -n "resetAll();" apps/client/src/hooks/useRide.ts
+grep -n "service_desc\|\"triciclo_basico\": \"Económico\"" packages/i18n/src/locales/es/rider.json
+# The stop line lives in Lucía's TG-87 branch, not on master.
+git show origin/claude/tg87-ride-stops:apps/client/src/components/BookingStopRows.tsx | grep -n "export function StopsFareLine"
+```
+
 ## Tasks
 
 - [ ] 1. Helpers and their unit tests: `pickDefaultService` (`apps/client/src/lib/defaultService.ts`), `tabBarHidden` (`apps/client/src/lib/tabBar.ts`), `bookingCtaState` gets `outOfArea` and `retry` (a `no_price` that can be retried is enabled) and "calculating only without a price" (`bookingCta.test.ts`).
