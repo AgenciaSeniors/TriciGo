@@ -115,7 +115,8 @@
     "export_csv": "Exportar CSV",
     "show_less": "Ver menos",
     "showing": "Mostrando",
-    "uploading": "Subiendo…"
+    "uploading": "Subiendo…",
+    "more_actions": "Más acciones"
   },
   "header": {
     "light_mode": "Modo claro",
@@ -543,7 +544,8 @@
     "selfie_col_date": "Fecha",
     "selfie_col_status": "Estado",
     "selfie_col_match": "Parecido",
-    "selfie_col_liveness": "Persona real"
+    "selfie_col_liveness": "Persona real",
+    "approve_missing_docs": "Faltan documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -3783,5 +3785,17 @@
     "disable_title": "Desactivar el recargo por mal tiempo",
     "enable_confirm": "Los viajes nuevos de todo el país van a costar más cuando haya mal tiempo. El recargo empieza con el próximo chequeo del clima, en 15 minutos como máximo.",
     "disable_confirm": "Los viajes nuevos dejan de tener recargo en todo el país, aunque haya mal tiempo. Los viajes ya pedidos conservan su precio."
+  },
+  "pois": {
+    "deactivate": "Desactivar"
+  },
+  "poi_submissions": {
+    "approve": "Aprobar",
+    "reject": "Rechazar",
+    "approve_title": "Aprobar este lugar",
+    "approve_message": "«{{name}}» va a aparecer en el mapa y en las búsquedas para todos.",
+    "reject_title": "Rechazar este lugar",
+    "reject_message": "«{{name}}» no se agrega al mapa. Quien lo sugirió va a ver el motivo.",
+    "reject_reason": "Motivo del rechazo"
   }
 }
