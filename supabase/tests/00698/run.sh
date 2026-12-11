@@ -57,7 +57,8 @@ fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
   want_md5=$(sed -nE "s/.*c_new_md5 +constant text := '([0-9a-f]{32})'.*/\1/p" "$MIG")
-  tmp="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same body.
   fresh
@@ -85,8 +86,6 @@ if [ "$MIG" != none ]; then
   db -c "GRANT EXECUTE ON FUNCTION public.tg_ride_location_events_guard() TO authenticated" >/dev/null
   out=$(apply "$MIG" 2>&1) && fails+=$'\n'"N3 a client allowed to execute the guard stops the migration (it applied)"
   case "$out" in *"a client can execute"*) ;; *) fails+=$'\n'"N3 a client allowed to execute the guard stops the migration with its own message";; esac
-
-  rm -f "$tmp"
 fi
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1

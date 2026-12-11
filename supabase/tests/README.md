@@ -23,7 +23,9 @@ What else CI runs:
 - a migration the PR **changes** (allowed by the PR gate with a `Migration edit:` line) and a
   rehearsal folder it touches for an older migration: GREEN only;
 - a **pure rename** (same content, the renumbering of a collision): nothing;
-- every PR: the template itself, RED and GREEN, as a control of the server and the client.
+- every PR: the template itself, RED and GREEN, as a control of the server and the client;
+- every PR: the template and the runners that define `run_tests`, with a substitute `psql` that fails
+  on `tests.sql` (`scripts/ci/rehearse-changed-migrations.test.mjs`, no server needed).
 
 A file under `supabase/migrations/` whose name is not `<number>_<name>.sql` fails the check: no
 other check would see it.

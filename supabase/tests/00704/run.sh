@@ -60,7 +60,8 @@ if [ "$MIG" != none ]; then
   want_accept=$(sed -nE "s/.*c_accept_new +constant text := '([0-9a-f]{32})'.*/\1/p" "$MIG")
   want_complete=$(sed -nE "s/.*c_complete_new +constant text := '([0-9a-f]{32})'.*/\1/p" "$MIG")
   [ -n "$want_sms" ] && [ -n "$want_accept" ] && [ -n "$want_complete" ] || { echo "could not read the expected md5s from $MIG"; exit 2; }
-  tmp="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 
   # N1: a copy with Windows line ends applies, passes the same tests and leaves the same bodies.
   fresh
@@ -110,8 +111,6 @@ if [ "$MIG" != none ]; then
   out=$(apply "$MIG" 2>&1) && fails+=$'\n'"N5 a client allowed to execute an SMS function stops the migration (it applied)"
   case "$out" in *"a client can execute"*) ;; *) fails+=$'\n'"N5 a client allowed to execute an SMS function stops the migration with its own message";; esac
   db -c "REVOKE rehearsal_00704_grantee FROM authenticated" >/dev/null 2>&1
-
-  rm -f "$tmp"
 fi
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
