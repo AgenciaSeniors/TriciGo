@@ -59,12 +59,9 @@ describe('adminService', () => {
   describe('getDashboardMetrics', () => {
     it('returns metrics from rpc when data is an array', async () => {
       const metrics = {
-        active_rides: 5,
-        total_rides_today: 42,
-        online_drivers: 12,
-        total_revenue_today: 500000,
-        pending_verifications: 3,
-        open_incidents: 1,
+        active_rides: 5, searching_rides: 2, total_rides_today: 42, open_incidents: 1, completed_today: 20,
+        canceled_today: 15, online_with_signal: 9, commission_today: null, drivers_to_review: 5,
+        unfinished_signups: 824, pending_businesses: 14, open_tickets: 6, pending_poi_submissions: 0,
       };
       mockRpc.mockResolvedValueOnce({ data: [metrics], error: null });
 
@@ -72,6 +69,22 @@ describe('adminService', () => {
 
       expect(mockRpc).toHaveBeenCalledWith('get_admin_dashboard_metrics');
       expect(result).toEqual(metrics);
+    });
+
+    it('before 00737, leaves as unknown what the old function counted wrong', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: [{
+          active_rides: 5, total_rides_today: 42, online_drivers: 14, total_revenue_today: 1565,
+          pending_verifications: 829, open_incidents: 1, searching_rides: 2,
+        }],
+        error: null,
+      });
+
+      const result = await adminService.getDashboardMetrics();
+
+      expect(result).toMatchObject({ active_rides: 5, searching_rides: 2, total_rides_today: 42, open_incidents: 1 });
+      expect([result.online_with_signal, result.commission_today, result.drivers_to_review, result.open_tickets])
+        .toEqual([null, null, null, null]);
     });
 
     it('throws on rpc error', async () => {
