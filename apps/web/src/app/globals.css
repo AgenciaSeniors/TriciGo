@@ -1245,7 +1245,8 @@ a.bento-tile:hover {
   white-space: nowrap;
   font-family: inherit;
 }
-.rides-filter-tab:hover {
+/* Not on the active tab: its text stays --on-primary on the orange fill (TG-57). */
+.rides-filter-tab:hover:not(.rides-filter-tab--active) {
   border-color: var(--primary);
   color: var(--primary-text);
 }
