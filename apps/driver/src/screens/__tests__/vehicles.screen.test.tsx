@@ -1,5 +1,5 @@
 // ============================================================
-// "Mis vehículos" (00740, TG-6): a driver keeps up to three vehicles and
+// "Mis vehículos" (00745, TG-6): a driver keeps up to three vehicles and
 // chooses the one he works with.
 //
 // The screen shows the vehicle he works with marked, lets him choose another

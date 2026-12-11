@@ -21,7 +21,7 @@ interface VehicleDraft {
   year: string;
   color: string;
   plate_number: string;
-  /** 00740: false for a moto or triciclo without a plate (plate_number is then "Sin chapa"). */
+  /** 00745: false for a moto or triciclo without a plate (plate_number is then "Sin chapa"). */
   has_plate: boolean;
   capacity: string;
   accepts_cargo: boolean;

@@ -1,7 +1,7 @@
 import { NO_PLATE_TEXT, isPlaceholderPlate, isValidPlateNumber, vehicleCanHaveNoPlate } from '@tricigo/utils';
 import type { VehicleType } from '@tricigo/types';
 
-/** 00740: a moto or a triciclo can be registered without a plate ("Sin chapa"). */
+/** 00745: a moto or a triciclo can be registered without a plate ("Sin chapa"). */
 export function canHaveNoPlate(type: VehicleType | null | undefined): boolean {
   return !!type && vehicleCanHaveNoPlate(type);
 }

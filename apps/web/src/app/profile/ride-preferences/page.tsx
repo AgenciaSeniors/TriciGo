@@ -4,11 +4,12 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { customerService, getSupabaseClient, useFeatureFlag } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { RidePreferences, AccessibilityNeed } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { coherentRidePreferences } from '@/lib/ridePreferences';
 
 // Mirror of the mobile screen (apps/client/app/profile/ride-preferences.tsx):
 // same fields, same persistence (customer_profiles.ride_preferences via
@@ -39,7 +40,7 @@ const cardStyle: React.CSSProperties = {
 
 function Toggle({ on }: { on: boolean }) {
   return (
-    <div aria-hidden="true" style={{ width: 40, height: 22, borderRadius: 11, position: 'relative', flexShrink: 0, background: on ? 'var(--primary)' : 'var(--border)', transition: 'background 0.2s' }}>
+    <div aria-hidden="true" style={{ width: 40, height: 22, borderRadius: 11, position: 'relative', flexShrink: 0, background: on ? 'var(--primary)' : 'var(--switch-off)', transition: 'background 0.2s' }}>
       <div style={{ width: 18, height: 18, borderRadius: '50%', background: '#fff', position: 'absolute', top: 2, left: on ? 20 : 2, transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
     </div>
   );
@@ -71,7 +72,7 @@ export default function RidePreferencesPage() {
     if (!userId) { return; }
     customerService.ensureProfile(userId).then((profile) => {
       setProfileId(profile.id);
-      setPrefs(profile.ride_preferences ?? {});
+      setPrefs(coherentRidePreferences(profile.ride_preferences));
       setLoading(false);
     }).catch(() => setLoading(false));
   }, [userId]);

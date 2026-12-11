@@ -19,7 +19,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { trackEvent } from '@tricigo/utils/analytics';
 import { realEmail } from '@tricigo/utils/validation';
 import { useAuth } from '@/app/providers';

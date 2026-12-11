@@ -106,7 +106,7 @@ export interface HomeBottomSheetProps {
   /** "HH:mm" when the pause of offers after cancelling a ride ends (00726), or null. */
   offerPauseTime?: string | null;
 
-  // ── The vehicle he works with (00740) ──
+  // ── The vehicle he works with (00745) ──
   /** "Moto · P481516" ("Sin chapa" without a plate); null while unknown or with none chosen. */
   workVehicleLabel?: string | null;
 
@@ -952,7 +952,7 @@ function SheetContent({
 
 // ─── Subcomponents ─────────────────────────────────────────────────────────────
 
-/** 00740: "Trabajas con: Moto · P481516", and "Cambiar" while offline. */
+/** 00745: "Trabajas con: Moto · P481516", and "Cambiar" while offline. */
 function WorkVehicleLine({
   label,
   onChange,

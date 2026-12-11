@@ -3,10 +3,11 @@ import { Alert, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from '@tricigo/i18n';
+import { isUnreadablePickedPhoto } from '@tricigo/utils';
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { newUuid } from '@/lib/device';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
-import { markPickerLaunch, clearPickerMarker, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 
 /** A photo the driver attaches before saving: picked (uri), then uploaded. */
 export interface PhotoSlot {
@@ -55,23 +56,24 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
     const useCamera = source === 'camera' && Platform.OS !== 'web';
     if (!(await ensurePickerPermission(useCamera ? 'camera' : 'gallery', tc))) return;
     try {
-      // Mark the launch so the relaunched app can recover the photo if the OS
-      // kills our process while the camera or the gallery is open.
-      await markPickerLaunch(flow, { index: String(index) });
-      const result = useCamera
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7, allowsEditing: false })
-        : await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
-            quality: 0.7,
-            // Vehicle photos are rectangular: skip the forced OS square crop.
-            allowsEditing: false,
-          });
-      await clearPickerMarker(); // returned alive: no recovery needed
+      // Marked around the launch, so the relaunched app can recover the photo if the OS kills our
+      // process while the camera or the gallery is open (cameraRecovery, TG-53).
+      const result = await launchPickerWithRecovery(flow, { index: String(index) }, () =>
+        useCamera
+          ? ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7, allowsEditing: false })
+          : ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              quality: 0.7,
+              // Vehicle photos are rectangular: skip the forced OS square crop.
+              allowsEditing: false,
+            }),
+      );
 
       if (result.canceled || !result.assets?.[0]) return;
       await applyPickedPhoto(index, result.assets[0]);
-    } catch {
-      Alert.alert('Error', tc('errors.generic'));
+    } catch (err) {
+      // A photo kept in iCloud that the phone could not download says what to do (TG-53).
+      Alert.alert('Error', isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.generic'));
     }
   }, [applyPickedPhoto, flow, tc]);
 

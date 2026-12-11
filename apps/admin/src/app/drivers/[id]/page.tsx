@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
   AppError,
@@ -27,6 +27,11 @@ import type {
   SelfieCheck,
   ReviewTagSummaryItem,
 } from '@tricigo/types';
+import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
+import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
+import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
 import {
   DOC_TYPE_LABEL, REVIEW_TAG_LABEL, RISK_LEVEL_LABEL, SCORE_EVENT_LABEL, SELFIE_STATUS_LABEL, VEHICLE_TYPE_LABEL,
@@ -71,7 +76,7 @@ type DriverWallet = {
 };
 
 type DriverDetail = {
-  profile: DriverProfile & { users: { full_name: string; phone: string; email: string | null } };
+  profile: DriverProfile & { users: { full_name: string; phone: string; email: string | null; is_active?: boolean } };
   vehicle: Vehicle | null;
   wallet: DriverWallet | null;
   documents: DriverDocument[];
@@ -79,8 +84,8 @@ type DriverDetail = {
 };
 
 /**
- * Every vehicle of the driver (00740, ops_vehicles), or why they could not be read. 'unavailable':
- * 00740 is not applied yet, so the page shows the single "Vehículo" card as before.
+ * Every vehicle of the driver (00745, ops_vehicles), or why they could not be read. 'unavailable':
+ * 00745 is not applied yet, so the page shows the single "Vehículo" card as before.
  */
 type DriverVehicles =
   | { status: 'ready'; cards: VehicleCard[] }
@@ -144,6 +149,8 @@ function AdminDriverDetailPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [showReasonModal, setShowReasonModal] = useState<'reject' | 'suspend' | null>(null);
   const [reason, setReason] = useState('');
+  const [reapproveOpen, setReapproveOpen] = useState(false);
+  const closeReapprove = useCallback(() => setReapproveOpen(false), []);
   const [docUrls, setDocUrls] = useState<Record<string, string>>({});
   const [selfieChecks, setSelfieChecks] = useState<SelfieCheck[]>([]);
   const [verifyingDoc, setVerifyingDoc] = useState<string | null>(null);
@@ -173,10 +180,17 @@ function AdminDriverDetailPage() {
   const vehicleCards = vehicles?.status === 'ready' ? vehicles.cards : null;
   const vehicleDocUrls = useVehicleDocumentUrls(vehicleCards);
 
+  const history = useAccountHistory(driver?.profile.user_id);
+  const openRides = useOpenRides(driver?.profile.user_id, showReasonModal === 'suspend');
+
   // ─── Data loading ──────────────────────────────────────────
+  // Only the newest read writes the page: one that left before a decision and
+  // answers after it would bring the old status back.
+  const beginRead = useRequestGuard();
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    const isLatest = beginRead();
 
     (async () => {
       try {
@@ -186,12 +200,14 @@ function AdminDriverDetailPage() {
           reviewService.getReviewSummary(id).catch(() => null),
           // Tolerates the 00405 migration not being applied yet (returns null).
           adminService.getDriverContract(id).catch(() => null),
-          // Tolerates 00740 not being applied yet (the old single vehicle card).
+          // Tolerates 00745 not being applied yet (the old single vehicle card).
           loadDriverVehicles(id),
         ]);
         if (!cancelled) {
-          setDriver(data);
-          setSelfieChecks(checks);
+          if (isLatest()) {
+            setDriver(data);
+            setSelfieChecks(checks);
+          }
           setContract(contractRow);
           setVehicles(vehicleList);
           if (reviewSummary?.top_tags) setTopTags(reviewSummary.top_tags);
@@ -207,7 +223,7 @@ function AdminDriverDetailPage() {
     })();
 
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, beginRead]);
 
   // Signed URLs for every document, in one request.
   useEffect(() => {
@@ -262,12 +278,14 @@ function AdminDriverDetailPage() {
   // ─── Handlers ──────────────────────────────────────────────
   const refreshDriver = async () => {
     if (!id) return;
+    const isLatest = beginRead();
     const [data, checks, vehicleList] = await Promise.all([
       adminService.getDriverDetail(id),
       adminService.getDriverSelfieChecks(id).catch(() => [] as SelfieCheck[]),
-      // Approving a driver approves his vehicle too (00740): read them again with the profile.
+      // Approving a driver approves his vehicle too (00745): read them again with the profile.
       loadDriverVehicles(id),
     ]);
+    if (!isLatest()) return;
     setDriver(data);
     setSelfieChecks(checks);
     setVehicles(vehicleList);
@@ -282,6 +300,14 @@ function AdminDriverDetailPage() {
     } catch {
       setVehicles(await loadDriverVehicles(id));
     }
+  };
+
+  // The answer of the action is enough to show the new status: waiting for the re-read left the old
+  // buttons on the page, and its failure read as the action's.
+  const applyStatus = (next: Partial<DriverProfile>) => {
+    setDriver((prev) => prev && { ...prev, profile: { ...prev.profile, ...next } });
+    history.reload();
+    refreshDriver().catch(() => {});
   };
 
   const handleAdminUploadDoc = (docType: string) => {
@@ -418,7 +444,7 @@ function AdminDriverDetailPage() {
     try {
       // 00686: a first approval also pays the approval bonus; the toast says what happened to it.
       const { bonus } = await onboardingService.setDriverStatus(id, 'approved', driver.profile.status);
-      await refreshDriver();
+      applyStatus({ status: 'approved' });
       const toast = approvalToast(bonus);
       showToast(
         toast.type,
@@ -433,7 +459,7 @@ function AdminDriverDetailPage() {
   };
 
   const handleRejectOrSuspend = async () => {
-    if (!id || !reason.trim() || !showReasonModal) return;
+    if (!id || !isReasonValid(reason) || !showReasonModal) return;
     setActionLoading(true);
     try {
       await onboardingService.setDriverStatus(
@@ -442,7 +468,11 @@ function AdminDriverDetailPage() {
         driver?.profile.status ?? '',
         reason,
       );
-      await refreshDriver();
+      applyStatus(
+        showReasonModal === 'reject'
+          ? { status: 'rejected' }
+          : { status: 'suspended', is_online: false, suspended_at: new Date().toISOString(), suspended_reason: reason.trim() },
+      );
       setShowReasonModal(null);
       setReason('');
       showToast('success', showReasonModal === 'reject'
@@ -511,11 +541,17 @@ function AdminDriverDetailPage() {
     documents.some((d) => d.document_type === type && d.is_verified),
   ).length;
   const allDocsVerified = requiredVerifiedCount === REQUIRED_DOC_TYPES.length;
+  // Coming back from a suspension does not go through the document review again: a driver approved
+  // before the five were required could never be reinstated. The server never asked for them.
+  const reinstating = status === 'suspended';
+  const missingDocs = REQUIRED_DOC_TYPES.filter((type) => !documents.some((d) => d.document_type === type && d.is_verified));
+  const blocked = profile.users.is_active === false;
+  const blockedBy = lastDecision(history.entries, 'block_user');
   const VIcon = vehicleIcon(vehicle?.type);
-  // 00740: every vehicle, the chosen one first (the server's order); the removed ones are folded.
+  // 00745: every vehicle, the chosen one first (the server's order); the removed ones are folded.
   const currentVehicles = vehicleCards?.filter((c) => !c.removed_at) ?? [];
   const removedVehicles = vehicleCards?.filter((c) => !!c.removed_at) ?? [];
-  // Until 00740 is applied, or when the vehicles could not be read: the single card, as before.
+  // Until 00745 is applied, or when the vehicles could not be read: the single card, as before.
   const showLegacyVehicle = vehicles?.status !== 'ready';
 
   return (
@@ -544,6 +580,11 @@ function AdminDriverDetailPage() {
                   <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
                   {t(STATUS_LABEL_KEY[status])}
                 </div>
+                {blocked && (
+                  <span className="rounded-full bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-700 dark:text-red-400">
+                    {t('users.status_blocked')}
+                  </span>
+                )}
               </div>
               <p className="text-sm text-ink-muted mt-1 flex items-center gap-1.5 flex-wrap">
                 <Phone size={12} />
@@ -574,14 +615,14 @@ function AdminDriverDetailPage() {
                 <div className="absolute left-0 sm:left-auto sm:right-0 mt-1 w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-surface-elevated shadow-lg overflow-hidden z-20">
                   {canReview && (status === 'under_review' || status === 'pending_verification' || status === 'rejected' || status === 'suspended') && (
                     <button
-                      onClick={handleApprove}
-                      disabled={actionLoading || !allDocsVerified}
+                      onClick={reinstating ? () => { setReapproveOpen(true); setActionsMenuOpen(false); } : handleApprove}
+                      disabled={actionLoading || (!reinstating && !allDocsVerified)}
                       className="w-full flex items-center gap-2 px-3 py-2 text-sm text-green-700 hover:bg-green-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left"
-                      title={!allDocsVerified ? `Debe verificar los documentos requeridos (${requiredVerifiedCount}/${REQUIRED_DOC_TYPES.length})` : ''}
+                      title={!reinstating && !allDocsVerified ? `Debe verificar los documentos requeridos (${requiredVerifiedCount}/${REQUIRED_DOC_TYPES.length})` : ''}
                     >
                       <CheckCircle2 size={14} />
-                      {t('drivers.action_approve', { defaultValue: 'Aprobar conductor' })}
-                      {!allDocsVerified && <span className="ml-auto text-xs text-ink-subtle">{requiredVerifiedCount}/{REQUIRED_DOC_TYPES.length}</span>}
+                      {t(reinstating ? 'drivers.action_reapprove' : 'drivers.action_approve')}
+                      {!reinstating && !allDocsVerified && <span className="ml-auto text-xs text-ink-subtle">{requiredVerifiedCount}/{REQUIRED_DOC_TYPES.length}</span>}
                     </button>
                   )}
                   {canReview && (status === 'under_review' || status === 'pending_verification') && (
@@ -641,6 +682,23 @@ function AdminDriverDetailPage() {
           )}
         </div>
       </header>
+
+      {reinstating && (
+        <AccountStoppedNotice
+          title={t('drivers.suspended_notice')}
+          at={profile.suspended_at}
+          by={lastDecision(history.entries, 'suspend_driver')?.actor_name}
+          reason={profile.suspended_reason}
+        />
+      )}
+      {blocked && (
+        <AccountStoppedNotice
+          title={t('users.blocked_notice')}
+          at={blockedBy?.created_at}
+          by={blockedBy?.actor_name}
+          reason={blockedBy?.reason}
+        />
+      )}
 
       {/* ─── Main grid ───────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
@@ -888,7 +946,7 @@ function AdminDriverDetailPage() {
             </div>
           </section>
 
-          {/* Vehicles (00740): each one with its status, its documents and its review */}
+          {/* Vehicles (00745): each one with its status, its documents and its review */}
           {vehicles && vehicles.status !== 'unavailable' && (
             <section className="bg-surface-elevated rounded-xl border border-line p-5">
               <div className="flex items-center justify-between mb-4">
@@ -1164,7 +1222,7 @@ function AdminDriverDetailPage() {
             )}
           </section>
 
-          {/* Vehicle: the one he works with, while the "Vehículos" section is not available (00740) */}
+          {/* Vehicle: the one he works with, while the "Vehículos" section is not available (00745) */}
           {showLegacyVehicle && vehicle && (
             <section className="bg-surface-elevated rounded-xl border border-line p-5">
               <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">
@@ -1331,6 +1389,8 @@ function AdminDriverDetailPage() {
               </p>
             )}
           </section>
+
+          <AccountHistoryCard entries={history.entries} />
         </aside>
       </div>
 
@@ -1368,12 +1428,15 @@ function AdminDriverDetailPage() {
                     </p>
                   </div>
                   <ul className="space-y-1 text-xs text-orange-700 ml-5 list-disc">
-                    <li>{t('drivers.suspend_warning_active_rides', { defaultValue: 'Sus viajes activos serán cancelados' })}</li>
-                    <li>{t('drivers.suspend_warning_no_new', { defaultValue: 'No podrá aceptar nuevos viajes' })}</li>
-                    <li>{t('drivers.suspend_warning_wallet', { defaultValue: 'Su billetera quedará restringida' })}</li>
+                    {/* What ops_set_driver_status does (00672, 00691), and no more. */}
+                    <li>{t('drivers.suspend_effect_offline')}</li>
+                    <li>{t('drivers.suspend_effect_ride')}</li>
+                    <li>{t('drivers.suspend_effect_wallet')}</li>
+                    <li>{t('drivers.suspend_effect_undo')}</li>
                   </ul>
                 </div>
               )}
+              {showReasonModal === 'suspend' && <OpenRidesNotice result={openRides} />}
 
               <textarea
                 autoFocus
@@ -1395,7 +1458,7 @@ function AdminDriverDetailPage() {
               </button>
               <button
                 onClick={handleRejectOrSuspend}
-                disabled={!reason.trim() || actionLoading}
+                disabled={!isReasonValid(reason) || actionLoading}
                 className={`px-4 h-9 rounded-md text-sm font-medium text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                   showReasonModal === 'reject'
                     ? 'bg-red-600 hover:bg-red-700'
@@ -1412,6 +1475,25 @@ function AdminDriverDetailPage() {
           </div>
         </div>
       )}
+
+      <AdminConfirmModal
+        open={reapproveOpen}
+        title={t('drivers.reapprove_title', { name: profile.users.full_name || '' })}
+        message={[
+          t('drivers.reapprove_message'),
+          missingDocs.length > 0
+            ? t('drivers.reapprove_missing_docs', { docs: missingDocs.map((type) => labelFor(t, DOC_TYPE_LABEL, type)).join(', ') })
+            : '',
+        ].filter(Boolean).join(' ')}
+        confirmLabel={t('drivers.action_reapprove')}
+        cancelLabel={t('common.cancel')}
+        variant="warning"
+        onConfirm={async () => {
+          await handleApprove();
+          setReapproveOpen(false);
+        }}
+        onCancel={closeReapprove}
+      />
 
       {/* BUG-276: Adjust Wallet Modal — single-wallet model.
           Default to `tricicoin` (Cuota de trabajo) so admin top-ups land

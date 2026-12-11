@@ -1,5 +1,5 @@
 // ============================================================
-// Panel: the vehicle review queue (app/vehicle-review/page.tsx, 00740).
+// Panel: the vehicle review queue (app/vehicle-review/page.tsx, 00745).
 //
 // The page, the card (components/vehicles/VehicleReviewCard.tsx) and
 // vehicleReviewService run for real against a fake backend that answers
@@ -370,7 +370,7 @@ describe('panel: vehicle review queue', () => {
     expect(screenText()).toContain(a('vehicle_review.empty_body'));
   });
 
-  it('says the page is not available yet while 00740 is not applied', async () => {
+  it('says the page is not available yet while 00745 is not applied', async () => {
     backend.onPath('/rest/v1/rpc/ops_vehicles', () =>
       json(
         { code: 'PGRST202', details: null, hint: null, message: 'Could not find the function public.ops_vehicles(p_driver_id) in the schema cache' },

@@ -40,7 +40,7 @@ const INITIAL_DOCS: DocSlot[] = [
 ];
 
 /**
- * 00740: an approved driver adds a vehicle (up to three). It is registered not
+ * 00745: an approved driver adds a vehicle (up to three). It is registered not
  * chosen and waits for its own review; its documents go with its id. If a
  * document fails to upload, the vehicle stays and "Enviar a revisión" uploads
  * only the documents still missing. The app chooses the ids, so a retry after

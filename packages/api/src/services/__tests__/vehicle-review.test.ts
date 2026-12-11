@@ -10,7 +10,7 @@ import { VEHICLES_UNAVAILABLE, vehicleReviewService, type VehicleReviewCard } fr
 
 const ok = (data: unknown) => ({ data, error: null });
 
-/** A card as ops_vehicles returns it (00740). */
+/** A card as ops_vehicles returns it (00745). */
 function card(overrides: Partial<VehicleReviewCard> = {}): VehicleReviewCard {
   return {
     id: 'v-1',
@@ -69,7 +69,7 @@ describe('vehicleReviewService.getQueue', () => {
     expect((err as AppError).code).toBe('forbidden');
   });
 
-  it('says the functions are not deployed when 00740 is missing', async () => {
+  it('says the functions are not deployed when 00745 is missing', async () => {
     mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
 
     const err = await vehicleReviewService.getQueue().catch((e: unknown) => e);
@@ -96,7 +96,7 @@ describe('vehicleReviewService.getDriverVehicles', () => {
     expect(mockRpc).toHaveBeenCalledWith('ops_vehicles', { p_driver_id: 'dp-1' });
   });
 
-  it('says the functions are not deployed when 00740 is missing', async () => {
+  it('says the functions are not deployed when 00745 is missing', async () => {
     mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'Could not find the function public.ops_vehicles(p_driver_id) in the schema cache' } });
 
     const err = await vehicleReviewService.getDriverVehicles('dp-1').catch((e: unknown) => e);
@@ -174,7 +174,7 @@ describe('vehicleReviewService.review', () => {
     expect((err as AppError).code).toBe(code);
   });
 
-  it('says the function is not deployed when 00740 is missing', async () => {
+  it('says the function is not deployed when 00745 is missing', async () => {
     mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
 
     const err = await vehicleReviewService.review(card(), 'approve').catch((e: unknown) => e);

@@ -133,7 +133,7 @@ export default function VehicleInfoScreen() {
   const [model, setModel] = useState(vehicle.model);
   const [year, setYear] = useState(vehicle.year);
   const [color, setColor] = useState(vehicle.color);
-  // 00740: "Sin chapa" comes back as an empty field with the box ticked.
+  // 00745: "Sin chapa" comes back as an empty field with the box ticked.
   const [plateNumber, setPlateNumber] = useState(() => plateFormState(vehicle).plate);
   const [hasPlate, setHasPlate] = useState(() => plateFormState(vehicle).hasPlate);
   const [capacity, setCapacity] = useState(vehicle.capacity);

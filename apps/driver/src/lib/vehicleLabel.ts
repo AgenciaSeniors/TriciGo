@@ -16,7 +16,7 @@ export function vehicleTypeLabel(type: VehicleType, t: Translate): string {
   return t(`vehicles.type_${type}`, { ns: 'driver', defaultValue: TYPE_LABELS[type] ?? type });
 }
 
-/** The plate, or "Sin chapa" for a moto or triciclo without one (00740). */
+/** The plate, or "Sin chapa" for a moto or triciclo without one (00745). */
 export function vehiclePlateLabel(vehicle: Pick<Vehicle, 'plate_number' | 'has_plate'>, t: Translate): string {
   return vehicle.has_plate === false
     ? t('vehicles.no_plate', { ns: 'driver', defaultValue: NO_PLATE_TEXT })
@@ -33,7 +33,7 @@ export function vehicleShortLabel(
 
 /**
  * What a vehicle action failing says: the server's reason (offline, a trip in
- * progress, not approved yet…), or that the feature is not there yet (00740 not
+ * progress, not approved yet…), or that the feature is not there yet (00745 not
  * applied: the RPC does not exist).
  */
 export function vehicleErrorText(err: unknown, t: Translate): string {

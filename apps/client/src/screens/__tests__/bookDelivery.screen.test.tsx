@@ -12,7 +12,9 @@
 // and services against a fake backend; only the Mapbox map is left out.
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Keyboard, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
@@ -197,5 +199,41 @@ describe('rider books a delivery from the home screen', () => {
     expect(p_ride).toMatchObject({ ride_mode: 'cargo', service_type: 'moto_standard' });
     expect(posts('/rest/v1/rides')).toHaveLength(0);
     expect(posts('/rest/v1/delivery_details')).toHaveLength(0);
+  }, 30000);
+});
+
+// TG-150: on an iPhone the keyboard covered the recipient and the phone, and the list inside the sheet
+// could not scroll them into view. The sheet rises with the keyboard. jsdom has no layout: the test says
+// where the screen is (measureInWindow) and plays the keyboard event of an iPhone 17.
+describe('the delivery form and the keyboard on an iPhone', () => {
+  it('the sheet with the form sits on the keyboard while it is open', async () => {
+    const listeners = new Map<string, Array<(e: unknown) => void>>();
+    const spy = vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, l: (e: unknown) => void) => {
+      listeners.set(name, [...(listeners.get(name) ?? []), l]);
+      return { remove: () => undefined };
+    }) as never);
+    const os = Platform.OS;
+    (Platform as { OS: string }).OS = 'ios';
+    try {
+      await openDeliveryToHotelNacional();
+      const sheet = document.querySelector('[data-testid="booking-sheet"]') as HTMLElement;
+      const screen = sheet.parentElement as HTMLElement & { measureInWindow: unknown };
+      // The booking screen ends on the tab bar.
+      screen.measureInWindow = (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 0, 402, 780);
+      expect(getComputedStyle(sheet).bottom).toBe('0px');
+
+      const play = (name: string) => act(async () => {
+        listeners.get(name)?.forEach((l) => l({ duration: 250, endCoordinates: { screenY: 538, height: 336 } }));
+      });
+      await play('keyboardWillShow');
+      expect(getComputedStyle(sheet).bottom).toBe('242px');
+      // Over the address card and the map's buttons (30 at most), not under them.
+      expect(Number(getComputedStyle(sheet).zIndex)).toBeGreaterThan(30);
+      await play('keyboardWillHide');
+      expect(getComputedStyle(sheet).bottom).toBe('0px');
+    } finally {
+      (Platform as { OS: string }).OS = os;
+      spy.mockRestore();
+    }
   }, 30000);
 });

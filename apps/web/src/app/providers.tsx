@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { initWebI18n } from '@tricigo/i18n/web';
-import { getSupabaseClient, authService } from '@tricigo/api';
+import { getSupabaseClient, authService, installServerClock } from '@tricigo/api';
 import type { User } from '@supabase/supabase-js';
 import { pendingProfileStep, rememberReturnTo } from '@/lib/loginReturn';
 import { restoreSavedWebLanguage } from '@/lib/webLanguage';
@@ -17,6 +17,12 @@ import { restoreSavedWebLanguage } from '@/lib/webLanguage';
 // saved language is applied after mount, below. Only Spanish common, rider and
 // web are bundled; English and Portuguese download when needed (TG-62).
 initWebI18n();
+
+// The times the site works out from "now" (the arrival time on /track, "Hoy"
+// and "Ayer") read the server's clock, learned from the Date header of every
+// Supabase response: a computer whose UTC is an hour off would show them an
+// hour off (QA R9-04). See installServerClock in @tricigo/api.
+installServerClock();
 
 // ── Auth Context ──
 interface AuthContextType {

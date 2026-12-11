@@ -94,7 +94,7 @@ describe('canOpenPanelPath', () => {
     expect(OPERATOR_ROUTES).toHaveLength(23);
   });
 
-  it('opens the vehicle review queue to admins and the operator, not to marketing (00740)', () => {
+  it('opens the vehicle review queue to admins and the operator, not to marketing (00745)', () => {
     for (const path of ['/vehicle-review', '/vehicle-review/x']) {
       expect(canOpenPanelPath('admin', path)).toBe(true);
       expect(canOpenPanelPath('super_admin', path)).toBe(true);

@@ -321,6 +321,7 @@
     "trip_summary": "Resumo da viagem",
     "done": "Pronto",
     "review_thanks": "Obrigado pela sua avaliação!",
+    "review_check_failed": "Não conseguimos verificar se você já avaliou o motorista.",
     "your_comment": "Comentário (opcional)",
     "protected_number": "Número protegido",
     "promo_code_placeholder": "Digite seu código",
@@ -700,6 +701,8 @@
   },
 
   "dispute": {
+    "whatsapp_cta": "Fale conosco pelo WhatsApp",
+    "whatsapp_text": "Olá, preciso de ajuda com a minha viagem {{code}}.",
     "title": "Disputa de viagem",
     "open_dispute": "Disputar viagem",
     "reason_label": "Motivo da disputa",
@@ -828,6 +831,8 @@
   },
 
   "chat": {
+    "not_open_yet": "O chat abre quando um motorista aceita sua viagem.",
+    "no_messages_closed": "Não houve mensagens nesta viagem.",
     "sender_driver": "O motorista",
     "in_chat": "O motorista está no chat",
     "message_read": "Lido",

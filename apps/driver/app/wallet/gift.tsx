@@ -200,7 +200,7 @@ export default function DriverGiftScreen() {
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           {/* Balance */}
           <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
             <View className="flex-row items-center justify-between">

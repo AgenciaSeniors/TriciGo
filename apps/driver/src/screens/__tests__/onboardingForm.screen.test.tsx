@@ -274,7 +274,7 @@ describe('vehicle info', () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it('a filler plate is the error: "Siguiente" focuses it, and "Mi vehículo no tiene chapa" lets a moto go on (00740)', async () => {
+  it('a filler plate is the error: "Siguiente" focuses it, and "Mi vehículo no tiene chapa" lets a moto go on (00745)', async () => {
     useOnboardingStore.getState().setVehicle({ make: 'Suzuki', model: 'GN 125', year: '2015', color: 'Rojo', capacity: '1' });
     await renderScreen(VehicleInfoScreen);
     await press(document.querySelector<HTMLElement>('[data-testid="vehicle-type-moto"]')!);

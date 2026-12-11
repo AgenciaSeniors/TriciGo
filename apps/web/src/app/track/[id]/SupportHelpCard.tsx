@@ -7,7 +7,7 @@
 // requestHelp never throws, so the WhatsApp link still works.
 
 import { useCallback, useEffect, useState, type MouseEvent } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { isProposalGone, rideAssistService, useSupportPhones, type ServiceProposal } from '@tricigo/api';
 import {
   formatCUP,

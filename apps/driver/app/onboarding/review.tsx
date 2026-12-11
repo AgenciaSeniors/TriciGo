@@ -161,7 +161,7 @@ export default function ReviewScreen() {
         model: vehicle.model,
         year: parseInt(vehicle.year, 10),
         color: vehicle.color,
-        // 00740: "Sin chapa" for a moto or triciclo without a plate.
+        // 00745: "Sin chapa" for a moto or triciclo without a plate.
         ...platePayload(vehicle.plate_number, vehicle.has_plate !== false, vehicle.type),
         capacity: parseInt(vehicle.capacity, 10),
         accepts_cargo: vehicle.accepts_cargo,

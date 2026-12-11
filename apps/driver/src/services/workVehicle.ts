@@ -6,7 +6,7 @@
 // that one is announced: with another one at hand, or none, the broadcast goes
 // without the vehicle and the passenger's app reads it from the ride.
 //
-// The one at hand is read once and kept. 00740 lets the driver change it
+// The one at hand is read once and kept. 00745 lets the driver change it
 // (choose another, edit it, delete it), and an answer can come late, out of
 // order or never. So while a change has no answer nothing is kept; after
 // changes that overlapped it is read again; and after one the app gave up on,

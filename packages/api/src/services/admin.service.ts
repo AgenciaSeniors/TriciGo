@@ -161,7 +161,7 @@ async function withUsdAnchors(updates: Record<string, unknown>): Promise<Record<
     Module-level so it survives the 30s poll + realtime refetch churn of the
     live map. A `null` type is a cached miss (driver without an active vehicle
     row). `at` is when it was read: an entry older than
-    ONLINE_FLEET_VEHICLE_TTL_MS counts as missing, because since 00740 a driver
+    ONLINE_FLEET_VEHICLE_TTL_MS counts as missing, because since 00745 a driver
     can change the vehicle he works with (it used to stay until page reload). */
 const onlineFleetVehicleCache = new Map<
   string,
@@ -324,7 +324,7 @@ export const adminService = {
       supabase
         .from('driver_profiles')
         .select(
-          '*, users!inner(full_name, phone, email, wallet_accounts!wallet_accounts_user_id_fkey(account_type, balance, held_balance, is_active, is_frozen, frozen_reason))',
+          '*, users!inner(full_name, phone, email, is_active, wallet_accounts!wallet_accounts_user_id_fkey(account_type, balance, held_balance, is_active, is_frozen, frozen_reason))',
         )
         .eq('id', driverId)
         // Only the work wallet comes back; the embed filter does not drop the profile.
@@ -364,12 +364,13 @@ export const adminService = {
         full_name: string;
         phone: string;
         email: string | null;
+        is_active?: boolean;
         wallet_accounts?: (DriverWallet & { account_type: string })[] | null;
       };
     };
     const { wallet_accounts: wallets, ...userFields } = raw.users ?? ({} as typeof raw.users);
     const profile = { ...raw, users: userFields } as DriverProfile & {
-      users: { full_name: string; phone: string; email: string | null };
+      users: { full_name: string; phone: string; email: string | null; is_active?: boolean };
     };
 
     // Driver's LIVE work wallet (single-wallet model: 'tricicoin' — the
@@ -1942,7 +1943,7 @@ export const adminService = {
     // directly (same embed the drivers list uses). Cached per driver_id
     // because fetchFleet re-runs on every realtime driver_profiles UPDATE
     // (~1/s during active trips); an entry lasts a minute, so a driver who
-    // chose another vehicle (00740) shows it within a minute.
+    // chose another vehicle (00745) shows it within a minute.
     // Non-fatal: on any failure the map falls back to plain dot markers.
     const now = Date.now();
     const missing = fleet
