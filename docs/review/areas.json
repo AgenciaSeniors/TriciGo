@@ -72,6 +72,7 @@
     "apps/driver/src/hooks/useRoutePolyline.ts",
     "apps/driver/src/hooks/useSmartSuggestion.ts",
     "apps/driver/src/hooks/useSupportPhone.ts",
+    "apps/driver/src/hooks/useSystemDropNotice.ts",
     "apps/driver/src/hooks/useTestVehicles.ts",
     "apps/driver/src/hooks/useUnreadChatCount.ts",
     "apps/driver/src/hooks/useVoiceGuidancePref.ts",
