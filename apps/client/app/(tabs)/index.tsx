@@ -77,7 +77,7 @@ import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { rideService } from '@tricigo/api/services/ride';
-import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, usableStoredAddress, withoutNearText } from '@tricigo/utils';
+import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, usableStoredAddress, withoutNearText, withoutPlacesShown } from '@tricigo/utils';
 import { NotificationPermissionSheet, requestNotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { MarketingConsentSheet } from '@/components/MarketingConsentSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
@@ -2397,7 +2397,12 @@ function IdleView() {
   // ── Recent places for the new home ──
   // Build a map from id → raw address so the onSelect handler can look up coords
   const recentAddressById = new Map<string, typeof recentAddresses[number]>();
-  const recentPlaces = recentAddresses.slice(0, 3).map((ra, i) => {
+  // TG-105: the place "Tu último viaje" already offers is not repeated in
+  // Recientes (the same clean text, a few metres apart).
+  const recentPlaces = (returnTarget
+    ? withoutPlacesShown(recentAddresses, [{ address: returnTarget.address, ...returnTarget.location }])
+    : recentAddresses
+  ).slice(0, 3).map((ra, i) => {
     const id = `recent-${i}-${ra.timestamp}`;
     recentAddressById.set(id, ra);
     const ago = Date.now() - (ra.timestamp ?? 0);

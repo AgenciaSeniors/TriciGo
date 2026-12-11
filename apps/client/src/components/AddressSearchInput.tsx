@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import { searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -134,6 +134,12 @@ function AddressSearchInputInner({
   // the cleaning of provider text. Shown cleaned; never a Plus code or a raw
   // coordinate.
   const { shownAddress, shownName } = useShownAddress();
+  // TG-105: a suggestion that is the same place as a row of Recientes (the
+  // same clean text, a few metres apart) is not listed twice.
+  const idlePredictions = useMemo(
+    () => withoutPlacesShown(predictions, recentAddresses.slice(0, 5)),
+    [predictions, recentAddresses],
+  );
   const placeNames = {
     home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
     work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),
@@ -451,7 +457,14 @@ function AddressSearchInputInner({
         const dedupedGoogleStreets = dedupeSearchResults(streetResults, trustedGoogleStreets);
         const primary = [...primaryVenues, ...dedupedGoogleStreets];
         const dedupedStreets = dedupeSearchResults(primary, streetResults);
-        const ranked = rankSearchResults([...primary, ...dedupedStreets], text, userLocation, frequentZonesRef.current);
+        // TG-105: a search that is only a category word ("banco", the
+        // "Bancos" quick search) keeps the places of that category: every
+        // source also answers it by name ("Banco de Sangre", the street
+        // "Blanco"). Any other query is left as it came.
+        const ranked = filterCategoryQueryResults(
+          rankSearchResults([...primary, ...dedupedStreets], text, userLocation, frequentZonesRef.current),
+          text,
+        );
 
         // Normalize for display. (The client-side Mapbox import that used to
         // ride on Google selections is gone: 00584 learns from the rides
@@ -464,7 +477,7 @@ function AddressSearchInputInner({
         const rankedResults: AddressSearchResult[] = capSearchResults(
           ranked,
           searchResultCap(text),
-          poiResults,
+          filterCategoryQueryResults(poiResults, text),
           !searchOriginInCuba(userLocation),
         ).map((r) => normalize(r));
 
@@ -1319,12 +1332,12 @@ function AddressSearchInputInner({
 
           {/* Predicted destinations ("Sugeridos"). Same contrast fix as
               Recientes — icon orange, text primary in dark mode. */}
-          {predictions.length > 0 && (
+          {idlePredictions.length > 0 && (
             <View className="mb-2">
               <Text variant="caption" color="tertiary" className="px-1 mb-1" style={{ fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, fontSize: 11 }}>
                 {t('ride.suggestions', { defaultValue: 'Sugeridos' })}
               </Text>
-              {predictions.slice(0, 3).map((p, i) => {
+              {idlePredictions.slice(0, 3).map((p, i) => {
                 // Exhaustive on purpose (repo rule for enum maps): a new
                 // reason from the server must fail tsc here, not silently
                 // render as something it is not.
