@@ -5,6 +5,8 @@
 
 import { localizeMapboxAddress } from './mapboxAddress';
 import { joinAddressParts } from './addressParts';
+import { cleanPlaceName, houseBehindStreet, isCoordinateText, isNearText, isSameText, nearText, withoutNearText } from './addressText';
+import { addressLostItsStreet, cleanAddress, isCubanPlaceName } from './addressPlaces';
 import type { ServiceTypeSlug } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
@@ -570,6 +572,33 @@ export function findNearestPreset(
   return minDist <= thresholdM ? nearest : null;
 }
 
+/** How near a preset has to be to name a point without a street after it. */
+const NEAR_PRESET_RADIUS_M = 5000;
+
+/**
+ * The text for a point whose address names no street (TG-105): cleaning took
+ * out a Plus code or a coordinate, and at best a town is left. Every form is
+ * one the server's ride backstop (`_ride_address_is_placeholder`, 00546)
+ * replaces with the real corner or place of the coordinates, anywhere in Cuba:
+ *  1. "Cerca de <preset>", the nearest preset within 5 km, when only known
+ *     places are left (a town says less than the preset);
+ *  2. "Cerca de <what is left>" ("Cerca de Baracoa", "Cerca de El Jamal");
+ *  3. the coordinate, when nothing is left. The search lists show it as
+ *     "Punto en el mapa".
+ * The town alone ("Baracoa") must never be sent: it is a valid address for the
+ * backstop, so the ride would keep it and the driver would have no street.
+ */
+export function pointAddressText(left: string, point: GeoPoint): string {
+  const finite = Number.isFinite(point.latitude) && Number.isFinite(point.longitude);
+  const text = withoutNearText(left).trim();
+  const place = isCoordinateText(text) ? '' : text;
+  const onlyPlaces = !place || place.split(',').every((s) => isCubanPlaceName(s));
+  const preset = finite && onlyPlaces ? findNearestPreset(point, NEAR_PRESET_RADIUS_M) : null;
+  if (preset) return nearText(preset.label);
+  if (place) return nearText(place);
+  return finite ? `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}` : left;
+}
+
 // ============================================================
 // OSRM Routing + Nominatim Geocoding (shared across all apps)
 // ============================================================
@@ -669,6 +698,17 @@ export interface AddressSearchResult {
    * row must go through pin confirmation before it can become a destination.
    */
   zoneLike?: boolean;
+  /**
+   * TG-105: the provider's address was a Plus code or a coordinate, so the
+   * row has no street line of its own. The dropdown builds one from the row's
+   * coordinates (the Cuban "X e/ Y y Z" form) instead of showing the code.
+   */
+  addressNeedsStreet?: boolean;
+  /**
+   * TG-105: the row as it was before its text was cleaned. The dropdown tells
+   * repeated rows apart by it (see `asReceived`); it is never shown.
+   */
+  received?: { address: string; displayName?: string };
 }
 
 /* ─── Nominatim throttle ─── */
@@ -1992,14 +2032,18 @@ function stripAccentsLower(s: string): string {
  * "e/" / "entre" form or the "X y Y" / "X esq. Y" form — because there is
  * nothing left to ask. The corner check runs on the head segment: an address
  * like "Calle 23 y 12, Vedado" carries a comma, which parseCornerQuery
- * deliberately rejects on a raw query.
+ * deliberately rejects on a raw query. A house number ("Calle Cuba #402") is
+ * an answer too, and "Cerca de …" or a coordinate names no street at all
+ * (TG-105).
  */
 export function bareStreetName(address: string): string | null {
   if (!address) return null;
+  if (isNearText(address) || isCoordinateText(address)) return null;
   if (parseCubanAddress(address)) return null;
   const head = address.split(',')[0]?.trim() ?? '';
   if (!head) return null;
   if (parseCornerQuery(head)) return null;
+  if (/#\s*\d/.test(address)) return null;
   return head;
 }
 
@@ -2130,6 +2174,14 @@ export function isGenericStreetAddress(address: string): boolean {
   return false;
 }
 
+/** The street line of a point, in parts: what `completeAddress` adds to a picked address. */
+export interface StreetLine {
+  /** "Obispo e/ Cuba y San Ignacio", "Línea y Calle G", "Calle Martí" or "". */
+  street: string;
+  municipality?: string;
+  province?: string;
+}
+
 /**
  * Fast enrichment: lookup cross-streets from Supabase (~5-10ms) and format as Cuban address.
  * Returns ONLY a label. Returns null if no cross-streets found (outside coverage, rural, etc.).
@@ -2154,7 +2206,7 @@ export function isGenericStreetAddress(address: string): boolean {
 export async function enrichWithCrossStreets(
   lat: number,
   lng: number,
-): Promise<{ address: string } | null> {
+): Promise<(StreetLine & { address: string }) | null> {
   const result = await lookupCrossStreetsSupabase(lat, lng);
   if (!result || result.crossStreets.length === 0) return null;
   const { mainStreet, crossStreets, municipality, province } = result;
@@ -2168,7 +2220,7 @@ export async function enrichWithCrossStreets(
   if (municipality) parts.push(municipality);
   if (province && province !== municipality) parts.push(province);
 
-  return { address: parts.join(', ') };
+  return { address: parts.join(', '), street: streetPart, municipality, province };
 }
 
 /**
@@ -2340,13 +2392,9 @@ async function findCrossStreets(
  * while `joinStructured` still produces the legacy single comma string for the
  * many `reverseGeocode` callers that expect `Promise<string>`.
  */
-export interface StructuredAddress {
+export interface StructuredAddress extends StreetLine {
   /** Recognizable POI name — only set when one sits within POI_INCLUSION_THRESHOLD_M. */
   poiName?: string;
-  /** "Belascoaín e/ San Lázaro y San Rafael" | "Calle Martí" | "" (locality / POI-only). */
-  street: string;
-  municipality?: string;
-  province?: string;
   /** Which fallback layer produced this — for tests/telemetry, never rendered. */
   source: 'cross_streets' | 'overpass' | 'road' | 'nearest_street' | 'locality' | 'poi_only';
 }
@@ -2981,6 +3029,23 @@ export async function searchAddressMapbox(
 /* ─── Forward Geocoding (Mapbox primary → Nominatim fallback) ─── */
 
 /**
+ * TG-105: what `cleanProviderResult` does, for a row of `searchAddress`. Its
+ * name is an address too. The text to send is one the server resolves, and the
+ * text as it came stays in `received`, so the list merges what it merged.
+ */
+function cleanFallbackRow(row: AddressSearchResult): AddressSearchResult {
+  const cleaned = cleanAddress(row.address);
+  const address = addressLostItsStreet(row.address) ? pointAddressText(cleaned, row) : cleaned || row.address;
+  const named = !!row.displayName && row.displayName !== row.address;
+  return {
+    ...row,
+    address,
+    displayName: named ? cleanAddress(row.displayName) || address : address,
+    received: { address: row.address, displayName: row.displayName },
+  };
+}
+
+/**
  * Search for addresses in Cuba. Tries Mapbox Geocoding v6 first (faster, better POI),
  * falls back to Nominatim if Mapbox fails or returns no results.
  */
@@ -2993,7 +3058,7 @@ export async function searchAddress(
 
   // Try Mapbox first (faster, no rate limit)
   const mapboxResults = await searchAddressMapbox(query, proximity, limit);
-  if (mapboxResults.length > 0) return mapboxResults;
+  if (mapboxResults.length > 0) return mapboxResults.map(cleanFallbackRow);
 
   // Fallback to Nominatim
   try {
@@ -3026,7 +3091,8 @@ export async function searchAddress(
         longitude: parseFloat(item.lon as string),
         displayName,
       };
-    }).filter(r => isFinite(r.latitude) && isFinite(r.longitude));
+    }).filter(r => isFinite(r.latitude) && isFinite(r.longitude))
+      .map(cleanFallbackRow);
   } catch {
     return [];
   }
@@ -3054,6 +3120,66 @@ export interface SearchBoxResult {
   matchedCategory?: string | null;       // tricigo_category detected from query
   matchReason?: 'name_exact' | 'name_prefix' | 'name_substring' | 'category_only';
   tricigoCategory?: string | null;       // category of the actual row
+  /** TG-105: the provider address was a Plus code or a coordinate (see `cleanProviderResult`). */
+  addressNeedsStreet?: boolean;
+  /** The text before TG-105 cleaned it (see `asReceived`). Never shown, never sent. */
+  received?: ReceivedText;
+}
+
+/** The name and the address of a row as the provider sent them. */
+export interface ReceivedText {
+  place_name: string;
+  address: string;
+}
+
+/**
+ * The row with the provider's own text, the one that decides what is a street,
+ * a zone or a repeated place, and the order of the list (TG-105). Cleaning
+ * only changes what the rider reads: "402 Santa Catalina" shares 2 of 3 words
+ * with "Calle Santa Catalina" and stays; compared as "Calle Santa Catalina
+ * #402" it would share 3 of 4 and be taken for the same place.
+ */
+export function asReceived<T extends { received?: ReceivedText }>(row: T): T {
+  return row.received ? { ...row, ...row.received } : row;
+}
+
+/**
+ * TG-105: clean the text of a Google or Mapbox row before anything shows it.
+ * The name and the address are two fields and stay two: the address loses Plus
+ * codes, the country and postal codes (`cleanAddress`), the name is kept as it
+ * came (`cleanPlaceName`). The house number was already moved behind its street
+ * by whoever had the geocoder's own street name (the Edge Function for Google,
+ * `searchAddressSearchBox` for Mapbox); no text is read here to guess it. A row
+ * whose address was only a Plus code or a coordinate is flagged so the dropdown
+ * can build its street line from the coordinates, and until then its address is
+ * `pointAddressText`, never the bare town: whoever commits the row before (or
+ * without) that line still sends something the server turns into the real
+ * corner. The text as it came stays in `received`, for `asReceived`. Returns null
+ * for a row with no text at all.
+ */
+export function cleanProviderResult<T extends SearchBoxResult>(row: T): T | null {
+  const needsStreet = !!row.addressNeedsStreet || addressLostItsStreet(row.address) || addressLostItsStreet(row.full_address);
+  const address = cleanAddress(row.address);
+  const fullAddress = cleanAddress(row.full_address);
+  // A row that brings `received` was already cleaned by who knew its type.
+  const name = cleanPlaceName(row.place_name, row.address, row.received ? null : row.category);
+  if (!address && !name && !needsStreet) return null;
+  // A venue with nothing but a Plus code for an address is still found by its
+  // name, unless that is a town too ("Reparto Barbosa").
+  const left = name && isSameText(address, name) ? '' : address;
+  const onlyPoint = needsStreet && (!!left || !name || name.split(',').every((s) => isCubanPlaceName(s)));
+  const shown = onlyPoint ? pointAddressText(left || name, row) : address || name;
+  const cleaned: T = {
+    ...row,
+    address: shown,
+    // Stays empty when the provider gave none (searchOutsideCuba: an empty
+    // localized address keeps full_address "").
+    full_address: needsStreet && row.full_address ? shown : fullAddress,
+    place_name: name && !isNearText(name) ? name : shown,
+    received: row.received ?? { place_name: row.place_name, address: row.address },
+  };
+  if (needsStreet) cleaned.addressNeedsStreet = true;
+  return cleaned;
 }
 
 /** Known generic category words — results matching ONLY these get low specificity */
@@ -3363,11 +3489,18 @@ export async function searchAddressSearchBox(
     const features = data?.features;
     if (!Array.isArray(features)) return [];
 
-    return features.map((f: Record<string, unknown>) => {
+    return features.map((f: Record<string, unknown>): SearchBoxResult => {
       const props = f.properties as Record<string, unknown> | undefined;
       const geom = f.geometry as { coordinates: [number, number] } | undefined;
-      const name = (props?.name as string) || '';
-      const fullAddr = localizeMapboxAddress((props?.full_address as string) || (props?.place_formatted as string) || '');
+      // TG-105: Mapbox gives the street apart from the house number, so "402
+      // Cuba" is written "Calle Cuba #402" without guessing. A venue keeps its name.
+      const context = props?.context as { address?: { street_name?: string }; street?: { name?: string } } | undefined;
+      const streets = [context?.address?.street_name, context?.street?.name];
+      const isAddress = props?.feature_type === 'address' || props?.feature_type === 'secondary_address';
+      const rawName = (props?.name as string) || '';
+      const rawAddr = localizeMapboxAddress((props?.full_address as string) || (props?.place_formatted as string) || '');
+      const name = isAddress ? houseBehindStreet(cleanPlaceName(rawName, rawAddr, 'address'), streets) : rawName;
+      const fullAddr = rawAddr.split(', ').map((s) => houseBehindStreet(s, streets)).join(', ');
       const poiCategory = (props?.poi_category as string[])
         ?? ((props?.poi_category_ids as string[]) || []);
       const category = Array.isArray(poiCategory) && poiCategory.length > 0
@@ -3382,7 +3515,8 @@ export async function searchAddressSearchBox(
         full_address: fullAddr,
         category: typeof category === 'string' ? category : '',
         source: 'searchbox' as const,
-        specificity: computeSpecificity(name),
+        received: { place_name: rawName, address: rawAddr || rawName },
+        specificity: computeSpecificity(rawName),
         // PR J (2026-05-25): translate Mapbox poi_category (e.g. "fuel",
         // "lodging", "food") into our tricigo vocabulary so the search
         // dropdown can render the right emoji via tricigoCategoryEmoji.
@@ -3391,7 +3525,7 @@ export async function searchAddressSearchBox(
         // array (line above), so we forward it as-is.
         tricigoCategory: mapExternalCategoryToTricigo('mapbox', category),
       };
-    });
+    }).map(cleanProviderResult).filter((r: SearchBoxResult | null): r is SearchBoxResult => r !== null);
   } catch {
     return [];
   }
@@ -3501,7 +3635,7 @@ export async function searchAddressGoogle(
 
     return payload.data
       .filter((r) => typeof r.latitude === 'number' && typeof r.longitude === 'number')
-      .map((r) => ({
+      .map((r): SearchBoxResult => ({
         address: r.address ?? '',
         latitude: r.latitude as number,
         longitude: r.longitude as number,
@@ -3517,7 +3651,15 @@ export async function searchAddressGoogle(
         // tricigoCategoryEmoji. Without this, Google rows show the 📍
         // default for everything that's not literally named "restaurant".
         tricigoCategory: mapExternalCategoryToTricigo('google', r.matchedCategory),
-      }));
+        // TG-105: the EF (from v3 of its cache) flags a row whose Google
+        // address was a Plus code it could not turn into a street line.
+        ...(r.addressNeedsStreet === true ? { addressNeedsStreet: true } : {}),
+        ...(r.received ? { received: r.received } : {}),
+      }))
+      // TG-105: the EF cleans too, but its 30-day cache and older deploys keep
+      // serving the raw text, so every row is cleaned again here.
+      .map(cleanProviderResult)
+      .filter((r): r is SearchBoxResult => r !== null);
   } catch {
     return [];
   }
@@ -3650,6 +3792,7 @@ interface SearchPlaceLike {
   longitude: number;
   place_name?: string;
   address?: string;
+  received?: ReceivedText;
 }
 
 /**
@@ -3660,7 +3803,9 @@ interface SearchPlaceLike {
  * in Santiago stay apart). Exported so `capSearchResults` can find the row
  * that stands for one of ours after the dedupe (QA R6-01, round 7).
  */
-export function isSameSearchPlace(a: SearchPlaceLike, b: SearchPlaceLike): boolean {
+export function isSameSearchPlace(rowA: SearchPlaceLike, rowB: SearchPlaceLike): boolean {
+  const a = asReceived(rowA);
+  const b = asReceived(rowB);
   const meters = haversineDistance(
     { latitude: a.latitude, longitude: a.longitude },
     { latitude: b.latitude, longitude: b.longitude },
@@ -3953,12 +4098,17 @@ export async function searchPoisSupabase(
         // Real category match with a proper name — high signal.
         specificity = Math.max(specificity, 0.8);
       }
+      // TG-105: some of our own places carry a Plus code or the country too.
+      const point = { latitude: r.latitude as number, longitude: r.longitude as number };
+      const joined = joinAddressParts(cleanAddress(r.address as string | null), r.municipality as string | null, r.province as string | null);
+      const needsStreet = addressLostItsStreet(r.address as string | null);
+      const address = needsStreet ? pointAddressText(joined, point) : joined;
       return {
-        address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null) || name,
-        latitude: r.latitude as number,
-        longitude: r.longitude as number,
+        address: address || name,
+        ...point,
+        ...(needsStreet ? { addressNeedsStreet: true } : {}),
         place_name: name,
-        full_address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null),
+        full_address: address,
         category: (r.subcategory as string) || (r.category as string) || '',
         source: 'supabase' as const,
         specificity,

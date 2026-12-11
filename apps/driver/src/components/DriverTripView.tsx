@@ -49,15 +49,18 @@ import {
   walletService,
   trustedContactService,
   getSupabaseClient,
+  serverNowMs,
 } from '@tricigo/api';
 import Toast from 'react-native-toast-message';
 import type { DeliveryDetails } from '@tricigo/api';
-import { DRIVER_CANCELLATION_REASONS, type CancellationReasonCode } from '@tricigo/types';
+import type { CancellationReasonCode, DriverCancellationExpectation } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
+import { CancelTripSheet } from './trip/CancelTripSheet';
+import { noShowButtonVisible } from '@/utils/cancelConsequence';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useLiveDriverRoute } from '@/hooks/useLiveDriverRoute';
 import { useRiderLocation } from '@/hooks/useRiderLocation';
@@ -77,6 +80,7 @@ import { useLocationStore } from '@/stores/location.store';
 import { useDriverProximityAlert } from '@/hooks/useDriverProximityAlert';
 import { midnightEmber } from '@tricigo/theme';
 import { DeliveryPhotoSheet } from './DeliveryPhotoSheet';
+import { deliveryProofProgress } from '@/lib/deliveryProof';
 import { useTripAutoNavigation } from '@/hooks/useTripAutoNavigation';
 import { useNearDropoffPulse } from '@/hooks/useNearDropoffPulse';
 import { useWaypointProximity } from '@/hooks/useWaypointProximity';
@@ -95,21 +99,6 @@ import type { RideStatus } from '@tricigo/types';
 
 // ─── Local helpers (kept here because they're tightly coupled to the
 // orchestrator's internal model of trip status) ─────────────────────
-
-// Fallback labels for the structured cancellation reasons (migration 00486).
-// i18n `trip.cancel_reason_<code>` overrides these when present.
-const DRIVER_REASON_LABELS: Record<CancellationReasonCode, string> = {
-  no_show: 'El pasajero no apareció',
-  breakdown: 'Avería / problema mecánico',
-  safety: 'Seguridad / incomodidad',
-  emergency: 'Emergencia',
-  changed_plans: 'Cambio de planes',
-  other: 'Otro motivo',
-  // Not offered to drivers, but typed for completeness.
-  driver_delay: 'Demora',
-  wrong_price: 'Precio incorrecto',
-  passenger_gone: 'El pasajero no está',
-};
 
 function useTripSteps() {
   const { t } = useTranslation('driver');
@@ -343,10 +332,16 @@ export function DriverTripView() {
   const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
   const [pickupPhotoUploaded, setPickupPhotoUploaded] = useState(false);
   const [deliveryPhotoUploaded, setDeliveryPhotoUploaded] = useState(false);
+  // What the server row already has counts too: after an app restart the local
+  // flags start false, and the photos and the recipient's code were asked for again.
+  const proof = deliveryProofProgress(deliveryDetails, {
+    pickupUploaded: pickupPhotoUploaded,
+    deliveryUploaded: deliveryPhotoUploaded,
+  });
   const needsPickupPhoto =
-    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !pickupPhotoUploaded;
+    isDeliveryRide && activeTrip?.status === 'arrived_at_pickup' && !proof.pickupDone;
   const needsDeliveryPhoto =
-    isDeliveryRide && activeTrip?.status === 'in_progress' && !deliveryPhotoUploaded;
+    isDeliveryRide && activeTrip?.status === 'in_progress' && !proof.deliveryDone;
 
   // ── Misc ──
   const lastAdvancePressRef = useRef(0);
@@ -657,14 +652,15 @@ export function DriverTripView() {
   // container background no longer needs to encode status.
   const stepperTint = midnightEmber.map.bg.surface;
 
-  // Cancel now requires a STRUCTURED reason (migration 00486): legit reasons
-  // (no_show / breakdown / safety / emergency) are exempt from the reputation
-  // penalty; the rest go through the normal progression. The old free-text
-  // 'Cancelado por el conductor' never matched the exemption gate.
+  // Cancel requires a STRUCTURED reason (00486). Since 00726 (TG-64) a counted
+  // cancellation pauses offers; breakdown / safety / emergency do not, and a
+  // no-show only when the server verifies the driver waited at the pickup.
   // NOTE: declared here (above the early returns below) — a hook after an
   // early return violates the rules of hooks and crashes on the render where
   // the component returns early.
   const [cancelReasonVisible, setCancelReasonVisible] = useState(false);
+  // The reason the sheet opens on: null for the list, 'no_show' from the no-show button.
+  const [cancelInitialReason, setCancelInitialReason] = useState<CancellationReasonCode | null>(null);
 
   if (!activeTrip) return null;
 
@@ -778,9 +774,16 @@ export function DriverTripView() {
     );
   };
 
-  const submitCancel = (code: CancellationReasonCode) => {
-    setCancelReasonVisible(false);
-    cancelTrip(code);
+  // The sheet stays open while the cancellation is sent: when the server refuses the consequence it
+  // showed (verdict_changed, 00726) it asks again and shows the new one; otherwise it closes.
+  const submitCancel = async (
+    code: CancellationReasonCode,
+    note: string | null,
+    expected: DriverCancellationExpectation | null,
+  ) => {
+    const outcome = await cancelTrip(code, note, expected);
+    if (outcome !== 'verdict_changed') setCancelReasonVisible(false);
+    return outcome;
   };
 
   const offerFinish = shouldOfferFinishRide({
@@ -800,6 +803,15 @@ export function DriverTripView() {
       openFinish(true);
       return;
     }
+    setCancelInitialReason(null);
+    setCancelReasonVisible(true);
+  };
+  // The no-show opens the same sheet, on its own reason: the server only takes it as a no-show
+  // after the wait, near the pickup, and the sheet says first what cancelling does (00726).
+  const openNoShow = () => {
+    if (finishRide.busy || isAdvancing) return;
+    triggerHaptic('warning');
+    setCancelInitialReason('no_show');
     setCancelReasonVisible(true);
   };
 
@@ -890,13 +902,13 @@ export function DriverTripView() {
           let primary: string;
           if (isToPickup) {
             primary = etaMinutes !== null
-              ? t('trip.eta_driver_to_pickup', { minutes: etaMinutes, defaultValue: `~${etaMinutes} min al pickup` })
+              ? t('trip.eta_driver_to_pickup', { minutes: etaMinutes })
               : t('trip.heading_to_pickup', { defaultValue: 'En camino al pickup' });
           } else if (isAtPickup) {
             primary = t('trip.eta_driver_arrived', { defaultValue: 'Llegaste al pickup' });
           } else if (isOnTrip) {
             primary = etaMinutes !== null
-              ? t('trip.eta_to_destination', { minutes: etaMinutes, defaultValue: `~${etaMinutes} min al destino` })
+              ? t('trip.eta_to_destination', { minutes: etaMinutes })
               : t('trip.heading_to_destination', { defaultValue: 'En camino al destino' });
           } else if (isAtDest) {
             primary = t('trip.arrived_at_destination', { defaultValue: 'Llegaste al destino' });
@@ -1037,7 +1049,7 @@ export function DriverTripView() {
       {/* Waypoint action buttons (arrive / depart) */}
       {activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint && (
         <Button
-          title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order, defaultValue: `Llegué a Parada ${nextWaypoint.sort_order}` })}
+          title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order })}
           variant="outline"
           size="lg"
           fullWidth
@@ -1049,7 +1061,7 @@ export function DriverTripView() {
       )}
       {activeTrip.status === 'in_progress' && isAtWaypoint && nextWaypoint && (
         <Button
-          title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order, defaultValue: `Continuar desde Parada ${nextWaypoint.sort_order}` })}
+          title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order })}
           size="lg"
           fullWidth
           onPress={handleDepartFromWaypoint}
@@ -1085,6 +1097,7 @@ export function DriverTripView() {
           recipientName={deliveryDetails?.recipient_name}
           recipientPhone={deliveryDetails?.recipient_phone}
           specialInstructions={deliveryDetails?.special_instructions}
+          otpValidatedAt={deliveryDetails?.delivery_otp_validated_at}
         />
       )}
 
@@ -1143,9 +1156,9 @@ export function DriverTripView() {
           hero block at the top of the sheet. The standalone components
           are gone — their content lives in the same visual zone now. */}
 
-      {/* No-show button — appears after 5 min wait */}
-      {activeTrip.status === 'arrived_at_pickup' && activeTrip.driver_arrived_at &&
-        Math.floor((Date.now() - new Date(activeTrip.driver_arrived_at).getTime()) / 60000) >= 5 && (
+      {/* No-show button: after 5 min of waiting, by the server's clock (a phone that runs ahead
+          would show it at once, and the server does not take it as a no-show before the wait). */}
+      {noShowButtonVisible(activeTrip.status, activeTrip.driver_arrived_at, serverNowMs()) && (
         <Pressable
           style={{
             backgroundColor: midnightEmber.state.warning,
@@ -1158,7 +1171,7 @@ export function DriverTripView() {
             alignItems: 'center',
             justifyContent: 'center',
           }}
-          onPress={() => cancelTrip('no_show')}
+          onPress={openNoShow}
           accessibilityRole="button"
           accessibilityLabel={`${t('trip.passenger_no_show')} — ${t('trip.cancel_no_show')}`}
         >
@@ -1354,70 +1367,15 @@ export function DriverTripView() {
         </View>
       </Modal>
 
-      {/* Structured cancellation reason picker (migration 00486). Replaces the
-          old 2-string Alert; legit reasons are exempt from the reputation hit. */}
-      <Modal
+      {/* Cancel sheet (00726, TG-64): the reason, what cancelling does (the pause of offers),
+          an optional text (required for "Otro motivo"). Exempt reasons do not pause. */}
+      <CancelTripSheet
         visible={cancelReasonVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCancelReasonVisible(false)}
-      >
-        <Pressable
-          onPress={() => setCancelReasonVisible(false)}
-          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}
-        >
-          <Pressable
-            onPress={() => { /* swallow taps on the card */ }}
-            style={{
-              backgroundColor: midnightEmber.map.bg.elevated,
-              borderTopLeftRadius: midnightEmber.radius.sheet,
-              borderTopRightRadius: midnightEmber.radius.sheet,
-              paddingHorizontal: 20,
-              paddingTop: 20,
-              paddingBottom: 32,
-            }}
-          >
-            <Text variant="h4" style={{ color: midnightEmber.map.text.primary, marginBottom: 4 }}>
-              {t('trip.cancel_title', { defaultValue: 'Cancelar viaje' })}
-            </Text>
-            <Text variant="caption" style={{ color: midnightEmber.map.text.secondary, marginBottom: 16 }}>
-              {t('trip.cancel_reason_label', { defaultValue: '¿Por qué cancelas el viaje?' })}
-            </Text>
-            {DRIVER_CANCELLATION_REASONS.map((code) => (
-              <Pressable
-                key={code}
-                onPress={() => submitCancel(code)}
-                accessibilityRole="button"
-                accessibilityLabel={t(`trip.cancel_reason_${code}`, { defaultValue: DRIVER_REASON_LABELS[code] })}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  paddingVertical: 14,
-                  paddingHorizontal: 16,
-                  marginBottom: 8,
-                  borderRadius: midnightEmber.radius.card,
-                  borderWidth: 1,
-                  borderColor: midnightEmber.map.line.hairline,
-                }}
-              >
-                <Ionicons name="chevron-forward" size={18} color={midnightEmber.map.text.tertiary} />
-                <Text variant="body" style={{ color: midnightEmber.map.text.primary, marginLeft: 8 }}>
-                  {t(`trip.cancel_reason_${code}`, { defaultValue: DRIVER_REASON_LABELS[code] })}
-                </Text>
-              </Pressable>
-            ))}
-            <Pressable
-              onPress={() => setCancelReasonVisible(false)}
-              accessibilityRole="button"
-              style={{ paddingVertical: 14, alignItems: 'center', marginTop: 4 }}
-            >
-              <Text variant="body" style={{ color: midnightEmber.map.text.secondary, fontWeight: '600' }}>
-                {t('trip.cancel_dismiss', { defaultValue: 'No, volver' })}
-              </Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
+        rideId={activeTrip.id}
+        initialReason={cancelInitialReason}
+        onClose={() => setCancelReasonVisible(false)}
+        onConfirm={submitCancel}
+      />
 
       <FinishRideSheet
         visible={finishRide.visible}

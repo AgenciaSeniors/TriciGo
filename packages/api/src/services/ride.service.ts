@@ -21,6 +21,10 @@ import type {
   TripInsuranceConfig,
   RidePreferences,
   CancellationRatingImpact,
+  CancellationReasonCode,
+  DriverCancellationExpectation,
+  DriverCancellationPreview,
+  DriverCancellationResult,
   Waypoint,
   RideSplit,
   SplitInvite,
@@ -54,15 +58,64 @@ import {
 import { getSupabaseClient } from '../client';
 import { transformRideCoordinates } from './_ride-coordinates';
 import { exchangeRateService } from './exchange-rate.service';
+import { currentCallerId, requireCallerId } from './_caller';
 import { corporateService } from './corporate.service';
 import { corporatePreCheckRejection, corporateServerRejection } from './_corporate-rides';
 import { notificationService } from './notification.service';
 import { validate, createRideSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
 import { realtimeStatusLogger } from './_realtime-status';
-import { AppError, AuthError, ValidationError, ForbiddenError } from '../errors';
-import { deliveryService } from './delivery.service';
+import { AppError, NetworkError, ValidationError, ForbiddenError, isPostgrestTransportError } from '../errors';
+import { deliveryService, deliveryDetailsRow, type CreateDeliveryParams } from './delivery.service';
 import { serverNowMs } from '../serverClock';
+import { isMissingRpc } from './_ops-rpc';
+
+/** The parts of a PostgREST error createRide reads. */
+interface PostgrestLikeError {
+  code?: string;
+  message: string;
+  details?: string | null;
+  hint?: string | null;
+}
+
+type CargoDeliveryInput = NonNullable<CreateRideParams['delivery_details']>;
+
+/** The package field a createRideSchema failure is about, with its limit when
+ *  the text is too long, or null when no package field failed. The screens turn
+ *  it into a sentence in the rider's language (deliveryDetailsErrorText). */
+function deliveryValidationProblem(issues: unknown): { field: string | null; max: number | null } | null {
+  if (!Array.isArray(issues)) return null;
+  const issue = (issues as Array<{ path?: unknown[]; code?: string; maximum?: unknown }>)
+    .find((i) => Array.isArray(i.path) && i.path[0] === 'delivery_details');
+  if (!issue) return null;
+  const field = issue.path?.[1];
+  return {
+    field: typeof field === 'string' ? field : null,
+    max: issue.code === 'too_big' && issue.maximum != null ? Number(issue.maximum) : null,
+  };
+}
+
+/** The package details of a delivery, as createRide received them, in the
+ *  shape deliveryDetailsRow and createDeliveryDetails take. */
+function cargoDeliveryParams(d: CargoDeliveryInput): Omit<CreateDeliveryParams, 'ride_id'> {
+  return {
+    package_description: d.package_description,
+    recipient_name: d.recipient_name,
+    recipient_phone: d.recipient_phone,
+    estimated_weight_kg: d.estimated_weight_kg ?? undefined,
+    special_instructions: d.special_instructions ?? undefined,
+    // No category stays no category (NULL): find_best_drivers matches every
+    // vehicle then, and a category restricts the offer to vehicles that
+    // accept it. The callers pick it: the web and the home screen's web branch
+    // always send one, the rider app sends none when the rider picks none.
+    package_category: (d.package_category ?? undefined) as PackageCategory | undefined,
+    package_length_cm: d.package_length_cm ?? undefined,
+    package_width_cm: d.package_width_cm ?? undefined,
+    package_height_cm: d.package_height_cm ?? undefined,
+    client_accompanies: d.client_accompanies,
+    delivery_vehicle_type: (d.delivery_vehicle_type ?? undefined) as VehicleType | undefined,
+  };
+}
 
 /** PostgREST's "column does not exist" for exactly the 00578 note columns. */
 function isMissingNotesColumn(err: { code?: string; message?: string } | null | undefined): boolean {
@@ -336,6 +389,84 @@ async function previewStopsSurcharge(args: {
   return Math.round((extraRoadM / 1000) * args.perKmCup * surge);
 }
 
+/** Driver-side refusals of driver_cancel_ride (00726), as AppError codes the app turns into text. */
+const DRIVER_CANCEL_ERRORS: Record<string, string> = {
+  note_required: 'DRIVER_CANCEL_NOTE_REQUIRED',
+  note_too_long: 'DRIVER_CANCEL_NOTE_TOO_LONG',
+  invalid_reason: 'DRIVER_CANCEL_INVALID_REASON',
+};
+
+/** The answer of cancel_ride / driver_cancel_ride; a refusal becomes an error. */
+function parseCancelRideResult(data: unknown): {
+  ratingImpact: CancellationRatingImpact;
+  driverCancellation: DriverCancellationResult | null;
+} {
+  const result = data as {
+    success?: boolean;
+    error?: string;
+    status?: string;
+    rating_penalized?: boolean;
+    is_grace?: boolean;
+    cancel_count_24h?: number;
+    rating_value?: number | null;
+    stars_before?: number | null;
+    stars_after?: number | null;
+    driver_cancellation?: Record<string, unknown> | null;
+  } | null;
+
+  if (!result || result.error) {
+    const code = result?.error ?? 'unknown';
+    if (code === 'unauthorized') {
+      throw new ForbiddenError('User is not the customer or driver of this ride');
+    }
+    // The ride is already terminal (the other party or an admin cancelled it,
+    // or this is a double-tap). Typed so callers can treat it as "intent
+    // already satisfied" and clear their local trip instead of reporting a
+    // failure — the ride IS cancelled, just not by this call.
+    if (code === 'ride_already_closed') {
+      throw new AppError(`cancel_ride failed: ${code}`, 'RIDE_ALREADY_CLOSED', 409, {
+        status: result?.status ?? null,
+      });
+    }
+    // The consequence the sheet showed is not the verdict the server applies now (00726): nothing
+    // was cancelled. The details carry the verdict now; the sheet asks again and shows it whole.
+    if (code === 'verdict_changed') {
+      const r = result as Record<string, unknown> | null;
+      throw new AppError(`driver_cancel_ride refused: ${code}`, 'DRIVER_CANCEL_VERDICT_CHANGED', 409, {
+        kind: r?.kind ?? null,
+        pause_minutes: r?.pause_minutes == null ? null : Number(r.pause_minutes),
+      });
+    }
+    if (DRIVER_CANCEL_ERRORS[code]) {
+      throw new AppError(`driver_cancel_ride refused: ${code}`, DRIVER_CANCEL_ERRORS[code]!, 400);
+    }
+    throw new Error(`cancel_ride failed: ${code}`);
+  }
+
+  const ratingImpact: CancellationRatingImpact = {
+    rating_penalized: result.rating_penalized ?? false,
+    is_grace: result.is_grace ?? true,
+    cancel_count_24h: result.cancel_count_24h ?? 0,
+    rating_value: result.rating_value ?? null,
+    stars_before: result.stars_before ?? null,
+    stars_after: result.stars_after ?? null,
+  };
+
+  const dc = result.driver_cancellation;
+  const driverCancellation: DriverCancellationResult | null = dc && typeof dc.kind === 'string'
+    ? {
+      kind: dc.kind as DriverCancellationResult['kind'],
+      counted: dc.counted === true,
+      strike: dc.strike == null ? null : Number(dc.strike),
+      pause_minutes: Number(dc.pause_minutes ?? 0),
+      pause_until: (dc.pause_until as string | null | undefined) ?? null,
+      needs_review: dc.needs_review === true,
+    }
+    : null;
+
+  return { ratingImpact, driverCancellation };
+}
+
 export const rideService = {
   /**
    * Get fare estimate using local calculation (no RPC needed).
@@ -426,7 +557,7 @@ export const rideService = {
     const hasStops = stops.length > 0;
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
-    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult] =
+    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig] =
       await Promise.all([
         supabase
           .from('service_type_configs')
@@ -468,6 +599,9 @@ export const rideService = {
               ).catch(() => null),
             )
           : Promise.resolve(null),
+        // Not critical, and it depends on nothing above: read with the rest
+        // instead of one more round trip after them (TG-79).
+        this.getInsuranceConfig(params.service_type).catch(() => null),
       ]);
 
     if (configResult.error) throw configResult.error;
@@ -578,7 +712,7 @@ export const rideService = {
       const experiment = experimentResult.data;
       if (experiment) {
         // Only fetch user if we have an active experiment
-        const userId = params.for_user_id ?? (await supabase.auth.getUser()).data.user?.id;
+        const userId = params.for_user_id ?? (await currentCallerId(supabase));
         if (userId) {
           // Simple hash: sum of char codes mod 2
           const hash = userId.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
@@ -635,7 +769,6 @@ export const rideService = {
     let insuranceCoverageDesc: string | undefined;
 
     try {
-      const insuranceConfig = await this.getInsuranceConfig(params.service_type);
       if (insuranceConfig) {
         insuranceAvailable = true;
         const premium = this.calculateInsurancePremium(totalFare, insuranceConfig);
@@ -718,13 +851,29 @@ export const rideService = {
       }
     }
 
-    const validParams = validate(createRideSchema, params);
+    let validParams: ReturnType<typeof createRideSchema.parse>;
+    try {
+      validParams = validate(createRideSchema, params);
+    } catch (err) {
+      // A package field the API does not take (cross-review TG-117, R2): the
+      // forms showed "Verifica origen y destino" for it. Name the field.
+      const problem = err instanceof ValidationError ? deliveryValidationProblem(err.details?.issues) : null;
+      if (problem) {
+        throw new AppError(
+          `createRide refused the delivery details: ${problem.field ?? 'unknown field'}`,
+          'DELIVERY_DETAILS_INVALID',
+          400,
+          { ...(err as AppError).details, ...problem },
+        );
+      }
+      throw err;
+    }
 
     const supabase = getSupabaseClient();
 
-    // Get current user for customer_id
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new AuthError();
+    // GoTrue confirms the rider (a revoked session stops here), and a call
+    // that got no answer is "Sin conexión", not "Sesión expirada" (TG-91).
+    const user = { id: await requireCallerId(supabase) };
 
     // Snapshot exchange rate at ride creation for consistent pricing
     const exchangeRate = await exchangeRateService.getUsdCupRate();
@@ -746,6 +895,7 @@ export const rideService = {
         user.id,
         quotedFareCup ? cupToTrc(quotedFareCup) : 0,
         validParams.service_type,
+        validParams.ride_mode ?? 'passenger',
       );
       if (!validation.valid) {
         throw corporatePreCheckRejection(validation.reason);
@@ -794,15 +944,71 @@ export const rideService = {
         dropoff_notes: trimNotes(validParams.dropoff_notes),
         status: 'searching' as RideStatus,
     };
-    const insertRideRow = (row: Record<string, unknown>) =>
-      supabase.from('rides').insert(row).select().single();
-    let { data, error } = await insertRideRow(rideRow);
-    if (error && isMissingNotesColumn(error)) {
-      console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
-      const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
-      ({ data, error } = await insertRideRow(withoutNotes));
+    // A delivery and its package details are created in one call (00733,
+    // TG-117). Written as two requests, a lost answer to the first one (bad
+    // network, the app closed) left a delivery with no delivery_details row,
+    // and dispatch_ride never offers one (00512): the ride searched forever
+    // with no offer and the rider could not book anything else. The function
+    // runs the inserts as the rider, in one transaction: all rows or none.
+    //
+    // The stops go in the same call, before the details: inserting a stop adds
+    // its surcharge to the fare, and inserting the details dispatches the
+    // delivery. Sent afterwards, the offer went out without the stops and at
+    // the fare before their surcharge (cross-review TG-117, R1).
+    const deliveryParams = validParams.ride_mode === 'cargo' && validParams.delivery_details
+      ? cargoDeliveryParams(validParams.delivery_details)
+      : null;
+    const waypointRows = (validParams.waypoints ?? []).map((wp) => ({
+      sort_order: wp.sort_order,
+      location: `POINT(${wp.longitude} ${wp.latitude})`,
+      address: wp.address,
+    }));
+    let data: unknown = null;
+    let error: PostgrestLikeError | null = null;
+    let deliverySaved = false;
+    let insertedAtomically = false;
+    if (deliveryParams) {
+      const res = await supabase.rpc('create_ride_with_delivery', {
+        p_ride: rideRow,
+        p_delivery: deliveryDetailsRow(deliveryParams),
+        ...(waypointRows.length > 0 && { p_waypoints: waypointRows }),
+      });
+      if (res.error && isMissingRpc(res.error)) {
+        // 00733 not applied yet: fall back to the two requests below.
+        logger.warn('create_ride_with_delivery_missing', { error: res.error.message });
+      } else {
+        insertedAtomically = true;
+        error = res.error;
+        data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
+        deliverySaved = !res.error;
+        if (!error && !data) {
+          throw new Error('createRide failed: create_ride_with_delivery returned no ride');
+        }
+      }
+    }
+    if (!insertedAtomically) {
+      const insertRideRow = (row: Record<string, unknown>) =>
+        supabase.from('rides').insert(row).select().single();
+      ({ data, error } = await insertRideRow(rideRow));
+      if (error && isMissingNotesColumn(error)) {
+        console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
+        const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
+        ({ data, error } = await insertRideRow(withoutNotes));
+      }
     }
     if (error) {
+      // The server refused the package details (00733): nothing was created.
+      // It does not say which field, so the screens ask to check the package
+      // and the recipient, in the rider's language. A retryable failure
+      // (deadlock, lock, timeout) comes back unwrapped.
+      if (error.details === 'delivery_details_invalid') {
+        throw new AppError(
+          error.message || 'delivery_details_invalid',
+          'DELIVERY_DETAILS_INVALID',
+          400,
+          { field: null, max: null, hint: error.hint ?? null },
+        );
+      }
       // A company that will not pay this ride (00625): the server's message is
       // already a sentence for the rider.
       const corporateRejection = corporateServerRejection(error);
@@ -824,6 +1030,8 @@ export const rideService = {
       // `err instanceof Error` get "[object Object]" / `false`. Wrap
       // the most informative field in a real Error so the booking-page
       // toast (apps/web/src/app/book/page.tsx) can render `err.message`.
+      // TG-91: no internet is "Sin conexión", not a raw English message.
+      if (isPostgrestTransportError(error)) throw new NetworkError();
       const detail = error.message || error.details || error.hint || error.code || 'unknown error';
       throw new Error(`createRide failed: ${detail}`);
     }
@@ -964,14 +1172,11 @@ export const rideService = {
       }
     }
 
-    if (validParams.waypoints && validParams.waypoints.length > 0) {
-      const waypointRows = validParams.waypoints.map((wp) => ({
-        ride_id: rideData.id,
-        sort_order: wp.sort_order,
-        location: `POINT(${wp.longitude} ${wp.latitude})`,
-        address: wp.address,
-      }));
-      await supabase.from('ride_waypoints').insert(waypointRows);
+    // The stops of a delivery already went in with it (create_ride_with_delivery).
+    if (waypointRows.length > 0 && !insertedAtomically) {
+      await supabase.from('ride_waypoints').insert(
+        waypointRows.map((wp) => ({ ride_id: rideData.id, ...wp })),
+      );
     }
 
     // Create delivery details if cargo ride.
@@ -984,26 +1189,14 @@ export const rideService = {
     // delivery photo. Only an admin can unstick it, and the driver discovers
     // this at the customer's door.
     //
-    // So: atomic or cancelled. The two callers that create the details
-    // themselves (useRide, book/page) already cancel on failure; this makes the
-    // nested-payload path behave the same way instead of being the one entry
-    // point that leaves debris.
-    if (validParams.ride_mode === 'cargo' && validParams.delivery_details) {
+    // So: atomic or cancelled. Since 00733 the details normally went in with
+    // the ride above (deliverySaved). This is the path for a database without
+    // that function: the details go in a second request, and if that fails the
+    // ride is cancelled. A lost answer to the first request still leaves a
+    // delivery without details on this path; only 00733 closes that.
+    if (deliveryParams && !deliverySaved) {
       try {
-        await deliveryService.createDeliveryDetails({
-          ride_id: rideData.id,
-          package_description: validParams.delivery_details.package_description,
-          recipient_name: validParams.delivery_details.recipient_name,
-          recipient_phone: validParams.delivery_details.recipient_phone,
-          estimated_weight_kg: validParams.delivery_details.estimated_weight_kg ?? undefined,
-          special_instructions: validParams.delivery_details.special_instructions ?? undefined,
-          package_category: (validParams.delivery_details.package_category ?? 'paquete_pequeno') as PackageCategory,
-          package_length_cm: validParams.delivery_details.package_length_cm ?? undefined,
-          package_width_cm: validParams.delivery_details.package_width_cm ?? undefined,
-          package_height_cm: validParams.delivery_details.package_height_cm ?? undefined,
-          client_accompanies: validParams.delivery_details.client_accompanies,
-          delivery_vehicle_type: validParams.delivery_details.delivery_vehicle_type as unknown as VehicleType,
-        });
+        await deliveryService.createDeliveryDetails({ ride_id: rideData.id, ...deliveryParams });
       } catch (err) {
         logger.error('delivery_details_creation_failed', { error: (err as Error).message, rideId: rideData.id });
 
@@ -1022,10 +1215,15 @@ export const rideService = {
           });
         }
 
-        throw new Error(
+        // Typed so the booking screens can say what happened: the details were
+        // not saved (nothing is left), or not even the cancel went through.
+        throw new AppError(
           canceled
             ? `delivery_details_creation_failed: ${(err as Error).message}`
             : `delivery_details_creation_failed_and_ride_orphaned: ${(err as Error).message}`,
+          canceled ? 'DELIVERY_DETAILS_FAILED' : 'DELIVERY_DETAILS_ORPHANED',
+          canceled ? 400 : 500,
+          { rideId: rideData.id },
         );
       }
     }
@@ -1402,7 +1600,7 @@ export const rideService = {
     rideId: string,
     _userId?: string,
     reason?: string,
-  ): Promise<{ ratingImpact: CancellationRatingImpact } | null> {
+  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null } | null> {
     const supabase = getSupabaseClient();
 
     const { data, error } = await supabase.rpc('cancel_ride', {
@@ -1410,46 +1608,71 @@ export const rideService = {
       p_reason: reason ?? null,
     });
     if (error) throw error;
+    return parseCancelRideResult(data);
+  },
 
-    const result = data as {
-      success?: boolean;
-      error?: string;
-      status?: string;
-      rating_penalized?: boolean;
-      is_grace?: boolean;
-      cancel_count_24h?: number;
-      rating_value?: number | null;
-      stars_before?: number | null;
-      stars_after?: number | null;
-    } | null;
-
-    if (!result || result.error) {
-      const code = result?.error ?? 'unknown';
-      if (code === 'unauthorized') {
-        throw new ForbiddenError('User is not the customer or driver of this ride');
-      }
-      // The ride is already terminal (the other party or an admin cancelled it,
-      // or this is a double-tap). Typed so callers can treat it as "intent
-      // already satisfied" and clear their local trip instead of reporting a
-      // failure — the ride IS cancelled, just not by this call.
-      if (code === 'ride_already_closed') {
-        throw new AppError(`cancel_ride failed: ${code}`, 'RIDE_ALREADY_CLOSED', 409, {
-          status: result?.status ?? null,
-        });
-      }
-      throw new Error(`cancel_ride failed: ${code}`);
+  /**
+   * A driver cancels (00726, TG-64): the reason, an optional text (required for "other") and the
+   * pause of offers the server starts when the cancellation counts. `expected` is the consequence
+   * the sheet showed (null when it showed none): the server compares it with the verdict it would
+   * apply now, by its own clock, and when they differ cancels nothing and the call throws
+   * DRIVER_CANCEL_VERDICT_CHANGED. Before 00726 is deployed it falls back to cancel_ride, without the
+   * text (there is no preview then either, so nothing was shown).
+   */
+  async driverCancelRide(
+    rideId: string,
+    reason: CancellationReasonCode,
+    note?: string | null,
+    expected?: DriverCancellationExpectation | null,
+  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null }> {
+    const supabase = getSupabaseClient();
+    const text = note?.trim() ? note.trim() : null;
+    let { data, error } = await supabase.rpc('driver_cancel_ride', {
+      p_ride_id: rideId,
+      p_reason: reason,
+      p_note: text,
+      p_expected_kind: expected?.kind ?? null,
+      p_expected_pause_minutes: expected ? expected.pause_minutes : null,
+    });
+    if (error && isMissingRpc(error)) {
+      ({ data, error } = await supabase.rpc('cancel_ride', { p_ride_id: rideId, p_reason: reason }));
     }
+    if (error) throw error;
+    return parseCancelRideResult(data);
+  },
 
-    const ratingImpact: CancellationRatingImpact = {
-      rating_penalized: result.rating_penalized ?? false,
-      is_grace: result.is_grace ?? true,
-      cancel_count_24h: result.cancel_count_24h ?? 0,
-      rating_value: result.rating_value ?? null,
-      stars_before: result.stars_before ?? null,
-      stars_after: result.stars_after ?? null,
-    };
-
-    return { ratingImpact };
+  /**
+   * What cancelling now with this reason would do to the driver (00726): whether it counts and how
+   * long the pause would be. Null when it cannot be known (function missing, offline, refused):
+   * the sheet then shows no consequence line.
+   */
+  async previewDriverCancellation(
+    rideId: string,
+    reason: CancellationReasonCode,
+  ): Promise<DriverCancellationPreview | null> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('preview_driver_cancellation', {
+        p_ride_id: rideId,
+        p_reason: reason,
+      });
+      if (error || !data) return null;
+      const r = data as Record<string, unknown>;
+      if (typeof r.error === 'string' || typeof r.kind !== 'string') return null;
+      const left = r.changes_in_ms == null ? null : Number(r.changes_in_ms);
+      return {
+        kind: r.kind as DriverCancellationPreview['kind'],
+        counted: r.counted === true,
+        strike: r.strike == null ? null : Number(r.strike),
+        pause_minutes: Number(r.pause_minutes ?? 0),
+        pause_until: (r.pause_until as string | null | undefined) ?? null,
+        grace_seconds: r.grace_seconds == null ? null : Number(r.grace_seconds),
+        window_days: r.window_days == null ? null : Number(r.window_days),
+        changes_at: (r.changes_at as string | null | undefined) ?? null,
+        changes_in_ms: left != null && Number.isFinite(left) ? left : null,
+      };
+    } catch {
+      return null;
+    }
   },
 
   /**
@@ -1631,7 +1854,8 @@ export const rideService = {
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
-      .gt('scheduled_at', new Date().toISOString())
+      // The server's clock: a phone an hour ahead (R9-04) lost the next hour's rides.
+      .gt('scheduled_at', new Date(serverNowMs()).toISOString())
       .order('scheduled_at', { ascending: true });
     if (error) throw error;
     return (data ?? []) as Ride[];
@@ -2836,7 +3060,7 @@ export const rideService = {
     const { data: _rideRaw, error: rideErr } = await supabase
       .from('rides')
       .select(
-        'id, customer_id, driver_id, service_type, payment_method, ' +
+        'id, status, customer_id, driver_id, service_type, payment_method, ' +
         'pickup_address, dropoff_address, ' +
         'final_fare_cup, estimated_fare_cup, final_fare_trc, estimated_fare_trc, ' +
         'discount_amount_cup, surge_multiplier, tip_amount, exchange_rate_usd_cup, ' +
@@ -2848,6 +3072,9 @@ export const rideService = {
     if (rideErr) throw rideErr;
     if (!_rideRaw) throw new Error('RIDE_NOT_FOUND');
     const ride = _rideRaw as unknown as Record<string, unknown>;
+    const { deriveReceiptNo, rideCharge } = await import('@tricigo/utils');
+    // TG-123: a receipt says "Total cobrado", so a ride nobody paid has none.
+    if (rideCharge(_rideRaw as unknown as Ride).kind !== 'charged') throw new Error('RIDE_NOT_CHARGED');
 
     const { data: snap } = await supabase
       .from('ride_pricing_snapshots')
@@ -2857,12 +3084,11 @@ export const rideService = {
       .maybeSingle();
 
     const dateISO = (ride.completed_at as string | null) ?? (ride.created_at as string);
-    const { deriveReceiptNo } = await import('@tricigo/utils');
     const receiptNo = deriveReceiptNo(ride.id as string, dateISO);
 
     const distanceM = (ride.actual_distance_m as number | null) ?? (ride.estimated_distance_m as number) ?? 0;
     const durationS = (ride.actual_duration_s as number | null) ?? (ride.estimated_duration_s as number) ?? 0;
-    const totalCup = (ride.final_fare_cup as number | null) ?? (ride.estimated_fare_cup as number);
+    const totalCup = ride.final_fare_cup as number;
     const subtotalCup = (snap?.subtotal as number | null) ?? totalCup;
     const surgeMult = Number(snap?.surge_multiplier ?? ride.surge_multiplier ?? 1);
     const surgeAmountCup = surgeMult > 1 ? Math.max(0, Math.round(subtotalCup * (surgeMult - 1))) : 0;

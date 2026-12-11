@@ -16,6 +16,7 @@ import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { formatAdminDate } from '@/lib/formatDate';
+import { INCIDENT_TYPE_LABEL, labelFor } from '@/lib/labels';
 
 /** Postgres "invalid input syntax for type uuid", as PostgREST reports it. */
 const INVALID_UUID_CODE = '22P02';
@@ -206,7 +207,7 @@ export default function IncidentDetailPage() {
     medium: t('incidents.severity_medium', { defaultValue: 'Media' }),
     low: t('incidents.severity_low', { defaultValue: 'Baja' }),
   };
-  const typeLabel = t(`incidents.type_${incident.type}`, { defaultValue: incident.type.replace(/_/g, ' ') });
+  const typeLabel = labelFor(t, INCIDENT_TYPE_LABEL, incident.type);
 
   const personLine = (info: UserInfo, fallbackId: string | null) => {
     if (info) return `${info.name}${info.phone ? ` (${info.phone})` : ''}`;

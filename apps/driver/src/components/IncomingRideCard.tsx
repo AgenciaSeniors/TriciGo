@@ -73,7 +73,8 @@ interface IncomingRideCardProps {
   /** May be async — the card shows a spinner and freezes the countdown until
    *  it settles, so a slow network can't make the offer vanish mid-accept. */
   onAccept: (rideId: string) => void | Promise<void>;
-  onReject?: (rideId: string) => void;
+  /** With the offer_expires_at of the offer this card rendered: the refusal is bound to it (TG-41). */
+  onReject?: (rideId: string, seenExpiresAt: string | null) => void;
   /** Countdown ran out with no driver action. Kept distinct from onReject so a
    *  silent expiry is NOT remembered as an explicit refusal (which would stop
    *  the server re-offer from ever re-ringing this driver). */
@@ -348,8 +349,8 @@ function IncomingRideCardInner({
       distance_km: pickupDistanceKm,
       net_earnings: netEarnings,
     }, ride.id);
-    onReject?.(ride.id);
-  }, [onReject, ride.id, profitTier, secondsLeft, pickupDistanceKm, netEarnings]);
+    onReject?.(ride.id, ride.offer_expires_at ?? null);
+  }, [onReject, ride.id, ride.offer_expires_at, profitTier, secondsLeft, pickupDistanceKm, netEarnings]);
 
   const handleAccept = useCallback(async () => {
     if (acceptingRef.current) return;   // double-tap

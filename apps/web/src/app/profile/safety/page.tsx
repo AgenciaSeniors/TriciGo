@@ -1,35 +1,23 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getSupabaseClient, customerService, incidentService, rideService } from '@tricigo/api';
-import type { IncidentReport, Ride } from '@tricigo/types';
-import { useTranslation } from '@tricigo/i18n';
-import { cubaTimeZone } from '@tricigo/utils';
-
-const INCIDENT_TYPE_LABELS: Record<string, string> = {
-  sos: 'SOS',
-  safety_concern: 'Problema de seguridad',
-  payment_dispute: 'Disputa de pago',
-  vehicle_issue: 'Problema del vehículo',
-  driver_behavior: 'Conducta del conductor',
-  passenger_behavior: 'Conducta del pasajero',
-};
-const INCIDENT_STATUS_LABELS: Record<string, string> = {
-  open: 'Abierto',
-  investigating: 'En revisión',
-  resolved: 'Resuelto',
-  dismissed: 'Descartado',
-};
+import { getSupabaseClient, incidentService, rideService, trustedContactService } from '@tricigo/api';
+import type { IncidentReport, Ride, TrustedContact } from '@tricigo/types';
+import { useTranslation } from '@tricigo/i18n/web';
+import { formatProfileDate } from '@/lib/profileDate';
+import { rememberRideShared } from '@/lib/rideShare';
 
 export default function SafetyPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [emergencyContact, setEmergencyContact] = useState<any>(null);
+  // null = not loaded: the page does not claim there are none.
+  const [contacts, setContacts] = useState<TrustedContact[] | null>(null);
+  const [contactsFailed, setContactsFailed] = useState(false);
   const [activeRide, setActiveRide] = useState<Ride | null>(null);
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [sharing, setSharing] = useState(false);
@@ -43,19 +31,24 @@ export default function SafetyPage() {
     });
   }, []);
 
+  const loadContacts = useCallback(async () => {
+    if (!userId) return;
+    setContactsFailed(false);
+    try {
+      setContacts(await trustedContactService.getContacts(userId));
+    } catch (err) {
+      console.error('Error loading trusted contacts:', err);
+      setContactsFailed(true);
+    }
+  }, [userId]);
+
   useEffect(() => {
     if (!userId) return;
-    customerService.getProfile(userId).then((profile) => {
-      if (profile?.emergency_contact) {
-        setEmergencyContact(profile.emergency_contact);
-      }
-    }).catch((err) => {
-      console.error('Error loading emergency contact:', err);
-    });
+    loadContacts();
     // Active ride (drives the "share my trip" card) + my incident history.
     rideService.getActiveRide(userId).then(setActiveRide).catch(() => setActiveRide(null));
     incidentService.getMyIncidents(userId).then(setIncidents).catch(() => setIncidents([]));
-  }, [userId]);
+  }, [userId, loadContacts]);
 
   const handleShareTrip = async () => {
     if (!activeRide) return;
@@ -65,11 +58,14 @@ export default function SafetyPage() {
       let token = await rideService.getShareTokenForRide(activeRide.id);
       if (!token) token = await rideService.generateShareToken(activeRide.id);
       const url = `https://tricigo.com/track/share/${token}`;
-      const message = t('web.share_trip_message', { url, defaultValue: `Sigue mi viaje de TriciGo en tiempo real: ${url}` });
+      const message = t('web.share_trip_message', { url });
       if (typeof navigator !== 'undefined' && navigator.share) {
         await navigator.share({ title: 'TriciGo', text: message, url });
+        // The ride screen offers "Dejar de compartir" once the rider shared (TG-18, point 7).
+        rememberRideShared(activeRide.id);
       } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(url);
+        rememberRideShared(activeRide.id);
         setShareFeedback(t('web.share_trip_copied', { defaultValue: 'Enlace copiado al portapapeles' }));
       }
     } catch {
@@ -82,7 +78,7 @@ export default function SafetyPage() {
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
       </div>
     );
   }
@@ -149,89 +145,56 @@ export default function SafetyPage() {
         </a>
       </div>
 
-      {/* Emergency Contact */}
-      <div style={{ marginBottom: '2rem' }}>
-        <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-          {t('web.emergency_contact', { defaultValue: 'Contacto de emergencia' })}
-        </h2>
-        <div style={{
-          background: 'var(--bg-card)',
-          borderRadius: '1rem',
-          border: '1px solid var(--border-light)',
-          padding: '1.25rem',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <div style={{
-                width: 44,
-                height: 44,
-                borderRadius: '50%',
-                background: 'var(--border-light)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}>
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 16.92z" />
-                </svg>
-              </div>
-              <div>
-                {emergencyContact ? (
-                  <>
-                    <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{emergencyContact.name}</p>
-                    <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{emergencyContact.phone}</p>
-                  </>
-                ) : (
-                  <>
-                    <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-tertiary)' }}>{t('web.not_configured', { defaultValue: 'No configurado' })}</p>
-                    <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.add_emergency_hint', { defaultValue: 'Agrega un contacto de emergencia' })}</p>
-                  </>
-                )}
-              </div>
-            </div>
-            <button
-              onClick={() => router.push('/profile/emergency-contact')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: 'var(--primary)',
-                color: '#fff',
-                border: 'none',
-                borderRadius: '0.5rem',
-                fontSize: '0.8rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {emergencyContact ? t('web.edit', { defaultValue: 'Editar' }) : t('web.add', { defaultValue: 'Agregar' })}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Trusted Contacts */}
+      {/* Trusted contacts, emergency ones marked. They are one list in the database
+          (trusted_contacts) and the one the SOS reads; the page used to show the
+          emergency contact apart, as if it were something else (TG-136). */}
       <div style={{ marginBottom: '2rem' }}>
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
           {t('web.trusted_contacts', { defaultValue: 'Contactos de confianza' })}
         </h2>
-        <div style={{
-          background: 'var(--bg-card)',
-          borderRadius: '1rem',
-          border: '1px solid var(--border-light)',
-          padding: '2rem 1.25rem',
-          textAlign: 'center',
-        }}>
-          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--border)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <path d="M23 21v-2a4 4 0 00-3-3.87" />
-            <path d="M16 3.13a4 4 0 010 7.75" />
-          </svg>
-          <p style={{ fontSize: '0.9rem', color: 'var(--text-tertiary)', margin: '0.75rem 0 0' }}>
-            {t('web.trusted_contacts_hint', { defaultValue: 'Agrega personas de confianza que serán notificadas si activas el botón SOS.' })}
-          </p>
+        <div style={{ background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', padding: '1.25rem' }}>
+          {contacts && contacts.length > 0 ? (
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+              {contacts.map((contact) => (
+                <li key={contact.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.5rem 0' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{contact.name}</p>
+                    <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{contact.phone}</p>
+                  </div>
+                  {contact.is_emergency && (
+                    <span style={{ background: '#c53030', color: '#fff', fontSize: '0.7rem', fontWeight: 600, padding: '0.15rem 0.5rem', borderRadius: '999px', flexShrink: 0 }}>
+                      {t('web.emergency')}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : contactsFailed ? (
+            <div style={{ textAlign: 'center' }}>
+              <p role="alert" style={{ fontSize: '0.9rem', color: 'var(--text-primary)', margin: '0 0 0.75rem' }}>
+                {t('web.trusted_contacts_load_error')}
+              </p>
+              <button
+                type="button"
+                onClick={loadContacts}
+                style={{
+                  padding: '0.6rem 1.25rem', background: 'transparent', color: 'var(--text-primary)',
+                  border: '1px solid var(--primary)', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
+                }}
+              >
+                {t('retry')}
+              </button>
+            </div>
+          ) : (
+            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: 0, textAlign: 'center' }}>
+              {contacts ? t('web.trusted_contacts_hint') : t('loading')}
+            </p>
+          )}
           <button
             onClick={() => router.push('/profile/trusted-contacts')}
             style={{
+              display: 'block',
+              width: '100%',
               marginTop: '1rem',
               padding: '0.6rem 1.5rem',
               background: 'transparent',
@@ -243,7 +206,7 @@ export default function SafetyPage() {
               cursor: 'pointer',
             }}
           >
-            {t('web.add_contact_button', { defaultValue: 'Agregar contacto' })}
+            {contacts?.length === 0 ? t('web.add_contact_button') : t('web.manage_contacts')}
           </button>
         </div>
       </div>
@@ -298,14 +261,14 @@ export default function SafetyPage() {
               <div key={incident.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 0', borderBottom: '1px solid var(--border-light)' }}>
                 <div>
                   <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                    {t(`web.incident_type_${incident.type}`, { defaultValue: INCIDENT_TYPE_LABELS[incident.type] ?? incident.type })}
+                    {t(`web.incident_type_${incident.type}`, { defaultValue: incident.type })}
                   </p>
                   <p style={{ margin: '0.15rem 0 0', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-                    {new Date(incident.created_at).toLocaleDateString('es-CU', { day: '2-digit', month: 'short', year: 'numeric', timeZone: cubaTimeZone(incident.created_at) })}
+                    {formatProfileDate(incident.created_at, i18n.language)}
                   </p>
                 </div>
                 <span style={{ fontSize: '0.78rem', fontWeight: 600, color: incident.status === 'resolved' ? '#16a34a' : 'var(--text-secondary)' }}>
-                  {t(`web.incident_status_${incident.status}`, { defaultValue: INCIDENT_STATUS_LABELS[incident.status] ?? incident.status })}
+                  {t(`web.incident_status_${incident.status}`, { defaultValue: incident.status })}
                 </span>
               </div>
             ))

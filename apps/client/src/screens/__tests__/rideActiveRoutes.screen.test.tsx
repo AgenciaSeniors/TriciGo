@@ -1,0 +1,337 @@
+// ============================================================
+// The trip bar and the routes behind it (TG-71, third review of #1390).
+//
+// R1: the rider adds a stop. The planned route through it answers before the
+// live one, which still skips the stop and winds enough to pass for the right
+// one: the bar said 51 % with the driver at the pickup, and kept it for the
+// rest of the trip after the right route answered.
+//
+// The real screen and the real route hooks run here. Only the routing service
+// is replaced: the test decides when, and whether, each request is answered.
+// Whatever the order, once the routes answered the bar says what the driver
+// covered of the trip, and no route leaves its measure behind.
+// ============================================================
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { polylineLengthM, projectPointOnPolyline, type GeoPoint } from '@tricigo/utils';
+import { rideService } from '@tricigo/api';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
+import { RideActiveView } from '@/components/RideActiveView';
+
+type LatLng = { lat: number; lng: number };
+interface RouteRequest {
+  points: LatLng[];
+  answer: (route: GeoPoint[] | null) => void;
+}
+
+const driver = vi.hoisted(() => ({ current: null as unknown, listeners: new Set<() => void>() }));
+const routing = vi.hoisted(() => ({ requests: [] as unknown[] }));
+const requests = routing.requests as RouteRequest[];
+
+vi.mock('@tricigo/utils', async (original) => {
+  const ask = (points: LatLng[]) =>
+    new Promise((resolve) => {
+      routing.requests.push({
+        points,
+        answer: (route: GeoPoint[] | null) =>
+          resolve(route && {
+            coordinates: route.map((p) => [p.latitude, p.longitude]),
+            distance_m: Math.round(polylineLengthM(route)),
+            duration_s: 600,
+          }),
+      } satisfies RouteRequest);
+    });
+  return {
+    ...(await original<typeof import('@tricigo/utils')>()),
+    fetchRoute: (from: LatLng, to: LatLng) => ask([from, to]),
+    fetchMultiStopRoute: (points: LatLng[]) => ask(points),
+  };
+});
+
+vi.mock('@/components/RideMapView', () => ({
+  RideMapView: (props: { routeCoordinates?: GeoPoint[] | null }) =>
+    createElement('div', { 'data-testid': 'ride-map', 'data-route': JSON.stringify(props.routeCoordinates ?? null) }),
+}));
+vi.mock('@/hooks/useDriverPosition', async () => {
+  const React = await import('react');
+  const subscribe = (listener: () => void) => {
+    driver.listeners.add(listener);
+    return () => driver.listeners.delete(listener);
+  };
+  return {
+    useDriverPositionWithCache: () => ({
+      position: React.useSyncExternalStore(subscribe, () => driver.current),
+      isCached: false,
+      cachedAt: null,
+      isStale: false,
+    }),
+    useDriverPosition: () => driver.current,
+  };
+});
+// Not what is tested: the minutes, and the OSRM request behind them.
+vi.mock('@/services/mapbox.service', () => ({ getRouteETA: async () => null }));
+vi.mock('@/hooks/useETA', () => ({ useETA: () => ({ etaMinutes: null, etaPhase: null, isCalculating: false }) }));
+
+// ── The reviewer's trip: without the stop the road winds north; with it, south
+// and through the stop. Both are much longer than the straight line. ──
+const PICKUP: GeoPoint = { latitude: 23.1357, longitude: -82.3597 };
+const DROPOFF: GeoPoint = { latitude: 23.1357, longitude: -82.3397 };
+const STOP: GeoPoint = { latitude: 23.1267, longitude: -82.3497 };
+const NORTH: GeoPoint = { latitude: 23.1507, longitude: -82.3497 };
+const SOUTH: GeoPoint = { latitude: 23.1057, longitude: -82.3697 };
+const DIRECT = [PICKUP, NORTH, DROPOFF];
+const VIA_STOP = [PICKUP, SOUTH, STOP, DROPOFF];
+const DIRECT_M = polylineLengthM(DIRECT);
+const VIA_STOP_M = polylineLengthM(VIA_STOP);
+
+const between = (a: GeoPoint, b: GeoPoint, t: number): GeoPoint => ({
+  latitude: a.latitude + (b.latitude - a.latitude) * t,
+  longitude: a.longitude + (b.longitude - a.longitude) * t,
+});
+/** What is left of a road from a point: what the service answers for it. */
+function rest(road: GeoPoint[], from: GeoPoint): GeoPoint[] {
+  const { segmentIndex } = projectPointOnPolyline(from, road);
+  return [from, ...road.slice(segmentIndex + 1)];
+}
+
+const at = (p: LatLng, q: GeoPoint) => Math.abs(p.lat - q.latitude) < 1e-9 && Math.abs(p.lng - q.longitude) < 1e-9;
+const asksFor = (stops: GeoPoint[]) => (r: RouteRequest) =>
+  r.points.length === stops.length + 2 && stops.every((s, i) => at(r.points[i + 1]!, s));
+
+/**
+ * Takes the oldest request for these stops out of the queue. At the pickup the
+ * planned and the live route are asked between the same points; the screen
+ * asks for the planned one first.
+ */
+async function take(stops: GeoPoint[]): Promise<RouteRequest> {
+  await waitFor(() => expect(requests.some(asksFor(stops))).toBe(true), 5000);
+  return requests.splice(requests.findIndex(asksFor(stops)), 1)[0]!;
+}
+async function answer(request: RouteRequest, route: GeoPoint[] | null) {
+  await act(async () => {
+    request.answer(route);
+    await Promise.resolve();
+  });
+}
+
+const bar = () => Number(/(\d+)%/.exec(screenText())?.[1] ?? NaN);
+const kmLeft = () => Number(/([\d.]+) km restantes/.exec(screenText())?.[1] ?? NaN);
+const drawn = () =>
+  JSON.parse(document.querySelector('[data-testid="ride-map"]')?.getAttribute('data-route') ?? 'null') as GeoPoint[] | null;
+/** The bar and the distance left both say this much of the trip is ahead. */
+async function expectLeft(leftM: number, totalM: number) {
+  await waitFor(() => {
+    expect(kmLeft()).toBeCloseTo(leftM / 1000, 1);
+    expect(Math.abs(bar() - Math.max(0, 1 - leftM / totalM) * 100)).toBeLessThanOrEqual(1);
+  }, 5000);
+}
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001', full_name: 'Pasajera Prueba', role: 'customer',
+  level: 'bronce', is_active: true, email: null, avatar_url: null,
+} as const;
+const RIDE = {
+  id: '44444444-4444-4444-8444-444444444444', customer_id: RIDER.id, driver_id: '55555555-5555-4555-8555-555555555555',
+  service_type: 'auto_standard', status: 'in_progress', payment_method: 'cash', ride_mode: 'passenger',
+  pickup_location: PICKUP, pickup_address: 'El Capitolio', dropoff_location: DROPOFF, dropoff_address: 'Regla',
+  estimated_fare_cup: 1544, estimated_distance_m: Math.round(DIRECT_M), estimated_duration_s: 600,
+  final_fare_cup: null, scheduled_at: null, is_scheduled: false, accepted_at: new Date().toISOString(),
+  canceled_at: null, share_token: null, created_at: new Date().toISOString(),
+};
+
+let backend: FakeSupabase;
+/** The ride's stops on the server, and the app's realtime refetch. */
+let stopRows: Array<{ id: string; location: GeoPoint; departed_at: string | null }>;
+let onStopsChanged: () => void;
+let clockMs: number;
+
+beforeEach(async () => {
+  requests.length = 0;
+  driver.listeners.clear();
+  stopRows = [];
+  // The live route waits 3 s between requests: each driver move is 10 s later.
+  clockMs = 0;
+  const realNow = Date.now.bind(Date);
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockMs);
+  vi.spyOn(rideService, 'subscribeToWaypoints').mockImplementation(((_id: string, onInsert: () => void) => {
+    onStopsChanged = onInsert;
+    return { unsubscribe: () => {} };
+  }) as never);
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () =>
+    json(stopRows.map((row, i) => ({ address: 'Parada', sort_order: i + 1, arrived_at: null, ...row }))),
+  );
+  useRideStore.getState().resetAll();
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+async function open(position: GeoPoint) {
+  driver.current = position;
+  useRideStore.getState().setActiveRide(RIDE as never);
+  useRideStore.getState().setRideWithDriver({ ...RIDE, driver_name: 'QA Auto', vehicle_type: 'auto' } as never);
+  useRideStore.getState().setFlowStep('active');
+  await renderScreen(RideActiveView);
+}
+async function drive(position: GeoPoint) {
+  clockMs += 10_000;
+  await act(async () => {
+    driver.current = position;
+    driver.listeners.forEach((listener) => listener());
+  });
+}
+async function setStops(rows: typeof stopRows) {
+  stopRows = rows;
+  await act(async () => {
+    onStopsChanged();
+    await Promise.resolve();
+  });
+}
+const PENDING = { id: 'wp-1', location: STOP, departed_at: null };
+
+/** The trip without stops, with both routes answered and the driver at `position`. */
+async function openOnDirect(position: GeoPoint) {
+  await open(position);
+  await answer(await take([]), DIRECT);
+  await answer(await take([]), rest(DIRECT, position));
+  await expectLeft(polylineLengthM(rest(DIRECT, position)), DIRECT_M);
+}
+
+describe('a stop added during the trip', () => {
+  it('the planned route through it answers first: the driver at the pickup stays at 0 % (the reviewer\'s case)', async () => {
+    await openOnDirect(PICKUP);
+    await setStops([PENDING]);
+    const planned = await take([STOP]);
+    const live = await take([STOP]);
+
+    await answer(planned, VIA_STOP);
+    // Measured on the route through the stop, which is also the one drawn.
+    await expectLeft(VIA_STOP_M, VIA_STOP_M);
+    expect(drawn()).toEqual(VIA_STOP);
+
+    await answer(live, VIA_STOP);
+    await expectLeft(VIA_STOP_M, VIA_STOP_M);
+  }, 30_000);
+
+  it('the live route answers first, half way down the old road', async () => {
+    const here = between(PICKUP, NORTH, 0.5);
+    await openOnDirect(here);
+    await setStops([PENDING]);
+    const planned = await take([STOP]);
+    const live = await take([STOP]);
+
+    const back = [here, PICKUP, SOUTH, STOP, DROPOFF];
+    await answer(live, back);
+    await waitFor(() => expect(kmLeft()).toBeCloseTo(polylineLengthM(back) / 1000, 1), 5000);
+    await answer(planned, VIA_STOP);
+    // More is left than the whole trip: nothing of it is behind.
+    await expectLeft(polylineLengthM(back), VIA_STOP_M);
+    expect(bar()).toBe(0);
+  }, 30_000);
+
+  it('a late answer for the route without the stop changes nothing', async () => {
+    await open(PICKUP);
+    await answer(await take([]), DIRECT);
+    const late = await take([]);
+    await setStops([PENDING]);
+    await answer(await take([STOP]), VIA_STOP);
+    await expectLeft(VIA_STOP_M, VIA_STOP_M);
+
+    await answer(late, DIRECT);
+    await expectLeft(VIA_STOP_M, VIA_STOP_M);
+    expect(drawn()).toEqual(VIA_STOP);
+
+    // The driver moves on: the live route is asked again, through the stop.
+    const here = between(PICKUP, SOUTH, 0.5);
+    await drive(here);
+    await answer(await take([STOP]), rest(VIA_STOP, here));
+    await expectLeft(polylineLengthM(rest(VIA_STOP, here)), VIA_STOP_M);
+  }, 30_000);
+});
+
+describe('a stop taken out of the trip, or left', () => {
+  async function openViaStop(position: GeoPoint) {
+    stopRows = [PENDING];
+    await open(position);
+    // Asked before the stops loaded, and then through the stop.
+    await answer(await take([]), DIRECT);
+    const late = await take([]);
+    await answer(await take([STOP]), VIA_STOP);
+    await answer(late, rest(DIRECT, position));
+    await drive(between(position, rest(VIA_STOP, position)[1]!, 0.01));
+    await answer(await take([STOP]), rest(VIA_STOP, driver.current as GeoPoint));
+    await expectLeft(polylineLengthM(rest(VIA_STOP, driver.current as GeoPoint)), VIA_STOP_M);
+  }
+
+  it.each(['planned first', 'live first'])('removed: the bar is measured again on the trip without it (%s)', async (order) => {
+    await openViaStop(PICKUP);
+    const here = driver.current as GeoPoint;
+    await setStops([]);
+    const planned = await take([]);
+    const live = await take([]);
+    const direct = [here, ...DIRECT.slice(1)];
+    if (order === 'planned first') await answer(planned, DIRECT);
+    await answer(live, direct);
+    if (order !== 'planned first') {
+      // The only planned length so far goes through the stop: not this trip's.
+      await expectLeft(polylineLengthM(direct), DIRECT_M);
+      await answer(planned, DIRECT);
+    }
+    await expectLeft(polylineLengthM(direct), DIRECT_M);
+    expect(bar()).toBeLessThanOrEqual(1);
+  }, 30_000);
+
+  it('left: the bar goes on from the stop', async () => {
+    await openViaStop(between(SOUTH, STOP, 0.5));
+    await drive(STOP);
+    const leftAtStop = polylineLengthM([STOP, DROPOFF]);
+    await expectLeft(leftAtStop, VIA_STOP_M);
+
+    await setStops([{ ...PENDING, departed_at: new Date().toISOString() }]);
+    await expectLeft(leftAtStop, VIA_STOP_M);
+    await answer(await take([]), [STOP, DROPOFF]);
+    await drive(between(STOP, DROPOFF, 0.5));
+    await expectLeft(leftAtStop / 2, VIA_STOP_M);
+  }, 30_000);
+});
+
+describe('another route for the same trip', () => {
+  it('a reroute is measured on the new route, not held at what the old one said', async () => {
+    await openOnDirect(PICKUP);
+    // Off the road, next to its end: the nearest point of the old route is there.
+    const off: GeoPoint = { latitude: 23.1257, longitude: -82.3367 };
+    await drive(off);
+    await waitFor(() => expect(bar()).toBeGreaterThan(90), 5000);
+
+    const reroute = [off, { latitude: 23.1257, longitude: -82.3597 }, DROPOFF];
+    await answer(await take([]), reroute);
+    await expectLeft(polylineLengthM(reroute), DIRECT_M);
+    expect(bar()).toBeLessThan(20);
+  }, 30_000);
+
+  it('back online after a gap: no answer keeps the route, the next one sets the bar', async () => {
+    await openOnDirect(between(PICKUP, NORTH, 0.2));
+    const off: GeoPoint = { latitude: 23.1457, longitude: -82.3357 };
+    await drive(off);
+    // Offline: the request fails, and the old route is still the one drawn.
+    await answer(await take([]), null);
+    const wrong = bar();
+
+    const back = between(NORTH, DROPOFF, 0.1);
+    const offRoad = { latitude: back.latitude + 0.0005, longitude: back.longitude + 0.0005 };
+    await drive(offRoad);
+    const route = [offRoad, ...rest(DIRECT, back)];
+    await answer(await take([]), route);
+    await expectLeft(polylineLengthM(route), DIRECT_M);
+    expect(bar()).toBeLessThan(wrong);
+  }, 30_000);
+});

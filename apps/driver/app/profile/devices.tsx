@@ -33,17 +33,12 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { deviceService, authService } from '@tricigo/api';
+import { devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
-
-const PLATFORM_LABELS: Record<string, string> = {
-  ios: 'iOS',
-  android: 'Android',
-  web: 'Web',
-};
 
 export default function DriverDevicesScreen() {
   const { t } = useTranslation('common');
@@ -94,7 +89,7 @@ export default function DriverDevicesScreen() {
   };
 
   const deviceTitle = (device: KnownDevice): string => {
-    const platformLabel = device.platform ? PLATFORM_LABELS[device.platform] ?? device.platform : null;
+    const platformLabel = devicePlatformLabel(device.platform);
     const title = [device.model, platformLabel].filter(Boolean).join(' · ');
     return title || t('devices.unknown', { defaultValue: 'Dispositivo desconocido' });
   };
@@ -109,7 +104,7 @@ export default function DriverDevicesScreen() {
         defaultValue: 'Se quitará "{{device}}" de tus dispositivos conocidos. El próximo inicio de sesión desde ese dispositivo se tratará como nuevo.',
       }),
       [
-        { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
           text: t('devices.revoke', { defaultValue: 'Quitar' }),
           style: 'destructive',
@@ -156,7 +151,7 @@ export default function DriverDevicesScreen() {
         defaultValue: 'Se cerrará tu sesión en este y todos los demás dispositivos. Tendrás que iniciar sesión de nuevo.',
       }),
       [
-        { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
           text: t('devices.sign_out_all', { defaultValue: 'Cerrar sesión en todos' }),
           style: 'destructive',
@@ -173,7 +168,7 @@ export default function DriverDevicesScreen() {
           <ProfileScreenHeader
             title={t('devices.title', { defaultValue: 'Tus dispositivos' })}
             onBack={() => router.back()}
-            backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
+            backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
           />
 
           <Text variant="bodySmall" color="secondary" className="mb-4">
