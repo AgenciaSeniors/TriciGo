@@ -148,3 +148,10 @@ describe('ridePaymentTexts (the line the app and the web say)', () => {
     expect(shownRidePaymentKind(view({ payment_method: 'mixed', wallet_ratio: 0 }))).toBe('cash');
   });
 });
+
+describe('ridePaymentView rounds the wallet part like the server (TG-109)', () => {
+  it('ROUND(100 × 0.145) is 15 in Postgres; Math.round alone gives 14', () => {
+    const v = ridePaymentView({ ...base, payment_method: 'mixed', estimated_fare_cup: 100, estimated_fare_trc: 100, wallet_ratio: 0.145 })!;
+    expect(v).toMatchObject({ walletTrc: 15, cashCup: 85 });
+  });
+});

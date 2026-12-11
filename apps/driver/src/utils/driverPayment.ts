@@ -33,7 +33,7 @@
 // cash (00637). Only final_fare_cup on a completed ride is fixed.
 // ============================================================
 
-import { hasCoveredDiscount } from '@tricigo/utils';
+import { hasCoveredDiscount, roundLikeServer } from '@tricigo/utils';
 
 /** Where the ride is: an offer still searching, on the way, at the destination, or closed. */
 export type DriverPaymentPhase = 'offer' | 'before' | 'arrived' | 'closed';
@@ -117,14 +117,8 @@ function whole(n: number | null | undefined): number {
   return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
 
-/**
- * ROUND of a positive amount the way Postgres rounds a numeric: half away from
- * zero on the decimal value. A double can sit a hair under the half
- * (100 × 0.145 = 14.4999…), where Math.round alone would round down.
- */
-export function roundLikeServer(x: number): number {
-  return Math.round(Number(x.toFixed(6)));
-}
+// ROUND like Postgres (half away from zero on the decimal value), shared with the rider side.
+export { roundLikeServer };
 
 /** A rate the server would use: 0, a negative or 1 and above fall back to 15 % (00494). */
 export function validCommissionRate(rate: number | null | undefined): number {

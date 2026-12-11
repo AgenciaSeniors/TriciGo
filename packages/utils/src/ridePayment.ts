@@ -31,6 +31,7 @@ import {
   riderExpectedFareTrc,
 } from './farePresentation';
 import { formatCUP, formatTRC } from './currency';
+import { roundLikeServer } from './serverRounding';
 
 /** Where the ride is, for the payment line: before the destination, at it, or closed. */
 export type RidePaymentPhase = 'before' | 'arrived' | 'closed';
@@ -162,7 +163,7 @@ export function ridePaymentView(
   if (method === 'mixed') {
     // complete_ride_and_pay: wallet = ROUND(fare × wallet_ratio), the rest in cash.
     const ratio = Math.min(Math.max(Number(ride.wallet_ratio) || 0, 0), 1);
-    const wallet = Math.round(fareTrc * ratio);
+    const wallet = roundLikeServer(fareTrc * ratio);
     return view('mixed', fareTrc - wallet, wallet);
   }
   // TriciCoin. With invitees who accepted, the rider pays the fare minus their parts.
