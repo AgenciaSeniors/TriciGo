@@ -113,6 +113,9 @@ export {
 export type { ScorableResult } from './addressSearch';
 export { joinAddressParts } from './addressParts';
 export { addressLostItsStreet, cleanAddress, isCubanPlaceName, shownAddress, shownName } from './addressPlaces';
+export { categoryQueryCategories, filterCategoryQueryResults } from './categoryQuery';
+export { isSamePlace, withoutPlacesShown, SAME_PLACE_MAX_DISTANCE_M } from './samePlace';
+export type { PlaceLike } from './samePlace';
 export { completeAddress, ownName, pickedLabel } from './pickedAddress';
 export type { PickedPlace } from './pickedAddress';
 export {
