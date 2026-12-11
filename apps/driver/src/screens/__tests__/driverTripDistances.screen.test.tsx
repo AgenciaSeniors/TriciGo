@@ -458,6 +458,24 @@ describe('driver trip screen (TG-78)', () => {
     expect(dismissFarPinPrompt).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['without numbers', { latitude: Number.NaN, longitude: Number.NaN }],
+    ['at 0,0', { latitude: 0, longitude: 0 }],
+  ])('the far-pin sheet stays open when the GPS position is %s: nearness is not known', async (_name, broken) => {
+    useLocationStore.setState({ ...westOf(DROPOFF, 3361), heading: null });
+    useDriverRideStore.setState({
+      activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }),
+      farPinPrompt: { distanceM: 3361 },
+    });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(screenText()).toContain(tr('trip.far_pin_title', D)), WAIT_MS);
+
+    await act(async () => { useLocationStore.setState({ ...broken, heading: null }); });
+    await flush();
+    expect(useDriverRideStore.getState().farPinPrompt).not.toBeNull();
+    expect(screenText()).toContain(tr('trip.far_pin_title', D));
+  });
+
   it('the pinned action advances the ride once per tap, and waits while a step is being sent', async () => {
     useLocationStore.setState({ ...westOf(DROPOFF, 1500), heading: null });
     useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });

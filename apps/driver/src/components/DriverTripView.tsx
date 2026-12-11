@@ -150,9 +150,8 @@ export function useActiveTripMapData() {
   const riderLocation = useRiderLocation(activeTrip?.id, isPickupPhase);
   const driverLatMap = useLocationStore((s) => s.latitude);
   const driverLngMap = useLocationStore((s) => s.longitude);
-  const driverLocationMap = driverLatMap != null && driverLngMap != null
-    ? { latitude: driverLatMap, longitude: driverLngMap }
-    : null;
+  // A position without numbers (or 0,0) is no position: haversineDistance answers 0 to it.
+  const driverLocationMap = usablePosition(driverLatMap, driverLngMap);
 
   // 00341: subscribe to passenger-added waypoints so the polyline +
   // StopMarkers update in real-time as the rider edits the route. Initial
@@ -369,9 +368,10 @@ export function DriverTripView() {
   // ── Driver location ──
   const driverLat = useLocationStore((s) => s.latitude);
   const driverLng = useLocationStore((s) => s.longitude);
-  const driverLocation = driverLat != null && driverLng != null
-    ? { latitude: driverLat, longitude: driverLng }
-    : null;
+  // A GPS fix without numbers (or 0,0) is no position. haversineDistance answers 0 to it:
+  // as a position it put the driver at the pin and closed the far-pin sheet (TG-78
+  // cross-review), and reached the stop's automatic arrival and the navigation.
+  const driverLocation = usablePosition(driverLat, driverLng);
 
   // ── In-app navigation (with TTS voice guidance toggle) ──
   const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useVoiceGuidancePref();
