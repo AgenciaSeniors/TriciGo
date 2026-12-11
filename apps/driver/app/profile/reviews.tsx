@@ -15,6 +15,7 @@ import { formatRating, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { Review, ReviewTagSummaryItem } from '@tricigo/types';
 import { ReviewTagsBreakdown } from '@/components/profile/ReviewTagsBreakdown';
+import { reviewTagLabel } from '@/utils/reviewTagLabel';
 
 const PAGE_SIZE = 20;
 
@@ -169,7 +170,7 @@ export default function DriverReviewsScreen() {
           {item.tags.map((tag) => (
             <View key={tag} style={{ backgroundColor: palette.bg.elev2, borderRadius: 9999, paddingHorizontal: 8, paddingVertical: 2 }}>
               <Text style={{ fontSize: 10, color: palette.ink.secondary, fontWeight: '600' }}>
-                {t(`ride.tag_${tag}`, { defaultValue: tag.replace(/_/g, ' ') })}
+                {reviewTagLabel(t, tag)}
               </Text>
             </View>
           ))}
@@ -184,7 +185,7 @@ export default function DriverReviewsScreen() {
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
         <ScreenHeader
-          title={t('reviews.title', { defaultValue: 'Mis Reseñas' })}
+          title={t('reviews.title', { defaultValue: 'Mis reseñas' })}
           onBack={() => router.back()}
         />
 

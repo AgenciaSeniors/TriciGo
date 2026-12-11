@@ -1,0 +1,320 @@
+// ============================================================
+// The TriciCoin tab on an iPhone (TG-150).
+//
+// Opened without internet it said "0 TriciCoin" and "No hay movimientos aún" to a rider with 2,251, and
+// stayed like that after the connection came back, until the rider left the tab and opened it again
+// (the rest of TG-91: the home card was fixed, this tab was not). And in "Este mes" the third-wide cards
+// broke "TriciCoin" into "TriciCoi" and "n" (the rest of TG-81).
+// ============================================================
+
+import { act, createElement, type ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { setOnlineStatus } from '@tricigo/api';
+import { useAuthStore } from '@/stores/auth.store';
+import { clearLastBalances, loadLastBalance, saveLastBalance } from '@/hooks/useHomeBalance';
+import WalletScreen from '../../../app/(tabs)/wallet';
+
+// The list as iOS plays it: it asks for the next page (onEndReached) as soon as it has nothing to show.
+// react-native-web needs a layout for that, and jsdom has none, so the test calls it.
+type ListProps = {
+  data: unknown[]; keyExtractor: (item: unknown) => string; renderItem: (info: { item: unknown; index: number }) => ReactNode;
+  ListHeaderComponent?: ReactNode; ListEmptyComponent?: ReactNode; onEndReached?: () => void;
+};
+const list = vi.hoisted(() => ({ onEndReached: undefined as undefined | (() => void) }));
+vi.mock('react-native', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  FlatList: ({ data, keyExtractor, renderItem, ListHeaderComponent, ListEmptyComponent, onEndReached }: ListProps) => {
+    list.onEndReached = onEndReached;
+    return createElement('div', null, ListHeaderComponent,
+      data.length ? data.map((item, index) => createElement('div', { key: keyExtractor(item) }, renderItem({ item, index }))) : ListEmptyComponent);
+  },
+}));
+
+vi.mock('@/components/NetopiaCheckout', () => ({
+  useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
+  PaymentLoadingOverlay: () => null,
+}));
+
+const RIDER = {
+  id: '11111111-1111-4111-8111-111111111111',
+  phone: '+5350000001',
+  full_name: 'Pasajera Prueba',
+  role: 'customer',
+  level: 'bronce',
+  is_active: true,
+  email: null,
+  avatar_url: null,
+} as const;
+const ACCOUNT_ID = '22222222-2222-4222-8222-222222222222';
+const ACCOUNT = {
+  id: ACCOUNT_ID, user_id: RIDER.id, account_type: 'customer_cash', balance: 2251, held_balance: 0,
+  balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null,
+};
+const RIDE_PAYMENT = {
+  id: '33333333-3333-4333-8333-333333333333',
+  type: 'ride_payment',
+  status: 'posted',
+  description: null,
+  reference_type: 'ride',
+  reference_id: null,
+  metadata: {},
+  created_at: new Date().toISOString(),
+  ledger_entries: [{ account_id: ACCOUNT_ID, amount: -2463 }],
+};
+
+const LAST_KNOWN = 'Último saldo conocido. No pudimos actualizarlo.';
+const MOVEMENTS_FAILED = 'No pudimos cargar tus movimientos';
+const EMPTY_HISTORY = 'No hay movimientos aún';
+
+let backend: FakeSupabase;
+let network: 'up' | 'down';
+
+beforeEach(async () => {
+  setOnlineStatus(true);
+  network = 'up';
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT_ID));
+  backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [ACCOUNT]));
+  backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([RIDE_PAYMENT]));
+  useAuthStore.getState().setUser(RIDER as never);
+  await backend.signIn(RIDER);
+});
+
+/** A phone without internet, and what app-providers says when NetInfo notices. */
+function goOffline() {
+  network = 'down';
+  setOnlineStatus(false);
+  for (const path of ['/rest/v1/wallet_accounts', '/rest/v1/rpc/']) failWhileDown(path);
+}
+
+/** Long enough for the screen to see both: it looks every 2 s. */
+async function connectionDropsAndReturns() {
+  for (const online of [false, true]) {
+    setOnlineStatus(online);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2200)));
+  }
+}
+
+function failWhileDown(path: string) {
+  backend.onPath(path, (req) => {
+    if (network === 'down') throw new TypeError('Network request failed');
+    if (req.path.includes('get_my_wallet_transactions')) return json([RIDE_PAYMENT]);
+    if (req.path.includes('ensure_wallet_account')) return json(ACCOUNT_ID);
+    if (req.path.includes('wallet_accounts')) return restRowsResponse(req, [ACCOUNT]);
+    return json(null);
+  });
+}
+
+describe('the TriciCoin tab without internet', () => {
+  it('shows the last balance read on this phone and says so, never an empty history', async () => {
+    await AsyncStorage.setItem(`@tricigo/last_balance:${RIDER.id}`, JSON.stringify({ available: 2251, anchorUsdCents: null }));
+    goOffline();
+    // Every text that was replaced by another one.
+    const replaced: string[] = [];
+    const watcher = new MutationObserver((records) => records.forEach((r) => replaced.push(r.oldValue ?? '')));
+    watcher.observe(document.body, { subtree: true, characterData: true, characterDataOldValue: true });
+
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(LAST_KNOWN));
+    watcher.disconnect();
+    expect(replaced).not.toContain('0 TriciCoin');
+
+    expect(screenText()).toMatch(/2[.,]?251 TriciCoin/);
+    expect(screenText()).toContain(MOVEMENTS_FAILED);
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+  }, 30000);
+
+  it('never read on this phone: "—", not 0', async () => {
+    goOffline();
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Sin datos de saldo. Revisa tu conexión.'));
+
+    expect(getByText('—')).toBeTruthy();
+    expect(screenText()).not.toMatch(/\b0 TriciCoin/);
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+  }, 30000);
+
+  it('reads the wallet by itself when the connection comes back', async () => {
+    goOffline();
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(MOVEMENTS_FAILED));
+
+    const replaced: string[] = [];
+    const watcher = new MutationObserver((records) => records.forEach((r) => replaced.push(r.oldValue ?? '')));
+    watcher.observe(document.body, { subtree: true, characterData: true, characterDataOldValue: true });
+    network = 'up';
+    await act(async () => setOnlineStatus(true));
+
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/), 5000);
+    watcher.disconnect();
+    expect(replaced).toContain('—');
+    expect(replaced).not.toContain('0 TriciCoin');
+    await waitFor(() => expect(screenText()).not.toContain(MOVEMENTS_FAILED));
+    expect(screenText()).toMatch(/2[.,]?463 TriciCoin/);
+    expect(screenText()).not.toContain('Sin datos de saldo');
+    expect(screenText()).not.toContain(LAST_KNOWN);
+  }, 30000);
+
+  // Seen on the simulator: the list, empty while the first page was on its way, asked for the second one.
+  // The second came back empty and the first was dropped as older: "No hay movimientos aún".
+  it('a next page asked for before the first one arrives does not hide the movements', async () => {
+    goOffline();
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(MOVEMENTS_FAILED));
+
+    let answer: (r: Response) => void = () => undefined;
+    const firstPage = new Promise<Response>((resolve) => { answer = resolve; });
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', (req) =>
+      (req.body as { p_offset: number }).p_offset > 0 ? json([]) : firstPage,
+    );
+    network = 'up';
+    await act(async () => setOnlineStatus(true));
+    await waitFor(() => expect(screenText()).not.toContain('Sin datos de saldo'), 5000);
+    await act(async () => list.onEndReached?.());
+    await act(async () => answer(json([RIDE_PAYMENT])));
+
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?463 TriciCoin/));
+    expect(screenText()).not.toContain(EMPTY_HISTORY);
+  }, 30000);
+
+  // The connection went and came back while the first read was still waiting: when that read failed, the
+  // return had already passed and nothing asked again (cross-review R1).
+  it('a read that fails after the connection came back is asked again, once', async () => {
+    let fail: () => void = () => undefined;
+    let reads = 0;
+    backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => {
+      reads += 1;
+      return reads === 1
+        ? new Promise<Response>((_resolve, reject) => { fail = () => reject(new TypeError('Network request failed')); })
+        : json(ACCOUNT_ID);
+    });
+    await renderScreen(WalletScreen);
+    await connectionDropsAndReturns();
+
+    await act(async () => fail());
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/));
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?463 TriciCoin/));
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+    expect(reads).toBe(2);
+  }, 30000);
+
+  it('if the second one fails too it stops there, with "Reintentar"', async () => {
+    let fail: () => void = () => undefined;
+    let reads = 0;
+    backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => {
+      reads += 1;
+      if (reads > 1) throw new TypeError('Network request failed');
+      return new Promise<Response>((_resolve, reject) => { fail = () => reject(new TypeError('Network request failed')); });
+    });
+    await renderScreen(WalletScreen);
+    await connectionDropsAndReturns();
+
+    await act(async () => fail());
+    await waitFor(() => expect(getButton('Reintentar')).toBeTruthy());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2500)));
+    expect(reads).toBe(2);
+  }, 30000);
+
+  it('"Reintentar" reads it again', async () => {
+    goOffline();
+    await renderScreen(WalletScreen);
+    const retry = await waitFor(() => getButton('Reintentar'));
+
+    network = 'up';
+    await press(retry);
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/));
+  }, 30000);
+
+  it('another account on the same phone never sees the previous balance', async () => {
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/));
+
+    goOffline();
+    await act(async () => useAuthStore.getState().setUser({ ...RIDER, id: '99999999-9999-4999-8999-999999999999' } as never));
+
+    await waitFor(() => expect(screenText()).toContain('Sin datos de saldo. Revisa tu conexión.'));
+    expect(screenText()).not.toMatch(/2[.,]?251/);
+    expect(screenText()).not.toMatch(/2[.,]?463/);
+  }, 30000);
+
+  it('nor the dollars and the held amount of the previous one under its own last balance', async () => {
+    const other = '99999999-9999-4999-8999-999999999999';
+    await saveLastBalance(other, { available: 1250, anchorUsdCents: null });
+    backend.onPath('/rest/v1/wallet_accounts', (req) =>
+      restRowsResponse(req, [{ ...ACCOUNT, balance_usd_cents: 8300, held_balance: 700, held_balance_usd_cents: 140 }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('83.00'));
+    expect(screenText()).toContain('1.40');
+
+    goOffline();
+    await act(async () => useAuthStore.getState().setUser({ ...RIDER, id: other } as never));
+
+    await waitFor(() => expect(screenText()).toMatch(/1[.,]?250 TriciCoin/));
+    expect(screenText()).not.toContain('83.00');
+    expect(screenText()).not.toContain('1.40');
+  }, 30000);
+
+  it('the balance was read and only the movements failed: the balance is not called old', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json({ code: '57014', message: 'canceling statement' }, { status: 500 }));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(MOVEMENTS_FAILED));
+    expect(screenText()).toMatch(/2[.,]?251 TriciCoin/);
+    expect(screenText()).not.toContain(LAST_KNOWN);
+  }, 30000);
+
+  it('a wallet with no movements still says so', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(EMPTY_HISTORY));
+    expect(screenText()).not.toContain(MOVEMENTS_FAILED);
+  }, 30000);
+});
+
+// Only the home card kept the last balance: a recharge seen on this tab was missing from the "last known"
+// one when the app opened offline (cross-review R2).
+describe('the balance read on this tab', () => {
+  it('is the last one known the next time, without internet', async () => {
+    await saveLastBalance(RIDER.id, { available: 100, anchorUsdCents: null });
+    const first = await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/));
+    await first.unmount();
+
+    goOffline();
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain(LAST_KNOWN));
+    expect(screenText()).toMatch(/2[.,]?251 TriciCoin/);
+  }, 30000);
+
+  it.each([
+    ['signing out', () => clearLastBalances()],
+    ['another account', async () => useAuthStore.getState().setUser({ ...RIDER, id: '99999999-9999-4999-8999-999999999999' } as never)],
+  ])('is not stored when it answers after %s', async (_what, happens) => {
+    let answer: () => void = () => undefined;
+    backend.onPath('/rest/v1/wallet_accounts', (req) => new Promise<Response>((resolve) => {
+      const before = answer;
+      answer = () => { before(); resolve(restRowsResponse(req, [ACCOUNT])); };
+    }));
+    await renderScreen(WalletScreen);
+    await act(async () => { await happens(); });
+    await act(async () => answer());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(await loadLastBalance(RIDER.id)).toBeNull();
+  }, 30000);
+});
+
+describe('"Este mes"', () => {
+  it('the name of the currency goes on its own line, in one piece', async () => {
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Total gastado'));
+
+    const card = getByText('Total gastado').parentElement as HTMLElement;
+    const lines = Array.from(card.children);
+    expect(lines.map((el) => el.textContent)).toEqual(['Total gastado', expect.stringMatching(/^2[.,]?463$/), 'TriciCoin']);
+    for (const line of lines.slice(1)) expect(getComputedStyle(line).whiteSpace).toBe('nowrap');
+  }, 30000);
+});

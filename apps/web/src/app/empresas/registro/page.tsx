@@ -184,6 +184,9 @@ export default function EmpresasRegistroPage() {
           textAlign: 'center',
         }}
       >
+        <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
+          Registra tu empresa
+        </h1>
         <p style={{ color: 'var(--text-secondary)' }}>Verificando sesión...</p>
       </main>
     );

@@ -1,0 +1,351 @@
+// ============================================================
+// The driver's "Cancelar viaje" sheet (00726, TG-64), in two steps:
+//   1. why: the reasons (DRIVER_CANCELLATION_REASONS);
+//   2. what happens (preview_driver_cancellation), an optional text (required for "Otro
+//      motivo") and the confirmation.
+// "El pasajero no apareció" is not in the list: the trip screen offers it as its own button after
+// 5 minutes at the pickup, which opens this sheet on that reason (initialReason): the server only
+// takes it as a no-show when the driver arrived, waited and was near the pickup.
+// The server keeps the promise, not the phone: "Cancelar viaje" sends the consequence the sheet
+// showed (kind and minutes of pause), and the server compares it with the verdict it would apply
+// now, by its own clock and under the ride's lock. When they differ it cancels nothing
+// (verdict_changed): the sheet stays open, says so, asks again and shows the new verdict. The phone's
+// clock never decides whether a verdict still holds (cross-review pr1376-tg64-r3, B1: a clock off
+// by less than 30 s is not corrected by serverNowMs).
+// A verdict that changes by itself (the grace window ends, the no-show wait is over) comes with
+// changes_in_ms, what it had left when the server answered: the sheet asks again that long after the
+// answer arrived, so the line stays fresh whatever the phone's clock says. That timer is only a
+// hint; the check is the server's.
+// "Cancelar viaje" is off while the verdict loads and while the cancellation is being sent. A verdict
+// that fails or takes over PREVIEW_TIMEOUT_MS is unknown: no line, and the driver can cancel with no
+// consequence to check (nothing was promised).
+// ============================================================
+
+import React, { useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, TextInput } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Text } from '@tricigo/ui/Text';
+import { useTranslation } from '@tricigo/i18n';
+import { rideService } from '@tricigo/api';
+import { formatTime } from '@tricigo/utils';
+import { midnightEmber } from '@tricigo/theme';
+import {
+  DRIVER_CANCEL_NOTE_MAX,
+  DRIVER_CANCELLATION_REASONS,
+  type CancellationReasonCode,
+  type DriverCancellationExpectation,
+  type DriverCancellationPreview,
+} from '@tricigo/types';
+import {
+  cancelConsequence, cancelExpectation, cancelNoteRequired, canSendCancellation, type DriverCancelOutcome,
+} from '@/utils/cancelConsequence';
+
+/** Fallback labels; i18n `trip.cancel_reason_<code>` wins when present. */
+export const DRIVER_REASON_LABELS: Record<CancellationReasonCode, string> = {
+  too_far: 'La recogida está muy lejos',
+  accepted_by_mistake: 'Acepté por error',
+  rider_asked: 'El pasajero me pidió cancelar',
+  cant_find_rider: 'No encuentro al pasajero o la dirección está mal',
+  breakdown: 'Avería / problema mecánico',
+  safety: 'Seguridad / incomodidad',
+  emergency: 'Emergencia',
+  changed_plans: 'Cambio de planes',
+  other: 'Otro motivo',
+  // Not in the driver's list, but typed for completeness.
+  no_show: 'El pasajero no apareció',
+  driver_delay: 'Demora',
+  wrong_price: 'Precio incorrecto',
+  passenger_gone: 'El pasajero no está',
+};
+
+interface Props {
+  visible: boolean;
+  rideId: string;
+  /** The reason to open on (step 2), or null for the list. */
+  initialReason?: CancellationReasonCode | null;
+  onClose: () => void;
+  /**
+   * Sends the cancellation with the consequence the sheet showed (null when it showed none).
+   * 'verdict_changed' keeps the sheet open: it asks again and shows the new verdict.
+   */
+  onConfirm: (
+    reason: CancellationReasonCode,
+    note: string | null,
+    expected: DriverCancellationExpectation | null,
+  ) => Promise<DriverCancelOutcome | void> | DriverCancelOutcome | void;
+}
+
+const c = midnightEmber;
+
+/** After this long without an answer the verdict counts as unknown and the driver can cancel. */
+export const PREVIEW_TIMEOUT_MS = 10_000;
+/** The shortest wait before asking again when a verdict changes by itself. */
+export const PREVIEW_MIN_RECHECK_MS = 250;
+
+export function CancelTripSheet({ visible, rideId, initialReason = null, onClose, onConfirm }: Props) {
+  const { t } = useTranslation('driver');
+  const [reason, setReason] = useState<CancellationReasonCode | null>(null);
+  const [note, setNote] = useState('');
+  // undefined: loading; null: unknown (no line shown).
+  const [preview, setPreview] = useState<DriverCancellationPreview | null | undefined>(undefined);
+  // The cancellation is on its way to the server.
+  const [sending, setSending] = useState(false);
+  // The server refused the consequence the sheet showed: it changed (see verdict_changed).
+  const [changed, setChanged] = useState(false);
+  const request = useRef(0);
+  const recheck = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopRecheck = () => {
+    if (recheck.current) clearTimeout(recheck.current);
+    recheck.current = null;
+  };
+  useEffect(() => stopRecheck, []);
+
+  const label = (code: CancellationReasonCode) =>
+    t(`trip.cancel_reason_${code}`, { defaultValue: DRIVER_REASON_LABELS[code] });
+
+  // Asks the server what cancelling with this reason does. The line goes back to "Revisando…" (and
+  // the button off) until the answer comes. No answer in PREVIEW_TIMEOUT_MS counts as unknown. A
+  // verdict that changes by itself is asked again changes_in_ms after its answer arrived (a hint
+  // that keeps the line fresh; the server checks the confirmation itself).
+  const askPreview = (code: CancellationReasonCode) => {
+    stopRecheck();
+    setPreview(undefined);
+    const id = ++request.current;
+    let done = false;
+    const settle = (p: DriverCancellationPreview | null) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (request.current !== id) return;
+      setPreview(p);
+      const left = p?.changes_in_ms;
+      if (left != null && Number.isFinite(left)) {
+        recheck.current = setTimeout(() => {
+          recheck.current = null;
+          if (request.current === id) askPreview(code);
+        }, Math.max(left, PREVIEW_MIN_RECHECK_MS));
+      }
+    };
+    const timer = setTimeout(() => settle(null), PREVIEW_TIMEOUT_MS);
+    rideService.previewDriverCancellation(rideId, code).then(settle, () => settle(null));
+  };
+
+  const pick = (code: CancellationReasonCode) => {
+    setReason(code);
+    setChanged(false);
+    askPreview(code);
+  };
+
+  // A closed sheet starts over the next time it opens; it opens on initialReason when given.
+  useEffect(() => {
+    if (!visible) {
+      stopRecheck();
+      setReason(null);
+      setNote('');
+      setPreview(undefined);
+      setSending(false);
+      setChanged(false);
+      request.current += 1;
+    } else if (initialReason) {
+      pick(initialReason);
+    }
+    // pick only reads props that the sheet opening already captured.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, initialReason]);
+
+  const back = () => {
+    if (sending) return;
+    stopRecheck();
+    request.current += 1;
+    setReason(null);
+    setNote('');
+    setPreview(undefined);
+    setChanged(false);
+  };
+
+  // The sheet does not go away while the cancellation is on its way: the answer decides.
+  const close = () => {
+    if (!sending) onClose();
+  };
+
+  const required = cancelNoteRequired(reason);
+  // The verdict of this reason is known (or known to be unknown): only then can it be confirmed.
+  const canSend = canSendCancellation(reason, note) && preview !== undefined && !sending;
+  // Sends the consequence the sheet shows; the server checks it. A refusal because it changed keeps
+  // the sheet open on the same reason and text, and asks again. Any other answer closes the sheet
+  // (the trip screen does), so the re-ask timer stops while the cancellation is on its way.
+  const confirm = async () => {
+    if (!canSend || !reason) return;
+    const id = request.current;
+    stopRecheck();
+    setSending(true);
+    setChanged(false);
+    let outcome: DriverCancelOutcome | void;
+    try {
+      outcome = await onConfirm(reason, note.trim() || null, cancelExpectation(preview ?? null));
+    } catch {
+      outcome = 'failed';
+    }
+    setSending(false);
+    if (outcome === 'verdict_changed' && request.current === id) {
+      setChanged(true);
+      askPreview(reason);
+    }
+  };
+  const consequence = preview === undefined
+    ? t('trip.cancel_effect_loading', { defaultValue: 'Revisando qué pasa si cancelas…' })
+    : cancelConsequence(preview, t, formatTime);
+  const counted = !!preview && (preview.kind === 'counted' || preview.kind === 'quick_repeat');
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
+      {/* iOS: the card rises with the keyboard, which covered the text and "Cancelar viaje" (TG-150). */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Pressable
+          onPress={close}
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}
+        >
+          <Pressable
+            onPress={() => { /* swallow taps on the card */ }}
+            style={{
+              backgroundColor: c.map.bg.elevated,
+              borderTopLeftRadius: c.radius.sheet,
+              borderTopRightRadius: c.radius.sheet,
+              paddingHorizontal: 20,
+              paddingTop: 20,
+              paddingBottom: 32,
+            }}
+          >
+            {!reason ? (
+              <>
+                <Text variant="h4" style={{ color: c.map.text.primary, marginBottom: 4 }}>
+                  {t('trip.cancel_title', { defaultValue: 'Cancelar viaje' })}
+                </Text>
+                <Text variant="caption" style={{ color: c.map.text.secondary, marginBottom: 16 }}>
+                  {t('trip.cancel_reason_label', { defaultValue: '¿Por qué cancelas el viaje?' })}
+                </Text>
+                {DRIVER_CANCELLATION_REASONS.map((code) => (
+                  <Pressable
+                    key={code}
+                    onPress={() => pick(code)}
+                    accessibilityRole="button"
+                    accessibilityLabel={label(code)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                      paddingHorizontal: 16,
+                      marginBottom: 6,
+                      borderRadius: c.radius.card,
+                      borderWidth: 1,
+                      borderColor: c.map.line.hairline,
+                    }}
+                  >
+                    <Ionicons name="chevron-forward" size={18} color={c.map.text.tertiary} />
+                    <Text variant="body" style={{ color: c.map.text.primary, marginLeft: 8, flex: 1 }}>
+                      {label(code)}
+                    </Text>
+                  </Pressable>
+                ))}
+                <Pressable
+                  onPress={close}
+                  accessibilityRole="button"
+                  style={{ paddingVertical: 14, alignItems: 'center', marginTop: 4 }}
+                >
+                  <Text variant="body" style={{ color: c.map.text.secondary, fontWeight: '600' }}>
+                    {t('trip.cancel_dismiss', { defaultValue: 'No, volver' })}
+                  </Text>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <Text variant="h4" style={{ color: c.map.text.primary, marginBottom: 8 }}>
+                  {label(reason)}
+                </Text>
+                {changed ? (
+                  <Text
+                    variant="bodySmall"
+                    accessibilityLiveRegion="polite"
+                    style={{ color: c.state.warning, fontWeight: '600', marginBottom: 6 }}
+                  >
+                    {t('trip.cancel_verdict_changed', {
+                      defaultValue: 'Cambió lo que pasa si cancelas. Revísalo y vuelve a confirmar.',
+                    })}
+                  </Text>
+                ) : null}
+                {consequence ? (
+                  <Text
+                    variant="bodySmall"
+                    accessibilityLiveRegion="polite"
+                    style={{ color: counted ? c.state.warning : c.map.text.secondary, marginBottom: 14 }}
+                  >
+                    {consequence}
+                  </Text>
+                ) : null}
+                <TextInput
+                  value={note}
+                  onChangeText={(v) => setNote(v.slice(0, DRIVER_CANCEL_NOTE_MAX))}
+                  maxLength={DRIVER_CANCEL_NOTE_MAX}
+                  multiline
+                  accessibilityLabel={t('trip.cancel_note_label', { defaultValue: 'Qué pasó' })}
+                  placeholder={required
+                    ? t('trip.cancel_note_placeholder_required', { defaultValue: 'Cuéntanos qué pasó' })
+                    : t('trip.cancel_note_placeholder', { defaultValue: 'Cuéntanos qué pasó (opcional)' })}
+                  placeholderTextColor={c.map.text.tertiary}
+                  style={{
+                    minHeight: 72,
+                    borderRadius: c.radius.card,
+                    borderWidth: 1,
+                    borderColor: c.map.line.hairline,
+                    color: c.map.text.primary,
+                    padding: 12,
+                    textAlignVertical: 'top',
+                  }}
+                />
+                <Text variant="caption" style={{ color: c.map.text.tertiary, marginTop: 4, textAlign: 'right' }}>
+                  {`${note.length}/${DRIVER_CANCEL_NOTE_MAX}`}
+                </Text>
+                {required && !note.trim() ? (
+                  <Text variant="caption" style={{ color: c.map.text.secondary, marginTop: 4 }}>
+                    {t('trip.cancel_note_required', { defaultValue: 'Escribe qué pasó para poder cancelar.' })}
+                  </Text>
+                ) : null}
+                <Pressable
+                  onPress={confirm}
+                  disabled={!canSend}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !canSend }}
+                  style={{
+                    marginTop: 16,
+                    paddingVertical: 14,
+                    alignItems: 'center',
+                    borderRadius: c.radius.card,
+                    backgroundColor: c.state.danger,
+                    opacity: canSend ? 1 : 0.45,
+                  }}
+                >
+                  <Text variant="body" style={{ color: c.map.text.onAccent, fontWeight: '700' }}>
+                    {sending
+                      ? t('trip.cancel_sending', { defaultValue: 'Cancelando…' })
+                      : t('trip.cancel_submit', { defaultValue: 'Cancelar viaje' })}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={back}
+                  disabled={sending}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: sending }}
+                  style={{ paddingVertical: 14, alignItems: 'center', marginTop: 4, opacity: sending ? 0.45 : 1 }}
+                >
+                  <Text variant="body" style={{ color: c.map.text.secondary, fontWeight: '600' }}>
+                    {t('trip.cancel_other_reason', { defaultValue: 'Elegir otro motivo' })}
+                  </Text>
+                </Pressable>
+              </>
+            )}
+          </Pressable>
+        </Pressable>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}

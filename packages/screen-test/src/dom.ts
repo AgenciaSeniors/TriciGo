@@ -92,6 +92,14 @@ function normalize(s: string | null | undefined): string {
   return (s ?? '').replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * A text as screenText() would give it. Use it on what Intl writes before looking
+ * for it on screen: depending on the machine, "1:27 a. m." has a no-break space.
+ */
+export function asScreenText(text: string): string {
+  return normalize(text);
+}
+
 /** Text the person can read on screen: the whole document, modals and portals included. */
 export function screenText(): string {
   return normalize(document.body.textContent);
