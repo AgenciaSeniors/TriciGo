@@ -215,6 +215,10 @@ export interface CreateRideParams {
 const _dedupeCache = new Map<string, { at: number; promise: Promise<unknown> }>();
 const DEDUPE_TTL_MS = 20_000;
 
+/** TG-106: how much shorter than the straight line a road route may be before
+ *  it is taken for a bad answer (points snapped onto the road off a building). */
+const ROUTE_SNAP_TOLERANCE_M = 100;
+
 function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   const existing = _dedupeCache.get(key);
   if (existing && Date.now() - existing.at < DEDUPE_TTL_MS) {
@@ -649,11 +653,31 @@ export const rideService = {
     //     blows up the fare. Rates per service still differ (triciclo has
     //     lower per_km/per_min than auto), so the relative ordering is
     //     preserved without time penalising the slow option.
+    // TG-106: a road route shorter than the straight line is not a route. The
+    // router can snap both points onto the same street segment (a one-way
+    // street, swapped points) and answer ~0 m: "0.0 km · ~1 min" for a trip
+    // that read "0.5 km" the other way round. Such an answer is dropped and
+    // the straight-line estimate used, as when the router does not answer.
+    // The tolerance covers points that sit off the road.
+    const plausible = <R extends { distance_m: number }>(route: R | null, points: { lat: number; lng: number }[]): R | null => {
+      if (!route) return null;
+      let lineM = 0;
+      for (let i = 0; i < points.length - 1; i++) {
+        lineM += haversineDistance(
+          { latitude: points[i]!.lat, longitude: points[i]!.lng },
+          { latitude: points[i + 1]!.lat, longitude: points[i + 1]!.lng },
+        );
+      }
+      return route.distance_m + ROUTE_SNAP_TOLERANCE_M >= lineM ? route : null;
+    };
+    const route = plausible(routeResult, allRoutePoints);
+    const directRoute = plausible(directRouteResult, [allRoutePoints[0]!, allRoutePoints[allRoutePoints.length - 1]!]);
+
     let roadDistance: number;
     let displayDuration: number;
-    if (routeResult) {
-      roadDistance = routeResult.distance_m;
-      displayDuration = calculateTripDuration(routeResult.distance_m, params.service_type);
+    if (route) {
+      roadDistance = route.distance_m;
+      displayDuration = calculateTripDuration(route.distance_m, params.service_type);
     } else {
       const straightLine = haversineDistance(pickup, dropoff);
       roadDistance = estimateRoadDistance(straightLine);
@@ -661,7 +685,7 @@ export const rideService = {
     }
 
     // The fare's route: the direct one when there are stops (00633).
-    const fareRoute = hasStops ? directRouteResult : routeResult;
+    const fareRoute = hasStops ? directRoute : route;
     let fareDistance: number;
     let fareDuration: number;
     if (fareRoute) {

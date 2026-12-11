@@ -13,6 +13,7 @@
   "delivery": {
     "incomplete_title": "Delivery details missing",
     "incomplete_hint": "Fill in the delivery details: what you are sending, who receives it, their phone and the vehicle.",
+    "choose_vehicle_cta": "Choose the delivery vehicle",
     "fix_hint": "Check the delivery details marked in red.",
     "phone_invalid": "Check the phone: a Cuban number has 8 digits, and one from another country starts with +.",
     "name_too_long": "The name can be up to {{max}} characters long.",
@@ -186,6 +187,10 @@
     "share_ride_active_many": "{{count}} free seats · −{{pct}}%",
     "share_ride_active_other": "{{count}} free seats · −{{pct}}%",
     "share_ride_desc": "The driver can pick up people in the free seats and you pay less",
+    "stops_surcharge_one": "+{{amount}} for the stop",
+    "stops_surcharge_many": "+{{amount}} for the stops",
+    "stops_surcharge_other": "+{{amount}} for the stops",
+    "share_ride_desc_amount": "The driver can pick up other people in the free seats. You pay {{amount}} less.",
     "share_ride_seats_q": "How many are going with you?",
     "share_discount": "Share ride",
     "select_locations": "Select pickup and destination",
