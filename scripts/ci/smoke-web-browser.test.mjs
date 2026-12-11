@@ -62,6 +62,44 @@ const PAGES = {
   ),
   // Nothing a page must show: the check of every page of the smoke has something to report here.
   '/empty': doc(''),
+  // The web's /blog and /transporte, with the link each one must list (a post is a card: an <a>
+  // around an <article>, as in the real list). breakLater('hide') hides it and leaves it in the DOM.
+  '/blog-list': doc(
+    '<main><h1>Blog</h1><a href="/blog/primer-post"><article><h2>Primer post</h2></article></a></main>' +
+      '<script>window.breakPage = {' +
+      'hide: () => { document.querySelector(\'a[href="/blog/primer-post"]\').hidden = true; },' +
+      '};</script>',
+  ),
+  '/transporte-list': doc(
+    '<main><h1>Transporte</h1><a href="/transporte/aeropuerto-la-habana">Aeropuerto</a>' +
+      '<a href="/transporte/la-habana">La Habana</a></main><script>window.breakPage = {' +
+      'hide: () => { document.querySelector(\'a[href="/transporte/la-habana"]\').hidden = true; },' +
+      '};</script>',
+  ),
+  // Those links in the DOM, none of them visible: hidden, visibility:hidden, display:none, and
+  // inside a hidden parent.
+  '/hidden-links': doc(
+    '<main><h1>Listas</h1><a hidden href="/blog/oculto">a</a>' +
+      '<a style="visibility:hidden" href="/blog/invisible">b</a>' +
+      '<a style="display:none" href="/transporte/la-habana">c</a>' +
+      '<div hidden><a href="/transporte/pinar-del-rio">d</a></div></main>',
+  ),
+  // A hidden link before a visible one: the page opened next is the visible one's.
+  '/hidden-first-links': doc(
+    '<main><h1>Listas</h1><a hidden href="/blog/oculto">a</a><a href="/blog/visible">b</a>' +
+      '<a style="display:none" href="/transporte/la-habana">c</a><a href="/transporte/matanzas">d</a></main>',
+  ),
+  // A hidden copy of what a page must show before the visible one: the visible one counts.
+  '/hidden-copy-first': doc('<h1 hidden>Copia oculta</h1><main><h1>Visible</h1></main>'),
+  '/forgot-password': doc(
+    '<p hidden>texto de forgot_password.title</p><main><h1>texto de forgot_password.title</h1>' +
+      '<form><input type="email" hidden><input type="email"></form></main>',
+  ),
+  // The messages of a failed lookup, hidden and shown: only a shown one names the lookup.
+  '/hidden-load-errors': doc(
+    '<main><h1>x</h1><p hidden>texto de track.error_loading</p><p hidden>texto de invitation.load_error</p></main>',
+  ),
+  '/load-errors': doc('<main><h1>x</h1><p>texto de track.error_loading</p><p>texto de invitation.load_error</p></main>'),
   '/local-unavailable-asset': doc('<h1>x</h1><img src="/unavailable.png" alt="">'),
   // An image of another site that is down, and one that fails only the first time it is asked for.
   '/external-image-down': () => doc(`<h1>x</h1><img src="${external}/down/cover.png" alt="">`),
@@ -314,6 +352,80 @@ describe('smoke-web-browser content that must remain', { concurrency: true }, ()
     assert.deepEqual(await inspect('/breaks-later', { check, settleMs: 1000 }), [
       'after the final wait: no visible <h1>',
     ]);
+  });
+
+  test("the web's /blog and /transporte checks pass on lists that stay", async () => {
+    assert.deepEqual(await inspect('/blog-list', { check: pageCheck(webPages, '/blog'), settleMs: 1000 }), []);
+    assert.deepEqual(await inspect('/transporte-list', { check: pageCheck(webPages, '/transporte'), settleMs: 1000 }), []);
+  });
+
+  test('the only blog post link, hidden during the final wait and still in the DOM', async () => {
+    const check = breakLater('hide', pageCheck(webPages, '/blog'));
+    assert.deepEqual(await inspect('/blog-list', { check, settleMs: 1000 }), [
+      'after the final wait: lists no post (/blog/<slug> link): the blog query returned nothing, or Supabase did not answer',
+    ]);
+  });
+
+  test('the only province link, hidden during the final wait and still in the DOM', async () => {
+    const check = breakLater('hide', pageCheck(webPages, '/transporte'));
+    assert.deepEqual(await inspect('/transporte-list', { check, settleMs: 1000 }), [
+      'after the final wait: lists no province (/transporte/<slug> link)',
+    ]);
+  });
+
+  test('links in the DOM that are not visible do not count', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${base}/hidden-links`);
+      assert.deepEqual(await pageCheck(webPages, '/blog')(page, { settled: true }), [
+        'lists no post (/blog/<slug> link): the blog query returned nothing, or Supabase did not answer',
+      ]);
+      assert.deepEqual(await pageCheck(webPages, '/transporte')(page, { settled: true }), [
+        'lists no province (/transporte/<slug> link)',
+      ]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test('the post and the province opened next are those of visible links', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${base}/hidden-first-links`);
+      const pages = webPages(text);
+      const spec = (key) => pages.find((s) => s.path === key || s.label === key);
+      assert.deepEqual(await spec('/blog').check(page, { settled: true }), []);
+      assert.deepEqual(await spec('/transporte').check(page, { settled: true }), []);
+      assert.equal(spec('first blog post').path(), '/blog/visible');
+      assert.equal(spec('province page').path(), '/transporte/matanzas');
+    } finally {
+      await page.close();
+    }
+  });
+
+  test('a hidden copy before the visible content does not fail the check', async () => {
+    assert.deepEqual(await inspect('/hidden-copy-first', { check: pageCheck(webPages, '/') }), []);
+    assert.deepEqual(await inspect('/forgot-password', { check: pageCheck(adminPages, '/forgot-password') }), []);
+  });
+
+  test('only a shown message of a failed lookup is reported as the lookup failing', async () => {
+    const track = pageCheck(webPages, `/track/share/${'0'.repeat(24)}`);
+    const invitation = pageCheck(adminPages, `/invitacion/${'0'.repeat(64)}`);
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${base}/hidden-load-errors`);
+      assert.deepEqual(await track(page, { settled: true }), ['does not show "texto de track.invalid_link"']);
+      assert.deepEqual(await invitation(page, { settled: true }), ['does not show "texto de invitation.not_found"']);
+      await page.goto(`${base}/load-errors`);
+      assert.deepEqual(await track(page, { settled: true }), [
+        'shows "texto de track.error_loading": the share-link lookup failed',
+      ]);
+      assert.deepEqual(await invitation(page, { settled: true }), [
+        'shows "texto de invitation.load_error": the invitation lookup failed',
+      ]);
+    } finally {
+      await page.close();
+    }
   });
 
   // After the final wait each check is called again with { settled: true }: it reads the page as it
