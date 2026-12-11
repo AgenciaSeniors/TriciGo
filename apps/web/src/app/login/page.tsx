@@ -89,6 +89,12 @@ export default function LoginPage() {
   // The day's codes for other countries ran out: the page stays on the number, and offers
   // the code step for a code that arrived before the page was reloaded.
   const [offerCode, setOfferCode] = useState(false);
+  // True after a 429 for the number on screen: "Enviar código" stays off until the server's
+  // wait ends, as "Reenviar código" does on the code step. Editing the number turns it back on
+  // (as in the apps' login): the per-number limits are the ones that trip, and if another number
+  // hits a cap too, its own 429 shows its own wait.
+  const [sendBlocked, setSendBlocked] = useState(false);
+  const sendHeld = sendBlocked && resendCounting;
 
   // Resend countdown (parity con verify-otp móvil): one tick a second while it runs.
   useEffect(() => {
@@ -209,17 +215,26 @@ export default function LoginPage() {
   // The day cap can be almost 24 h, so "unos minutos" was wrong there.
   function showRateLimited(err: RateLimitError) {
     holdResend(otpResendSeconds(err.retryAfterSec));
+    setSendBlocked(true);
     setError(otpWaitText(t, err));
+  }
+
+  // The number or its dial code changed: answers still out belong to the old number, and its
+  // block does not hold the new one.
+  function numberChanged() {
+    sendGate.edit();
+    setSendBlocked(false);
   }
 
   function changePhone(value: string) {
     setPhone(value);
     setOfferCode(false);
     setError(null);
-    sendGate.edit();
+    numberChanged();
   }
 
   async function handleSendOtp() {
+    if (sendHeld) return;
     const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidContactPhone(phone);
     if (!valid) {
       setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'errors.contact_phone_invalid'));
@@ -236,6 +251,7 @@ export default function LoginPage() {
       if (!sendGate.current(ticket)) return;
       setStep('otp');
       setCodeJustSent(true);
+      setSendBlocked(false);
       holdResend(60);
     } catch (err) {
       if (isRateLimitError(err)) {
@@ -306,6 +322,7 @@ export default function LoginPage() {
       // "Cambiar número" was tapped while this resend was out: it belongs to the old number.
       if (!sendGate.current(ticket)) return;
       setCodeJustSent(true);
+      setSendBlocked(false);
       holdResend(60);
       // Inline confirmation (parity con el toast "Código reenviado" móvil).
       setResendConfirm(true);
@@ -459,7 +476,7 @@ export default function LoginPage() {
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <select
                     value={dialCode}
-                    onChange={(e) => { setDialCode(e.target.value); sendGate.edit(); }}
+                    onChange={(e) => { setDialCode(e.target.value); numberChanged(); }}
                     className="input-base"
                     style={{ width: 'auto', fontSize: '1rem', fontWeight: 600 }}
                     aria-label={t('auth.dial_code', { defaultValue: 'Código de país' })}
@@ -496,9 +513,14 @@ export default function LoginPage() {
                 </>
               )}
             </div>
-            {/* Never off because of the number: a tap says what is wrong with it. */}
-            <button onClick={handleSendOtp} disabled={loading} style={btnStyle(!loading)}>
-              {loading ? t('auth.sending') : t('auth.send_code')}
+            {/* Never off because of what the number says: a tap says what is wrong with it.
+                Off only while a 429 for this same number holds it. */}
+            <button onClick={handleSendOtp} disabled={loading || sendHeld} style={btnStyle(!loading && !sendHeld)}>
+              {loading
+                ? t('auth.sending')
+                : sendHeld
+                  ? `${t('auth.send_code')} (${formatOtpCountdown(resendTimer)})`
+                  : t('auth.send_code')}
             </button>
             {offerCode && (
               <button

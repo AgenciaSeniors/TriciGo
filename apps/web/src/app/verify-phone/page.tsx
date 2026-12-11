@@ -10,6 +10,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { authService, getSupabaseClient, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import {
+  createOtpSendGate,
   formatOtpCountdown,
   hasOwnCountryCode,
   isValidContactPhone,
@@ -41,6 +42,10 @@ export default function VerifyPhonePage() {
   // After a 429 the number gets no new code for a while, but one from an earlier
   // send can still be valid: offer the code step, as the login does.
   const [offerCode, setOfferCode] = useState(false);
+  // Ties each answer of the code send to the number on screen. The field stays editable while a
+  // send is out: a late answer for the old number must not show its message, its offer or its
+  // wait for the new one (same gate as the logins).
+  const [sendGate] = useState(createOtpSendGate);
   // The form waits for the profile: an account that has its phone never sees it.
   const [needsPhone, setNeedsPhone] = useState(false);
 
@@ -72,6 +77,7 @@ export default function VerifyPhonePage() {
     setPhone(DEMO_MODE ? value : withoutCubanCode(value));
     setOfferCode(false);
     setError(null);
+    sendGate.edit();
   }
 
   async function handleSendCode() {
@@ -82,13 +88,17 @@ export default function VerifyPhonePage() {
     }
     const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeContactPhone(phone);
     setNormalizedPhone(normalized);
+    const ticket = sendGate.send();
     setLoading(true);
     setError(null);
     try {
       await authService.linkPhone(normalized);
+      // The number was edited while this send was out: stay on the number for the new one.
+      if (!sendGate.current(ticket)) return;
       setStep('otp');
       setResendTimer(60);
     } catch (err) {
+      if (!sendGate.current(ticket)) return;
       if (isRateLimitError(err)) {
         setResendTimer(otpResendSeconds(err.retryAfterSec));
         setOfferCode(true);
@@ -138,10 +148,14 @@ export default function VerifyPhonePage() {
   async function handleResend() {
     if (resendTimer > 0) return;
     setError(null);
+    const ticket = sendGate.send();
     try {
       await authService.linkPhone(normalizedPhone || normalizeContactPhone(phone));
+      // "Cambiar número" was tapped while this resend was out: it belongs to the old number.
+      if (!sendGate.current(ticket)) return;
       setResendTimer(60);
     } catch (err) {
+      if (!sendGate.current(ticket)) return;
       if (isRateLimitError(err)) {
         setResendTimer(otpResendSeconds(err.retryAfterSec));
         setError(otpWaitText(t, err));
@@ -202,7 +216,7 @@ export default function VerifyPhonePage() {
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <select
                   value={dialCode}
-                  onChange={(e) => setDialCode(e.target.value)}
+                  onChange={(e) => { setDialCode(e.target.value); sendGate.edit(); }}
                   className="input-base"
                   style={{ width: 'auto', fontSize: '1rem', fontWeight: 600 }}
                   aria-label={t('auth.dial_code', { defaultValue: 'Código de país' })}
@@ -299,7 +313,7 @@ export default function VerifyPhonePage() {
             </button>
             <button
               type="button"
-              onClick={() => { setStep('phone'); setOtp(''); setError(null); }}
+              onClick={() => { setStep('phone'); setOtp(''); setError(null); sendGate.edit(); }}
               style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem' }}
             >
               ← {t('auth.change_phone', { defaultValue: 'Cambiar número' })}

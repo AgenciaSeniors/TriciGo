@@ -11,6 +11,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import {
+  createOtpSendGate,
   formatOtpCountdown,
   hasOwnCountryCode,
   isValidContactPhone,
@@ -57,11 +58,16 @@ export default function VerifyPhoneScreen() {
   // After a 429 the number gets no new code for a while, but one from an earlier
   // send can still be valid: offer the code step, as the login does.
   const [offerCode, setOfferCode] = useState(false);
+  // Ties each answer of the code send to the number on screen. The field stays editable while a
+  // send is out: a late answer for the old number must not show its message, its offer or its
+  // wait for the new one (same gate as the login).
+  const [otpGate] = useState(createOtpSendGate);
 
   const changePhone = (v: string) => {
     setPhone(DEMO_MODE ? v : withoutCubanCode(v));
     setOfferCode(false);
     if (error) setError('');
+    otpGate.edit();
   };
 
   // The name captured from the Apple credential is written right after the
@@ -98,13 +104,17 @@ export default function VerifyPhoneScreen() {
       ? normalizeDemoPhone(phone, dialCode)
       : normalizeContactPhone(phone);
     setNormalizedPhone(normalized);
+    const ticket = otpGate.send();
     setLoading(true);
     try {
       // Link phone to the current OAuth account (sends OTP)
       await authService.linkPhone(normalized);
+      // The number was edited while this send was out: stay on the number for the new one.
+      if (!otpGate.current(ticket)) return;
       setStep('otp');
       setResendTimer(60);
     } catch (err) {
+      if (!otpGate.current(ticket)) return;
       if (isRateLimitError(err)) {
         setResendTimer(otpResendSeconds(err.retryAfterSec));
         setOfferCode(true);
@@ -157,8 +167,11 @@ export default function VerifyPhoneScreen() {
   };
 
   const handleResend = async () => {
+    const ticket = otpGate.send();
     try {
       await authService.linkPhone(normalizedPhone);
+      // "Cambiar número" was tapped while this resend was out: it belongs to the old number.
+      if (!otpGate.current(ticket)) return;
       setResendTimer(60);
       // UX: mirrors verify-otp + driver R5 — silent resend makes the
       // user wonder if the send actually fired.
@@ -170,6 +183,7 @@ export default function VerifyPhoneScreen() {
         visibilityTime: 2500,
       });
     } catch (err) {
+      if (!otpGate.current(ticket)) return;
       if (isRateLimitError(err)) {
         setResendTimer(otpResendSeconds(err.retryAfterSec));
         setError(otpWaitText(t, err));
@@ -256,7 +270,7 @@ export default function VerifyPhoneScreen() {
                       {DEMO_DIAL_CODES.map((d) => (
                         <Pressable
                           key={d.code}
-                          onPress={() => { setDialCode(d.code); setDialPickerOpen(false); }}
+                          onPress={() => { setDialCode(d.code); setDialPickerOpen(false); otpGate.edit(); }}
                           style={({ pressed }) => ({
                             flexDirection: 'row',
                             alignItems: 'center',
@@ -380,7 +394,7 @@ export default function VerifyPhoneScreen() {
               <Button
                 title={t('auth.change_phone', { defaultValue: 'Cambiar número' })}
                 variant="ghost"
-                onPress={() => { setStep('phone'); setCode(''); setError(''); }}
+                onPress={() => { setStep('phone'); setCode(''); setError(''); otpGate.edit(); }}
                 className="mt-2"
                 fullWidth
               />

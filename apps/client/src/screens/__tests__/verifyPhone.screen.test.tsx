@@ -1,11 +1,12 @@
 // ============================================================
 // Rider "verify your phone" (app/(auth)/verify-phone.tsx), where an account made
 // with Google or Apple adds its number: a number from another country (TG-130),
-// and what the screen says when no code is sent.
+// and what the screen says when no code is sent. An answer that arrives after the
+// number was edited belongs to the old number and changes nothing (Codex review of #1441).
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { advance, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
   json,
@@ -34,6 +35,16 @@ beforeEach(async () => {
 async function sendCodeFor(phone: string) {
   await typeInto(getField(PHONE_FIELD), phone);
   await press(getButton(SEND));
+}
+
+/** The next send-sms-otp stays out until the test answers it. */
+function holdNextSend(): (response: Response) => Promise<void> {
+  let answer!: (response: Response) => void;
+  backend.onFunction('send-sms-otp', () => new Promise<Response>((resolve) => { answer = resolve; }));
+  return async (response) => {
+    answer(response);
+    await flush();
+  };
 }
 
 describe('rider verify-phone', () => {
@@ -96,5 +107,33 @@ describe('rider verify-phone', () => {
     expect(queryAllButtons(OFFER())).toHaveLength(0);
     expect(screenText()).not.toContain(tr('auth.foreign_codes_used_up_hours', { count: 2 }));
     expect(screenText()).toContain('+53');
+  });
+
+  it('a late 429 for the number before an edit shows no message, no offer and no wait for the new one', async () => {
+    await renderScreen(VerifyPhoneScreen);
+    const answer = holdNextSend();
+    await sendCodeFor('+447700900123');
+    await typeInto(getField(PHONE_FIELD), '50000001');
+    await answer(rateLimitedResponse(7_200, 'foreign_daily_cap'));
+
+    expect(screenText()).not.toContain(tr('auth.foreign_codes_used_up_hours', { count: 2 }));
+    expect(queryAllButtons(OFFER())).toHaveLength(0);
+    expect(getField(PHONE_FIELD).value).toBe('50000001');
+
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await press(getButton(SEND));
+    expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: '+447700900123' }, { phone: '+5350000001' }]);
+    expect(getButton(/Reenviar código/).textContent).toContain('1:00');
+  });
+
+  it('a late answer that went through does not open the code step for the number before', async () => {
+    await renderScreen(VerifyPhoneScreen);
+    const answer = holdNextSend();
+    await sendCodeFor('+447700900123');
+    await typeInto(getField(PHONE_FIELD), '50000001');
+    await answer(smsSentResponse());
+
+    expect(getField(PHONE_FIELD).value).toBe('50000001');
+    expect(() => getField('000000')).toThrow();
   });
 });
