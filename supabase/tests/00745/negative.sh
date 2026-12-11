@@ -93,5 +93,13 @@ expect_fail_edited "N13 review notes clients can write"   "s/^GRANT SELECT ON pu
 
 expect_fail "N14 a review note left on the vehicle row"   "SET ROLE postgres; ALTER TABLE public.vehicles ADD COLUMN review_reason text;"   "vehicles keeps a review note that passengers could read"
 
+expect_fail "N15 a Moto Deportiva pilot online with a Confort stops the migration" \
+  "UPDATE public.driver_profiles SET is_online = true WHERE id = 'b0000000-0000-4000-8000-000000000012';" \
+  "Moto Deportiva pilots online with a vehicle that is not a moto: b0000000-0000-4000-8000-000000000012"
+
+expect_fail_edited "N16 the pilots' trigger missing" \
+  "s/^CREATE OR REPLACE TRIGGER moto_deportiva_pilots_need_moto\$/CREATE OR REPLACE TRIGGER pilots_other_name/" \
+  "a trigger is missing or disabled"
+
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 exit $failed
