@@ -17,9 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { asScreenText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { installServerClock } from '@tricigo/api';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { formatArrivalTime, haversineDistance, setClockSource, type GeoPoint, type TripRoute } from '@tricigo/utils';
+import { formatArrivalTime, haversineDistance, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -371,18 +370,19 @@ describe('during the trip, as the review of #1390 found it', () => {
 });
 
 // Since 2026-11-01 many phones in Cuba are set an hour ahead by hand: the clock
-// looks right, but the phone's UTC is an hour ahead of the server's.
+// looks right, but the phone's UTC is an hour ahead of the server's. The times the
+// rider sees follow the phone's clock (decided 2026-12-10); what only the server
+// knows, such as how old the driver's position is, comes from the server.
 describe('on a phone set an hour ahead (R9-04)', () => {
   const HOUR = 60 * 60_000;
   const serverNow = () => Date.now() - HOUR;
 
   beforeEach(() => {
-    installServerClock(); // what app/_layout.tsx does at startup
+    // An answer said the server's time: serverNowMs() has learnt the hour.
     noteServerDate(new Date(serverNow()).toUTCString(), Date.now());
   });
   afterEach(() => {
     resetServerClock();
-    setClockSource(null);
   });
 
   // The driver's phone writes the date of each point; it may be an hour ahead as well. The server
@@ -411,13 +411,13 @@ describe('on a phone set an hour ahead (R9-04)', () => {
     30_000,
   );
 
-  it('the arrival time is the server\'s, not an hour later', async () => {
+  it("the arrival time is the phone's, even with the server's clock an hour behind", async () => {
     mapbox.toDropoffMin = 9;
     await startAt('in_progress', point(3));
     await waitFor(() => expect(screenText()).toContain('~9 min'), 3000);
     const at = (ms: number) => [0, 1].map((late) => asScreenText(formatArrivalTime(9, new Date(ms - late * 60_000))));
-    expect(at(serverNow()).some((time) => screenText().includes(time))).toBe(true);
-    expect(at(Date.now()).some((time) => screenText().includes(time))).toBe(false);
+    expect(at(Date.now()).some((time) => screenText().includes(time))).toBe(true);
+    expect(at(serverNow()).some((time) => screenText().includes(time))).toBe(false);
   }, 15_000);
 });
 
