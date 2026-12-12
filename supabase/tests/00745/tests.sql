@@ -1014,11 +1014,12 @@ BEGIN
   IF (SELECT type::text || ':' || is_active FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000f41') <> 'moto:true' THEN
     PERFORM rehearsal.fail('T24f-g he still works with his moto');
   END IF;
-  -- Nor can an admin move another account's Confort into his, after taking his moto off.
+  -- Nor can an admin move another account's Confort into his, after taking his moto off: no vehicle
+  -- changes account (T25).
   v := rehearsal.run_as(NULL, $q$
     UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000f41';
     UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f24' WHERE id = 'c0000000-0000-4000-8000-000000000007'$q$);
-  IF v <> 'pilot_needs_moto' THEN
+  IF v <> 'vehicle_owner_locked' THEN
     PERFORM rehearsal.fail('T24j online, a Confort moved into his account is refused', v);
   END IF;
   IF (SELECT driver_id FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000007') <> 'b0000000-0000-4000-8000-000000000006' THEN
@@ -1040,7 +1041,7 @@ BEGIN
 END
 $t$;
 
--- T25 a vehicle moved into an online account obeys the one-account rule of its plate ---------------
+-- T25 a vehicle never changes account, whoever writes -------------------------------------------
 DO $t$
 DECLARE v text;
 BEGIN
@@ -1056,97 +1057,102 @@ BEGIN
     ('b0000000-0000-4000-8000-000000000f27', 'a0000000-0000-4000-8000-000000000f27', 'approved', now());
   INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, review_status) VALUES
     ('c0000000-0000-4000-8000-000000000f51', 'b0000000-0000-4000-8000-000000000f25', 'auto', 'K252525', true, 'approved'),
-    ('c0000000-0000-4000-8000-000000000f52', 'b0000000-0000-4000-8000-000000000f26', 'auto', 'K252525', true, 'approved'),
+    ('c0000000-0000-4000-8000-000000000f52', 'b0000000-0000-4000-8000-000000000f26', 'auto', 'K252525', false, 'rejected'),
     ('c0000000-0000-4000-8000-000000000f53', 'b0000000-0000-4000-8000-000000000f27', 'moto', 'K272727', true, 'approved');
-  UPDATE public.vehicles SET plate_key = 'K252525'
-   WHERE id IN ('c0000000-0000-4000-8000-000000000f51', 'c0000000-0000-4000-8000-000000000f52');
-  -- Tomás and Rita go online. An admin takes Rita's moto off and moves Ursula's auto into her account.
+  INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, review_status, removed_at) VALUES
+    ('c0000000-0000-4000-8000-000000000f54', 'b0000000-0000-4000-8000-000000000f26', 'moto', 'K262626', false, 'pending', now());
+  UPDATE public.vehicles SET plate_key = 'K252525' WHERE id = 'c0000000-0000-4000-8000-000000000f51';
+  INSERT INTO public.vehicle_review_notes (vehicle_id, driver_id, review_reason)
+  VALUES ('c0000000-0000-4000-8000-000000000f52', 'b0000000-0000-4000-8000-000000000f26', 'La circulación no se lee');
+  -- Tomás and Rita are online. Nobody moves Ursula's auto into Rita's account: an admin, a write
+  -- without a JWT, a write inside an internal function, or the driver himself.
   v := rehearsal.run_as(NULL, $q$
     UPDATE public.driver_profiles SET is_online = true
      WHERE id IN ('b0000000-0000-4000-8000-000000000f25', 'b0000000-0000-4000-8000-000000000f27')$q$);
   IF v <> 'ok' THEN
     PERFORM rehearsal.fail('T25 setup: Tomás and Rita online', v);
   END IF;
-  v := rehearsal.run_as(NULL, $q$
-    UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000f53';
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000001', $q$
     UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f27' WHERE id = 'c0000000-0000-4000-8000-000000000f52'$q$);
-  IF v <> 'vehicle_in_use_elsewhere' THEN
-    PERFORM rehearsal.fail('T25a a vehicle whose plate is online elsewhere cannot be moved into an online account', v);
+  IF v <> 'vehicle_owner_locked' THEN
+    PERFORM rehearsal.fail('T25a an admin cannot move a vehicle into another account', v);
   END IF;
-  IF (SELECT count(*) FROM public.vehicles v JOIN public.driver_profiles d ON d.id = v.driver_id
-       WHERE v.plate_key = 'K252525' AND v.is_active AND d.is_online) <> 1 THEN
-    PERFORM rehearsal.fail('T25b one account online with the plate');
-  END IF;
-  -- With Tomás offline, the move goes through.
-  PERFORM rehearsal.run_as(NULL, $q$
-    UPDATE public.driver_profiles SET is_online = false WHERE id = 'b0000000-0000-4000-8000-000000000f25'$q$);
   v := rehearsal.run_as(NULL, $q$
-    UPDATE public.vehicles SET is_active = false WHERE id = 'c0000000-0000-4000-8000-000000000f53';
     UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f27' WHERE id = 'c0000000-0000-4000-8000-000000000f52'$q$);
-  IF v <> 'ok' THEN
-    PERFORM rehearsal.fail('T25c with nobody else online with the plate, the move goes through', v);
+  IF v <> 'vehicle_owner_locked' THEN
+    PERFORM rehearsal.fail('T25b nor a write without a JWT', v);
+  END IF;
+  v := rehearsal.run_as(NULL, $q$
+    SELECT set_config('app.vehicles_internal', '1', true);
+    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f27' WHERE id = 'c0000000-0000-4000-8000-000000000f52'$q$);
+  IF v <> 'vehicle_owner_locked' THEN
+    PERFORM rehearsal.fail('T25c nor a write inside an internal function', v);
+  END IF;
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f27' WHERE id = 'c0000000-0000-4000-8000-000000000f54'$q$);
+  IF v <> 'vehicle_owner_locked' THEN
+    PERFORM rehearsal.fail('T25d nor a removed vehicle', v);
+  END IF;
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000f26', $q$
+    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f27' WHERE id = 'c0000000-0000-4000-8000-000000000f52'$q$);
+  IF v <> 'vehicle_owner_locked' THEN
+    PERFORM rehearsal.fail('T25e nor the driver himself', v);
+  END IF;
+  IF (SELECT count(*) FROM public.vehicles
+       WHERE id IN ('c0000000-0000-4000-8000-000000000f52', 'c0000000-0000-4000-8000-000000000f54')
+         AND driver_id = 'b0000000-0000-4000-8000-000000000f26') <> 2 THEN
+    PERFORM rehearsal.fail('T25f Ursula keeps her vehicles');
+  END IF;
+  -- Her rejection note stays hers: Rita reads nothing of it.
+  IF rehearsal.run_as('a0000000-0000-4000-8000-000000000f27', $q$
+       DO $x$ BEGIN IF EXISTS (SELECT 1 FROM public.vehicle_review_notes
+                               WHERE vehicle_id = 'c0000000-0000-4000-8000-000000000f52') THEN
+         RAISE EXCEPTION 'rita reads the note'; END IF; END $x$$q$) <> 'ok' THEN
+    PERFORM rehearsal.fail('T25g another account reads nothing of the note');
   END IF;
 END
 $t$;
 
--- T26 a vehicle an admin moves into another account, or a removal he undoes, obeys the limit of 3 -
+-- T26 a removal an admin undoes obeys the limit of 3 -------------------------------------------------
 DO $t$
 DECLARE v text;
 BEGIN
   IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T26 (no migration)'); RETURN; END IF;
-  -- Vera has 3 vehicles and a removed one; Walter has a moto and a triciclo in review.
+  -- Vera has 3 vehicles and a removed one.
   INSERT INTO public.users (id, role, full_name, phone) VALUES
-    ('a0000000-0000-4000-8000-000000000f28', 'driver', 'Vera Tres', '+5350000128'),
-    ('a0000000-0000-4000-8000-000000000f29', 'driver', 'Walter Moto', '+5350000129');
+    ('a0000000-0000-4000-8000-000000000f28', 'driver', 'Vera Tres', '+5350000128');
   INSERT INTO public.driver_profiles (id, user_id, status, approved_at) VALUES
-    ('b0000000-0000-4000-8000-000000000f28', 'a0000000-0000-4000-8000-000000000f28', 'approved', now()),
-    ('b0000000-0000-4000-8000-000000000f29', 'a0000000-0000-4000-8000-000000000f29', 'approved', now());
+    ('b0000000-0000-4000-8000-000000000f28', 'a0000000-0000-4000-8000-000000000f28', 'approved', now());
   INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, review_status) VALUES
     ('c0000000-0000-4000-8000-000000000fa1', 'b0000000-0000-4000-8000-000000000f28', 'moto', 'M282801', true, 'approved'),
     ('c0000000-0000-4000-8000-000000000fa2', 'b0000000-0000-4000-8000-000000000f28', 'moto', 'M282802', false, 'pending'),
-    ('c0000000-0000-4000-8000-000000000fa3', 'b0000000-0000-4000-8000-000000000f28', 'triciclo', 'T282803', false, 'pending'),
-    ('c0000000-0000-4000-8000-000000000fb1', 'b0000000-0000-4000-8000-000000000f29', 'moto', 'M292901', true, 'approved'),
-    ('c0000000-0000-4000-8000-000000000fb2', 'b0000000-0000-4000-8000-000000000f29', 'triciclo', 'T292902', false, 'pending');
+    ('c0000000-0000-4000-8000-000000000fa3', 'b0000000-0000-4000-8000-000000000f28', 'triciclo', 'T282803', false, 'pending');
   INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, review_status, removed_at) VALUES
     ('c0000000-0000-4000-8000-000000000fa4', 'b0000000-0000-4000-8000-000000000f28', 'moto', 'M282804', false, 'pending', now());
   v := rehearsal.run_as('a0000000-0000-4000-8000-000000000001', $q$
-    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f28'
-     WHERE id = 'c0000000-0000-4000-8000-000000000fb2'$q$);
-  IF v <> 'vehicle_limit' THEN
-    PERFORM rehearsal.fail('T26a an admin cannot move a vehicle into an account that has 3', v);
-  END IF;
-  v := rehearsal.run_as(NULL, $q$
-    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f28'
-     WHERE id = 'c0000000-0000-4000-8000-000000000fb2'$q$);
-  IF v <> 'vehicle_limit' THEN
-    PERFORM rehearsal.fail('T26b the move is refused without a JWT too', v);
-  END IF;
-  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000001', $q$
     UPDATE public.vehicles SET removed_at = NULL WHERE id = 'c0000000-0000-4000-8000-000000000fa4'$q$);
   IF v <> 'vehicle_limit' THEN
-    PERFORM rehearsal.fail('T26c an admin cannot undo a removal past the limit', v);
+    PERFORM rehearsal.fail('T26a an admin cannot undo a removal past the limit', v);
+  END IF;
+  v := rehearsal.run_as(NULL, $q$
+    UPDATE public.vehicles SET removed_at = NULL WHERE id = 'c0000000-0000-4000-8000-000000000fa4'$q$);
+  IF v <> 'vehicle_limit' THEN
+    PERFORM rehearsal.fail('T26b nor a write without a JWT', v);
   END IF;
   IF (SELECT count(*) FROM public.vehicles
        WHERE driver_id = 'b0000000-0000-4000-8000-000000000f28' AND removed_at IS NULL) <> 3 THEN
-    PERFORM rehearsal.fail('T26d Vera keeps 3 vehicles');
+    PERFORM rehearsal.fail('T26c Vera keeps 3 vehicles');
   END IF;
-  -- A removed vehicle moved into her account does not count; after she removes one, the move goes through.
-  v := rehearsal.run_as(NULL, $q$
-    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f29'
-     WHERE id = 'c0000000-0000-4000-8000-000000000fa4'$q$);
-  IF v <> 'ok' THEN
-    PERFORM rehearsal.fail('T26e a removed vehicle moves without counting', v);
-  END IF;
+  -- After she removes one, undoing the other removal goes through.
   v := rehearsal.call_as('a0000000-0000-4000-8000-000000000f28', $q$
     SELECT public.remove_my_vehicle('c0000000-0000-4000-8000-000000000fa3')$q$);
   IF v NOT LIKE '%"removed": true%' THEN
     PERFORM rehearsal.fail('T26 setup: Vera removes her triciclo', v);
   END IF;
   v := rehearsal.run_as('a0000000-0000-4000-8000-000000000001', $q$
-    UPDATE public.vehicles SET driver_id = 'b0000000-0000-4000-8000-000000000f28'
-     WHERE id = 'c0000000-0000-4000-8000-000000000fb2'$q$);
+    UPDATE public.vehicles SET removed_at = NULL WHERE id = 'c0000000-0000-4000-8000-000000000fa4'$q$);
   IF v <> 'ok' THEN
-    PERFORM rehearsal.fail('T26f with 2 vehicles, the move goes through', v);
+    PERFORM rehearsal.fail('T26d with 2 vehicles, the removal can be undone', v);
   END IF;
 END
 $t$;
