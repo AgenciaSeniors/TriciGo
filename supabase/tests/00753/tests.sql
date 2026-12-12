@@ -133,6 +133,65 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','',true);
 END $baseline_contracts$;
 
+-- Scheduled activation and cancellation use the same ten-minute dispatch window.
+-- These run on the baseline too, so none retains behavioral failures.
+DO $scheduled$
+DECLARE r uuid; d uuid; b uuid; v jsonb;
+BEGIN
+ UPDATE driver_profiles SET is_online=false;
+ r:=rehearsal.seed('searching');
+ UPDATE rides SET driver_id=NULL,is_scheduled=true,scheduled_at=now()+interval '5 minutes' WHERE id=r;
+ SELECT driver_profile_id INTO b FROM ride_offers WHERE ride_id=r AND status='expired';
+ UPDATE driver_profiles SET is_online=true WHERE id=b;
+ PERFORM activate_scheduled_rides();
+ PERFORM rehearsal.check('S11 scheduled activation at five minutes creates offers',
+   (SELECT status='searching' AND scheduled_notified AND dispatch_round=1 AND last_dispatched_at IS NOT NULL FROM rides WHERE id=r)
+   AND EXISTS(SELECT 1 FROM ride_offers WHERE ride_id=r AND driver_profile_id=b AND status='pending'));
+
+ UPDATE driver_profiles SET is_online=false;
+ r:=rehearsal.seed('searching');
+ UPDATE rides SET driver_id=NULL,is_scheduled=true,scheduled_at=now()+interval '2 hours' WHERE id=r;
+ SELECT driver_profile_id INTO b FROM ride_offers WHERE ride_id=r AND status='expired';
+ UPDATE driver_profiles SET is_online=true WHERE id=b;
+ v:=dispatch_ride(r);
+ PERFORM rehearsal.check('S11 scheduled dispatch at two hours defers',
+   v->>'success'='true' AND v->>'deferred'='scheduled' AND (v->>'offers_created')::int=0
+   AND (SELECT dispatch_round=0 AND last_dispatched_at IS NULL FROM rides WHERE id=r)
+   AND NOT EXISTS(SELECT 1 FROM ride_offers WHERE ride_id=r AND status='pending'),v::text);
+
+ UPDATE driver_profiles SET is_online=false;
+ r:=rehearsal.seed();
+ UPDATE rides SET is_scheduled=true,scheduled_notified=true,scheduled_at=now()+interval '5 minutes' WHERE id=r;
+ SELECT driver_id INTO d FROM rides WHERE id=r;
+ SELECT driver_profile_id INTO b FROM ride_offers WHERE ride_id=r AND status='superseded';
+ UPDATE driver_profiles SET is_online=true WHERE id IN(d,b);
+ v:=rehearsal.cancel_driver(r,'too_far');
+ PERFORM rehearsal.check('S11 scheduled cancellation at five minutes redispatches',
+   v->>'redispatched'='true'
+   AND (SELECT status='searching' AND driver_id IS NULL AND scheduled_notified AND dispatch_round=1 AND last_dispatched_at IS NOT NULL FROM rides WHERE id=r)
+   AND EXISTS(SELECT 1 FROM ride_offers WHERE ride_id=r AND driver_profile_id=b AND status='pending')
+   AND NOT EXISTS(SELECT 1 FROM ride_offers WHERE ride_id=r AND driver_profile_id=d AND status='pending'),v::text);
+
+ UPDATE driver_profiles SET is_online=false;
+ -- Seed an accepted assignment directly: normal acceptance rejects a future scheduled ride.
+ r:=rehearsal.seed();
+ UPDATE rides SET is_scheduled=true,scheduled_notified=true,scheduled_at=now()+interval '2 hours' WHERE id=r;
+ SELECT driver_profile_id INTO b FROM ride_offers WHERE ride_id=r AND status='superseded';
+ UPDATE driver_profiles SET is_online=true WHERE id=b;
+ v:=rehearsal.cancel_driver(r,'too_far');
+ PERFORM activate_scheduled_rides();
+ PERFORM rehearsal.check('S11 scheduled cancellation at two hours rearms activation without dispatch',
+   v->>'redispatched'='true'
+   AND (SELECT status='searching' AND driver_id IS NULL AND scheduled_notified=false AND dispatch_round=0 AND last_dispatched_at IS NULL FROM rides WHERE id=r)
+   AND NOT EXISTS(SELECT 1 FROM ride_offers WHERE ride_id=r AND status='pending'),v::text);
+ UPDATE rides SET scheduled_at=now()+interval '5 minutes' WHERE id=r;
+ PERFORM activate_scheduled_rides();
+ PERFORM rehearsal.check('S11 deferred cancellation activates when the window opens',
+   (SELECT status='searching' AND scheduled_notified AND dispatch_round=1 AND last_dispatched_at IS NOT NULL FROM rides WHERE id=r)
+   AND EXISTS(SELECT 1 FROM ride_offers WHERE ride_id=r AND driver_profile_id=b AND status='pending'));
+ UPDATE driver_profiles SET is_online=false;
+END $scheduled$;
+
 SELECT to_regclass('public.ride_driver_exclusions') IS NOT NULL AS installed \gset
 \if :installed
 DO $more$
@@ -264,7 +323,7 @@ BEGIN
  PERFORM rehearsal.check('S17 both cancellations remain listed',(SELECT count(*) FROM admin_driver_cancellations(p_days=>30,p_limit=>500) z WHERE z.ride_id=r)=2);
  PERFORM set_config('request.jwt.claim.sub','',true);
  -- Future activation and orphan cleanup preserve the returned search and do not create offers.
- r:=rehearsal.seed();UPDATE rides SET is_scheduled=true,scheduled_at=now()+interval '5 minutes' WHERE id=r;
+ r:=rehearsal.seed();UPDATE rides SET is_scheduled=true,scheduled_at=now()+interval '2 hours' WHERE id=r;
  v:=rehearsal.cancel_driver(r,'too_far');PERFORM activate_scheduled_rides();PERFORM cleanup_orphan_searching_rides();
  PERFORM rehearsal.check('S11 activation and reaper preserve future ride',(SELECT status='searching' AND last_dispatched_at IS NULL AND dispatch_round=0 FROM rides WHERE id=r));
  -- Legacy calls deliberately retain the previous race semantics after a driver's release.

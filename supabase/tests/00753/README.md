@@ -19,6 +19,12 @@ the repository chain. `live-bodies.sql` checks them in `rehearsal.body_inventory
 inventory pins all final bodies, including the passenger overload and notice trigger.
 Unknown bodies and the pre-00726 cancel body must abort without partial schema/function edits.
 
+Scheduled rides share `activate_scheduled_rides`' ten-minute dispatch window. Functional
+assertions cover activation at five minutes, direct dispatch deferral at two hours, driver
+cancellation at five minutes with new offers, and an accepted two-hour fixture whose
+cancellation returns it to searching without offers and resets `scheduled_notified` to false.
+The column guard remains unchanged: it already permits that server-side notification reset.
+
 The state transition and column guards, vehicle/finish reset, dispatch, matching with TG-64
 pauses, reclaim, offer counters, offer/reoffer pushes and ride push/SMS bodies are real
 repository dependencies. The unmodified generic driver status RPC is included too: the new FSM edges cannot
@@ -40,5 +46,9 @@ guarantee requires both 00753 and a caller that sends the displayed three-field 
 The panel's accepted denominator still reflects current assignments; this change does not
 reconstruct historical assignment events.
 
-Execution status: authored in the restricted implementation session; SQL execution belongs to
-the orchestration session. No database, migration application or deployment was run here.
+Execution status: both runner commands were attempted in the restricted implementation session,
+but stopped before creating a database because `/usr/lib/postgresql/16/bin/psql` was missing.
+SQL assertions, repeat application, CRLF and concurrency checks remain for the orchestration
+session. Final dispatch/cancel hashes were recomputed offline from the exact dependency bodies
+and patch anchors, including a check that the same calculation reproduces the previous hashes.
+No database, migration application or deployment was run here.

@@ -1433,8 +1433,8 @@ END; $function$;
 
 CREATE TABLE rehearsal.body_inventory(signature text PRIMARY KEY,starting_md5 text,final_md5 text NOT NULL);
 INSERT INTO rehearsal.body_inventory VALUES
- ('public.cancel_ride(uuid,text)','e76dcf712e7a037d39ac3cc806af8b57','e0fdd6700a2d3a4d60b991ccb7d33ed8'),
- ('public.dispatch_ride(uuid,integer)','36b69c9e4c3cb6235d780e41099ea150','f0f2e3c03897ae084ed683407ef50930'),
+ ('public.cancel_ride(uuid,text)','e76dcf712e7a037d39ac3cc806af8b57','8556a6474d9be344070b1ef4df06022d'),
+ ('public.dispatch_ride(uuid,integer)','36b69c9e4c3cb6235d780e41099ea150','6ac19b4d0e78d2d52ea6dce74d4665f9'),
  ('public._reopen_ride_offers(uuid,uuid)','8ea4fb2ce9464d47564ea834fabe06dc','b3c929242d1d033321c1f613748f52e6'),
  ('public._reclaim_released_ride(uuid)','638c90286e1a40992a3e236014a0bf24','d831dbdfdd1b190baa9c2fc8a260f963'),
  ('public.admin_driver_cancellation_summary(integer)','b66aa68ef18e5036ed87128358ed0423','12a3966912b546f3c73ea6fe10e95f9b'),

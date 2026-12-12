@@ -43,9 +43,9 @@ END
 $patch$;
 
 
--- cancel_ride: e76dcf712e7a037d39ac3cc806af8b57 -> e0fdd6700a2d3a4d60b991ccb7d33ed8
+-- cancel_ride: e76dcf712e7a037d39ac3cc806af8b57 -> 8556a6474d9be344070b1ef4df06022d
 SELECT pg_temp.tg65_patch('public.cancel_ride(uuid,text)'::regprocedure,
- 'e76dcf712e7a037d39ac3cc806af8b57','e0fdd6700a2d3a4d60b991ccb7d33ed8',
+ 'e76dcf712e7a037d39ac3cc806af8b57','8556a6474d9be344070b1ef4df06022d',
  ARRAY[$old$  v_expect          jsonb := NULL;  -- 00726$old$,
 $old$  UPDATE rides SET
     status = 'canceled',
@@ -83,7 +83,10 @@ $new$  -- 00753: classify the supplied code under the ride lock, after the verdi
         canceled_at=NULL, canceled_by=NULL, cancellation_reason=NULL, cancellation_reason_code=NULL,
         driver_gps_status='healthy', driver_gps_unavailable_at=NULL,
         gps_override_requested_at=NULL, gps_override_confirmed_at=NULL, gps_check_distance_m=NULL,
-        driver_custom_rate_cup=NULL, proximity_pickup_notified_at=NULL
+        driver_custom_rate_cup=NULL, proximity_pickup_notified_at=NULL,
+        scheduled_notified=CASE WHEN COALESCE(v_ride.is_scheduled,false)
+          AND (v_ride.scheduled_at IS NULL OR v_ride.scheduled_at > now() + interval '10 minutes')
+          THEN false ELSE scheduled_notified END
       WHERE id=p_ride_id;
       PERFORM set_config('app.driver_cancel_redispatch_ride',COALESCE(v_previous_context,''),true);
     EXCEPTION WHEN OTHERS THEN
@@ -115,7 +118,7 @@ $new$  -- 00753: the original locked row still drives the rating and record abov
     PERFORM public._support_ride_push('cancel_ride',p_ride_id,v_ride.customer_id,
       'Buscando otro conductor','Tu conductor canceló. Buscamos otro.','ride',
       jsonb_build_object('reason','driver_canceled_redispatch'));
-    IF NOT COALESCE(v_ride.is_scheduled,false) OR v_ride.scheduled_at <= now() THEN
+    IF NOT COALESCE(v_ride.is_scheduled,false) OR v_ride.scheduled_at <= now() + interval '10 minutes' THEN
       BEGIN
         PERFORM public.dispatch_ride(p_ride_id);
       EXCEPTION WHEN OTHERS THEN
@@ -130,13 +133,13 @@ $new$    'driver_cancellation', v_dc  -- 00726
   ) || CASE WHEN v_redispatch THEN jsonb_build_object('status','searching','redispatched',true)
             ELSE '{}'::jsonb END;$new$]);
 
--- dispatch_ride: 36b69c9e4c3cb6235d780e41099ea150 -> f0f2e3c03897ae084ed683407ef50930
+-- dispatch_ride: 36b69c9e4c3cb6235d780e41099ea150 -> 6ac19b4d0e78d2d52ea6dce74d4665f9
 SELECT pg_temp.tg65_patch('public.dispatch_ride(uuid,integer)'::regprocedure,
- '36b69c9e4c3cb6235d780e41099ea150','f0f2e3c03897ae084ed683407ef50930',
+ '36b69c9e4c3cb6235d780e41099ea150','6ac19b4d0e78d2d52ea6dce74d4665f9',
  ARRAY[$old$  v_pickup_lat := ST_Y(v_ride.pickup_location::geometry);$old$,
 $old$  AND public._dispatch_same_test_world(v_ride.customer_id, fbd.user_id)$old$],
- ARRAY[$new$  -- 00753: all entry points, including retry and driver-online, respect the due time.
-  IF COALESCE(v_ride.is_scheduled,false) AND (v_ride.scheduled_at IS NULL OR v_ride.scheduled_at > now()) THEN
+ ARRAY[$new$  -- 00753: all entry points share activate_scheduled_rides' ten-minute window.
+  IF COALESCE(v_ride.is_scheduled,false) AND (v_ride.scheduled_at IS NULL OR v_ride.scheduled_at > now() + interval '10 minutes') THEN
     RETURN jsonb_build_object('success',true,'offers_created',0,'deferred','scheduled',
                               'dispatch_round',v_ride.dispatch_round);
   END IF;
@@ -325,8 +328,8 @@ DECLARE r record;v_owner oid;
 BEGIN
  SELECT proowner INTO v_owner FROM pg_proc WHERE oid='public.cancel_ride(uuid,text)'::regprocedure;
  FOR r IN SELECT * FROM (VALUES
- ('public.cancel_ride(uuid,text)','e0fdd6700a2d3a4d60b991ccb7d33ed8'),
- ('public.dispatch_ride(uuid,integer)','f0f2e3c03897ae084ed683407ef50930'),
+ ('public.cancel_ride(uuid,text)','8556a6474d9be344070b1ef4df06022d'),
+ ('public.dispatch_ride(uuid,integer)','6ac19b4d0e78d2d52ea6dce74d4665f9'),
  ('public._reopen_ride_offers(uuid,uuid)','b3c929242d1d033321c1f613748f52e6'),
  ('public._reclaim_released_ride(uuid)','d831dbdfdd1b190baa9c2fc8a260f963'),
  ('public.admin_driver_cancellation_summary(integer)','12a3966912b546f3c73ea6fe10e95f9b'),
