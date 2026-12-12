@@ -174,7 +174,7 @@ export {
   type ReferralCodePerformance,
 } from './services/marketing-stats.service';
 export { paymentService } from './services/payment.service';
-export { corporateService } from './services/corporate.service';
+export { corporateService, type CorporatePreferredPayment } from './services/corporate.service';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';

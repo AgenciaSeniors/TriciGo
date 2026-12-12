@@ -42,6 +42,7 @@ let failures: Partial<Record<Failure, QueryError>>;
 let registerRpcApplied: boolean;
 let rpcCalls: Array<{ fn: string; args: Row }>;
 let tablesWritten: string[];
+let updates: Array<{ table: string; row: Row; id: unknown }>;
 
 // The row register_corporate_account returns when it exists (00601).
 const serverAccount = {
@@ -141,6 +142,18 @@ function from(table: string) {
       returning = true;
       return builder;
     },
+    update: (row: Row) => {
+      tablesWritten.push(table);
+      const entry = { table, row, id: undefined as unknown };
+      updates.push(entry);
+      write = () => ({ data: [], error: null });
+      return {
+        eq: (_column: string, value: unknown) => {
+          entry.id = value;
+          return builder;
+        },
+      };
+    },
     single: () => {
       const result = run();
       if (result.error) return Promise.resolve(result);
@@ -190,6 +203,7 @@ beforeEach(() => {
   registerRpcApplied = true;
   rpcCalls = [];
   tablesWritten = [];
+  updates = [];
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -264,5 +278,29 @@ describe('corporateService.registerAccount before 00601 is applied', () => {
     await expect(corporateService.registerAccount(request)).rejects.toBe(CONNECTION_LOST);
 
     expect(db.corporate_accounts).toEqual([]);
+  });
+});
+
+// TG-134: the request form never offers "Tarjeta" any more, because no company
+// ride is paid by card (a company ride bills the corporate_cash wallet, 00625).
+describe('corporateService.submitClientRequest, preferred payment', () => {
+  function storedRequest() {
+    const update = updates.find((u) => u.table === 'corporate_accounts');
+    expect(update?.id).toBe(ACCOUNT);
+    return (JSON.parse(update!.row.suspended_reason as string) as { request: Row }).request;
+  }
+
+  it.each(['cash', 'tricicoin', 'mixed'] as const)('stores %s', async (payment) => {
+    await corporateService.submitClientRequest({ ...request, preferred_payment: payment });
+    expect(storedRequest().preferred_payment).toBe(payment);
+  });
+
+  it('stores nothing for "card", which an installed build can still send', async () => {
+    await corporateService.submitClientRequest({
+      ...request,
+      // @ts-expect-error 'card' is not a preferred payment any more
+      preferred_payment: 'card',
+    });
+    expect(storedRequest().preferred_payment).toBeNull();
   });
 });

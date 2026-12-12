@@ -20,6 +20,22 @@ import { readCorporateBalance } from './_corporate-balance';
 import { corporateServerRejection } from './_corporate-rides';
 import { AppError, ValidationError } from '../errors';
 
+/**
+ * How a company says it would like to pay in its request form. Only stored
+ * in the request notes; no ride is ever paid by card (a company ride always
+ * bills the company's corporate_cash wallet, 00625), so there is no 'card'.
+ */
+export type CorporatePreferredPayment = 'cash' | 'tricicoin' | 'mixed';
+
+const PREFERRED_PAYMENTS: readonly CorporatePreferredPayment[] = ['cash', 'tricicoin', 'mixed'];
+
+/** The stored choice, or null for anything else (an installed build still sends 'card'). */
+function preferredPaymentOrNull(value: unknown): CorporatePreferredPayment | null {
+  return PREFERRED_PAYMENTS.includes(value as CorporatePreferredPayment)
+    ? (value as CorporatePreferredPayment)
+    : null;
+}
+
 // PostgREST's signal that the database does not have the RPC. A generic
 // Postgres "function ... does not exist" (42883) is deliberately not matched:
 // it can come from inside the RPC body, and must surface.
@@ -682,7 +698,7 @@ export const corporateService = {
     estimated_rides_per_month?: number;
     operating_hours_start?: string;
     operating_hours_end?: string;
-    preferred_payment?: 'cash' | 'tricicoin' | 'mixed' | 'card';
+    preferred_payment?: CorporatePreferredPayment;
     requires_invoice?: boolean;
     comments?: string;
   }): Promise<CorporateAccount> {
@@ -703,7 +719,7 @@ export const corporateService = {
       sector: params.sector ?? null,
       employees_count_range: params.employees_count_range ?? null,
       estimated_rides_per_month: params.estimated_rides_per_month ?? null,
-      preferred_payment: params.preferred_payment ?? null,
+      preferred_payment: preferredPaymentOrNull(params.preferred_payment),
       requires_invoice: params.requires_invoice ?? false,
       comments: params.comments ?? null,
     };
