@@ -10,13 +10,14 @@ import React from 'react';
 import { View, Text as RNText } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark } from '@tricigo/theme';
+import { useTranslation } from '@tricigo/i18n';
 
 export interface WeatherChipProps {
   tempC: number;
   conditionCode: number;
   city: string | null;
   mode?: 'light' | 'dark';
-  /** What a screen reader says, in the app's language. Defaults to Spanish. */
+  /** What a screen reader says. Defaults to the temperature and the city, in the app's language. */
   accessibilityLabel?: string;
 }
 
@@ -33,6 +34,7 @@ function getIconName(code: number): keyof typeof Ionicons.glyphMap {
 }
 
 export function WeatherChip({ tempC, conditionCode, city, mode = 'light', accessibilityLabel }: WeatherChipProps) {
+  const { t } = useTranslation('common');
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   const iconName = getIconName(conditionCode);
 
@@ -49,7 +51,12 @@ export function WeatherChip({ tempC, conditionCode, city, mode = 'light', access
         borderWidth: 1,
         borderColor: tokens.line,
       }}
-      accessibilityLabel={accessibilityLabel ?? `${Math.round(tempC)} grados${city ? `, ${city}` : ''}`}
+      accessibilityLabel={
+        accessibilityLabel ??
+        (city
+          ? t('ui.weather_chip.a11y_city', { defaultValue: '{{temp}} grados, {{city}}', temp: Math.round(tempC), city })
+          : t('ui.weather_chip.a11y', { defaultValue: '{{temp}} grados', temp: Math.round(tempC) }))
+      }
     >
       <Ionicons name={iconName} size={14} color={tokens.accent.warm} />
       <RNText

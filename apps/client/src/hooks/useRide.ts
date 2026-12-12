@@ -9,7 +9,7 @@ import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
 import { startRideWatcher } from '@/hooks/rideWatcher';
@@ -25,7 +25,7 @@ const SEARCH_TIMEOUT_MS = RIDE_CONFIG.SEARCH_TIMEOUT_MS;
  * keeps each slug's object when it copies `allFareEstimates` or picks a service.
  */
 function promoEstimateOf(state: ReturnType<typeof useRideStore.getState>) {
-  return state.allFareEstimates?.[selectedFareSlug(state.draft)] ?? state.fareEstimate;
+  return selectedFareOf(state) ?? state.fareEstimate;
 }
 
 /**
@@ -235,7 +235,9 @@ export function useRideActions() {
         });
         if (!isCurrent()) return;
         setFare(slug, est);
-        if (isSelected(slug)) previewPartnerDiscount(est);
+        // The price on screen, which for a delivery is not the passenger quote (00725).
+        const shown = useRideStore.getState().fareEstimate;
+        if (isSelected(slug) && shown) previewPartnerDiscount(shown);
         answered = true;
         if (failed.size > 0) dropFares([...failed]);
       } catch (err) {
@@ -456,7 +458,7 @@ export function useRideActions() {
             Toast.show({
               type: 'error',
               text1: i18next.t('rider:ride.insufficient_balance_title', { defaultValue: 'Saldo insuficiente' }),
-              text2: i18next.t('rider:ride.insufficient_balance_msg', { defaultValue: 'No tienes suficiente TriciCoin para este viaje. Recarga tu wallet o cambia a efectivo.' }),
+              text2: i18next.t('rider:ride.insufficient_balance_msg', { defaultValue: 'No tienes suficiente TriciCoin para este viaje. Recarga tu billetera o cambia a efectivo.' }),
             });
             return;
           }
@@ -489,11 +491,11 @@ export function useRideActions() {
           if (bal.available < walletPart * 1.2) {
             isSubmittingRef.current = false;
             pendingRequestIdRef.current = null;
-            setError(i18next.t('rider:ride.insufficient_balance_mixed_msg', { defaultValue: 'No tienes suficiente saldo para la parte wallet del pago mixto. Ajusta el porcentaje o recarga tu wallet.' }));
+            setError(i18next.t('rider:ride.insufficient_balance_mixed_msg', { defaultValue: 'No tienes suficiente saldo para la parte del pago mixto que sale de tu billetera. Ajusta el porcentaje o recarga tu billetera.' }));
             Toast.show({
               type: 'error',
               text1: i18next.t('rider:ride.insufficient_balance_mixed_title', { defaultValue: 'Saldo insuficiente' }),
-              text2: i18next.t('rider:ride.insufficient_balance_mixed_msg', { defaultValue: 'No tienes suficiente saldo para la parte wallet del pago mixto. Ajusta el porcentaje o recarga tu wallet.' }),
+              text2: i18next.t('rider:ride.insufficient_balance_mixed_msg', { defaultValue: 'No tienes suficiente saldo para la parte del pago mixto que sale de tu billetera. Ajusta el porcentaje o recarga tu billetera.' }),
             });
             return;
           }
