@@ -1323,7 +1323,10 @@ export function useDriverRideActions() {
       if (nextStatus === 'completed') {
         completingRef.current = true;
         completingHere = true;
-        // Calculate actual duration from pickup_at
+        // Sent for the signature only: since 00744 the server measures the duration itself, from
+        // pickup_at to the arrival at the destination, and answers it (actual_duration_s). This one
+        // runs on the phone's clock, which can be an hour off; it is shown only when the server
+        // does not answer (a queued completion, a server without 00744).
         const pickupTime = activeTrip.pickup_at
           ? new Date(activeTrip.pickup_at).getTime()
           : activeTrip.accepted_at
@@ -1460,6 +1463,8 @@ export function useDriverRideActions() {
                     // shows the same "$X efectivo / $Y wallet" as the happy path.
                     wallet_amount_cup: fresh.wallet_amount_cup ?? 0,
                     cash_amount_cup: fresh.cash_amount_cup ?? 0,
+                    // TG-82: the duration the server stored (00744), not the phone's.
+                    actual_duration_s: fresh.actual_duration_s ?? null,
                     ride_version: fresh.version ?? null,
                   } as unknown as Awaited<ReturnType<typeof driverService.completeRide>>;
                   break;
@@ -1556,7 +1561,9 @@ export function useDriverRideActions() {
           // returns it — show THAT on the summary, not the locally-derived
           // value (in prod the local calc used to send the bare estimate).
           actual_distance_m: result.actual_distance_m ?? result.server_distance_m ?? actualDistanceM,
-          actual_duration_s: actualDurationS,
+          // TG-82 (00744): the duration the server measured. null when it cannot know it; a server
+          // without 00744 does not send the field, and then the phone's measure stays.
+          actual_duration_s: result.actual_duration_s !== undefined ? result.actual_duration_s : actualDurationS,
           // BUG-222: surface excess meters so TripCompleteView can show
           // the justification modal when the driver exceeded 1.3× estimate.
           excess_distance_uncharged_m: result.excess_distance_uncharged_m ?? 0,
