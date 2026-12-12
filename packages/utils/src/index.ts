@@ -219,11 +219,13 @@ export {
   canInviteToSplit,
   canWithdrawSplit,
   completedSplitBreakdown,
+  inviteeShareTrc,
 } from './fareSplit';
 export type {
   CompletedSplitStatus,
   CompletedSplitParticipant,
   CompletedSplitBreakdown,
+  InviteeFareInput,
 } from './fareSplit';
 export { isSilentPush } from './silentPush';
 export type { PushContentLike } from './silentPush';

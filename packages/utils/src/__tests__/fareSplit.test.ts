@@ -6,6 +6,7 @@ import {
   canInviteToSplit,
   canWithdrawSplit,
   completedSplitBreakdown,
+  inviteeShareTrc,
 } from '../fareSplit';
 
 describe('equalSplitSharePct — the share the server gives each invitee (00613)', () => {
@@ -239,5 +240,26 @@ describe('completedSplitBreakdown — the split card of a completed ride (00637)
         completedSplitBreakdown(4120, 0, [split()], { payment_method: 'tricicoin', cash_amount_cup: 500 }).requester,
       ).toEqual({ walletTrc: 2060, cashTrc: 0, status: 'paid' });
     });
+  });
+});
+
+describe('inviteeShareTrc — what the guest pays, from the invite card data (TG-84)', () => {
+  it('takes the discount off before splitting, like complete_ride_and_pay (00537)', () => {
+    // ROUND((2000 − 299) × 50 / 100) = ROUND(850.5) = 851, not 1,000.
+    expect(inviteeShareTrc({ estimated_fare_trc: 2000, estimated_fare_cup: 2000, discount_amount_cup: 299 }, 50)).toBe(851);
+  });
+
+  it('with no discount the net estimate is the fare', () => {
+    expect(inviteeShareTrc({ estimated_fare_trc: 2000, estimated_fare_cup: 2000, discount_amount_cup: 0 }, 50)).toBe(1000);
+  });
+
+  it('gives nothing from the gross estimate alone (get_my_split_invites, 00616)', () => {
+    expect(inviteeShareTrc({ estimated_fare_trc: 2000 }, 50)).toBeNull();
+    expect(inviteeShareTrc({ estimated_fare_trc: 2000, discount_amount_cup: null }, 50)).toBeNull();
+  });
+
+  it('gives nothing without a TRC fare', () => {
+    expect(inviteeShareTrc({ estimated_fare_trc: null, discount_amount_cup: 0 }, 50)).toBeNull();
+    expect(inviteeShareTrc(null, 50)).toBeNull();
   });
 });

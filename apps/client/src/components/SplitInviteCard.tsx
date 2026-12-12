@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api';
-import { formatTRC, riderExpectedFareTrc, splitAmountTrc } from '@tricigo/utils';
+import { formatTRC, inviteeShareTrc } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { colors } from '@tricigo/theme';
@@ -16,20 +16,6 @@ import type { SplitInvite } from '@tricigo/types';
 interface SplitInviteCardProps {
   /** Called after accepting or declining so parent can refresh */
   onAction?: () => void;
-}
-
-/**
- * What the guest pays, worked out like complete_ride_and_pay: the fare minus
- * the discount (00537), then ROUND(fare × share / 100). Only from a net
- * estimate: get_my_split_invites (00616) returns just the gross one, and an
- * amount from it would be more than the guest pays whenever the ride has a
- * promo. Without a net estimate the card shows the share and no amount.
- */
-function guestShareTrc(invite: SplitInvite): number | null {
-  const ride = invite.rides;
-  if (!ride || ride.discount_amount_cup == null) return null;
-  const fareTrc = riderExpectedFareTrc(ride);
-  return fareTrc ? splitAmountTrc(fareTrc, invite.share_pct) : null;
 }
 
 function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
@@ -124,7 +110,9 @@ function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
     <View className="mb-4">
       {invites.map((invite) => {
         const isProcessing = loading[invite.id] ?? false;
-        const estimatedShare = guestShareTrc(invite);
+        // Only from a net estimate (00537 splits the fare after the discount);
+        // get_my_split_invites (00616) sends the gross one, so today: null.
+        const estimatedShare = inviteeShareTrc(invite.rides, invite.share_pct);
 
         return (
           <Card key={invite.id} variant="filled" padding="md" className="mb-2 border border-primary-200 dark:border-primary-800 bg-primary-50 dark:bg-primary-900/20">

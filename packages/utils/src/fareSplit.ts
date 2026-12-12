@@ -11,6 +11,8 @@
  * of any invite left unanswered.
  */
 
+import { riderExpectedFareTrc } from './farePresentation';
+
 /** The share (%) each invitee gets when `participants` people split, requester included. */
 export function equalSplitSharePct(participants: number): number {
   if (!Number.isFinite(participants) || participants < 1) return 100;
@@ -24,6 +26,32 @@ export function splitAmountTrc(fareTrc: number, sharePct: number | string): numb
   const hundredths = Math.round(Number(sharePct) * 100);
   if (!Number.isFinite(hundredths) || hundredths <= 0) return 0;
   return Math.floor((fare * hundredths + 5000) / 10000);
+}
+
+/** The invite-card fields that can tell what the guest pays. */
+export interface InviteeFareInput {
+  estimated_fare_trc: number | null;
+  estimated_fare_cup?: number | null;
+  /** Absent when the server sent only the gross estimate. */
+  discount_amount_cup?: number | null;
+}
+
+/**
+ * What the guest of an invite pays, or null when the card cannot know it.
+ *
+ * complete_ride_and_pay takes the discount off the fare before it splits it
+ * (00537), so the amount comes only from a net estimate:
+ * ROUND((estimate − discount) × share / 100). get_my_split_invites (00616)
+ * returns just the gross estimate; from it alone this gives null, because
+ * the gross amount is more than the guest pays on any ride with a promo.
+ */
+export function inviteeShareTrc(
+  ride: InviteeFareInput | null | undefined,
+  sharePct: number | string,
+): number | null {
+  if (!ride || ride.discount_amount_cup == null) return null;
+  const fareTrc = riderExpectedFareTrc(ride);
+  return fareTrc ? splitAmountTrc(fareTrc, sharePct) : null;
 }
 
 /** What the requester pays: the fare minus every invitee's part, counting pending invites as accepted. */
