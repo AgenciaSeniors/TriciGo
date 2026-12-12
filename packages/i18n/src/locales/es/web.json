@@ -732,6 +732,12 @@
     "back_to_blog": "Volver al blog",
     "loading": "Cargando..."
   },
+  "not_found": {
+    "title": "No encontramos esta página",
+    "body": "Puede que el enlace esté mal escrito o que la página ya no exista.",
+    "home": "Ir al inicio",
+    "blog": "Ver el blog"
+  },
   "profile": {
     "loading": "Cargando...",
     "login_prompt": "Inicia sesión para ver tu perfil",

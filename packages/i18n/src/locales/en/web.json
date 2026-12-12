@@ -732,6 +732,12 @@
     "back_to_blog": "Back to blog",
     "loading": "Loading..."
   },
+  "not_found": {
+    "title": "We can't find this page",
+    "body": "The link may be misspelled, or the page may no longer exist.",
+    "home": "Go to the home page",
+    "blog": "View the blog"
+  },
   "profile": {
     "loading": "Loading...",
     "login_prompt": "Sign in to view your profile",
