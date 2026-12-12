@@ -120,7 +120,7 @@ const realRunner = (folder, target, { rc, passFirst = 0 }) => {
   return { ...r, calls: readFileSync(calls, 'utf8').split('\n').length - 1 };
 };
 // The template and the runners copied from it that tell a lost connection from a failed check.
-const RUNNERS = ['_template', '00693', '00694', '00695', '00696', '00698', '00699', '00702', '00739', '00740'];
+const RUNNERS = ['_template', '00693', '00694', '00695', '00696', '00698', '00699', '00702', '00725', '00739', '00740'];
 
 for (const folder of RUNNERS) {
   test(`${folder}/run.sh: only an error raised by tests.sql is a FAIL`, () => {
@@ -143,7 +143,8 @@ for (const folder of RUNNERS) {
   });
 }
 
-for (const folder of ['00698', '00699', '00702']) {
+// The CRLF copy is N1 of these runners, N6 of 00725's.
+for (const folder of ['00698', '00699', '00702', '00725']) {
   test(`${folder}/run.sh: the same rule on the second run of tests.sql, after the CRLF copy`, () => {
     const file = readdirSync(join(ROOT, 'supabase/migrations')).find((f) => f.startsWith(`${folder}_`));
     const migration = join(ROOT, 'supabase/migrations', file);
@@ -157,6 +158,6 @@ for (const folder of ['00698', '00699', '00702']) {
     const raised = realRunner(folder, migration, { rc: 3, passFirst: 1 });
     assert.equal(raised.calls, 2);
     assert.equal(raised.status, 1, raised.stdout + raised.stderr);
-    assert.match(raised.stdout, /^FAIL N1 tests\.sql raised an error after a CRLF copy$/m);
+    assert.match(raised.stdout, /^FAIL N\d+ tests\.sql raised an error after a CRLF copy$/m);
   });
 }

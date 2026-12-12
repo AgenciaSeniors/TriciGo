@@ -12,6 +12,43 @@ import { vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// Read before any test fakes the timers: the cleanup has to wait in real time.
+const realSetTimeout = globalThis.setTimeout;
+const realNow = Date.now;
+
+/** act() scopes that have not ended yet. */
+let openActs = 0;
+
+/** act(), counted, so the cleanup can tell whether a test left one open. */
+async function inAct(callback: () => void | Promise<void>): Promise<void> {
+  openActs++;
+  try {
+    await act(async () => {
+      await callback();
+    });
+  } finally {
+    openActs--;
+  }
+}
+
+/** How long the cleanup waits for a test that ran past its timeout. The hook's own budget is 10 s. */
+const ABANDONED_ACT_LIMIT_MS = 4000;
+
+/**
+ * A test that runs past its timeout keeps running after vitest moves on, and its
+ * act() stays open. React queues the next test's render inside that act() instead
+ * of drawing it, so the next screen comes out empty and every test after it fails
+ * (verifyCode.screen.test.tsx under CI load). Waits, in real time, until no act()
+ * is open at the end of a macrotask, or ABANDONED_ACT_LIMIT_MS passes. When every
+ * test awaited its actions, this is one 0 ms timer.
+ */
+async function waitForOpenActs(): Promise<void> {
+  const deadline = realNow() + ABANDONED_ACT_LIMIT_MS;
+  do {
+    await new Promise((resolve) => realSetTimeout(resolve, openActs === 0 ? 0 : 10));
+  } while (openActs > 0 && realNow() < deadline);
+}
+
 export interface RenderedScreen {
   container: HTMLElement;
   unmount(): Promise<void>;
@@ -23,25 +60,30 @@ export async function renderScreen<P extends object>(Screen: ComponentType<P>, p
   const container = document.createElement('div');
   document.body.appendChild(container);
   let root: Root | null = createRoot(container);
-  await act(async () => {
-    root!.render(createElement(Screen, (props ?? {}) as P));
-  });
   const rendered: RenderedScreen = {
     container,
     async unmount() {
       if (!root) return;
       const r = root;
       root = null;
-      await act(async () => r.unmount());
+      await inAct(() => r.unmount());
       container.remove();
     },
   };
+  // Before the render, so the cleanup unmounts a screen whose render never finished.
   mounted.push(rendered);
+  await inAct(() => {
+    root!.render(createElement(Screen, (props ?? {}) as P));
+  });
   return rendered;
 }
 
-/** Unmount whatever the test left rendered. The screen-test setup calls it after each test. */
+/**
+ * Unmount whatever the test left rendered, after any act() a timed-out test left
+ * open has ended. The screen-test setup calls it after each test.
+ */
 export async function cleanupScreens(): Promise<void> {
+  await waitForOpenActs();
   while (mounted.length) await mounted.pop()!.unmount();
   document.body.innerHTML = '';
 }
@@ -51,7 +93,7 @@ export async function cleanupScreens(): Promise<void> {
  * and timers scheduled with 0 ms run. Works with real and with fake timers.
  */
 export async function flush(): Promise<void> {
-  await act(async () => {
+  await inAct(async () => {
     for (let i = 0; i < 3; i++) {
       if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
       else await new Promise((resolve) => setTimeout(resolve, 0));
@@ -61,7 +103,7 @@ export async function flush(): Promise<void> {
 
 /** Moves fake timers forward (vi.useFakeTimers()) and lets the screen react. */
 export async function advance(ms: number): Promise<void> {
-  await act(async () => {
+  await inAct(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
   await flush();
@@ -82,7 +124,7 @@ export async function waitFor<T>(check: () => T, timeoutMs = 5000): Promise<T> {
       lastError = error;
     }
     if (Date.now() > deadline) throw lastError;
-    await act(async () => {
+    await inAct(async () => {
       await new Promise((resolve) => setTimeout(resolve, 25));
     });
   }
@@ -149,7 +191,7 @@ export function isDisabled(el: HTMLElement): boolean {
 }
 
 export async function press(el: HTMLElement): Promise<void> {
-  await act(async () => {
+  await inAct(() => {
     el.click();
   });
   await flush();
@@ -184,7 +226,7 @@ export async function selectOption(select: HTMLSelectElement, value: string): Pr
     throw new Error(`The select has no option ${value}: ${Array.from(select.options).map((o) => o.value).join(', ')}`);
   }
   const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
-  await act(async () => {
+  await inAct(() => {
     setter.call(select, value);
     select.dispatchEvent(new Event('change', { bubbles: true }));
   });
@@ -199,7 +241,7 @@ export async function selectOption(select: HTMLSelectElement, value: string): Pr
 export async function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
   const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
-  await act(async () => {
+  await inAct(() => {
     setter.call(field, value);
     field.dispatchEvent(new Event('input', { bubbles: true }));
   });

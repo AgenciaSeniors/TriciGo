@@ -17,7 +17,7 @@ import type {
 } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
-import { logger, deliveryVehicleToSlug } from '@tricigo/utils';
+import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
 
@@ -130,6 +130,17 @@ export function selectedFareSlug(draft: Pick<RideRequestDraft, 'serviceType' | '
     : draft.serviceType;
 }
 
+/**
+ * The price of the selected vehicle, or null. A delivery keeps its vehicle's
+ * price: it reads its own copy of the quote, without the zone minimum (00725).
+ */
+export function selectedFareOf(s: {
+  draft: Pick<RideRequestDraft, 'serviceType' | 'delivery'>;
+  allFareEstimates: Partial<Record<ServiceTypeSlug, FareEstimate>> | null;
+}): FareEstimate | null {
+  return estimateForRideMode(s.allFareEstimates?.[selectedFareSlug(s.draft)], s.draft.serviceType === 'mensajeria') ?? null;
+}
+
 /** The stops that count for the price: the ones with a place chosen. */
 export function pricedStops(draft: Pick<RideRequestDraft, 'waypoints'>): GeoPoint[] {
   return draft.waypoints.flatMap((w) => (w.location && w.address !== '' ? [w.location] : []));
@@ -169,7 +180,7 @@ function withTrip(s: RideState, draft: RideRequestDraft): Partial<RideState> {
  */
 function withVehicle(s: RideState, draft: RideRequestDraft): Partial<RideState> {
   const slug = selectedFareSlug(draft);
-  const fareEstimate = s.allFareEstimates?.[slug] ?? null;
+  const fareEstimate = selectedFareOf({ draft, allFareEstimates: s.allFareEstimates });
   return { draft, fareEstimate, fareEstimatedAt: fareEstimate ? s.farePricedAt[slug] ?? null : null };
 }
 
@@ -510,10 +521,11 @@ export const useRideStore = create<RideState>((set, get) => {
   setFare: (slug, estimate) =>
     set((s) => {
       const now = Date.now();
+      const allFareEstimates = { ...s.allFareEstimates, [slug]: estimate };
       return {
-        allFareEstimates: { ...s.allFareEstimates, [slug]: estimate },
+        allFareEstimates,
         farePricedAt: { ...s.farePricedAt, [slug]: now },
-        ...(slug === selectedFareSlug(s.draft) ? { fareEstimate: estimate, fareEstimatedAt: now } : {}),
+        ...(slug === selectedFareSlug(s.draft) ? { fareEstimate: selectedFareOf({ draft: s.draft, allFareEstimates }), fareEstimatedAt: now } : {}),
       };
     }),
   dropFares: (slugs) =>

@@ -42,6 +42,7 @@ const NATIVE_STUBS = {
   'expo-device': here('./stubs/expo-device.ts'),
   'expo-constants': here('./stubs/expo-constants.ts'),
   'expo-image-picker': here('./stubs/expo-image-picker.ts'),
+  'expo-document-picker': here('./stubs/expo-document-picker.ts'),
   'expo-image-manipulator': here('./stubs/expo-image-manipulator.ts'),
   'expo-notifications': here('./stubs/expo-notifications.ts'),
   'expo-location': here('./stubs/expo-location.ts'),
