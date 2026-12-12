@@ -8,6 +8,7 @@ import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
+import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
@@ -25,6 +26,9 @@ const SEARCH_TIMEOUT_MS = RIDE_CONFIG.SEARCH_TIMEOUT_MS;
  * keeps each slug's object when it copies `allFareEstimates` or picks a service.
  */
 function promoEstimateOf(state: ReturnType<typeof useRideStore.getState>) {
+  // TG-106: a delivery is priced on its vehicle. Without one there is no price
+  // to put a code on; the flat mensajería fare is no vehicle's.
+  if (state.draft.serviceType === 'mensajeria' && !state.draft.delivery.deliveryVehicleType) return null;
   return selectedFareOf(state) ?? state.fareEstimate;
 }
 
@@ -701,6 +705,8 @@ export function useRideActions() {
       // Save pickup & dropoff as recent addresses (fire-and-forget)
       recentAddressService.add(d.pickup.address, d.pickup.location.latitude, d.pickup.location.longitude, d.pickup.notes).catch(() => {});
       recentAddressService.add(d.dropoff.address, d.dropoff.location.latitude, d.dropoff.location.longitude, d.dropoff.notes).catch(() => {});
+      // TG-106: the next booking selects this vehicle again (a passenger vehicle only).
+      void rememberLastService(useAuthStore.getState().user?.id, d.serviceType);
 
       setActiveRide(ride);
       setFlowStep('searching');
@@ -892,8 +898,12 @@ export function useRideActions() {
     // QA 2026-05-13: ride got auto-canceled at insert — trace the caller.
     // eslint-disable-next-line no-console
     console.log('[QA-DEBUG cancelRide] CALLED', { reason, stack: new Error().stack?.split('\n').slice(1, 8).join('\n') });
-    const { activeRide } = useRideStore.getState();
+    const { activeRide, promoCode: codeBefore, promoResult: resultBefore } = useRideStore.getState();
     if (!activeRide) return;
+    // TG-106: the server returns the code's use when a ride is canceled
+    // (00658/00665). An applied code stays for the next booking, which
+    // validates it again without a tap; resetAll() would empty the field.
+    const codeToCarry = resultBefore?.valid ? codeBefore.trim() : '';
 
     setLoading(true);
     // Mute the watcher's "your trip was canceled" announcement for the next
@@ -914,6 +924,7 @@ export function useRideActions() {
         stars_after: impact?.stars_after ?? null,
       });
       resetAll();
+      if (codeToCarry) useRideStore.getState().carryPromoCode(codeToCarry);
 
       // Cancelling no longer charges money — inform the rider about the
       // reputation impact instead (only when their rating actually moved).
@@ -940,6 +951,9 @@ export function useRideActions() {
         channelRef.current = null;
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
         resetAll();
+        // Only a ride closed as canceled gave the code's use back; a completed one spent it.
+        const closedAs = (err as { details?: { status?: unknown } } | null)?.details?.status;
+        if (codeToCarry && closedAs === 'canceled') useRideStore.getState().carryPromoCode(codeToCarry);
         Toast.show({
           type: 'info',
           text1: i18next.t('rider:ride.already_closed_title', { defaultValue: 'El viaje ya se había cerrado' }),

@@ -80,6 +80,8 @@ beforeEach(async () => {
   );
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);

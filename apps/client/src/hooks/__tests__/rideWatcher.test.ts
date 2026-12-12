@@ -226,6 +226,30 @@ describe('startRideWatcher', () => {
     expect(useRideStore.getState().activeRide?.id).toBe('ride-new');
   });
 
+  // TG-106: cancelRide resets the store and keeps the rider's code for the next
+  // booking. A check whose second answer lands after that must not reset again.
+  it("leaves alone what the rider's own cancel kept while the ride's final state was on its way", async () => {
+    const ride = makeRide({ status: 'searching', driver_id: null });
+    useRideStore.getState().setActiveRide(ride);
+    useRideStore.getState().setFlowStep('searching');
+    let answer: (r: unknown) => void = () => undefined;
+    getActiveRide.mockResolvedValue(null);
+    getRideWithDriver.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+
+    stop = startRideWatcher('rider-1');
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(getRideWithDriver).toHaveBeenCalled();
+
+    useRideStore.getState().resetAll();
+    useRideStore.getState().carryPromoCode('AMIGO10');
+
+    answer(withDriver(makeRide({ status: 'canceled', driver_id: null })));
+    await settle();
+
+    expect(useRideStore.getState().carriedPromoCode).toBe('AMIGO10');
+    expect(useRideStore.getState().promoCode).toBe('AMIGO10');
+  });
+
   it('loads the driver details if they failed to load with the ride', async () => {
     const ride = makeRide({ status: 'driver_en_route' });
     getActiveRide.mockResolvedValue(ride);

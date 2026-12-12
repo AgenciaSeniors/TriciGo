@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ExpoLocation from 'expo-location';
 import { act } from 'react';
-import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -103,6 +103,8 @@ beforeEach(async () => {
   });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -194,6 +196,7 @@ describe('prices of the vehicles', () => {
     // Choosing it waits for the price; it does not say the price failed.
     await press(getByText('Confort').closest('[role="button"]') as HTMLElement);
     expect(screenText()).not.toContain('No pudimos calcular la tarifa');
+    expect(queryAllButtons('Reintentar')).toHaveLength(0);
 
     await releaseConfort();
     await waitFor(() => getButton('Solicitar viaje Confort · 1,885 CUP'));
@@ -246,7 +249,10 @@ describe('prices of the vehicles', () => {
     const priceAgain = () => act(async () => { useRideStore.getState().setPaymentMethod('mixed'); });
     const pending = (slugs: string[]) => waitFor(() => expect(useRideStore.getState().pendingFares).toEqual(slugs));
     const expectNoConfort = () => {
-      expect(isDisabled(getButton('No pudimos calcular la tarifa'))).toBe(true);
+      // TG-106: the reason above the button (the error, or a sentence of its own when
+      // there is none), and the button tries again.
+      expect(document.querySelector('[data-testid="fare-problem"]')?.textContent).toBeTruthy();
+      expect(isDisabled(getButton('Reintentar'))).toBe(false);
       expect(screenText()).not.toContain('1,885 CUP');
       expect(useRideStore.getState().fareEstimate).toBeNull();
     };
@@ -276,7 +282,9 @@ describe('prices of the vehicles', () => {
       await priceAgain();
       await pending(['auto_confort']);
       await press(confortCard());
-      expect(isDisabled(getButton('Calculando...'))).toBe(true);
+      // TG-106 (#1461): its old price is still shown, so the button says it is
+      // updating, not "Calculando"; it stays off until the new answer (TG-79).
+      expect(isDisabled(getButton('Actualizando tarifa…'))).toBe(true);
 
       failing.add('auto_confort');
       await releaseConfort();

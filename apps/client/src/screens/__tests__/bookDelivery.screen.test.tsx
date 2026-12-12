@@ -102,6 +102,8 @@ beforeEach(async () => {
   });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -122,7 +124,7 @@ async function openDeliveryToHotelNacional() {
 async function fill(fields: { description?: string; name?: string; phone?: string; weight?: string; length?: string }) {
   if (fields.description !== undefined) await typeInto(getField('Descripción del paquete'), fields.description);
   if (fields.name !== undefined) await typeInto(getField('Nombre'), fields.name);
-  if (fields.phone !== undefined) await typeInto(getField('+53 5...'), fields.phone);
+  if (fields.phone !== undefined) await typeInto(getField('Teléfono del destinatario'), fields.phone);
   if (fields.weight !== undefined) await typeInto(getField('Peso estimado (kg)'), fields.weight);
   if (fields.length !== undefined) await typeInto(getField('Largo (cm)'), fields.length);
 }

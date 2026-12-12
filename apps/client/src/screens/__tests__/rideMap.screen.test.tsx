@@ -15,7 +15,7 @@ import { act, createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 
-type Camera = { bounds?: { ne: number[]; sw: number[]; paddingTop: number }; centerCoordinate?: number[] };
+type Camera = { bounds?: { ne: number[]; sw: number[]; paddingTop: number; paddingBottom: number }; centerCoordinate?: number[] };
 const mapbox = vi.hoisted(() => ({
   cameras: [] as Record<string, unknown>[],
   touch: undefined as undefined | (() => void),
@@ -163,5 +163,38 @@ describe('what the camera frames', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// TG-106: on the booking screen the address card and the sheet cover the map. The trip is fitted into the
+// band between them (bookingMapPadding), not 60 pt from the edges with half of it under the sheet.
+describe('the band the booking leaves free', () => {
+  it('without a padding the camera keeps 60 pt on every side, as before', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    expect(camera().bounds).toMatchObject({ paddingTop: 60, paddingBottom: 60 });
+  });
+
+  it('fits the trip into the band it is given', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, fitPadding: { top: 191, bottom: 406 } });
+    expect(camera().bounds).toMatchObject({ paddingTop: 191, paddingBottom: 406 });
+  });
+
+  it('a new band moves the camera, a change under 8 pt does not', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    await setProps({ fitPadding: { top: 191, bottom: 406 } });
+    expect(camera().bounds).toMatchObject({ paddingTop: 191, paddingBottom: 406 });
+    await setProps({ fitPadding: { top: 194, bottom: 400 } });
+    expect(camera().bounds).toMatchObject({ paddingTop: 191, paddingBottom: 406 });
+    await setProps({ fitPadding: { top: 191, bottom: 469 } });
+    expect(camera().bounds).toMatchObject({ paddingTop: 191, paddingBottom: 469 });
+  });
+
+  it('"hold" keeps the last framing while there is no room (the keyboard is open)', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, fitPadding: { top: 191, bottom: 406 } });
+    const before = camera().bounds;
+    await setProps({ fitPadding: 'hold' });
+    expect(camera().bounds).toEqual(before);
+    await setProps({ fitPadding: { top: 191, bottom: 406 } });
+    expect(camera().bounds).toEqual(before);
   });
 });

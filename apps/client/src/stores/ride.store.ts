@@ -78,6 +78,10 @@ interface RideRequestDraft {
   pickup: LocationDraft | null;
   dropoff: LocationDraft | null;
   serviceType: ServiceTypeSlug;
+  /** TG-106: the rider (or an entry point that names a vehicle) picked
+   *  `serviceType` for this trip, so the default (last used, else cheapest)
+   *  must not replace it. */
+  serviceTypeChosen: boolean;
   paymentMethod: PaymentMethod;
   /** The rider picked `paymentMethod` for this trip, so the Settings default
    *  (which can load after the draft exists) must not replace it. */
@@ -98,6 +102,7 @@ const defaultDraft: RideRequestDraft = {
   pickup: null,
   dropoff: null,
   serviceType: 'triciclo_basico',
+  serviceTypeChosen: false,
   paymentMethod: 'cash',
   paymentMethodChosen: false,
   scheduledAt: null,
@@ -225,6 +230,12 @@ interface RideState {
    * it each time it opens.
    */
   signupPromo: SignupPromotion | null;
+  /**
+   * TG-106: a code that was applied to a ride the rider then canceled. The
+   * server returns the code's use on a cancel (00658/00665), so it stays in the
+   * field and the next booking validates it without a tap, like the signup code.
+   */
+  carriedPromoCode: string | null;
 
   // Partner-place discount for the current destination (00559). Display only —
   // the charged amount is recomputed server-side from the ride's dropoff, so
@@ -257,6 +268,8 @@ interface RideState {
    *  the coordinate was already committed through setPickup/setDropoff. */
   setEndpointAddress: (target: 'pickup' | 'dropoff', address: string) => void;
   setServiceType: (type: ServiceTypeSlug) => void;
+  /** TG-106: the vehicle the booking selects on its own; never replaces a chosen one. */
+  applyDefaultServiceType: (type: ServiceTypeSlug) => void;
   /** The rider picks how to pay THIS trip. */
   setPaymentMethod: (method: PaymentMethod) => void;
   /** The Settings default, as loaded from the profile. Applies to the current
@@ -277,6 +290,8 @@ interface RideState {
   setPromoCode: (code: string) => void;
   setPromoResult: (result: PromoResult | null) => void;
   setSignupPromo: (promo: SignupPromotion | null) => void;
+  /** TG-106: keep an applied code for the next booking after the rider cancels. */
+  carryPromoCode: (code: string) => void;
   setPartnerDiscount: (discount: PartnerDiscount | null) => void;
   setCorporateAccount: (id: string | null) => void;
   setDeliveryField: (field: keyof DeliveryDraft, value: DeliveryDraft[keyof DeliveryDraft]) => void;
@@ -326,6 +341,7 @@ export const useRideStore = create<RideState>((set, get) => {
   promoCode: '',
   promoResult: null,
   signupPromo: null,
+  carriedPromoCode: null,
 
   partnerDiscount: null,
   allFareEstimates: null,
@@ -406,7 +422,14 @@ export const useRideStore = create<RideState>((set, get) => {
       // Mensajería se cobra al precio del VEHÍCULO elegido: el fareEstimate
       // singular (label del botón "Solicitar", ETA, prechecks mixed/corporate)
       // debe ser el del vehículo, no el config plano de 'mensajeria'.
-      return withVehicle(s, { ...s.draft, serviceType });
+      return withVehicle(s, { ...s.draft, serviceType, serviceTypeChosen: true });
+    }),
+
+  applyDefaultServiceType: (serviceType) =>
+    set((s) => {
+      if (s.draft.serviceTypeChosen || s.draft.serviceType === serviceType || s.activeRide) return s;
+      // The error on screen was the previous vehicle's price failing; the new one has a price.
+      return { ...withVehicle(s, { ...s.draft, serviceType }), error: null };
     }),
 
   setPaymentMethod: (paymentMethod) =>
@@ -490,7 +513,7 @@ export const useRideStore = create<RideState>((set, get) => {
       set((s) => ({
         flowStep: 'completed',
         ...NO_FARES,
-        draft: { ...s.draft, serviceType: 'triciclo_basico', delivery: { ...defaultDelivery } },
+        draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
       }));
       // F009: Persist ride ID so review screen survives app restart
       AsyncStorage.setItem('@tricigo/pending_review_ride_id', ride.id).catch(() => {});
@@ -504,6 +527,7 @@ export const useRideStore = create<RideState>((set, get) => {
         draft: freshDraft(s.defaultPaymentMethod),
         ...NO_FARES,
         promoCode: '',
+        carriedPromoCode: null,
         promoResult: null,
 
         partnerDiscount: null,
@@ -546,6 +570,11 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => (s.promoCode === promoCode ? s : { promoCode, promoResult: null })),
   setPromoResult: (promoResult) => set({ promoResult }),
   setSignupPromo: (signupPromo) => set({ signupPromo }),
+  carryPromoCode: (code) =>
+    set(() => {
+      const c = code.trim();
+      return c ? { promoCode: c, promoResult: null, carriedPromoCode: c } : {};
+    }),
   setPartnerDiscount: (partnerDiscount) => set({ partnerDiscount }),
   setCorporateAccount: (corporateAccountId) =>
     set((s) => {
@@ -640,7 +669,7 @@ export const useRideStore = create<RideState>((set, get) => {
   // blank (product decision: limpiar datos del envío cada vez).
   resetServiceSelection: () =>
     set((s) => ({
-      draft: { ...s.draft, serviceType: 'triciclo_basico', delivery: { ...defaultDelivery } },
+      draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
       ...NO_FARES,
     })),
 
@@ -659,6 +688,7 @@ export const useRideStore = create<RideState>((set, get) => {
       ...NO_FARES,
       error: null,
       promoCode: '',
+      carriedPromoCode: null,
       promoResult: null,
 
       partnerDiscount: null,
@@ -684,6 +714,7 @@ export const useRideStore = create<RideState>((set, get) => {
       isLoading: false,
       error: null,
       promoCode: '',
+      carriedPromoCode: null,
       promoResult: null,
       signupPromo: null,
 

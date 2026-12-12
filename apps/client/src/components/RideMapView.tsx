@@ -117,6 +117,31 @@ interface RideMapViewProps {
   onPlacePress?: (name: string, lng: number, lat: number) => void;
   /** Draw 3D buildings. Opt-in — see useMapDetail. */
   show3dBuildings?: boolean;
+  /**
+   * TG-106: where the trip is fitted, for a map partly covered by other views
+   * (bookingMapPadding). `{ top, bottom }`: the free band between them;
+   * `'hold'`: no room now (keyboard), keep the last framing; omitted or null:
+   * 60 pt on every side, as before. A change under 8 pt is ignored, so the
+   * camera does not move on every layout pass.
+   */
+  fitPadding?: { top: number; bottom: number } | 'hold' | null;
+}
+
+/** The padding the fit had before TG-106, kept for every other screen. */
+const DEFAULT_FIT_PADDING = { top: 60, bottom: 60 } as const;
+/** A padding change smaller than this keeps the current one. */
+const FIT_PADDING_STEP = 8;
+
+/** TG-106: the padding the camera fits with, given the one asked and the one in use. */
+export function nextFitPadding(
+  asked: { top: number; bottom: number } | 'hold' | null | undefined,
+  current: { top: number; bottom: number },
+): { top: number; bottom: number } {
+  if (asked === 'hold') return current;
+  if (!asked) return DEFAULT_FIT_PADDING;
+  return Math.abs(asked.top - current.top) >= FIT_PADDING_STEP || Math.abs(asked.bottom - current.bottom) >= FIT_PADDING_STEP
+    ? { top: asked.top, bottom: asked.bottom }
+    : current;
 }
 
 // Fallback center: Havana by default, but switchable via EXPO_PUBLIC_DEMO_CITY
@@ -196,6 +221,7 @@ function RideMapViewInner({
   showPlaces = false,
   onPlacePress,
   show3dBuildings = false,
+  fitPadding,
 }: RideMapViewProps, ref: React.Ref<RideMapViewHandle>) {
   ensureMapboxToken();
   const MapboxGL = getMapboxGL();
@@ -742,6 +768,12 @@ function RideMapViewInner({
   // The ride a dropped pin produced: the map is already where the finger left it.
   const droppedRideKey = useRef('');
   const hasBounds = bounds !== null;
+  // TG-106: the padding in use. Updated during render from the asked one, which
+  // is idempotent for the same inputs.
+  const fitPaddingRef = useRef<{ top: number; bottom: number }>(DEFAULT_FIT_PADDING);
+  fitPaddingRef.current = nextFitPadding(fitPadding, fitPaddingRef.current);
+  const padTop = fitPaddingRef.current.top;
+  const padBottom = fitPaddingRef.current.bottom;
   const boundsCamera = useMemo(() => {
     if (!bounds || rideKey === droppedRideKey.current) return null;
     return {
@@ -752,18 +784,19 @@ function RideMapViewInner({
         // the viewport. Combined with bounds excluding driver
         // position (which could be 8+ km away), the rider
         // sees the pickup→dropoff trip clearly.
-        paddingTop: 60,
+        paddingTop: padTop,
         paddingRight: 60,
-        paddingBottom: 60,
+        paddingBottom: padBottom,
         paddingLeft: 60,
       },
       // BUG-231 v2: no zoom limits here, they would stay on the rider's own
       // pinch. computeBounds keeps a tiny box from going to building level.
       animationDuration: 500,
     };
-    // `bounds` also changes with every live route (BUG-286); only the ride counts.
+    // `bounds` also changes with every live route (BUG-286); only the ride counts,
+    // and the free band the booking gives it (TG-106).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rideKey, hasBounds]);
+  }, [rideKey, hasBounds, padTop, padBottom]);
 
   // A marker was dropped. The camera re-fits bounds whenever the
   // pickup+dropoff key changes, so record the key the parent's update will
