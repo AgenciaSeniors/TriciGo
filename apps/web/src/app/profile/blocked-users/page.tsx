@@ -36,17 +36,26 @@ export default function BlockedUsersPage() {
   // The unblocked row leaves the page with the focus in it: put the focus on
   // the title so a keyboard or screen-reader user keeps their place.
   const titleRef = useRef<HTMLHeadingElement>(null);
+  // Every read and every unblock takes a number: a read that answers after a
+  // newer one, or after an unblock, would put back a list that is no longer true.
+  const generation = useRef(0);
+  const unblocking = useRef(false);
+  // Whether a read ever answered: until then a failure has no list to keep.
+  const loaded = useRef(false);
 
   const load = useCallback(async () => {
+    const mine = ++generation.current;
     setLoading(true);
     setLoadFailed(false);
     try {
-      setBlocked(await blockService.getBlockedUsers());
+      const list = await blockService.getBlockedUsers();
+      loaded.current = true;
+      if (mine === generation.current) setBlocked(list);
     } catch (err) {
       console.error('Error loading blocked users:', err);
-      setLoadFailed(true);
+      if (mine === generation.current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (mine === generation.current) setLoading(false);
     }
   }, []);
 
@@ -54,15 +63,52 @@ export default function BlockedUsersPage() {
     load();
   }, [load]);
 
+  // Read the list again when the tab comes back (TG-18): someone blocked in
+  // another tab or on the phone showed up only after a reload. Quietly, with no
+  // skeleton and no move of the focus; a failure keeps the list on screen and
+  // only shows the error when there was no list to keep.
+  const readAgain = useCallback(async () => {
+    if (unblocking.current) return;
+    const mine = ++generation.current;
+    try {
+      const list = await blockService.getBlockedUsers();
+      loaded.current = true;
+      if (mine !== generation.current) return;
+      setBlocked(list);
+      setLoadFailed(false);
+      setLoading(false);
+    } catch (err) {
+      console.error('Error reading blocked users again:', err);
+      if (mine === generation.current && !loaded.current) {
+        setLoadFailed(true);
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState !== 'hidden') void readAgain();
+    };
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('focus', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [readAgain]);
+
   async function handleUnblock(item: BlockedUser) {
     if (unblockingId) return;
     const name = item.full_name || t('block.this_user', { ns: 'common' });
     const question = `${t('block.unblock_title', { ns: 'common' })}\n\n${t('block.unblock_confirm', { ns: 'common', name })}`;
     if (!window.confirm(question)) return;
     setUnblockingId(item.blocked_id);
+    unblocking.current = true;
     setNotice(null);
     try {
       await blockService.unblockUser(item.blocked_id);
+      generation.current++;
       setBlocked((prev) => prev.filter((u) => u.blocked_id !== item.blocked_id));
       setNotice({ kind: 'ok', text: t('block.unblocked_ok', { ns: 'common' }) });
       titleRef.current?.focus();
@@ -70,6 +116,7 @@ export default function BlockedUsersPage() {
       console.error('Error unblocking user:', err);
       setNotice({ kind: 'error', text: t('blocked_users.unblock_failed') });
     } finally {
+      unblocking.current = false;
       setUnblockingId(null);
     }
   }
