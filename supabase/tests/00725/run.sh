@@ -3,8 +3,8 @@
 # scaffold.sql holds production's six live functions byte for byte (md5 checked) and the tables they
 # read; tests.sql checks the rule, the ceiling, the switchable floor, the snapshot, the service
 # change, the recompute, the grants and the geometry. Needs PostGIS. In GREEN mode it also runs
-# negative proofs of the migration's guard and assertions, a CRLF copy and a re-run with the
-# airport turned off.
+# negative proofs of the migration's guard and assertions, a CRLF copy (with tests.sql run again on
+# it) and a re-run with the airport turned off.
 #   supabase/tests/<number>/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
 #   supabase/tests/<number>/run.sh supabase/migrations/<file>   -> scaffold + migration twice + tests: must PASS
 # Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
@@ -17,6 +17,20 @@ BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_$(basename "$DIR")"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+# Run tests.sql, as the template does, with db or (after the CRLF copy) ndb. psql exits 3 when a
+# statement of it raised an error (ON_ERROR_STOP): that is a result, and run_tests returns 3. Any
+# other failure (2: the connection was lost; 1: psql could not run the file) means the rehearsal
+# could not run, so it stops the script with exit 2 and the message on stderr: exit 1 with a FAIL
+# line is what CI takes as the expected RED. Call it directly, never inside $( ), where exit only
+# leaves the subshell.
+run_tests() {
+  local rc=0
+  "${1:-db}" -f "$DIR/tests.sql" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
+# Checks of the second run that cannot go into rehearsal._t_fail of $DB.
+extra=""
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
@@ -32,7 +46,7 @@ if [ "$MIG" != none ]; then
   done
 fi
 
-db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
+run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 
 if [ "$MIG" != none ]; then
   NDB="${DB}_neg"
@@ -64,13 +78,29 @@ if [ "$MIG" != none ]; then
   fresh || { echo "could not build $NDB"; exit 2; }
   ndb -c "ALTER TABLE public.zones ALTER COLUMN boundary TYPE geography(MultiPolygon, 4326) USING ST_Multi(boundary::geometry)::geography" >/dev/null
   apply "$MIG" >/dev/null || record "N5 applies over a MultiPolygon column" "failed"
-  # N6: a CRLF copy (pasted from Windows) applies, and its own md5 assertions prove the bodies are clean.
+  # N6: a CRLF copy (pasted from Windows) applies, its own md5 assertions prove the bodies are clean,
+  # and tests.sql holds on it (through run_tests: a lost connection is exit 2 there too).
   fresh || { echo "could not build $NDB"; exit 2; }
+  ndb -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
+          GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null \
+    || { echo "could not create rehearsal._t_fail in $NDB"; exit 2; }
   crlf="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$crlf"
-  apply "$crlf" >/dev/null || record "N6 a CRLF copy applies" "failed"
+  applied=0; apply "$crlf" >/dev/null || applied=$?
   rm -f "$crlf"
-  # N7: re-running with the airport turned off (an admin's toggle) and the switch on still applies,
-  # and keeps both choices.
+  if [ "$applied" -ne 0 ]; then
+    extra+=$'\n'"N6 a CRLF copy applies: failed"
+  elif run_tests ndb; then
+    got=$(ndb -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") \
+      || { echo "could not read rehearsal._t_fail in $NDB"; exit 2; }
+    got=${got//$'\r'/}
+    [ -z "$got" ] || extra+=$'\n'"N6 a CRLF copy passes the tests: ${got//$'\n'/; }"
+  else
+    extra+=$'\n'"N6 tests.sql raised an error after a CRLF copy"
+  fi
+  # N7: re-running over an applied migration with the airport turned off (an admin's toggle) and the
+  # switch on still applies, and keeps both choices.
+  fresh || { echo "could not build $NDB"; exit 2; }
+  apply "$MIG" >/dev/null || record "N7 the migration applies before the re-run" "failed"
   ndb -c "UPDATE public.zones SET is_active = false WHERE id = 'c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0725'; UPDATE public.platform_config SET value = 'true' WHERE key = 'zone_fare_floor_enforced'" >/dev/null
   apply "$MIG" >/dev/null || record "N7 re-run with the airport off applies" "failed"
   [ "$(ndb -c "SELECT (SELECT is_active FROM public.zones WHERE id = 'c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0725')::text || (SELECT value::text FROM public.platform_config WHERE key = 'zone_fare_floor_enforced')")" = "falsetrue" ] \
@@ -80,6 +110,8 @@ fi
 # No pipe here: a failed read must stop the script, never look like "no failures".
 fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
 fails=${fails//$'\r'/}
+fails+=$extra
+fails=${fails#$'\n'}
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 if [ -n "$fails" ]; then
   while IFS= read -r line; do echo "FAIL $line"; done <<< "$fails"
