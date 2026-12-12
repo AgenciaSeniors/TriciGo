@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, Platform, type ScrollView } from 'react-native';
+import { View, StyleSheet, Platform, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheetLib, {
   BottomSheetScrollView,
@@ -216,12 +216,20 @@ export function DraggableSheet({
             ]}
           />
         </View>
-        {children}
         {withFooter ? (
-          <View testID="sheet-footer" style={[styles.footer, { backgroundColor: sheetColor }]}>
-            {footer}
-          </View>
-        ) : null}
+          <>
+            {/* The panel hides what overflows: with a footer, the content scrolls in its own
+                region and the footer stays in view after it (Codex, tg78-driver-trip-v7). */}
+            <ScrollView testID="sheet-web-content" style={styles.webContent} keyboardShouldPersistTaps="handled">
+              {children}
+            </ScrollView>
+            <View testID="sheet-footer" style={[styles.footer, styles.webFooter, { backgroundColor: sheetColor }]}>
+              {footer}
+            </View>
+          </>
+        ) : (
+          children
+        )}
       </View>
     );
   }
@@ -293,6 +301,13 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web'
       ? { boxShadow: '0 -4px 24px rgba(0,0,0,0.12)' }
       : {}),
+  },
+  webContent: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  webFooter: {
+    flexShrink: 0,
   },
   webHandleContainer: {
     alignItems: 'center' as const,
