@@ -24,7 +24,7 @@ import type { ChatMessage, RideWithRider } from '@tricigo/types';
 import { ChatBubble } from '@/components/chat/ChatBubble';
 import { chatDelivery } from '@/lib/chatDelivery';
 import { ChatInput } from '@/components/chat/ChatInput';
-import { KeyboardAwareView } from '@/components/KeyboardAwareView';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 
 /**

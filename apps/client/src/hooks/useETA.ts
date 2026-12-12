@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { fetchRoute, haversineDistance, estimateRoadDistance } from '@tricigo/utils';
-import type { GeoPoint } from '@tricigo/utils';
+import { fetchMultiStopRoute, fetchRoute, haversineDistance, rideEtaPhase, tripLeftGuessM } from '@tricigo/utils';
+import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { etaNeedsRecalc } from './etaRecalc';
 
 /** Average speed fallback: 20 km/h for Havana urban traffic */
@@ -12,9 +12,29 @@ const THROTTLE_MS = 30_000;
 /** Minimum driver movement (meters) before triggering recalculation */
 const MIN_MOVE_M = 50;
 
+/** One list for "no stops": a new one per render would recalculate every time. */
+const NO_STOPS: GeoPoint[] = [];
+
+/** Whole minutes; under one minute is 0, shown as "< 1 min" (BUG-072). */
+function toMinutes(seconds: number): number {
+  const minutes = seconds / 60;
+  return minutes < 1 ? 0 : Math.round(minutes);
+}
+
 export interface ETAResult {
   /** ETA in minutes, null if unknown */
   etaMinutes: number | null;
+  /**
+   * The leg etaMinutes was measured for: to the pickup or to the dropoff. Null
+   * when it measures neither (the driver already arrived, the ride ended). The
+   * value can lag a status change until the next route answers (TG-71).
+   */
+  etaPhase: RideEtaPhase | null;
+  /**
+   * The stops etaMinutes was measured through. Like the leg, it can lag a stop
+   * just added until the next route answers.
+   */
+  etaStops: GeoPoint[];
   /** Distance remaining to destination in meters */
   distanceRemainingM: number | null;
   /** Whether we're currently recalculating */
@@ -32,6 +52,8 @@ interface UseETAParams {
   rideStatus: string | null;
   /** Static estimate from ride (fallback) */
   estimatedDurationS?: number | null;
+  /** The stops the driver has not marked yet, in visit order */
+  pendingStops?: GeoPoint[];
 }
 
 /**
@@ -45,8 +67,11 @@ export function useETA({
   dropoffLocation,
   rideStatus,
   estimatedDurationS,
+  pendingStops = NO_STOPS,
 }: UseETAParams): ETAResult {
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
+  const [etaPhase, setEtaPhase] = useState<RideEtaPhase | null>(null);
+  const [etaStops, setEtaStops] = useState<GeoPoint[]>(NO_STOPS);
   const [distanceRemainingM, setDistanceRemainingM] = useState<number | null>(null);
   const [isCalculating, setIsCalculating] = useState(false);
   const lastCalcRef = useRef(0);
@@ -78,6 +103,7 @@ export function useETA({
       lastTargetKeyRef.current = null;
       setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(0);
+      setEtaPhase(null);
       setDistanceRemainingM(0);
       return;
     } else if (rideStatus === 'arrived_at_destination') {
@@ -86,6 +112,7 @@ export function useETA({
       lastTargetKeyRef.current = null;
       setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(0);
+      setEtaPhase(null);
       setDistanceRemainingM(0);
       return;
     } else {
@@ -94,14 +121,19 @@ export function useETA({
       lastTargetKeyRef.current = null;
       setIsCalculating(false); // the dropped request will not clear it
       setEtaMinutes(null);
+      setEtaPhase(null);
       return;
     }
 
     if (!destination) return;
+    const phase = rideEtaPhase(rideStatus);
+    // The stops come after the pickup: the way to it goes through none.
+    const stops = phase === 'dropoff' ? pendingStops : NO_STOPS;
 
-    // Throttle and skip-if-not-moved, unless the destination changed (R6-04).
+    // Throttle and skip-if-not-moved, unless the destination changed (R6-04) or
+    // the stops on the way did (TG-71).
     const now = Date.now();
-    const targetKey = `${destination.latitude},${destination.longitude}`;
+    const targetKey = [...stops, destination].map((p) => `${p.latitude},${p.longitude}`).join(';');
     if (!etaNeedsRecalc({
       now,
       lastCalcAt: lastCalcRef.current,
@@ -118,50 +150,54 @@ export function useETA({
     const seq = ++requestSeqRef.current;
     setIsCalculating(true);
 
+    // Fallback: the same guess as the distance left, at an average speed
+    const guess = () => {
+      setEtaMinutes(toMinutes(tripLeftGuessM(driverLocation, stops, destination) / FALLBACK_SPEED_MS));
+      setEtaPhase(phase);
+      setEtaStops(stops);
+    };
+
     try {
-      const route = await fetchRoute(
-        { lat: driverLocation.latitude, lng: driverLocation.longitude },
-        { lat: destination.latitude, lng: destination.longitude },
-      );
+      const [from, ...rest] = [driverLocation, ...stops, destination].map((p) => ({ lat: p.latitude, lng: p.longitude }));
+      const route = stops.length > 0
+        ? await fetchMultiStopRoute([from!, ...rest])
+        : await fetchRoute(from!, rest[0]!);
 
       if (!mountedRef.current || seq !== requestSeqRef.current) return;
 
       if (route) {
-        // BUG-072: Show "< 1 min" (0) when ETA is under 1 minute instead of rounding up to 1
-        const rawMinutes = route.duration_s / 60;
-        setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
+        setEtaMinutes(toMinutes(route.duration_s));
+        setEtaPhase(phase);
+        setEtaStops(stops);
         setDistanceRemainingM(route.distance_m);
       } else {
-        // Fallback: haversine + road factor + average speed
-        const straight = haversineDistance(driverLocation, destination);
-        const road = estimateRoadDistance(straight);
-        const seconds = road / FALLBACK_SPEED_MS;
-        const rawMinutes = seconds / 60;
-        setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
+        guess();
       }
     } catch {
       if (!mountedRef.current || seq !== requestSeqRef.current) return;
-      // Fallback on error
-      const straight = haversineDistance(driverLocation, destination);
-      const road = estimateRoadDistance(straight);
-      const seconds = road / FALLBACK_SPEED_MS;
-      const rawMinutes = seconds / 60;
-      setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
+      guess();
     } finally {
       if (mountedRef.current && seq === requestSeqRef.current) setIsCalculating(false);
     }
-  }, [driverLocation, pickupLocation, dropoffLocation, rideStatus]);
+  }, [driverLocation, pickupLocation, dropoffLocation, rideStatus, pendingStops]);
 
   // Calculate on mount and when dependencies change
   useEffect(() => {
-    // Set initial estimate from ride data if available
-    if (etaMinutes === null && estimatedDurationS) {
-      const rawMinutes = estimatedDurationS / 60;
-      setEtaMinutes(rawMinutes < 1 ? 0 : Math.round(rawMinutes));
-    }
-
     calculateETA();
-  }, [calculateETA, estimatedDurationS]);
+  }, [calculateETA]);
 
-  return useMemo(() => ({ etaMinutes, distanceRemainingM, isCalculating }), [etaMinutes, distanceRemainingM, isCalculating]);
+  // Until something is measured, the ride's own estimate. It is the trip itself,
+  // pickup to dropoff, so it only stands in for the dropoff leg: before the pickup
+  // it showed the trip as the driver's wait ("Llega en ~12 min" from a driver 2
+  // minutes away, TG-71). The server counts the ride's stops in it.
+  const estimatedMinutes = etaMinutes === null && estimatedDurationS && rideStatus === 'in_progress'
+    ? toMinutes(estimatedDurationS)
+    : null;
+
+  return useMemo(
+    () => (estimatedMinutes !== null
+      ? { etaMinutes: estimatedMinutes, etaPhase: 'dropoff' as const, etaStops: pendingStops, distanceRemainingM, isCalculating }
+      : { etaMinutes, etaPhase, etaStops, distanceRemainingM, isCalculating }),
+    [estimatedMinutes, pendingStops, etaMinutes, etaPhase, etaStops, distanceRemainingM, isCalculating],
+  );
 }

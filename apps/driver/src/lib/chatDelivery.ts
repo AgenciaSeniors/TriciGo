@@ -11,7 +11,7 @@ export type ChatDelivery = 'queued' | 'sent' | 'read';
  * the insert, or when the queue drains) has no `_pending`, so the clock turns into a check once the
  * message has left the phone. `_pending` is not part of ChatMessage: it never comes from the server.
  *
- * Same as apps/client/src/lib/chatDelivery.ts (both useChat hooks set the flag): keep them in sync.
+ * Same as apps/client/src/lib/chatMessageStatus.ts (ownMessageStatus) (both useChat hooks set the flag): keep them in sync.
  */
 export function chatDelivery(message: ChatMessage): ChatDelivery {
   if ((message as ChatMessage & { _pending?: boolean })._pending) return 'queued';

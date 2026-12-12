@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { adminService, onboardingService, reviewService, DOC_REJECTION_PRESETS } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
@@ -18,8 +18,17 @@ import type {
   SelfieCheck,
   ReviewTagSummaryItem,
 } from '@tricigo/types';
+import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
+import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
+import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
-import { DOC_TYPE_LABEL, VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import {
+  DOC_TYPE_LABEL, REVIEW_TAG_LABEL, RISK_LEVEL_LABEL, SCORE_EVENT_LABEL, SELFIE_STATUS_LABEL, VEHICLE_TYPE_LABEL,
+  labelFor, municipalityLabel, provinceLabel,
+} from '@/lib/labels';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
 import { approvalToast } from '@/lib/approvalBonus';
@@ -35,7 +44,6 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  MoreVertical,
   ExternalLink,
   Download,
   Shield,
@@ -57,7 +65,7 @@ type DriverWallet = {
 };
 
 type DriverDetail = {
-  profile: DriverProfile & { users: { full_name: string; phone: string; email: string | null } };
+  profile: DriverProfile & { users: { full_name: string; phone: string; email: string | null; is_active?: boolean } };
   vehicle: Vehicle | null;
   wallet: DriverWallet | null;
   documents: DriverDocument[];
@@ -111,6 +119,8 @@ function AdminDriverDetailPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [showReasonModal, setShowReasonModal] = useState<'reject' | 'suspend' | null>(null);
   const [reason, setReason] = useState('');
+  const [reapproveOpen, setReapproveOpen] = useState(false);
+  const closeReapprove = useCallback(() => setReapproveOpen(false), []);
   const [docUrls, setDocUrls] = useState<Record<string, string>>({});
   const [selfieChecks, setSelfieChecks] = useState<SelfieCheck[]>([]);
   const [verifyingDoc, setVerifyingDoc] = useState<string | null>(null);
@@ -123,22 +133,27 @@ function AdminDriverDetailPage() {
   const [rejectingDocId, setRejectingDocId] = useState<string | null>(null);
   const [selectedCodes, setSelectedCodes] = useState<Record<string, Set<string>>>({});
   const [topTags, setTopTags] = useState<ReviewTagSummaryItem[]>([]);
-  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletAdjusting, setWalletAdjusting] = useState(false);
   const [deleteAccountModalOpen, setDeleteAccountModalOpen] = useState(false);
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [contract, setContract] = useState<DriverContract | null>(null);
   const [generatingContract, setGeneratingContract] = useState(false);
-  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingUploadDocTypeRef = useRef<string | null>(null);
   const [uploadingDocType, setUploadingDocType] = useState<string | null>(null);
 
+  const history = useAccountHistory(driver?.profile.user_id);
+  const openRides = useOpenRides(driver?.profile.user_id, showReasonModal === 'suspend');
+
   // ─── Data loading ──────────────────────────────────────────
+  // Only the newest read writes the page: one that left before a decision and
+  // answers after it would bring the old status back.
+  const beginRead = useRequestGuard();
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    const isLatest = beginRead();
 
     (async () => {
       try {
@@ -150,8 +165,10 @@ function AdminDriverDetailPage() {
           adminService.getDriverContract(id).catch(() => null),
         ]);
         if (!cancelled) {
-          setDriver(data);
-          setSelfieChecks(checks);
+          if (isLatest()) {
+            setDriver(data);
+            setSelfieChecks(checks);
+          }
           setContract(contractRow);
           if (reviewSummary?.top_tags) setTopTags(reviewSummary.top_tags);
           adminService.getDriverChurnRisk(id).then((risk) => {
@@ -166,7 +183,7 @@ function AdminDriverDetailPage() {
     })();
 
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, beginRead]);
 
   // Signed URLs for every document, in one request.
   useEffect(() => {
@@ -196,18 +213,6 @@ function AdminDriverDetailPage() {
     };
   }, [driver?.documents]);
 
-  // Close actions menu on outside click
-  useEffect(() => {
-    if (!actionsMenuOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
-        setActionsMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [actionsMenuOpen]);
-
   // Close modal on ESC
   useEffect(() => {
     if (!showReasonModal) return;
@@ -221,12 +226,22 @@ function AdminDriverDetailPage() {
   // ─── Handlers ──────────────────────────────────────────────
   const refreshDriver = async () => {
     if (!id) return;
+    const isLatest = beginRead();
     const [data, checks] = await Promise.all([
       adminService.getDriverDetail(id),
       adminService.getDriverSelfieChecks(id).catch(() => [] as SelfieCheck[]),
     ]);
+    if (!isLatest()) return;
     setDriver(data);
     setSelfieChecks(checks);
+  };
+
+  // The answer of the action is enough to show the new status: waiting for the re-read left the old
+  // buttons on the page, and its failure read as the action's.
+  const applyStatus = (next: Partial<DriverProfile>) => {
+    setDriver((prev) => prev && { ...prev, profile: { ...prev.profile, ...next } });
+    history.reload();
+    refreshDriver().catch(() => {});
   };
 
   const handleAdminUploadDoc = (docType: string) => {
@@ -352,18 +367,16 @@ function AdminDriverDetailPage() {
     // 00491: a driver cannot be approved without a registered active vehicle.
     // Block early with a clear message (the service + DB trigger enforce it too).
     if (!driver?.vehicle) {
-      setActionsMenuOpen(false);
       showToast('error', t('drivers.approve_needs_vehicle', {
         defaultValue: 'No se puede aprobar: el conductor no tiene un vehículo registrado. Debe completar el registro del vehículo primero.',
       }));
       return;
     }
     setActionLoading(true);
-    setActionsMenuOpen(false);
     try {
       // 00686: a first approval also pays the approval bonus; the toast says what happened to it.
       const { bonus } = await onboardingService.setDriverStatus(id, 'approved', driver.profile.status);
-      await refreshDriver();
+      applyStatus({ status: 'approved' });
       const toast = approvalToast(bonus);
       showToast(
         toast.type,
@@ -378,7 +391,7 @@ function AdminDriverDetailPage() {
   };
 
   const handleRejectOrSuspend = async () => {
-    if (!id || !reason.trim() || !showReasonModal) return;
+    if (!id || !isReasonValid(reason) || !showReasonModal) return;
     setActionLoading(true);
     try {
       await onboardingService.setDriverStatus(
@@ -387,7 +400,11 @@ function AdminDriverDetailPage() {
         driver?.profile.status ?? '',
         reason,
       );
-      await refreshDriver();
+      applyStatus(
+        showReasonModal === 'reject'
+          ? { status: 'rejected' }
+          : { status: 'suspended', is_online: false, suspended_at: new Date().toISOString(), suspended_reason: reason.trim() },
+      );
       setShowReasonModal(null);
       setReason('');
       showToast('success', showReasonModal === 'reject'
@@ -456,6 +473,13 @@ function AdminDriverDetailPage() {
     documents.some((d) => d.document_type === type && d.is_verified),
   ).length;
   const allDocsVerified = requiredVerifiedCount === REQUIRED_DOC_TYPES.length;
+  // Coming back from a suspension does not go through the document review again: a driver approved
+  // before the five were required could never be reinstated. The server never asked for them.
+  const reinstating = status === 'suspended';
+  const approvable = status === 'under_review' || status === 'pending_verification' || status === 'rejected' || status === 'suspended';
+  const missingDocs = REQUIRED_DOC_TYPES.filter((type) => !documents.some((d) => d.document_type === type && d.is_verified));
+  const blocked = profile.users.is_active === false;
+  const blockedBy = lastDecision(history.entries, 'block_user');
   const VIcon = vehicleIcon(vehicle?.type);
 
   return (
@@ -484,6 +508,11 @@ function AdminDriverDetailPage() {
                   <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
                   {t(STATUS_LABEL_KEY[status])}
                 </div>
+                {blocked && (
+                  <span className="rounded-full bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-700 dark:text-red-400">
+                    {t('users.status_blocked')}
+                  </span>
+                )}
               </div>
               <p className="text-sm text-ink-muted mt-1 flex items-center gap-1.5 flex-wrap">
                 <Phone size={12} />
@@ -500,87 +529,74 @@ function AdminDriverDetailPage() {
             </div>
           </div>
 
-          {/* Actions menu */}
+          {/* Header actions (TG-140): "Aprobar" is a primary button you can see, with the reason
+              it is disabled written next to it; money stays visible; what rejects, suspends or
+              deletes the account lives in its own menu. */}
           {(canReview || canMoney || canDeletePending) && (
-            <div className="relative" ref={actionsMenuRef}>
-              <button
-                onClick={() => setActionsMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-line bg-surface-elevated text-sm font-medium text-ink hover:bg-surface-sunken transition-colors"
-              >
-                {t('drivers.actions', { defaultValue: 'Acciones' })}
-                <MoreVertical size={14} />
-              </button>
-              {actionsMenuOpen && (
-                <div className="absolute left-0 sm:left-auto sm:right-0 mt-1 w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-surface-elevated shadow-lg overflow-hidden z-20">
-                  {canReview && (status === 'under_review' || status === 'pending_verification' || status === 'rejected' || status === 'suspended') && (
-                    <button
-                      onClick={handleApprove}
-                      disabled={actionLoading || !allDocsVerified}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-green-700 hover:bg-green-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left"
-                      title={!allDocsVerified ? `Debe verificar los documentos requeridos (${requiredVerifiedCount}/${REQUIRED_DOC_TYPES.length})` : ''}
-                    >
-                      <CheckCircle2 size={14} />
-                      {t('drivers.action_approve', { defaultValue: 'Aprobar conductor' })}
-                      {!allDocsVerified && <span className="ml-auto text-xs text-ink-subtle">{requiredVerifiedCount}/{REQUIRED_DOC_TYPES.length}</span>}
-                    </button>
-                  )}
-                  {canReview && (status === 'under_review' || status === 'pending_verification') && (
-                    <button
-                      onClick={() => { setShowReasonModal('reject'); setActionsMenuOpen(false); }}
-                      disabled={actionLoading}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-40 transition-colors text-left"
-                    >
-                      <XCircle size={14} />
-                      {t('drivers.action_reject', { defaultValue: 'Rechazar conductor' })}
-                    </button>
-                  )}
-                  {canReview && status === 'approved' && (
-                    <button
-                      onClick={() => { setShowReasonModal('suspend'); setActionsMenuOpen(false); }}
-                      disabled={actionLoading}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-orange-700 hover:bg-orange-50 disabled:opacity-40 transition-colors text-left"
-                    >
-                      <AlertTriangle size={14} />
-                      {t('drivers.action_suspend', { defaultValue: 'Suspender conductor' })}
-                    </button>
-                  )}
-
-                  {/* Wallet ops — money.act only */}
-                  {canMoney && (
-                    <>
-                      <div className="border-t border-line my-1" />
-                      <button
-                        onClick={() => { setWalletModalOpen(true); setActionsMenuOpen(false); }}
-                        disabled={actionLoading}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-primary-700 hover:bg-primary-50 disabled:opacity-40 transition-colors text-left"
-                      >
-                        <span className="text-base leading-none">±</span>
-                        {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
-                      </button>
-                    </>
-                  )}
-
-                  {/* Delete pending/empty account — frees the phone for re-registration.
-                      The EF re-checks a strict safety gate (refuses if balance/rides). */}
-                  {canDeletePending && (
-                    <>
-                      <div className="border-t border-line my-1" />
-                      <button
-                        onClick={() => { setDeleteAccountModalOpen(true); setActionsMenuOpen(false); }}
-                        disabled={actionLoading}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-40 transition-colors text-left"
-                      >
-                        <XCircle size={14} />
-                        {t('users.delete_account_btn', { defaultValue: 'Eliminar cuenta' })}
-                      </button>
-                    </>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {canReview && approvable && (
+                <div className="flex flex-col items-end gap-1">
+                  <button
+                    onClick={reinstating ? () => setReapproveOpen(true) : handleApprove}
+                    disabled={actionLoading || (!reinstating && !allDocsVerified)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-green-700 px-4 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+                  >
+                    <CheckCircle2 size={14} />
+                    {t(reinstating ? 'drivers.action_reapprove' : 'drivers.action_approve')}
+                  </button>
+                  {!reinstating && !allDocsVerified && (
+                    <span className="text-xs text-ink-muted">
+                      {t('drivers.approve_missing_docs', { done: requiredVerifiedCount, total: REQUIRED_DOC_TYPES.length })}
+                    </span>
                   )}
                 </div>
               )}
+              {canMoney && (
+                <button
+                  onClick={() => setWalletModalOpen(true)}
+                  disabled={actionLoading}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface-elevated px-3 text-sm font-medium text-ink hover:bg-surface-sunken disabled:opacity-40 transition-colors"
+                >
+                  <span className="text-base leading-none">±</span>
+                  {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
+                </button>
+              )}
+              <ActionsMenu
+                label={t('common.more_actions')}
+                items={[
+                  ...(canReview && (status === 'under_review' || status === 'pending_verification')
+                    ? [{ key: 'reject', label: t('drivers.action_reject', { defaultValue: 'Rechazar conductor' }), icon: <XCircle size={14} />, tone: 'danger' as const, disabled: actionLoading, onSelect: () => setShowReasonModal('reject') }]
+                    : []),
+                  ...(canReview && status === 'approved'
+                    ? [{ key: 'suspend', label: t('drivers.action_suspend', { defaultValue: 'Suspender conductor' }), icon: <AlertTriangle size={14} />, tone: 'warning' as const, disabled: actionLoading, onSelect: () => setShowReasonModal('suspend') }]
+                    : []),
+                  // Frees the phone for re-registration. The EF re-checks a strict safety gate (refuses if balance/rides).
+                  ...(canDeletePending
+                    ? [{ key: 'delete', label: t('users.delete_account_btn', { defaultValue: 'Eliminar cuenta' }), icon: <XCircle size={14} />, tone: 'danger' as const, disabled: actionLoading, onSelect: () => setDeleteAccountModalOpen(true) }]
+                    : []),
+                ]}
+              />
             </div>
           )}
         </div>
       </header>
+
+      {reinstating && (
+        <AccountStoppedNotice
+          title={t('drivers.suspended_notice')}
+          at={profile.suspended_at}
+          by={lastDecision(history.entries, 'suspend_driver')?.actor_name}
+          reason={profile.suspended_reason}
+        />
+      )}
+      {blocked && (
+        <AccountStoppedNotice
+          title={t('users.blocked_notice')}
+          at={blockedBy?.created_at}
+          by={blockedBy?.actor_name}
+          reason={blockedBy?.reason}
+        />
+      )}
 
       {/* ─── Main grid ───────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
@@ -896,10 +912,10 @@ function AdminDriverDetailPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-line">
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">Fecha</th>
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">Estado</th>
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">Match</th>
-                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">Liveness</th>
+                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_date', { defaultValue: 'Fecha' })}</th>
+                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_status', { defaultValue: 'Estado' })}</th>
+                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_match', { defaultValue: 'Parecido' })}</th>
+                      <th className="text-left py-2 text-[10px] font-medium text-ink-muted uppercase tracking-wider">{t('drivers.selfie_col_liveness', { defaultValue: 'Persona real' })}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -920,7 +936,7 @@ function AdminDriverDetailPage() {
                               check.status === 'processing' ? 'bg-blue-500' :
                               'bg-neutral-400'
                             }`} />
-                            {check.status}
+                            {labelFor(t, SELFIE_STATUS_LABEL, check.status)}
                           </span>
                         </td>
                         <td>
@@ -962,8 +978,8 @@ function AdminDriverDetailPage() {
                       evt.delta > 0 ? 'bg-green-500' : evt.delta < 0 ? 'bg-red-500' : 'bg-neutral-300'
                     }`} />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm text-ink-muted truncate capitalize">
-                        {evt.event_type.replace(/_/g, ' ')}
+                      <p className="text-sm text-ink-muted truncate">
+                        {labelFor(t, SCORE_EVENT_LABEL, evt.event_type)}
                       </p>
                       <p className="text-[10px] text-ink-subtle">{formatAdminDate(evt.created_at)}</p>
                     </div>
@@ -1000,16 +1016,16 @@ function AdminDriverDetailPage() {
               <Field icon={Phone} label={t('drivers.label_phone', { defaultValue: 'Teléfono' })} value={profile.users.phone} />
               <Field icon={Mail} label={t('drivers.label_email', { defaultValue: 'Email' })} value={profile.users.email || '—'} />
               {(profile as DriverProfile & { province?: string }).province && (
-                <Field icon={MapPin} label={t('drivers.label_province', { defaultValue: 'Provincia' })} value={(profile as DriverProfile & { province?: string }).province!} />
+                <Field icon={MapPin} label={t('drivers.label_province', { defaultValue: 'Provincia' })} value={provinceLabel(t, (profile as DriverProfile & { province?: string }).province)} />
               )}
               {(profile as DriverProfile & { municipality?: string }).municipality && (
-                <Field icon={MapPin} label={t('drivers.label_municipality', { defaultValue: 'Municipio' })} value={(profile as DriverProfile & { municipality?: string }).municipality!} />
+                <Field icon={MapPin} label={t('drivers.label_municipality', { defaultValue: 'Municipio' })} value={municipalityLabel(t, (profile as DriverProfile & { municipality?: string }).municipality)} />
               )}
               {(profile as DriverProfile & { address?: string }).address && (
                 <Field icon={MapPin} label={t('drivers.label_address', { defaultValue: 'Dirección' })} value={(profile as DriverProfile & { address?: string }).address!} />
               )}
               {(profile as DriverProfile & { identity_number?: string }).identity_number && (
-                <Field icon={Shield} label={t('drivers.label_ci', { defaultValue: 'Cédula' })} value={(profile as DriverProfile & { identity_number?: string }).identity_number!} />
+                <Field icon={Shield} label={t('drivers.label_ci', { defaultValue: 'Carné de identidad' })} value={(profile as DriverProfile & { identity_number?: string }).identity_number!} />
               )}
             </dl>
 
@@ -1017,7 +1033,7 @@ function AdminDriverDetailPage() {
             {topTags.length > 0 && (
               <div className="mt-4 pt-4 border-t border-line">
                 <p className="text-[10px] text-ink-muted uppercase tracking-wider mb-2">
-                  {t('drivers.top_review_tags', { defaultValue: 'Tags más comunes' })}
+                  {t('drivers.top_review_tags', { defaultValue: 'Etiquetas de reseñas más frecuentes' })}
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {topTags.slice(0, 5).map((tag) => (
@@ -1025,7 +1041,7 @@ function AdminDriverDetailPage() {
                       key={tag.tag_key}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-sunken text-[10px] text-ink-muted"
                     >
-                      {t(`drivers.tag_${tag.tag_key}`, { defaultValue: tag.tag_key })}
+                      {labelFor(t, REVIEW_TAG_LABEL, tag.tag_key)}
                       <span className="text-ink-subtle">{tag.count}</span>
                     </span>
                   ))}
@@ -1073,7 +1089,7 @@ function AdminDriverDetailPage() {
             </h2>
             <div className="grid grid-cols-3 gap-3">
               <Metric
-                label={t('drivers.label_rating', { defaultValue: 'Rating' })}
+                label={t('drivers.label_rating', { defaultValue: 'Calificación' })}
                 value={Number(profile.rating_avg).toFixed(1)}
                 icon={<Star size={12} className="fill-amber-500 text-amber-500" />}
               />
@@ -1089,7 +1105,7 @@ function AdminDriverDetailPage() {
             {/* Match score mini */}
             <div className="mt-3 pt-3 border-t border-line">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-neutral-500">{t('drivers.match_score', { defaultValue: 'Match score' })}</span>
+                <span className="text-xs text-neutral-500">{t('drivers.match_score', { defaultValue: 'Puntaje para recibir ofertas' })}</span>
                 <span className={`text-sm font-semibold tabular-nums ${
                   Number(profile.match_score ?? 50) >= 70 ? 'text-green-700 dark:text-green-600' :
                   Number(profile.match_score ?? 50) >= 40 ? 'text-yellow-800 dark:text-yellow-600' : 'text-red-600'
@@ -1165,8 +1181,7 @@ function AdminDriverDetailPage() {
                   churnRisk.risk_level === 'medium' ? 'bg-amber-100 text-amber-700' :
                   'bg-green-100 text-green-700'
                 }`}>
-                  {churnRisk.risk_level === 'high' ? 'ALTO' :
-                   churnRisk.risk_level === 'medium' ? 'MEDIO' : 'BAJO'}
+                  {labelFor(t, RISK_LEVEL_LABEL, churnRisk.risk_level).toUpperCase()}
                 </span>
               </div>
               <div className="flex items-baseline gap-1 mb-1">
@@ -1202,6 +1217,8 @@ function AdminDriverDetailPage() {
               </p>
             )}
           </section>
+
+          <AccountHistoryCard entries={history.entries} />
         </aside>
       </div>
 
@@ -1239,12 +1256,15 @@ function AdminDriverDetailPage() {
                     </p>
                   </div>
                   <ul className="space-y-1 text-xs text-orange-700 ml-5 list-disc">
-                    <li>{t('drivers.suspend_warning_active_rides', { defaultValue: 'Sus viajes activos serán cancelados' })}</li>
-                    <li>{t('drivers.suspend_warning_no_new', { defaultValue: 'No podrá aceptar nuevos viajes' })}</li>
-                    <li>{t('drivers.suspend_warning_wallet', { defaultValue: 'Su billetera quedará restringida' })}</li>
+                    {/* What ops_set_driver_status does (00672, 00691), and no more. */}
+                    <li>{t('drivers.suspend_effect_offline')}</li>
+                    <li>{t('drivers.suspend_effect_ride')}</li>
+                    <li>{t('drivers.suspend_effect_wallet')}</li>
+                    <li>{t('drivers.suspend_effect_undo')}</li>
                   </ul>
                 </div>
               )}
+              {showReasonModal === 'suspend' && <OpenRidesNotice result={openRides} />}
 
               <textarea
                 autoFocus
@@ -1266,7 +1286,7 @@ function AdminDriverDetailPage() {
               </button>
               <button
                 onClick={handleRejectOrSuspend}
-                disabled={!reason.trim() || actionLoading}
+                disabled={!isReasonValid(reason) || actionLoading}
                 className={`px-4 h-9 rounded-md text-sm font-medium text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                   showReasonModal === 'reject'
                     ? 'bg-red-600 hover:bg-red-700'
@@ -1283,6 +1303,25 @@ function AdminDriverDetailPage() {
           </div>
         </div>
       )}
+
+      <AdminConfirmModal
+        open={reapproveOpen}
+        title={t('drivers.reapprove_title', { name: profile.users.full_name || '' })}
+        message={[
+          t('drivers.reapprove_message'),
+          missingDocs.length > 0
+            ? t('drivers.reapprove_missing_docs', { docs: missingDocs.map((type) => labelFor(t, DOC_TYPE_LABEL, type)).join(', ') })
+            : '',
+        ].filter(Boolean).join(' ')}
+        confirmLabel={t('drivers.action_reapprove')}
+        cancelLabel={t('common.cancel')}
+        variant="warning"
+        onConfirm={async () => {
+          await handleApprove();
+          setReapproveOpen(false);
+        }}
+        onCancel={closeReapprove}
+      />
 
       {/* BUG-276: Adjust Wallet Modal — single-wallet model.
           Default to `tricicoin` (Cuota de trabajo) so admin top-ups land

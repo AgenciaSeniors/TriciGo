@@ -2,13 +2,10 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { driverService } from '@tricigo/api';
 import type { SelfieCheck } from '@tricigo/types';
+import { pickErrorCode } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { compressDocument } from '@/lib/compressDocument';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 
 const RECOVERY_FLOW = 'selfie-check';
 
@@ -82,14 +79,14 @@ export function useSelfieCheck() {
       // Open camera. Mark the launch first: on low-RAM Android the OS may kill
       // our process while the camera is foregrounded; the marker lets the
       // relaunched app recover the captured photo (see cameraRecovery.ts).
-      await markPickerLaunch(RECOVERY_FLOW);
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: 'images',
-        quality: 0.8,
-        allowsEditing: false,
-        cameraType: ImagePicker.CameraType.front,
-      });
-      await clearPickerMarker(); // returned alive — no recovery needed
+      const result = await launchPickerWithRecovery(RECOVERY_FLOW, undefined, () =>
+        ImagePicker.launchCameraAsync({
+          mediaTypes: 'images',
+          quality: 0.8,
+          allowsEditing: false,
+          cameraType: ImagePicker.CameraType.front,
+        }),
+      );
 
       if (result.canceled || !result.assets?.[0]) {
         setLoading(false);
@@ -98,7 +95,8 @@ export function useSelfieCheck() {
 
       await processSelfieAsset(result.assets[0].uri);
     } catch (err) {
-      console.warn('[SelfieCheck] Error:', err instanceof Error ? err.message : 'unknown');
+      // Only the camera gets here: processSelfieAsset handles its own errors.
+      console.warn('[SelfieCheck] Error:', pickErrorCode(err));
     } finally {
       setLoading(false);
     }

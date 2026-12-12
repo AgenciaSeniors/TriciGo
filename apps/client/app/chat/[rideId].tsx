@@ -21,8 +21,7 @@ import { useRideStore } from '@/stores/ride.store';
 import { useChatInit, useChatActions } from '@/hooks/useChat';
 import { useRideChatStatus } from '@/hooks/useRideChatStatus';
 import { chatSenderName } from '@/lib/chatSender';
-import { chatDelivery } from '@/lib/chatDelivery';
-import { KeyboardAwareView } from '@/components/KeyboardAwareView';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import type { ChatMessage } from '@tricigo/types';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
@@ -32,6 +31,7 @@ import { colors } from '@tricigo/theme';
 import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
+import { ownMessageStatus } from '@/lib/chatMessageStatus';
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
@@ -119,7 +119,7 @@ export default function ChatScreen() {
     // Delivery state, own messages only — the rider has no use for a mark on
     // a line the driver wrote. A message still on the phone (sending, or in
     // the offline queue) showed the "sent" check (TG-113).
-    const delivery = isOwn ? chatDelivery(item) : null;
+    const delivery = isOwn ? ownMessageStatus(item as { read_at?: string | null; _pending?: boolean }) : null;
     const deliveryLabel =
       delivery === 'queued'
         ? t('chat.message_queued', { defaultValue: 'En cola' })
@@ -427,7 +427,7 @@ export default function ChatScreen() {
               onPress={handleSend}
               disabled={!text.trim()}
               className="ml-2"
-              label={t('chat.send', { defaultValue: 'Send' })}
+              label={t('chat.send', { defaultValue: 'Enviar' })}
             />
           </View>
           {/* UX: no counter by default avoids noise, but drivers writing

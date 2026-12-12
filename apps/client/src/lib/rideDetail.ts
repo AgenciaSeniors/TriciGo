@@ -70,27 +70,20 @@ interface RideDurationFields {
   status: string;
   estimated_duration_s?: number | null;
   actual_duration_s?: number | null;
-  pickup_at?: string | null;
-  completed_at?: string | null;
 }
 
 /**
  * How long the ride took, in seconds, and whether that is the real time.
  *
- * A completed ride shows how long it really lasted (TG-82: "Tiempo estimado
- * 32 min" on a 15-minute ride): `actual_duration_s`, or else the time between
- * pickup and completion, both server timestamps. Any other ride, or a
- * completed one with neither, shows the estimate.
+ * A completed ride shows how long it really lasted (TG-82: "Tiempo estimado 32 min" on a 15-minute
+ * ride). That is actual_duration_s, which the server measures since 00744: from the pickup to the
+ * arrival at the destination, on the server's clock. It is the only source: the web, the panel and
+ * the receipts read the same column. When the server could not know it (null), and for a ride that
+ * is not completed, the screen shows the estimate, labeled as an estimate.
  */
 export function rideDetailDuration(ride: RideDurationFields): { seconds: number; actual: boolean } | null {
-  if (ride.status === 'completed') {
-    if (typeof ride.actual_duration_s === 'number' && ride.actual_duration_s > 0) {
-      return { seconds: ride.actual_duration_s, actual: true };
-    }
-    if (ride.pickup_at && ride.completed_at) {
-      const ms = Date.parse(ride.completed_at) - Date.parse(ride.pickup_at);
-      if (Number.isFinite(ms) && ms > 0) return { seconds: Math.round(ms / 1000), actual: true };
-    }
+  if (ride.status === 'completed' && typeof ride.actual_duration_s === 'number' && ride.actual_duration_s > 0) {
+    return { seconds: ride.actual_duration_s, actual: true };
   }
   if (typeof ride.estimated_duration_s === 'number' && ride.estimated_duration_s > 0) {
     return { seconds: ride.estimated_duration_s, actual: false };

@@ -8,7 +8,7 @@ import { join } from 'path';
 // radial glow — Cuban warmth (sunset light) without literal clichés. Generated
 // in code with next/og so it stays in sync with the brand asset (no editor).
 export const runtime = 'nodejs';
-export const alt = 'TriciGo — Muévete por Cuba';
+export const alt = 'TriciGo: muévete por Cuba';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 

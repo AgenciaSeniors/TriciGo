@@ -213,6 +213,16 @@ ${preheaderBlock}
 
 // ── Utilities ────────────────────────────────────────────────────
 
+/**
+ * The greeting of an e-mail that names its reader: "Hola, <strong>Ana</strong>." or, when the
+ * account has no name, "Hola." Callers pass COALESCE(full_name, ''), so 'Hola' must never stand
+ * in for the name ("Hola, Hola."). `end` is the punctuation after the greeting.
+ */
+export function greeting(name: string | null | undefined, end: '.' | ',' | ':' = '.'): string {
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+  return trimmed ? `Hola, <strong>${escapeHtml(trimmed)}</strong>${end}` : `Hola${end}`;
+}
+
 export function escapeHtml(s: string | number | null | undefined): string {
   if (s === null || s === undefined) return '';
   return String(s)

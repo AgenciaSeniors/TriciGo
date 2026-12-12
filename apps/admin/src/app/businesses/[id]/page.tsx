@@ -11,6 +11,8 @@ import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { formatAdminDate } from '@/lib/formatDate';
+import { CORPORATE_ROLE_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { getStatusLabel } from '@/lib/status-registry';
 import { FleetReview } from '@/components/FleetReview';
 import type {
   CorporateAccount,
@@ -149,7 +151,7 @@ export default function BusinessDetailPage() {
       await corporateService.setCommissionPercent(id, value, adminUserId);
       await fetchData();
       showToast('success', value === null
-        ? t('businesses.commission_reverted', { defaultValue: 'Comisión revertida al default' })
+        ? t('businesses.commission_reverted', { defaultValue: 'La comisión volvió a la general' })
         : t('businesses.commission_updated', { value, defaultValue: 'Comisión actualizada a {{value}}%' }));
     } catch (err) {
       showToast('error', getErrorMessage(err));
@@ -180,7 +182,7 @@ export default function BusinessDetailPage() {
           <h1 className="text-2xl font-bold flex items-center gap-3">
             {account.name}
             <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusClasses[account.status]}`}>
-              {t(`businesses.filter_${account.status}`)}
+              {getStatusLabel('corporate', account.status, t)}
             </span>
           </h1>
         </div>
@@ -233,7 +235,7 @@ export default function BusinessDetailPage() {
           <h3 className="text-sm font-medium text-ink-muted mb-3">{t('businesses.contact', { defaultValue: 'Contacto' })}</h3>
           <p className="font-medium">{account.contact_phone}</p>
           {account.contact_email && <p className="text-sm text-ink-muted">{account.contact_email}</p>}
-          {account.tax_id && <p className="text-sm text-ink-muted mt-1">RIF: {account.tax_id}</p>}
+          {account.tax_id && <p className="text-sm text-ink-muted mt-1">{t('businesses.tax_id', { id: account.tax_id, defaultValue: 'Identificación fiscal: {{id}}' })}</p>}
           <p className="text-xs text-ink-subtle mt-2">{t('common.created_at', { defaultValue: 'Creado' })}: {formatAdminDate(account.created_at)}</p>
         </div>
 
@@ -274,7 +276,7 @@ export default function BusinessDetailPage() {
             <div className="flex justify-between">
               <span className="text-ink-muted">{t('businesses.services', { defaultValue: 'Servicios' })}</span>
               <span className="font-medium">
-                {account.allowed_service_types.length > 0 ? account.allowed_service_types.join(', ') : t('businesses.all', { defaultValue: 'Todos' })}
+                {account.allowed_service_types.length > 0 ? account.allowed_service_types.map((s) => labelFor(t, SERVICE_TYPE_LABEL, s)).join(', ') : t('businesses.all', { defaultValue: 'Todos' })}
               </span>
             </div>
             {account.allowed_hours_start && account.allowed_hours_end && (
@@ -293,8 +295,7 @@ export default function BusinessDetailPage() {
           <div>
             <h3 className="text-sm font-medium text-ink-muted mb-1">{t('businesses.variable_commission', { defaultValue: 'Comisión variable' })}</h3>
             <p className="text-xs text-ink-muted max-w-md">
-              Default plataforma: <span className="font-medium text-ink">15%</span>. Reduce solo para acuerdos especiales —
-              el pasajero paga menos pero el conductor cobra lo mismo. Deja vacío para usar el default.
+              {t('businesses.commission_hint')}
             </p>
           </div>
           {can('corporate.clients') && (
@@ -323,7 +324,7 @@ export default function BusinessDetailPage() {
         </div>
         {account.commission_percent !== null && account.commission_percent !== undefined && (
           <p className="mt-2 text-xs text-emerald-700">
-            Comisión actual: {account.commission_percent}% (descuento de {(15 - account.commission_percent).toFixed(1)}pp absorbido por la plataforma)
+            {t('businesses.current_commission', { value: account.commission_percent, diff: (15 - account.commission_percent).toFixed(1) })}
           </p>
         )}
       </div>
@@ -362,7 +363,7 @@ export default function BusinessDetailPage() {
                   <td className="py-2 text-ink-muted">{emp.users?.phone ?? '-'}</td>
                   <td className="py-2">
                     <span className={`px-2 py-0.5 rounded text-xs ${emp.role === 'admin' ? 'bg-purple-100 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>
-                      {emp.role}
+                      {labelFor(t, CORPORATE_ROLE_LABEL, emp.role)}
                     </span>
                   </td>
                   <td className="py-2">

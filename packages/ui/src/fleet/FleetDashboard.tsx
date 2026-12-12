@@ -68,9 +68,6 @@ export interface FleetDashboardProps {
   screenBg?: ScreenProps['bg'];
 }
 
-const ownFormIntroDefault =
-  'Registra tu flota para que tus conductores se vinculen automáticamente cuando descarguen TriciGo Driver con su número de teléfono.';
-
 // What corporate_accounts.commission_percent is compared with on screen.
 const STANDARD_COMMISSION_PERCENT = 15;
 
@@ -111,7 +108,12 @@ export function FleetDashboard({
 
   const openOwnForm = () => {
     setOwnFormOpen(true);
-    announce(t('fleet.request_intro', { defaultValue: ownFormIntroDefault }));
+    announce(
+      t('fleet.request_intro', {
+        defaultValue:
+          'Registra tu flota para que tus conductores se vinculen automáticamente cuando descarguen TriciGo Conductor con su número de teléfono.',
+      }),
+    );
   };
 
   const leave = async (m: FleetMembership) => {

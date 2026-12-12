@@ -3,7 +3,7 @@
 // "Sube tu oferta" (TG-34, 00708), the web side of the rider app's FareRaiseCard.
 
 import { useEffect, useState } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, fareRaiseService, serverNowMs } from '@tricigo/api';
 import { fareRaiseCardState, fareRaiseEligible, fareRaiseOptions, formatCUP, type FareRaiseConfig } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';

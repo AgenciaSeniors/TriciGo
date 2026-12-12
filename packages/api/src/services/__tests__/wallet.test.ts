@@ -99,7 +99,44 @@ describe('walletService', () => {
   });
 
   describe('getTransactions', () => {
+    // TG-97: lt_select hides a transaction someone else created (the driver approval bonus, a gift
+    // received, an admin adjustment, the FX revaluation), so the list did not add up to the totals.
+    // get_my_wallet_transactions (00729) returns every movement of one of the caller's wallets.
+    it('reads every movement of the wallet through get_my_wallet_transactions', async () => {
+      const rows = [
+        {
+          id: 'tx-bonus',
+          type: 'promo_credit',
+          reference_type: 'driver_approval_bonus',
+          description: '',
+          metadata: null,
+          created_at: '2026-12-06T18:00:00Z',
+          ledger_entries: [{ account_id: 'acc-1', amount: 5000, balance_after: 5000 }],
+        },
+      ];
+      mockRpc.mockResolvedValueOnce({ data: rows, error: null });
+
+      const txns = await walletService.getTransactions('acc-1', 2, 10);
+
+      expect(mockRpc).toHaveBeenCalledWith('get_my_wallet_transactions', {
+        p_account_id: 'acc-1',
+        p_limit: 10,
+        p_offset: 20,
+      });
+      expect(mockFrom).not.toHaveBeenCalledWith('ledger_transactions');
+      expect(txns).toEqual(rows);
+    });
+
+    it('throws when the function refuses (not the caller\'s wallet)', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'Esa billetera no es tuya.' } });
+
+      await expect(walletService.getTransactions('acc-2')).rejects.toMatchObject({ code: '42501' });
+      expect(mockFrom).not.toHaveBeenCalledWith('ledger_transactions');
+    });
+
+    // Until 00729 is applied the function does not exist (PGRST202): read the table as before.
     it('select includes ledger_entries amount', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
       const mockTxRange = vi.fn().mockResolvedValue({
         data: [
           {
@@ -129,6 +166,7 @@ describe('walletService', () => {
     });
 
     it('respects pagination parameters', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
       const mockTxRange = vi.fn().mockResolvedValue({ data: [], error: null });
       const mockTxOrder = vi.fn().mockReturnValue({ range: mockTxRange });
       const mockTxEqInner = vi.fn().mockReturnValue({ order: mockTxOrder });
@@ -140,6 +178,25 @@ describe('walletService', () => {
 
       // page=2, pageSize=10 → from=20, to=29
       expect(mockTxRange).toHaveBeenCalledWith(20, 29);
+    });
+  });
+
+  describe('getBalance', () => {
+    // TG-97: the Credit tab says how much of the balance has a protected value, and the part that
+    // does not (unbacked_cup, 00446) is what tells "all of it" from "part of it".
+    it('returns the anchor and the unbacked part of the balance', async () => {
+      const row = {
+        balance: 5371, held_balance: 0, balance_usd_cents: null, held_balance_usd_cents: null,
+        migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: '148.0000', unbacked_cup: 3925,
+      };
+      const select = vi.fn(() => ({ eq: vi.fn(() => ({ eq: vi.fn(() => ({ single: vi.fn().mockResolvedValue({ data: row, error: null }) })) })) }));
+      mockFrom.mockReturnValueOnce({ select, insert: mockInsert } as never);
+
+      const balance = await walletService.getBalance('u-1', 'tricicoin');
+
+      expect(select).toHaveBeenCalledWith(expect.stringContaining('unbacked_cup'));
+      expect(balance.anchorUsdCents).toBe(148);
+      expect(balance.unbackedCup).toBe(3925);
     });
   });
 
