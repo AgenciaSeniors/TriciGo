@@ -764,7 +764,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
             <button
               type="button"
               onClick={handleClear}
-              aria-label="Clear"
+              aria-label={t('rider:ride.clear_search_a11y', { defaultValue: 'Borrar búsqueda' })}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -878,7 +878,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
           {query.length === 0 && recentAddresses.length > 0 && (
             <>
               <li style={{ padding: '0.5rem 0.75rem', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Recientes
+                {t('rider:ride.recent_addresses', { defaultValue: 'Recientes' })}
               </li>
               {recentAddresses.map((r, i) => {
                 const stored = storedResult(r.address, r.latitude, r.longitude, r.place_name);

@@ -11,13 +11,14 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
 import { redirectToLogin } from '@/lib/loginReturn';
 
-const SERVICE_LABELS: Record<string, string> = {
-  triciclo_basico: 'Triciclo Básico',
-  triciclo_premium: 'Triciclo Premium',
-  moto_standard: 'Moto',
-  auto_standard: 'Auto',
-  auto_confort: 'Confort',
-  mensajeria: 'Mensajería',
+// Keys of the web namespace, translated where the services render (serviceLabel).
+const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo Básico' },
+  triciclo_premium: { labelKey: 'corporate.service_triciclo_premium', defaultLabel: 'Triciclo Premium' },
+  moto_standard: { labelKey: 'corporate.service_moto_standard', defaultLabel: 'Moto' },
+  auto_standard: { labelKey: 'corporate.service_auto_standard', defaultLabel: 'Auto' },
+  auto_confort: { labelKey: 'corporate.service_auto_confort', defaultLabel: 'Confort' },
+  mensajeria: { labelKey: 'corporate.service_mensajeria', defaultLabel: 'Mensajería' },
 };
 
 type AccountWithMeta = CorporateAccount & {
@@ -27,6 +28,10 @@ type AccountWithMeta = CorporateAccount & {
 export default function CorporatePage() {
   const router = useRouter();
   const { t } = useTranslation('web');
+  const serviceLabel = (svc: string) => {
+    const label = SERVICE_LABELS[svc];
+    return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : svc;
+  };
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [accounts, setAccounts] = useState<AccountWithMeta[]>([]);
@@ -764,7 +769,7 @@ export default function CorporatePage() {
                             <span key={svc} style={{
                               fontSize: '0.78rem', padding: '0.2rem 0.5rem', borderRadius: '0.35rem',
                               background: 'var(--border-light)', color: 'var(--text-secondary)',
-                            }}>{SERVICE_LABELS[svc] || svc}</span>
+                            }}>{serviceLabel(svc)}</span>
                           ))}
                         </div>
                       </div>
@@ -864,7 +869,7 @@ export default function CorporatePage() {
                                 cursor: 'pointer',
                               }}
                             >
-                              {SERVICE_LABELS[svc] || svc}
+                              {serviceLabel(svc)}
                             </button>
                           );
                         })}
@@ -1013,7 +1018,7 @@ export default function CorporatePage() {
                               type="tel"
                               value={newEmpPhone}
                               onChange={(e) => setNewEmpPhone(e.target.value)}
-                              placeholder="+53 5XXXXXXX o 6XXXXXXX"
+                              placeholder={t('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                               style={inputStyle}
                             />
                             <p style={{ ...labelStyle, marginTop: '0.6rem' }}>{t('corporate_employee_role', { defaultValue: 'Rol' })}</p>

@@ -54,7 +54,7 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
         fontFamily: 'JetBrainsMono_600SemiBold', fontSize: 10, letterSpacing: 2,
         color: tokens.ink.subtle, marginBottom: 8,
       }}>
-        {t('home.partner_places_label', { defaultValue: 'LUGARES CON BENEFICIO' })}
+        {t('home.partner_places_label', { defaultValue: 'LUGARES CON DESCUENTO' })}
       </Text>
 
       {/* One card per swipe. `pagingEnabled` is deliberately NOT set: it snaps
@@ -79,7 +79,11 @@ export function PartnerPlacesCarousel({ latitude, longitude, tokens, onSelect }:
             onPress={() => onSelect(p)}
             android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
             accessibilityRole="button"
-            accessibilityLabel={`${p.name}: ${Math.round(p.discount_percent)}% de descuento en tu viaje`}
+            accessibilityLabel={t('home.partner_discount_a11y', {
+              defaultValue: '{{name}}: {{percent}}% de descuento en tu viaje',
+              name: p.name,
+              percent: Math.round(p.discount_percent),
+            })}
           >
             {({ pressed }) => (
               <View style={{

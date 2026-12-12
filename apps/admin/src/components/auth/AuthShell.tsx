@@ -73,7 +73,10 @@ interface AuthShellProps {
 export function AuthShell({ title, description, icon, children }: AuthShellProps) {
   const { t } = useTranslation('admin');
   return (
-    <main className="admin-aurora flex min-h-dvh flex-col items-center px-4 py-10 sm:justify-center sm:py-16">
+    // overflow-clip: the aurora's ::before sits 1 px outside the box on every side (inset: -1px
+    // in globals.css), so every entry page scrolled 1 px sideways on a 360 px phone and 1 px
+    // down (TG-46 browser smoke). Clipping keeps the glow inside the page.
+    <main className="admin-aurora flex min-h-dvh flex-col items-center overflow-clip px-4 py-10 sm:justify-center sm:py-16">
       <div className="w-full max-w-[420px]">
         <header className="mb-7 flex flex-col items-center text-center">
           {/* Dark wordmark on the light theme, white one on the dark theme. */}

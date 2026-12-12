@@ -75,7 +75,7 @@ export default function DriverLostItemScreen() {
       );
       setItem(updated);
     } catch (err: any) {
-      Alert.alert(t('common.error'), err?.message ?? 'Error');
+      Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
     } finally {
       setSubmitting(false);
     }
@@ -92,7 +92,7 @@ export default function DriverLostItemScreen() {
       });
       setItem(updated);
     } catch (err: any) {
-      Alert.alert(t('common.error'), err?.message ?? 'Error');
+      Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
     } finally {
       setSubmitting(false);
     }
@@ -105,7 +105,7 @@ export default function DriverLostItemScreen() {
       const updated = await lostItemService.markReturned(item.id, user.id);
       setItem(updated);
     } catch (err: any) {
-      Alert.alert(t('common.error'), err?.message ?? 'Error');
+      Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
     } finally {
       setSubmitting(false);
     }

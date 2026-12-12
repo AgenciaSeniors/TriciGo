@@ -531,6 +531,8 @@ const NAME_KEYWORD_EMOJI: ReadonlyArray<readonly [string, string]> = [
   ['supermercado', '🛒'], ['mercado', '🛒'], ['tienda', '🛍️'],
   ['gasolinera', '⛽'], ['servicentro', '⛽'], ['cupet', '⛽'],
   ['aeropuerto', '✈️'], ['terminal', '🚉'], ['estacion', '🚉'],
+  // A blood bank is a health place, not a bank (TG-105: it read 🏦).
+  ['banco de sangre', '🏥'],
   ['banco', '🏦'], ['cadeca', '🏧'],
   ['playa', '🏖️'],
   ['embajada', '🏛️'], ['ministerio', '🏛️'],

@@ -13,6 +13,7 @@ import {
   ROUTE,
 } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import { useTranslation } from '@tricigo/i18n/web';
 import { MapUnavailable } from '@/components/MapUnavailable';
 import { followPageAppearance, pageMapStyle, type MapAppearance } from '@/lib/mapAppearance';
 
@@ -136,6 +137,7 @@ export default function TrackingMap({
   className,
   style: styleProp,
 }: TrackingMapProps) {
+  const { t } = useTranslation('web');
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const pickupMarkerRef = useRef<mapboxgl.Marker | null>(null);
@@ -703,7 +705,7 @@ export default function TrackingMap({
         display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)',
         ...styleProp,
       }}>
-        Cargando mapa...
+        {t('web.loading_map', { defaultValue: 'Cargando mapa...' })}
       </div>
     );
   }

@@ -96,7 +96,7 @@ export default function DriverDevicesScreen() {
 
   const handleRemove = (device: KnownDevice) => {
     Alert.alert(
-      t('devices.revoke_confirm_title', { defaultValue: 'Quitar dispositivo' }),
+      t('devices.revoke_confirm_title', { defaultValue: '¿Quitar dispositivo?' }),
       t('devices.revoke_confirm_msg', {
         // `device` is required: the shared string names the device. Without
         // it i18next renders the literal "{{device}}" in the dialog.
@@ -113,7 +113,7 @@ export default function DriverDevicesScreen() {
               await deviceService.revokeDevice(device.id);
               await load();
             } catch {
-              Alert.alert('Error', t('devices.revoke_error', { defaultValue: 'No se pudo quitar el dispositivo.' }));
+              Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('devices.revoke_error', { defaultValue: 'No se pudo quitar el dispositivo.' }));
             }
           },
         },
@@ -146,9 +146,9 @@ export default function DriverDevicesScreen() {
 
   const handleSignOutAll = () => {
     Alert.alert(
-      t('devices.sign_out_all_confirm_title', { defaultValue: 'Cerrar sesión en todos los dispositivos' }),
+      t('devices.sign_out_all_confirm_title', { defaultValue: '¿Cerrar sesión en todos los dispositivos?' }),
       t('devices.sign_out_all_confirm_msg', {
-        defaultValue: 'Se cerrará tu sesión en este y todos los demás dispositivos. Tendrás que iniciar sesión de nuevo.',
+        defaultValue: 'Se cerrará tu sesión en todos los dispositivos, incluido este. Tendrás que iniciar sesión de nuevo.',
       }),
       [
         { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
