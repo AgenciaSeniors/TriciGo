@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { notificationService, PushBatchError } from '../notification.service';
 
 const mocks = vi.hoisted(() => ({
-  invoke: vi.fn(), rpc: vi.fn(), insert: vi.fn(), range: vi.fn(),
+  invoke: vi.fn(), rpc: vi.fn(), insert: vi.fn(), limit: vi.fn(), gt: vi.fn(), select: vi.fn(),
   order: vi.fn(), eq: vi.fn(), not: vi.fn(), getUser: vi.fn(),
 }));
-let rows: Array<{ user_id: string }> = [];
+let rows: Array<{ id: string; user_id: string }> = [];
+let removeAfterFirstPage = false;
 let pageError: unknown = null;
 vi.mock('../../client', () => ({
   getSupabaseClient: () => ({
@@ -13,19 +14,22 @@ vi.mock('../../client', () => ({
     from: (table: string) => {
       if (table === 'notification_log') return { insert: mocks.insert };
       if (table !== 'user_devices') throw new Error(`Unexpected table: ${table}`);
+      let cursor: string | undefined;
+      const readPage = (count: number) => {
+        const data = rows.filter((row) => cursor === undefined || row.id > cursor).slice(0, count);
+        if (removeAfterFirstPage) {
+          rows.shift();
+          removeAfterFirstPage = false;
+        }
+        return Promise.resolve({ data, error: pageError });
+      };
       const query = {
-        select: () => query,
+        select: (...args: unknown[]) => { mocks.select(...args); return query; },
+        gt: (column: string, value: string) => { mocks.gt(column, value); cursor = value; return query; },
+        limit: (count: number) => { mocks.limit(count); return readPage(count); },
         not: (...args: unknown[]) => { mocks.not(...args); return query; },
         eq: (...args: unknown[]) => { mocks.eq(...args); return query; },
         order: (...args: unknown[]) => { mocks.order(...args); return query; },
-        range: (start: number, end: number) => {
-          mocks.range(start, end);
-          return Promise.resolve({ data: rows.slice(start, end + 1), error: pageError });
-        },
-        // Match PostgREST's limit for the old unpaginated query.
-        then: (resolve: (value: unknown) => unknown) => Promise.resolve({
-          data: rows.slice(0, 1000), error: pageError,
-        }).then(resolve),
       };
       return query;
     },
@@ -33,13 +37,16 @@ vi.mock('../../client', () => ({
 }));
 const opts = { title: 'Title', body: 'Body' };
 const idsFor = (count: number) => Array.from({ length: count }, (_, i) => `user-${i}`);
+const deviceRows = (ids: string[]) => ids.map((user_id, i) => ({
+  id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, user_id,
+}));
 const senders = {
   broadcast: (ids: string[]) => {
     mocks.rpc.mockResolvedValue({ data: ids, error: null });
     return notificationService.broadcastToActiveUsers({ ...opts, contentType: 'blog', contentId: 'post-1' });
   },
   admin: (ids: string[]) => {
-    rows = ids.map((user_id) => ({ user_id }));
+    rows = deviceRows(ids);
     return notificationService.sendAdminPush('all', opts);
   },
   campaign: (ids: string[]) => notificationService.sendCampaignPush(ids, { ...opts, contentId: 'campaign-1' }),
@@ -47,6 +54,7 @@ const senders = {
 beforeEach(() => {
   vi.resetAllMocks();
   rows = [];
+  removeAfterFirstPage = false;
   pageError = null;
   mocks.insert.mockResolvedValue({ error: null });
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'admin-1' } } });
@@ -137,13 +145,19 @@ it('skips the client log when any batch was logged, without stopping the send', 
 });
 it.each(['all', 'customers', 'drivers'] as const)('paginates 1713 devices and deduplicates for %s counting and sending', async (group) => {
   // 1477 users, with 236 extra devices belonging to users on the first page.
-  rows = [...idsFor(1477), ...idsFor(236)].map((user_id) => ({ user_id }));
+  rows = deviceRows([...idsFor(1477), ...idsFor(236)]);
   expect(await notificationService.countAdminPush(group)).toBe(1477);
-  expect(mocks.range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
+  expect(mocks.limit.mock.calls).toEqual([[1000], [1000]]);
+  expect(mocks.gt.mock.calls).toEqual([['id', '00000000-0000-4000-8000-000000000999']]);
   expect(mocks.order.mock.calls).toEqual([['id'], ['id']]);
-  mocks.range.mockClear();
+  expect(mocks.select.mock.calls).toEqual([
+    ['id, user_id, users!inner(role)'], ['id, user_id, users!inner(role)'],
+  ]);
+  mocks.limit.mockClear();
+  mocks.gt.mockClear();
   await expect(notificationService.sendAdminPush(group, opts)).resolves.toEqual({ successCount: 1477, errorCount: 0 });
-  expect(mocks.range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
+  expect(mocks.limit.mock.calls).toEqual([[1000], [1000]]);
+  expect(mocks.gt.mock.calls).toEqual([['id', '00000000-0000-4000-8000-000000000999']]);
   expect(mocks.invoke.mock.calls.flatMap(([, { body }]) => body.user_ids)).toEqual(idsFor(1477));
   expect(mocks.not).toHaveBeenCalledWith('push_token', 'is', null);
   if (group !== 'all') expect(mocks.eq.mock.calls).toEqual(
@@ -152,9 +166,10 @@ it.each(['all', 'customers', 'drivers'] as const)('paginates 1713 devices and de
   else expect(mocks.eq).not.toHaveBeenCalled();
 });
 it('reads an empty last page after exactly 1000 devices', async () => {
-  rows = idsFor(1000).map((user_id) => ({ user_id }));
+  rows = deviceRows(idsFor(1000));
   expect(await notificationService.countAdminPush('all')).toBe(1000);
-  expect(mocks.range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
+  expect(mocks.limit.mock.calls).toEqual([[1000], [1000]]);
+  expect(mocks.gt.mock.calls).toEqual([['id', '00000000-0000-4000-8000-000000000999']]);
 });
 it('does not send when audience lookup fails', async () => {
   pageError = new Error('Devices unavailable');
@@ -167,4 +182,16 @@ it('counts the same active audience it sends to', async () => {
   await expect(senders.broadcast(idsFor(701))).resolves.toEqual({ targeted: 701 });
   expect(mocks.rpc).toHaveBeenCalledWith('get_active_push_user_ids', { p_active_days: 30 });
   expect(mocks.invoke.mock.calls.flatMap(([, { body }]) => body.user_ids)).toEqual(idsFor(701));
+});
+
+it('sends to the last recipient when an earlier device is deleted between pages', async () => {
+  rows = deviceRows(idsFor(1001));
+  removeAfterFirstPage = true;
+
+  await notificationService.sendAdminPush('all', opts);
+
+  const targeted = mocks.invoke.mock.calls.flatMap(([, { body }]) => body.user_ids);
+  expect(rows).toHaveLength(1000);
+  expect(targeted).toContain('user-1000');
+  expect(targeted).toEqual(idsFor(1001));
 });

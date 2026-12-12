@@ -18,20 +18,24 @@ async function adminPushUserIds(group: AdminPushGroup): Promise<string[]> {
   const supabase = getSupabaseClient();
   const ids = new Set<string>();
   const pageSize = 1000;
-  for (let offset = 0; ; offset += pageSize) {
+  let cursor: string | undefined;
+  for (;;) {
     let query = supabase
       .from('user_devices')
-      .select('user_id, users!inner(role)')
+      .select('id, user_id, users!inner(role)')
       .not('push_token', 'is', null);
     if (group === 'customers') {
       query = query.eq('users.role', 'customer');
     } else if (group === 'drivers') {
       query = query.eq('users.role', 'driver');
     }
-    const { data, error } = await query.order('id').range(offset, offset + pageSize - 1);
+    if (cursor !== undefined) query = query.gt('id', cursor);
+    const { data, error } = await query.order('id').limit(pageSize);
     if (error) throw error;
-    for (const row of data ?? []) ids.add(row.user_id as string);
-    if ((data ?? []).length < pageSize) break;
+    const page = data ?? [];
+    for (const row of page) ids.add(row.user_id as string);
+    if (page.length < pageSize) break;
+    cursor = page[page.length - 1]!.id;
   }
   return [...ids];
 }
