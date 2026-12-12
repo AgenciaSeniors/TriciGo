@@ -35,7 +35,7 @@ import { WebMapView } from '@/components/WebMapView';
 import type { WebMapViewRef } from '@/components/WebMapView';
 import { WebAddressInput } from '@/components/WebAddressInput';
 import { useNearbyVehicles } from '@/hooks/useNearbyVehicles';
-import { registerPushTokenForUser } from '@/hooks/useNotifications';
+import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNotifications';
 import { useDeliveryVehicles } from '@/hooks/useDeliveryVehicles';
 import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -77,7 +77,7 @@ import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
 import { rideService } from '@tricigo/api/services/ride';
-import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, usableStoredAddress, withoutNearText } from '@tricigo/utils';
+import { reverseGeocode, isPlaceholderAddress, searchingDriverCount, usableStoredAddress, withoutNearText, withoutPlacesShown } from '@tricigo/utils';
 import { NotificationPermissionSheet, requestNotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { MarketingConsentSheet } from '@/components/MarketingConsentSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
@@ -2534,7 +2534,12 @@ function IdleView() {
   // ── Recent places for the new home ──
   // Build a map from id → raw address so the onSelect handler can look up coords
   const recentAddressById = new Map<string, typeof recentAddresses[number]>();
-  const recentPlaces = recentAddresses.slice(0, 3).map((ra, i) => {
+  // TG-105: the place "Tu último viaje" already offers is not repeated in
+  // Recientes (the same clean text, a few metres apart).
+  const recentPlaces = (returnTarget
+    ? withoutPlacesShown(recentAddresses, [{ address: returnTarget.address, ...returnTarget.location }])
+    : recentAddresses
+  ).slice(0, 3).map((ra, i) => {
     const id = `recent-${i}-${ra.timestamp}`;
     recentAddressById.set(id, ra);
     const ago = Date.now() - (ra.timestamp ?? 0);
@@ -3464,6 +3469,9 @@ function SelectingView({ openPicker }: {
       const uid = useAuthStore.getState().user?.id;
       if (perm.status !== 'granted' && uid) {
         if (shouldSpendPushPrompt(perm)) {
+          // Asking for the notice is asking for notifications: the app's
+          // switch follows, or the token would not be kept.
+          await switchNotificationsOn();
           await registerPushTokenForUser(uid, { promptIfNeeded: true });
         } else {
           // The OS will not ask again (denied, with or without canAskAgain):

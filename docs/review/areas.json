@@ -45,6 +45,7 @@
     "apps/client/src/hooks/useMapDetail.ts",
     "apps/client/src/hooks/useNearbyVehicles.ts",
     "apps/client/src/hooks/useNotifications.ts",
+    "apps/client/src/hooks/useNotificationPermission.ts",
     "apps/client/src/hooks/useOnlineStatus.ts",
     "apps/client/src/hooks/usePickupFromGps.ts",
     "apps/client/src/hooks/useRecentAddresses.ts",

@@ -1651,7 +1651,15 @@ Lo demás:
 - **La web no vuelve a buscar por texto lo que se eligió:** una fila que dice "X e/ Y y Z" pasaba otra vez por `lookupIntersectionPoint` al elegirla, y el punto quedaba en el medio de una cuadra encontrada por nombre a hasta 5 km. La fila conserva su punto y manda el texto que muestra.
 - **Íconos:** decide el tipo de fila antes que la categoría (`searchResultEmoji`): esquina o cuadra 📍, calle 🛣️, zona 🏘️; un nombre con forma fuerte de esquina ("23 y 12", "23 y Malecon") es 📍 aunque el proveedor lo llame restaurante. Ya no hay 🔀 ni la palabra clave "malecon" → 🏖️.
 - **Quedó afuera (rama `claude/tg105-same-street`, sin PR): cuándo dos calles son la misma.** Es lo que bloqueó la ronda 7: la regla ignoraba el tipo de calle y tomaba "Avenida 5" y "Calle 5" por la misma. Hasta que se haga siguen como antes la esquina repetida ("Línea e/ Avenida de los Presidentes (Calle G) y Avenida de los Presidentes"), "Dirección exacta" sobre esa línea, y las filas y los recientes que se juntan por estar cerca ("Calle 23 #100" y "#110"). Regla propuesta: dos calles son la misma solo si coincide el nombre completo o el alias de los datos de calles; ante la duda, quedan las dos.
-- **Pendiente:** "Bancos" trae bancos de sangre (ranking de `search_pois_smart`, necesita migración), el mismo lugar con dos nombres, y los textos viejos guardados en `rides.*_address` y en `customer_profiles.saved_locations` (hoy se limpian al mostrarlos; limpiarlos en la base es decisión de Eduardo).
+- **Pendiente:** los textos viejos guardados en `rides.*_address` y en `customer_profiles.saved_locations` (hoy se limpian al mostrarlos; limpiarlos en la base es decisión de Eduardo). "Bancos" y el mismo lugar repetido se resolvieron en la app sin migración (sección siguiente).
+
+#### Atajos de categoría y el mismo lugar dos veces (TG-105, #1467)
+
+Los atajos de "Buscar cerca" de la app del pasajero (Bancos, Hospitales…) buscan una sola palabra, y todas las fuentes la contestan también por el nombre: Google y nuestros lugares traían bancos de sangre y la búsqueda de calles, la calle "Blanco".
+- **La regla:** `categoryQueryCategories(texto)` devuelve las categorías que pide una búsqueda que es solo la palabra de una categoría, en singular o plural y sin tildes ("banco de sangre" no lo es: null). `filterCategoryQueryResults(filas, texto)` deja solo las filas cuya `tricigoCategory` es de esa categoría. Si no queda ninguna, la lista queda vacía: no se rellena con lugares de otra clase ni con el geocodificador de último recurso, que contesta por el nombre. Cualquier otra búsqueda queda como llegó. Las palabras están en un `Map`: en un objeto, "constructor" leía una función heredada y la búsqueda fallaba.
+- **Se filtra cada fuente antes de quitar duplicados.** Google puede dar un banco con un tipo que no conocemos y nuestros lugares el mismo banco, a 11 m, como `bank`. Filtrando después, la copia de Google tapaba la nuestra y el filtro la borraba: el banco desaparecía.
+- **El historial respeta la categoría.** Sugeridos, guardados y recientes no tienen categoría y solo coinciden por el nombre, así que en una búsqueda de categoría no se listan. Un banco del historial que la búsqueda encontró aparece como resultado. "banco de sangre" los sigue encontrando.
+- **El mismo lugar:** `isSamePlace` exige el mismo texto limpio (`cleanAddress`, sin mayúsculas ni tildes) y 50 m o menos. Nunca solo la distancia (dos casas de una calle) ni solo el texto (la misma dirección en dos pueblos). `withoutPlacesShown` lo usa para no repetir en Sugeridos un lugar de Recientes, ni en Recientes el de "Tu último viaje".
 
 #### Debugging guide cuando aparezca un bug nuevo de search
 
@@ -4473,6 +4481,12 @@ Julio→agosto es 24 %→7 % con n=302 y n=209: no es ruido. Los **dos roles cae
 **Dos reglas al instrumentar algo así:** (1) la telemetría corre DENTRO del `try` del que mide, así que si puede lanzar convierte un registro exitoso en `'error'` — la medición corrompiendo su propio número; `report()` es fire-and-forget y `recordPushRegistration` no lanza nunca (ni siquiera si falta la tabla). (2) **No cambies el tipo de retorno**: los llamadores comparan `result === 'denied'` (`apps/{driver,client}/app/profile/settings.tsx`); el outcome fino va al servidor, el retorno queda igual.
 
 **Límite honesto:** esto solo produce datos en los teléfonos que instalen un APK nuevo. La comprobación de 10 segundos que confirma la hipótesis sin código: Ajustes → Apps → TriciGo Conductor → Notificaciones.
+
+**El interruptor de notificaciones y el token (TG-73, #1466, 2026-12-11).** En Configuración de las dos apps:
+- **Con el permiso negado por el teléfono, el interruptor se ve apagado** y dice por qué, con «Activar notificaciones» si el sistema todavía puede preguntar o «Abrir Ajustes» si ya no (`useNotificationPermission`, `canAsk` sale de `classifyPushPermission`). La preferencia guardada (`@tricigo/notifications_enabled`) no se pisa con `false`: al volver de Ajustes con el permiso dado, el interruptor vuelve a lo que eligió la persona.
+- **Si el token está registrado lo dice `registeredFor`, una variable del módulo de `useNotifications`** que comparten la pantalla y el hook. Apagar el interruptor borra el token con `unregisterPushTokenForUser` y la limpia. Un `denied`, un `error`, el permiso bloqueado o un token nuevo también la limpian. Al volver al frente se registra de nuevo si falta. Antes, un `registeredRef` de la primera inscripción quedaba en `true` y el teléfono se quedaba sin token con el interruptor encendido (revisión `pr1466-tg73`).
+- **Con el interruptor apagado no se registra nada**, tampoco al arrancar: el `push.service` del pasajero volvía a poner el token borrado en cada arranque.
+- **Pendiente:** cerrar sesión no borra el token, así que la cuenta anterior sigue recibiendo sus pushes en ese teléfono.
 
 **Consultas canónicas:**
 ```sql
