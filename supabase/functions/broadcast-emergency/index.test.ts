@@ -297,6 +297,22 @@ describe('broadcast-emergency handler', () => {
     });
     expect(JSON.stringify(sent)).not.toContain('REQUEST ATTACK');
   });
+  it.each([
+    ['without a position', { latitude: undefined, longitude: undefined }],
+    ['with null', { latitude: null, longitude: null }],
+    ['with 0,0 (an app that fell back to `?? 0`)', { latitude: 0, longitude: 0 }],
+    ['with a position out of range', { latitude: 123, longitude: -82.3 }],
+  ])('sends the SOS %s, saying the position is not known', async (_label, position) => {
+    db.rows.rides[0].customer_id = 'stranger';
+    db.rows.driver_profiles[0].user_id = USER;
+    const response = await sos(position as Row);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, contacts_notified: 1 });
+    expect(sent.map((s) => s.body.body)).toEqual([
+      'EMERGENCIA: Ana M. envió un SOS desde TriciGo. Ubicación: no disponible. Ride: 00000000.',
+    ]);
+  });
+
   it('includes the ride reference for its driver without passenger-only driver data', async () => {
     db.rows.rides[0].customer_id = 'stranger';
     db.rows.driver_profiles[0].user_id = USER;

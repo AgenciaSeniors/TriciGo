@@ -75,7 +75,7 @@ export function ProximityBanner({ type, driverName, etaMinutes, onDismiss, isDel
 
   const dropoffMessage = getDestinationApproachingMessage(isDelivery);
   const title = type === 'pickup'
-    ? t('ride.driver_approaching_title', { defaultValue: 'Driver nearby' })
+    ? t('ride.driver_approaching_title', { defaultValue: 'Conductor cerca' })
     : t(dropoffMessage.title, { defaultValue: 'Arriving at destination' });
 
   // No minutes in the body: the badge carries the one live figure (TG-71).

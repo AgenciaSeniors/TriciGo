@@ -178,7 +178,7 @@ export function TripCompleteView() {
       const html = generateReceiptHTML({ ...data, paymentMethod: paymentLabel });
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Recibo TriciGo' });
+        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: t('trip.receipt_dialog_title', { defaultValue: 'Recibo de TriciGo' }) });
       } else {
         // Print succeeded but Share is unavailable on this device — let
         // the user know the PDF still exists. Previously this silently
@@ -425,7 +425,7 @@ export function TripCompleteView() {
                 <Text variant="body" style={{ color: midnightEmber.map.text.primary }}>
                   {t('trip.tip_received', {
                     amount: formatTRC(activeTrip.tip_amount!),
-                    defaultValue: '¡Recibiste una propina!',
+                    defaultValue: '¡Recibiste una propina de {{amount}}!',
                   })}
                 </Text>
               </View>

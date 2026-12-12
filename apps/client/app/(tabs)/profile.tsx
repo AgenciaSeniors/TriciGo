@@ -43,10 +43,10 @@ const TIER_BADGE: Record<
 
 // Appearance options. `system` follows the phone (Appearance), and is listed
 // first: it is the one a rider who changed it by mistake wants back.
-const THEME_OPTIONS: { mode: ThemeMode; labelKey: string; fallback: string }[] = [
-  { mode: 'system', labelKey: 'profile.theme_auto', fallback: 'Automático' },
-  { mode: 'light', labelKey: 'profile.theme_light', fallback: 'Claro' },
-  { mode: 'dark', labelKey: 'profile.theme_dark', fallback: 'Oscuro' },
+const THEME_OPTIONS: { mode: ThemeMode; labelKey: string; defaultLabel: string }[] = [
+  { mode: 'system', labelKey: 'profile.theme_auto', defaultLabel: 'Automático' },
+  { mode: 'light', labelKey: 'profile.theme_light', defaultLabel: 'Claro' },
+  { mode: 'dark', labelKey: 'profile.theme_dark', defaultLabel: 'Oscuro' },
 ];
 
 // Web profile: uses real user data from auth store
@@ -99,7 +99,7 @@ function WebProfileScreen() {
     {
       title: t('profile.section_business', { defaultValue: 'Negocios' }),
       items: [
-        { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Cuentas corporativas' }), href: '/profile/corporate', iconBg: 'neutral' as const },
+        { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Corporativo' }), href: '/profile/corporate', iconBg: 'neutral' as const },
       ],
     },
     {
@@ -407,10 +407,10 @@ function NativeProfileScreen() {
                       style={{ color: tokens.ink.primary, fontFamily: 'Montserrat_700Bold', fontSize: 20, letterSpacing: -0.4 }}
                       numberOfLines={2}
                     >
-                      {user?.full_name ?? 'Usuario'}
+                      {user?.full_name ?? t('profile.name_missing', { defaultValue: 'Usuario' })}
                     </Text>
                     <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                      {user?.phone ?? '+53 5XXXXXXX o 6XXXXXXX'}
+                      {user?.phone ?? t('profile.phone_missing_hint', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                     </Text>
                     {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                       <EmailConfirmRow
@@ -482,7 +482,7 @@ function NativeProfileScreen() {
               >
                 {THEME_OPTIONS.map((option) => {
                   const selected = themeMode === option.mode;
-                  const label = t(option.labelKey, { defaultValue: option.fallback });
+                  const label = t(option.labelKey, { defaultValue: option.defaultLabel });
                   return (
                     <Pressable
                       key={option.mode}

@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { resources } from '@tricigo/i18n/config';
-import { checkStrings, checkUses, scanApp, type Dict, type Resources } from '@tricigo/screen-test/i18n-keys';
+import { checkDefaults, checkStrings, checkUses, scanApp, type Dict, type Resources } from '@tricigo/screen-test/i18n-keys';
 
 /**
  * Modules that hold keys for a screen in another file, with the namespace that
@@ -18,6 +18,7 @@ const KEY_MODULES: Record<string, string> = {
   'src/hooks/finishRidePhase.ts': 'driver', // key, shown by useFinishRide's screens with the driver t
   'src/hooks/useEmailConfirmation.ts': 'common', // errorKey, shown by the home and profile screens
   'src/utils/offerVehicle.ts': 'driver', // labelKey, read by the offer card's picture
+  'src/utils/waitReading.ts': 'driver', // key, shown by WaitTimer with the driver t
 };
 
 /** Dotted strings that start like a key of the app and are something else. */
@@ -51,6 +52,11 @@ describe('driver app translation keys (TG-92)', () => {
 
   it('has every key in es, en and pt, with the same {{values}}, and every call passes them', () => {
     expect(checkUses(uses, resources as unknown as Resources)).toEqual([]);
+  });
+
+  it('passes as each defaultValue the Spanish of its key', () => {
+    // The default never shows once the key is in es; a different one misleads whoever reads the code.
+    expect(checkDefaults(uses, resources as unknown as Resources)).toEqual([]);
   });
 
   it('reports a sign-in link or overlay prompt message that loses its translation', () => {

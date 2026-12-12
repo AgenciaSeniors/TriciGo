@@ -31,6 +31,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
+import { useTranslation } from '@tricigo/i18n/web';
 
 function isMobileUA(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -39,6 +40,7 @@ function isMobileUA(): boolean {
 
 export default function ClientAppWalletBridge() {
   const router = useRouter();
+  const { t } = useTranslation('web');
   const search = useSearchParams();
   const intent = search?.get('intent') ?? '';
 
@@ -57,7 +59,7 @@ export default function ClientAppWalletBridge() {
   // Initial render (SSR / pre-effect): nothing, to avoid flashing the mobile
   // UI before we know the platform. Only the page's name, for screen readers.
   if (mobile === null) {
-    return <h1 className="sr-only">Tu recarga en TriciGo</h1>;
+    return <h1 className="sr-only">{t('app_bridge.wallet_page_title', { defaultValue: 'Tu recarga en TriciGo' })}</h1>;
   }
 
   // Desktop: the effect already kicked off router.replace('/wallet'). Render a
@@ -66,13 +68,13 @@ export default function ClientAppWalletBridge() {
   if (!mobile) {
     return (
       <main className="page-main" style={{ justifyContent: 'center' }}>
-        <h1 className="sr-only">Tu recarga en TriciGo</h1>
+        <h1 className="sr-only">{t('app_bridge.wallet_page_title', { defaultValue: 'Tu recarga en TriciGo' })}</h1>
         <a
           href={intent ? `/wallet?intent=${encodeURIComponent(intent)}` : '/wallet'}
           className="btn-base btn-primary-solid"
           style={{ minHeight: 52, padding: '0 1.5rem', fontWeight: 700 }}
         >
-          Ir a tu billetera
+          {t('app_bridge.go_to_wallet', { defaultValue: 'Ir a tu billetera' })}
         </a>
       </main>
     );
@@ -142,7 +144,7 @@ export default function ClientAppWalletBridge() {
               color: 'var(--text-primary)',
             }}
           >
-            Vuelve a TriciGo para ver tu recarga
+            {t('app_bridge.wallet_title_client', { defaultValue: 'Vuelve a TriciGo para ver tu recarga' })}
           </h1>
           <p
             style={{
@@ -152,7 +154,9 @@ export default function ClientAppWalletBridge() {
               margin: 0,
             }}
           >
-            Procesamos tu pago. Toca <strong style={{ color: 'var(--text-primary)' }}>Abrir en TriciGo</strong> para volver a la app y ver el resultado.
+            {t('app_bridge.wallet_body_before', { defaultValue: 'Procesamos tu pago. Toca' })}{' '}
+            <strong style={{ color: 'var(--text-primary)' }}>{t('app_bridge.open_client_app', { defaultValue: 'Abrir en TriciGo' })}</strong>{' '}
+            {t('app_bridge.wallet_body_after', { defaultValue: 'para volver a la app y ver el resultado.' })}
           </p>
         </div>
 
@@ -168,7 +172,7 @@ export default function ClientAppWalletBridge() {
               fontWeight: 700,
             }}
           >
-            Abrir en TriciGo
+            {t('app_bridge.open_client_app', { defaultValue: 'Abrir en TriciGo' })}
           </a>
         </div>
 
@@ -182,7 +186,7 @@ export default function ClientAppWalletBridge() {
             lineHeight: 1.4,
           }}
         >
-          Si la app no se abrió automáticamente, toca el botón de arriba o ábrela manualmente — el saldo ya está acreditado en tu cuenta.
+          {t('app_bridge.wallet_footnote', { defaultValue: 'Si la app no se abrió automáticamente, toca el botón de arriba o ábrela manualmente. El saldo aparecerá en tu billetera cuando se confirme el pago.' })}
         </p>
       </div>
     </main>

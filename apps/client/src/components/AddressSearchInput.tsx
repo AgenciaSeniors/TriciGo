@@ -6,7 +6,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import { searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -134,6 +134,12 @@ function AddressSearchInputInner({
   // the cleaning of provider text. Shown cleaned; never a Plus code or a raw
   // coordinate.
   const { shownAddress, shownName } = useShownAddress();
+  // TG-105: a suggestion that is the same place as a row of Recientes (the
+  // same clean text, a few metres apart) is not listed twice.
+  const idlePredictions = useMemo(
+    () => withoutPlacesShown(predictions, recentAddresses.slice(0, 5)),
+    [predictions, recentAddresses],
+  );
   const placeNames = {
     home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
     work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),
@@ -284,8 +290,16 @@ function AddressSearchInputInner({
     debounceRef.current = setTimeout(async () => {
       if (lastQueryRef.current !== text) return;
       try {
+        // TG-105: a search that is only a category word ("banco", the
+        // "Bancos" quick search) asks for that kind of place, and every
+        // source also answers it by name ("Banco de Sangre", the street
+        // "Blanco"). Each source keeps its rows of the category before the
+        // dedupe below, and nothing that answers by name only is added after
+        // it. A category word is not an address either.
+        const categorySearch = categoryQueryCategories(text) !== null;
+
         // ── Cuban address parsing (e.g. "Castillo e/ Fernandina y Pila") ──
-        const cubanParsed = parseCubanAddress(text);
+        const cubanParsed = categorySearch ? null : parseCubanAddress(text);
 
         // Partial → suggest cross-streets in real-time.
         //
@@ -399,12 +413,12 @@ function AddressSearchInputInner({
         // streets. Runs IN PARALLEL with the normal search and is only
         // PREPENDED on a hit — a venue literally named "Pan y Canela" keeps
         // its row, and a miss costs one ~5 ms RPC.
-        const corner = cubanParsed ? null : parseCornerQuery(text);
+        const corner = cubanParsed || categorySearch ? null : parseCornerQuery(text);
         const cornerProximity = userLocation
           ? { latitude: userLocation.latitude, longitude: userLocation.longitude }
           : undefined;
 
-        const [unifiedResults, poiResults, streetResults, cornerHit] = await Promise.all([
+        const [unifiedAnswered, poisAnswered, streetsAnswered, cornerHit] = await Promise.all([
           gridOnly
             ? Promise.resolve<SearchBoxResult[]>([])
             : searchAddressUnified(text, getSupabaseClient(), userLocation, controller.signal, 10, sessionTokenRef.current ?? undefined),
@@ -414,6 +428,16 @@ function AddressSearchInputInner({
             ? lookupIntersectionPoint(corner.main, corner.cross1, undefined, cornerProximity).catch(() => null)
             : Promise.resolve(null),
         ]);
+
+        // The category is chosen here, before any dedupe (Codex R1 on #1467):
+        // Google listed "Banco Metropolitano" with a type we do not know and
+        // search_pois_smart listed it as a bank 11 m away. The dedupe kept the
+        // Google copy, a filter run after it dropped that copy, and the bank
+        // was gone. A copy without the category must not hide a place that a
+        // source knows is of it. Streets have no category and go too.
+        const unifiedResults = filterCategoryQueryResults(unifiedAnswered, text);
+        const poiResults = filterCategoryQueryResults(poisAnswered, text);
+        const streetResults = filterCategoryQueryResults(streetsAnswered, text);
 
         const externalAttribution = inferAttributionSource(unifiedResults);
 
@@ -490,7 +514,9 @@ function AddressSearchInputInner({
 
         // Last-resort: nothing came back from anywhere → ultimate Mapbox/
         // Nominatim fallback (free, slower) so the user gets *something*.
-        const finalResults: AddressSearchResult[] = searchResults.length > 0
+        // Not for a category search: that geocoder answers by name and its
+        // rows carry no category, so an empty list stays empty (TG-105).
+        const finalResults: AddressSearchResult[] = searchResults.length > 0 || categorySearch
           ? searchResults
           : await searchAddress(text, 5, userLocation);
         setResults(finalResults);
@@ -555,8 +581,10 @@ function AddressSearchInputInner({
       } catch {
         // Network error — try cache fallback
         try {
-          const cached = await getCachedResults(text);
-          if (cached && cached.length > 0) {
+          // Rows an older version cached for a category word were not chosen
+          // by category (TG-105).
+          const cached = filterCategoryQueryResults((await getCachedResults(text)) ?? [], text);
+          if (cached.length > 0) {
             setResults(cached);
             setIsOffline(true);
           } else {
@@ -913,6 +941,15 @@ function AddressSearchInputInner({
   const mergedResults: MergedResult[] = (() => {
     if (!hasActiveQuery) return [];
 
+    // TG-105 (Codex R2 on #1467): a category search ("banco", the "Bancos"
+    // quick search) lists no history. A history row carries no category, so
+    // it can only match by its name, and "Bancos" listed a blood bank from
+    // the history above the banks. The places of the category come from the
+    // search; a bank of the history that the search found is listed there.
+    // Any other query ("banco de sangre") reaches the history as before.
+    const categorySearch = categoryQueryCategories(queryLower) !== null;
+    const inHistory = (target: string | undefined) => !categorySearch && !!target && historyMatchesQuery(queryLower, target);
+
     // historyMatchesQuery, not fuzzyMatch: these rows sort ABOVE every search
     // result and then the list gets cut short, so a loose match here evicts
     // the row the rider is looking for. fuzzyMatch's fast path is
@@ -920,18 +957,20 @@ function AddressSearchInputInner({
     // address contains "Calle" — measured, "cal" matched 4 of 5 realistic
     // recents and took 4 of the 5 visible slots.
     const matchedPreds = predictions
-      .filter((p) => historyMatchesQuery(queryLower, p.address))
+      .filter((p) => inHistory(p.address))
       .map((p) => ({ address: p.address, latitude: p.latitude, longitude: p.longitude, priority: 1, source: 'prediction', icon: 'navigate-outline' as const }));
 
     const matchedSvd = savedLocations
-      .filter((s) => historyMatchesQuery(queryLower, s.address) || historyMatchesQuery(queryLower, s.label))
+      .filter((s) => inHistory(s.address) || inHistory(s.label))
       .map((s) => ({ address: s.address, latitude: s.latitude, longitude: s.longitude, priority: 2, source: 'saved', icon: 'star' as const }));
 
     const matchedRec = recentAddresses
-      .filter((r) => historyMatchesQuery(queryLower, r.address))
+      .filter((r) => inHistory(r.address))
       .map((r) => ({ address: r.address, latitude: r.latitude, longitude: r.longitude, priority: 3, source: 'recent', icon: 'time-outline' as const }));
 
-    const matchedApi = results
+    // The search already chose its rows by category; `results` can still hold
+    // the rows of an earlier query or of the offline cache while this one runs.
+    const matchedApi = filterCategoryQueryResults(results, queryLower)
       .map((r) => ({
         address: r.address,
         displayName: r.displayName,                             // ← POI name passes through
@@ -1319,12 +1358,12 @@ function AddressSearchInputInner({
 
           {/* Predicted destinations ("Sugeridos"). Same contrast fix as
               Recientes — icon orange, text primary in dark mode. */}
-          {predictions.length > 0 && (
+          {idlePredictions.length > 0 && (
             <View className="mb-2">
               <Text variant="caption" color="tertiary" className="px-1 mb-1" style={{ fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, fontSize: 11 }}>
                 {t('ride.suggestions', { defaultValue: 'Sugeridos' })}
               </Text>
-              {predictions.slice(0, 3).map((p, i) => {
+              {idlePredictions.slice(0, 3).map((p, i) => {
                 // Exhaustive on purpose (repo rule for enum maps): a new
                 // reason from the server must fail tsc here, not silently
                 // render as something it is not.

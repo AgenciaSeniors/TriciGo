@@ -120,10 +120,10 @@ export default function SharedTrackingPage() {
         setRide((prev) => (prev?.id === rideData.id && ENDED_STATUSES.includes(prev.status) ? prev : rideData));
         setDelivery(deliveryData);
       } else {
-        setError(t('track.invalid_link', { defaultValue: 'Enlace de seguimiento inválido o expirado' }));
+        setError(t('track.invalid_link', { defaultValue: 'Enlace de seguimiento no válido o expirado.' }));
       }
     } catch {
-      setError(t('track.error_loading', { defaultValue: 'Error al cargar el viaje' }));
+      setError(t('track.error_loading', { defaultValue: 'Error al cargar el viaje.' }));
     } finally {
       setLoading(false);
     }
@@ -246,8 +246,8 @@ export default function SharedTrackingPage() {
           <IconX />
         </div>
         <h1 className="sr-only">{t('track.title', { defaultValue: 'Seguimiento de viaje' })}</h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error ?? t('track.not_found', { defaultValue: 'Viaje no encontrado' })}</p>
-        <Link href="/" className="track-back-link">{t('track.back_home', { defaultValue: 'Ir a TriciGo' })}</Link>
+        <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error ?? t('track.not_found', { defaultValue: 'Viaje no encontrado.' })}</p>
+        <Link href="/" className="track-back-link">{t('track.go_tricigo', { defaultValue: '← Ir a TriciGo' })}</Link>
       </div>
     );
   }
@@ -287,8 +287,8 @@ export default function SharedTrackingPage() {
     : 'track-status-badge--active';
 
   const statusLabel = ride.status === 'arrived_at_destination' ? t('track.step_at_destination', { defaultValue: 'En destino' })
-    : ride.status === 'searching' ? t('track.step_searching', { defaultValue: 'Buscando' })
-    : t('track.step_in_progress', { defaultValue: 'En curso' });
+    : ride.status === 'searching' ? t('track.step_searching', { defaultValue: 'Buscando conductor' })
+    : t('track.step_in_progress', { defaultValue: 'Viaje en curso' });
 
   const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
 
@@ -354,13 +354,13 @@ export default function SharedTrackingPage() {
               </div>
               <div className="track-route-addresses">
                 <div>
-                  <div className="track-route-label">{t('track.from', { defaultValue: 'Origen' })}</div>
+                  <div className="track-route-label">{t('track.from', { defaultValue: 'Desde' })}</div>
                   <div className="track-route-address">
                     {shownAddress(ride.pickup_address) || t('track.pickup_point', { defaultValue: 'Punto de recogida' })}
                   </div>
                 </div>
                 <div>
-                  <div className="track-route-label">{t('track.to', { defaultValue: 'Destino' })}</div>
+                  <div className="track-route-label">{t('track.to', { defaultValue: 'Hasta' })}</div>
                   <div className="track-route-address">
                     {shownAddress(ride.dropoff_address) || t('track.dropoff_point', { defaultValue: 'Punto de destino' })}
                   </div>
@@ -393,7 +393,7 @@ export default function SharedTrackingPage() {
               )}
               {delivery.package_category && (
                 <div style={{ display: 'inline-block', padding: '2px 8px', background: 'rgba(255,77,0,0.08)', color: 'var(--primary)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontWeight: 600, textTransform: 'capitalize', marginBottom: 8 }}>
-                  {delivery.package_category.replace(/_/g, ' ')}
+                  {t(`book.category_${delivery.package_category}`, { defaultValue: delivery.package_category.replace(/_/g, ' ') })}
                 </div>
               )}
               {(delivery.pickup_photo_url || delivery.delivery_photo_url) && (
@@ -405,7 +405,7 @@ export default function SharedTrackingPage() {
                       </div>
                       <img
                         src={delivery.pickup_photo_url}
-                        alt="Pickup"
+                        alt={t('track.pickup_photo', { defaultValue: 'Recogida' })}
                         style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }}
                       />
                     </div>
@@ -417,7 +417,7 @@ export default function SharedTrackingPage() {
                       </div>
                       <img
                         src={delivery.delivery_photo_url}
-                        alt="Delivery"
+                        alt={t('track.delivery_photo', { defaultValue: 'Entrega' })}
                         style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }}
                       />
                     </div>
@@ -485,7 +485,7 @@ export default function SharedTrackingPage() {
           {/* Live indicator */}
           <div className="track-live">
             <div className="track-live-dot" />
-            {t('track.live_updates', { defaultValue: 'Actualización en tiempo real' })}
+            {t('track.live_updates', { defaultValue: 'Actualizando en tiempo real' })}
           </div>
 
           {/* Powered-by footer */}

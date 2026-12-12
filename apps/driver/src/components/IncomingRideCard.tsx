@@ -396,7 +396,7 @@ function IncomingRideCardInner({
       : ride.payment_method === 'corporate'
         ? t('home.payment_corporate', { defaultValue: 'Corporativo' })
         : ride.payment_method === 'mixed'
-          ? t('home.payment_mixed', { defaultValue: 'Mixto' })
+          ? t('home.payment_mixed', { defaultValue: 'Pago mixto' })
           : t('trip.tricicoin');
 
   // Progress bar color: una familia (accent), intensidad por urgencia.
@@ -739,7 +739,7 @@ function IncomingRideCardInner({
             disabled={accepting}
             accessibilityRole="button"
             accessibilityState={{ disabled: accepting }}
-            accessibilityLabel={t('home.reject', { defaultValue: 'No me sirve' })}
+            accessibilityLabel={t('home.reject', { defaultValue: 'Rechazar' })}
             accessibilityHint={t('home.reject_hint', {
               defaultValue: 'Rechaza este viaje y espera el siguiente',
             })}
@@ -774,7 +774,7 @@ function IncomingRideCardInner({
             accessibilityLabel={
               accepting
                 ? t('home.accepting', { defaultValue: 'Aceptando viaje' })
-                : t('home.accept', { defaultValue: 'Aceptar viaje' })
+                : t('home.accept', { defaultValue: 'Aceptar' })
             }
           >
             {accepting

@@ -129,7 +129,11 @@ export default function ChatScreen() {
               overflow: 'hidden',
             }}
           >
-            {item.isToday ? 'Hoy' : item.isYesterday ? 'Ayer' : item.dateString}
+            {item.isToday
+              ? t('common:today', { defaultValue: 'Hoy' })
+              : item.isYesterday
+                ? t('common:yesterday', { defaultValue: 'Ayer' })
+                : item.dateString}
           </Text>
         </View>
       );

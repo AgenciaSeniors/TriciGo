@@ -217,11 +217,14 @@ export function useFinishRide() {
           }
           if (failure.action === 'notice' || failure.action === 'close') {
             const defaults = {
-              'trip.finish_offline': 'Sin conexión, prueba de nuevo',
-              'trip.finish_retry': 'No se pudo terminar ahora, prueba de nuevo',
-              'trip.finish_ride_closed': 'Este viaje ya se cerró',
+              'trip.finish_offline': { defaultText: 'Sin conexión, prueba de nuevo' },
+              'trip.finish_retry': { defaultText: 'No se pudo terminar ahora, prueba de nuevo' },
+              'trip.finish_ride_closed': { defaultText: 'Este viaje ya se cerró' },
             };
-            Toast.show({ type: 'info', text1: i18next.t(`driver:${failure.key}`, { defaultValue: defaults[failure.key] }) });
+            Toast.show({
+              type: 'info',
+              text1: i18next.t(`driver:${failure.key}`, { defaultValue: defaults[failure.key].defaultText }),
+            });
             if (failure.action === 'close') {
               closedRideRef.current = local.id;
               setVisible(false);

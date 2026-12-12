@@ -27,7 +27,7 @@ import { PACKAGE_CATEGORIES } from '@tricigo/types';
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
@@ -163,7 +163,7 @@ export default function VehicleInfoScreen() {
     if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid');
     const c = parseInt(capacity, 10);
     const maxCap = selectedConfig?.maxCapacity || 4;
-    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid');
+    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid', { max: maxCap });
     if (acceptsCargo) {
       if (!maxCargoWeight || parseFloat(maxCargoWeight) <= 0 || isNaN(parseFloat(maxCargoWeight))) {
         e.cargo_weight = t('onboarding.error_cargo_weight_required', { defaultValue: 'Ingresa el peso máximo de carga' });
@@ -339,7 +339,7 @@ export default function VehicleInfoScreen() {
                       <Ionicons name="information-circle" size={20} color={midnightEmber.accent[500]} />
                     </View>
                     <Text variant="h3" color="inverse">
-                      {t('onboarding.step_vehicle', { defaultValue: 'Detalles del vehículo' })}
+                      {t('onboarding.vehicle_details_title', { defaultValue: 'Detalles del vehículo' })}
                     </Text>
                   </View>
                 </AnimatedCard>
@@ -356,7 +356,7 @@ export default function VehicleInfoScreen() {
                       <Input ref={inputRef('make')} label={t('onboarding.vehicle_make')} placeholder={t('onboarding.vehicle_make_placeholder')} value={make} onChangeText={setMake} error={errors.make} variant="dark" />
                     </View>
                     <View ref={fieldRef('model')} collapsable={false}>
-                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder="Ej: YBR 125, Piaggio, Geely..." value={model} onChangeText={setModel} error={errors.model} variant="dark" />
+                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder={t('onboarding.vehicle_model_placeholder', { defaultValue: 'Ej: YBR 125, Piaggio, Geely...' })} value={model} onChangeText={setModel} error={errors.model} variant="dark" />
                     </View>
                     <View className="flex-row gap-3">
                       <View className="flex-1">
@@ -366,7 +366,7 @@ export default function VehicleInfoScreen() {
                       </View>
                       <View className="flex-1">
                         <View ref={fieldRef('color')} collapsable={false}>
-                          <Input ref={inputRef('color')} label={t('onboarding.vehicle_color')} placeholder="Azul" value={color} onChangeText={setColor} error={errors.color} variant="dark" />
+                          <Input ref={inputRef('color')} label={t('onboarding.vehicle_color')} placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })} value={color} onChangeText={setColor} error={errors.color} variant="dark" />
                         </View>
                       </View>
                     </View>
@@ -449,13 +449,13 @@ export default function VehicleInfoScreen() {
                         </Text>
                         <View className="flex-row gap-2 mb-3">
                           <View className="flex-1">
-                            <Input placeholder="L (cm)" keyboardType="numeric" value={maxCargoLength} onChangeText={setMaxCargoLength} variant="dark" />
+                            <Input placeholder={t('onboarding.cargo_length_placeholder', { defaultValue: 'L (cm)' })} keyboardType="numeric" value={maxCargoLength} onChangeText={setMaxCargoLength} variant="dark" />
                           </View>
                           <View className="flex-1">
-                            <Input placeholder="A (cm)" keyboardType="numeric" value={maxCargoWidth} onChangeText={setMaxCargoWidth} variant="dark" />
+                            <Input placeholder={t('onboarding.cargo_width_placeholder', { defaultValue: 'A (cm)' })} keyboardType="numeric" value={maxCargoWidth} onChangeText={setMaxCargoWidth} variant="dark" />
                           </View>
                           <View className="flex-1">
-                            <Input placeholder="H (cm)" keyboardType="numeric" value={maxCargoHeight} onChangeText={setMaxCargoHeight} variant="dark" />
+                            <Input placeholder={t('onboarding.cargo_height_placeholder', { defaultValue: 'H (cm)' })} keyboardType="numeric" value={maxCargoHeight} onChangeText={setMaxCargoHeight} variant="dark" />
                           </View>
                         </View>
 

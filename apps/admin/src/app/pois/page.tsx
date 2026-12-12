@@ -8,6 +8,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
 import { POI_CATEGORY_LABEL, POI_SOURCE_LABEL, geoInputValue, labelFor, municipalityLabel } from '@/lib/labels';
@@ -261,15 +262,7 @@ export default function PoisAdminPage() {
               >
                 Editar
               </button>
-              {p.is_active ? (
-                <button
-                  onClick={() => setDeactivateTarget(p)}
-                  title="Desactivar"
-                  className="p-1.5 rounded hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 dark:text-red-400"
-                >
-                  <EyeOff size={14} />
-                </button>
-              ) : (
+              {!p.is_active && (
                 <button
                   onClick={() => handleActivate(p)}
                   title="Reactivar"
@@ -287,6 +280,14 @@ export default function PoisAdminPage() {
                   <Unlock size={14} />
                 </button>
               )}
+              {/* Deactivating hides the place from every search: named, and apart from "Editar" (TG-140). */}
+              <ActionsMenu
+                compact
+                label={t('common.more_actions')}
+                items={p.is_active
+                  ? [{ key: 'deactivate', label: t('pois.deactivate'), icon: <EyeOff size={14} />, tone: 'danger' as const, onSelect: () => setDeactivateTarget(p) }]
+                  : []}
+              />
             </>
           )}
           {!p.is_admin && (

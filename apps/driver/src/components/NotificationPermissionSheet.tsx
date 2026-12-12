@@ -9,7 +9,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
-import { registerPushTokenForUser } from '@/hooks/useNotifications';
+import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNotifications';
 
 // Driver copy of the rider soft-ask. Push matters most for the driver: ride
 // offers arrive as pushes when the app is backgrounded. Re-surfaces at most
@@ -98,6 +98,9 @@ export function NotificationPermissionSheet({
     // re-asking tomorrow would be nagging.
     let retryAfterMs = RESHOW_INTERVAL_MS;
     try {
+      // "Activar" turns the app's switch on too, in case the driver had turned
+      // it off: with it off, the token is not kept.
+      await switchNotificationsOn();
       const { status } = await Notifications.getPermissionsAsync();
       if (status === 'denied') {
         // Android never re-prompts after a denial; Settings is the only way back.
