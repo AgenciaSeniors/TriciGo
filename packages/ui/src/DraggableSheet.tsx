@@ -49,6 +49,13 @@ export interface DraggableSheetProps {
    * TG-78). Nothing changes for a sheet that leaves it undefined.
    */
   footer?: React.ReactNode;
+  /**
+   * Room left free above the sheet when it is pulled all the way up, in pixels
+   * (gorhom's topInset; percentage snap points are of the height below it). For a
+   * screen with a floating header over the map: the driver's trip sheet went up
+   * behind the logo, the language and the bell (TG-96 point 12). Default 0.
+   */
+  topInset?: number;
 }
 
 interface FooterState {
@@ -100,6 +107,7 @@ export function DraggableSheet({
   onChange,
   bottomSafeArea = false,
   footer,
+  topInset = 0,
 }: DraggableSheetProps) {
   const internalRef = useRef<BottomSheetLib>(null);
   const ref = sheetRef ?? internalRef;
@@ -231,6 +239,7 @@ export function DraggableSheet({
         enablePanDownToClose={enablePanDownToClose}
         onChange={handleSheetChange}
         style={style}
+        topInset={topInset}
         animateOnMount
       >
         {scrollable ? (

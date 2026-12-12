@@ -8,11 +8,13 @@ import { ScrollView, View } from 'react-native';
 // The real footer moves with a Reanimated shared value; nothing moves here.
 export type BottomSheetFooterProps = { animatedFooterPosition: { value: number } };
 
-// Only children and the footer matter here; the sheet's other props (snapPoints,
-// index...) are ignored.
+// Only children, the footer and the top inset matter here; the sheet's other props
+// (snapPoints, index...) are ignored. The top inset (where the sheet stops when pulled
+// up) shows as data-top-inset on the sheet, for a test to read.
 type Props = {
   children?: React.ReactNode;
   footerComponent?: React.ComponentType<BottomSheetFooterProps>;
+  topInset?: number;
 };
 
 const FOOTER_POSITION = { value: 0 };
@@ -20,7 +22,7 @@ const FOOTER_POSITION = { value: 0 };
 const noop = () => undefined;
 
 const BottomSheet = forwardRef<unknown, Props>(function BottomSheet(
-  { children, footerComponent: Footer },
+  { children, footerComponent: Footer, topInset },
   ref,
 ) {
   useImperativeHandle(ref, () => ({
@@ -32,7 +34,7 @@ const BottomSheet = forwardRef<unknown, Props>(function BottomSheet(
     forceClose: noop,
   }));
   return (
-    <View>
+    <View testID="bottom-sheet" {...({ dataSet: { topInset: String(topInset ?? 0) } } as object)}>
       {children}
       {Footer ? <Footer animatedFooterPosition={FOOTER_POSITION} /> : null}
     </View>

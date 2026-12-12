@@ -24,6 +24,7 @@
  */
 import React, { useEffect, useRef, useCallback, useState } from 'react';
 import { View, Pressable, Linking, Alert, Animated, Platform, Modal } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
@@ -99,7 +100,15 @@ import { TripActionToolbar } from './trip/TripActionToolbar';
 import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
+import { showFinishBanner, stepEmphasis } from '@/utils/tripStep';
 import type { RideStatus } from '@tricigo/types';
+
+/**
+ * The home screen's floating header over the map, below the status bar: 8 px of top padding,
+ * the 44 px buttons and 8 px under them (apps/driver/app/(tabs)/index.tsx). The trip sheet
+ * stops under it when pulled up (TG-96 point 12).
+ */
+const FLOATING_HEADER_H = 60;
 
 // ─── Local helpers (kept here because they're tightly coupled to the
 // orchestrator's internal model of trip status) ─────────────────────
@@ -646,12 +655,16 @@ export function DriverTripView() {
       if (!data) return;
       // Discard a response whose trip is no longer on screen.
       if (riderInfoTripIdRef.current !== activeTripId) return;
-      setRiderInfo({
+      // The phone comes from its own request (get_ride_contact_info), which answers null when it
+      // fails. A null must not erase the phone of this trip already on screen: «Llamar» went away
+      // at «Llegué» and during the ride (TG-96 point 11). The riderInfo of another trip is
+      // cleared when the trip changes, above.
+      setRiderInfo((prev) => ({
         name: data.rider_name ?? 'Pasajero',
         avatarUrl: data.rider_avatar_url ?? null,
         rating: data.rider_rating ?? 5,
-        phone: data.rider_phone ?? null,
-      });
+        phone: data.rider_phone ?? prev?.phone ?? null,
+      }));
     } catch {
       /* keep whatever we already have; focus or the next status change retries */
     }
@@ -721,6 +734,10 @@ export function DriverTripView() {
       useDriverRideStore.getState().setFarPinPrompt(null);
     }
   }, [farPinOpen, activeTripStatus, withinArrivalRadius]);
+
+  // The sheet stops under the floating header (TG-96 point 12).
+  const insets = useSafeAreaInsets();
+  const sheetTopInset = insets.top + FLOATING_HEADER_H;
 
   if (!activeTrip) return null;
 
@@ -875,6 +892,17 @@ export function DriverTripView() {
   // during in_progress, where the leg is the destination.
   const farPinDistanceM = etaLeg === 'dropoff' && legProgress ? legProgress.distanceM : null;
 
+  // One notice and one main button per step (TG-96 point 8, from TG-108). «Ya terminé el
+  // viaje» shows where the app is behind the ride; then it leads and the step's button steps
+  // back. During the ride without stops, the step's «Llegué al destino» is the one action.
+  const finishBannerShown = showFinishBanner({
+    status: activeTrip.status,
+    offerFinish,
+    awaitingRider: finishRide.phase === 'awaiting_rider',
+    pendingStop: !!nextWaypoint,
+  });
+  const emphasis = stepEmphasis({ finishBannerShown });
+
   // The step's action, pinned to the bottom of the sheet (TG-78): in view at every
   // snap point, and nothing that appears above it (the wait timer, a banner) can
   // move it under a finger. At most one: the main button, or the stop's
@@ -883,20 +911,24 @@ export function DriverTripView() {
   // down on «Llegué» while the arrival landed by itself sent the departure on release.
   const stepAction =
     actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto ? (
-      <Animated.View style={{ transform: [{ scale: nearDropoff ? pulseAnim : 1 }] }}>
+      <Animated.View style={{ transform: [{ scale: nearDropoff && emphasis === 'primary' ? pulseAnim : 1 }] }}>
         <Button
+          testID={`trip-step-action-${emphasis}`}
           title={actionLabel}
           size="lg"
           fullWidth
+          variant={emphasis === 'primary' ? 'primary' : 'outline'}
+          forceDark={emphasis === 'secondary'}
           onPress={debouncedAdvanceStatus}
           loading={isAdvancing}
           disabled={isAdvancing || finishRide.busy}
-          style={{ backgroundColor: actionButtonColor, minHeight: 56 }}
+          style={emphasis === 'primary' ? { backgroundColor: actionButtonColor, minHeight: 56 } : { minHeight: 56 }}
         />
       </Animated.View>
     ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
       <Button
         key={`arrive-${nextWaypoint.id}`}
+        testID="trip-step-action-secondary"
         title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order })}
         variant="outline"
         size="lg"
@@ -908,9 +940,12 @@ export function DriverTripView() {
     ) : activeTrip.status === 'in_progress' && isAtWaypoint && nextWaypoint ? (
       <Button
         key={`depart-${nextWaypoint.id}`}
+        testID={`trip-step-action-${emphasis}`}
         title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order })}
         size="lg"
         fullWidth
+        variant={emphasis === 'primary' ? 'primary' : 'outline'}
+        forceDark={emphasis === 'secondary'}
         onPress={handleDepartFromWaypoint}
         loading={waypointLoading === nextWaypoint.id}
       />
@@ -932,6 +967,7 @@ export function DriverTripView() {
       // reaches the physical bottom edge — pad the toolbar clear of the
       // home indicator / gesture bar.
       bottomSafeArea
+      topInset={sheetTopInset}
       footer={stepAction}
       onChange={(_index: number) => {
         // Could track sheet position for analytics
@@ -1081,10 +1117,12 @@ export function DriverTripView() {
                   </View>
                 </View>
               ) : null}
-              {/* WaitTimer renders INSIDE the hero block now during
-                  arrived_at_pickup — it's the most prominent info while
-                  the rider is on the curb. */}
-              {isAtPickup && activeTrip.driver_arrived_at ? (
+              {/* WaitTimer renders INSIDE the hero block during arrived_at_pickup:
+                  it's the most prominent info while the rider is on the curb. It
+                  comes with the step, before driver_arrived_at (which arrives with
+                  the next read of the trip): appearing later, it pushed what is
+                  below it under the driver's finger (TG-96 point 13). */}
+              {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
                   <WaitTimer arrivedAt={activeTrip.driver_arrived_at} freeMinutes={5} />
                 </View>
@@ -1107,8 +1145,10 @@ export function DriverTripView() {
         />
       ) : null}
 
-      {/* While the passenger has not answered, keep a way back to the sheet even away from the destination. */}
-      {(offerFinish || finishRide.phase === 'awaiting_rider') && (
+      {/* «Ya terminé el viaje»: at the destination on an earlier step, or during the ride with
+          a stop pending; while the passenger has not answered, a way back to the sheet even
+          away from the destination (showFinishBanner). */}
+      {finishBannerShown && (
         <FinishRideBanner onPress={() => openFinish(false)} disabled={isAdvancing || finishRide.busy} />
       )}
 

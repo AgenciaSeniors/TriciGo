@@ -46,9 +46,8 @@ Trip `a13a8f6c`, iOS simulator, QA Triciclo, driver moved by SQL.
 ## Out of scope (tickets that own it)
 
 - The offer's pickup distance in a straight line (TG-108).
-- «Ya terminé el viaje» next to «Llegué al destino»: two main buttons near the destination (TG-108, TG-96 point 8's buttons). Only the banner's title changes here.
-- The sheet's top under the header and the camera padding (TG-108), the map's own route line (TG-8).
-- TG-96 points 9 to 14 (money, «Llamar», chat name): TG-109, TG-108, TG-114.
+- ~~«Ya terminé el viaje» next to «Llegué al destino»~~, ~~the sheet's top under the header~~ and ~~TG-96 points 11 and 13~~: brought in on 2026-12-12 (section «Added on 2026-12-12»). The camera padding stays in TG-108, the map's own route line in TG-8.
+- TG-96 points 9, 10 and 14 (money, the final screen, chat name): TG-109, TG-114.
 
 ## Tasks
 
@@ -77,6 +76,17 @@ Trip `a13a8f6c`, iOS simulator, QA Triciclo, driver moved by SQL.
 
 - Unit and screen tests above, each failing on master's code.
 - On the emulator (CLAUDE.md § «Rondas de prueba en el emulador»): a ride with QA Moto, the GPS moved with `adb emu geo fix`, looking at each step: one distance, the banner on the current leg, no «Llegaste» before tapping, the action in view at the 20 % snap.
+
+## Added on 2026-12-12: the TG-108 pieces (TG-96 points 8, 11, 12, 13)
+
+Eduardo decided on 2026-12-12 (comment on TG-96, mirrored on TG-78 and TG-108) that TG-78 is the base of the driver's trip screen, and that four pieces of Lucía's TG-108 branch (`claude/tg108-driver-trip-states` at 85c99b8e) come here. They are adapted to this branch's code (the leg's measurement, the pinned footer), not copied:
+
+- **One notice and one main button per step (point 8).** `apps/driver/src/utils/tripStep.ts`: `showFinishBanner` shows «Ya terminé el viaje» only where the app is behind the ride (an earlier step at the destination, or a stop still pending during the ride) or while the passenger has not answered. During the ride without stops, «Llegué al destino» is the one action. `stepEmphasis` steps the step's button back (outlined) while the banner leads. TG-108's «near»/«far» titles and the far emphasis need its fresh-fix check (`useFreshFix`, `fixAt` in the location store), which is not here: they stay in TG-108.
+- **The sheet under the header (point 12).** `DraggableSheet.topInset`, passed to gorhom (its percentage snap points are of the height below it); the trip view passes the safe-area top plus the floating header's 60 px. The snap points stay as they are: with the pinned footer the action is in view at every height, so TG-108's measured snap points and the camera padding are not needed for this point. The final screen (`TripCompleteView`) gets the inset after Eduardo's #1464 merges, which changes that file.
+- **«Llamar» stays (point 11).** `get_ride_contact_info` answers through the whole active trip; the phone went away when its read failed on a step change, because the screen wrote the failed read's null over the phone it had. The screen keeps the phone of the same trip.
+- **The wait box (point 13).** `WaitTimer` shows from `arrived_at_pickup`, before `driver_arrived_at` arrives, with the same three rows (counter, status, rule) in every state, so nothing below it moves when the count starts or the free time runs out. It counts on `serverNowMs` (`waitReading`, pure).
+
+Tests: `apps/driver/src/utils/__tests__/tripStep.test.ts`, `waitReading.test.ts`, and six cases at the end of `driverTripDistances.screen.test.tsx` (the 30 m case changes: no banner there now). Each failed on the code before the change, and undoing each piece makes one of them fail.
 
 ## Plan review
 

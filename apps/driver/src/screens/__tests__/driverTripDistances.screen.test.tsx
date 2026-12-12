@@ -19,7 +19,8 @@ import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
@@ -97,6 +98,7 @@ const northOf = (p: GeoPoint, meters: number): GeoPoint => ({ latitude: p.latitu
 
 const routeRequests: { to: GeoPoint; waypoints: GeoPoint[] }[] = [];
 let routesAnswer = true;
+let backend: FakeSupabase;
 // The realtime handlers DriverTripView gives subscribeToWaypoints.
 let waypointEvents: {
   insert: (row: Record<string, unknown>) => void;
@@ -249,6 +251,35 @@ function footerText(): string {
   return document.querySelector('[data-testid="sheet-footer"]')?.textContent ?? '';
 }
 
+/** The step's buttons, at full weight («primary») or stepped back («secondary»). */
+function stepActions(): Element[] {
+  return Array.from(document.querySelectorAll('[data-testid^="trip-step-action-"]'));
+}
+
+function stepAction(weight: 'primary' | 'secondary'): string | null {
+  return document.querySelector(`[data-testid="trip-step-action-${weight}"]`)?.textContent ?? null;
+}
+
+/** The wait box at the pickup: its rows, by name, so a test can see that none comes or goes. */
+function waitRows(): Record<string, string> {
+  const rows: Record<string, string> = {};
+  document.querySelectorAll('[data-testid^="wait-row-"]').forEach((el) => {
+    rows[el.getAttribute('data-testid')!.slice('wait-row-'.length)] = el.textContent ?? '';
+  });
+  return rows;
+}
+
+/** A passenger the backend knows, with a phone while the contact read answers. */
+function serveRider(contact: { fails: boolean }) {
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride('driver_en_route')]));
+  backend.onPath('/rest/v1/rpc/get_ride_party_profiles', (req) =>
+    restRowsResponse(req, [{ rider_name: 'Ana P.', rider_avatar_url: null, rider_rating: 4.8 }]));
+  backend.onPath('/rest/v1/rpc/get_ride_contact_info', (req) => {
+    if (contact.fails) throw new TypeError('Network request failed');
+    return restRowsResponse(req, [{ rider_phone: '+5350000001', driver_phone: null }]);
+  });
+}
+
 /** The map's stops, as the parent screen gets them: «current», «completed», «pending». */
 function MapStops() {
   const { waypointStatuses } = useActiveTripMapData();
@@ -289,7 +320,7 @@ function holdStopReads(): Array<(rows: unknown[]) => void> {
 beforeEach(() => {
   routeRequests.length = 0;
   routesAnswer = true;
-  const backend = installFakeSupabase();
+  backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   // Waypoint changes arrive by realtime; a channel that is never joined opens no socket.
   // The handlers are kept so a test can deliver an event.
@@ -306,6 +337,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  resetServerClock();
 });
 
 describe('driver trip screen (TG-78)', () => {
@@ -364,15 +396,19 @@ describe('driver trip screen (TG-78)', () => {
     expect(screenText()).not.toMatch(/llegaste/i);
   });
 
-  it('30 m from the destination, before marking it: the finish banner asks, nothing says «llegaste»', async () => {
+  it('30 m from the destination, before marking it: «Llegué al destino» is the one notice and the one main button', async () => {
     useLocationStore.setState({ ...westOf(DROPOFF, 30), heading: null });
     useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
     await renderScreen(DriverTripView);
-    await waitFor(() => expect(screenText()).toContain(tr('trip.finish_banner_title', D)), WAIT_MS);
     await waitFor(() => expect(navBanner()).toContain(tr('nav.arrive_dropoff', D)), WAIT_MS);
 
     expect(screenText()).not.toMatch(/llegaste/i);
-    expect(footerText()).toContain(tr('trip.action_arrived_destination', D));
+    // TG-96 point 8: the finish banner said the same as the step's button, with a second
+    // big orange button above it. During the ride the step itself takes the driver there.
+    expect(screenText()).not.toContain(tr('trip.finish_banner_title', D));
+    expect(screenText()).not.toContain(tr('trip.finish_button', D));
+    expect(stepActions()).toHaveLength(1);
+    expect(stepAction('primary')).toContain(tr('trip.action_arrived_destination', D));
   });
 
   it('once the arrival at the destination is marked: «Llegaste al destino», no navigation and no way to start one', async () => {
@@ -693,5 +729,103 @@ describe('driver trip screen (TG-78)', () => {
 
     await waitFor(() => expect(footerText()).toContain(tr('trip.arrive_at_stop', { ...D, n: 1 })), WAIT_MS);
     expect(footerText()).not.toContain(tr('trip.action_arrived_destination', D));
+  });
+});
+
+// ============================================================
+// From TG-108 (Lucía's branch), as Eduardo decided on 2026-12-12: one notice and one
+// main button per step, the sheet under the header, «Llamar» that stays, and a wait
+// box that comes with the step. The TG-96 points are the iOS simulator test of 6/12.
+// ============================================================
+describe('driver trip screen: one notice and one main button per step (TG-96, TG-108)', () => {
+  function callButtons(): number {
+    return document.querySelectorAll(`[aria-label="${tr('trip.call_passenger', D)}"]`).length;
+  }
+
+  it('an earlier step, at the destination: «Ya terminé el viaje» leads and the step\'s button steps back', async () => {
+    useLocationStore.setState({ ...westOf(DROPOFF, 30), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(screenText()).toContain(tr('trip.finish_banner_title', D)), WAIT_MS);
+
+    expect(stepActions()).toHaveLength(1);
+    expect(stepAction('secondary')).toContain(tr('trip.action_en_route', D));
+    expect(stepAction('primary')).toBeNull();
+  });
+
+  it('during the ride with a stop still to make, at the destination: «Ya terminé el viaje» stays', async () => {
+    vi.spyOn(rideService, 'getRideWaypoints').mockResolvedValue([listedStop()] as never);
+    useLocationStore.setState({ ...westOf(DROPOFF, 30), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(footerText()).toContain(tr('trip.arrive_at_stop', { ...D, n: 1 })), WAIT_MS);
+
+    expect(screenText()).toContain(tr('trip.finish_banner_title', D));
+    expect(stepActions()).toHaveLength(1);
+    expect(stepAction('secondary')).toContain(tr('trip.arrive_at_stop', { ...D, n: 1 }));
+  });
+
+  it('the sheet stops under the floating header when it is pulled up (point 12)', async () => {
+    useLocationStore.setState({ ...westOf(PICKUP, 1200), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('driver_en_route') });
+    await renderScreen(DriverTripView);
+    await flush();
+
+    // The stand-in safe area has no insets: the header is its 8 px top, 44 px buttons and 8 px below.
+    expect(document.querySelector('[data-testid="bottom-sheet"]')?.getAttribute('data-top-inset')).toBe('60');
+  });
+
+  it('«Llamar» stays when a later read of the phone fails (point 11)', async () => {
+    const contact = { fails: false };
+    serveRider(contact);
+    useLocationStore.setState({ ...westOf(PICKUP, 200), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('driver_en_route') });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(callButtons()).toBeGreaterThan(0), WAIT_MS);
+    const shown = callButtons();
+    const contactReads = () => backend.requests.filter((r) => r.path.includes('get_ride_contact_info')).length;
+    const before = contactReads();
+
+    // «Llegué al pasajero» reloads the passenger, and this time the phone's read fails.
+    contact.fails = true;
+    await setRide('arrived_at_pickup', { driver_arrived_at: new Date().toISOString() });
+    await waitFor(() => expect(contactReads()).toBeGreaterThan(before), WAIT_MS);
+    await flush();
+    expect(callButtons()).toBe(shown);
+  });
+
+  it('the wait box comes with the step, before driver_arrived_at, and keeps its rows when the count starts (point 13)', async () => {
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { driver_arrived_at: null }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitRows().status).toBe(tr('trip.wait_starting', D)), WAIT_MS);
+    const rows = Object.keys(waitRows()).sort();
+    expect(rows).toEqual(['rule', 'status', 'time']);
+
+    // The answer to «Llegué» carries the status; driver_arrived_at comes with the next read.
+    await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 60_000).toISOString() });
+    await waitFor(() => expect(waitRows().time).toMatch(/^01:0\d$/), WAIT_MS);
+    expect(Object.keys(waitRows()).sort()).toEqual(rows);
+    expect(waitRows().rule).toBe(tr('trip.wait_then_charged', D));
+
+    // Past the five free minutes: still the same rows.
+    await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 7 * 60_000 - 5_000).toISOString() });
+    await waitFor(() => expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 2 })), WAIT_MS);
+    expect(Object.keys(waitRows()).sort()).toEqual(rows);
+  });
+
+  it("the wait counts on the server's clock: a phone two minutes ahead does not add them (point 13)", async () => {
+    const phoneNow = Date.now();
+    noteServerDate(new Date(phoneNow - 120_000).toUTCString(), phoneNow);
+    // A minute ago by the server's clock, three by the phone's.
+    const arrived = new Date(phoneNow - 120_000 - 60_000).toISOString();
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { driver_arrived_at: arrived }) });
+    await renderScreen(DriverTripView);
+
+    // The Date header has whole seconds: up to a second either side of 01:00.
+    await waitFor(() => expect(waitRows().time).toMatch(/^(00:5\d|01:0\d)$/), WAIT_MS);
+    // Four minutes free left by the server's clock, not two.
+    expect(waitRows().status).toMatch(new RegExp(`^${tr('trip.wait_free_left', { ...D, time: '0[34]:\\d\\d' })}$`));
   });
 });
