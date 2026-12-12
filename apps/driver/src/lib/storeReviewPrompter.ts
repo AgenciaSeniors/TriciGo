@@ -70,11 +70,15 @@ export function createStoreReviewPrompter(deps: StoreReviewDeps) {
    * the limits still allow it. Returns whether the sheet was requested; the store may still
    * decide not to show it. A call made while another one runs returns false.
    */
-  async function askIfDue(): Promise<boolean> {
+  async function askIfDue(pendingBefore?: Date): Promise<boolean> {
     if (running) return false;
     running = true;
     try {
-      if (!(await deps.storage.getItem(STORE_REVIEW_PENDING_KEY))) return false;
+      const pending = await deps.storage.getItem(STORE_REVIEW_PENDING_KEY);
+      if (!pending) return false;
+      // Only a rating from a previous visit qualifies. The startup timer may still
+      // be running when a fast trip rating returns the person to the home screen.
+      if (pendingBefore && Date.parse(pending) >= pendingBefore.getTime()) return false;
       const at = now();
       const lastAskedAt = await deps.storage.getItem(STORE_REVIEW_KEY);
       // The rating and trip limits were checked when the moment was noted.
@@ -118,7 +122,7 @@ export function watchCalmMoments({
 }: {
   appState: AppStateLike;
   isCalm: () => boolean;
-  ask: () => Promise<unknown>;
+  ask: (pendingBefore: Date) => Promise<unknown>;
 }): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const cancel = () => {
@@ -127,9 +131,10 @@ export function watchCalmMoments({
   };
   const schedule = () => {
     cancel();
+    const visitStartedAt = new Date();
     timer = setTimeout(() => {
       timer = null;
-      if (appState.currentState === 'active' && isCalm()) void ask();
+      if (appState.currentState === 'active' && isCalm()) void ask(visitStartedAt);
     }, STORE_REVIEW_CALM_MS);
   };
   const subscription = appState.addEventListener('change', (state) => {

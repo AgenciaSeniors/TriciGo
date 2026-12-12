@@ -15,13 +15,12 @@ import { Alert } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { getButton, getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useRideActions } from '@/hooks/useRide';
-import { cancelRideWithNotice } from '@/lib/riderCancelNotice';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -100,22 +99,43 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
 });
 
-/** "Cancelar viaje" on the searching screen, then "Cancelar búsqueda" in the confirmation. */
-async function cancelTheSearch() {
+/** The same in-app sheet on both mobile platforms. */
+async function openSearchSheet() {
   await renderScreen(HomeScreen);
   await waitFor(() => getByText('Buscando conductor cercano…'));
-  await act(async () => {
-    getButton(/^Cancelar viaje/).click();
-  });
-  const call = vi.mocked(Alert.alert).mock.calls.at(-1);
-  expect(call?.[0]).toBe(tr('ride.cancel_search_title', { ns: 'rider' }));
-  const confirm = (call?.[2] ?? []).find((b) => b.style === 'destructive');
-  await act(async () => {
-    confirm?.onPress?.();
-  });
+  await press(getButton(/^Cancelar viaje/));
+  expect(screenText()).toContain(tr('ride.cancel_search_title', { ns: 'rider' }));
+  expect(screenText()).toContain(tr('ride.cancel_search_msg', { ns: 'rider' }));
+  expect(Alert.alert).not.toHaveBeenCalled();
 }
 
-describe('the rider cancels while searching', () => {
+async function cancelTheSearch() {
+  await openSearchSheet();
+  await press(getButton(tr('ride.cancel_search_confirm', { ns: 'rider' })));
+}
+
+describe('the rider cancels while searching', { timeout: 30_000 }, () => {
+  it('keeps searching when the rider goes back', async () => {
+    useRideStore.setState({ activeRide: RIDE as never, flowStep: 'searching' });
+    await openSearchSheet();
+    await press(getButton(tr('ride.keep_searching', { ns: 'rider' })));
+    expect(cancelRequests()).toHaveLength(0);
+    expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
+    expect(toastTitles()).not.toContain(RIDE_CANCELED);
+  });
+
+  it('does not cancel from the search confirmation after a driver accepts', async () => {
+    useRideStore.setState({ activeRide: RIDE as never, flowStep: 'searching' });
+    await openSearchSheet();
+    const confirm = getButton(tr('ride.cancel_search_confirm', { ns: 'rider' }));
+    await act(async () => {
+      useRideStore.setState({ activeRide: DRIVER_ON_THE_WAY as never });
+      confirm.click();
+    });
+    expect(cancelRequests()).toHaveLength(0);
+    expect(useRideStore.getState().activeRide?.status).toBe('driver_en_route');
+  });
+
   it('says the ride was canceled', async () => {
     useRideStore.setState({ activeRide: RIDE as never, flowStep: 'searching' });
     await cancelTheSearch();
@@ -150,7 +170,7 @@ describe('the rider cancels with a driver on the way', () => {
   async function cancelFromTheSheet(reason: string) {
     await renderScreen(RideActions);
     await act(async () => {
-      await cancelRideWithNotice(actions.cancelRide, reason);
+      await actions.cancelRide(reason);
     });
   }
 
@@ -171,6 +191,20 @@ describe('the rider cancels with a driver on the way', () => {
     expect(Toast.show).toHaveBeenLastCalledWith(expect.objectContaining({
       text2: tr('ride.cancel_rating_dropped_to', { ns: 'rider', stars: '4.6' }),
     }));
+  });
+
+  it('does not call a store reset a successful cancellation while the RPC is pending', async () => {
+    let answer!: (response: Response) => void;
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    useRideStore.setState({ activeRide: DRIVER_ON_THE_WAY as never, flowStep: 'active' });
+    await renderScreen(RideActions);
+    let pending!: Promise<void>;
+    await act(async () => { pending = actions.cancelRide('changed_plans'); });
+    await waitFor(() => expect(cancelRequests()).toHaveLength(1));
+    await act(async () => { useRideStore.getState().resetAll(); });
+    expect(toastTitles()).not.toContain(RIDE_CANCELED);
+    await act(async () => { answer(json({ error: 'unknown' })); await pending; });
+    expect(toastTitles()).not.toContain(RIDE_CANCELED);
   });
 
   it('says nothing about a cancel that did not go through', async () => {

@@ -44,6 +44,7 @@ vi.mock('@tricigo/ui/Button', async () => {
 });
 
 import { CancelRideSheet } from '@/components/CancelRideSheet';
+import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 
 const LATE: CancellationRatingImpact = {
   rating_penalized: true,
@@ -178,5 +179,36 @@ describe('rider cancel sheet: feeling unsafe', () => {
     await press(getButton(t('ride.cancel_confirm')));
 
     expect(onConfirm).toHaveBeenCalledWith('safety');
+  });
+});
+
+
+describe('search cancellation sheet', () => {
+  it('makes keeping the search the main action and cancels only on confirmation', async () => {
+    const onConfirm = vi.fn();
+    const onClose = vi.fn();
+    await renderScreen(CancelSearchSheet, { visible: true, isLoading: false, onConfirm, onClose });
+    expect(screenText()).toContain(t('ride.cancel_search_msg'));
+    const keep = getButton(t('ride.keep_searching'));
+    const cancel = getButton(t('ride.cancel_search_confirm'));
+    expect(keep.getAttribute('data-testid')).toBe('button-primary');
+    expect(cancel.getAttribute('data-testid')).toBe('button-ghost');
+    expect(screenText()).not.toContain(t('ride.cancel_reason_label'));
+    expect(onConfirm).not.toHaveBeenCalled();
+    await press(keep);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await press(cancel);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables both actions while cancellation is being sent', async () => {
+    const onConfirm = vi.fn();
+    const onClose = vi.fn();
+    await renderScreen(CancelSearchSheet, { visible: true, isLoading: true, onConfirm, onClose });
+    expect(isDisabled(getButton(t('ride.keep_searching')))).toBe(true);
+    expect(isDisabled(getButton(t('ride.cancel_search_confirm')))).toBe(true);
+    await press(getButton(t('ride.cancel_search_confirm')));
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 });

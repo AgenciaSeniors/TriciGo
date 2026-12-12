@@ -72,6 +72,19 @@ describe('createStoreReviewPrompter: after a trip rating', () => {
 });
 
 describe('createStoreReviewPrompter: at a calm moment', () => {
+  it('does not consume a rating from the visit whose startup timer is still running', async () => {
+    const { d, store, requestReview } = deps();
+    const prompter = createStoreReviewPrompter(d);
+    const visitStartedAt = new Date(NOW.getTime() - 1000);
+    await prompter.noteRating(GOOD);
+
+    expect(await prompter.askIfDue(visitStartedAt)).toBe(false);
+    expect(requestReview).not.toHaveBeenCalled();
+    expect(store.has(STORE_REVIEW_PENDING_KEY)).toBe(true);
+    expect(await prompter.askIfDue(new Date(NOW.getTime() + 1000))).toBe(true);
+    expect(requestReview).toHaveBeenCalledTimes(1);
+  });
+
   it('asks after a good trip was kept, and remembers when', async () => {
     const { d, store, requestReview } = deps();
     const prompter = createStoreReviewPrompter(d);
@@ -161,6 +174,7 @@ describe('watchCalmMoments', () => {
 
   it('asks once the app has been open and calm for a few seconds after it starts', () => {
     vi.useFakeTimers();
+    vi.setSystemTime(NOW);
     const ask = vi.fn(async () => true);
     watchCalmMoments({ appState: fakeAppState('active'), isCalm: () => true, ask });
 
@@ -168,6 +182,7 @@ describe('watchCalmMoments', () => {
     expect(ask).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenLastCalledWith(NOW);
   });
 
   it('asks again each time the app comes back to the foreground', () => {

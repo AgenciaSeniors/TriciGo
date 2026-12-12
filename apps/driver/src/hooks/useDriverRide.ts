@@ -1784,7 +1784,8 @@ export function useDriverRideActions() {
     try {
       // 00726 (TG-64): the reason, the driver's text, and the pause of offers it may start.
       const { driverCancellation } = await rideService.driverCancelRide(activeTrip.id, reason, note, expected ?? null);
-      if (ownsTrip(owner)) clearTrip();
+      const cancelledHere = ownsTrip(owner);
+      if (cancelledHere) clearTrip();
       // The pause of offers is the driver's, not the ride's.
       if (!isAccountSignedIn(driverId)) return 'cancelled';
       const until = driverCancellation?.pause_until ?? null;
@@ -1792,7 +1793,12 @@ export function useDriverRideActions() {
         (key, opts) => i18next.t(key, opts), formatTime);
       if (until && toast) {
         useOfferPauseStore.getState().setPausedUntil(until);
-        Toast.show({ type: 'info', text1: toast, visibilityTime: 6000 });
+        Toast.show({ type: 'info',
+          text1: cancelledHere ? i18next.t('driver:trip.cancel_success') : toast,
+          text2: cancelledHere ? toast : undefined,
+          visibilityTime: 6000 });
+      } else if (cancelledHere) {
+        Toast.show({ type: 'info', text1: i18next.t('driver:trip.cancel_success') });
       }
       return 'cancelled';
     } catch (err: unknown) {

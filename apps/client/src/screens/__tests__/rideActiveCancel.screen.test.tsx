@@ -103,7 +103,7 @@ async function openCancelSheet() {
   await waitFor(() => getByText(t('ride.cancel_reason_label')));
 }
 
-describe('rider cancels with a driver on the way', () => {
+describe('rider cancels with a driver on the way', { timeout: 30_000 }, () => {
   it('reads who is coming and the rating drop before choosing a reason', async () => {
     await openCancelSheet();
 

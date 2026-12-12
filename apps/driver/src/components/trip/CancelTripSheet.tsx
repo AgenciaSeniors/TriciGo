@@ -230,7 +230,7 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
                 <Text variant="caption" style={{ color: c.map.text.secondary, marginBottom: 16 }}>
                   {t('trip.cancel_reason_label', { defaultValue: '¿Por qué cancelas el viaje?' })}
                 </Text>
-                {DRIVER_CANCELLATION_REASONS.map((code) => (
+                {DRIVER_CANCELLATION_REASONS.filter((code) => code !== 'emergency').map((code) => (
                   <Pressable
                     key={code}
                     onPress={() => pick(code)}
@@ -253,6 +253,18 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
                     </Text>
                   </Pressable>
                 ))}
+                {/* A separate entry, using the same second step and server preview (TG-114). */}
+                <Pressable
+                  onPress={() => pick('emergency')}
+                  accessibilityRole="button"
+                  style={{ flexDirection: 'row', alignItems: 'center', padding: 16, marginTop: 10,
+                    borderRadius: c.radius.card, borderWidth: 1, borderColor: c.state.danger }}
+                >
+                  <Ionicons name="warning-outline" size={18} color={c.state.danger} />
+                  <Text variant="body" style={{ color: c.state.danger, marginLeft: 8, fontWeight: '600' }}>
+                    {t('trip.cancel_emergency_action', { defaultValue: 'Tengo una emergencia' })}
+                  </Text>
+                </Pressable>
                 <Pressable
                   onPress={close}
                   accessibilityRole="button"

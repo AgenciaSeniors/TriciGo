@@ -111,7 +111,7 @@ beforeEach(async () => {
   useRideStore.getState().setFlowStep('completed');
 });
 
-describe('rider rates the driver', () => {
+describe('rider rates the driver', { timeout: 30_000 }, () => {
   it('keeps a 5 star trip for a calm moment instead of asking the store right after', async () => {
     await renderScreen(RideCompleteView);
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
+import { riderCancelNotice } from '@/lib/riderCancelNotice';
 import { rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import { trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
@@ -917,6 +918,9 @@ export function useRideActions() {
 
       // Cancelling no longer charges money — inform the rider about the
       // reputation impact instead (only when their rating actually moved).
+      if (!impact?.rating_penalized) {
+        Toast.show({ type: 'info', ...riderCancelNotice(activeRide) });
+      }
       if (impact?.rating_penalized) {
         Toast.show({
           type: 'info',

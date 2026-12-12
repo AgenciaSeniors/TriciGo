@@ -41,7 +41,6 @@ import { ETABadge } from '@tricigo/ui/ETABadge';
 import { DriverCard } from '@tricigo/ui/DriverCard';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { CancelRideSheet } from '@/components/CancelRideSheet';
-import { cancelRideWithNotice } from '@/lib/riderCancelNotice';
 import { FareSplitSheet } from '@/components/FareSplitSheet';
 import { SafetySheet } from '@/components/SafetySheet';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
@@ -1000,7 +999,7 @@ export function RideActiveView() {
 
   const handleCancelConfirm = (reason: string) => {
     setCancelSheetVisible(false);
-    void cancelRideWithNotice(cancelRide, reason);
+    void cancelRide(reason);
   };
 
   // The cancel sheet's safety action (TG-114). iOS does not show a modal while

@@ -96,7 +96,7 @@ import { useServiceProposal } from '@/hooks/useServiceProposal';
 import { WebActiveRideView } from '@/components/WebActiveRideView';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } from '@/lib/userLocation';
-import { cancelRideWithNotice } from '@/lib/riderCancelNotice';
+import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
@@ -5701,6 +5701,7 @@ function SearchingView() {
   const { isTablet, screenHeight } = useResponsive();
   const { isLoading, error, activeRide } = useRideStore();
   const { cancelRide } = useRideActions();
+  const [cancelSearchId, setCancelSearchId] = useState<string | null>(null);
   const { coordinates: routeCoordinates } = useRoutePolyline(
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
@@ -6219,26 +6220,21 @@ function SearchingView() {
         variant="outline"
         size="lg"
         fullWidth
-        onPress={() => {
-          // QA R2-02: this used to warn about a cancellation fee. Cancelling
-          // costs nothing (00372–00374): a late cancel lowers the rating, and
-          // a cancel before any driver accepted does not even do that.
-          Alert.alert(
-            t('ride.cancel_search_title', { defaultValue: '¿Cancelar la búsqueda?' }),
-            t('ride.cancel_search_msg', { defaultValue: 'Todavía no hay conductor asignado, así que cancelar ahora no baja tu calificación.' }),
-            [
-              { text: t('ride.keep_searching', { defaultValue: 'Seguir buscando' }), style: 'cancel' },
-              {
-                text: t('ride.cancel_search_confirm', { defaultValue: 'Cancelar búsqueda' }),
-                style: 'destructive',
-                onPress: () => cancelRideWithNotice(cancelRide, t('ride.canceled_by_passenger', { defaultValue: 'Cancelado por el pasajero' })),
-              },
-            ],
-          );
-        }}
+        onPress={() => setCancelSearchId(activeRide?.id ?? null)}
         loading={isLoading}
       />
       </View>
+      <CancelSearchSheet
+        visible={!!cancelSearchId && activeRide?.id === cancelSearchId && activeRide.status === 'searching'}
+        isLoading={isLoading}
+        onClose={() => setCancelSearchId(null)}
+        onConfirm={() => {
+          // Acceptance can arrive while this sheet is open. An assigned ride has its own sheet.
+          const current = useRideStore.getState();
+          if (current.isLoading || current.activeRide?.id !== cancelSearchId || current.activeRide?.status !== 'searching') return;
+          void cancelRide(t('ride.canceled_by_passenger'));
+        }}
+      />
     </View>
   );
 }

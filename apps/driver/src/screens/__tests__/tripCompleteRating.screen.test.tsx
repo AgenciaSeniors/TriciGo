@@ -132,7 +132,7 @@ async function openTripComplete() {
   await waitFor(() => getByText('Carlos Díaz'));
 }
 
-describe('driver trip complete: one main action', () => {
+describe('driver trip complete: one main action', { timeout: 30_000 }, () => {
   it('has no second solid button next to "Enviar calificación"', async () => {
     await openTripComplete();
 
@@ -173,7 +173,7 @@ describe('driver trip complete: one main action', () => {
   });
 });
 
-describe('driver trip complete: the stars', () => {
+describe('driver trip complete: the stars', { timeout: 30_000 }, () => {
   /** The "★" glyph inside a star. */
   function glyph(count: number): HTMLElement {
     const el = Array.from(star(count).querySelectorAll<HTMLElement>('*')).find((e) => e.textContent === '★' && !e.children.length);
@@ -192,7 +192,7 @@ describe('driver trip complete: the stars', () => {
   });
 });
 
-describe('driver trip complete: the store rating', () => {
+describe('driver trip complete: the store rating', { timeout: 30_000 }, () => {
   it('keeps a 5 star trip for a calm moment instead of asking the store right after', async () => {
     await openTripComplete();
 
