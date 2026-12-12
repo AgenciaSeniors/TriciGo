@@ -488,6 +488,22 @@ describe('a delivery', () => {
     expect(screenText()).not.toContain('700 CUP');
   }, 30000);
 
+  it('with a zone minimum on the passenger fares, each vehicle still shows its delivery price', async () => {
+    // TG-36: a zone minimum raises the passenger quote; a delivery keeps its own copy.
+    backend.onPath('/rest/v1/rpc/get_zone_fare_minimums', () =>
+      json(['moto_standard', 'auto_standard'].map((service_type) => ({ service_type, min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' }))));
+    await chooseHotelNacional();
+    await press(card('Mensajería'));
+    await waitFor(() => getButton('Solicitar envío · 580 CUP'));
+    expect(getButton('Moto').textContent).toContain('580 CUP');
+    expect(getButton('Auto').textContent).toContain('1,450 CUP');
+    expect(screenText()).not.toContain('24,500');
+    await press(getButton('Auto'));
+    await waitFor(() => getButton('Solicitar envío · 1,450 CUP'));
+    expect(getButton('Auto').textContent).toContain('1,450 CUP');
+    expect(screenText()).not.toContain('24,500');
+  }, 30000);
+
   it('another vehicle drops a discount priced on the previous one', async () => {
     await chooseHotelNacional();
     await press(card('Mensajería'));

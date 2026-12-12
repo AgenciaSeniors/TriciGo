@@ -4622,7 +4622,9 @@ function SelectingView({ openPicker }: {
                     const reason = blocked
                       ? INCOMPATIBILITY_REASON_LABELS[opt!.compatibility.reason ?? '']?.[deliveryReasonLang] ?? null
                       : null;
-                    const vehicleEst = allFareEstimates?.[deliveryVehicleToSlug(vt)];
+                    // A delivery reads its own copy of the vehicle's quote (TG-36): a zone
+                    // minimum raises only the passenger fare.
+                    const vehicleEst = estimateForRideMode(allFareEstimates?.[deliveryVehicleToSlug(vt)], true);
                     return (
                       <Pressable
                         key={vt}
