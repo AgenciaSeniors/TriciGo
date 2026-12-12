@@ -2,6 +2,7 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { View, TextInput, Pressable, ScrollView, ActivityIndicator, Platform } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import {
+  mapExternalCategoryToTricigo,
   categoryQueryCategories,
   filterCategoryQueryResults,
   searchAddressUnified,
@@ -105,6 +106,7 @@ async function searchNominatimEnhanced(
       place_name: item.namedetails?.name || item.display_name.split(',')[0],
       full_address: item.display_name,
       category: item.type || item.class,
+      tricigoCategory: mapExternalCategoryToTricigo('mapbox', item.type || item.class),
       source: 'nominatim' as const,
       specificity: 0.5,
     }));
@@ -381,13 +383,14 @@ export function WebAddressInput({
           const cacheKey = searchQuery.toLowerCase().trim();
           let external: SearchBoxResult[];
           if (searchCacheRef.current.has(cacheKey)) {
-            external = filterCategoryQueryResults(searchCacheRef.current.get(cacheKey)!, searchQuery);
+            external = filterCategoryQueryResults(searchCacheRef.current.get(cacheKey)!, text);
           } else {
             const externalRes = await searchAddressUnified(searchQuery, getSupabaseClient(), proximity ?? null, controller.signal, 10, sessionTokenRef.current ?? undefined)
               .catch(() => [] as SearchBoxResult[]);
             if (searchIdRef.current !== thisId || controller.signal.aborted) { setLoading(false); return; }
-            external = filterCategoryQueryResults(externalRes, searchQuery);
-            searchCacheRef.current.set(cacheKey, external);
+            // Cache raw provider rows: an address fallback and a category can share the same key.
+            searchCacheRef.current.set(cacheKey, externalRes);
+            external = filterCategoryQueryResults(externalRes, text);
           }
 
           // Supabase + Nominatim in parallel (external may have been cached)
@@ -398,8 +401,8 @@ export function WebAddressInput({
 
           if (searchIdRef.current !== thisId || controller.signal.aborted) { setLoading(false); return; }
 
-          const supabase = filterCategoryQueryResults(supabaseRes.status === 'fulfilled' ? supabaseRes.value : [], searchQuery);
-          const nominatim = filterCategoryQueryResults(nominatimRes.status === 'fulfilled' ? nominatimRes.value : [], searchQuery);
+          const supabase = filterCategoryQueryResults(supabaseRes.status === 'fulfilled' ? supabaseRes.value : [], text);
+          const nominatim = filterCategoryQueryResults(nominatimRes.status === 'fulfilled' ? nominatimRes.value : [], text);
 
           // Merge, dedup, rank
           const merged = [...external, ...supabase, ...nominatim];

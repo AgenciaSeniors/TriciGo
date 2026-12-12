@@ -60,3 +60,67 @@ describe('web category search (TG-105)', () => {
     expect(screenText()).not.toContain('Blanco');
   }, 20000);
 });
+
+// Cross-review R1: the street fallback is not a new category query.
+describe('R1 original category intent survives street fallback and cache', () => {
+  for (const warmWithCategory of [false, true]) {
+    it(`R1 keeps Hospital street with ${warmWithCategory ? 'category-warmed' : 'cold'} cache`, async () => {
+      backend.onPath('/rest/v1/rpc/find_intersection_point', () => json([]));
+      backend.onPath('/rest/v1/rpc/search_streets', () => json([]));
+      backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([]));
+      backend.onFunction('search-places-google', () => json({ source: 'live', data: [
+        { place_name: 'Calle Hospital', address: 'Calle Hospital, La Habana', latitude: 23.138, longitude: -82.365, matchedCategory: 'route', source: 'google' },
+      ] }));
+      await render();
+      const field = getField('Buscar');
+      if (warmWithCategory) {
+        await typeInto(field, 'Hospital');
+        await waitFor(() => expect(screenText()).toContain('No encontramos resultados'), 8000);
+        expect(screenText()).not.toContain('Calle Hospital');
+      }
+      const before = backend.calls('search-places-google').length;
+      await typeInto(field, 'Hospital e/ Zanja y San Francisco');
+      await waitFor(() => getByText('Calle Hospital'), 8000);
+      expect(backend.requests.some((r) => r.path.includes('find_intersection_point'))).toBe(true);
+      if (warmWithCategory) expect(backend.calls('search-places-google')).toHaveLength(before);
+      // The isolated category must not inherit the fallback's street rows.
+      await typeInto(field, 'hospital');
+      await waitFor(() => expect(screenText()).toContain('No encontramos resultados'), 8000);
+      expect(screenText()).not.toContain('Calle Hospital');
+      // A second complete address reuses the same raw cache without losing the street.
+      const cachedCalls = backend.calls('search-places-google').length;
+      await typeInto(field, 'Hospital e/ Zanja y San Francisco');
+      await waitFor(() => getByText('Calle Hospital'), 8000);
+      expect(backend.calls('search-places-google')).toHaveLength(cachedCalls);
+    }, 30000);
+  }
+});
+
+it('R2 keeps only the explicitly typed bank from Nominatim', async () => {
+  backend.onPath('/rest/v1/rpc/search_streets', () => json([]));
+  backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([]));
+  backend.onFunction('search-places-google', () => json({ source: 'live', data: [] }));
+  const originalFetch = globalThis.fetch;
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith('https://nominatim.openstreetmap.org/search?')) {
+      return Promise.resolve(json([
+        { class: 'amenity', type: 'bank', namedetails: { name: 'BANDEC' }, display_name: 'BANDEC, Calle Galiano, La Habana', lat: '23.14', lon: '-82.36' },
+        { class: 'amenity', type: 'hospital', namedetails: { name: 'Banco de Sangre Nominatim' }, display_name: 'Banco de Sangre Nominatim, Vedado', lat: '23.15', lon: '-82.39' },
+        { class: 'highway', type: 'residential', namedetails: { name: 'Blanco Nominatim' }, display_name: 'Blanco Nominatim, La Habana', lat: '23.12', lon: '-82.38' },
+        { class: 'amenity', type: 'unknown', namedetails: { name: 'Banco sin categoría' }, display_name: 'Banco sin categoría, Cerro', lat: '23.11', lon: '-82.4' },
+      ]));
+    }
+    return originalFetch(input, init);
+  });
+  try {
+    await render();
+    await typeInto(getField('Buscar'), 'banco');
+    await waitFor(() => getByText('BANDEC'), 8000);
+    expect(screenText()).not.toContain('Banco de Sangre');
+    expect(screenText()).not.toContain('Blanco Nominatim');
+    expect(screenText()).not.toContain('Banco sin categoría');
+  } finally {
+    fetchSpy.mockRestore();
+  }
+}, 20000);

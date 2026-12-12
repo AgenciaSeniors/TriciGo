@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { SEARCH_CATEGORIES, categoryQueryCategories, filterCategoryQueryResults, haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanPlaceName, completeAddress, isCoordinateText, ownName, savedPlaceLabel, usableStoredAddress, asReceived } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, mapExternalCategoryToTricigo, categoryQueryCategories, filterCategoryQueryResults, haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanPlaceName, completeAddress, isCoordinateText, ownName, savedPlaceLabel, usableStoredAddress, asReceived } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed, ReceivedText, StreetLine } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -246,6 +246,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
           longitude: parseFloat(item.lon),
           place_name: placeName,
           category,
+          tricigoCategory: mapExternalCategoryToTricigo('mapbox', category),
           source: 'nominatim' as const,
           specificity: computeSpecificity(placeName),
         };
@@ -261,9 +262,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   // PR 4 of POI parity — Google Places (best Cuban coverage) → Mapbox
   // SearchBox fallback via the unified helper. We cache the merged
   // results so subsequent same-query renders skip both providers.
-  const fetchSearchBox = useCallback(async (q: string, signal?: AbortSignal): Promise<AddressResult[]> => {
+  const fetchSearchBox = useCallback(async (q: string, signal?: AbortSignal, categorySearch = false): Promise<AddressResult[]> => {
     const cached = mapboxCacheRef.current.get(q);
-    if (cached) return filterCategoryQueryResults(cached, q);
+    if (cached) return cached;
     try {
       const results = await searchAddressUnified(q, getSupabaseClient(), proximity ?? null, signal, 10, sessionTokenRef.current ?? undefined);
       const items: AddressResult[] = results.map(r => ({
@@ -285,7 +286,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
       mapboxCacheRef.current.set(q, items);
       return items;
     } catch (err: any) {
-      if (err?.name === 'AbortError' || categoryQueryCategories(q)) return [];
+      if (err?.name === 'AbortError' || categorySearch) return [];
       // Hard fallback: if unified fails entirely, hit Mapbox SearchBox directly
       try {
         const fallback = await searchAddressSearchBox(q, proximity ?? null, signal, 10);
@@ -319,7 +320,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     setLoading(true);
 
     try {
-      const categorySearch = categoryQueryCategories(q) !== null;
+      // Keep the original intent when an unresolved address falls back to its street.
+      const originalQuery = q;
+      const categorySearch = categoryQueryCategories(originalQuery) !== null;
       const cubanParsed = categorySearch ? null : parseCubanAddress(q);
 
       // ─── PATH 1: PARTIAL CUBAN (user typing "Lindero e/ Clavel y ") ───
@@ -379,7 +382,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
       // "Calle 230" 13 km away in Nuevo Vedado) we had no local anchor to fall
       // back on and the wrong pin won the ranking on `specificity`.
       const [searchBoxSettled, poisSettled, streetsSettled, nominatimSettled] = await Promise.allSettled([
-        fetchSearchBox(q, controller.signal),
+        fetchSearchBox(q, controller.signal, categorySearch),
         searchPoisSupabase(q, proximity ?? null, 10, controller.signal).then(items =>
           items.map(r => ({
             address: r.full_address || r.address,
@@ -409,10 +412,10 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
       ]);
       if (searchIdRef.current !== thisSearchId) return;
 
-      const searchBoxItems = filterCategoryQueryResults(searchBoxSettled.status === 'fulfilled' ? searchBoxSettled.value : [], q);
-      const poiItems = filterCategoryQueryResults(poisSettled.status === 'fulfilled' ? poisSettled.value : [], q);
-      const streetItems = filterCategoryQueryResults(streetsSettled.status === 'fulfilled' ? streetsSettled.value : [], q);
-      const nominatimItems = filterCategoryQueryResults(nominatimSettled.status === 'fulfilled' ? nominatimSettled.value : [], q);
+      const searchBoxItems = filterCategoryQueryResults(searchBoxSettled.status === 'fulfilled' ? searchBoxSettled.value : [], originalQuery);
+      const poiItems = filterCategoryQueryResults(poisSettled.status === 'fulfilled' ? poisSettled.value : [], originalQuery);
+      const streetItems = filterCategoryQueryResults(streetsSettled.status === 'fulfilled' ? streetsSettled.value : [], originalQuery);
+      const nominatimItems = filterCategoryQueryResults(nominatimSettled.status === 'fulfilled' ? nominatimSettled.value : [], originalQuery);
 
       // When the local street DB found the query, drop provider (Google/
       // Mapbox) street-shaped rows that land far from it — the dedupe below
@@ -558,6 +561,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
     if (val.length === 0) {
+      setLoading(false);
       setResults([]);
       setIsOpen(false);
       // Empty input ends the typeahead session.

@@ -101,3 +101,93 @@ it('places shortcuts after predictions, saved locations and recents, and closes 
   await flush();
   expect(screenText()).not.toContain('Buscar cerca');
 });
+
+// Cross-review R1: the street fallback is not a new category query.
+describe('R1 original category intent survives street fallback and cache', () => {
+  for (const warmWithCategory of [false, true]) {
+    it(`R1 keeps Hospital street with ${warmWithCategory ? 'category-warmed' : 'cold'} cache`, async () => {
+      backend.onPath('/rest/v1/rpc/find_intersection_point', () => json([]));
+      backend.onPath('/rest/v1/rpc/search_streets', () => json([]));
+      backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([]));
+      backend.onFunction('search-places-google', () => json({ source: 'live', data: [
+        { place_name: 'Calle Hospital', address: 'Calle Hospital, La Habana', latitude: 23.138, longitude: -82.365, matchedCategory: 'route', source: 'google' },
+      ] }));
+      await render();
+      const field = getField('Buscar');
+      if (warmWithCategory) {
+        await typeInto(field, 'Hospital');
+        await waitFor(() => expect(screenText()).toContain('No se encontraron direcciones'), 8000);
+        expect(screenText()).not.toContain('Calle Hospital');
+      }
+      const before = backend.calls('search-places-google').length;
+      await typeInto(field, 'Hospital e/ Zanja y San Francisco');
+      await waitFor(() => getByText('Calle Hospital'), 8000);
+      expect(backend.requests.some((r) => r.path.includes('find_intersection_point'))).toBe(true);
+      if (warmWithCategory) expect(backend.calls('search-places-google')).toHaveLength(before);
+      // The isolated category must not inherit the fallback's street rows.
+      await typeInto(field, 'hospital');
+      await waitFor(() => expect(screenText()).toContain('No se encontraron direcciones'), 8000);
+      expect(screenText()).not.toContain('Calle Hospital');
+      // A second complete address reuses the same raw cache without losing the street.
+      const cachedCalls = backend.calls('search-places-google').length;
+      await typeInto(field, 'Hospital e/ Zanja y San Francisco');
+      await waitFor(() => getByText('Calle Hospital'), 8000);
+      expect(backend.calls('search-places-google')).toHaveLength(cachedCalls);
+    }, 30000);
+  }
+});
+
+it('R2 keeps only the explicitly typed bank from Nominatim', async () => {
+  backend.onPath('/rest/v1/rpc/search_streets', () => json([]));
+  backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([]));
+  backend.onFunction('search-places-google', () => json({ source: 'live', data: [] }));
+  const originalFetch = globalThis.fetch;
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith('https://nominatim.openstreetmap.org/search?')) {
+      return Promise.resolve(json([
+        { class: 'amenity', type: 'bank', namedetails: { name: 'BANDEC' }, display_name: 'BANDEC, Calle Galiano, La Habana', lat: '23.14', lon: '-82.36' },
+        { class: 'amenity', type: 'hospital', namedetails: { name: 'Banco de Sangre Nominatim' }, display_name: 'Banco de Sangre Nominatim, Vedado', lat: '23.15', lon: '-82.39' },
+        { class: 'highway', type: 'residential', namedetails: { name: 'Blanco Nominatim' }, display_name: 'Blanco Nominatim, La Habana', lat: '23.12', lon: '-82.38' },
+        { class: 'amenity', type: 'unknown', namedetails: { name: 'Banco sin categoría' }, display_name: 'Banco sin categoría, Cerro', lat: '23.11', lon: '-82.4' },
+      ]));
+    }
+    return originalFetch(input, init);
+  });
+  try {
+    await render();
+    await typeInto(getField('Buscar'), 'banco');
+    await waitFor(() => getByText('BANDEC'), 8000);
+    expect(screenText()).not.toContain('Banco de Sangre');
+    expect(screenText()).not.toContain('Blanco Nominatim');
+    expect(screenText()).not.toContain('Banco sin categoría');
+  } finally {
+    fetchSpy.mockRestore();
+  }
+}, 20000);
+
+it('R3 erasing an in-flight search stops the spinner and ignores its old response', async () => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let started = false;
+  backend.onFunction('search-places-google', async () => {
+    started = true;
+    await pending;
+    return json({ source: 'live', data: [blood] });
+  });
+  await render();
+  const field = getField('Buscar');
+  try {
+    await typeInto(field, 'banco');
+    await waitFor(() => expect(started).toBe(true), 8000);
+    expect(document.querySelector('div[style*="address-spin"]')).not.toBeNull();
+    await typeInto(field, '');
+    release();
+    await flush();
+    await waitFor(() => expect(document.querySelector('div[style*="address-spin"]')).toBeNull(), 8000);
+    expect(screenText()).not.toContain('Banco de Sangre Provincial');
+    expect(screenText()).not.toContain('Banco Metropolitano');
+  } finally {
+    release();
+  }
+}, 20000);
