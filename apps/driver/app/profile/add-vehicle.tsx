@@ -55,7 +55,7 @@ export default function AddVehicleScreen() {
   const [fields, setFields] = useState<VehicleFieldsValue>(EMPTY_VEHICLE_FIELDS);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const { photos, setPhotos, choosePhotoSource } = usePhotoSlots<DocSlot>(RECOVERY_FLOW, INITIAL_DOCS);
+  const { photos, setPhotos, choosePhotoSource, uploadMissing } = usePhotoSlots<DocSlot>(RECOVERY_FLOW, INITIAL_DOCS);
   // The id of the new vehicle, and the fields of every attempt to register it.
   const vehicleId = useRef(newUuid());
   const sent = useRef<string[]>([]);
@@ -126,24 +126,18 @@ export default function AddVehicleScreen() {
         registered.current = { saved };
       }
 
-      for (let i = 0; i < photos.length; i++) {
-        const doc = photos[i]!;
-        if (!doc.uri || !doc.documentId || doc.uploaded) continue;
-        setPhotos((prev) => prev.map((p, idx) => (idx === i ? { ...p, uploading: true, error: null } : p)));
-        try {
-          await driverService.uploadDocument(
-            driverId, doc.type, doc.uri, `${doc.type}.jpg`, 'image/jpeg', vehicleId.current, doc.documentId,
-          );
-          setPhotos((prev) => prev.map((p, idx) => (idx === i ? { ...p, uploading: false, uploaded: true } : p)));
-        } catch (err) {
-          const message = vehicleErrorText(err, t);
-          setPhotos((prev) => prev.map((p, idx) => (idx === i ? { ...p, uploading: false, error: message } : p)));
-          Alert.alert('', t('vehicles.upload_failed', {
-            doc: docLabel(doc),
-            defaultValue: 'No se pudo subir: {{doc}}. Vuelve a intentarlo.',
-          }));
-          return;
-        }
+      // The photos as they are now, also one picked during the upload; each upload is bound to its photo.
+      const failed = await uploadMissing((doc) => driverService.uploadDocument(
+        driverId, doc.type, doc.uri!, `${doc.type}.jpg`, 'image/jpeg', vehicleId.current, doc.documentId!,
+      ));
+      if (failed) {
+        const message = vehicleErrorText(failed.error, t);
+        setPhotos((prev) => prev.map((p) => (p.documentId === failed.slot.documentId ? { ...p, error: message } : p)));
+        Alert.alert('', t('vehicles.upload_failed', {
+          doc: docLabel(failed.slot),
+          defaultValue: 'No se pudo subir: {{doc}}. Vuelve a intentarlo.',
+        }));
+        return;
       }
 
       Alert.alert(

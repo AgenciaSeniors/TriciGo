@@ -1417,6 +1417,7 @@
     "add": "Adicionar veículo",
     "limit_reached": "Você pode ter até {{max}} veículos.",
     "add_suspended": "Sua conta está suspensa: para adicionar um veículo, escreva para o suporte.",
+    "change_suspended": "Sua conta está suspensa: para mudar o tipo ou a placa do veículo, escreva ao suporte.",
     "chosen": "Você trabalha com este",
     "choose": "Trabalhar com este",
     "choose_offline_hint": "Fique offline para trocar de veículo.",

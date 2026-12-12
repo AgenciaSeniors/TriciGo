@@ -128,6 +128,63 @@ describe('Editar vehículo', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  // The server refuses a new type or plate to a suspended driver (vehicle_change_while_suspended),
+  // with or without a trip: the screen says so before uploading the photos.
+  for (const [when, trip] of [['on a trip', { status: 'in_progress' }], ['offline, without a trip', null]] as const) {
+    it(`a suspended driver cannot change the plate ${when}: says why and uploads nothing`, async () => {
+      useDriverStore.setState({ profile: { id: DRIVER_ID, status: 'suspended' } as DriverProfile, isOnline: false });
+      useDriverRideStore.setState({ activeTrip: trip as never });
+      const upload = vi.spyOn(driverService, 'uploadDocument');
+      const update = vi.spyOn(driverService, 'updateVehicle');
+      await renderScreen(EditVehicleScreen);
+      await waitFor(() => expect(getField(driver('onboarding.plate_number')).value).toBe('M481516'));
+
+      await typeInto(getField(driver('onboarding.plate_number')), 'M623904');
+      await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///a.jpg');
+      await attachPhoto(driver('profile.plate_photo'), 'file:///b.jpg');
+      await attachPhoto(driver('profile.license_photo'), 'file:///c.jpg');
+      vi.mocked(Alert.alert).mockClear();
+
+      await press(getButton(driver('profile.cargo_save')));
+
+      expect(Alert.alert).toHaveBeenCalledWith('', driver('vehicles.change_suspended'));
+      expect(upload).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+    });
+  }
+
+  it('uploads a photo changed while the one before was uploading, before saving', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let calls = 0;
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) await held;
+      return {} as never;
+    });
+    const update = vi.spyOn(driverService, 'updateVehicle').mockResolvedValue({ ...MOTO, color: 'Azul' });
+    await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.vehicle_color')).value).toBe('Rojo'));
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
+    await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///old.jpg');
+    await attachPhoto(driver('profile.plate_photo'), 'file:///b.jpg');
+    await attachPhoto(driver('profile.license_photo'), 'file:///c.jpg');
+
+    await press(getButton(driver('profile.cargo_save')));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    // The vehicle photo is still uploading: the driver picks another one.
+    await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///new.jpg');
+    release();
+    await waitFor(() => expect(update).toHaveBeenCalled());
+
+    const photos = upload.mock.calls.filter((c) => c[1] === 'vehicle_photo');
+    expect(photos.map((c) => c[2])).toEqual(['file:///old.jpg', 'file:///new.jpg']);
+    // Every upload, the new photo's included, happened before the vehicle was saved.
+    const lastUpload = Math.max(...upload.mock.invocationCallOrder);
+    expect(lastUpload).toBeLessThan(update.mock.invocationCallOrder[0]!);
+    expect(upload).toHaveBeenCalledTimes(4);
+  });
+
   it('a retry uploads only the photos still missing, each with the same document id', async () => {
     const upload = vi.spyOn(driverService, 'uploadDocument')
       .mockResolvedValueOnce({} as never)

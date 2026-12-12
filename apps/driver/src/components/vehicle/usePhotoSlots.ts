@@ -27,9 +27,14 @@ export interface PhotoSlot {
 export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
-  const [photos, setPhotos] = useState<T[]>(initial);
-  const slotCount = useRef(initial.length);
-  slotCount.current = photos.length;
+  const [photos, setPhotosState] = useState<T[]>(initial);
+  // The photos as they are now, also in the middle of a save, when the state shows them only on the
+  // next render. Every write goes through setPhotos, which keeps it.
+  const current = useRef<T[]>(initial);
+  const setPhotos = useCallback((next: T[] | ((prev: T[]) => T[])) => {
+    current.current = typeof next === 'function' ? next(current.current) : next;
+    setPhotosState(current.current);
+  }, []);
 
   // Shared tail of pickPhoto (compress + fill the slot), also the re-entry point
   // of the recovery path after Android killed the app mid-capture.
@@ -46,9 +51,9 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
       });
     }
     setPhotos((prev) => prev.map((p, i) =>
-      i === index ? { ...p, uri: compressed.uri, documentId: newUuid(), uploaded: false, error: null } : p,
+      i === index ? { ...p, uri: compressed.uri, documentId: newUuid(), uploading: false, uploaded: false, error: null } : p,
     ));
-  }, [t]);
+  }, [setPhotos, t]);
 
   const pickPhoto = useCallback(async (index: number, source: 'camera' | 'gallery' = 'gallery') => {
     // Ask for the right permission first (Apple 2.1(a): avoid the iOS
@@ -85,7 +90,7 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
     consumeRecoveredPickerAsset(flow).then((rec) => {
       if (cancelled || !rec) return;
       const index = Number.parseInt(rec.meta.index ?? '', 10);
-      if (!Number.isInteger(index) || index < 0 || index >= slotCount.current) return;
+      if (!Number.isInteger(index) || index < 0 || index >= current.current.length) return;
       void applyPickedPhoto(index, rec.asset);
     });
     return () => { cancelled = true; };
@@ -105,5 +110,35 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
     );
   }, [pickPhoto, t, tc]);
 
-  return { photos, setPhotos, choosePhotoSource };
+  /**
+   * Uploads every photo that is not uploaded yet, one at a time, reading the photos as they are now:
+   * one picked while another was uploading (or whose compression finished after "Guardar") is
+   * uploaded in the same save. A finished upload marks its slot only if the slot still holds that
+   * photo (its documentId); a slot changed meanwhile stays to upload. Stops at the first failure.
+   */
+  const uploadMissing = useCallback(async (upload: (slot: T, index: number) => Promise<unknown>):
+    Promise<{ slot: T; index: number; error: unknown } | null> => {
+    const done = new Set<string>();
+    for (;;) {
+      const index = current.current.findIndex(
+        (p) => !!p.uri && !!p.documentId && !p.uploaded && !done.has(p.documentId),
+      );
+      if (index < 0) return null;
+      const slot = current.current[index]!;
+      const id = slot.documentId!;
+      const mark = (patch: Partial<PhotoSlot>) =>
+        setPhotos((prev) => prev.map((p, i) => (i === index && p.documentId === id ? { ...p, ...patch } : p)));
+      mark({ uploading: true, error: null });
+      try {
+        await upload(slot, index);
+      } catch (error) {
+        mark({ uploading: false });
+        return { slot, index, error };
+      }
+      done.add(id);
+      mark({ uploading: false, uploaded: true });
+    }
+  }, [setPhotos]);
+
+  return { photos, setPhotos, choosePhotoSource, uploadMissing };
 }

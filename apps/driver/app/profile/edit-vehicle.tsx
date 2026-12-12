@@ -68,7 +68,7 @@ export default function EditVehicleScreen() {
 
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [fields, setFields] = useState<VehicleFieldsValue>(EMPTY_VEHICLE_FIELDS);
-  const { photos, setPhotos, choosePhotoSource } = usePhotoSlots<PhotoDoc>(RECOVERY_FLOW, INITIAL_PHOTOS);
+  const { photos, setPhotos, choosePhotoSource, uploadMissing } = usePhotoSlots<PhotoDoc>(RECOVERY_FLOW, INITIAL_PHOTOS);
 
   // UI state
   const [loading, setLoading] = useState(true);
@@ -167,8 +167,17 @@ export default function EditVehicleScreen() {
     // A new type or plate sends this vehicle back to review (00745): say so before saving.
     const saved = savedRef.current;
     const plate = platePayload(fields.plate, fields.hasPlate, fields.type);
-    const needsReview = driverStatus === 'approved' && saved !== null
+    const changesTypeOrPlate = saved !== null
       && vehicleChangeNeedsReview(saved, { type: fields.type, plate: plate.plate_number });
+    // A suspended driver cannot change them at all (vehicle_change_while_suspended): say it before
+    // uploading the photos, as the trip and online checks below do.
+    if (changesTypeOrPlate && driverStatus === 'suspended') {
+      Alert.alert('', t('vehicles.change_suspended', {
+        defaultValue: 'Tu cuenta está suspendida: para cambiar el tipo o la chapa del vehículo, escribe a soporte.',
+      }));
+      return;
+    }
+    const needsReview = driverStatus === 'approved' && changesTypeOrPlate;
     if (!needsReview) {
       await saveVehicle(vId, false);
       return;
@@ -210,35 +219,23 @@ export default function EditVehicleScreen() {
     try {
       // 1. Upload the verification photos still missing: the vehicle's with its id, the license
       // without. A retry keeps each photo's document id, so none is saved twice.
-      for (let i = 0; i < photos.length; i++) {
-        const photo = photos[i]!;
-        if (!photo.uri || !photo.documentId || photo.uploaded) continue;
-
-        setPhotos((prev) => prev.map((p, idx) =>
-          idx === i ? { ...p, uploading: true } : p,
+      // A photo picked during the upload is uploaded too, and each upload is bound to its photo.
+      const failed = await uploadMissing((photo) => driverService.uploadDocument(
+        driverId,
+        photo.type,
+        photo.uri!,
+        `${photo.type}.jpg`,
+        'image/jpeg',
+        VEHICLE_DOCUMENTS.has(photo.type) ? vId : undefined,
+        photo.documentId!,
+      ));
+      if (failed) {
+        setPhotos((prev) => prev.map((p) =>
+          p.documentId === failed.slot.documentId ? { ...p, error: tc('errors.generic') } : p,
         ));
-
-        try {
-          await driverService.uploadDocument(
-            driverId,
-            photo.type,
-            photo.uri,
-            `${photo.type}.jpg`,
-            'image/jpeg',
-            VEHICLE_DOCUMENTS.has(photo.type) ? vId : undefined,
-            photo.documentId,
-          );
-          setPhotos((prev) => prev.map((p, idx) =>
-            idx === i ? { ...p, uploading: false, uploaded: true } : p,
-          ));
-        } catch {
-          setPhotos((prev) => prev.map((p, idx) =>
-            idx === i ? { ...p, uploading: false, error: tc('errors.generic') } : p,
-          ));
-          setSaving(false);
-          Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), tc('errors.generic'));
-          return;
-        }
+        setSaving(false);
+        Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), tc('errors.generic'));
+        return;
       }
 
       // 2. Update vehicle data

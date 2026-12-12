@@ -163,6 +163,38 @@ describe('Agregar vehículo', () => {
     buttons!.find((b) => b.text === tr('ok', { ns: 'common' }))!.onPress!();
     expect(router.back).toHaveBeenCalled();
   });
+
+  it('uploads a photo changed while the one before was uploading, before saying it was sent', async () => {
+    vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let calls = 0;
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) await held;
+      return { id: `doc-${calls}` } as never;
+    });
+    await renderScreen(AddVehicleScreen);
+    await fillVehicle('Moto', null);
+    await press(byRole('checkbox', driver('vehicles.no_plate_checkbox')));
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///old.jpg');
+    await attachPhoto(driver('vehicles.doc_registration_no_plate'), 'file:///invoice.jpg');
+
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    // The old photo is still uploading: the driver picks another one for the same row.
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///new.jpg');
+    vi.mocked(Alert.alert).mockClear();
+    release();
+    await waitFor(() => expect(vi.mocked(Alert.alert).mock.calls.some((c) => c[1] === driver('vehicles.submitted'))).toBe(true));
+
+    // The new photo was uploaded too, with its own document id, before "sent".
+    const photos = upload.mock.calls.filter((c) => c[1] === 'vehicle_photo');
+    expect(photos.map((c) => c[2])).toEqual(['file:///old.jpg', 'file:///new.jpg']);
+    expect(photos[0]![6]).not.toBe(photos[1]![6]);
+    expect(upload.mock.calls.filter((c) => c[1] === 'vehicle_registration')).toHaveLength(1);
+  });
 });
 
 /**
