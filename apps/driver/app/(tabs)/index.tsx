@@ -417,10 +417,7 @@ function NativeDriverHomeScreen() {
     const fetchEarnings = async () => {
       try {
         const supabase = getSupabaseClient();
-        // Fix 4 (display conductor): live commission rate (was hardcoded 0.15)
-        // so the HOY net matches the earnings screen / receipt when the
-        // platform rate ≠ 15%. Default 0.15 on failure keeps the math identical
-        // at 15% (mirrors IncomingRideCard / DriverTripView B4 pattern).
+        // The live rate is only the legacy fallback when a trip has no final snapshot.
         let commissionRate = 0.15;
         try {
           const val = await walletService.getConfigValue('commission_rate');
@@ -430,7 +427,7 @@ function NativeDriverHomeScreen() {
         const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, tip_amount, completed_at')
+          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', profile.id)
           // A disputed trip was paid when it completed (the refund, if any,
           // comes out of platform_revenue): it stays in today's earnings.
@@ -440,8 +437,14 @@ function NativeDriverHomeScreen() {
           console.warn('[home/earnings] query error', error.message);
           return;
         }
-        // The tips go to the driver whole, on top of the net fares.
-        const { amount, trips, gross } = homeEarnings(data ?? [], commissionRate);
+        // Match Ganancias: choose the final snapshot, then sum each trip net of commission.
+        const { amount, trips, gross } = homeEarnings(
+          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+            ...trip,
+            commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
+          })),
+          commissionRate,
+        );
         console.log('[home/earnings] fetched', {
           driver_id: profile.id,
           since_utc: sinceUtc.toISOString(),
@@ -470,8 +473,7 @@ function NativeDriverHomeScreen() {
     const fetchYesterday = async () => {
       try {
         const supabase = getSupabaseClient();
-        // Fix 4 (display conductor): live commission rate (was hardcoded 0.15);
-        // keeps "Ayer" net consistent with HOY + the earnings screen.
+        // Same snapshot commission and legacy fallback as today's earnings.
         let commissionRate = 0.15;
         try {
           const val = await walletService.getConfigValue('commission_rate');
@@ -501,7 +503,7 @@ function NativeDriverHomeScreen() {
         );
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, tip_amount, completed_at')
+          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', profile.id)
           .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
@@ -510,7 +512,13 @@ function NativeDriverHomeScreen() {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
         }
-        const { amount, trips } = homeEarnings(data ?? [], commissionRate);
+        const { amount, trips } = homeEarnings(
+          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+            ...trip,
+            commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
+          })),
+          commissionRate,
+        );
         setYesterdayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings/yesterday] exception', String(err));
