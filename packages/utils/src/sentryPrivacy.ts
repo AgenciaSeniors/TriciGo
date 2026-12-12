@@ -50,6 +50,28 @@ const RUN_RE = /[^\s"'`<>]+/g;
 const URL_START_AFTER = '(=:,;[{';
 
 /**
+ * After a `%`, the escapes of the characters that end a token value in their literal form: " # & ' , : ;
+ * < = > \ ` and every character JavaScript's \s matches, as UTF-8 (tab to carriage return, space,
+ * U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF). Without the
+ * whitespace ones a value ran over an encoded no-break space into the next parameter, and a second
+ * token after it stayed visible (TG-154, review TG154-01). Each alternative is a fixed string, so the
+ * lookahead costs constant time per `%`.
+ */
+const ENDS_VALUE_ESCAPE = [
+  '2[02367C]',
+  '3[A-E]',
+  '5C',
+  '60',
+  '0[9A-D]',
+  'C2%A0',
+  'E1%9A%80',
+  'E2%80%(?:8[0-9A]|A[89F])',
+  'E2%81%9F',
+  'E3%80%80',
+  'EF%BB%BF',
+].join('|');
+
+/**
  * The value of any parameter whose name ends in `token`, wherever it sits in a string: GoTrue's session
  * (access_token, refresh_token, provider_token, provider_refresh_token) in a fragment that is not part
  * of a URL, a query or a URL-encoded `return=`; ?token= of the e-mail confirmation;
@@ -57,11 +79,13 @@ const URL_START_AFTER = '(=:,;[{';
  * router tree, URL-encoded or not. After `token` comes a run of separators (= : , " \ or their %XX
  * forms) and then the value. The value may hold percent escapes (our e-mails write the first character
  * of the confirmation token as one, ?token=%34…, TG-154), but not the escape of a character that ends
- * it (space " # & ' , : ; < = > \ `): an escape that can start the value is never a separator, so a
- * crafted run of separators only backtracks over itself and the match stays linear.
+ * it (space " # & ' , : ; < = > \ `, ENDS_VALUE_ESCAPE): an escape that can start the value is never a
+ * separator, so a crafted run of separators only backtracks over itself and the match stays linear.
  */
-const TOKEN_PARAM_RE =
-  /(token(?:%22|%5C|%3A|%2C|%3D|["\\:,=])+)(?:%(?!2[02367C]|3[A-E]|5C|60|0[9AD])|[^&#%"\\:,=;\s'`<>])+/gi;
+const TOKEN_PARAM_RE = new RegExp(
+  `(token(?:%22|%5C|%3A|%2C|%3D|["\\\\:,=])+)(?:%(?!${ENDS_VALUE_ESCAPE})|[^&#%"\\\\:,=;\\s'\`<>])+`,
+  'gi',
+);
 
 /**
  * The trip share token in a path, plain or URL-encoded. The segment is limited to URL-unreserved
