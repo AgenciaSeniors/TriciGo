@@ -1857,8 +1857,10 @@ export const rideService = {
       .from('rides')
       .select('*')
       .eq('customer_id', userId)
-      .in('status', ['completed', 'canceled'])
+      // Disputed: a completed ride under review (see getRideHistoryFiltered).
+      .in('status', ['completed', 'canceled', 'disputed'])
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .range(from, to);
     if (error) throw error;
     // Geography columns come back as WKB hex: hand the UI GeoPoints (R3-01).
@@ -1872,7 +1874,7 @@ export const rideService = {
     userId: string;
     page?: number;
     pageSize?: number;
-    status?: ('completed' | 'canceled')[];
+    status?: ('completed' | 'canceled' | 'disputed')[];
     serviceType?: ServiceTypeSlug;
     paymentMethod?: PaymentMethod;
     dateFrom?: string;
@@ -1889,8 +1891,10 @@ export const rideService = {
       .select('*')
       .eq('customer_id', params.userId);
 
-    // Status filter
-    const statuses = params.status ?? ['completed', 'canceled'];
+    // Status filter. A disputed ride is a completed one under review
+    // (createDispute sets it, resolving the dispute sets it back): without it
+    // a ride left the history as soon as the rider opened a dispute.
+    const statuses = params.status ?? ['completed', 'canceled', 'disputed'];
     query = query.in('status', statuses);
 
     // Service type filter. A delivery is stored with the chosen vehicle's slug
@@ -1916,8 +1920,11 @@ export const rideService = {
       query = query.lte('created_at', params.dateTo);
     }
 
+    // The id breaks ties between rides created at the same instant, so two
+    // offset pages never disagree on their order.
     const { data, error } = await query
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .range(from, to);
     if (error) throw error;
     // Geography columns come back as WKB hex. "¿Volver a [destino]?" hands
@@ -1928,7 +1935,7 @@ export const rideService = {
   /**
    * Upcoming one-off scheduled rides for a customer (still in 'searching',
    * is_scheduled, scheduled_at in the future). getRideHistoryFiltered CANNOT
-   * return these — it hard-restricts the query to completed/canceled — so the
+   * return these — it restricts the query to completed/canceled/disputed — so the
    * "Programados" lists (web + móvil) need their own fetch. Additive: does not
    * touch getActiveRide or the dispatch/lock path.
    */

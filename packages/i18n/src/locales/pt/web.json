@@ -999,6 +999,7 @@
     "request_ride": "Pedir uma viagem",
     "status_completed": "Concluído",
     "status_canceled": "Cancelado",
+    "status_disputed": "Em disputa",
     "card_aria": "Ver viagem de {{pickup}} até {{dropoff}}",
     "scheduled_title": "Viagens agendadas",
     "scheduled_badge": "Agendada",

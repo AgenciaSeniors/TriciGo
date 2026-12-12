@@ -143,6 +143,17 @@ export function StateStub(props: Props) {
   return createElement('p', null, props.title as ReactNode);
 }
 
+/** ErrorState: the title, plus its retry button when it has one. */
+export function ErrorStateStub(props: Props) {
+  const onRetry = props.onRetry as (() => void) | undefined;
+  return createElement(
+    'div',
+    null,
+    createElement('p', null, props.title as ReactNode),
+    onRetry ? createElement('button', { onClick: () => onRetry() }, (props.retryLabel as ReactNode) ?? 'Reintentar') : null,
+  );
+}
+
 const passiveToken = new Proxy({}, { get: () => '#000000' });
 /** useTokens(): every token group answers with a colour. */
 export const tokensStub = new Proxy({}, { get: (_target, key) => (key === 'line' ? '#cccccc' : passiveToken) });

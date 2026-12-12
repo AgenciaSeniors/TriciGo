@@ -266,3 +266,17 @@ describe('detail of a completed ride', () => {
     expect(route.some((p) => p.longitude < -82.6)).toBe(false);
   }, 30000);
 });
+
+describe('detail of a disputed ride', () => {
+  // Opening a dispute moves a completed ride to 'disputed'. Its row in Mis viajes
+  // opens this screen, whose header showed the raw "disputed" like a canceled ride.
+  it('says "En disputa" as a warning', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, status: 'disputed' }]));
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Detalle del viaje'));
+
+    const badge = getByText('En disputa').closest('[aria-label="En disputa"]');
+    expect(badge?.querySelector('[data-icon]')?.getAttribute('data-icon')).toBe('Ionicons:alert-circle');
+    expect(screenText()).not.toContain('disputed');
+  }, 30000);
+});
