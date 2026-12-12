@@ -9,7 +9,9 @@
 --
 -- Run on 2026-12-12 from the SQL Editor, on the migration before ops_vehicles_to_review (md5
 -- 6295fc4c...): "PROBE 00745 OK: 0 of 37 checks failed", the migration took 4.6 s inside it, and
--- afterwards prod had the guard of before (e73b942b...) and no review_status column.
+-- afterwards prod had the guard of before (e73b942b...) and no review_status column. Run again the
+-- same day on the migration with ops_vehicles_to_review (md5 e9f94cc1...): "PROBE 00745 OK: 0 of
+-- 38 checks failed", 4.6 s again, and the vehicle queue had 15 vehicles with the probe's own.
 -- "PROBE 00745 OK" = every check held. "PROBE 00745 FAILED" = the list says which did not.
 -- "PROBE 00745 STOP" = it did not get to the checks (the reason is in the message).
 DO $probe$
