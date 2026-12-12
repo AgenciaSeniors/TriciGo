@@ -197,6 +197,8 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },
   support_offer_ttl_s: { type: 'number', helpKey: 'platform_config.support_offer_ttl_s_help' },
   support_proposal_ttl_s: { type: 'number', helpKey: 'platform_config.support_proposal_ttl_s_help' },
+  netopia_close_enabled: { type: 'select', helpKey: 'platform_config.netopia_close_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  netopia_retry_unprocessed: { type: 'select', helpKey: 'platform_config.netopia_retry_unprocessed_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   fare_raise_enabled: { type: 'select', helpKey: 'platform_config.fare_raise_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   fare_raise_after_s: { type: 'number', helpKey: 'platform_config.fare_raise_after_s_help' },
   fare_raise_steps_pct: { type: 'text', helpKey: 'platform_config.fare_raise_steps_pct_help' },

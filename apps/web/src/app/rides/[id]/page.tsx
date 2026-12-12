@@ -4,10 +4,10 @@ import { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, getSupabaseClient, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, useFeatureFlag } from '@tricigo/api';
+import { rideService, getSupabaseClient, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc } from '@tricigo/utils';
+import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, type DetailPoint } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { RateDriverCard } from '@/components/RateDriverCard';
@@ -113,6 +113,11 @@ export default function RideDetailPage() {
   //    parity con el desglose del detalle móvil (rideService.getPricingSnapshot). ──
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
 
+  // ── The line the driver really drove, for an ended ride (TG-18, point 9, like
+  //    the app's detail: TG-82). Null without a usable trail: the map draws the
+  //    planned route as before. ──
+  const [trail, setTrail] = useState<{ rideId: string; points: DetailPoint[] | null } | null>(null);
+
   // ── Dispute + lost-item status for completed/disputed rides ──
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
@@ -178,6 +183,21 @@ export default function RideDetailPage() {
       .then(setSplits)
       .catch(() => { /* non-critical */ });
   }, [ride?.is_split, ride?.id]);
+
+  // The GPS trail of an ended ride (rl_select, 00703: the rider reads the points
+  // of the ride's current driver). Optional: a failed read keeps the planned route.
+  useEffect(() => {
+    setTrail(null);
+    if (!ride || ride.id !== rideId || !['completed', 'canceled', 'disputed'].includes(ride.status)) return;
+    let cancelled = false;
+    locationService.getRideLocationEvents(ride.id)
+      .then((events) => {
+        if (!cancelled) setTrail({ rideId: ride.id, points: buildRideDetailRoute(ride.pickup_location, ride.dropoff_location, events) });
+      })
+      .catch(() => { /* non-critical: the map keeps the planned route */ });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rideId, ride?.id, ride?.status]);
 
   // Fetch the pricing snapshot for the per-km/per-min CUP breakdown.
   useEffect(() => {
@@ -380,6 +400,7 @@ export default function RideDetailPage() {
                       dropoffLng={dLng}
                       vehicleType={ride.vehicle_type ?? undefined}
                       rideStatus={ride.status}
+                      trail={trail?.rideId === ride.id && ride.id === rideId ? trail.points : null}
                       style={{ width: '100%', height: '100%', borderRadius: 0 }}
                     />
                   </div>

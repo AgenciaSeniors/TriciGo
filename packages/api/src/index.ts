@@ -2,7 +2,7 @@ export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client
 export * from './schemas';
 export * from './errors';
 export type { SupabaseClient } from './client';
-export { authService, isAccountDeletionRefusal, isRateLimitError, isSmsPausedError } from './services/auth.service';
+export { authService, isAccountDeletionRefusal, isForeignCodesUsedUp, isRateLimitError, isSmsPausedError } from './services/auth.service';
 export type { RateLimitError, SmsPausedError } from './services/auth.service';
 export { poiService, TRICIGO_CATEGORIES } from './services/poi.service';
 export type { Poi, PoiInput, PoiSource, TriciGoCategory, PoiListFilters, PoiListResult } from './services/poi.service';
@@ -174,7 +174,8 @@ export {
   type PromoCodePerformance,
   type ReferralCodePerformance,
 } from './services/marketing-stats.service';
-export { paymentService } from './services/payment.service';
+export { paymentService, isCardRegionRefusal } from './services/payment.service';
+export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export { corporateService } from './services/corporate.service';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';

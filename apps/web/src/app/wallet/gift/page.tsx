@@ -98,15 +98,17 @@ export default function GiftPage() {
     }
   }
 
-  // Deep link: /gift/<code> redirects here with ?code=, auto-resolving.
+  // Deep link: /gift/<code> redirects here with ?code=, auto-resolving. Only
+  // with a session: the lookup refuses anyone else (401).
   useEffect(() => {
+    if (!isAuthenticated) return;
     const codeParam = searchParams.get('code');
     if (codeParam) {
       setMode('code');
       setQuery(codeParam);
       void resolveByCode(codeParam);
     }
-  }, [searchParams, resolveByCode]);
+  }, [isAuthenticated, searchParams, resolveByCode]);
 
   const numericAmount = parseInt(amount, 10);
   const amountValid = Number.isFinite(numericAmount) && numericAmount > 0 && numericAmount <= balance;
