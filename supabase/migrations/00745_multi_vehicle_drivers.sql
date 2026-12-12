@@ -23,7 +23,8 @@
 --    driver's chosen (else newest) vehicle. Then the checks, one chosen vehicle per driver (unique
 --    index) and the plate_key index.
 -- 3. tg_vehicles_client_guard, rewritten (00650's body, md5 e73b942b...):
---    - every writer: at most 3 vehicles not removed per driver (vehicle_limit);
+--    - every writer: at most 3 vehicles not removed per driver (vehicle_limit), also when an admin
+--      moves a vehicle into another account or undoes a removal;
 --    - a driver, before approval: a registration replaces (removes) the one before, as in 00650;
 --    - a driver, after approval: a new vehicle waits for its own review, not chosen; changing the
 --      type or the plate of a vehicle sends that vehicle (not the profile) back to review, and if it
@@ -86,7 +87,7 @@ BEGIN
   END IF;
   SELECT md5(replace(prosrc, chr(13), '')) INTO v_md5 FROM pg_proc
   WHERE oid = 'public.tg_vehicles_client_guard()'::regprocedure;
-  IF v_md5 IS NULL OR v_md5 NOT IN ('e73b942bf8f3cebb15de8cd8d2b46ae2', 'c116901fe7e652479dbc3abd49adc00f') THEN
+  IF v_md5 IS NULL OR v_md5 NOT IN ('e73b942bf8f3cebb15de8cd8d2b46ae2', 'f9ca0bf9ba79ea801624165bfc72aaca') THEN
     RAISE EXCEPTION '00745: tg_vehicles_client_guard has an unknown body (md5 %): not replaced', v_md5;
   END IF;
   -- The backfill (section 3) runs on the first application only: run again, it would take the
@@ -355,6 +356,18 @@ BEGIN
     IF v_count >= 3 AND (v_client OR NEW.removed_at IS NULL) THEN
       RAISE EXCEPTION USING ERRCODE = 'P0001',
         MESSAGE = 'Puedes tener hasta 3 vehículos. Elimina uno para agregar otro.',
+        DETAIL = 'vehicle_limit';
+    END IF;
+  ELSIF NOT v_client AND NEW.removed_at IS NULL
+        AND (OLD.removed_at IS NOT NULL OR NEW.driver_id IS DISTINCT FROM OLD.driver_id) THEN
+    -- An admin who moves a vehicle into another account, or undoes a removal, adds one to that
+    -- driver's vehicles: the limit holds for it too. A client can do neither (below).
+    SELECT count(*) INTO v_count FROM vehicles
+     WHERE driver_id = NEW.driver_id AND removed_at IS NULL
+       AND id IS DISTINCT FROM NEW.id AND id IS DISTINCT FROM OLD.id;
+    IF v_count >= 3 THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'Ese conductor ya tiene 3 vehículos: elimina uno antes.',
         DETAIL = 'vehicle_limit';
     END IF;
   END IF;
@@ -1323,7 +1336,7 @@ DECLARE
 BEGIN
   SELECT string_agg(f.fn || ' ' || coalesce(md5(p.prosrc), 'missing'), ', ') INTO v_bad
   FROM (VALUES
-    ('public.tg_vehicles_client_guard()', 'c116901fe7e652479dbc3abd49adc00f'),
+    ('public.tg_vehicles_client_guard()', 'f9ca0bf9ba79ea801624165bfc72aaca'),
     ('public.tg_driver_profiles_protect_admin_fields()', '2474931927c9bcea069408d40968e1f2'),
     ('public._reclaim_released_ride(uuid)', '9d51a1b2e70d44c87c19f21c3c3591c6')
   ) AS f(fn, want)

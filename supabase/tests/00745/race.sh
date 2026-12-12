@@ -30,7 +30,10 @@
 #       plate lock both end online with it. The controls (R6): without the pilots'
 #       trigger lock R10 ends with a pilot who works with an auto, and without the profile lock of
 #       the vehicle guard R11 and R12 end with a pilot online with an auto or a Confort (R12 with going
-#       online first needs the plate lock removed too: the moto taken off waits on its plate).
+#       online first needs the plate lock removed too: the moto taken off waits on its plate), and
+#       without it R14 leaves an account with 4 vehicles;
+#   R14 two admins move a vehicle each into an account that has 2, at the same instant: one move is
+#       refused (vehicle_limit).
 #   supabase/tests/00745/race.sh supabase/migrations/00745_multi_vehicle_drivers.sql
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
@@ -237,6 +240,23 @@ race_online_then_move() {  # $1 migration: R13, Diego going online first
   local out; out=$(db -c "BEGIN; $MOVE_PLATE COMMIT;" 2>&1)
   wait "$a"; echo "$(online_with_plate)|${out//$'\n'/ }"
 }
+LIMIT_CAR=c0000000-0000-4000-8000-000000000204
+LIMIT_IN_A=c0000000-0000-4000-8000-000000000205; LIMIT_IN_B=c0000000-0000-4000-8000-000000000206
+limit_setup() {  # $1 migration, $2 "unlock" for the control: Diego has 2 vehicles; Delia and Doris one more each, not chosen
+  fresh "$1"; [ "${2:-}" = unlock ] && unlock_guard
+  db -c "INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, review_status) VALUES
+           ('$LIMIT_CAR', '$DIEGO', 'moto', 'L140401', false, 'approved'),
+           ('$LIMIT_IN_A', '$DELIA', 'moto', 'L140402', false, 'approved'),
+           ('$LIMIT_IN_B', '$DORIS', 'moto', 'L140403', false, 'approved');" >/dev/null || { echo "could not prepare R14"; exit 2; }
+}
+race_two_moves_in() {  # $1 migration, $2 "unlock" for the control: R14
+  limit_setup "$1" "${2:-}"
+  db -c "BEGIN; UPDATE public.vehicles SET driver_id = '$DIEGO' WHERE id = '$LIMIT_IN_A'; SELECT pg_sleep(3); COMMIT;" >/dev/null 2>&1 &
+  local a=$!; sleep 1
+  local out; out=$(db -c "UPDATE public.vehicles SET driver_id = '$DIEGO' WHERE id = '$LIMIT_IN_B';" 2>&1)
+  wait "$a"
+  echo "$(db -c "SELECT count(*) FROM public.vehicles WHERE driver_id = '$DIEGO' AND removed_at IS NULL")|${out//$'\n'/ }"
+}
 
 failed=0
 check() {  # $1 name, $2 result, $3 shell pattern the result must match
@@ -261,6 +281,7 @@ check "R12 the admin's transfer first: going online is refused" "$(race_transfer
 check "R12 going online first: the admin's transfer is refused" "$(race_online_then_transfer "$MIG")" "moto|1|t|*pilot_needs_moto*"
 check "R13 the admin's move first: Diego going online with the plate is refused" "$(race_move_then_online "$MIG")" "1|*vehicle_in_use_elsewhere*"
 check "R13 Diego online first: the admin's move is refused" "$(race_online_then_move "$MIG")" "1|*vehicle_in_use_elsewhere*"
+check "R14 two admins moving a vehicle each into an account with 2 at once: one move is refused" "$(race_two_moves_in "$MIG")" "3|*vehicle_limit*"
 
 nolock="$(mktemp)"
 sed '/PERFORM pg_advisory_xact_lock(hashtextextended(.vehicle_plate_online:/d' "$MIG" > "$nolock"
@@ -298,6 +319,7 @@ fi
 rm -f "$nopilotlock"
 check "R6 without the guard's profile lock, R11 (write first) leaves a pilot online with an auto" "$(race_retype_then_online "$MIG" unlock)" "auto|1|t|$DORIS_USER"
 check "R6 without the guard's profile lock, R11 (online first) leaves a pilot online with an auto" "$(race_online_then_retype "$MIG" unlock)" "auto|1|t|"
+check "R6 without the guard's profile lock, R14 leaves the account with 4 vehicles" "$(race_two_moves_in "$MIG" unlock)" "4|"
 check "R6 without the guard's profile lock, R12 (transfer first) leaves a pilot online with a Confort" "$(race_transfer_then_online "$MIG" unlock)" "confort|1|t|$DORIS_USER"
 # Going online first, the transfer also waits on the plate of the moto it takes off (going online
 # holds it): the control removes both locks.
