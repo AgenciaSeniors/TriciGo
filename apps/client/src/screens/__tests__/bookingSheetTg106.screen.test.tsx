@@ -510,16 +510,26 @@ describe('a delivery', () => {
     // TG-36: a zone minimum raises the passenger quote; a delivery keeps its own copy.
     backend.onPath('/rest/v1/rpc/get_zone_fare_minimums', () =>
       json(['moto_standard', 'auto_standard'].map((service_type) => ({ service_type, min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' }))));
-    await chooseHotelNacional();
-    await press(card('Mensajería'));
-    await waitFor(() => getButton('Solicitar envío · 580 CUP'));
-    expect(getButton('Moto').textContent).toContain('580 CUP');
-    expect(getButton('Auto').textContent).toContain('1,450 CUP');
-    expect(screenText()).not.toContain('24,500');
-    await press(getButton('Auto'));
-    await waitFor(() => getButton('Solicitar envío · 1,450 CUP'));
-    expect(getButton('Auto').textContent).toContain('1,450 CUP');
-    expect(screenText()).not.toContain('24,500');
+    // The quote shares its zone minimums per route for 20 s (ride.service dedupe): the
+    // earlier tests priced this same trip without them. Move the clock past that window.
+    const realNow = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 60_000);
+    try {
+      await chooseHotelNacional();
+      // The minimum is on: the passenger cards show it.
+      await waitFor(() => expect(card('Moto').textContent).toContain('24,500 CUP'));
+      expect(card('Auto').textContent).toContain('24,500 CUP');
+      await press(card('Mensajería'));
+      await waitFor(() => getButton('Solicitar envío · 580 CUP'));
+      // Each delivery vehicle shows its delivery price, not the passenger one.
+      expect(getButton('Moto').textContent).toBe('Moto580 CUP');
+      expect(getButton('Auto').textContent).toBe('Auto1,450 CUP');
+      await press(getButton('Auto'));
+      await waitFor(() => getButton('Solicitar envío · 1,450 CUP'));
+      expect(getButton('Auto').textContent).toBe('Auto1,450 CUP');
+    } finally {
+      clock.mockRestore();
+    }
   }, 30000);
 
   it('another vehicle drops a discount priced on the previous one', async () => {
