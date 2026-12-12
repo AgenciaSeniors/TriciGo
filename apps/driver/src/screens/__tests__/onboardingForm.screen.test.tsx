@@ -333,6 +333,22 @@ describe('sending the application', () => {
     expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
     expect(useDriverStore.getState().profile?.status).toBe('under_review');
   });
+  // TG-4: a bicycle has no make, model, plate or year, and the review does not ask for them.
+  it('sends a bicycle and registers it', async () => {
+    await readyToSend();
+    useOnboardingStore.getState().setVehicle({
+      type: 'bicicleta', service_type_slug: 'bicicleta_envio', make: '', model: '', year: '', color: 'Roja',
+      plate_number: '', capacity: '', accepts_cargo: true, max_cargo_weight_kg: '10', accepted_cargo_categories: ['documentos'],
+    });
+    backend.onPath('/rest/v1/vehicles', (req) =>
+      restRowsResponse(req, req.method === 'POST' ? [{ id: 'v-1', ...(req.body as object) }] : []),
+    );
+
+    await send();
+
+    expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/vehicles'))).toHaveLength(1);
+    expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
+  });
 });
 
 describe('waiting screen without a sent application', () => {

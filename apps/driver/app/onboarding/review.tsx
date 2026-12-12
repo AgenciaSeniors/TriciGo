@@ -16,6 +16,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { documentsForVehicle, useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
+import { vehicleDraftComplete } from '@/utils/onboardingProgress';
 import type { VehicleType } from '@tricigo/types';
 
 function useSteps() {
@@ -97,7 +98,8 @@ export default function ReviewScreen() {
       router.replace('/onboarding/personal-info');
       return;
     }
-    if (!vehicle.type || !vehicle.make.trim() || !vehicle.model.trim() || !vehicle.plate_number.trim() || !vehicle.year.trim()) {
+    // TG-4: the form's rule for this type (a bicycle has no make, model, plate or year).
+    if (!vehicleDraftComplete(vehicle)) {
       Toast.show({
         type: 'info',
         text1: t('onboarding.complete_vehicle_first', { defaultValue: 'Primero completa los datos de tu vehículo.' }),
