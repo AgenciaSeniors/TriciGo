@@ -65,6 +65,9 @@
     "login_prompt": "Sign in to view your tickets",
     "login_link": "Sign in",
     "tickets_title": "Your tickets",
+    "title": "Support",
+    "subtitle": "We are available to help you with any question about TriciGo.",
+    "contact_title": "Contact",
     "contact_whatsapp_desc": "Chat with our team",
     "category_label": "Category",
     "subject_label": "Subject",
@@ -86,17 +89,28 @@
     "category_account_issue": "My account",
     "category_app_bug": "App bug",
     "category_other": "Other",
-    "page_intro": "We're here to help with any question about TriciGo.",
     "contact_intro": "Our support team reads every message and will reply as soon as possible.",
-    "email_label": "Support email",
+    "contact_email_label": "Support email",
+    "contact_phone_label": "Phone",
     "contact_page_link": "See the contact page",
+    "faq_title": "Frequently asked questions",
+    "faq_q1": "How do I request a ride?",
+    "faq_a1": "Open the app, enter your destination, choose the service and confirm. A nearby driver will pick you up.",
+    "faq_q2": "How does pricing work?",
+    "faq_a2": "The price is calculated based on distance, time and service type. You'll see an estimated fare before confirming.",
+    "faq_q3": "How do I cancel a ride?",
+    "faq_a3": "You can cancel from the ride screen. While we look for a driver, and during the first minutes after one accepts, cancelling doesn't lower your rating. After that, the first cancellation in any 24 hours doesn't either; later ones do. Before you confirm, the app tells you whether this one counts.",
+    "faq_q4": "How do I pay for my ride?",
+    "faq_a4": "In cash, with TriciCoin balance or a mix of both. One TriciCoin equals one peso, so what you top up is what it is worth.",
+    "faq_q5": "Do I need a credit card to ride?",
+    "faq_a5": "No. You can pay for your rides in cash, no card needed. If you would rather pay without cash, you top up TriciCoin balance from the app (that top-up is made by card) and the ride is deducted automatically.",
+    "faq_q6": "How do I report a safety issue?",
+    "faq_a6": "During a ride, tap Safety or the SOS button. If the ride is over, create a support ticket on this screen and tell us what happened.",
+    "faq_q7": "How do I add a promo code?",
+    "faq_a7": "When requesting a ride you'll see the option to enter a promo code. The discount is applied automatically.",
     "status_waiting_you": "Waiting for your reply",
     "back_aria": "Back to support",
-    "send_message_aria": "Send message",
-    "faq_pay_q": "How do I pay for my ride?",
-    "faq_pay_a": "In cash, with your TriciCoin balance, or a mix of both. One TriciCoin is worth one peso, so what you top up is what it's worth.",
-    "faq_card_q": "Do I need a credit card to ride?",
-    "faq_card_a": "No. You can pay for your rides in cash, without a card. If you'd rather not pay in cash, top up your TriciCoin balance in the app (that top-up is paid by card) and the ride is taken from it automatically."
+    "send_message_aria": "Send message"
   },
   "nav": {
     "book_ride": "Book a ride",
@@ -110,8 +124,8 @@
     "close_menu": "Close menu",
     "open_menu": "Open menu",
     "notifications": "Notifications",
-    "avatar_aria": "User avatar",
-    "profile_photo_alt": "Profile photo",
+    "services": "Services",
+    "business": "Business",
     "home_aria": "Go to the TriciGo home page",
     "main_aria": "Main navigation"
   },
@@ -124,8 +138,10 @@
     "terms": "Terms",
     "blog": "Blog",
     "drivers": "Drivers",
-    "follow_us": "Follow us",
     "quick_links": "Links",
+    "write_us": "Write to us",
+    "anpc_sal": "ANPC: alternative dispute resolution (SAL)",
+    "sol": "Online dispute resolution (SOL)",
     "empresas": "Business",
     "services": "Services",
     "legal": "Legal",
@@ -135,7 +151,6 @@
     "aml": "AML policy",
     "cookies": "Cookies",
     "contact": "Contact",
-    "social_aria": "TriciGo on {{network}}",
     "email_aria": "Write to us at {{email}}"
   },
   "home": {
@@ -312,6 +327,7 @@
     "estimating": "Calculating...",
     "get_estimate": "Get estimate",
     "estimated_fare": "Estimated fare",
+    "zone_min_fare_note": "Zone minimum fare: {{zone}}",
     "payment_method": "Payment method",
     "payment_cash": "Cash",
     "payment_tricicoin": "TriciCoin",
@@ -671,6 +687,7 @@
     "package": "Package",
     "pickup_photo": "Pickup",
     "delivery_photo": "Delivery",
+    "delivery_photo_alt": "Photo of the delivery",
     "estimated_time": "Estimated time",
     "copied": "Copied",
     "share_link": "Copy link",
@@ -1192,6 +1209,13 @@
     "tip_send": "Send",
     "tip_preview": "= {{amount}}"
   },
+  "corporate_request": {
+    "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6."
+  },
+  "driver_landing": {
+    "store_play": "TriciGo Conductor on Google Play",
+    "store_apple": "TriciGo Conductor on the App Store"
+  },
   "ride_detail": {
     "status_driver_en_route": "Driver on the way",
     "status_arrived_at_pickup": "Driver arrived",
@@ -1251,9 +1275,10 @@
     "documents_questions": "Questions about your document? Write to us at"
   },
   "not_found": {
-    "title": "We couldn't find this page",
-    "desc": "The link may be mistyped, or the page may no longer exist.",
-    "blog": "See the blog"
+    "title": "We can't find this page",
+    "body": "The link may be misspelled, or the page may no longer exist.",
+    "home": "Go to the home page",
+    "blog": "View the blog"
   },
   "auth": {
     "authenticating": "Signing in..."
@@ -1292,7 +1317,6 @@
     "payment_cash": "Cash",
     "payment_tricicoin": "TriciCoin",
     "payment_mixed": "Mixed",
-    "payment_card": "Card",
     "intro": "Fill in your company's details to request a corporate account. We'll contact you within 1–2 business days.",
     "section_company": "Company",
     "name_label": "Business name *",

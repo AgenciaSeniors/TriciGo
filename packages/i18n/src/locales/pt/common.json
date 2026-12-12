@@ -1259,12 +1259,6 @@
       "title": "Algo deu errado",
       "description": "Não foi possível carregar as informações. Tente de novo."
     },
-    "stops_list": {
-      "stop_passed": "PARADA {{n}} · JÁ PASSOU",
-      "next_stop": "PRÓXIMA PARADA",
-      "stop": "PARADA {{n}}",
-      "remove_stop": "Remover parada {{n}}"
-    },
     "submit_poi_sheet": {
       "title": "Sugerir lugar",
       "name_label": "Nome do lugar",

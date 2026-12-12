@@ -1259,12 +1259,6 @@
       "title": "Something went wrong",
       "description": "Couldn't load the information. Please try again."
     },
-    "stops_list": {
-      "stop_passed": "STOP {{n}} · PASSED",
-      "next_stop": "NEXT STOP",
-      "stop": "STOP {{n}}",
-      "remove_stop": "Remove stop {{n}}"
-    },
     "submit_poi_sheet": {
       "title": "Suggest a place",
       "name_label": "Place name",

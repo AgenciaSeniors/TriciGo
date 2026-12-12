@@ -6,8 +6,9 @@ import { NotFoundContent } from './NotFoundContent';
 // "404: This page could not be found." also became the tab title. Next adds
 // <meta name="robots" content="noindex"> to this page by itself.
 //
-// The body is a client component (NotFoundContent), so it follows the web's
-// language (not_found.* in web.json); the tab title stays the server's.
+// Only a path with no route gets this page in the HTML. After a notFound() the
+// HTML is empty until JavaScript runs, so a missing address must not reach its
+// page: `dynamicParams = false` stops it, or src/middleware.ts for the blog.
 export const metadata: Metadata = {
   title: 'Página no encontrada',
 };

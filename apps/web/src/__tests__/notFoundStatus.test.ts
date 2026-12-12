@@ -10,18 +10,22 @@
 // `next build` fails when one of those is left without it. This guards the
 // other direction: nothing may put a boundary back above every page. A
 // loading.tsx is one too: Next wraps its segment's pages in <Suspense>.
+//
+// Without the boundary the status is right but the HTML of a notFound() has an
+// empty <body>: Next 15 only puts the message in it once JavaScript runs. A
+// path with no route gets the complete page, so a missing address must never
+// reach the page that would show it: the router rejects it (dynamicParams =
+// false), or src/middleware.ts does, for the blog (blogRequest.test.tsx).
 // ============================================================
 
 import { describe, expect, it, vi } from 'vitest';
-import { createElement, type ReactNode } from 'react';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
-import { i18n } from '@tricigo/i18n';
-import { renderScreen, screenText } from '@tricigo/screen-test/dom';
-
-vi.mock('next/link', () => ({
-  default: ({ href, children }: { href: string; children?: ReactNode }) => createElement('a', { href }, children),
-}));
+import { dirname, join, relative, resolve } from 'node:path';
+// The transport pages read the published posts on the server (lib/blog-server.ts).
+vi.mock('server-only', () => ({}));
+import * as airportRoutePage from '../app/transporte/aeropuerto-la-habana/[destino]/page';
+import * as cityPage from '../app/transporte/[provincia]/[ciudad]/page';
+import * as provincePage from '../app/transporte/[provincia]/page';
 
 // jsdom gives import.meta.url a non-file scheme, so resolve from the test's folder.
 const APP = [resolve(__dirname, '../app'), resolve(process.cwd(), 'src/app'), resolve(process.cwd(), 'apps/web/src/app')].find((p) =>
@@ -47,22 +51,30 @@ describe('not-found pages answer 404', () => {
     expect(loading).toEqual([]);
   });
 
-  // Next's default not-found page is in English and titles the tab
-  // "404: This page could not be found.". The site's own page is in the web's
-  // language; its tab title is the server's, in Spanish.
-  it('the site has its own not-found page, in the web language', async () => {
-    const { metadata, default: NotFound } = await import('../app/not-found');
-    expect(metadata.title).toBe('Página no encontrada');
-    await renderScreen(NotFound);
-    expect(screenText()).toContain('No encontramos esta página');
-    await i18n.changeLanguage('en');
-    await renderScreen(NotFound);
-    expect(screenText()).toContain("We couldn't find this page");
+  it('a page that calls notFound() has a fixed list of addresses, and Next rejects the rest', () => {
+    const pages = files(APP)
+      .filter((f) => /[/\\]page\.tsx$/.test(f))
+      .map((f) => ({ route: `/${relative(APP, dirname(f)).replace(/\\/g, '/')}`, source: readFileSync(f, 'utf8') }))
+      .filter((p) => /\bnotFound\(\)/.test(p.source));
+    expect(pages.map((p) => p.route)).toContain('/transporte/[provincia]');
+
+    const open = pages.filter((p) => !/^export const dynamicParams = false;/m.test(p.source)).map((p) => p.route);
+    expect(open).toEqual([]);
   });
 
-  it('the blog post page still calls notFound() for a slug that does not exist', () => {
-    // The page this protects. If it stops calling notFound(), the guard above means nothing.
-    const page = readFileSync(join(APP, 'blog/[slug]/page.tsx'), 'utf8');
-    expect(page).toMatch(/\bnotFound\(\)/);
+  // With dynamicParams = false an address missing from the list is a 404, so
+  // the list must have every address the page can show. Its other spellings are
+  // redirected (transporteRedirects.test.ts).
+  it('the transporte pages list every address they can show', async () => {
+    const { getAllProvinces } = await import('../lib/coverage');
+    const { getCitiesForProvince } = await import('../lib/cities');
+    const { AIRPORT_ROUTES } = await import('../lib/airport-routes');
+    const provinces = getAllProvinces();
+    expect(provinces.length).toBeGreaterThan(0);
+    expect(provincePage.generateStaticParams()).toEqual(provinces.map((p) => ({ provincia: p.slug })));
+    expect(new Set(cityPage.generateStaticParams().map((c) => `${c.provincia}/${c.ciudad}`))).toEqual(
+      new Set(provinces.flatMap((p) => getCitiesForProvince(p.value)).map((c) => `${c.provinceSlug}/${c.citySlug}`)),
+    );
+    expect(airportRoutePage.generateStaticParams()).toEqual(AIRPORT_ROUTES.map((r) => ({ destino: r.slug })));
   });
 });

@@ -1,17 +1,16 @@
 'use client';
 
-// The help of /support (TG-48): the H1, how to reach support and the frequently
-// asked questions. A client component so it follows the web's language, and
-// rendered on the server like every client component: the HTML the server
-// sends has all of it, in Spanish, also without a session (whoever cannot sign
-// in still finds how to reach support, and a crawler sees the page). Nothing in
-// it waits for the session. The account's tickets are SupportTickets, between
-// the contact and the questions.
+// The help and the contact of /support (TG-48), with the account's tickets
+// (SupportTickets) between them. Every text goes through the web i18n (es, en,
+// pt). i18n is initialised at module load (providers.tsx), so the server renders
+// this in Spanish, the default, and the visitor's saved language applies after
+// mount: the help and the contact are in the HTML the server sends, also without
+// a session.
 
-import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n/web';
 import { CONTACT_PHONE, SUPPORT_EMAIL } from '@/lib/contact';
-import { SUPPORT_FAQS } from '@/lib/support-faq';
+import { SUPPORT_FAQ_NUMBERS } from '@/lib/support-faq';
+import { useTranslation } from '@tricigo/i18n/web';
+import Link from 'next/link';
 import SupportTickets from './SupportTickets';
 
 const card: React.CSSProperties = {
@@ -39,33 +38,33 @@ export default function SupportHelp() {
   return (
     <main style={{ maxWidth: 720, margin: '0 auto', padding: '2.5rem 1rem 3rem' }}>
       <h1 style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 0.5rem', color: 'var(--text-primary)' }}>
-        {t('common:support.title', { defaultValue: 'Soporte' })}
+        {t('support.title')}
       </h1>
       <p style={{ margin: '0 0 2rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-        {t('support.page_intro', { defaultValue: 'Estamos disponibles para ayudarte con cualquier consulta sobre TriciGo.' })}
+        {t('support.subtitle')}
       </p>
 
       <section aria-labelledby="support-contact-title" style={{ marginBottom: '2.5rem' }}>
         <h2 id="support-contact-title" style={sectionTitle}>
-          {t('common:profile.help_contact', { defaultValue: 'Contacto' })}
+          {t('support.contact_title')}
         </h2>
         <p style={{ margin: '0 0 1rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-          {t('support.contact_intro', { defaultValue: 'Nuestro equipo de soporte revisa cada mensaje y te responderá lo antes posible.' })}
+          {t('support.contact_intro')}
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
           <a href={`mailto:${SUPPORT_EMAIL}?subject=Soporte%20TriciGo`} style={card}>
-            <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>{t('support.email_label', { defaultValue: 'Correo de soporte' })}</span>
+            <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>{t('support.contact_email_label')}</span>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
               {SUPPORT_EMAIL}
             </span>
           </a>
           <a href={`tel:${CONTACT_PHONE}`} style={card}>
-            <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>{t('common:profile.phone', { defaultValue: 'Teléfono' })}</span>
+            <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>{t('support.contact_phone_label')}</span>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{CONTACT_PHONE}</span>
           </a>
         </div>
         <Link href="/contact" style={{ color: 'var(--primary)', fontWeight: 600, fontSize: '0.9rem', textDecoration: 'none' }}>
-          {t('support.contact_page_link', { defaultValue: 'Ver la página de contacto' })}
+          {t('support.contact_page_link')}
         </Link>
       </section>
 
@@ -73,13 +72,13 @@ export default function SupportHelp() {
 
       <section aria-labelledby="support-faq-title">
         <h2 id="support-faq-title" style={sectionTitle}>
-          {t('common:support.faq_title', { defaultValue: 'Preguntas frecuentes' })}
+          {t('support.faq_title')}
         </h2>
         <div className="faq-list" style={{ margin: 0, maxWidth: 'none' }}>
-          {SUPPORT_FAQS.map((f) => (
-            <details key={f.qKey} className="faq-item">
-              <summary>{t(f.qKey, { defaultValue: f.defaultQ })}</summary>
-              <p>{t(f.aKey, { defaultValue: f.defaultA })}</p>
+          {SUPPORT_FAQ_NUMBERS.map((n) => (
+            <details key={n} className="faq-item">
+              <summary>{t(`support.faq_q${n}`)}</summary>
+              <p>{t(`support.faq_a${n}`)}</p>
             </details>
           ))}
         </div>

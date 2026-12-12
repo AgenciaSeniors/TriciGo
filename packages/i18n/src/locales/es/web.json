@@ -65,6 +65,9 @@
     "login_prompt": "Inicia sesión para ver tus tickets",
     "login_link": "Iniciar sesión",
     "tickets_title": "Tus tickets",
+    "title": "Soporte",
+    "subtitle": "Estamos disponibles para ayudarte con cualquier consulta sobre TriciGo.",
+    "contact_title": "Contacto",
     "contact_whatsapp_desc": "Chatea con nuestro equipo",
     "category_label": "Categoría",
     "subject_label": "Asunto",
@@ -86,17 +89,28 @@
     "category_account_issue": "Mi cuenta",
     "category_app_bug": "Error en la app",
     "category_other": "Otro",
-    "page_intro": "Estamos disponibles para ayudarte con cualquier consulta sobre TriciGo.",
     "contact_intro": "Nuestro equipo de soporte revisa cada mensaje y te responderá lo antes posible.",
-    "email_label": "Correo de soporte",
+    "contact_email_label": "Correo de soporte",
+    "contact_phone_label": "Teléfono",
     "contact_page_link": "Ver la página de contacto",
+    "faq_title": "Preguntas frecuentes",
+    "faq_q1": "¿Cómo solicito un viaje?",
+    "faq_a1": "Abre la app, ingresa tu destino, elige el servicio y confirma. Un conductor cercano te recogerá.",
+    "faq_q2": "¿Cómo funciona el precio?",
+    "faq_a2": "El precio se calcula según la distancia, el tiempo y el tipo de servicio. Verás una tarifa estimada antes de confirmar.",
+    "faq_q3": "¿Cómo cancelo un viaje?",
+    "faq_a3": "Puedes cancelar desde la pantalla del viaje. Mientras se busca conductor, y en los primeros minutos después de que acepta, cancelar no baja tu calificación. Después, la primera cancelación de cada 24 horas tampoco; las siguientes sí. Antes de confirmar, la app te dice si esta vez cuenta.",
+    "faq_q4": "¿Cómo pago mi viaje?",
+    "faq_a4": "En efectivo, con saldo TriciCoin o de forma mixta. Un TriciCoin equivale a un peso, así que lo que cargas es lo que vale.",
+    "faq_q5": "¿Necesito tarjeta de crédito para viajar?",
+    "faq_a5": "No. Puedes pagar tus viajes en efectivo, sin tarjeta. Si prefieres pagar sin efectivo, cargas saldo TriciCoin desde la app (esa recarga sí se hace con tarjeta) y el viaje se descuenta solo.",
+    "faq_q6": "¿Cómo reporto un problema de seguridad?",
+    "faq_a6": "Durante un viaje, toca Seguridad o el botón SOS. Si el viaje ya terminó, crea un ticket de soporte en esta pantalla y cuéntanos qué pasó.",
+    "faq_q7": "¿Cómo agrego un código promocional?",
+    "faq_a7": "Al solicitar un viaje verás la opción de ingresar un código promocional. El descuento se aplica automáticamente.",
     "status_waiting_you": "Esperando tu respuesta",
     "back_aria": "Volver a soporte",
-    "send_message_aria": "Enviar mensaje",
-    "faq_pay_q": "¿Cómo pago mi viaje?",
-    "faq_pay_a": "En efectivo, con saldo TriciCoin o de forma mixta. Un TriciCoin equivale a un peso, así que lo que cargas es lo que vale.",
-    "faq_card_q": "¿Necesito tarjeta de crédito para viajar?",
-    "faq_card_a": "No. Puedes pagar tus viajes en efectivo, sin tarjeta. Si prefieres pagar sin efectivo, cargas saldo TriciCoin desde la app (esa recarga sí se hace con tarjeta) y el viaje se descuenta solo."
+    "send_message_aria": "Enviar mensaje"
   },
   "split": {
     "title": "Te invitaron a dividir una tarifa",
@@ -185,7 +199,7 @@
     "contact_desc": "Nuestro equipo de soporte está disponible para ayudarte."
   },
   "nav": {
-    "book_ride": "Solicitar viaje",
+    "book_ride": "Pedir viaje",
     "login": "Iniciar sesión",
     "blog": "Blog",
     "drivers": "Conductores",
@@ -196,8 +210,8 @@
     "close_menu": "Cerrar menú",
     "open_menu": "Abrir menú",
     "notifications": "Notificaciones",
-    "avatar_aria": "Avatar de usuario",
-    "profile_photo_alt": "Foto de perfil",
+    "services": "Servicios",
+    "business": "Empresas",
     "home_aria": "Ir a inicio de TriciGo",
     "main_aria": "Navegación principal"
   },
@@ -210,8 +224,10 @@
     "terms": "Términos",
     "blog": "Blog",
     "drivers": "Conductores",
-    "follow_us": "Síguenos",
-    "quick_links": "Links",
+    "quick_links": "Enlaces",
+    "write_us": "Escríbenos",
+    "anpc_sal": "ANPC: resolución alternativa de litigios (SAL)",
+    "sol": "Resolución de litigios en línea (SOL)",
     "empresas": "Empresas",
     "services": "Servicios",
     "legal": "Legal",
@@ -221,7 +237,6 @@
     "aml": "Política AML",
     "cookies": "Cookies",
     "contact": "Contacto",
-    "social_aria": "TriciGo en {{network}}",
     "email_aria": "Escríbenos a {{email}}"
   },
   "home": {
@@ -312,6 +327,7 @@
     "estimating": "Calculando...",
     "get_estimate": "Obtener estimación",
     "estimated_fare": "Tarifa estimada",
+    "zone_min_fare_note": "Tarifa mínima de zona: {{zone}}",
     "payment_method": "Método de pago",
     "payment_cash": "Efectivo",
     "payment_tricicoin": "TriciCoin",
@@ -671,6 +687,7 @@
     "package": "Paquete",
     "pickup_photo": "Recogida",
     "delivery_photo": "Entrega",
+    "delivery_photo_alt": "Foto de la entrega",
     "estimated_time": "Tiempo estimado",
     "copied": "Copiado",
     "share_link": "Copiar enlace",
@@ -1192,6 +1209,13 @@
     "tip_send": "Enviar",
     "tip_preview": "= {{amount}}"
   },
+  "corporate_request": {
+    "phone_invalid": "Escribe un móvil cubano: 8 dígitos que empiezan por 5 o 6."
+  },
+  "driver_landing": {
+    "store_play": "TriciGo Conductor en Google Play",
+    "store_apple": "TriciGo Conductor en App Store"
+  },
   "ride_detail": {
     "status_driver_en_route": "Conductor en camino",
     "status_arrived_at_pickup": "Conductor llegó",
@@ -1252,7 +1276,8 @@
   },
   "not_found": {
     "title": "No encontramos esta página",
-    "desc": "Puede que el enlace esté mal escrito o que la página ya no exista.",
+    "body": "Puede que el enlace esté mal escrito o que la página ya no exista.",
+    "home": "Ir al inicio",
     "blog": "Ver el blog"
   },
   "auth": {
@@ -1292,7 +1317,6 @@
     "payment_cash": "Efectivo",
     "payment_tricicoin": "TriciCoin",
     "payment_mixed": "Mixto",
-    "payment_card": "Tarjeta",
     "intro": "Completa los datos de tu empresa para solicitar una cuenta corporativa. Te contactaremos en 1–2 días hábiles.",
     "section_company": "Empresa",
     "name_label": "Nombre comercial *",
