@@ -409,6 +409,35 @@ describe('scrubUrlSecrets: e-mail confirmation link', () => {
   });
 });
 
+// TG-133: a card payment comes back to /wallet?intent=<id> (and /recargar, /app/client/wallet,
+// /app/driver/wallet). With the id anyone reads the result of that recharge and asks NETOPIA about it.
+describe('scrubUrlSecrets: card recharge id', () => {
+  const INTENT = 'e0000000-0000-4000-8000-000000000001';
+
+  it('redacts it in the page URL, the login return and the app deep link', () => {
+    for (const [raw, clean] of [
+      [`https://tricigo.com/wallet?intent=${INTENT}`, 'https://tricigo.com/wallet?intent=[Filtered]'],
+      [`https://tricigo.com/recargar?status=processing&intent=${INTENT}`, 'https://tricigo.com/recargar?status=processing&intent=[Filtered]'],
+      [`/app/driver/wallet?intent=${INTENT}&x=1`, '/app/driver/wallet?intent=[Filtered]&x=1'],
+      [`/login?return=/wallet%3Fintent%3D${INTENT}`, '/login?return=/wallet%3Fintent%3D[Filtered]'],
+      [`tricigo://wallet?intent=${INTENT}`, 'tricigo://wallet?intent=[Filtered]'],
+    ]) {
+      expect(stripUrlSecrets(raw!)).toBe(clean);
+    }
+  });
+
+  it('leaves no trace of it in a pageload transaction of the page it comes back to', () => {
+    const page = scrubUrlSecrets(pageloadTransaction(`https://tricigo.com/app/client/wallet?intent=${INTENT}`, ''));
+    expect(serialized(page)).not.toContain(INTENT);
+  });
+
+  it('keeps other parameters that only contain the word', () => {
+    for (const text of ['/x?intention=1', '/x?payment_intent=pi_1', 'intent=1 in a log line']) {
+      expect(stripUrlSecrets(text)).toBe(text);
+    }
+  });
+});
+
 describe('stripUrlSecrets: what it leaves alone', () => {
   it('keeps other paths and ordinary uses of the word token', () => {
     for (const text of [

@@ -22,7 +22,6 @@ const ALLOWED: Allowed[] = [
   { text: 'Trici', reason: 'the brand TriciGo, written Trici<span>Go</span> to color the Go' },
   { text: 'WhatsApp', reason: 'brand name' },
   { text: 'x', reason: 'the multiplication sign of the bad-weather fare multiplier (1.2x)' },
-  { text: 'TriciGo', file: 'src/app/app/client/wallet/page.tsx', reason: 'brand name' },
   { text: 'App Store', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'store name (Google Play, App Store)' },
   { text: 'Google Play', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'store name (Google Play, App Store)' },
   { text: 'soporte@tricigo.com', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'an e-mail address' },
@@ -50,7 +49,6 @@ const ALLOWED: Allowed[] = [
   { text: 'TriciGo', file: 'src/app/profile/safety/page.tsx', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'Español', file: 'src/app/profile/settings/page.tsx', reason: 'a language in its own language' },
   { text: 'Juan Pérez', file: 'src/app/profile/trusted-contacts/page.tsx', reason: 'a person\'s name used as a placeholder' },
-  { text: 'TriciCoin', file: 'src/app/recargar/page.tsx', reason: 'the currency\'s name, the same in every language' },
   { text: 'USD', file: 'src/app/recargar/page.tsx', reason: 'currency code' },
   { text: 'TriciGo', file: 'src/app/track/[id]/DeliveryShareButton.tsx', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'kg', file: 'src/app/track/[id]/page.tsx', reason: 'unit, the same in every language' },
@@ -116,7 +114,7 @@ const IGNORED_FILES: IgnoredFile[] = [
   ...['src/app/cookies/page.tsx', 'src/app/refunds/page.tsx', 'src/app/aml/page.tsx', 'src/app/delivery-policy/page.tsx'].map(
     (file) => ({ file, reason: LEGAL }),
   ),
-  ...['src/app/opengraph-image.tsx', 'src/app/blog/[slug]/opengraph-image.tsx', 'src/lib/codeLinkImage.tsx', 'src/lib/codeLinkShare.ts'].map(
+  ...['src/app/opengraph-image.tsx', 'src/app/blog/[slug]/opengraph-image.tsx', 'src/lib/codeLinkImage.tsx'].map(
     (file) => ({ file, reason: 'preview of a shared link (WhatsApp, Facebook), rendered on the server in Spanish' }),
   ),
   { file: 'src/app/resumen-diario/baja/page.tsx', reason: 'only the team receives the daily digest, in Spanish' },
