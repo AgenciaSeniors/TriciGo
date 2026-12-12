@@ -187,7 +187,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
         </View>
 
         <Text variant="h4" className="text-center mb-2">
-          {t('notifications.permission_title', { defaultValue: 'Activa las notificaciones' })}
+          {t('notifications.permission_title', { defaultValue: 'Notificaciones' })}
         </Text>
 
         <Text variant="body" color="secondary" className="text-center mb-6 leading-6">

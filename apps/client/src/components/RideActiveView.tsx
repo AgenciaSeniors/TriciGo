@@ -1542,7 +1542,7 @@ export function RideActiveView() {
           <Pressable
             onPress={() => rideWithDriver.driver_user_id && router.push(`/driver-profile/${rideWithDriver.driver_user_id}`)}
             accessibilityRole="button"
-            accessibilityLabel={t('ride.view_driver_profile', { defaultValue: 'View driver profile' })}
+            accessibilityLabel={t('ride.view_driver_profile', { defaultValue: 'Ver perfil del conductor' })}
           >
           <DriverCard
             driverName={rideWithDriver.driver_name}
@@ -1786,7 +1786,7 @@ export function RideActiveView() {
         const headerLabel = hasSplits
           ? t('ride.split_with_count', {
               count: splits.length,
-              defaultValue: 'Dividido con {{count}} persona(s)',
+              defaultValue: 'Dividido con {{count}} personas',
             })
           : t('ride.split_fare', { defaultValue: 'Dividir tarifa' });
         const header = (

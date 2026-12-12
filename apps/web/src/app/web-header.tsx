@@ -377,7 +377,7 @@ export function WebHeader() {
         maxWidth: 1200,
         margin: '0 auto',
       }}>
-        <a href="/" style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center' }} aria-label="Ir a inicio de TriciGo">
+        <a href="/" style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center' }} aria-label={t('nav.home_aria', { defaultValue: 'Ir a inicio de TriciGo' })}>
           {/* next/image serves the 600x143 PNG at the size it shows (28 px tall)
               as WebP: about 3 KB instead of 40 KB on every page (TG-60). */}
           <Image
@@ -398,7 +398,7 @@ export function WebHeader() {
           />
         </a>
 
-        <nav style={{ gap: '1.5rem', alignItems: 'center' }} className="nav-desktop" aria-label="Navegación principal">
+        <nav style={{ gap: '1.5rem', alignItems: 'center' }} className="nav-desktop" aria-label={t('nav.main_aria', { defaultValue: 'Navegación principal' })}>
           <AuthNav />
           <LoginLink />
           <DarkToggle />

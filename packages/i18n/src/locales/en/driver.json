@@ -13,7 +13,14 @@
     "allow_button": "Allow location",
     "open_settings_button": "Open Settings",
     "skip_button": "Not now",
-    "dismiss_a11y": "Close"
+    "dismiss_a11y": "Close",
+    "required_title": "Location required",
+    "required_body": "You need to allow access to your location to receive rides. Turn on location in your device settings.",
+    "required_ok": "Got it",
+    "background_title": "Stay online in the background",
+    "background_body": "TriciGo Driver uses your location in the background while you are online, so you keep receiving rides and the rider can watch you arrive in real time even when the app is minimized or the screen is off. With the \"Always\" / \"Allow all the time\" option, your connection can also come back by itself if the system closes the app.",
+    "background_later": "Later",
+    "background_allow": "Allow"
   },
 
   "home": {
@@ -408,7 +415,15 @@
     "arrived_pickup_sub": "Wait for the passenger and tap \"Start trip\"",
     "started_title": "Trip started",
     "at_dest_title": "You arrived at the destination",
-    "at_dest_sub": "Tap \"Finish trip\" to get paid"
+    "at_dest_sub": "Tap \"Finish trip\" to get paid",
+    "cancel_reason_driver_delay": "Delay",
+    "cancel_reason_wrong_price": "Wrong price",
+    "cancel_reason_passenger_gone": "The passenger isn't there",
+    "otp_input_a11y": "4-digit code",
+    "pickup_photo_preview": "Pickup photo preview",
+    "delivery_photo_preview": "Delivery photo preview",
+    "cargo_badge": "CARGO",
+    "receipt_dialog_title": "TriciGo receipt"
   },
 
   "ride": {
@@ -484,7 +499,10 @@
     "merge": "Merge",
     "end_of_road_side": "At the end of the road, turn {{side}}",
     "ramp_side": "Take the exit on the {{side}}",
-    "ramp": "Take the exit"
+    "ramp": "Take the exit",
+    "label_pickup": "Pickup: {{address}}",
+    "label_next_stop": "Next stop: Stop {{n}}",
+    "label_destination": "Destination: {{address}}"
   },
 
   "performance": {
@@ -645,7 +663,9 @@
     "by_zone_empty": "Not enough data by zone yet",
     "by_zone_trips_one": "{{count}} trip",
     "by_zone_trips_many": "{{count}} trips",
-    "by_zone_trips_other": "{{count}} trips"
+    "by_zone_trips_other": "{{count}} trips",
+    "load_error": "Couldn't load earnings",
+    "load_error_hint": "Pull down to try again"
   },
 
   "onboarding": {
@@ -708,7 +728,7 @@
     "error_year_invalid": "Invalid year",
     "error_color_required": "Color is required",
     "error_plate_invalid": "Invalid plate (format: X12345 or X123456)",
-    "error_capacity_invalid": "Capacity must be between 1 and 10",
+    "error_capacity_invalid": "Capacity must be between 1 and {{max}}.",
     "error_documents_incomplete": "Upload all required documents",
     "error_upload_failed": "Failed to upload document. Try again.",
     "preparing_profile": "Preparing your profile…",
@@ -795,7 +815,16 @@
     "error_phone_required": "Phone is required",
     "error_phone_invalid": "Invalid Cuban number (5XXXXXXX or 6XXXXXXX)",
     "validation_summary_title": "Check the fields",
-    "validation_summary_sub": "Some details are missing or there are errors marked in red."
+    "validation_summary_sub": "Some details are missing or there are errors marked in red.",
+    "email_placeholder": "email@example.com",
+    "accepts_deliveries_max": "Accepts deliveries — Max {{kg}} kg",
+    "vehicle_model_placeholder": "E.g. YBR 125, Piaggio, Geely...",
+    "vehicle_color_placeholder": "Blue",
+    "cargo_length_placeholder": "L (cm)",
+    "cargo_width_placeholder": "W (cm)",
+    "cargo_height_placeholder": "H (cm)",
+    "step_personal_short": "Your info",
+    "vehicle_details_title": "Vehicle details"
   },
 
   "chat": {
@@ -831,7 +860,9 @@
     "no_messages_title": "Start the conversation",
     "no_messages_hint": "Tap a quick reply or type below",
     "queued": "Message queued",
-    "queued_hint": "It will be sent when you're back online"
+    "queued_hint": "It will be sent when you're back online",
+    "audio_message_a11y": "Audio message",
+    "send_message_a11y": "Send message"
   },
 
   "trips_history": {
@@ -859,7 +890,8 @@
     "no_results_description": "No trips match the selected filters.",
     "no_trips_title": "You haven't made any trips yet",
     "no_trips_description": "Once you complete your first trip, it will show up here with all the details.",
-    "go_online_cta": "Go to Home"
+    "go_online_cta": "Go to Home",
+    "export_dialog_title": "Export history"
   },
 
   "pricing": {
@@ -907,7 +939,8 @@
     "rejection_reason": "Reason: {{reason}}",
     "no_documents": "No documents uploaded",
     "selfie_history": "Selfie Verifications",
-    "no_documents_desc": "You haven't uploaded any verification documents yet"
+    "no_documents_desc": "You haven't uploaded any verification documents yet",
+    "face_match": "Face match"
   },
 
   "dispute": {
@@ -926,7 +959,17 @@
     "status_open": "Open",
     "status_under_review": "Under review",
     "status_resolved": "Resolved",
-    "status_denied": "Denied"
+    "status_denied": "Denied",
+    "reason_wrong_fare": "Wrong fare",
+    "reason_wrong_route": "Wrong route",
+    "reason_driver_behavior": "Driver behavior",
+    "reason_vehicle_condition": "Vehicle condition",
+    "reason_safety_issue": "Safety issue",
+    "reason_unauthorized_charge": "Unauthorized charge",
+    "reason_service_not_rendered": "Service not rendered",
+    "reason_excessive_wait": "Excessive wait",
+    "reason_lost_item": "Lost item",
+    "reason_other": "Other"
   },
 
   "notifications": {
@@ -957,7 +1000,8 @@
     "now": "Now",
     "minutes_short": "m",
     "hours_short": "h",
-    "days_short": "d"
+    "days_short": "d",
+    "new_ride_request_body": "New ride request"
   },
 
   "lost_found": {
@@ -1051,7 +1095,13 @@
     "dimensions_optional": "Optional — helps assign compatible deliveries",
     "documents": "Documents",
     "vehicle_load_failed_title": "Couldn't load your vehicle",
-    "vehicle_load_failed_body": "Check your connection and try again. If you just registered, wait for your vehicle to be approved."
+    "vehicle_load_failed_body": "Check your connection and try again. If you just registered, wait for your vehicle to be approved.",
+    "no_vehicle": "No vehicle registered",
+    "vehicle_model_placeholder": "Electric tricycle",
+    "ticket_resolved_notice": "This ticket is resolved",
+    "ticket_closed_notice": "This ticket is closed",
+    "referral_code_applied_title": "Code applied!",
+    "referral_enter_manually": "Enter code manually"
   },
 
   "wallet": {
@@ -1122,11 +1172,16 @@
     "recharge_failed": "The payment didn't go through",
     "recharge_pending": "Checking your payment…",
     "recharge_pending_hint": "We'll send you a notification when it's done.",
-    "balance_title": "TriciCoin"
+    "balance_title": "TriciCoin",
+    "recharge_charge_note": "You'll pay ${{charge}} USD (includes a ${{fee}} service fee)",
+    "export_dialog_title": "Export transactions"
   },
 
   "map": {
-    "recenter": "Recenter"
+    "recenter": "Recenter",
+    "center_on_me": "Center on my location",
+    "preparing": "Preparing map…",
+    "rider_location": "Rider location"
   },
 
   "common": {
@@ -1175,7 +1230,9 @@
     "not_in_fleet": "This ride belongs to a fleet",
     "not_in_fleet_sub": "You're not part of the corporate fleet paying for this ride.",
     "insufficient_balance_detail": "You need {{req}} TriciCoin. Your current balance: {{bal}} TriciCoin.",
-    "accept_failed": "Couldn't accept the ride"
+    "accept_failed": "Couldn't accept the ride",
+    "storage_unavailable": "Can't access the phone's storage",
+    "phone_placeholder": "5XXXXXXX or 6XXXXXXX"
   },
   "overlay": {
     "prompt_title": "Never miss a ride",
@@ -1373,7 +1430,8 @@
     "confirm_msg_rider": "You won't be matched with this passenger again.",
     "block_action": "Block",
     "blocked_ok_rider": "Passenger blocked",
-    "block_rider": "Block passenger"
+    "block_rider": "Block passenger",
+    "this_user_fallback": "this user"
   },
   "excess": {
     "reason_extra_stop": "The customer asked for an extra stop",
@@ -1398,5 +1456,12 @@
   },
   "requests": {
     "expired": "Offer expired"
+  },
+  "auth": {
+    "email_placeholder": "you@example.com"
+  },
+  "location_service": {
+    "ride_body": "Sharing your location with the rider during the active trip.",
+    "online_body": "You're online. You can receive rides with the app in the background."
   }
 }

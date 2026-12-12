@@ -305,7 +305,9 @@ function RootLayoutInner() {
   return (
     <ErrorBoundary onError={(error) => {
         Sentry.captureException(error);
-        if (Platform.OS !== 'web') {
+        // Developers only, like the global handler above: the boundary already
+        // shows people its own screen, in their language.
+        if (__DEV__ && Platform.OS !== 'web') {
           Alert.alert('App Error', `${error?.name}: ${error?.message}\n\n${error?.stack?.substring(0, 300)}`);
         }
       }}>

@@ -703,7 +703,7 @@ export default function DriverSettingsScreen() {
           <Card theme="light" variant="surface" padding="md">
             <Text variant="bodySmall" color="secondary" className="mb-3">
               {t('profile.delete_account_desc', {
-                defaultValue: 'Eliminar tu cuenta es permanente. Se perderán todos tus datos, historial de viajes y balance.',
+                defaultValue: 'Esta acción es inmediata e irreversible. Se eliminarán permanentemente tu cuenta, perfil y saldo. El historial de viajes se conserva anonimizado por requisitos de auditoría financiera.',
               })}
             </Text>
             {/* V3 — destructive action gets explicit press feedback. The

@@ -49,7 +49,20 @@
     "otp_copy": "Copy code",
     "tap_to_copy": "Tap to copy",
     "share_link_and_otp": "Share link and code",
-    "recipient": "Recipient"
+    "recipient": "Recipient",
+    "web_recipient_required": "Enter the recipient's name",
+    "web_phone_required": "Enter a valid phone number",
+    "web_recipient_hint": "Fill in the recipient's details",
+    "web_vehicle_label": "Vehicle *",
+    "web_recipient_label": "Recipient *",
+    "web_phone_label": "Phone *",
+    "web_phone_format_hint": "Use the international format with +: e.g. +53 5XXXXXXX",
+    "web_package_type": "Package type",
+    "web_category_food": "Food",
+    "web_category_small": "Small",
+    "web_category_large": "Large",
+    "web_instructions_label": "Instructions",
+    "web_accompany": "I'm going with the package"
   },
 
   "home": {
@@ -159,14 +172,54 @@
     "expanding_moment": "Expanding the search, one moment...",
     "searching_offline": "No connection. We keep searching for a few minutes; you will see the driver when the network is back.",
     "recommended": "Recommended",
-    "request_with_details": "Request {{service}} · ${{fare}} · {{eta}} min",
+    "request_with_details": "Request {{service}} · {{fare}} · {{eta}} min",
     "other_services": "Other options",
     "passengers_short": "{{count}} pax",
     "eta_with_clock": "~{{minutes}} min · arrives ~{{time}}",
     "view_details": "View details",
     "hide_details": "Hide details",
     "recenter_fab": "Recenter map",
-    "usual_fare_range_trc": "This trip usually costs {{low}} – {{high}}"
+    "usual_fare_range_trc": "This trip usually costs {{low}} – {{high}}",
+    "web_search_checking": "Checking nearby drivers...",
+    "web_search_expanding": "Widening the search radius...",
+    "web_tracking_delivery": "Delivery tracking",
+    "web_tracking_ride": "Ride tracking",
+    "web_ride_requested": "Ride requested!",
+    "web_drivers_reviewing_one": "{{count}} driver reviewing",
+    "web_drivers_reviewing_many": "{{count}} drivers reviewing",
+    "web_drivers_reviewing_other": "{{count}} drivers reviewing",
+    "web_step_searching": "Looking for a driver",
+    "web_typical_wait": "Usual wait 2:00",
+    "web_step_en_route": "On the way to pick you up",
+    "web_step_in_progress": "Ride in progress",
+    "web_live_search": "Live search",
+    "web_price_updated": "The price changed to {{amount}} CUP. Check it and confirm again.",
+    "web_sign_in_required": "You need to sign in.",
+    "web_outside_area": "Location outside the service area.",
+    "web_cancel_failed": "The ride couldn't be canceled. Check your connection and try again.",
+    "web_request_title": "Request your ride",
+    "web_request_subtitle": "Choose pickup and destination",
+    "web_pickup_placeholder": "Pickup — Where should we pick you up?",
+    "web_dropoff_placeholder": "Destination — Where to?",
+    "web_search_hint": "Type a street, corner or well-known place — suggestions appear as you type.",
+    "web_clear": "Clear",
+    "web_choose_service": "Choose your service",
+    "web_service_unavailable_hint": "This service isn't available for the selected route",
+    "web_not_available": "Not available",
+    "web_estimate_hint": "Choose pickup and destination to see the estimate",
+    "web_surge_badge": "{{multiplier}}x · bad weather",
+    "web_mixed_split": "Pay {{wallet}}% with balance, {{cash}}% in cash",
+    "web_promo_placeholder": "Enter a code",
+    "web_promo_remove": "Remove",
+    "web_promo_validating": "Checking...",
+    "web_promo_discount": "Discount: -{{amount}}",
+    "web_close_error": "Close error",
+    "web_requesting": "Requesting...",
+    "web_request_service": "Request {{service}} · {{price}}",
+    "web_finding_address": "Finding the address...",
+    "web_dropoff_point": "Drop-off point",
+    "promo_card_a11y": "Promo {{code}}: {{headline}}",
+    "partner_discount_a11y": "{{name}}: {{percent}}% off your ride"
   },
 
   "ride": {
@@ -706,7 +759,17 @@
     "already_closed_title": "The ride had already closed",
     "arriving": "Arriving",
     "balance_check_failed_msg": "We couldn't check your balance. Try again or switch to cash.",
-    "balance_check_failed_title": "Verification error"
+    "balance_check_failed_title": "Verification error",
+    "cross_streets_header": "Streets crossing {{street}}",
+    "no_results_try_other": "We found no results. Try another term.",
+    "saved_header": "Saved",
+    "promo_error_generic": "Couldn't check the code",
+    "mixed_wallet_pct": "Wallet: {{pct}}%",
+    "mixed_cash_pct": "Cash: {{pct}}%",
+    "mixed_split_amounts": "{{wallet}} wallet + {{cash}} cash",
+    "promo_discount_applied_exclaim": "{{amount}} discount applied!",
+    "submit_review_hint": "Send your rating to the driver",
+    "receipt_dialog_title": "TriciGo receipt"
   },
 
   "dispute": {
@@ -904,7 +967,13 @@
     "no_results_description": "No rides match the selected filters.",
     "no_rides_title": "You haven't taken any rides yet",
     "no_rides_description": "Your first ride will show up here with all its details.",
-    "request_cta": "Request your first ride"
+    "request_cta": "Request your first ride",
+    "empty_all_title": "No rides yet",
+    "empty_completed_title": "No completed rides",
+    "empty_canceled_title": "No canceled rides",
+    "empty_all_body": "When you complete a ride, it will show up here with all its details.",
+    "empty_filter_body": "No rides match this filter.",
+    "export_dialog_title": "Export history"
   },
 
   "nearby": {
@@ -1020,7 +1089,42 @@
     "status_suspended": "Suspended",
     "status_rejected": "Rejected",
     "budget_remaining_amount": "Budget remaining: {{amount}}",
-    "per_ride_cap_amount": "Max per ride: {{amount}}"
+    "per_ride_cap_amount": "Max per ride: {{amount}}",
+    "service_triciclo_basico": "Basic Tricycle",
+    "request_pending_title": "Request under review",
+    "request_received_body": "We received your request for {{name}}. Our team is reviewing it and will contact you within 1–2 business days.",
+    "request_contact_label": "Contact on file",
+    "request_rejected_title": "Request rejected",
+    "request_rejected_reason": "Reason: {{reason}}",
+    "request_rejected_hint": "You can correct the details and send the request again.",
+    "form_intro": "Fill in your company's details to request a corporate account. We'll contact you within 1–2 business days.",
+    "form_name_label": "Business name *",
+    "form_name_placeholder": "E.g. Hotel Palmares S.A.",
+    "form_tax_id_label": "Tax ID",
+    "form_optional": "Optional",
+    "form_sector_label": "Industry *",
+    "form_size_label": "Size (employees) *",
+    "sector_tourism": "Tourism",
+    "sector_gastronomy": "Food service",
+    "sector_health": "Health",
+    "sector_education": "Education",
+    "sector_tech": "Technology",
+    "sector_logistics": "Logistics",
+    "sector_other": "Other",
+    "form_contact_name_label": "Contact person's name",
+    "form_phone_label": "Phone *",
+    "form_email_label": "Email",
+    "form_operation_section": "Operations",
+    "form_estimated_rides_label": "Estimated rides per month",
+    "form_estimated_rides_placeholder": "E.g. 200",
+    "form_hours_label": "Usual hours (HH:MM)",
+    "form_payment_section": "Payment / Billing",
+    "form_payment_label": "Preferred payment method",
+    "form_requires_invoice": "I need a monthly invoice",
+    "form_comments_section": "Comments",
+    "form_comments_placeholder": "Any additional details…",
+    "form_submitting": "Sending…",
+    "form_submit": "Send request"
   },
 
   "lost_found": {
@@ -1179,10 +1283,25 @@
   "deeplink": {
     "loading": "Loading...",
     "ride_not_found": "Ride not found",
-    "ride_not_found_desc": "The ride link is invalid or has expired."
+    "ride_not_found_desc": "The ride link is invalid or has expired.",
+    "referral_applied_title": "Referral code applied!",
+    "promo_saved_title": "Promo code saved",
+    "promo_saved_body": "It will be applied to your next ride.",
+    "referral_enter_manually": "Enter code manually"
   },
   "web": {
     "ride_load_error": "Error loading ride",
     "ride_not_found": "Ride not found"
+  },
+  "auth": {
+    "phone_placeholder_local": "5XXXXXXX or 6XXXXXXX",
+    "resend_code_countdown": "Resend code ({{seconds}}s)"
+  },
+  "block": {
+    "this_user_in_sentence": "this user"
+  },
+  "profile": {
+    "photo_process_failed": "We couldn't process the image. Try again.",
+    "photo_open_failed": "We couldn't open the image. Try again."
   }
 }

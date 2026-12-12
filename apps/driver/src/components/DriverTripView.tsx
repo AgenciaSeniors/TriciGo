@@ -122,8 +122,8 @@ function useActionLabels(): Partial<Record<RideStatus, string>> {
     accepted: t('trip.action_en_route', { defaultValue: 'Voy en camino' }),
     driver_en_route: t('trip.action_arrived', { defaultValue: 'Llegué al pasajero' }),
     arrived_at_pickup: t('trip.action_start', { defaultValue: 'Iniciar viaje' }),
-    in_progress: t('trip.action_arrived_destination', { defaultValue: 'Llegué' }),
-    arrived_at_destination: t('trip.action_finish', { defaultValue: 'Finalizar' }),
+    in_progress: t('trip.action_arrived_destination', { defaultValue: 'Llegué al destino' }),
+    arrived_at_destination: t('trip.action_finish', { defaultValue: 'Finalizar viaje' }),
   };
 }
 
@@ -855,10 +855,10 @@ export function DriverTripView() {
           onStop={inAppNav.stopNavigation}
           destinationLabel={
             activeTrip.status === 'driver_en_route' || activeTrip.status === 'accepted'
-              ? `Pickup: ${activeTrip.pickup_address}`
+              ? t('nav.label_pickup', { defaultValue: 'Recogida: {{address}}', address: activeTrip.pickup_address })
               : nextWaypoint
-                ? `Próxima parada: Parada ${nextWaypoint.sort_order}`
-                : `Destino: ${activeTrip.dropoff_address}`
+                ? t('nav.label_next_stop', { defaultValue: 'Próxima parada: Parada {{n}}', n: nextWaypoint.sort_order })
+                : t('nav.label_destination', { defaultValue: 'Destino: {{address}}', address: activeTrip.dropoff_address })
           }
           voiceEnabled={voiceGuidanceEnabled}
           onToggleVoice={() => setVoiceGuidanceEnabled(!voiceGuidanceEnabled)}
