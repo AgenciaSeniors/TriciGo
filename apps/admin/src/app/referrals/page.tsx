@@ -249,16 +249,14 @@ export default function ReferralsPage() {
         rowActions={!can('referrals.rewards') ? undefined : [
           {
             label: t('referrals.action_reward', { defaultValue: 'Premiar' }),
-            onClick: (r) => {
-              if (r.status === 'pending') handleReward(r);
-            },
+            visible: (r) => r.status === 'pending',
+            onClick: handleReward,
           },
           {
             label: t('referrals.action_invalidate', { defaultValue: 'Invalidar' }),
             tone: 'danger',
-            onClick: (r) => {
-              if (r.status === 'pending') handleInvalidate(r);
-            },
+            visible: (r) => r.status === 'pending',
+            onClick: handleInvalidate,
           },
         ]}
       />

@@ -235,6 +235,32 @@ export const referralService = {
   },
 
   /**
+   * Names of the people a user invited, by user id. users RLS only shows one's
+   * own row, so they come from get_public_display_names (00403: name and avatar
+   * of active users, 50 ids per call). Never throws: an unknown name is left out
+   * and the list still shows.
+   */
+  async getInvitedNames(refereeIds: string[]): Promise<Record<string, string>> {
+    const supabase = getSupabaseClient();
+    const ids = [...new Set(refereeIds)];
+    const names: Record<string, string> = {};
+    try {
+      for (let i = 0; i < ids.length; i += 50) {
+        const { data, error } = await supabase.rpc('get_public_display_names', {
+          p_user_ids: ids.slice(i, i + 50),
+        });
+        if (error) break;
+        for (const row of (data ?? []) as { user_id: string; full_name: string | null }[]) {
+          if (row.full_name) names[row.user_id] = row.full_name;
+        }
+      }
+    } catch {
+      // Offline: the caller shows its fallback label.
+    }
+    return names;
+  },
+
+  /**
    * Check if user has already been referred by someone.
    */
   async hasBeenReferred(userId: string): Promise<boolean> {

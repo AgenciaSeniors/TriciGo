@@ -251,6 +251,10 @@ jobs:
           EXPO_PUBLIC_DEMO_CITY: ${{ steps.target.outputs.demo_city }}
           SENTRY_ORG: agencia-senores
           SENTRY_PROJECT: tricigo-mobile
+          # The Sentry Expo plugin (app.json) uploads the source maps of every
+          # release-variant build. This QA APK has no Sentry token, and its maps
+          # are not wanted: without this flag sentry-cli fails the Gradle build.
+          SENTRY_DISABLE_AUTO_UPLOAD: 'true'
           NODE_OPTIONS: --max_old_space_size=4096
           # Gradle + JVM heap — client bundle (~12MB) OOMed CompileArtProfileTask
           # on the default 1.5GB heap. Runner has 16GB; give Gradle 6GB.

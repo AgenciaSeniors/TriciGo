@@ -21,18 +21,19 @@ import type { VehicleType } from '@tricigo/types';
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
   ];
 }
 
-const VEHICLE_TYPE_LABELS: Record<string, string> = {
-  triciclo: 'Triciclo',
-  moto: 'Moto',
-  auto: 'Auto',
-  confort: 'Confort',
+// The vehicle's name, in the driver's language (the onboarding's own labels).
+const VEHICLE_TYPE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo: { labelKey: 'onboarding.triciclo', defaultLabel: 'Triciclo' },
+  moto: { labelKey: 'onboarding.moto', defaultLabel: 'Moto' },
+  auto: { labelKey: 'onboarding.auto', defaultLabel: 'Auto' },
+  confort: { labelKey: 'onboarding.vehicle_confort', defaultLabel: 'Confort' },
 };
 
 const VEHICLE_IMAGES: Record<string, any> = {
@@ -174,15 +175,20 @@ export default function ReviewScreen() {
       // 3. Submit for verification (status → under_review). termsAccepted
       // stamps driver_profiles.terms_accepted_at in the same update — the
       // acceptance-contract trigger (00405) reads it to date the contract.
-      await driverService.submitForVerification(driverProfileId, { termsAccepted });
+      const sentProfile = await driverService.submitForVerification(driverProfileId, { termsAccepted });
 
-      // 4. Refresh driver profile in store
-      const updatedProfile = await driverService.getProfile(user.id);
-      if (updatedProfile) setProfile(updatedProfile);
+      // 4. The application is sent: the store says so before anything else can
+      // fail, or the waiting screen would take the driver for one who did not.
+      setProfile(sentProfile);
 
-      // 5. Update auth user in store
-      const updatedUser = await authService.getCurrentUser();
-      if (updatedUser) useAuthStore.getState().setUser(updatedUser);
+      // 5. Update auth user in store. Best-effort: a failure here is not a
+      // failed submission.
+      try {
+        const updatedUser = await authService.getCurrentUser();
+        if (updatedUser) useAuthStore.getState().setUser(updatedUser);
+      } catch (err) {
+        console.warn('Onboarding user refresh error:', err);
+      }
 
       // 6. Clear onboarding draft
       reset();
@@ -261,7 +267,10 @@ export default function ReviewScreen() {
             )}
             <View className="flex-1">
               <Text variant="body" color="inverse" className="font-bold">
-                {vehicle.service_type_slug === 'auto_confort' ? 'Confort' : VEHICLE_TYPE_LABELS[vehicle.type ?? ''] ?? ''}
+                {(() => {
+                  const label = VEHICLE_TYPE_LABELS[vehicle.service_type_slug === 'auto_confort' ? 'confort' : vehicle.type ?? ''];
+                  return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : '';
+                })()}
               </Text>
               <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
                 {vehicle.make} {vehicle.model} ({vehicle.year})
@@ -286,7 +295,7 @@ export default function ReviewScreen() {
               style={{ backgroundColor: midnightEmber.map.bg.elevated }}
             >
               <Ionicons name="people" size={12} color={midnightEmber.map.text.tertiary} />
-              <Text variant="caption" color="inverse">{vehicle.capacity} pasajeros</Text>
+              <Text variant="caption" color="inverse">{t('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
             </View>
           </View>
           {vehicle.accepts_cargo && (
@@ -296,7 +305,10 @@ export default function ReviewScreen() {
             >
               <Ionicons name="cube" size={14} color={midnightEmber.accent[500]} />
               <Text variant="caption" color="accent" className="ml-2">
-                {t('onboarding.accepts_deliveries')} — Max {vehicle.max_cargo_weight_kg} kg
+                {t('onboarding.accepts_deliveries_max', {
+                  defaultValue: 'Acepta envíos — Máx. {{kg}} kg',
+                  kg: vehicle.max_cargo_weight_kg,
+                })}
               </Text>
             </View>
           )}
@@ -439,8 +451,7 @@ export default function ReviewScreen() {
         {!submitting && requiredUploaded < requiredTotal && (
           <Text variant="caption" style={{ color: midnightEmber.state.warning, textAlign: 'center', marginTop: 8 }}>
             {t('onboarding.submit_disabled_docs', {
-              missing: requiredTotal - requiredUploaded,
-              defaultValue: `Falta${requiredTotal - requiredUploaded === 1 ? '' : 'n'} ${requiredTotal - requiredUploaded} documento${requiredTotal - requiredUploaded === 1 ? '' : 's'} por subir.`,
+              count: requiredTotal - requiredUploaded,
             })}
           </Text>
         )}

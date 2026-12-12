@@ -22,7 +22,7 @@
 // Identifiers are not copy: tokens with _ - . / @ or digits, and code string
 // literals that are a single lowercase word ('mensajeria' is a service type).
 // The en/pt values of { es, en, pt } maps and the accent-stripped search data
-// in packages/utils (geo, addressSearch, cuba-geo) are skipped too.
+// in packages/utils (geo, addressSearch, cuba-geo, cubanPlaceNames) are skipped too.
 // When a real word slips through, add it to WORDS below.
 // ============================================================
 
@@ -169,7 +169,12 @@ function jsonStrings(value: unknown): string[] {
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const SKIP_DIRS = new Set(['node_modules', '.next', '.expo', '.turbo', 'android', 'ios', 'dist', 'build', 'coverage', '__tests__']);
 // Accent-stripped on purpose: search keys and aliases matched against normalized input.
-const SEARCH_DATA = new Set(['packages/utils/src/geo.ts', 'packages/utils/src/addressSearch.ts', 'packages/utils/src/cuba-geo.ts']);
+const SEARCH_DATA = new Set([
+  'packages/utils/src/geo.ts',
+  'packages/utils/src/addressSearch.ts',
+  'packages/utils/src/cuba-geo.ts',
+  'packages/utils/src/cubanPlaceNames.ts',
+]);
 
 function walk(dir: string, keep: (name: string) => boolean): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -285,5 +290,7 @@ describe('missing-accent detector', () => {
 describe('Spanish copy keeps its accents', () => {
   it('no locale string, app/package string, store listing or e-mail template drops an accent', () => {
     expect(offenders()).toEqual([]);
-  }, 30_000);
+    // It parses every source file, so it grows with the code: 15 to 28 s in CI
+    // by December 2026, and 33 s on a slow runner.
+  }, 120_000);
 });

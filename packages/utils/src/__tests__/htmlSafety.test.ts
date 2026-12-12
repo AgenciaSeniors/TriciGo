@@ -52,6 +52,12 @@ describe('safeInternalPath', () => {
     ['\\\\evil.example'],
     ['/\t/evil.example'],
     ['/\n/evil.example'],
+    ['/a/..//evil.example'],
+    ['/.//evil.example'],
+    ['/%2e//evil.example'],
+    ['/a/..//evil.example/x?to=/rides#top'],
+    ['/.//evil.example?a=1#b'],
+    ['/%2e//evil.example#b'],
     ['https://evil.example'],
     ['javascript:alert(1)'],
     [' /rides'],
@@ -60,5 +66,31 @@ describe('safeInternalPath', () => {
     [undefined],
   ])('refuses %j', (raw) => {
     expect(safeInternalPath(raw)).toBeNull();
+  });
+
+  it('whatever it returns stays on the site when it is read again', () => {
+    const origin = 'https://tricigo.com';
+    const parts = ['', '.', '..', 'a', '%2e', '%2E%2e', '%2f', '%5c', 'evil.example', 'evil.example:80', 'u@evil.example', 'https:', ';', ' '];
+    const tails = ['', '?to=//evil.example', '#//evil.example', '?a=/../..//x#/..//y'];
+    let paths = parts.map((part) => `/${part}`);
+    const all = [...paths];
+    for (let depth = 2; depth <= 4; depth++) {
+      paths = paths.flatMap((path) => parts.map((part) => `${path}/${part}`));
+      all.push(...paths);
+    }
+    const left: string[] = [];
+    let kept = 0;
+    for (const [n, path] of all.entries()) {
+      const raw = path + tails[n % tails.length];
+      const out = safeInternalPath(raw);
+      if (out === null) continue;
+      kept++;
+      const once = new URL(out, origin);
+      const twice = new URL(once.pathname + once.search + once.hash, origin);
+      if (!/^\/(?!\/)/.test(out) || once.origin !== origin || twice.origin !== origin || safeInternalPath(out) !== out) left.push(raw);
+    }
+    expect(all.length).toBeGreaterThan(40_000);
+    expect(kept).toBeGreaterThan(10_000);
+    expect(left).toEqual([]);
   });
 });

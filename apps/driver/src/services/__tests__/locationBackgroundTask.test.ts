@@ -277,3 +277,55 @@ describe('background location task and the session', () => {
     });
   });
 });
+
+// TG-77: a location error from the OS (iOS kCLErrorDomain Code=0 while the GPS warms up) skips that
+// callback only. It must never stop the updates or keep the next batch from going out.
+describe('background location task and location errors', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    taskBody = null;
+    storedCtx = JSON.stringify(RIDE_CTX);
+    sessionResult = { data: { session: { access_token: 'x' } }, error: null };
+    sessionGate = null;
+    stopGate = null;
+    writeGate = null;
+    getSessionThrows = false;
+    storageReadFailed = false;
+    recordRideLocation.mockImplementation(async () => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await import('../locationBackgroundTask');
+  });
+
+  it('keeps sending after a "location unknown" error, and only warns about it', async () => {
+    const unknown = { code: 0, message: 'The operation couldn’t be completed. (kCLErrorDomain error 0.)' };
+    await taskBody!({ data: null, error: unknown });
+
+    expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
+    expect(storedCtx).not.toBeNull();
+
+    await runBatch();
+    expect(sendHeartbeat).toHaveBeenCalledWith('driver-profile-1');
+    expect(recordRideLocation).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps sending after any other location error too', async () => {
+    await taskBody!({ data: null, error: { code: 1, message: 'kCLErrorDomain error 1.' } });
+    expect(stopLocationUpdatesAsync).not.toHaveBeenCalled();
+
+    await runBatch();
+    expect(recordRideLocation).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells "location unknown" apart from other errors', async () => {
+    const { isLocationUnknownError } = await import('../locationBackgroundTask');
+    expect(isLocationUnknownError({ code: 0, message: 'kCLErrorDomain error 0.' })).toBe(true);
+    expect(isLocationUnknownError({ message: 'Error Domain=kCLErrorDomain Code=0 "(null)"' })).toBe(true);
+    expect(isLocationUnknownError({ code: 0 })).toBe(true);
+    expect(isLocationUnknownError({ code: 1, message: 'kCLErrorDomain error 1.' })).toBe(false);
+    expect(isLocationUnknownError({ message: 'kCLErrorDomain error 10.' })).toBe(false);
+    expect(isLocationUnknownError(null)).toBe(false);
+  });
+});

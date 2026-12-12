@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  rideCharge,
   riderChargedTotal,
   riderChargedTotalTrc,
   riderExpectedFareCup,
@@ -199,5 +200,36 @@ describe('tipAmountForPercent', () => {
     expect(tipAmountForPercent(NaN, 15)).toBe(0);
     expect(tipAmountForPercent(1000, NaN)).toBe(0);
     expect(tipAmountForPercent(Infinity, 15)).toBe(0);
+  });
+});
+
+// TG-123: ride 5bd9d991, canceled with no driver, read "Total cobrado 6,384 CUP".
+describe('rideCharge', () => {
+  const base = { estimated_fare_cup: 6384, discount_amount_cup: 893, final_fare_cup: null, tip_amount: 0 };
+
+  it('a canceled ride charged nothing, whatever its estimate', () => {
+    expect(rideCharge({ ...base, status: 'canceled' })).toEqual({ kind: 'not_charged', cup: 0 });
+  });
+
+  it('a canceled ride that paid the old fee shows that fee', () => {
+    expect(rideCharge({ ...base, status: 'canceled', cancellation_fee_cup: 200 }))
+      .toEqual({ kind: 'cancellation_fee', cup: 200 });
+  });
+
+  it.each(['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'])(
+    '%s is an estimate with the discount taken off',
+    (status) => {
+      expect(rideCharge({ ...base, status })).toEqual({ kind: 'estimated', cup: 5491 });
+    },
+  );
+
+  it('a completed ride shows its final fare plus the tip, without taking the discount off twice', () => {
+    expect(rideCharge({ ...base, status: 'completed', final_fare_cup: 5491, tip_amount: 100 }))
+      .toEqual({ kind: 'charged', cup: 5591 });
+  });
+
+  it('a disputed ride counts as charged only if it was completed first', () => {
+    expect(rideCharge({ ...base, status: 'disputed', final_fare_cup: 5491 })).toEqual({ kind: 'charged', cup: 5491 });
+    expect(rideCharge({ ...base, status: 'disputed' })).toEqual({ kind: 'estimated', cup: 5491 });
   });
 });

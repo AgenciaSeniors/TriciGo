@@ -3,12 +3,11 @@
 /**
  * NotificationBell — the header "Novedades" bell.
  *
- * Replaces the former decorative placeholder (a Bell with an always-on
- * pulsing dot and no onClick). Surfaces the admin's actionable queue,
- * reusing data sources that already exist — no new plumbing:
+ * Surfaces the team's actionable queues:
  *   - Open SOS incidents, realtime, via useSosAlerts (shared with the dashboard banner).
- *   - Open incidents + drivers pending verification, from the same
- *     get_admin_dashboard_metrics RPC the dashboard polls.
+ *   - The counts of waitingQueues (incidents, drivers to approve, tickets, businesses, places),
+ *     from the same get_admin_dashboard_metrics RPC the dashboard polls. Only the queues whose page
+ *     the role can open.
  *
  * The badge/dot only appears when there is something real to act on, and
  * each row links to the page where the admin resolves it. Closes on
@@ -17,17 +16,26 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Bell, Siren, UserCheck } from 'lucide-react';
-import { getDashboardMetricsShared } from '@/lib/dashboardMetrics';
+import { usePathname } from 'next/navigation';
+import { Bell, Siren } from 'lucide-react';
+import type { DashboardMetrics } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
+import { waitingQueues } from '@/components/dashboard/waitingQueues';
 import { useSosAlerts } from '@/hooks/useSosAlerts';
+import { getDashboardMetricsShared } from '@/lib/dashboardMetrics';
+import { usePanelRole } from '@/lib/panelRole';
 
-type Metrics = { open_incidents: number; pending_verifications: number };
+const TONE = {
+  danger: 'bg-red-500/10 text-red-700 dark:text-red-400',
+  warning: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
+};
 
 export function NotificationBell() {
   const { t } = useTranslation('admin');
   const [open, setOpen] = useState(false);
-  const [metrics, setMetrics] = useState<Metrics>({ open_incidents: 0, pending_verifications: 0 });
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const { role } = usePanelRole();
+  const pathname = usePathname();
   const { alerts: sosAlerts, count: sosCount } = useSosAlerts();
   const ref = useRef<HTMLDivElement>(null);
 
@@ -35,11 +43,7 @@ export function NotificationBell() {
   // 20 s; opening the panel asks fresh.
   const refresh = useCallback(async (maxAgeMs?: number) => {
     try {
-      const m = await getDashboardMetricsShared(maxAgeMs);
-      setMetrics({
-        open_incidents: m.open_incidents ?? 0,
-        pending_verifications: m.pending_verifications ?? 0,
-      });
+      setMetrics(await getDashboardMetricsShared(maxAgeMs));
     } catch {
       // Degrade silently — the bell still surfaces SOS via realtime.
     }
@@ -76,9 +80,13 @@ export function NotificationBell() {
 
   // SOS rows are a subset of open_incidents — counting them again would
   // double-count, so the badge total excludes them explicitly.
-  const total = metrics.open_incidents + metrics.pending_verifications;
+  const allQueues = waitingQueues(metrics, role);
+  const queues = allQueues.filter((q) => (q.count ?? 0) > 0);
+  const total = queues.reduce((sum, q) => sum + (q.count ?? 0), 0);
   const hasUrgent = sosCount > 0;
-  const isEmpty = total === 0 && sosCount === 0;
+  // "Nothing new" needs every queue read: a failed read, or a count 00737 has not added yet, is
+  // not an empty queue.
+  const isEmpty = sosCount === 0 && allQueues.length > 0 && allQueues.every((q) => q.count === 0);
   const close = () => setOpen(false);
 
   return (
@@ -147,57 +155,32 @@ export function NotificationBell() {
               </Link>
             ))}
 
-            {/* Open incidents bucket. */}
-            {metrics.open_incidents > 0 && (
-              <Link
-                href="/incidents?status=open"
-                onClick={close}
-                role="menuitem"
-                className="flex items-center gap-2.5 border-b border-line/60 px-3 py-2.5 hover:bg-surface-sunken"
-              >
-                <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-red-500/10 text-red-700 dark:text-red-400">
-                  <AlertTriangle className="h-3.5 w-3.5" strokeWidth={2} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[12.5px] font-medium text-ink">
-                    {t('notifications_bell.incidents', { defaultValue: 'Incidentes abiertos' })}
-                  </p>
-                  <p className="text-[11px] text-ink-muted">
-                    {t('notifications_bell.incidents_body', { defaultValue: 'Requieren revisión' })}
-                  </p>
-                </div>
-                <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold text-red-700 dark:text-red-400">
-                  {metrics.open_incidents}
-                </span>
-              </Link>
-            )}
+            {queues.map((q) => {
+              const Icon = q.icon;
+              // A list reads the filter of its link when it opens: from that same page the link
+              // has to load it again.
+              const Row = pathname === q.href.split('?')[0] ? 'a' : Link;
+              return (
+                <Row
+                  key={q.id}
+                  href={q.href}
+                  onClick={close}
+                  role="menuitem"
+                  className="flex items-center gap-2.5 border-b border-line/60 px-3 py-2.5 hover:bg-surface-sunken"
+                >
+                  <span className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg ${TONE[q.tone]}`}>
+                    <Icon className="h-3.5 w-3.5" strokeWidth={2} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[12.5px] font-medium text-ink">{t(q.labelKey)}</p>
+                    <p className="text-[11px] text-ink-muted">{t(q.bodyKey)}</p>
+                  </div>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[q.tone]}`}>{q.count}</span>
+                </Row>
+              );
+            })}
 
-            {/* Drivers awaiting verification. */}
-            {metrics.pending_verifications > 0 && (
-              <Link
-                href="/drivers?status=pending_verification"
-                onClick={close}
-                role="menuitem"
-                className="flex items-center gap-2.5 border-b border-line/60 px-3 py-2.5 hover:bg-surface-sunken"
-              >
-                <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-800 dark:text-amber-400">
-                  <UserCheck className="h-3.5 w-3.5" strokeWidth={2} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[12.5px] font-medium text-ink">
-                    {t('notifications_bell.pending_drivers', { defaultValue: 'Conductores por verificar' })}
-                  </p>
-                  <p className="text-[11px] text-ink-muted">
-                    {t('notifications_bell.pending_drivers_body', { defaultValue: 'Esperan aprobación' })}
-                  </p>
-                </div>
-                <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-400">
-                  {metrics.pending_verifications}
-                </span>
-              </Link>
-            )}
-
-            {/* Nothing to act on. */}
+            {/* Nothing to act on. While a queue is not known, the list just stays blank. */}
             {isEmpty && (
               <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
                 <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-500">

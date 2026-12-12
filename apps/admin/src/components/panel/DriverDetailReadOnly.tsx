@@ -11,15 +11,11 @@ import { SectionCard } from '@/components/dashboard/SectionCard';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { formatAdminDate } from '@/lib/formatDate';
-import { DOC_TYPE_LABEL, VEHICLE_TYPE_LABEL, labelFor, type LabelEntry } from '@/lib/labels';
+import {
+  DOC_TYPE_LABEL, RISK_LEVEL_LABEL, SCORE_EVENT_LABEL, VEHICLE_TYPE_LABEL, labelFor, municipalityLabel, provinceLabel,
+} from '@/lib/labels';
 import { Field } from './Field';
 import { ReviewsReadOnly } from './ReviewsReadOnly';
-
-const RISK_LEVEL_LABEL: Record<string, LabelEntry> = {
-  high: { key: 'panel_view.risk_high', fallback: 'Alto' },
-  medium: { key: 'panel_view.risk_medium', fallback: 'Medio' },
-  low: { key: 'panel_view.risk_low', fallback: 'Bajo' },
-};
 
 /** A driver as marketing sees it (00663): no wallet, files, selfies, contract, identity or actions. */
 export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
@@ -93,7 +89,7 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
             <Field label={t('panel_view.driver_rating', { defaultValue: 'Calificación' })}>{Number(p.rating_avg) > 0 ? Number(p.rating_avg).toFixed(1) : '—'}</Field>
             <Field label={t('panel_view.driver_rides', { defaultValue: 'Viajes completados' })}>{p.total_rides_completed}</Field>
             <Field label={t('panel_view.driver_acceptance', { defaultValue: 'Tasa de aceptación' })}>{pct(p.acceptance_rate)}</Field>
-            <Field label={t('panel_view.driver_area', { defaultValue: 'Municipio' })}>{[p.municipality, p.province].filter(Boolean).join(', ') || '—'}</Field>
+            <Field label={t('panel_view.driver_area', { defaultValue: 'Municipio' })}>{[p.municipality && municipalityLabel(t, p.municipality), p.province && provinceLabel(t, p.province)].filter(Boolean).join(', ') || '—'}</Field>
             <Field label={t('panel_view.driver_vehicle', { defaultValue: 'Vehículo' })}>{vehicle || '—'}</Field>
             <Field label={t('panel_view.driver_plate', { defaultValue: 'Chapa' })}>{p.plate_number ?? '—'}</Field>
             {p.suspended_at && (
@@ -147,7 +143,7 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
               {scoreEvents.map((e) => (
                 <li key={e.id} className="flex flex-wrap gap-2 text-[13px]">
                   <span className="w-40 shrink-0 text-ink-muted">{formatAdminDate(e.created_at)}</span>
-                  <span className="text-ink">{e.event_type.replace(/_/g, ' ')}</span>
+                  <span className="text-ink">{labelFor(t, SCORE_EVENT_LABEL, e.event_type)}</span>
                   <span className="text-ink-muted">{e.delta > 0 ? `+${e.delta}` : e.delta}</span>
                 </li>
               ))}

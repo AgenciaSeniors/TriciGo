@@ -13,7 +13,7 @@ import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { blockService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { logger } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import type { BlockedUser } from '@tricigo/types';
@@ -33,11 +33,15 @@ export default function BlockedUsersScreen() {
     try {
       setBlocked(await blockService.getBlockedUsers());
     } catch (err) {
-      setError(getErrorMessage(err));
+      // The service throws the server's error as it came (TG-18): its text is
+      // English or technical ("canceling statement due to statement timeout"),
+      // so the screen says it in the person's language and logs the cause.
+      logger.warn('[BlockedUsers] load failed', { error: String((err as { message?: unknown })?.message ?? err) });
+      setError(t('errors.generic'));
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, t]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -51,8 +55,8 @@ export default function BlockedUsersScreen() {
     Alert.alert(
       t('block.unblock_title', { defaultValue: 'Desbloquear usuario' }),
       t('block.unblock_confirm', {
-        name: item.full_name || t('block.this_user', { defaultValue: 'este usuario' }),
-        defaultValue: 'Volverás a poder emparejarte con esta persona.',
+        name: item.full_name || t('rider:block.this_user_in_sentence', { defaultValue: 'este usuario' }),
+        defaultValue: 'Volverás a poder emparejarte con {{name}}.',
       }),
       [
         { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
@@ -73,7 +77,7 @@ export default function BlockedUsersScreen() {
   };
 
   if (error) {
-    return <ErrorState title="Error" description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />;
+    return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />;
   }
 
   return (

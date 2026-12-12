@@ -1,0 +1,272 @@
+// ============================================================
+// Rider profile and settings, TG-93.
+//
+// "Viajes recurrentes" was in the menu even with recurring_rides_enabled off,
+// and its screen then said the feature is not available. The appearance card
+// only offered light or dark, so whoever touched it lost "follow the phone".
+// The SMS row said it only arrives "cuando no tengas conexión", but the SMS is
+// sent whether or not the phone is online.
+// ============================================================
+
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Alert, AppState, Linking } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Notifications from 'expo-notifications';
+import { flush, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import { themeStore } from '@/stores/theme.store';
+import ProfileScreen from '../../../app/(tabs)/profile';
+import SettingsScreen from '../../../app/profile/settings';
+
+const flags = vi.hoisted(() => ({ recurring: false }));
+vi.mock('@tricigo/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tricigo/api')>();
+  return {
+    ...actual,
+    // The real hook caches a flag for 5 minutes across renders, so two tests
+    // with the flag in different states would read the first one's value.
+    useFeatureFlag: (key: string, defaultValue = false) =>
+      key === 'recurring_rides_enabled' ? flags.recurring : defaultValue,
+  };
+});
+
+const register = vi.hoisted(() => vi.fn(async (): Promise<'registered' | 'denied'> => 'registered'));
+vi.mock('@/hooks/useNotifications', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useNotifications')>()),
+  registerPushTokenForUser: register,
+}));
+
+let backend: FakeSupabase;
+
+/** What the phone answers about the notification permission. */
+function phoneSays(status: 'granted' | 'denied' | 'undetermined') {
+  vi.mocked(Notifications.getPermissionsAsync).mockResolvedValue({
+    status,
+    granted: status === 'granted',
+    canAskAgain: status !== 'denied',
+  } as never);
+}
+
+/** The checkbox react-native-web renders for a Switch with this accessible name. */
+function getSwitch(label: string): HTMLInputElement {
+  const hits = Array.from(document.body.querySelectorAll<HTMLElement>(`[aria-label="${label}"]`))
+    .map((el) => (el instanceof HTMLInputElement ? el : el.querySelector('input')))
+    .filter((el): el is HTMLInputElement => !!el && el.type === 'checkbox');
+  if (hits.length !== 1) throw new Error(`Expected one switch named ${label}, found ${hits.length}`);
+  return hits[0]!;
+}
+
+async function toggle(sw: HTMLInputElement) {
+  await act(async () => sw.click());
+  await flush();
+}
+
+/** The buttons of the last Alert.alert call. */
+function lastAlertButtons() {
+  return vi.mocked(Alert.alert).mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[];
+}
+
+beforeEach(() => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', () => json([]));
+  flags.recurring = false;
+  phoneSays('granted');
+  themeStore.setState({ mode: 'light', resolvedScheme: 'light', contextMode: 'standard' });
+  useAuthStore.setState({
+    user: { id: '22222222-2222-4222-8222-222222222222', role: 'customer', full_name: 'Ana Pérez' } as never,
+    isAuthenticated: true,
+    isLoading: false,
+  });
+});
+
+const RECURRING = 'Viajes recurrentes';
+
+describe('rider profile: Viajes recurrentes', () => {
+  it('is hidden while recurring_rides_enabled is off', async () => {
+    await renderScreen(ProfileScreen);
+    expect(screenText()).toContain(tr('profile.corporate'));
+    expect(queryAllButtons(RECURRING)).toHaveLength(0);
+    expect(screenText()).not.toContain(RECURRING);
+  });
+
+  it('shows while the flag is on', async () => {
+    flags.recurring = true;
+    await renderScreen(ProfileScreen);
+    expect(queryAllButtons(RECURRING).length).toBeGreaterThan(0);
+  });
+});
+
+/** The appearance option with this name (react-native-web: role="radio"). */
+function getRadio(label: string): HTMLElement {
+  const hits = Array.from(document.body.querySelectorAll<HTMLElement>('[role="radio"]')).filter(
+    (el) => el.getAttribute('aria-label') === label,
+  );
+  if (hits.length !== 1) throw new Error(`Expected one option named ${label}, found ${hits.length}`);
+  return hits[0]!;
+}
+
+describe('rider profile: appearance', () => {
+  it('offers Automático, Claro and Oscuro', async () => {
+    await renderScreen(ProfileScreen);
+    expect(getRadio(tr('profile.theme_auto')).getAttribute('aria-checked')).toBe('false');
+    expect(getRadio(tr('profile.theme_light')).getAttribute('aria-checked')).toBe('true');
+    expect(getRadio(tr('profile.theme_dark')).getAttribute('aria-checked')).toBe('false');
+  });
+
+  // That the app then takes the phone's scheme is in themeSync.screen.test.tsx.
+  it('Automático is chosen and remembered', async () => {
+    await renderScreen(ProfileScreen);
+
+    await press(getRadio(tr('profile.theme_auto')));
+
+    expect(themeStore.getState().mode).toBe('system');
+    expect(await AsyncStorage.getItem('@tricigo/theme_mode')).toBe('system');
+    expect(getRadio(tr('profile.theme_auto')).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('Oscuro stays dark whatever the phone says', async () => {
+    await renderScreen(ProfileScreen);
+
+    await press(getRadio(tr('profile.theme_dark')));
+
+    expect(themeStore.getState().mode).toBe('dark');
+    expect(themeStore.getState().resolvedScheme).toBe('dark');
+    themeStore.getState().setSystemScheme('light');
+    expect(themeStore.getState().resolvedScheme).toBe('dark');
+  });
+});
+
+describe('rider settings: SMS alerts', () => {
+  it('says the SMS comes with the notification, not only without connection', async () => {
+    await renderScreen(SettingsScreen);
+    const text = tr('profile.notif_sms_desc');
+    expect(screenText()).toContain(text);
+    expect(text).not.toMatch(/conexi[oó]n/);
+    expect(text).toMatch(/Además de la notificación/);
+  });
+
+});
+
+// TG-150: the driver's button did nothing on Android (it relied on the iOS-only Alert.prompt). The
+// rider's asks with Alert.alert, which works on both. These tests run as Android.
+describe('rider settings: Eliminar cuenta', () => {
+  it('asks first, and confirming deletes the account once', async () => {
+    backend.onPath('/auth/v1/', () => json({}));
+    backend.onFunction('delete-account', () => json({ success: true }));
+    const deletions = () => backend.requests.filter((r) => r.path.startsWith('/functions/v1/delete-account'));
+    await renderScreen(SettingsScreen);
+
+    await press(queryAllButtons(new RegExp(tr('profile.delete_account')))[0]!);
+    expect(Alert.alert).toHaveBeenCalledWith(
+      tr('profile.delete_account_confirm_title'),
+      tr('profile.delete_account_confirm_msg'),
+      expect.any(Array),
+    );
+    expect(deletions()).toHaveLength(0);
+
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]![2] as { style?: string; onPress?: () => Promise<void> }[];
+    await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!());
+    expect(deletions()).toHaveLength(1);
+  });
+});
+
+// TG-73: the switch said "on" while the phone blocked every notification.
+describe('rider settings: notifications blocked by the phone', () => {
+  const PREF = '@tricigo/notifications_enabled';
+  const OPEN_SETTINGS = tr('notifications.open_settings_button');
+  const isOn = () => getSwitch(tr('profile.notifications_toggle')).checked;
+
+  /** The app comes back to the front, as after a visit to the phone's settings. */
+  let backToFront: () => Promise<void>;
+  beforeEach(() => {
+    const listeners = new Set<(state: string) => void>();
+    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    }) as never);
+    backToFront = async () => {
+      await act(async () => listeners.forEach((listener) => listener('active')));
+      await flush();
+    };
+    Linking.openSettings = vi.fn(async () => undefined);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is off, says why and opens the phone settings', async () => {
+    phoneSays('denied');
+    await renderScreen(SettingsScreen);
+
+    expect(isOn()).toBe(false);
+    expect(screenText()).toContain(tr('profile.notif_phone_off'));
+    expect(screenText()).not.toContain(tr('profile.notif_rides'));
+    await press(getButton(OPEN_SETTINGS));
+    expect(Linking.openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('comes back on when the rider returns with the permission', async () => {
+    phoneSays('denied');
+    await renderScreen(SettingsScreen);
+    expect(isOn()).toBe(false);
+    phoneSays('granted');
+    await backToFront();
+
+    expect(isOn()).toBe(true);
+    expect(screenText()).not.toContain(tr('profile.notif_phone_off'));
+    expect(queryAllButtons(OPEN_SETTINGS)).toHaveLength(0);
+  });
+
+  it('stays off when the rider had turned it off', async () => {
+    await AsyncStorage.setItem(PREF, 'false');
+    phoneSays('denied');
+    await renderScreen(SettingsScreen);
+    phoneSays('granted');
+    await backToFront();
+
+    expect(isOn()).toBe(false);
+    expect(screenText()).not.toContain(tr('profile.notif_phone_off'));
+    expect(await AsyncStorage.getItem(PREF)).toBe('false');
+  });
+
+  it('turning it on while blocked offers the phone settings and remembers the choice', async () => {
+    await AsyncStorage.setItem(PREF, 'false');
+    phoneSays('denied');
+    register.mockResolvedValueOnce('denied');
+    await renderScreen(SettingsScreen);
+    await toggle(getSwitch(tr('profile.notifications_toggle')));
+
+    expect(isOn()).toBe(false);
+    const open = lastAlertButtons().find((b) => b.text === OPEN_SETTINGS)!;
+    await act(async () => open.onPress!());
+    expect(Linking.openSettings).toHaveBeenCalledTimes(1);
+
+    phoneSays('granted');
+    await backToFront();
+    expect(isOn()).toBe(true);
+  });
+
+  it('when the phone never asked, the button asks', async () => {
+    phoneSays('undetermined');
+    register.mockImplementationOnce(async () => {
+      phoneSays('granted');
+      return 'registered';
+    });
+    await renderScreen(SettingsScreen);
+    expect(isOn()).toBe(false);
+
+    await press(getButton(tr('notifications.enable_button')));
+
+    expect(Linking.openSettings).not.toHaveBeenCalled();
+    expect(isOn()).toBe(true);
+  });
+
+  it('says nothing when the permission cannot be read', async () => {
+    vi.mocked(Notifications.getPermissionsAsync).mockRejectedValue(new Error('no module'));
+    await renderScreen(SettingsScreen);
+
+    expect(isOn()).toBe(true);
+    expect(screenText()).not.toContain(tr('profile.notif_phone_off'));
+  });
+});

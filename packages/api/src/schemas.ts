@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ValidationError } from './errors';
-import { normalizeCubanPhone } from '@tricigo/utils';
+import { isValidContactPhone, normalizeContactPhone, normalizeCubanPhone } from '@tricigo/utils';
 import type { DisputeReason, TicketCategory } from '@tricigo/types';
 
 /**
@@ -15,7 +15,18 @@ import type { DisputeReason, TicketCategory } from '@tricigo/types';
 type AssertNever<T extends never> = T;
 
 // Base validators
-export const uuidSchema = z.string().uuid('ID inválido');
+// guid(), not uuid(): since zod 4, uuid() only accepts RFC 9562 ids, and the
+// seeded system accounts (…0001 platform, …0099 anonymous) are not. guid() is
+// the 8-4-4-4-12 hex check zod 3's uuid() did.
+export const uuidSchema = z.string().guid('ID inválido');
+// A UTC ("Z") ISO timestamp, as zod 3's datetime() took it: seconds and their
+// fraction optional, offsets and zone-less times rejected. zod 4's datetime()
+// requires the seconds (RFC 3339), so "2026-12-24T15:30Z" needs the second
+// option, which is minute precision only.
+const utcDateTimeSchema = z.union(
+  [z.iso.datetime(), z.iso.datetime({ precision: -1 })],
+  { error: 'Invalid ISO datetime' },
+);
 // Accept any of the three ways a Cuban user types their number — "+53 5/6XXXXXXX",
 // "53 5/6XXXXXXX" (no +) or the bare local "5/6XXXXXXX" — and canonicalize to E.164
 // "+53 5/6XXXXXXX" BEFORE the strict regex runs. Cuban mobiles start with 5 (legacy)
@@ -25,6 +36,13 @@ export const uuidSchema = z.string().uuid('ID inválido');
 export const cubanPhoneSchema = z.preprocess(
   (v) => (typeof v === 'string' ? normalizeCubanPhone(v.trim()) : v),
   z.string().regex(/^\+53[56]\d{7}$/, 'Número cubano inválido (+53 5XXXXXXX o 6XXXXXXX)'),
+);
+
+// The phone of another person (trusted or emergency contact, gift recipient): a Cuban
+// mobile or a number from abroad in E.164. The same rule the forms check (TG-130).
+export const contactPhoneSchema = z.preprocess(
+  (v) => (typeof v === 'string' ? normalizeContactPhone(v) : v),
+  z.string().refine((v) => isValidContactPhone(v), 'Teléfono inválido: escribe un móvil cubano o, si es de otro país, + y el código del país'),
 );
 
 // Demo mode: when EXPO_PUBLIC_DEMO_MODE=true, relax geographic bounds to global
@@ -73,7 +91,7 @@ export const createRideSchema = z.object({
   // inserts the fare without it; the server adds it when the stops go in.
   stops_surcharge_cup: z.number().int().nonnegative().max(1000000).optional(),
   pricing_rule_id: z.string().optional(),
-  scheduled_at: z.string().datetime().optional(),
+  scheduled_at: utcDateTimeSchema.optional(),
   promo_code_id: uuidSchema.optional(),
   discount_amount_cup: z.number().nonnegative().optional(),
   waypoints: z.array(z.object({
@@ -85,7 +103,7 @@ export const createRideSchema = z.object({
   corporate_account_id: uuidSchema.optional(),
   insurance_selected: z.boolean().optional(),
   insurance_premium_cup: z.number().nonnegative().optional(),
-  rider_preferences: z.record(z.unknown()).optional(),
+  rider_preferences: z.record(z.string(), z.unknown()).optional(),
   ride_mode: z.enum(['passenger', 'cargo']).optional(),
   // Ratio of fare to pay via wallet (TriciCoin) vs cash, for mixed payment.
   // 0 = all cash, 1 = all wallet. Defaults to 0 on rides without wallet split.
@@ -96,6 +114,8 @@ export const createRideSchema = z.object({
   // discount is computed server-side (trigger 00347) — not trusted here.
   share_ride: z.boolean().optional(),
   declared_passengers: z.number().int().min(1).max(8).optional(),
+  // The limits of the delivery forms (DELIVERY_MAX_* in @tricigo/utils
+  // deliveryForm.ts); src/__tests__/deliveryLimits.test.ts keeps them equal.
   delivery_details: z.object({
     package_description: z.string().min(1).max(1000),
     recipient_name: z.string().min(1).max(200),
@@ -256,7 +276,7 @@ export const updateProfileSchema = z.object({
   })).max(20).optional(),
   emergency_contact: z.object({
     name: z.string().min(1).max(200),
-    phone: cubanPhoneSchema,
+    phone: contactPhoneSchema,
     relationship: z.string().max(50).optional(),
   }).optional(),
 });
@@ -271,7 +291,7 @@ export const applyReferralSchema = z.object({
 export const addContactSchema = z.object({
   user_id: uuidSchema,
   name: z.string().min(1).max(200),
-  phone: cubanPhoneSchema,
+  phone: contactPhoneSchema,
   // Optional: when present, ride notifications go to email instead of SMS
   // (cost saving, mig 00497). Empty string = SMS fallback (current behavior).
   email: z.string().trim().toLowerCase().email().max(320).optional().or(z.literal('')),

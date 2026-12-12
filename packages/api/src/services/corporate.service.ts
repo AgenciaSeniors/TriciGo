@@ -13,7 +13,7 @@ import type {
   EmployeeReport,
   ServiceTypeSlug,
 } from '@tricigo/types';
-import { logger } from '@tricigo/utils';
+import { corporateAllowsRide, corporateRideKind, logger } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
@@ -392,6 +392,7 @@ export const corporateService = {
     userId: string,
     fareTrc: number,
     serviceType: ServiceTypeSlug,
+    rideMode: 'passenger' | 'cargo' = 'passenger',
   ): Promise<{ valid: boolean; reason?: string }> {
     const supabase = getSupabaseClient();
 
@@ -424,11 +425,14 @@ export const corporateService = {
       }
     }
 
-    // 5. Service type allowed
-    if (account.allowed_service_types.length > 0) {
-      if (!account.allowed_service_types.includes(serviceType)) {
-        return { valid: false, reason: 'SERVICE_TYPE_NOT_ALLOWED' };
-      }
+    // 5. Kind of ride allowed: a delivery counts as 'mensajeria', whatever
+    //    vehicle carries it (TG-9 point 11; the server checks the same, 00722).
+    const ride = { ride_mode: rideMode, service_type: serviceType };
+    if (!corporateAllowsRide(account.allowed_service_types, ride)) {
+      return {
+        valid: false,
+        reason: corporateRideKind(ride) === 'mensajeria' ? 'DELIVERY_NOT_ALLOWED' : 'SERVICE_TYPE_NOT_ALLOWED',
+      };
     }
 
     // 6. Allowed hours

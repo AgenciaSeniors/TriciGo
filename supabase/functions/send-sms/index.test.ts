@@ -101,3 +101,50 @@ describe('send-sms audit log', () => {
     expect(db.logged[0]).toMatchObject({ twilio_sid: 'req-rejected', status: 'failed' });
   });
 });
+
+// TG-85: the delivery code reaches the recipient through this function
+// (notify_delivery_recipient_on_accept → send-sms), with the number as
+// delivery_details holds it. Rows saved before the app (#1354) and the trigger
+// (00717) stored it in international form have 8 digits without +53, and D7 does
+// not deliver those (the two texts of 2026-11-19 came back un_delivered).
+describe('send-sms phone form (TG-85)', () => {
+  const sentTo = () => d7.sendSmsViaD7.mock.calls[0][0];
+
+  it('hands a Cuban number saved without +53 to the provider with +53', async () => {
+    const res = await send({ phone: '50000000', event_type: 'delivery_recipient_notify' });
+    expect(res.status).toBe(200);
+    expect(sentTo()).toBe('+5350000000');
+  });
+
+  it('logs the number it texted, not the one it got', async () => {
+    await send({ phone: ' 5123-4567 ', event_type: 'delivery_recipient_notify' });
+    expect(db.logged).toHaveLength(1);
+    expect(db.logged[0]).toMatchObject({ phone: '+5351234567' });
+  });
+
+  it('adds the + to a Cuban number saved as 53 and 8 digits', async () => {
+    await send({ phone: '5363234567' });
+    expect(sentTo()).toBe('+5363234567');
+  });
+
+  it('takes the separators out of a number from abroad', async () => {
+    await send({ phone: '+1 (305) 555-0142' });
+    expect(sentTo()).toBe('+13055550142');
+  });
+
+  it('leaves a number in international form as it is', async () => {
+    await send({ phone: '+5355512345' });
+    expect(sentTo()).toBe('+5355512345');
+  });
+
+  it('leaves anything else as it came, trimmed', async () => {
+    await send({ phone: ' 5123456 ' });
+    expect(sentTo()).toBe('5123456');
+  });
+
+  it('still refuses a request without a phone', async () => {
+    const res = await send({ phone: '' });
+    expect(res.status).toBe(400);
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+  });
+});

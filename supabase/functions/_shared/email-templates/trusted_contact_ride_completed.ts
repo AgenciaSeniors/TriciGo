@@ -10,7 +10,7 @@
 // data: { contact_name, rider_name }
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, escapeHtml, greeting } from './_layout.ts';
 
 export interface TrustedContactRideCompletedData {
   contact_name: string;
@@ -24,7 +24,6 @@ export const trustedContactRideCompletedSubject = '✅ Llegó a su destino — T
 const SUCCESS_BG = '#F0FDF4';
 
 export function trustedContactRideCompletedHtml(data: TrustedContactRideCompletedData): string {
-  const contact = data.contact_name?.trim() || 'Hola';
   const rider = data.rider_name?.trim() || 'Tu contacto';
 
   const arrivedCard = `
@@ -44,7 +43,7 @@ export function trustedContactRideCompletedHtml(data: TrustedContactRideComplete
 
   const body = `
     <p style="margin: 0 0 16px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      Hola <strong>${escapeHtml(contact)}</strong>,
+      ${greeting(data.contact_name, ',')}
     </p>
     <p style="margin: 0 0 20px;">
       Buenas noticias: el viaje que estabas siguiendo terminó bien.

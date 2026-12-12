@@ -30,13 +30,13 @@ KEY FEATURES
 
 - Ride history: View all your past rides with route details, price, and driver info.
 
-- Flexible payments: Pay with cash or trip credit balance. Your choice.
+- Flexible payments: Pay with cash or TriciCoin, your prepaid ride balance. Your choice.
 
 - Saved places: Save home, work, and frequent locations to book rides faster.
 
 - Split fare: Share the cost with other passengers in real time.
 
-- Trip credits: check your balance and full transaction history.
+- TriciCoin: check your balance and full transaction history.
 
 WHY TRICIGO?
 

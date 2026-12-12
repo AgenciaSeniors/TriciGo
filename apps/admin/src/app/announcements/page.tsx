@@ -9,7 +9,9 @@ import { ANNOUNCEMENT_CTA_TARGETS, getErrorMessage, isValidAnnouncementCta } fro
 import { havanaLocalToUtcIso, utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { contentWindow } from '@/lib/contentWindow';
 import { formatAdminDate } from '@/lib/formatDate';
 
 type FormState = {
@@ -35,7 +37,7 @@ const emptyForm: FormState = {
   starts_at: '',
   ends_at: '',
   priority: 0,
-  notify_on_publish: true,
+  notify_on_publish: false,
 };
 
 const PAGE_SIZE = 20;
@@ -58,6 +60,11 @@ function inputToIso(value: string): string | null {
   }
 }
 
+/** A push to everyone only makes sense for an announcement the apps are showing. */
+function canAnnounce(a: HomeAnnouncement): boolean {
+  return a.is_active && contentWindow(a.starts_at, a.ends_at) === 'open';
+}
+
 export default function AnnouncementsAdminPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
@@ -71,11 +78,8 @@ export default function AnnouncementsAdminPage() {
   const [form, setForm] = useState<FormState>({ ...emptyForm });
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
   const [deleteModalId, setDeleteModalId] = useState<string | null>(null);
-  // ID of the announcement currently queued for a "Notificar ahora" push.
-  // null = no modal open. We hold the full row so the confirmation modal
-  // can preview the title/body before sending to thousands of users.
-  const [notifyTarget, setNotifyTarget] = useState<HomeAnnouncement | null>(null);
-  const [notifying, setNotifying] = useState(false);
+  // The announcement whose push is waiting for confirmation, from "Notificar ahora" or after activating.
+  const [notifyTarget, setNotifyTarget] = useState<{ item: HomeAnnouncement; justPublished: boolean } | null>(null);
 
   const loadItems = useCallback(async () => {
     setLoading(true);
@@ -101,29 +105,17 @@ export default function AnnouncementsAdminPage() {
     setShowForm(false);
   };
 
-  // Fire the "notify on publish" push exactly once — only when the
-  // announcement is active, opted in, and not yet notified. The manual
-  // "Notificar ahora" button (handleNotify) handles re-sends and also
-  // stamps notified_at, so the two paths can't double-fire.
-  const maybeNotifyOnPublish = async (a: HomeAnnouncement) => {
+  // "Notificar al publicar" does not send by itself: activating opens the same confirmation as
+  // "Notificar ahora", with how many people it reaches.
+  const offerNotifyOnPublish = (a: HomeAnnouncement) => {
     if (!a.is_active || !a.notify_on_publish || a.notified_at) return;
-    try {
-      const { targeted } = await notificationService.broadcastToActiveUsers({
-        title: a.title_es,
-        body: a.body_es ?? '',
-        contentType: 'announcement',
-        contentId: a.id,
-      });
-      await announcementService.update(a.id, { notified_at: new Date().toISOString() });
-      showToast('success', t('announcements.toast_auto_notified', {
-        defaultValue: 'Publicado y notificado a {{count}} usuarios',
-        count: targeted,
-      }));
-    } catch {
-      // A notify failure must not undo a successful save.
-      showToast('error', t('announcements.auto_notify_error', {
-        defaultValue: 'Guardado, pero no se pudo enviar la notificación.',
-      }));
+    if (canAnnounce(a)) {
+      setNotifyTarget({ item: a, justPublished: true });
+    } else if (contentWindow(a.starts_at, a.ends_at) === 'upcoming') {
+      showToast('warning', t('audience_confirm.starts_later', {
+        defaultValue: 'Todavía no empieza, así que ahora no se avisa a nadie. Desde el {{when}} puedes hacerlo con «Notificar ahora».',
+        when: formatAdminDate(a.starts_at),
+      }), 8000);
     }
   };
 
@@ -158,7 +150,7 @@ export default function AnnouncementsAdminPage() {
         await announcementService.update(editingId, base);
         showToast('success', t('announcements.toast_updated', { defaultValue: 'Anuncio actualizado' }));
         const prev = items.find((i) => i.id === editingId);
-        await maybeNotifyOnPublish({
+        offerNotifyOnPublish({
           ...(prev as HomeAnnouncement),
           ...base,
           id: editingId,
@@ -167,7 +159,7 @@ export default function AnnouncementsAdminPage() {
       } else {
         const created = await announcementService.create({ ...base, notified_at: null });
         showToast('success', t('announcements.toast_created', { defaultValue: 'Anuncio creado' }));
-        await maybeNotifyOnPublish(created);
+        offerNotifyOnPublish(created);
       }
       resetForm();
       await loadItems();
@@ -204,7 +196,14 @@ export default function AnnouncementsAdminPage() {
   };
 
   const handleNotify = async (a: HomeAnnouncement) => {
-    setNotifying(true);
+    // Again: it can end while the dialog is open.
+    if (!canAnnounce(a)) {
+      setNotifyTarget(null);
+      showToast('warning', t('audience_confirm.ended_meanwhile', {
+        defaultValue: 'Terminó mientras confirmabas, así que no se avisó a nadie.',
+      }), 8000);
+      return;
+    }
     try {
       const { targeted } = await notificationService.broadcastToActiveUsers({
         title: a.title_es,
@@ -212,9 +211,11 @@ export default function AnnouncementsAdminPage() {
         contentType: 'announcement',
         contentId: a.id,
       });
-      // Stamp notified_at so the auto "notify on publish" path won't
-      // double-fire content that was already manually notified.
-      await announcementService.update(a.id, { notified_at: new Date().toISOString() });
+      // Stamp notified_at so publishing again does not offer it. The push already went out: a failed
+      // stamp must not show as a failed send, which would invite sending it twice.
+      await announcementService.update(a.id, { notified_at: new Date().toISOString() }).catch((err: unknown) => {
+        console.warn('[notify] could not stamp notified_at:', getErrorMessage(err));
+      });
       showToast(
         'success',
         targeted > 0
@@ -234,8 +235,6 @@ export default function AnnouncementsAdminPage() {
           ? err.message
           : t('announcements.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
       );
-    } finally {
-      setNotifying(false);
     }
   };
 
@@ -246,8 +245,8 @@ export default function AnnouncementsAdminPage() {
         ? t('announcements.toast_deactivated', { defaultValue: 'Anuncio desactivado' })
         : t('announcements.toast_activated', { defaultValue: 'Anuncio activado' }),
       );
-      // Activating (was inactive) is a "publish" event → maybe auto-notify.
-      if (!a.is_active) await maybeNotifyOnPublish({ ...a, is_active: true });
+      // Activating (was inactive) is a "publish" event → maybe offer the push.
+      if (!a.is_active) offerNotifyOnPublish({ ...a, is_active: true });
       await loadItems();
     } catch (err) {
       showToast('error', getErrorMessage(err));
@@ -477,7 +476,7 @@ export default function AnnouncementsAdminPage() {
                   onChange={(e) => setForm({ ...form, notify_on_publish: e.target.checked })}
                   className="h-4 w-4 rounded border-line"
                 />
-                {t('announcements.notify_on_publish_help', { defaultValue: 'Envía un push a todos al activarlo (una sola vez)' })}
+                {t('announcements.notify_on_publish_help', { defaultValue: 'Al activarlo te dice a cuántas personas llega y te pide confirmar' })}
               </label>
             </Field>
           </div>
@@ -525,12 +524,19 @@ export default function AnnouncementsAdminPage() {
         rowActions={[
           { label: t('announcements.action_edit', { defaultValue: 'Editar' }), onClick: (a) => handleEdit(a) },
           {
-            label: t('announcements.action_toggle', { defaultValue: 'Activar/Desactivar' }),
+            label: t('announcements.action_activate', { defaultValue: 'Activar' }),
+            visible: (a) => !a.is_active,
+            onClick: (a) => void handleToggleActive(a),
+          },
+          {
+            label: t('announcements.action_deactivate', { defaultValue: 'Desactivar' }),
+            visible: (a) => a.is_active,
             onClick: (a) => void handleToggleActive(a),
           },
           {
             label: t('announcements.action_notify', { defaultValue: 'Notificar ahora' }),
-            onClick: (a) => setNotifyTarget(a),
+            visible: canAnnounce,
+            onClick: (a) => setNotifyTarget({ item: a, justPublished: false }),
           },
           {
             label: t('announcements.action_delete', { defaultValue: 'Eliminar' }),
@@ -554,32 +560,18 @@ export default function AnnouncementsAdminPage() {
         onCancel={() => setDeleteModalId(null)}
       />
 
-      <AdminConfirmModal
-        open={!!notifyTarget}
-        title={t('announcements.notify_title', { defaultValue: 'Enviar notificación push' })}
-        message={
-          notifyTarget
-            ? t('announcements.notify_confirm', {
-                defaultValue:
-                  'Se enviará una notificación a todos los usuarios activos en los últimos 30 días con notificaciones habilitadas.\n\nTítulo: "{{title}}"\nCuerpo: "{{body}}"',
-                title: notifyTarget.title_es,
-                body: notifyTarget.body_es ?? '(sin cuerpo)',
-              })
-            : ''
-        }
-        confirmLabel={
-          notifying
-            ? t('announcements.notifying', { defaultValue: 'Enviando…' })
-            : t('announcements.notify_confirm_btn', { defaultValue: 'Enviar' })
-        }
-        onConfirm={async () => {
-          if (notifyTarget && !notifying) {
-            await handleNotify(notifyTarget);
+      <NotifyAllModal
+        notice={
+          notifyTarget && {
+            title: notifyTarget.item.title_es,
+            body: notifyTarget.item.body_es,
           }
+        }
+        justPublished={notifyTarget?.justPublished ?? false}
+        onConfirm={async () => {
+          if (notifyTarget) await handleNotify(notifyTarget.item);
         }}
-        onCancel={() => {
-          if (!notifying) setNotifyTarget(null);
-        }}
+        onCancel={() => setNotifyTarget(null)}
       />
     </div>
   );

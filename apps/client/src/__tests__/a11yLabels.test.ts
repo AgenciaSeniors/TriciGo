@@ -32,6 +32,10 @@ function hidden(attrs: Map<string, ts.JsxAttribute>): boolean {
 
 /** `<Switch>`s without a label, as "file:line". */
 export function unlabelledSwitches(source: string, file: string): string[] {
+  // A file without the text "Switch" cannot hold a `<Switch>` tag, so it is not parsed. The guard reads
+  // every screen of the app; parsing all of them with the TypeScript compiler took 4 to 9 s on a loaded
+  // machine and timed the test out (5 s). About 1 file in 10 mentions Switch.
+  if (!source.includes('Switch')) return [];
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const bad: string[] = [];
   const visit = (n: ts.Node) => {
@@ -81,6 +85,8 @@ describe('a11y labels (QA R5-03, R5-04)', () => {
   it('the guards catch a planted offender', () => {
     expect(unlabelledSwitches('const a = <Switch value={x} />;', 'x.tsx')).toEqual(['x.tsx:1']);
     expect(unlabelledSwitches('const a = <Switch value={x} accessibilityLabel="A" />;', 'x.tsx')).toEqual([]);
+    expect(unlabelledSwitches('const a = (\n  <Switch\n    value={x}\n  />\n);', 'x.tsx')).toEqual(['x.tsx:2']);
+    expect(unlabelledSwitches('const a = <View accessibilityLabel="Switch" />;', 'x.tsx')).toEqual([]);
     expect(unlabelledIconButtons('const a = <Pressable onPress={f}><Ionicons name="close" /></Pressable>;', 'x.tsx')).toEqual(['x.tsx:1']);
     expect(unlabelledIconButtons('const a = <Pressable accessibilityLabel="Cerrar" onPress={f}><Ionicons name="close" /></Pressable>;', 'x.tsx')).toEqual([]);
     expect(unlabelledIconButtons('const a = <Pressable onPress={f}><Ionicons name="close" /><Text>Cerrar</Text></Pressable>;', 'x.tsx')).toEqual([]);

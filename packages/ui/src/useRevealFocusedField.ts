@@ -1,0 +1,110 @@
+import { useEffect, type RefObject } from 'react';
+import { Keyboard, Platform, TextInput, type ScrollView, type View } from 'react-native';
+import { keyboardOverlap, type KeyboardEventLike } from './keyboardInset';
+
+/** Air between the field and the keyboard. */
+const GAP = 12;
+
+/** The part of React Native's host elements used here that its types leave out. */
+interface HostNode {
+  parentElement?: HostNode | null;
+  tagName?: string;
+}
+
+/** A Modal rendered inside `content` is over it, not in it (the driver's cancel reason). */
+function isInModalOf(content: HostNode, field: HostNode): boolean {
+  let node = field.parentElement;
+  while (node && node !== content) {
+    if (node.tagName?.includes('ModalHostView')) return true;
+    node = node.parentElement;
+  }
+  return false;
+}
+
+/** A keyboard on screen. The measures answer later: by then it may have closed. */
+export interface ShownKeyboard {
+  event: KeyboardEventLike;
+  /** False once it closed, opened again, or the listener stopped. */
+  isUp: () => boolean;
+}
+
+/** iOS: calls `onShown` every time the keyboard is up. Returns how to stop. */
+export function onKeyboardShown(onShown: (keyboard: ShownKeyboard) => void): () => void {
+  let latest = 0;
+  const gone = () => {
+    latest += 1;
+  };
+  const subscriptions = [
+    Keyboard.addListener('keyboardDidShow', (event) => {
+      const mine = ++latest;
+      onShown({ event, isUp: () => mine === latest });
+    }),
+    Keyboard.addListener('keyboardWillHide', gone),
+    Keyboard.addListener('keyboardDidHide', gone),
+  ];
+  return () => {
+    gone();
+    subscriptions.forEach((s) => s.remove());
+  };
+}
+
+/**
+ * Calls `found` when the field being typed in is inside `content`, with where it
+ * is in it. Every mounted screen hears the keyboard, the ones under this one too.
+ */
+export function withFocusedField(
+  keyboard: ShownKeyboard,
+  content: View | null,
+  found: (top: number, height: number, isCurrent: () => boolean) => void,
+): void {
+  const field = TextInput.State.currentlyFocusedInput();
+  // measureLayout also answers for a field of a Modal, with its place in the Modal.
+  if (!field || !content || isInModalOf(content as HostNode, field as HostNode)) return;
+  const isCurrent = () => keyboard.isUp() && TextInput.State.currentlyFocusedInput() === field;
+  field.measureLayout(
+    content,
+    (_x, top, _width, height) => {
+      if (isCurrent()) found(top, height, isCurrent);
+    },
+    () => {},
+  );
+}
+
+/** Scrolls until the field being typed in, and `gap` points under it, are above the keyboard. */
+export function revealFocusedField(
+  keyboard: ShownKeyboard,
+  scroll: ScrollView | null,
+  content: View | null,
+  gap = GAP,
+): void {
+  if (!scroll || !content) return;
+  withFocusedField(keyboard, content, (top, height, isCurrent) => {
+    content.measureInWindow((_cx, contentTop) => {
+      // The ScrollView ref is its host view, which its type leaves out.
+      (scroll as unknown as View).measureInWindow((_sx, listTop) => {
+        if (!isCurrent()) return;
+        const covered = keyboardOverlap(keyboard.event, contentTop + top + height + gap);
+        // A field taller than the room left keeps its start in view.
+        const move = Math.min(covered, contentTop + top - listTop);
+        if (move > 0) scroll.scrollTo({ y: listTop - contentTop + move, animated: true });
+      });
+    });
+  });
+}
+
+/**
+ * iOS: once the keyboard is up, the whole field being typed in is above it.
+ *
+ * `automaticallyAdjustKeyboardInsets` makes the room, but it brings only the line
+ * with the cursor into view, once: the next lines of a longer text were typed
+ * behind the keyboard (TG-150). `contentRef` is the form, inside the ScrollView.
+ */
+export function useRevealFocusedField(
+  scrollRef: RefObject<ScrollView | null>,
+  contentRef: RefObject<View | null>,
+): void {
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    return onKeyboardShown((keyboard) => revealFocusedField(keyboard, scrollRef.current, contentRef.current));
+  }, [scrollRef, contentRef]);
+}
