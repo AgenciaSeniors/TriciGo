@@ -63,7 +63,7 @@ export function BookingStopRows({
   return (
     <>
       {namedStops(waypoints).map((stop, i) => {
-        const label = t('ride.stop_n', { n: i + 1, defaultValue: `Parada ${i + 1}` });
+        const label = t('ride.stop_n', { n: i + 1 });
         return (
           <React.Fragment key={`${stop.draftIndex}-${stop.address}`}>
             <View
@@ -86,7 +86,7 @@ export function BookingStopRows({
               <Pressable
                 onPress={() => onRemove(stop.draftIndex)}
                 accessibilityRole="button"
-                accessibilityLabel={t('ride.remove_stop_n', { n: i + 1, defaultValue: `Quitar parada ${i + 1}` })}
+                accessibilityLabel={t('ride.remove_stop_n', { n: i + 1 })}
                 hitSlop={4}
                 style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
               >
@@ -111,58 +111,16 @@ export function AddStopRow({ onPress }: { onPress: () => void }) {
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={t('ride.add_stop', { defaultValue: 'Agregar parada' })}
-        style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingHorizontal: 12,
-          minHeight: 44,
-          backgroundColor: pressed ? '#FFF5F0' : undefined,
-        })}
       >
-        <Ionicons name="add" size={16} color={colors.brand.orange} style={{ marginLeft: -3, marginRight: 7 }} />
-        <Text variant="bodySmall" style={{ color: colors.brand.orange, fontWeight: '600' }}>
-          {t('ride.add_stop', { defaultValue: 'Agregar parada' })}
-        </Text>
+        {({ pressed }) => (
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, minHeight: 44, backgroundColor: pressed ? '#FFF5F0' : '#fff' }}>
+            <Ionicons name="add" size={16} color={colors.brand.orange} style={{ marginLeft: -3, marginRight: 7 }} />
+            <Text variant="bodySmall" style={{ color: colors.brand.orange, fontWeight: '600' }}>
+              {t('ride.add_stop', { defaultValue: 'Agregar parada' })}
+            </Text>
+          </View>
+        )}
       </Pressable>
     </>
-  );
-}
-
-/**
- * What the stops add to the fare (TG-87), as the estimate carries it: the
- * detour surcharge the server adds when it inserts the stops, from the same
- * formula (00633, preview_stops_surcharge). It is part of the fare shown, not
- * on top of it. Nothing without a surcharge or without stops in the draft.
- */
-export function stopsFareShareCup(
-  estimate: { stops_surcharge_cup?: number } | null | undefined,
-  waypoints: ReadonlyArray<DraftStop>,
-): number | null {
-  const cup = estimate?.stops_surcharge_cup ?? 0;
-  if (!(cup > 0) || namedStops(waypoints).length === 0) return null;
-  return cup;
-}
-
-export function StopsFareLine({
-  estimate,
-  waypoints,
-  format,
-}: {
-  estimate: { stops_surcharge_cup?: number } | null | undefined;
-  waypoints: ReadonlyArray<DraftStop>;
-  /** The screen's fare format (CUP, or TRC when paying with TriciCoin). */
-  format: (cup: number) => string;
-}) {
-  const { t } = useTranslation('rider');
-  const cup = stopsFareShareCup(estimate, waypoints);
-  if (cup == null) return null;
-  return (
-    <Text variant="caption" color="secondary" testID="booking-stops-fare" style={{ marginTop: 4 }}>
-      {t('ride.fare_stops_line', {
-        count: namedStops(waypoints).length,
-        amount: format(cup),
-        defaultValue: 'Incluye las paradas: +{{amount}}',
-      })}
-    </Text>
   );
 }

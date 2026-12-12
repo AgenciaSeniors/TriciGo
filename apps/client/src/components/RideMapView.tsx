@@ -59,6 +59,8 @@ interface RideMapViewProps {
   driverHeading?: number | null;
   routeCoordinates?: GeoPoint[] | null;
   waypointLocations?: GeoPoint[];
+  /** Original stop numbers when completed stops are omitted. */
+  waypointNumbers?: number[];
   /** Status per waypoint (same order as waypointLocations). Used to
    *  drive the StopMarker pulse: the first 'current' one pulses. */
   waypointStatuses?: Array<'pending' | 'current' | 'completed'>;
@@ -174,6 +176,7 @@ function RideMapViewInner({
   driverHeading,
   routeCoordinates,
   waypointLocations,
+  waypointNumbers,
   waypointStatuses,
   nearbyVehicles,
   driverMarkerOpacity = 1,
@@ -1332,7 +1335,7 @@ function RideMapViewInner({
               coordinate={toCoord(wp)}
             >
               <StopMarker
-                index={idx + 1}
+                index={waypointNumbers?.[idx] ?? idx + 1}
                 status={status}
                 size={36}
                 mode={isDark ? 'dark' : 'light'}

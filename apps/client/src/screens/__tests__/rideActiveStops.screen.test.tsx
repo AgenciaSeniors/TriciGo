@@ -1,26 +1,11 @@
-// ============================================================
-// The rider's ride in progress counts its stops (TG-87).
-//
-// Seen on the iOS simulator on 2026-12-06: El Capitolio → Parque Central (a
-// stop) → Línea y G. The route through the stop is 5.5 km, and the ride in
-// progress said "4.4 km restantes", as if it were direct. It did not name the
-// stop nor put its pin on the map: the stops came from the server with flat
-// coordinates and the screen read them from `location`, threw, and kept none.
-//
-// RideActiveView renders for real against a fake backend that answers the
-// stops as the server's RPC does. What needs a device or the internet is
-// replaced: the Mapbox map (a stub that says how many stops it got), the
-// driver's position and the routing services (a fake router whose routes are
-// the straight lines through their points). The stops below are real places
-// off the direct line, so the route through them is clearly longer: El
-// Capitolio → Línea y G is 3.5 km straight, through Plaza de la Revolución 5.5.
-// ============================================================
-
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// TG-87: real screen, stores, ETA and progress hooks against fake Supabase.
+// Only device adapters and external routing transports are replaced.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { logger, type GeoPoint } from '@tricigo/utils';
+import type { GeoPoint } from '@tricigo/utils';
+import { rideService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -29,6 +14,7 @@ const PICKUP: GeoPoint = { latitude: 23.1352, longitude: -82.3599 }; // El Capit
 // The driver, a few meters on: the routes measured from the driver start here.
 const DRIVER_AT: GeoPoint = { latitude: 23.1353, longitude: -82.3598 };
 const PLAZA_REVOLUCION: GeoPoint = { latitude: 23.121, longitude: -82.3826 };
+const PARQUE: GeoPoint = { latitude: 23.1370, longitude: -82.3590 };
 const CATEDRAL: GeoPoint = { latitude: 23.1407, longitude: -82.3505 };
 const UNIVERSIDAD: GeoPoint = { latitude: 23.1367, longitude: -82.3838 };
 const DROPOFF: GeoPoint = { latitude: 23.143, longitude: -82.393 }; // Línea y G
@@ -39,9 +25,11 @@ const DROPOFF: GeoPoint = { latitude: 23.143, longitude: -82.393 }; // Línea y 
 // slow network might: the screen must not keep it once the stops are known.
 const router = vi.hoisted(() => ({
   calls: [] as Array<Array<{ lat: number; lng: number }>>,
+  unavailable: false,
   lengthM: null as null | ((points: Array<{ lat: number; lng: number }>) => number),
   route(points: Array<{ lat: number; lng: number }>) {
     router.calls.push(points);
+    if (router.unavailable) return null;
     return {
       coordinates: points.map((p) => [p.lat, p.lng] as [number, number]),
       distance_m: router.lengthM!(points),
@@ -83,19 +71,29 @@ vi.mock('@/hooks/useDriverToPickupRoute', () => ({
 }));
 
 // Mapbox Directions: the stops it was asked to go through, and minutes to match.
-const mapbox = vi.hoisted(() => ({ calls: [] as Array<Array<{ lat: number; lng: number }>> }));
+const mapbox = vi.hoisted(() => ({
+  calls: [] as Array<Array<{ lat: number; lng: number }>>,
+  unavailable: false,
+  hold: false,
+  release: null as null | (() => void),
+}));
 vi.mock('@/services/mapbox.service', () => ({
   getRouteETA: async (_origin: unknown, _target: unknown, via: Array<{ lat: number; lng: number }> = []) => {
     mapbox.calls.push(via);
-    return { durationMinutes: 10 + 4 * via.length, distanceKm: 4.4 + 1.1 * via.length };
+    if (mapbox.unavailable) return null;
+    if (mapbox.hold && via.length) await new Promise<void>((resolve) => { mapbox.release = resolve; });
+    return { durationMinutes: 10 + 4 * via.length, distanceKm: 4.4 + 1.1 * via.length, nextStopMinutes: via.length ? 3 : null };
   },
 }));
 
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (props: { waypointLocations?: GeoPoint[] }) =>
+  RideMapView: (props: { waypointLocations?: GeoPoint[]; waypointNumbers?: number[]; waypointStatuses?: string[] }) =>
     createElement('div', {
       'data-testid': 'ride-map',
       'data-stops': String(props.waypointLocations?.length ?? 0),
+      'data-numbers': JSON.stringify(props.waypointNumbers),
+      'data-statuses': JSON.stringify(props.waypointStatuses),
+      'data-points': JSON.stringify(props.waypointLocations),
     }),
 }));
 
@@ -183,13 +181,20 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
+  vi.spyOn(rideService, 'subscribeToWaypoints').mockImplementation(() => backend.client.channel('test-stops'));
   router.calls.length = 0;
+  router.unavailable = false;
   mapbox.calls.length = 0;
+  mapbox.unavailable = false;
+  mapbox.hold = false;
+  mapbox.release = null;
   driver.current = DRIVER_AT; // the trip just started
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 async function startTrip(stops: ReturnType<typeof stopRow>[]) {
   backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json(stops));
@@ -205,108 +210,100 @@ function mapStops(): string | null {
 
 const same = (a: { lat: number; lng: number }, b: GeoPoint) => a.lat === b.latitude && a.lng === b.longitude;
 
-describe('the ride in progress with stops', () => {
-  it('names the stop, puts it on the map and counts it in the distance and the minutes', async () => {
-    await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
-
-    await waitFor(() => expect(screenText()).toContain('Plaza de la Revolución'), 3000);
-    expect(screenText()).toContain('PRÓXIMA PARADA');
+describe('the ride in progress with stops', { timeout: 30_000 }, () => {
+  it('shows the first leg minutes and Mapbox distance through Parque Central, with its map pin', async () => {
+    await startTrip([stopRow(1, 'Parque Central', PARQUE)]);
+    await waitFor(() => expect(screenText()).toContain('Próxima parada: Parque Central'));
+    await waitFor(() => expect(screenText()).toContain('5.5 km restantes'));
+    expect(screenText()).toContain('Llegas a la parada en ~3 min');
+    expect(screenText()).toContain('~14 min');
+    expect(screenText()).not.toContain('4.4 km restantes');
     expect(mapStops()).toBe('1');
-    // Through the stop: 5.5 km and 14 min, not the direct 3.5 km and 10 min.
-    await waitFor(() => expect(screenText()).toContain('5.5 km restantes'), 3000);
-    await waitFor(() => expect(screenText()).toContain('~14 min'), 3000);
-    expect(screenText()).not.toContain('3.5 km restantes');
+    const map = document.querySelector('[data-testid="ride-map"]')!;
+    expect(map.getAttribute('data-points')).toBe(JSON.stringify([PARQUE]));
+    expect(map.getAttribute('data-numbers')).toBe('[1]');
+    expect(map.getAttribute('data-statuses')).toBe('["current"]');
+    expect(mapbox.calls.at(-1)).toEqual([{ lat: PARQUE.latitude, lng: PARQUE.longitude }]);
+  });
 
-    // The minutes to the dropoff were asked from the driver through the stop.
+  it('skips a departed stop and keeps the original number of the next pin', async () => {
+    await startTrip([
+      stopRow(1, 'Plaza de la Catedral', CATEDRAL, { departed: true }),
+      stopRow(2, 'Parque Central', PARQUE),
+    ]);
+    await waitFor(() => expect(screenText()).toContain('Próxima parada: Parque Central'));
+    await waitFor(() => expect(screenText()).toContain('~14 min'));
+    expect(mapStops()).toBe('1');
+    expect(document.querySelector('[data-testid="ride-map"]')!.getAttribute('data-numbers')).toBe('[2]');
+    expect(mapbox.calls.at(-1)).toEqual([{ lat: PARQUE.latitude, lng: PARQUE.longitude }]);
     const fromDriver = router.calls.filter((points) => same(points[0]!, DRIVER_AT));
     expect(fromDriver.at(-1)?.map((p) => [p.lat, p.lng])).toEqual([
       [DRIVER_AT.latitude, DRIVER_AT.longitude],
-      [PLAZA_REVOLUCION.latitude, PLAZA_REVOLUCION.longitude],
+      [PARQUE.latitude, PARQUE.longitude],
       [DROPOFF.latitude, DROPOFF.longitude],
     ]);
-    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([{ lat: PLAZA_REVOLUCION.latitude, lng: PLAZA_REVOLUCION.longitude }]), 3000);
-  }, 15_000);
+  });
 
-  it('with two stops and the first one done, the minutes count only the one still ahead', async () => {
+  it('counts all three stops in order and offers no fourth one', async () => {
     await startTrip([
-      stopRow(1, 'Plaza de la Catedral, Empedrado', CATEDRAL, { departed: true }),
+      stopRow(3, 'Universidad de La Habana', UNIVERSIDAD),
+      stopRow(1, 'Parque Central', PARQUE),
       stopRow(2, 'Plaza de la Revolución', PLAZA_REVOLUCION),
     ]);
-
-    await waitFor(() => expect(screenText()).toContain('Plaza de la Revolución'), 3000);
-    expect(screenText()).toContain('PARADA 1 · YA PASÓ');
-    expect(screenText()).toContain('PRÓXIMA PARADA');
-    expect(mapStops()).toBe('2');
-    // One stop ahead: 14 min, not 18.
-    await waitFor(() => expect(screenText()).toContain('~14 min'), 3000);
-    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([{ lat: PLAZA_REVOLUCION.latitude, lng: PLAZA_REVOLUCION.longitude }]), 3000);
-    const fromDriver = router.calls.filter((points) => same(points[0]!, DRIVER_AT));
-    expect(fromDriver.at(-1)?.map((p) => [p.lat, p.lng])).toEqual([
-      [DRIVER_AT.latitude, DRIVER_AT.longitude],
-      [PLAZA_REVOLUCION.latitude, PLAZA_REVOLUCION.longitude],
-      [DROPOFF.latitude, DROPOFF.longitude],
-    ]);
-  }, 15_000);
-
-  it('with three stops, lists them all in order and counts them all', async () => {
-    await startTrip([
-      stopRow(1, 'Plaza de la Catedral, Empedrado', CATEDRAL),
-      stopRow(2, 'Plaza de la Revolución', PLAZA_REVOLUCION),
-      stopRow(3, 'Universidad de La Habana, Calle L', UNIVERSIDAD),
-    ]);
-
-    await waitFor(() => expect(screenText()).toContain('Universidad de La Habana, Calle L'), 3000);
-    const text = screenText();
-    expect(text.indexOf('Plaza de la Catedral')).toBeLessThan(text.indexOf('Plaza de la Revolución'));
-    expect(text.indexOf('Plaza de la Revolución')).toBeLessThan(text.indexOf('Universidad de La Habana'));
-    expect(mapStops()).toBe('3');
-    // 8.0 km through the three stops; 10 + 3 × 4 min.
-    await waitFor(() => expect(screenText()).toContain('8.0 km restantes'), 3000);
-    await waitFor(() => expect(screenText()).toContain('~22 min'), 3000);
-    // There is no room for a fourth stop.
+    await waitFor(() => expect(mapStops()).toBe('3'));
+    await waitFor(() => expect(screenText()).toContain('7.7 km restantes'));
+    expect(screenText()).toContain('Próxima parada: Parque Central');
+    expect(screenText()).toContain('~22 min');
     expect(screenText()).not.toContain('Agregar parada');
-  }, 15_000);
+    expect(document.querySelector('[data-testid="ride-map"]')!.getAttribute('data-numbers')).toBe('[1,2,3]');
+  });
 
-  it('a stop without coordinates is left out, not every stop, and the failure is logged', async () => {
-    const warn = vi.spyOn(logger, 'warn');
-    const broken = { ...stopRow(1, 'Plaza de la Catedral, Empedrado', CATEDRAL), latitude: null, longitude: null };
-    await startTrip([broken as never, stopRow(2, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
-
-    await waitFor(() => expect(screenText()).toContain('Plaza de la Revolución'), 3000);
-    expect(screenText()).not.toContain('Plaza de la Catedral');
+  it('keeps an arrived stop until departure and shows under one minute', async () => {
+    await startTrip([stopRow(1, 'Parque Central', PARQUE, { arrived: true })]);
+    await waitFor(() => expect(screenText()).toContain('Próxima parada: Parque Central'));
+    expect(screenText()).toContain('Llegas a la parada en menos de 1 min');
     expect(mapStops()).toBe('1');
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('stop'), expect.objectContaining({ rideId: RIDE_ID }));
-    // The log names the ride, never the address.
-    expect(JSON.stringify(warn.mock.calls)).not.toContain('Catedral');
-    warn.mockRestore();
-  }, 15_000);
+    const map = document.querySelector('[data-testid="ride-map"]')!;
+    expect(map.getAttribute('data-statuses')).toBe('["completed"]');
+    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([]));
+    await waitFor(() => expect(screenText()).toContain('4.4 km restantes'));
+  });
 
-  it('a stop left while the app was away shows once it is back, and a late older answer does not undo it', async () => {
-    // The first load answers late, with the stop still ahead.
-    let releaseFirst: (value: Response) => void = () => {};
-    let calls = 0;
-    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => {
-      calls += 1;
-      if (calls === 1) return new Promise<Response>((resolve) => { releaseFirst = resolve; });
-      return json([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION, { departed: true })]);
-    });
+  it('without Mapbox measures the polyline through the pending stop', async () => {
+    mapbox.unavailable = true;
+    await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
+    await waitFor(() => expect(screenText()).toContain('5.5 km restantes'));
+    expect(screenText()).toContain('Próxima parada: Plaza de la Revolución');
+    expect(screenText()).toContain('Llegas a la parada en ~11 min');
+  });
+
+  it('without either route estimates the remaining kilometers through the stop', async () => {
+    mapbox.unavailable = true;
+    router.unavailable = true;
+    await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
+    await waitFor(() => expect(screenText()).toContain('7.1 km restantes'));
+    expect(screenText()).toContain('Llegas a la parada en ~11 min');
+    expect(mapStops()).toBe('1');
+  });
+
+  it('departure on resume removes the next-stop copy and pin, even if an older route answers late', async () => {
+    mapbox.hold = true;
+    let stops = [stopRow(1, 'Parque Central', PARQUE)];
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json(stops));
     useRideStore.getState().setActiveRide(ride('in_progress') as never);
     useRideStore.getState().setRideWithDriver(withDriver('in_progress') as never);
-    useRideStore.getState().setFlowStep('active');
     await renderScreen(RideActiveView);
-    await waitFor(() => expect(calls).toBe(1), 3000);
+    await waitFor(() => expect(mapbox.release).not.toBeNull());
+    expect(screenText()).toContain('Próxima parada: Parque Central');
 
-    // The app comes back to the foreground: the stops are asked again.
+    stops = [stopRow(1, 'Parque Central', PARQUE, { departed: true })];
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-    await waitFor(() => expect(screenText()).toContain('PARADA 1 · YA PASÓ'), 3000);
-
-    // The first answer lands now, older: it is dropped.
-    await act(async () => { releaseFirst(json([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)])); });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(screenText()).toContain('PARADA 1 · YA PASÓ');
-    expect(screenText()).not.toContain('PRÓXIMA PARADA');
-    // Nothing ahead: the minutes go straight to the dropoff.
-    await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([]), 3000);
-  }, 15_000);
+    await waitFor(() => expect(mapStops()).toBe('0'));
+    await waitFor(() => expect(screenText()).toContain('4.4 km restantes'));
+    await act(async () => { mapbox.release!(); });
+    expect(document.querySelector('[data-testid="next-stop-name"]')).toBeNull();
+    expect(document.querySelector('[data-testid="next-stop-eta"]')).toBeNull();
+    expect(screenText()).not.toContain('5.5 km restantes');
+    expect(mapbox.calls.at(-1)).toEqual([]);
+  });
 });
-

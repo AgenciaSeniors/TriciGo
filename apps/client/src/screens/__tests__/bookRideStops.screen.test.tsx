@@ -5,7 +5,7 @@
 // stop picked in "Lugares populares") → Línea y G. The address card showed
 // only the pickup and the destination; the stop was saved as "Paseo del Prado,
 // Habana", without its name; "Agregar parada" sat under every vehicle and the
-// passenger counter; and the stop added 164 CUP without a line saying so.
+// passenger counter. Fare breakdown copy belongs to TG-106.
 //
 // Everything below the screen is real (stores, useRide, rideService, the
 // estimate and createRide) against a fake backend that answers over HTTP; the
@@ -15,7 +15,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -109,7 +109,7 @@ async function addParqueCentral() {
   await waitFor(() => getButton('Solicitar viaje Triciclo · 1,414 CUP'));
 }
 
-describe('booking a ride with a stop', () => {
+describe('booking a ride with a stop', { timeout: 30_000 }, () => {
   it('"Agregar parada" is next to the addresses, before the vehicles, with its "+" on the same line', async () => {
     await tripToHotelNacional();
 
@@ -122,9 +122,12 @@ describe('booking a ride with a stop', () => {
     // One row: the icon and the words in the same button.
     expect(add.querySelector('[data-icon="Ionicons:add"]')).not.toBeNull();
     expect(add.textContent).toBe('Agregar parada');
+    const row = add.querySelector('[data-icon="Ionicons:add"]')!.parentElement!;
+    expect(row.style.flexDirection).toBe('row');
+    expect(row.style.minHeight).toBe('44px');
   }, 30000);
 
-  it('shows the stop with its name in the address card, says what it adds and books it', async () => {
+  it('shows the stop with its name between pickup and destination and books that name', async () => {
     await tripToHotelNacional();
     await addParqueCentral();
 
@@ -136,9 +139,9 @@ describe('booking a ride with a stop', () => {
     const destination = getByText('Hotel Nacional, Calle O esq. 21, Vedado');
     expect(stopRow.compareDocumentPosition(destination) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // The price says what the stop adds, inside the fare shown.
-    expect(screenText()).toContain('1,414 CUP');
-    expect(screenText()).toContain(`Incluye la parada: +${STOP_SURCHARGE_CUP} CUP`);
+    const pickup = getByText('Prado e/ Dragones y San José, Centro Habana');
+    expect(pickup.compareDocumentPosition(stopRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('[data-testid="booking-stops-fare"]')).toBeNull();
 
     await press(getButton('Solicitar viaje Triciclo · 1,414 CUP'));
     await waitFor(() => getByText('Buscando conductor cercano…'));
@@ -154,34 +157,14 @@ describe('booking a ride with a stop', () => {
     ]);
   }, 30000);
 
-  it('while a stop change is being priced, the line does not pair the new stops with the old amount', async () => {
-    await tripToHotelNacional();
-    await addParqueCentral();
-    expect(screenText()).toContain(`Incluye la parada: +${STOP_SURCHARGE_CUP} CUP`);
-
-    // The server's answer for two stops is held.
-    let release: (value: Response) => void = () => {};
-    backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => new Promise<Response>((resolve) => { release = resolve; }));
-    await press(getButton('Agregar parada'));
-    await waitFor(() => getByText('Lugares populares'));
-    await press(getByText('Malecón'));
-    await waitFor(() => expect(document.querySelector('[data-testid="booking-stop-2"]')).not.toBeNull());
-
-    expect(screenText()).not.toContain('Incluye las 2 paradas');
-    expect(screenText()).not.toContain('Incluye la parada');
-
-    release(json(300));
-    await waitFor(() => expect(screenText()).toContain('Incluye las 2 paradas: +300 CUP'));
-  }, 30000);
-
-  it('removing the stop takes it out of the card and the price', async () => {
+  it('removing the stop takes it out of the address card', async () => {
     await tripToHotelNacional();
     await addParqueCentral();
 
     await press(getButton('Quitar parada 1'));
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
     expect(document.querySelector('[data-testid="booking-stop-1"]')).toBeNull();
-    expect(screenText()).not.toContain('Incluye la parada');
+    expect(document.querySelector('[data-testid="booking-stops-fare"]')).toBeNull();
   }, 30000);
 
   it('a stop search left without a pick does not use up a stop', async () => {
@@ -205,5 +188,11 @@ describe('booking a ride with a stop', () => {
     expect(document.querySelector('[data-testid="booking-stop-1"]')?.textContent).toContain(PARQUE_CENTRAL);
     expect(document.querySelector('[data-testid="booking-stop-2"]')?.textContent).toContain('Malecón y Crespo');
     expect(useRideStore.getState().draft.waypoints.filter((wp) => !wp.address)).toHaveLength(0);
+
+    await press(getButton('Agregar parada'));
+    await waitFor(() => getByText('Lugares populares'));
+    await press(getByText('Plaza de la Revolución'));
+    await waitFor(() => expect(document.querySelector('[data-testid="booking-stop-3"]')).not.toBeNull());
+    expect(document.querySelector('[role="button"][aria-label="Agregar parada"]')).toBeNull();
   }, 30000);
 });

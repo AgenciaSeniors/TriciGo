@@ -112,16 +112,19 @@ vi.mock('@/hooks/useDriverToPickupRoute', () => ({
   useDriverToPickupRoute: () => null,
 }));
 
-// Mapbox Directions: minutes to whichever end the screen asked for, through the stops.
+// Mapbox supplies minutes here; dropoff distance is deliberately absent.
+// The progress tests below control the polyline and the driver's movement.
+// A fixed 4.6/9 km placeholder would now override their measured distances.
+// TG-87 covers Directions distance with a complete response in rideActiveStops.
 vi.mock('@/services/mapbox.service', () => ({
   getRouteETA: async (_origin: unknown, target: { lat: number; lng: number }, stops: unknown[] = []) => {
     const toPickup = Math.abs(target.lng - PICKUP.longitude) < 1e-9;
     if (stops.length > 0) {
       const minutes = await mapbox.viaStop();
-      return minutes === null ? null : { durationMinutes: minutes, distanceKm: 9 };
+      return minutes === null ? null : { durationMinutes: minutes };
     }
     if (toPickup) return { durationMinutes: mapbox.toPickupMin, distanceKm: 0.4 };
-    return mapbox.toDropoffMin === null ? null : { durationMinutes: mapbox.toDropoffMin, distanceKm: 4.6 };
+    return mapbox.toDropoffMin === null ? null : { durationMinutes: mapbox.toDropoffMin };
   },
 }));
 
