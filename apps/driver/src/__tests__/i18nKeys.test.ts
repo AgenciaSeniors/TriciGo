@@ -17,6 +17,7 @@ import { checkDefaults, checkStrings, checkUses, scanApp, type Dict, type Resour
 const KEY_MODULES: Record<string, string> = {
   'src/hooks/finishRidePhase.ts': 'driver', // key, shown by useFinishRide's screens with the driver t
   'src/hooks/useEmailConfirmation.ts': 'common', // errorKey, shown by the home and profile screens
+  'src/utils/offerVehicle.ts': 'driver', // labelKey, read by the offer card's picture
   'src/utils/waitReading.ts': 'driver', // key, shown by WaitTimer with the driver t
 };
 

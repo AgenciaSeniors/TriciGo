@@ -261,6 +261,54 @@ function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   return promise;
 }
 
+// ─── Riders the server already told us about (TG-96) ───
+// The driver chat opens with the name the trip screen loaded, also with no connection. They are
+// one account's: two drivers can share a phone, and after A signs out B must not see the name or
+// the photo of a passenger only A could see. So the riders belong to the account that asked
+// (the session when the call started), a read gives them only to that account, the app empties
+// them on sign-out (forgetKnownRiders, in the driver's SIGNED_OUT handler), and an answer that
+// arrives after a sign-out or an account change is dropped: `_knownRidersEpoch` moves on each one.
+
+/** What identifies the rider of a ride on the driver's screens. */
+export interface KnownRider {
+  customer_id: string;
+  rider_name: string;
+  rider_avatar_url: string | null;
+  rider_rating: number;
+}
+
+const _knownRiders = new Map<string, KnownRider>();
+let _knownRidersOwner: string | null = null;
+let _knownRidersEpoch = 0;
+const KNOWN_RIDERS_MAX = 20;
+
+function forgetKnownRiders(): void {
+  _knownRiders.clear();
+  _knownRidersOwner = null;
+  _knownRidersEpoch += 1;
+}
+
+/** `epoch` is `_knownRidersEpoch` when the call that learned the rider started. */
+function rememberRider(ownerId: string, epoch: number, rideId: string, rider: KnownRider): void {
+  if (epoch !== _knownRidersEpoch) return; // asked before a sign-out or an account change
+  if (_knownRidersOwner !== ownerId) {
+    // Another account signed in without a sign-out: the previous one's riders go, and so do its
+    // answers still on the way (the epoch moves).
+    if (_knownRidersOwner !== null) forgetKnownRiders();
+    _knownRidersOwner = ownerId;
+  }
+  _knownRiders.delete(rideId);
+  _knownRiders.set(rideId, rider);
+  if (_knownRiders.size > KNOWN_RIDERS_MAX) {
+    _knownRiders.delete(_knownRiders.keys().next().value as string);
+  }
+}
+
+function knownRiderFor(viewerId: string | null | undefined, rideId: string): KnownRider | null {
+  if (!viewerId || viewerId !== _knownRidersOwner) return null;
+  return _knownRiders.get(rideId) ?? null;
+}
+
 /** One row of the get_my_split_invites RPC (migration 00616). */
 interface SplitInviteRow {
   id: string;
@@ -1522,11 +1570,28 @@ export const rideService = {
   },
 
   /**
+   * The rider of a ride that getRideWithRider already answered for, without asking again: the
+   * chat opens with the name the trip screen has, also with no connection (TG-96). Only for the
+   * account that loaded it: `viewerId` is the signed-in user, and any other account gets null.
+   */
+  getKnownRider(rideId: string, viewerId: string | null | undefined): KnownRider | null {
+    return knownRiderFor(viewerId, rideId);
+  },
+
+  /** Empty the riders getRideWithRider remembered. The driver app calls it on sign-out. */
+  forgetKnownRiders(): void {
+    forgetKnownRiders();
+  },
+
+  /**
    * Get a ride with rider details (for driver display).
    * Joins user info + customer_profiles for name, avatar, and rating.
    */
   async getRideWithRider(rideId: string): Promise<RideWithRider | null> {
     const supabase = getSupabaseClient();
+    // Which account this call may remember the rider for, and when it started (see rememberRider).
+    const epoch = _knownRidersEpoch;
+    const ownerId = await currentCallerId(supabase);
 
     const { data: ride, error: rideError } = await supabase
       .from('rides')
@@ -1534,7 +1599,11 @@ export const rideService = {
       .eq('id', rideId)
       .maybeSingle();
     if (rideError) throw rideError;
-    if (!ride) return null;
+    if (!ride) {
+      // The server says this account does not see the ride: nothing about its rider stays.
+      if (ownerId && ownerId === _knownRidersOwner) _knownRiders.delete(rideId);
+      return null;
+    }
 
     const rideData = ride as Ride;
 
@@ -1549,6 +1618,17 @@ export const rideService = {
         rider_avatar_url: string | null;
         rider_rating: number;
       }>();
+    if (ownerId && parties?.rider_name) {
+      rememberRider(ownerId, epoch, rideId, {
+        customer_id: rideData.customer_id,
+        rider_name: parties.rider_name,
+        rider_avatar_url: parties.rider_avatar_url ?? null,
+        rider_rating: parties.rider_rating ?? 5.0,
+      });
+    }
+    // The profile call failed but an earlier one answered for this same account: keep that rider,
+    // not "Pasajero". Another account's rider never fills in.
+    const rider = parties ?? (epoch === _knownRidersEpoch ? knownRiderFor(ownerId, rideId) : null);
 
     // Phone for the in-ride "Llamar al pasajero" button. Best-effort + tolerant:
     // get_ride_contact_info is a membership + active-trip-window gated
@@ -1567,9 +1647,9 @@ export const rideService = {
 
     return {
       ...rideData,
-      rider_name: parties?.rider_name ?? 'Pasajero',
-      rider_avatar_url: parties?.rider_avatar_url ?? null,
-      rider_rating: parties?.rider_rating ?? 5.0,
+      rider_name: rider?.rider_name ?? 'Pasajero',
+      rider_avatar_url: rider?.rider_avatar_url ?? null,
+      rider_rating: rider?.rider_rating ?? 5.0,
       rider_phone: riderPhone,
       rider_masked_phone: riderPhone ? maskPhone(riderPhone) : null,
     };

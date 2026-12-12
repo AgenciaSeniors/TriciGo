@@ -331,7 +331,26 @@ function SheetContent({
   // ── Banners ──────────────────────────────────────────────────
   const banners = (
     <>
-      {/* First on purpose: with notifications off, no ride offer can reach
+      {/* First: while offline this is the reason "Conectarme", right above, is off. */}
+      {isIneligible && (
+        <Banner
+          variant="danger"
+          icon="warning-outline"
+          message={t('home.ineligible_banner')}
+          // The message tells the driver to recharge; until now it gave them
+          // no way to get there, on the one screen where they are blocked
+          // from working. The eligibility check refetches on focus, so
+          // returning from the Wallet clears the banner on its own.
+          //
+          // `home.ineligible_recharge` already existed — written and
+          // translated into es/en/pt, and referenced by nothing. The label
+          // for this button was authored; the button was never built.
+          actionLabel={t('home.ineligible_recharge')}
+          onActionPress={() => router.push('/(tabs)/wallet')}
+          palette={palette}
+        />
+      )}
+      {/* Next on purpose: with notifications off, no ride offer can reach
           this driver at all, so every other banner is secondary. Shown while
           offline too — it is the thing to fix BEFORE starting a shift. */}
       {notificationsBlocked && (
@@ -376,7 +395,7 @@ function SheetContent({
       )}
       {/* The system took the driver offline because his location stopped arriving
           (usually the phone stopped the app, sometimes the network). The
-          "Conectarme" button right below is the way back, so no action here. */}
+          "Conectarme" button at the top is the way back, so no action here. */}
       {!isOnline && !!systemDropTime && (
         <Banner
           variant="warning"
@@ -406,24 +425,6 @@ function SheetContent({
           subtitle={t('home.offer_pause_subtitle', {
             defaultValue: 'Cancelaste un viaje. Puedes seguir conectado, pero no te llegarán viajes hasta esa hora.',
           })}
-          palette={palette}
-        />
-      )}
-      {isIneligible && (
-        <Banner
-          variant="danger"
-          icon="warning-outline"
-          message={t('home.ineligible_banner')}
-          // The message tells the driver to recharge; until now it gave them
-          // no way to get there, on the one screen where they are blocked
-          // from working. The eligibility check refetches on focus, so
-          // returning from the Wallet clears the banner on its own.
-          //
-          // `home.ineligible_recharge` already existed — written and
-          // translated into es/en/pt, and referenced by nothing. The label
-          // for this button was authored; the button was never built.
-          actionLabel={t('home.ineligible_recharge')}
-          onActionPress={() => router.push('/(tabs)/wallet')}
           palette={palette}
         />
       )}
@@ -562,9 +563,10 @@ function SheetContent({
           {greetingFull}
         </RNText>
 
-        {banners}
-
-        {/* Primary CTA — Cuban gradient + glow */}
+        {/* Primary CTA — Cuban gradient + glow. Above the banners, never under them: the sheet
+            opens at 45 % and three notices (notifications off, "Te desconectamos a las…", the
+            WhatsApp group) pushed it out of sight (TG-96). However many notices there are, the
+            button stays where the sheet opens, and the notices follow it. */}
         <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
           <Pressable
             onPressIn={onCtaPressIn}
@@ -609,6 +611,8 @@ function SheetContent({
             </LinearGradient>
           </Pressable>
         </Animated.View>
+
+        <View style={{ marginTop: 16 }}>{banners}</View>
 
         {/* Yesterday recap */}
         {yesterdayEarnings && yesterdayEarnings.amount > 0 && (
