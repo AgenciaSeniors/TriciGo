@@ -229,6 +229,14 @@ describe('startActiveRidePoller', () => {
 });
 
 describe('isLiveActiveRide', () => {
+  it('uses the server dispatch flag before the scheduled time heuristic', () => {
+    const scheduled = ride({ status: 'searching', is_scheduled: true });
+    const pending = { ...scheduled, scheduled_notified: false, scheduled_at: '2026-11-16T15:00:00Z' };
+    const dispatched = { ...scheduled, scheduled_notified: true, scheduled_at: '2026-11-16T18:00:00Z' };
+    expect(isLiveActiveRide(pending, NOW)).toBe(false);
+    expect(isLiveActiveRide(dispatched, NOW)).toBe(true);
+  });
+
   it('a ride on now is live', () => {
     expect(isLiveActiveRide(ride({ status: 'searching' }), NOW)).toBe(true);
     expect(isLiveActiveRide(ride({ status: 'in_progress' }), NOW)).toBe(true);
