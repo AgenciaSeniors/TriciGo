@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { driverService, notificationService, rideService } from '@tricigo/api';
+import { driverService, rideService } from '@tricigo/api';
 import { isFinishAwaitingRider, playSound, triggerHaptic } from '@tricigo/utils';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
@@ -105,10 +105,9 @@ export function useFinishRide() {
       const shown = useDriverRideStore.getState().activeTrip;
       // Something newer than this answer is on screen (it never moves the screen back).
       if (shown?.id !== local.id || shown.status !== 'completed') return;
-      // Mirror normal completion: keep the on-shift heartbeat and send the receipt without blocking.
+      // Mirror normal completion: keep the on-shift heartbeat. The rider's receipt e-mail goes
+      // out from the server when the ride turns completed (TG-3).
       unbindBgLocationFromRide(driverId);
-      notificationService.sendRideReceipt(local.id, local.customer_id)
-        .catch((error: unknown) => console.warn('[Receipt] email failed:', error));
       triggerHaptic('success');
       playSound('trip_completed');
       setPhase('idle');

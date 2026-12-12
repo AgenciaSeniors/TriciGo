@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, getSupabaseClient, notificationService, deliveryService, disputeService, lostItemService, useFeatureFlag } from '@tricigo/api';
+import { rideService, getSupabaseClient, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, useFeatureFlag } from '@tricigo/api';
+import type { RideReceiptErrorReason } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
@@ -100,6 +101,7 @@ export default function RideDetailPage() {
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [receiptEmailed, setReceiptEmailed] = useState(false);
+  const [receiptEmailError, setReceiptEmailError] = useState<RideReceiptErrorReason | null>(null);
 
   // ── Cargo/delivery details (only for ride_mode='cargo') ──
   const [cargo, setCargo] = useState<CargoDetails | null>(null);
@@ -239,11 +241,13 @@ export default function RideDetailPage() {
   const handleEmailReceipt = async () => {
     if (!userId || !rideId || sendingEmail) return;
     setSendingEmail(true);
+    setReceiptEmailError(null);
     try {
-      await notificationService.sendRideReceipt(rideId, userId);
+      await notificationService.sendRideReceipt(rideId);
       setReceiptEmailed(true);
-    } catch {
-      alert(t('web:track.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' }));
+    } catch (err) {
+      // TG-3: "Enviado" only when the receipt went out; otherwise say why, next to the button.
+      setReceiptEmailError(rideReceiptErrorReason(err));
     } finally {
       setSendingEmail(false);
     }
@@ -729,6 +733,15 @@ export default function RideDetailPage() {
                           : t('web:track.receipt_email', { defaultValue: 'Enviar por email' })}
                     </button>
                   </div>
+{receiptEmailError && (
+                    <p role="alert" data-testid="receipt-email-error" style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: 'var(--error)' }}>
+                      {receiptEmailError === 'no_proven_email'
+                        ? t('web:track.receipt_email_no_proven', { defaultValue: 'Confirma tu correo para recibir el recibo.' })
+                        : receiptEmailError === 'rate_limited'
+                          ? t('web:track.receipt_email_rate_limited', { defaultValue: 'Ya pediste varios recibos. Espera un rato y vuelve a intentarlo.' })
+                          : t('web:track.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' })}
+                    </p>
+                  )}
                 </div>
               )}
 

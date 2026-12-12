@@ -759,6 +759,8 @@
     "add_stop_failed": "Não foi possível adicionar a parada. Tente de novo.",
     "receipt_error": "Não foi possível gerar o recibo. Tente de novo em um momento.",
     "receipt_email_failed": "Não foi possível enviar o recibo",
+    "receipt_email_rate_limited": "Você já pediu vários recibos. Espere um pouco e tente de novo.",
+    "receipt_email_no_proven": "Confirme seu e-mail para receber o recibo.",
     "eta_to_dest": "até o destino",
     "eta_to_pickup": "até o ponto",
     "drivers_reviewing_one": "{{count}} motorista analisando sua solicitação",

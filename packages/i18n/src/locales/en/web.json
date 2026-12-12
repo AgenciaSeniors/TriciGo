@@ -759,6 +759,8 @@
     "add_stop_failed": "Couldn't add the stop. Try again.",
     "receipt_error": "Couldn't generate the receipt. Try again in a moment.",
     "receipt_email_failed": "Couldn't send the receipt",
+    "receipt_email_rate_limited": "You've asked for several receipts. Wait a while and try again.",
+    "receipt_email_no_proven": "Confirm your email to get the receipt.",
     "eta_to_dest": "to destination",
     "eta_to_pickup": "to pickup",
     "drivers_reviewing_one": "{{count}} driver reviewing your request",

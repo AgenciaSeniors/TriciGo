@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '../client';
+import { AppError } from '../errors';
 import type { AppNotification, NotificationType } from '@tricigo/types';
 import { realtimeStatusLogger } from './_realtime-status';
 import { realEmail, PUSH_DETAIL_MAX_LEN } from '@tricigo/utils';
@@ -516,30 +517,43 @@ export const notificationService = {
   },
 
   /**
-   * Send ride receipt email to customer (non-critical, fails silently).
+   * The "Email receipt" button (TG-3): asks the send-ride-receipt Edge Function to
+   * mail this ride's receipt to the signed-in user's proven address. The function
+   * checks that the caller is the rider or the driver of a completed ride.
+   *
+   * Resolves only when the receipt went out. Otherwise throws an AppError whose
+   * code is the function's error code (`no_proven_email`, `rate_limited`,
+   * `ride_not_found`, `ride_not_finished`, `send_failed`, `unauthorized`,
+   * `internal`), or `network` when the function could not be reached.
+   * Use rideReceiptErrorReason() to pick the message.
    */
-  async sendRideReceipt(rideId: string, customerId: string): Promise<void> {
+  async sendRideReceipt(rideId: string): Promise<void> {
+    const supabase = getSupabaseClient();
+    let result: Awaited<ReturnType<typeof supabase.functions.invoke>>;
     try {
-      const email = await this.getUserEmail(customerId);
-      if (!email) return;
-
-      const supabase = getSupabaseClient();
-      const { data: ride } = await supabase
-        .from('rides')
-        .select('*')
-        .eq('id', rideId)
-        .single();
-      if (!ride) return;
-
-      await this.sendEmail({
-        template: 'ride_receipt',
-        data: ride as Record<string, unknown>,
-        recipientEmail: email,
-        subject: 'Tu recibo de viaje TriciGo',
-        locale: 'es',
-      });
+      result = await supabase.functions.invoke('send-ride-receipt', { body: { ride_id: rideId } });
     } catch {
-      // Email is non-critical, fail silently
+      // supabase-js can reject with the fetch error itself when nothing answered.
+      throw new AppError('Ride receipt: the function could not be reached', 'network', 0);
+    }
+    const { data, error } = result;
+    if (error) {
+      const ctx = (error as { context?: Response } | null)?.context;
+      if (!ctx || typeof (ctx as Response).clone !== 'function') {
+        // FunctionsFetchError / FunctionsRelayError: no answer from the function.
+        throw new AppError('Ride receipt: the function could not be reached', 'network', 0);
+      }
+      let code = 'unknown';
+      try {
+        const body = (await ctx.clone().json()) as { error?: unknown } | null;
+        if (typeof body?.error === 'string') code = body.error;
+      } catch {
+        // not JSON
+      }
+      throw new AppError(`Ride receipt not sent: ${code}`, code, ctx.status || 500);
+    }
+    if ((data as { sent?: unknown } | null)?.sent !== true) {
+      throw new AppError('Ride receipt not sent', 'unknown', 500);
     }
   },
 
@@ -842,3 +856,14 @@ export const notificationService = {
       .subscribe(realtimeStatusLogger('inbox'));
   },
 };
+
+/** Which message a failed receipt request deserves. */
+export type RideReceiptErrorReason = 'no_proven_email' | 'rate_limited' | 'failed';
+
+/** Maps an error thrown by notificationService.sendRideReceipt to the message to show. */
+export function rideReceiptErrorReason(err: unknown): RideReceiptErrorReason {
+  const code = err instanceof AppError ? err.code : null;
+  if (code === 'no_proven_email') return 'no_proven_email';
+  if (code === 'rate_limited') return 'rate_limited';
+  return 'failed';
+}

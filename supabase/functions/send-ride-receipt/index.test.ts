@@ -1,0 +1,265 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Runs the real send-ride-receipt handler. Replaced: supabase-js (esm.sh) by a fake client
+// that answers from `db`, the rate limiter (the test decides which buckets are full) and
+// fetch (the relay to send-email is observed, and the test decides its answer).
+const limiter = vi.hoisted(() => ({ rateLimit: vi.fn() }));
+vi.mock('../_shared/rate-limiter.ts', () => limiter);
+
+interface Ride {
+  id: string;
+  status: string;
+  customer_id: string;
+  driver_id: string | null;
+}
+
+const db = vi.hoisted(() => ({
+  user: null as { id: string } | null,
+  rides: [] as Ride[],
+  drivers: [] as { id: string; user_id: string }[],
+  mailable: new Map<string, string>(),
+  receipt: { pickup_address: 'Capitolio', final_fare: 2400 } as Record<string, unknown> | null,
+  rpcCalls: [] as { fn: string; args: unknown }[],
+}));
+
+vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
+  function query(table: string) {
+    const filters: Record<string, unknown> = {};
+    const q: Record<string, unknown> = {};
+    q.select = () => q;
+    q.eq = (col: string, val: unknown) => {
+      filters[col] = val;
+      return q;
+    };
+    q.maybeSingle = async () => {
+      const rows: Record<string, unknown>[] =
+        table === 'rides' ? (db.rides as unknown as Record<string, unknown>[]) :
+        table === 'driver_profiles' ? (db.drivers as unknown as Record<string, unknown>[]) : [];
+      const row = rows.find((r) => Object.entries(filters).every(([k, v]) => r[k] === v));
+      return { data: row ?? null, error: null };
+    };
+    return q;
+  }
+  return {
+    createClient: () => ({
+      auth: {
+        getUser: async () =>
+          db.user
+            ? { data: { user: db.user }, error: null }
+            : { data: { user: null }, error: { message: 'invalid JWT' } },
+      },
+      from: (table: string) => query(table),
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        db.rpcCalls.push({ fn, args });
+        if (fn === 'mailable_user_emails') {
+          const ids = args.p_user_ids as string[];
+          return {
+            data: ids.filter((id) => db.mailable.has(id)).map((id) => ({ user_id: id, email: db.mailable.get(id) })),
+            error: null,
+          };
+        }
+        if (fn === '_ride_receipt_email_data') return { data: db.receipt, error: null };
+        return { data: null, error: { message: `unknown rpc ${fn}` } };
+      },
+    }),
+  };
+});
+
+// Fake key material: same shape as a real secret key, not a credential.
+const SERVICE_KEY = 'sb_secret_TESTtestTESTtestTESTtest01';
+const RIDER = '00000000-0000-4000-8000-0000000000a1';
+const DRIVER_USER = '00000000-0000-4000-8000-0000000000a2';
+const STRANGER = '00000000-0000-4000-8000-0000000000a3';
+const DRIVER_PROFILE = '00000000-0000-4000-8000-0000000000d1';
+const RIDE = '00000000-0000-4000-8000-0000000000b1';
+const CLIENT_IP = '152.206.10.20';
+
+const env: Record<string, string> = {
+  SUPABASE_URL: 'https://example.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_test',
+  SUPABASE_SECRET_KEYS: JSON.stringify({ default: SERVICE_KEY }),
+};
+
+const relay = vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
+
+let handler: (req: Request) => Promise<Response>;
+
+beforeAll(async () => {
+  vi.stubGlobal('Deno', {
+    env: { get: (name: string) => env[name] },
+    serve: (h: typeof handler) => {
+      handler = h;
+    },
+  });
+  vi.stubGlobal('fetch', relay);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await import('./index.ts');
+});
+
+beforeEach(() => {
+  limiter.rateLimit.mockReset();
+  buckets();
+  relay.mockReset();
+  relay.mockImplementation(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
+  db.user = { id: RIDER };
+  db.rides = [{ id: RIDE, status: 'completed', customer_id: RIDER, driver_id: DRIVER_PROFILE }];
+  db.drivers = [{ id: DRIVER_PROFILE, user_id: DRIVER_USER }];
+  db.mailable = new Map([
+    [RIDER, 'rider@example.com'],
+    [DRIVER_USER, 'driver@example.com'],
+  ]);
+  db.receipt = { pickup_address: 'Capitolio', final_fare: 2400 };
+  db.rpcCalls = [];
+});
+
+function buckets(...full: string[]) {
+  limiter.rateLimit.mockImplementation(async (key: string) => {
+    const allowed = !full.some((prefix) => key.startsWith(prefix));
+    return { allowed, remaining: allowed ? 1 : 0, retryAfterMs: allowed ? 0 : 1_200_000, source: 'db' };
+  });
+}
+
+function ask(body: unknown = { ride_id: RIDE }, auth = 'Bearer user.jwt.token'): Request {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'x-forwarded-for': `${CLIENT_IP}, 10.0.0.1` };
+  if (auth) headers.Authorization = auth;
+  return new Request('https://example.supabase.co/functions/v1/send-ride-receipt', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+function relayed(): { url: string; headers: Record<string, string>; body: Record<string, unknown> } {
+  const [url, init] = relay.mock.calls[0] as unknown as [string, RequestInit];
+  return { url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) };
+}
+
+describe('send-ride-receipt', () => {
+  it('mails the rider the receipt data of the ride, with the service key', async () => {
+    const res = await handler(ask());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ sent: true });
+    expect(relay).toHaveBeenCalledTimes(1);
+    const sent = relayed();
+    expect(sent.url).toBe('https://example.supabase.co/functions/v1/send-email');
+    expect(sent.headers.Authorization).toBe(`Bearer ${SERVICE_KEY}`);
+    expect(sent.body).toMatchObject({
+      template: 'ride_receipt',
+      recipient_email: 'rider@example.com',
+      data: { pickup_address: 'Capitolio', final_fare: 2400 },
+    });
+    expect(db.rpcCalls).toContainEqual({ fn: '_ride_receipt_email_data', args: { p_ride_id: RIDE } });
+  });
+
+  it('mails the driver of the ride at the driver\'s own address', async () => {
+    db.user = { id: DRIVER_USER };
+    const res = await handler(ask());
+    expect(res.status).toBe(200);
+    expect(relayed().body.recipient_email).toBe('driver@example.com');
+  });
+
+  it('accepts a disputed ride (completed, under review)', async () => {
+    db.rides[0].status = 'disputed';
+    const res = await handler(ask());
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses a request without a session', async () => {
+    db.user = null;
+    const res = await handler(ask(undefined, ''));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ sent: false, error: 'unauthorized' });
+    const res2 = await handler(ask());
+    expect(res2.status).toBe(401);
+    expect(relay).not.toHaveBeenCalled();
+    expect(limiter.rateLimit).not.toHaveBeenCalled();
+  });
+
+  it('answers a stranger as if the ride did not exist, and sends nothing', async () => {
+    db.user = { id: STRANGER };
+    db.mailable.set(STRANGER, 'stranger@example.com');
+    const res = await handler(ask());
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ sent: false, error: 'ride_not_found' });
+    expect(relay).not.toHaveBeenCalled();
+    expect(db.rpcCalls.some((c) => c.fn === '_ride_receipt_email_data')).toBe(false);
+  });
+
+  it('refuses a ride that does not exist and a ride_id that is not a uuid', async () => {
+    db.rides = [];
+    expect((await handler(ask())).status).toBe(404);
+    const bad = await handler(ask({ ride_id: "x' OR 1=1" }));
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ sent: false, error: 'invalid_ride_id' });
+    expect(relay).not.toHaveBeenCalled();
+  });
+
+  it.each(['searching', 'accepted', 'in_progress', 'arrived_at_destination', 'canceled'])(
+    'refuses a %s ride: it has no receipt',
+    async (status) => {
+      db.rides[0].status = status;
+      const res = await handler(ask());
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ sent: false, error: 'ride_not_finished' });
+      expect(relay).not.toHaveBeenCalled();
+    },
+  );
+
+  it('sends nothing without a proven address', async () => {
+    db.mailable.delete(RIDER);
+    const res = await handler(ask());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ sent: false, error: 'no_proven_email' });
+    expect(relay).not.toHaveBeenCalled();
+  });
+
+  it('ignores an address or data sent by the client', async () => {
+    const res = await handler(ask({ ride_id: RIDE, recipient_email: 'evil@example.com', data: { final_fare: 1 } }));
+    expect(res.status).toBe(200);
+    expect(relayed().body.recipient_email).toBe('rider@example.com');
+    expect((relayed().body.data as Record<string, unknown>).final_fare).toBe(2400);
+  });
+
+  it('counts the user and the client IP after the session check', async () => {
+    await handler(ask());
+    expect(limiter.rateLimit).toHaveBeenCalledWith(`ride-receipt:${RIDER}`, 5, 3_600_000);
+    expect(limiter.rateLimit).toHaveBeenCalledWith(`ride-receipt-ip:${CLIENT_IP}`, 10, 3_600_000);
+  });
+
+  it.each(['ride-receipt:', 'ride-receipt-ip:'])('stops at the %s limit and sends nothing', async (prefix) => {
+    buckets(prefix);
+    const res = await handler(ask());
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBe('1200');
+    expect(await res.json()).toEqual({ sent: false, error: 'rate_limited' });
+    expect(relay).not.toHaveBeenCalled();
+  });
+
+  it('says not sent when send-email refuses', async () => {
+    relay.mockImplementation(async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }));
+    const res = await handler(ask());
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ sent: false, error: 'send_failed' });
+  });
+
+  it('says not sent when send-email answers 200 without success', async () => {
+    relay.mockImplementation(async () => new Response(JSON.stringify({ success: false }), { status: 200 }));
+    expect((await handler(ask())).status).toBe(502);
+  });
+
+  it('says not sent when send-email cannot be reached', async () => {
+    relay.mockImplementation(async () => {
+      throw new TypeError('network');
+    });
+    expect((await handler(ask())).status).toBe(502);
+  });
+
+  it('never logs the address', async () => {
+    const errors = console.error as unknown as ReturnType<typeof vi.fn>;
+    errors.mockClear();
+    relay.mockImplementation(async () => new Response('{}', { status: 500 }));
+    await handler(ask());
+    expect(errors).toHaveBeenCalled();
+    expect(JSON.stringify(errors.mock.calls)).not.toContain('rider@example.com');
+  });
+});

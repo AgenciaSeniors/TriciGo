@@ -17,7 +17,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 import { logger } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
-import { advance, flush, getButton, press, queryAllButtons, renderScreen } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, press, queryAllButtons, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
   json,
@@ -1568,5 +1568,29 @@ describe('cross-review of the redesign, round 1', () => {
     await flush();
 
     expect(screenStatus()).toBe('accepted');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe('the rider\'s receipt (TG-3)', () => {
+  it('"Ya terminé el viaje" asks for no receipt: the server mails the rider when the ride completes', async () => {
+    // With the rider's e-mail readable, the old code went on to call send-email (with a
+    // session, so send-email answered 401). Now nothing is asked for at all.
+    backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{ email: 'rider@example.com' }]));
+    backend.onFunction('send-email', () => json({ success: true }));
+    backend.onFunction('send-ride-receipt', () => json({ sent: true }));
+    backend.onPath('/rest/v1/rpc/driver_finish_ride', () => json({
+      status: 'completed', finished_via: 'driver_trail', final_fare_cup: 2600, payment_method: 'cash',
+      cash_amount_cup: 2600, wallet_amount_cup: 0, ride_version: 9, ride_status: 'completed',
+    }));
+    useDriverRideStore.getState().setActiveTrip(rideRow({ status: 'in_progress' }));
+    await renderScreen(Harness);
+
+    await press(getButton(FINISH));
+    await waitFor(() => expect(screenStatus()).toBe('completed'));
+    await flush();
+
+    expect(backend.calls('send-email')).toHaveLength(0);
+    expect(backend.calls('send-ride-receipt')).toHaveLength(0);
   });
 });
