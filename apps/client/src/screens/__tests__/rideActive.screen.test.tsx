@@ -17,8 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { asScreenText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { rideService } from '@tricigo/api';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { formatArrivalTime, haversineDistance, type GeoPoint, type TripRoute } from '@tricigo/utils';
+import { formatArrivalTime, haversineDistance, polylineLengthM, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -40,7 +41,13 @@ const driver = vi.hoisted(() => ({
   // The real hook, polling the fake backend. Set before rendering, never during a test.
   real: false,
 }));
-const mapbox = vi.hoisted(() => ({ toPickupMin: 2, toDropoffMin: 12 }));
+// `viaStop`: what it answers through a pending stop. A promise, so a test can hold it.
+// null: it does not answer.
+const mapbox = vi.hoisted(() => ({
+  toPickupMin: 2,
+  toDropoffMin: 12 as number | null,
+  viaStop: async (): Promise<number | null> => null,
+}));
 
 vi.mock('@/components/RideMapView', () => ({
   RideMapView: (props: { driverEtaMinutes?: number | null; routeProgress?: number | null }) =>
@@ -105,13 +112,16 @@ vi.mock('@/hooks/useDriverToPickupRoute', () => ({
   useDriverToPickupRoute: () => null,
 }));
 
-// Mapbox Directions: minutes to whichever end the screen asked for.
+// Mapbox Directions: minutes to whichever end the screen asked for, through the stops.
 vi.mock('@/services/mapbox.service', () => ({
-  getRouteETA: async (_origin: unknown, target: { lat: number; lng: number }) => {
+  getRouteETA: async (_origin: unknown, target: { lat: number; lng: number }, stops: unknown[] = []) => {
     const toPickup = Math.abs(target.lng - PICKUP.longitude) < 1e-9;
-    return toPickup
-      ? { durationMinutes: mapbox.toPickupMin, distanceKm: 0.4 }
-      : { durationMinutes: mapbox.toDropoffMin, distanceKm: 4.6 };
+    if (stops.length > 0) {
+      const minutes = await mapbox.viaStop();
+      return minutes === null ? null : { durationMinutes: minutes, distanceKm: 9 };
+    }
+    if (toPickup) return { durationMinutes: mapbox.toPickupMin, distanceKm: 0.4 };
+    return mapbox.toDropoffMin === null ? null : { durationMinutes: mapbox.toDropoffMin, distanceKm: 4.6 };
   },
 }));
 
@@ -221,6 +231,8 @@ beforeEach(async () => {
   routing.live = true;
   mapbox.toPickupMin = 2;
   mapbox.toDropoffMin = 12;
+  mapbox.viaStop = async () => null;
+  plannedRoute.value = null;
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -327,6 +339,151 @@ describe('during the trip', () => {
   }, 15_000);
 });
 
+describe('a stop added during the trip', () => {
+  const STOP = { latitude: LAT + 0.0198, longitude: START_LNG + STEP * 5 };
+  let stopRows: unknown[];
+  let onStopsChanged: () => void;
+  async function setStops(departedAt: string | null = null, location = STOP, arrivedAt = departedAt) {
+    stopRows = [{ id: 'wp-1', address: 'Parada', sort_order: 1, ...location, arrived_at: arrivedAt, departed_at: departedAt }];
+    await act(async () => {
+      onStopsChanged();
+      await Promise.resolve();
+    });
+  }
+  beforeEach(() => {
+    stopRows = [];
+    vi.spyOn(rideService, 'subscribeToWaypoints').mockImplementation(((_id: string, onInsert: () => void) => {
+      onStopsChanged = onInsert;
+      return { unsubscribe: () => {} };
+    }) as never);
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json(stopRows));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('the minutes count it too, and never say the old figure next to the new distance', async () => {
+    // Seen on 10-12: 38 % and 2.7 km became 3 % and 4.9 km, and the minutes stayed at 10.
+    mapbox.toDropoffMin = 10;
+    let answer!: (minutes: number) => void;
+    mapbox.viaStop = () => new Promise((resolve) => { answer = resolve; });
+    await startAt('in_progress', point(3));
+    await waitFor(() => expect(screenText()).toContain('~10 min'), 3000);
+
+    await setStops();
+    // Asked, not answered yet: no figure is better than the one without the stop.
+    await waitFor(() => expect(screenText()).not.toContain('~10 min'), 3000);
+    await act(async () => { answer(25); });
+    await waitFor(() => expect(screenText()).toContain('~25 min'), 3000);
+
+    // The driver leaves the stop: straight to the dropoff again.
+    mapbox.toDropoffMin = 6;
+    await setStops(new Date().toISOString());
+    await waitFor(() => expect(screenText()).toContain('~6 min'), 3000);
+  }, 20_000);
+
+  it('when Mapbox does not answer, the other source counts the stop', async () => {
+    mapbox.toDropoffMin = 10;
+    await startAt('in_progress', point(3));
+    await waitFor(() => expect(screenText()).toContain('~10 min'), 3000);
+
+    await setStops();
+    // No service answers in this test: the guess through the stop, at 20 km/h.
+    const km = ((haversineDistance(point(3), STOP) + haversineDistance(STOP, DROPOFF)) * 1.3) / 1000;
+    await waitFor(() => expect(screenText()).toContain(`~${Math.round((km / 20) * 60)} min`), 8000);
+  }, 20_000);
+
+  /** What the other source says with no service: the straight line as a road, at 20 km/h. */
+  const guess = (...points: GeoPoint[]) => {
+    let m = 0;
+    for (let i = 1; i < points.length; i++) m += haversineDistance(points[i - 1]!, points[i]!);
+    return `~${Math.round(((m * 1.3) / 20_000) * 60)} min`;
+  };
+
+  it('left, and Mapbox does not answer: the minutes through the stop do not stay', async () => {
+    mapbox.viaStop = async () => 25;
+    await startAt('in_progress', point(3));
+    await setStops();
+    await waitFor(() => expect(screenText()).toContain('~25 min'), 3000);
+
+    mapbox.toDropoffMin = null;
+    await setStops(new Date().toISOString());
+    await waitFor(() => expect(screenText()).toContain('YA PASÓ'), 3000);
+    await waitFor(() => expect(screenText()).toContain(guess(point(3), DROPOFF)), 8000);
+    expect(screenText()).not.toContain('~25 min');
+  }, 20_000);
+
+  it('nor do the minutes from before the stop was added come back', async () => {
+    mapbox.toDropoffMin = 10;
+    await startAt('in_progress', point(3));
+    await waitFor(() => expect(screenText()).toContain('~10 min'), 3000);
+
+    // From here on Mapbox does not answer. The stop is added, and left near the dropoff.
+    mapbox.toDropoffMin = null;
+    await setStops();
+    await waitFor(() => expect(screenText()).toContain(guess(point(3), STOP, DROPOFF)), 8000);
+    await moveDriver(point(8));
+    await setStops(new Date().toISOString());
+    await waitFor(() => expect(screenText()).toContain(guess(point(8), DROPOFF)), 8000);
+    expect(screenText()).not.toContain('~10 min');
+  }, 25_000);
+
+  it('the wait for the driver does not go through a stop booked with the ride', async () => {
+    mapbox.viaStop = async () => 25;
+    await startAt('driver_en_route', point(0.1));
+    await setStops();
+    await waitFor(() => expect(screenText()).toContain('Parada'), 3000);
+    await moveDriver(point(0.08));
+    await waitFor(() => expect(mapEta()).toBe('2'), 3000);
+    expect(screenText()).not.toContain('25 min');
+    expect(screenText()).not.toContain('incluida');
+  }, 20_000);
+
+  it('driven past and not marked: the minutes and the distance both go back to it, until the mark', async () => {
+    // The stop is on the road, half way.
+    const onTheWay = point(5);
+    plannedRoute.value = { coordinates: PLANNED, distanceM: PLANNED_M, durationS: 12 * 60, stops: [onTheWay] };
+    routing.live = false;
+    mapbox.toDropoffMin = 6;
+    mapbox.viaStop = async () => 25;
+    await startAt('in_progress', point(3));
+    await setStops(null, onTheWay);
+    await waitFor(() => expect(screenText()).toContain('~25 min'), 3000);
+
+    await moveDriver(onTheWay);
+    await moveDriver(point(7));
+    const back = (haversineDistance(point(7), onTheWay) * 1.3 + haversineDistance(onTheWay, DROPOFF)) / 1000;
+    await waitFor(() => expect(screenText()).toContain(`${back.toFixed(1)} km restantes`), 3000);
+    expect(screenText()).toContain('~25 min');
+    expect(screenText()).toContain('Con la parada incluida');
+
+    await setStops(null, onTheWay, new Date().toISOString());
+    await waitFor(() => expect(screenText()).toContain('~6 min'), 3000);
+    expect(screenText()).toContain('1.4 km restantes');
+    expect(screenText()).not.toContain('incluida');
+  }, 20_000);
+
+  it.each([8, null])('marked from far: the minutes and the distance both leave it out (Mapbox: %s min)', async (mapboxMin) => {
+    // The road known goes by the stop, 2 km off the way, and no other one answers.
+    const road = [PLANNED[0]!, point(5), STOP, point(5), DROPOFF];
+    plannedRoute.value = { coordinates: road, distanceM: polylineLengthM(road), durationS: 25 * 60, stops: [STOP] };
+    routing.live = false;
+    mapbox.toDropoffMin = mapboxMin;
+    mapbox.viaStop = async () => 25;
+    await startAt('in_progress', point(3));
+    await setStops();
+    await waitFor(() => expect(screenText()).toContain('~25 min'), 3000);
+    await waitFor(() => expect(screenText()).toContain(`${(polylineLengthM([point(3), ...road.slice(1)]) / 1000).toFixed(1)} km restantes`), 3000);
+
+    await setStops(null, STOP, new Date().toISOString());
+    const km = (haversineDistance(point(3), DROPOFF) * 1.3) / 1000;
+    await waitFor(() => expect(screenText()).toContain(`${km.toFixed(1)} km restantes`), 3000);
+    await waitFor(() => expect(screenText()).toContain(mapboxMin ? `~${mapboxMin} min` : `~${Math.round((km / 20) * 60)} min`), 8000);
+    expect(screenText()).toContain('YA LLEGÓ');
+    expect(screenText()).not.toContain('incluida');
+  }, 20_000);
+});
+
 describe('during the trip, as the review of #1390 found it', () => {
   it('paints none of a route fetched at the driver as travelled, though the bar says 30 %', async () => {
     await startAt('in_progress', point(3));
@@ -352,7 +509,7 @@ describe('during the trip, as the review of #1390 found it', () => {
       (haversineDistance(PICKUP, stop) + haversineDistance(stop, DROPOFF)) * 1.3,
     );
     backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () =>
-      json([{ id: 'wp-1', address: 'Parada', sort_order: 1, location: stop, arrived_at: null, departed_at: null }]),
+      json([{ id: 'wp-1', address: 'Parada', sort_order: 1, ...stop, arrived_at: null, departed_at: null }]),
     );
     driver.current = PICKUP;
     useRideStore.getState().setActiveRide(ride('in_progress', { estimated_distance_m: viaStopM }) as never);

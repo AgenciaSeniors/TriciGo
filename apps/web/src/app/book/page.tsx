@@ -8,7 +8,7 @@ import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, completeAddress, reverseGeocodeStructured, usableStoredAddress } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, completeAddress, reverseGeocodeStructured, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
@@ -148,7 +148,8 @@ export default function BookPage() {
   const [estimateLoading, setEstimateLoading] = useState(false);
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
   const selectedEstimate = serviceType === 'mensajeria'
-    ? allEstimates[deliveryVehicle] || null
+    // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
+    ? estimateForRideMode(allEstimates[deliveryVehicle], true) || null
     : allEstimates[serviceType] || null;
   // TG-81: the same rule the request applies (walletCoversFare), shown before the tap.
   const walletShort = paymentMethod === 'tricicoin' && walletBalanceKnown && !!selectedEstimate
@@ -959,7 +960,7 @@ export default function BookPage() {
         } else {
           const walletPart = selectedEstimate.estimated_fare_cup * walletRatio;
           if (available < walletPart * 1.2) {
-            setError(t('book.insufficient_balance_mixed', { defaultValue: 'Saldo insuficiente para la parte wallet del pago mixto. Ajusta el porcentaje o recarga tu wallet.' }));
+            setError(t('book.insufficient_balance_mixed', { defaultValue: 'Saldo insuficiente para la parte del pago mixto que sale de tu billetera. Ajusta el porcentaje o recarga tu billetera.' }));
             return;
           }
         }
@@ -997,9 +998,10 @@ export default function BookPage() {
         });
         setAllEstimates(prev => ({ ...prev, [activeSlug]: reEstimated }));
         fareEstimatedAtRef.current = Date.now();
-        freshEstimate = reEstimated;
+        // A delivery keeps its vehicle's price, without the zone minimum (00725).
+        freshEstimate = estimateForRideMode(reEstimated, isDelivery) ?? reEstimated;
         const oldFare = selectedEstimate.estimated_fare_cup;
-        const newFare = reEstimated.estimated_fare_cup;
+        const newFare = freshEstimate.estimated_fare_cup;
         if (oldFare > 0 && Math.abs(newFare - oldFare) / oldFare > 0.05) {
           setError(t('book.price_updated', {
             old: formatCUP(oldFare),
@@ -1561,7 +1563,7 @@ export default function BookPage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', opacity: pickup && dropoff ? 1 : 0.5, pointerEvents: pickup && dropoff ? 'auto' : 'none' }}>
                 {SERVICE_TYPE_KEYS.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
                   const isMensajeria = svc.slug === 'mensajeria';
-                  const est = isMensajeria ? allEstimates[deliveryVehicle] : allEstimates[svc.slug];
+                  const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
                   const isSelected = serviceType === svc.slug;
                   const isLoading = estimateLoading && !est;
                   const vt = serviceTypeToVehicleType(svc.slug) as VehicleType | null;
@@ -1699,7 +1701,7 @@ export default function BookPage() {
                   options={deliveryOptions}
                   lang={deliveryLang}
                   priceFor={(slug) => {
-                    const vEst = allEstimates[slug];
+                    const vEst = estimateForRideMode(allEstimates[slug], true);
                     return vEst ? formatPrice(vEst.estimated_fare_cup, vEst.estimated_fare_trc) : null;
                   }}
                   noVehicleFitsText={t('book.delivery_no_vehicle_fits', { defaultValue: 'Ningún vehículo puede llevar este paquete. Revisa el peso, las medidas o la categoría.' })}
@@ -1880,6 +1882,12 @@ export default function BookPage() {
                   {formatPrice(displayFareCup, displayFareTrc)}
                 </span>
               </div>
+              {/* 00725: a zone minimum (the airport) set this price: say so. */}
+              {selectedEstimate.pricing_zone_name && (
+                <p style={{ margin: '0 0 0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  {t('book.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
+                </p>
+              )}
               {/* With a discount, the rows that lead to that price (D14). */}
               {(promoRowCup > 0 || shareRowCup > 0) && (
                 <dl style={{ margin: '0 0 0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
@@ -2070,7 +2078,7 @@ export default function BookPage() {
                 {paymentMethod === 'mixed' && selectedEstimate && (
                   <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'var(--bg-light)', borderRadius: '0.5rem' }}>
                     <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
-                      {t('book.wallet_percentage', { defaultValue: 'Porcentaje desde wallet' })}
+                      {t('book.wallet_percentage', { defaultValue: 'Porcentaje desde la billetera' })}
                     </label>
                     <input
                       type="range"

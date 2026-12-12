@@ -185,7 +185,7 @@ export default function DriverReviewsScreen() {
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
         <ScreenHeader
-          title={t('reviews.title', { defaultValue: 'Mis Reseñas' })}
+          title={t('reviews.title', { defaultValue: 'Mis reseñas' })}
           onBack={() => router.back()}
         />
 
