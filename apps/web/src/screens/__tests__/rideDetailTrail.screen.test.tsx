@@ -7,8 +7,8 @@
 
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act } from 'react';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { act, useState } from 'react';
+import { flush, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -26,10 +26,11 @@ const map = vi.hoisted(() => ({
   handlers: [] as [string, () => void][],
   routeRequests: 0,
 }));
+const route = vi.hoisted(() => ({ id: '33333333-3333-4333-8333-333333333333' }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }),
-  useParams: () => ({ id: '33333333-3333-4333-8333-333333333333' }),
+  useParams: () => ({ id: route.id }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/rides/33333333-3333-4333-8333-333333333333',
 }));
@@ -134,6 +135,7 @@ const event = (p: { latitude: number; longitude: number }, i: number) => ({
 let backend: FakeSupabase;
 
 beforeEach(async () => {
+  route.id = RIDE_ID;
   map.props = [];
   map.sources = {};
   map.handlers = [];
@@ -159,6 +161,37 @@ const lastMapProps = () => map.props[map.props.length - 1] ?? {};
 const eventReads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/ride_location_events'));
 
 describe('web /rides/[id]: the route that was driven (TG-18, point 9)', () => {
+  it('R1: never draws the previous ride trail while the next read is pending or after it fails', async () => {
+    const secondId = '44444444-4444-4444-8444-444444444444';
+    let finishRead: (response: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => { finishRead = resolve; });
+    backend.onPath('/rest/v1/rides', (req) => {
+      const id = new URL(req.path, 'https://screen.test').searchParams.get('id');
+      return restRowsResponse(req, [id === `eq.${secondId}` ? { ...RIDE, id: secondId, pickup_lat: 23.2 } : RIDE]);
+    });
+    backend.onPath('/rest/v1/ride_location_events', (req) =>
+      req.path.includes(secondId) ? pending : json([PICKUP, MIDWAY, DROPOFF].map(event)));
+    let rerender: () => void = () => {};
+    function Host() {
+      const [, set] = useState(0);
+      rerender = () => set((n) => n + 1);
+      return <RideDetailPage />;
+    }
+    await renderScreen(Host);
+    await waitFor(() => expect(lastMapProps().trail).toEqual([PICKUP, PICKUP, MIDWAY, DROPOFF, DROPOFF]));
+    const before = map.props.length;
+    route.id = secondId;
+    await act(async () => rerender());
+    await waitFor(() => expect(lastMapProps().pickupLat).toBe(23.2));
+    await waitFor(() => expect(eventReads().some((req) => req.path.includes(secondId))).toBe(true));
+    await act(async () => { finishRead(json({ message: 'Trail unavailable' }, { status: 503 })); });
+    await flush();
+    const secondRideRenders = map.props.slice(before).filter((props) => props.pickupLat === 23.2);
+    expect(secondRideRenders.length).toBeGreaterThan(0);
+    expect(secondRideRenders.every((props) => props.trail == null)).toBe(true);
+    expect(lastMapProps().trail ?? null).toBeNull();
+  });
+
   it.each(['completed', 'canceled'])('a %s ride hands the map its trail, cut to the trip', async (status) => {
     await openDetail({ status }, [APPROACH, PICKUP, MIDWAY, DROPOFF]);
     await waitFor(() => expect(lastMapProps().trail).toEqual([PICKUP, PICKUP, MIDWAY, DROPOFF, DROPOFF]));

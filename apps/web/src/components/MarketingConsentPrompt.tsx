@@ -20,7 +20,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { authService, rideService } from '@tricigo/api';
+import { authService, getSupabaseClient } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { isLiveActiveRide } from '@tricigo/utils/activeRidePoller';
 import { useAuth } from '@/app/providers';
@@ -89,11 +89,22 @@ export function MarketingConsentPrompt() {
         if (cancelled || current.current !== userId || wasHandled(userId)) return;
         // Exactly null: never asked. Undefined (no column) or an answer: nothing to ask.
         if (profile?.marketing_opt_in !== null) return;
-        const ride = await rideService.getActiveRide(userId);
+        // A more recently created future booking can hide an ongoing ride in
+        // getActiveRide. Apply isLiveActiveRide's scheduling rule before LIMIT.
+        const now = Date.now();
+        const { data: ride, error } = await getSupabaseClient()
+          .from('rides')
+          .select('id,customer_id,status,is_scheduled,scheduled_at')
+          .eq('customer_id', userId)
+          .in('status', ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'])
+          .or(`status.neq.searching,is_scheduled.is.null,is_scheduled.eq.false,scheduled_at.is.null,scheduled_at.lte.${new Date(now).toISOString()}`)
+          .limit(1)
+          .maybeSingle();
+        if (error) throw error;
         if (cancelled || current.current !== userId || wasHandled(userId)) return;
         // Match the banner: a future scheduled ride is not in progress yet.
         // A live ride or a failed lookup leaves the next visit free to ask.
-        if (ride && ride.customer_id === userId && isLiveActiveRide(ride, Date.now())) return;
+        if (ride && ride.customer_id === userId && isLiveActiveRide(ride, now)) return;
         markHandled(userId);
         setShownFor(userId);
       } catch {
@@ -106,10 +117,11 @@ export function MarketingConsentPrompt() {
     };
   }, [isLoading, userId, onPromptRoute, cookiesAnswered, shownFor]);
 
-  // Another account signed in, or the session ended: this question was not theirs.
+  // Leaving home dismisses this session's question; it must not reappear on
+  // return without a new ride check. An account switch also clears it.
   useEffect(() => {
-    if (shownFor && shownFor !== userId) setShownFor(null);
-  }, [shownFor, userId]);
+    if (shownFor && (shownFor !== userId || !onPromptRoute)) setShownFor(null);
+  }, [shownFor, userId, onPromptRoute]);
 
   const answer = useCallback(async (optIn: boolean) => {
     const id = shownFor;
@@ -140,7 +152,7 @@ export function MarketingConsentPrompt() {
     return () => window.removeEventListener('keydown', onKey);
   }, [shownFor, later]);
 
-  if (!shownFor || shownFor !== userId || !onPromptRoute) return null;
+  if (!shownFor || shownFor !== userId || !onPromptRoute || !cookiesAnswered) return null;
 
   const busy = saving !== null;
   const button = (primary: boolean): React.CSSProperties => ({

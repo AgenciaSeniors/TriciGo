@@ -5,7 +5,7 @@
 // during a ride, and saved with source 'prompt'.
 // ============================================================
 
-import { act, useState } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { advance, getButton, press, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -18,10 +18,14 @@ const auth = vi.hoisted(() => ({ user: null as null | { id: string }, isLoading:
 const route = vi.hoisted(() => ({ pathname: '/book' }));
 
 vi.mock('@/app/providers', () => ({ useAuth: () => auth }));
-vi.mock('next/navigation', () => ({ usePathname: () => route.pathname }));
+vi.mock('next/navigation', () => ({ usePathname: () => route.pathname, useSearchParams: () => new URLSearchParams() }));
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
+}));
 
 import { MARKETING_PROMPT_DELAY_MS, MarketingConsentPrompt, resetMarketingPromptForTests } from '@/components/MarketingConsentPrompt';
 import { CONSENT_STORAGE_KEY } from '@/lib/cookieConsent';
+import { CookieConsent } from '@/components/CookieConsent';
 
 const TITLE = tr('profile.marketing_prompt_title');
 
@@ -183,16 +187,17 @@ describe('web: the question about news', { timeout: 30_000 }, () => {
     expect(screenText()).toContain(TITLE);
   });
 
-  it('looks up the latest active ride through the real rides query', async () => {
+  it('B2: filters live rides before limiting the real rides query', async () => {
+    const checkedAt = new Date(Date.now() + MARKETING_PROMPT_DELAY_MS).toISOString();
     await openAndWait();
     const requests = backend.requests.filter((req) => req.path.startsWith('/rest/v1/rides'));
     expect(requests).toHaveLength(1);
     const query = new URL(requests[0]!.path, 'https://screen.test').searchParams;
     expect(requests[0]!.method).toBe('GET');
-    expect(query.get('select')).toBe('*');
+    expect(query.get('select')).toBe('id,customer_id,status,is_scheduled,scheduled_at');
     expect(query.get('customer_id')).toBe(`eq.${USER}`);
     expect(query.get('status')).toBe('in.(searching,accepted,driver_en_route,arrived_at_pickup,in_progress,arrived_at_destination)');
-    expect(query.get('order')).toBe('created_at.desc');
+    expect(query.get('or')).toBe(`(status.neq.searching,is_scheduled.is.null,is_scheduled.eq.false,scheduled_at.is.null,scheduled_at.lte.${checkedAt})`);
     expect(query.get('limit')).toBe('1');
   });
 
@@ -210,6 +215,60 @@ describe('web: the question about news', { timeout: 30_000 }, () => {
     route.pathname = '/track/abc';
     await act(async () => rerender());
     expect(screenText()).not.toContain(TITLE);
+  });
+
+  it('B1: leaving /book dismisses the question for the session, including a return with a live ride', async () => {
+    let rerender: () => void = () => {};
+    function Host() {
+      const [, set] = useState(0);
+      rerender = () => set((n) => n + 1);
+      return <MarketingConsentPrompt />;
+    }
+    await renderScreen(Host);
+    await advance(MARKETING_PROMPT_DELAY_MS + 10);
+    expect(screenText()).toContain(TITLE);
+    route.pathname = '/track/abc';
+    await act(async () => rerender());
+    expect(screenText()).not.toContain(TITLE);
+    activeRide = rideRow('in_progress');
+    route.pathname = '/book';
+    await act(async () => rerender());
+    await advance(MARKETING_PROMPT_DELAY_MS + 10);
+    expect(screenText()).not.toContain(TITLE);
+  });
+
+  it('B2: a newer future booking cannot mask an older ride in progress', async () => {
+    const future = rideRow('searching', 2 * 60 * 60 * 1000);
+    const live: Record<string, unknown> = { ...rideRow('in_progress'), id: OTHER, created_at: new Date(Date.now() - 60_000).toISOString() };
+    backend.onPath('/rest/v1/rides', (req) => {
+      const query = new URL(req.path, 'https://screen.test').searchParams;
+      let rows = [future, live]; // Newest first, as getActiveRide orders them.
+      const eligibleAt = query.get('or')?.match(/scheduled_at\.lte\.([^,)]+)/)?.[1];
+      if (eligibleAt) {
+        // Model the eligibility filter before PostgREST applies LIMIT.
+        rows = rows.filter((row) => row.status !== 'searching' || !row.is_scheduled || !row.scheduled_at ||
+          Date.parse(String(row.scheduled_at)) <= Date.parse(eligibleAt));
+      }
+      const limit = query.get('limit');
+      if (limit) rows = rows.slice(0, Number(limit));
+      return restRowsResponse(req, rows);
+    });
+    await openAndWait();
+    expect(screenText()).not.toContain(TITLE);
+  });
+
+  it('R3: hides the open question when another tab removes the cookie answer', async () => {
+    await renderScreen(() => <><CookieConsent /><MarketingConsentPrompt /></>);
+    await advance(MARKETING_PROMPT_DELAY_MS + 10);
+    expect(screenText()).toContain(TITLE);
+    const cookieBanner = () => document.querySelector(`[aria-label="${tr('cookie_consent.label', { ns: 'web' })}"]`);
+    expect(cookieBanner()).toBeNull();
+    await act(async () => {
+      localStorage.removeItem(CONSENT_STORAGE_KEY);
+      window.dispatchEvent(new StorageEvent('storage', { key: CONSENT_STORAGE_KEY, newValue: null }));
+    });
+    expect(screenText()).not.toContain(TITLE);
+    expect(cookieBanner()).not.toBeNull();
   });
 
   it('closes when another account signs in', async () => {

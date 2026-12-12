@@ -114,7 +114,7 @@ export default function RideDetailPage() {
   // ── The line the driver really drove, for an ended ride (TG-18, point 9, like
   //    the app's detail: TG-82). Null without a usable trail: the map draws the
   //    planned route as before. ──
-  const [trail, setTrail] = useState<DetailPoint[] | null>(null);
+  const [trail, setTrail] = useState<{ rideId: string; points: DetailPoint[] | null } | null>(null);
 
   // ── Dispute + lost-item status for completed/disputed rides ──
   const [dispute, setDispute] = useState<RideDispute | null>(null);
@@ -185,16 +185,17 @@ export default function RideDetailPage() {
   // The GPS trail of an ended ride (rl_select, 00703: the rider reads the points
   // of the ride's current driver). Optional: a failed read keeps the planned route.
   useEffect(() => {
-    if (!ride || !['completed', 'canceled', 'disputed'].includes(ride.status)) { setTrail(null); return; }
+    setTrail(null);
+    if (!ride || ride.id !== rideId || !['completed', 'canceled', 'disputed'].includes(ride.status)) return;
     let cancelled = false;
     locationService.getRideLocationEvents(ride.id)
       .then((events) => {
-        if (!cancelled) setTrail(buildRideDetailRoute(ride.pickup_location, ride.dropoff_location, events));
+        if (!cancelled) setTrail({ rideId: ride.id, points: buildRideDetailRoute(ride.pickup_location, ride.dropoff_location, events) });
       })
       .catch(() => { /* non-critical: the map keeps the planned route */ });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ride?.id, ride?.status]);
+  }, [rideId, ride?.id, ride?.status]);
 
   // Fetch the pricing snapshot for the per-km/per-min CUP breakdown.
   useEffect(() => {
@@ -395,7 +396,7 @@ export default function RideDetailPage() {
                       dropoffLng={dLng}
                       vehicleType={ride.vehicle_type ?? undefined}
                       rideStatus={ride.status}
-                      trail={trail}
+                      trail={trail?.rideId === ride.id && ride.id === rideId ? trail.points : null}
                       style={{ width: '100%', height: '100%', borderRadius: 0 }}
                     />
                   </div>

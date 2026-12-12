@@ -15,7 +15,7 @@
 
 import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -344,6 +344,30 @@ describe('web blocked users page', () => {
   const ANA = { blocked_id: '11111111-2222-4333-8444-555555555555', full_name: 'Ana López', avatar_url: null, reason: null, created_at: '2026-11-30T10:00:00Z' };
   const LUIS = { blocked_id: '66666666-7777-4888-9999-000000000000', full_name: 'Luis Gómez', avatar_url: null, reason: null, created_at: '2026-11-29T10:00:00Z' };
   const UNBLOCK = tr('block.unblock');
+
+  it.each([0, 1])('R2: a stale successful read followed by the current failure offers retry (stale read %s)', async (staleIndex) => {
+    const finish: Array<(response: Response) => void> = [];
+    backend.onPath('/rest/v1/rpc/get_blocked_users', () => new Promise<Response>((resolve) => { finish.push(resolve); }));
+    await renderScreen(BlockedUsersPage);
+    await waitFor(() => expect(finish).toHaveLength(1));
+    // Cover a stale initial load and a stale focus refresh.
+    for (let i = 0; i <= staleIndex; i++) {
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      await waitFor(() => expect(finish).toHaveLength(i + 2));
+    }
+    await act(async () => {
+      for (let i = 0; i <= staleIndex; i++) finish[i]!(json([ANA]));
+    });
+    await flush();
+    await act(async () => { finish[staleIndex + 1]!(json({ message: 'Read unavailable' }, { status: 503 })); });
+    await flush();
+    expect(screenText()).toContain(tr('blocked_users.load_error', { ns: 'web' }));
+    expect(getButton(tr('blocked_users.retry', { ns: 'web' }))).toBeTruthy();
+    expect(screenText()).not.toContain(ANA.full_name);
+    backend.onPath('/rest/v1/rpc/get_blocked_users', () => json([ANA]));
+    await press(getButton(tr('blocked_users.retry', { ns: 'web' })));
+    await waitFor(() => expect(screenText()).toContain(ANA.full_name));
+  });
 
   it('lists the blocked people and unblocks one after asking', async () => {
     backend.onPath('/rest/v1/rpc/get_blocked_users', () => json([ANA, LUIS]));

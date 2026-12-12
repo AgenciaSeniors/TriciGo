@@ -40,7 +40,8 @@ export default function BlockedUsersPage() {
   // newer one, or after an unblock, would put back a list that is no longer true.
   const generation = useRef(0);
   const unblocking = useRef(false);
-  // Whether a read ever answered: until then a failure has no list to keep.
+  // Whether a current read supplied a usable list: a discarded response
+  // cannot turn a later failure into a refresh with a list to keep.
   const loaded = useRef(false);
 
   const load = useCallback(async () => {
@@ -49,8 +50,10 @@ export default function BlockedUsersPage() {
     setLoadFailed(false);
     try {
       const list = await blockService.getBlockedUsers();
-      loaded.current = true;
-      if (mine === generation.current) setBlocked(list);
+      if (mine === generation.current) {
+        loaded.current = true;
+        setBlocked(list);
+      }
     } catch (err) {
       console.error('Error loading blocked users:', err);
       if (mine === generation.current) setLoadFailed(true);
@@ -72,8 +75,8 @@ export default function BlockedUsersPage() {
     const mine = ++generation.current;
     try {
       const list = await blockService.getBlockedUsers();
-      loaded.current = true;
       if (mine !== generation.current) return;
+      loaded.current = true;
       setBlocked(list);
       setLoadFailed(false);
       setLoading(false);
