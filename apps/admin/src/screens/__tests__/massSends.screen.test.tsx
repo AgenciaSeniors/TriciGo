@@ -114,19 +114,20 @@ describe('blog', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('warns against repeating a partially delivered notice when the second batch fails', async () => {
-    backend.onPath('/rest/v1/rpc/get_active_push_user_ids', () => json(ids(701)));
+  it('R1-01: distinguishes device deliveries from people when recipients have multiple devices', async () => {
+    backend.onPath('/rest/v1/rpc/get_active_push_user_ids', () => json(ids(301)));
     let batches = 0;
+    // The first 300 recipients each have two devices accepted by Expo.
     backend.onFunction('send-push', () => ++batches === 1
-      ? json({ sent: 287, failed: 13 })
+      ? json({ sent: 600, failed: 0 })
       : json({ error: 'Unavailable' }, { status: 500 }));
     serve(post({ is_published: true }));
     await open(BlogPage);
     await press(rowAction(NOTIFY));
-    await press(getButton('Enviar a 701 personas'));
+    await press(getButton('Enviar a 301 personas'));
     expect(backend.calls('send-push')).toHaveLength(2);
     expect(Array.from(document.querySelectorAll('[role="alert"]')).some((toast) =>
-      toast.textContent?.includes('El aviso llegó a 287 de 701 personas y se detuvo por un error. No lo repitas: quienes ya lo recibieron lo recibirían otra vez.'),
+      toast.textContent?.includes('El envío se detuvo por un error. Se confirmaron 600 envíos a dispositivos de una audiencia de 301 personas. No lo repitas: quienes ya lo recibieron lo recibirían otra vez.'),
     )).toBe(true);
   });
 
@@ -441,6 +442,24 @@ describe('campaigns', () => {
 });
 
 describe('WhatsApp group invitation', () => {
+  it('R2-01: warns against repeating an invitation after its second batch fails', async () => {
+    backend.onPath('/rest/v1/platform_config', () =>
+      json([{ key: 'driver_whatsapp_group_url', value: 'https://chat.whatsapp.com/abc' }]),
+    );
+    backend.onPath('/rest/v1/driver_profiles', () => json(ids(701).map((user_id) => ({ user_id }))));
+    let batches = 0;
+    backend.onFunction('send-push', () => ++batches === 1
+      ? json({ sent: 300, failed: 0 })
+      : json({ error: 'Unavailable' }, { status: 500 }));
+    await open(PlatformConfigPage);
+    await press(getButton(at('platform_config.whatsapp_invite_button')));
+    await press(getButton('Enviar a 701 personas'));
+    expect(backend.calls('send-push')).toHaveLength(2);
+    expect(Array.from(document.querySelectorAll('[role="alert"]')).some((toast) =>
+      toast.textContent?.includes('El envío se detuvo por un error. Se confirmaron 300 envíos a dispositivos de una audiencia de 701 personas. No lo repitas: quienes ya lo recibieron lo recibirían otra vez.'),
+    )).toBe(true);
+  });
+
   it('says how many approved drivers get it, and asks in the page', async () => {
     backend.onPath('/rest/v1/platform_config', () =>
       json([{ key: 'driver_whatsapp_group_url', value: 'https://chat.whatsapp.com/abc' }]),

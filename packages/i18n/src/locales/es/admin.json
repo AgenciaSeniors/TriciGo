@@ -1906,7 +1906,7 @@
     "confirm_button": "Cambiar la tasa"
   },
   "notifications": {
-    "partial_send_error": "El aviso llegó a {{sent}} de {{targeted}} personas y se detuvo por un error. No lo repitas: quienes ya lo recibieron lo recibirían otra vez.",
+    "partial_send_error": "El envío se detuvo por un error. Se confirmaron {{sent}} envíos a dispositivos de una audiencia de {{targeted}} personas. No lo repitas: quienes ya lo recibieron lo recibirían otra vez.",
     "title": "Notificaciones",
     "compose": "Componer notificación",
     "audience": "Audiencia",
