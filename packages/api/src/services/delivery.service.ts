@@ -6,6 +6,23 @@
 import { getSupabaseClient } from '../client';
 import type { PackageCategory, VehicleType } from '@tricigo/types';
 import type { VehicleCargoCapabilities } from '@tricigo/utils';
+import { AppError } from '../errors';
+
+/**
+ * The `{ error }` code an Edge Function answered with a non-2xx status. supabase-js wraps that
+ * answer in a FunctionsHttpError with the raw Response on `error.context`. Null when there is
+ * no JSON body with a string code (a network error, a gateway page).
+ */
+async function readFunctionErrorCode(error: unknown): Promise<string | null> {
+  const ctx = (error as { context?: Response } | null)?.context;
+  if (!ctx || typeof ctx.clone !== 'function') return null;
+  try {
+    const body = (await ctx.clone().json()) as { error?: unknown } | null;
+    return typeof body?.error === 'string' && body.error ? body.error : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface DeliveryDetails {
   id: string;
@@ -298,7 +315,17 @@ export const deliveryService = {
     const { data, error } = await supabase.functions.invoke('upload-delivery-photo', {
       body: formData,
     });
-    if (error) throw error;
+    if (error) {
+      // A non-2xx answer from the function carries { error: <code> } (wrong_ride_status when
+      // the ride left the step, file_too_large…): pass the code on so the sheet can say what
+      // happened (TG-9). Without a JSON body (network, gateway) the error stays as it was.
+      const code = await readFunctionErrorCode(error);
+      if (code) {
+        const status = (error as { context?: Response }).context?.status ?? 400;
+        throw new AppError(`upload-delivery-photo: ${code}`, code, status);
+      }
+      throw error;
+    }
     if (data?.error) throw new Error(String(data.error));
 
     return (data?.publicUrl ?? '') as string;
