@@ -14,6 +14,7 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { useEarningsData, type UseEarningsDataResult } from '@/hooks/useEarningsData';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -74,10 +75,12 @@ let backend: FakeSupabase;
 let reads: string[];
 /** The answers to the next reads, in order. */
 let answers: (() => Response | Promise<Response>)[];
+let serverMovements: ReturnType<typeof movements> | undefined;
 
 beforeEach(async () => {
   reads = [];
   answers = [];
+  serverMovements = undefined;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json([]));
@@ -89,8 +92,10 @@ beforeEach(async () => {
     const body = req.body as { p_limit: number; p_offset: number };
     reads.push(`${body.p_offset}x${body.p_limit}`);
     const next = answers.shift();
-    if (!next) throw new Error(`unexpected read of the movements: ${body.p_offset}x${body.p_limit}`);
-    return next();
+    if (next) return next();
+    if (!serverMovements) throw new Error(`unexpected read of the movements: ${body.p_offset}x${body.p_limit}`);
+    // Match get_my_wallet_transactions: the cap affects the limit, not the offset.
+    return json(serverMovements.slice(body.p_offset, body.p_offset + Math.min(body.p_limit, 1000)));
   });
   await backend.signIn({ id: DRIVER });
   useAuthStore.setState({ user: { id: DRIVER } as never, isAuthenticated: true });
@@ -120,7 +125,65 @@ async function comeBack(): Promise<void> {
   await flush();
 }
 
+// Exercise the real hook and wallet RPC without rendering the entire list
+// on each of the 100+ page loads needed to reach the server cap.
+async function openDeepHistory() {
+  serverMovements = movements(0, 1100);
+  let earnings!: UseEarningsDataResult;
+  function HistoryHarness() {
+    earnings = useEarningsData({ userId: DRIVER, driverProfileId: PROFILE, period: 'day', txExpanded: true });
+    return null;
+  }
+  await renderScreen(HistoryHarness);
+  await soon(() => expect(earnings.transactions).toHaveLength(10));
+
+  const ids = () => earnings.transactions.map(({ id }) => id);
+  const loadThrough = async (count: number) => {
+    for (let loaded = earnings.transactions.length; loaded < count; loaded += 10) {
+      await act(async () => { earnings.loadMoreTransactions(); });
+      expect(earnings.transactions).toHaveLength(loaded + 10);
+    }
+    expect(ids()).toEqual(upTo(count).map((id) => `m${id}`));
+  };
+  await loadThrough(1010);
+  reads.length = 0;
+  return {
+    ids,
+    loadThrough,
+    hasMore: () => earnings.txHasMore,
+    refresh: () => act(async () => { earnings.refetch(); }),
+  };
+}
+
 describe('driver Ganancias: Movimientos, one page after the other', () => {
+  it('HIST-1 keeps all 1,010 movements on refresh and lets Ver más reach 1,100', async () => {
+    const history = await openDeepHistory();
+    const before = history.ids();
+
+    await history.refresh();
+
+    expect(history.ids()).toHaveLength(1010);
+    expect(history.ids()).toEqual(before);
+    expect(history.hasMore()).toBe(true);
+    expect(reads).toEqual(['0x505', '505x505']);
+    await history.loadThrough(1100);
+    expect(reads[2]).toBe('1010x10');
+  });
+
+  it('HIST-1 keeps the previous rows and next page when a later refresh batch fails', async () => {
+    const history = await openDeepHistory();
+    const before = history.ids();
+    answers.push(() => json(movements(1, 505)), failed);
+
+    await history.refresh();
+
+    expect(history.ids()).toEqual(before);
+    expect(history.hasMore()).toBe(true);
+    expect(reads).toEqual(['0x505', '505x505']);
+    await history.loadThrough(1020);
+    expect(reads.at(-1)).toBe('1010x10');
+  });
+
   it('a return to the tab that fails with a page pending does not let the next one skip it', async () => {
     answers.push(() => json(movements(0, 10)));
     await openMovements();

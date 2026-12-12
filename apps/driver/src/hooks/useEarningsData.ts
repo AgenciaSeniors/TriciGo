@@ -35,6 +35,8 @@ export type Period = 'day' | 'week' | 'month';
 
 /** Movements read per "Ver más". */
 const TX_PAGE_SIZE = 10;
+/** Maximum rows returned by get_my_wallet_transactions (migration 00729). */
+const TX_RPC_MAX_ROWS = 1000;
 
 export type TransactionWithAmount = LedgerTransaction & {
   ledger_entries: { account_id: string; amount: number }[];
@@ -261,7 +263,7 @@ export function useEarningsData({
   }, [fetchData]);
 
   /**
-   * Reads one page of movements, or with `reread` pages 0..page in one query.
+   * Reads one page of movements, or with `reread` pages 0..page in batches.
    * A page goes in only right after the one before it; a re-read only if it
    * covers every page on screen. A re-read never ends the wait of a page being
    * read: if it fails, that page still lands, and if it covers it, the page's
@@ -281,17 +283,34 @@ export function useEarningsData({
       const account = await walletService.getAccount(userId, 'tricicoin');
       if (!account) return;
       const limit = reread ? (page + 1) * TX_PAGE_SIZE : TX_PAGE_SIZE;
-      const data = (await walletService.getTransactions(account.id, reread ? 0 : page, limit)) as TransactionWithAmount[];
-      if (generation !== txGenerationRef.current || seq <= txAppliedSeqRef.current) return;
+      // The service derives the offset from page * pageSize. Keep the batch
+      // size uniform, splitting the requested rows evenly to limit overfetch.
+      const batchSize = Math.ceil(limit / Math.ceil(limit / TX_RPC_MAX_ROWS));
+      const firstBatch = reread ? 0 : page;
+      let data: TransactionWithAmount[] = [];
+      let coveredRows = 0;
+      let hasMore = true;
+      for (let batch = firstBatch; coveredRows < limit && hasMore; batch++) {
+        const rows = (await walletService.getTransactions(account.id, batch, batchSize)) as TransactionWithAmount[];
+        if (generation !== txGenerationRef.current || seq <= txAppliedSeqRef.current) return;
+
+        const remaining = limit - coveredRows;
+        const covered = rows.length > remaining ? rows.slice(0, remaining) : rows;
+        data = batch === firstBatch ? covered : appendNewById(data, covered);
+        coveredRows += covered.length;
+        hasMore = rows.length === batchSize || rows.length > remaining;
+      }
+
       const { shown, asked } = txPagesRef.current;
       if (reread ? page < shown : shown !== page - 1) return;
+      const nextShown = reread ? Math.max(0, Math.ceil(coveredRows / TX_PAGE_SIZE) - 1) : page;
       txAppliedSeqRef.current = seq;
       setTxAccountId(account.id);
       // A movement that lands on top between two pages shifts the next one: keep
       // the first copy (hasMore counts the page as it came).
       setTransactions((prev) => (reread || page === 0 ? data : appendNewById(prev, data)));
-      setTxHasMore(data.length >= limit);
-      setTxPages({ shown: page, asked: Math.max(asked, page) });
+      setTxHasMore(hasMore);
+      setTxPages({ shown: nextShown, asked: asked > page ? asked : nextShown });
       applied = true;
     } catch {
       // silent fail — non-critical
@@ -307,8 +326,8 @@ export function useEarningsData({
   const refetch = useCallback(() => {
     setRefreshing(true);
     if (txExpandedRef.current) {
-      // Re-read the movements on screen, and the page being read, in one query,
-      // keeping the list up meanwhile.
+      // Re-read the movements on screen and the pending page, keeping the old
+      // list up until all the batches finish.
       void readTransactions(Math.max(txPagesRef.current.asked, 0), true);
     } else {
       // Collapsed: start over from the first page when it opens.
