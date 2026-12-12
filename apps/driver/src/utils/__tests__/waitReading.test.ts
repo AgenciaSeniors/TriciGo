@@ -28,6 +28,12 @@ describe('waitReading', () => {
     expect(waitReading(AT, 5, at + 5 * 60_000, 0)).toMatchObject({ kind: 'charging', capReached: true });
   });
 
+  it('counts as the server does with free minutes it would not expect (GREATEST(0, wait - free))', () => {
+    // A negative free_wait_minutes is a configuration error; the server then charges more minutes.
+    expect(waitReading(AT, -2, at + 3 * 60_000, 20)).toMatchObject({ kind: 'charging', pastFreeMinutes: 5 });
+    expect(waitReading(AT, 0, at + 30_000, 20)).toMatchObject({ kind: 'charging', pastFreeMinutes: 0 });
+  });
+
   it('starts at 0 on a clock behind the server', () => {
     expect(waitReading(AT, 5, at - 30_000)).toEqual({ kind: 'free', elapsed: '00:00', freeLeft: '05:00' });
   });
@@ -81,6 +87,23 @@ describe('waitRateAt', () => {
   it('falls back to the service\'s rate, then to 0', () => {
     expect(waitRateAt({ ...DEFAULT_WAIT_RULES, serviceRate: 50, bands: [] }, at('14:00'))).toBe(50);
     expect(waitRateAt({ ...DEFAULT_WAIT_RULES, serviceRate: null, bands: [] }, at('14:00'))).toBe(0);
+  });
+
+  it('compares at whole seconds exactly when the bands start and end at whole seconds', () => {
+    const rules = { ...DEFAULT_WAIT_RULES, serviceRate: 0, bands: [{ rate: 79, start: '10:00:00', end: '11:00:00', days: null }] };
+    // 09:59:59.999 in Cuba is before the band, as Postgres compares it; 10:00:00.001 is in it.
+    expect(waitRateAt(rules, '2026-12-08T13:59:59.999Z')).toBe(0);
+    expect(waitRateAt(rules, '2026-12-08T14:00:00.001Z')).toBe(79);
+    expect(waitRateAt(rules, '2026-12-08T14:59:59.999Z')).toBe(79);
+    expect(waitRateAt(rules, '2026-12-08T15:00:00.000Z')).toBe(0);
+  });
+
+  it('is not known when a band starts or ends inside a second: the app cannot compare as Postgres does', () => {
+    // pricing_rules.time_window_* is a time column and may carry a fraction; the server compares it
+    // with the arrival's microseconds (Codex, round 2 of tg78-driver-trip-v5).
+    const fractional = { ...DEFAULT_WAIT_RULES, serviceRate: 0, bands: [{ rate: 79, start: '10:00:00.5', end: '11:00:00', days: null }] };
+    expect(waitRateAt(fractional, '2026-12-08T14:00:00.100Z')).toBeNull();
+    expect(waitRateAt({ ...fractional, bands: [{ rate: 79, start: '10:00:00', end: '11:00:00.250', days: null }] }, '2026-12-08T14:30:00.000Z')).toBeNull();
   });
 
   it('is not known while a read failed or the arrival time has not come', () => {

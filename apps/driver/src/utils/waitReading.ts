@@ -67,6 +67,11 @@ function clockText(value: string): string {
   return [h, m, sec.slice(0, 2)].map((x) => x.padStart(2, '0')).join(':');
 }
 
+/** A bound inside a second ('10:00:00.5'): Postgres compares it with the arrival's microseconds. */
+function hasFraction(value: string | null): boolean {
+  return value != null && /\.\d*[1-9]/.test(value);
+}
+
 function inWindow(time: string, start: string | null, end: string | null): boolean {
   if (start == null || end == null) return true;
   const a = clockText(start);
@@ -79,9 +84,14 @@ function inWindow(time: string, start: string | null, end: string | null): boole
  * the service whose window and days hold the moment the wait started (Cuba's clock); without one,
  * the service's rate; without that, 0. Null while the rate is not known (a read failed, or the
  * arrival time has not come): the box then promises no charge.
+ *
+ * The arrival is compared at whole seconds, which gives Postgres's answer as long as every bound
+ * is a whole second (the arrival's fraction cannot move it across one). A bound inside a second
+ * makes the rate not known (Codex, round 2 of tg78-driver-trip-v5).
  */
 export function waitRateAt(rules: WaitRules, arrivedAt: string | null | undefined): number | null {
   if (rules.bands === undefined || rules.serviceRate === undefined) return null;
+  if (rules.bands.some((b) => hasFraction(b.start) || hasFraction(b.end))) return null;
   const ms = arrivedAt ? Date.parse(arrivedAt) : NaN;
   if (!Number.isFinite(ms)) return null;
   const { time, dow } = cubaClockAt(ms);
@@ -124,12 +134,13 @@ export function waitReading(
   if (!Number.isFinite(at)) return { kind: 'pending' };
   // A clock behind the server's would count from a negative time: start at 0.
   const elapsedS = Math.max(0, Math.floor((nowMs - at) / 1000));
-  const freeS = Math.max(0, freeMinutes) * 60;
+  // As _wait_charge_for: whole minutes, billable = GREATEST(0, minutes - free), with free as read.
+  const freeS = freeMinutes * 60;
   if (elapsedS < freeS) {
     return { kind: 'free', elapsed: mmss(elapsedS), freeLeft: mmss(freeS - elapsedS) };
   }
   // Whole minutes past the free ones, as the server counts them; it charges at most
   // maxBillableMinutes of them.
-  const pastFreeMinutes = Math.max(0, Math.floor(elapsedS / 60) - Math.max(0, freeMinutes));
+  const pastFreeMinutes = Math.max(0, Math.floor(elapsedS / 60) - freeMinutes);
   return { kind: 'charging', elapsed: mmss(elapsedS), pastFreeMinutes, capReached: pastFreeMinutes >= maxBillableMinutes };
 }
