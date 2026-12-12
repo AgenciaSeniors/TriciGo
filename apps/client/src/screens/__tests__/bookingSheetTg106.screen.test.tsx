@@ -532,6 +532,49 @@ describe('a delivery', () => {
     }
   }, 30000);
 
+  describe('a code applied to one kind of ride, under a zone minimum', () => {
+    /** A zone minimum on the passenger Moto and Auto, with the clock past the 20 s dedupe window. */
+    async function withZoneMinimum(run: () => Promise<void>) {
+      backend.onPath('/rest/v1/rpc/get_zone_fare_minimums', () =>
+        json(['moto_standard', 'auto_standard'].map((service_type) => ({ service_type, min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' }))));
+      const realNow = Date.now.bind(Date);
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 60_000);
+      try { await run(); } finally { clock.mockRestore(); }
+    }
+    async function applyAmigo10() {
+      await press(getByText('Código promocional'));
+      await typeInto(await waitFor(() => getField('Ingresa un código')), 'AMIGO10');
+      await press(getButton('Aplicar'));
+    }
+
+    it('a Moto ride\'s discount does not follow to a delivery by Moto', async () => {
+      await withZoneMinimum(async () => {
+        await chooseHotelNacional();
+        await press(await waitFor(() => card('Moto')));
+        await waitFor(() => getButton('Solicitar viaje Moto · 24,500 CUP'));
+        await applyAmigo10();
+        await waitFor(() => getButton('Solicitar viaje Moto · 22,050 CUP'));
+        await press(card('Mensajería'));
+        // The same slug (moto_standard), another quote: the 2,450 off was the ride's.
+        await waitFor(() => getButton('Solicitar envío · 580 CUP'));
+        expect(useRideStore.getState().promoResult).toBeNull();
+      });
+    }, 30000);
+
+    it('a delivery\'s discount does not follow to a Moto ride', async () => {
+      await withZoneMinimum(async () => {
+        await chooseHotelNacional();
+        await press(await waitFor(() => card('Mensajería')));
+        await waitFor(() => getButton('Solicitar envío · 580 CUP'));
+        await applyAmigo10();
+        await waitFor(() => getButton('Solicitar envío · 522 CUP'));
+        await press(card('Moto'));
+        await waitFor(() => getButton('Solicitar viaje Moto · 24,500 CUP'));
+        expect(useRideStore.getState().promoResult).toBeNull();
+      });
+    }, 30000);
+  });
+
   it('another vehicle drops a discount priced on the previous one', async () => {
     await chooseHotelNacional();
     await press(card('Mensajería'));

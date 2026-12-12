@@ -3968,15 +3968,17 @@ function SelectingView({ openPicker }: {
   // the payment-method effect above.
   // TG-106: the vehicle a delivery goes in counts too. The discount was priced
   // on the previous vehicle's fare, and the server prices it on the new one.
-  const selectedSlug = selectedFareSlug(draft);
-  const prevServiceRef = useRef(selectedSlug);
+  // And so does the kind of ride: a Moto ride and a delivery by Moto share the
+  // slug but not the quote (a zone minimum raises only the ride's, TG-36).
+  const promoFareKey = `${draft.serviceType}|${selectedFareSlug(draft)}`;
+  const prevServiceRef = useRef(promoFareKey);
   useEffect(() => {
-    if (selectedSlug !== prevServiceRef.current) {
-      prevServiceRef.current = selectedSlug;
+    if (promoFareKey !== prevServiceRef.current) {
+      prevServiceRef.current = promoFareKey;
       const store = useRideStore.getState();
       if (store.promoResult) store.setPromoResult(null);
     }
-  }, [selectedSlug]);
+  }, [promoFareKey]);
 
   // Load saved locations + ride preferences from the customer profile.
   //
