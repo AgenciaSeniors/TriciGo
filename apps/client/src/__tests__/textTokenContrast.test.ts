@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { contrast } from './contrast';
+import { blend, contrast } from './contrast';
 import {
   colors,
   cubanDark,
@@ -93,16 +93,17 @@ function textComponentColors(): Record<string, { light: string; dark: string }> 
   return out;
 }
 
-/** The light-theme placeholder colour of packages/ui/src/Input.tsx. */
-function inputLightPlaceholder(): string {
+/** The placeholder colours configured by packages/ui/src/Input.tsx. */
+function inputPlaceholderCase(scheme: 'light' | 'dark'): TextCase {
   const src = readFileSync(join(REPO, 'packages/ui/src/Input.tsx'), 'utf8');
-  const m = /const placeholderColor = isDark \? [^:]+ : ([^;]+);/.exec(src);
-  if (!m) throw new Error('placeholderColor not found in Input.tsx');
-  const expr = m[1]!.trim();
-  if (expr === 'colors.text.tertiary') return colors.text.tertiary;
-  const literal = /^'(#[0-9a-fA-F]{3,6})'$/.exec(expr);
-  if (literal) return literal[1]!;
-  throw new Error(`Unrecognised placeholder colour expression: ${expr}`);
+  const placeholder = /const placeholderColor = isDark \? '([^']+)' : colors.text.tertiary;/.exec(src);
+  const background = /const bgColor = isDark \? 'bg-\[(#[0-9a-fA-F]{6})\]' : 'bg-white';/.exec(src);
+  if (!placeholder || !background) throw new Error('Input palette not found');
+  return {
+    token: `<Input> ${scheme} placeholder`,
+    fg: scheme === 'dark' ? placeholder[1]! : colors.text.tertiary,
+    surfaces: { inputBg: scheme === 'dark' ? background[1]! : colors.brand.white },
+  };
 }
 
 const textComponent = textComponentColors();
@@ -147,10 +148,11 @@ const LIGHT: TextCase[] = [
     fg: textComponent[name]!.light,
     surfaces: textComponentLightSurfaces,
   })),
-  { token: '<Input> light placeholder', fg: inputLightPlaceholder(), surfaces: { inputBg: '#FFFFFF' } },
+  inputPlaceholderCase('light'),
 ];
 
 const DARK: TextCase[] = [
+  inputPlaceholderCase('dark'),
   ...cases('cubanDark.ink', cubanDark.ink, cubanDark.bg),
   ...cases('preset.cuban-dark', {
     'ink-1': presetColors['cuban-dark']['ink-1']!,
@@ -177,6 +179,7 @@ const DARK: TextCase[] = [
  * worst ratio measured on 2026-12-09: a change may raise it, never lower it.
  */
 const DARK_KNOWN_BELOW_AA: Record<string, number> = {
+  '<Input> dark placeholder': 3.87,
   'cubanDark.ink.subtle': 3.87,
   'preset.cuban-dark.ink-3': 3.87,
   'darkColors.text.tertiary': 4.29,
@@ -233,5 +236,53 @@ describe('dark theme grey text does not get worse', () => {
   it('lists only real tokens as known exceptions', () => {
     const tokens = new Set(DARK.map((c) => c.token));
     for (const name of Object.keys(DARK_KNOWN_BELOW_AA)) expect(tokens, name).toContain(name);
+  });
+});
+
+describe('TG-100 small link text', () => {
+  const orangeLinks = [
+    ['inline map picker on the search panel', colors.brand.white, 5.55],
+    ['map picker row', colors.neutral[50], 5.28],
+    ['prediction badge on Cuban paper in booking', blend(colors.brand.orange, 0.1, cubanLight.bg.paper), 4.78],
+    ['prediction badge on the white recurring ride sheet', blend(colors.brand.orange, 0.1, colors.brand.white), 4.90],
+    ['change photo on Cuban paper', cubanLight.bg.paper, 5.39],
+  ] as const;
+
+  it.each(orangeLinks)('%s', (_label, bg, ratio) => {
+    expect(colors.link.onLight).toBe(colors.primary[700]);
+    expect(contrast(colors.link.onLight, bg)).toBeCloseTo(ratio, 2);
+    expect(contrast(colors.link.onLight, bg)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.primary[600], bg)).toBeLessThan(AA);
+  });
+});
+
+describe('TG-100 component surfaces', () => {
+  it('keeps flat trends readable over light surfaces and the forced-dark stat card', () => {
+    for (const bg of Object.values(textComponentLightSurfaces)) {
+      expect(contrast(colors.text.tertiary, bg)).toBeGreaterThanOrEqual(AA);
+    }
+    expect(contrast(colors.neutral[400], colors.surface.card)).toBeGreaterThanOrEqual(AA);
+  });
+
+  it('keeps menu chevrons visible throughout the press on white and Cuban surfaces', () => {
+    for (const bg of Object.values(cubanLight.bg)) {
+      expect(contrast(blend(colors.neutral[600], 0.7, bg), bg)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('keeps fare detail icons visible on the elevated Card and its dark counterpart', () => {
+    expect(contrast(colors.neutral[500], colors.brand.white)).toBeGreaterThanOrEqual(3);
+    expect(contrast(colors.neutral[400], colors.neutral[800])).toBeGreaterThanOrEqual(3);
+    expect(contrast(colors.neutral[400], colors.neutral[800]))
+      .toBeGreaterThanOrEqual(contrast('#9CA3AF', colors.neutral[800]));
+  });
+
+  it('measures the NETOPIA footer on its fixed dark header color in either theme', () => {
+    const source = readFileSync(join(REPO, 'apps/driver/src/components/NetopiaCheckout.tsx'), 'utf8');
+    const header = /const PALETTE = \{\s*bg: '[^']+',\s*header: '(#[0-9a-f]{6})'/.exec(source)?.[1];
+    expect(header).toBeDefined();
+    expect(source).toContain('footerText: { color: colors.neutral[400]');
+    expect(contrast(colors.neutral[400], header!)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(colors.neutral[400], header!)).toBeGreaterThan(contrast('#9A9A9A', header!));
   });
 });

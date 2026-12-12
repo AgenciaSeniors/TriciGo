@@ -2,8 +2,7 @@
 
 Branch `claude/tg100-light-contrast-disabled-button`. Jira TG-100 ("Grises legibles en claro y un botón
 apagado que dice qué falta"). Scope: the shared theme (`packages/theme`) and shared components
-(`packages/ui`) of the rider and driver apps. Screens are not edited one by one, except two examples of
-the new `disabledReason`.
+(`packages/ui`) of the rider and driver apps. The December 12 follow-up covers the form and component changes listed in section 7.
 
 ## 1. What was wrong (measured)
 
@@ -43,10 +42,10 @@ lower levels, checked by the test).
 
 **Dividers do not get darker.** `ink.secondary` and `accent.dusk` were already separate fields with the
 same value; only the ink changed. `accent.dusk` / `cuban.dusk` stay `#6B7F8F` (dividers in
-`CapitolioDivider`, completed stops in `StopMarker`, the wallet gradient). The only non-text uses of the
-changed inks: `apps/client/app/profile/safety.tsx:291` uses `ink.secondary` at 10 % alpha as an icon
-tile (a little warmer, still a light tint), and `apps/client/app/(tabs)/index.tsx:4124` uses
-`ink.subtle` as the sheet handle in dark mode only (dark value unchanged).
+`CapitolioDivider`, completed stops in `StopMarker`, the wallet gradient). The lookup also found
+`ink.secondary` used for decorative icon tiles at 10% alpha in rider safety, settings and about,
+and in the driver profile menu. Those tiles follow their icons' warm tint and remain light. The
+rider home uses `ink.subtle` as a sheet handle in dark mode only, with the same dark value.
 
 **Dark theme values are not changed (TG-101).** The test pins the ones below AA today so they cannot
 get worse: `cubanDark.ink.subtle` / `cuban-dark.ink-3` and `midnightEmberMap.text.tertiary` (`#6B7F8F`,
@@ -74,23 +73,20 @@ get worse: `cubanDark.ink.subtle` / `cuban-dark.ink-3` and `midnightEmberMap.tex
   PR #1348 (TG-53) also edits this file, in the tiles above the button; the two diffs do not touch
   the same lines.
 
-### Screens that could use `disabledReason` (not edited)
+### Other candidates for `disabledReason`
 
-Buttons disabled until the person fills something in (`file:line` of the `disabled` prop):
+Original audit candidates that remain pending (`file:line` from the audit):
 
-- Rider: `apps/client/src/components/CreateRecurringRideSheet.tsx:264`,
-  `apps/client/src/components/EditRecurringRideSheet.tsx:220`,
-  `apps/client/src/components/FareSplitSheet.tsx:210`, `apps/client/src/components/CancelRideSheet.tsx:212`,
+- Rider: `apps/client/src/components/CancelRideSheet.tsx:212`,
   `apps/client/src/components/RideCompleteView.tsx:865`, `apps/client/src/components/CorporateRequestForm.tsx:236`,
-  `apps/client/src/components/AddContactSheet.tsx:152`, `apps/client/app/profile/referral.tsx:235`,
+  `apps/client/src/components/AddContactSheet.tsx:152`,
   `apps/client/app/profile/help.tsx:401`, `apps/client/app/profile/emergency-contact.tsx:167`,
-  `apps/client/app/profile/saved-locations.tsx:413`, `apps/client/app/profile/corporate.tsx:969`,
+  `apps/client/app/profile/corporate.tsx:969`,
   `apps/client/app/profile/corporate.tsx:1202`, `apps/client/app/wallet/gift.tsx:257`,
   `apps/client/app/wallet/gift.tsx:317`, `apps/client/app/(tabs)/index.tsx:4523` and `:5229` (promo code),
   `apps/client/app/ride/dispute/[rideId].tsx:251` (also edited by PR #1348, so left out here).
 - Driver: `apps/driver/src/components/ExcessDistanceSheet.tsx:153`,
-  `apps/driver/src/components/DeliveryPhotoSheet.tsx:274`, `apps/driver/src/components/AddContactSheet.tsx:174`,
-  `apps/driver/app/profile/referral.tsx:199`, `apps/driver/app/profile/help.tsx:299`,
+  `apps/driver/app/profile/help.tsx:299`,
   `apps/driver/app/wallet/gift.tsx:262` and `:324`, `apps/driver/app/wallet/recharge.tsx:571`,
   `apps/driver/app/onboarding/review.tsx:433` (documents and terms).
 - Login, sign-up and code screens are TG-115's: `apps/client/app/(auth)/verify-phone.tsx:277` and `:321`,
@@ -146,9 +142,7 @@ source (`color`, `placeholderTextColor`, light branch of `isDark ? … : …`, `
 `text-neutral-300|400` without `dark:`). Each needs a look at its real surface before changing it; icons
 need 3:1, not 4.5:1.
 
-Shared components (`packages/ui`), checked by hand: `StatCard.tsx:41` (flat trend text `neutral-400`),
-`MenuRow.tsx:139` (chevron icon), `FareBreakdownCard.tsx:167` and `:208`, `ServiceTypeCard.tsx:80` (icons
-`#9CA3AF`). `Avatar.tsx` is TG-104's and `StatusBadge.tsx` TG-88's.
+Shared components (`packages/ui`): `ServiceTypeCard.tsx:80` (icons `#9CA3AF`). `Avatar.tsx` is TG-104's and `StatusBadge.tsx` TG-88's.
 
 ### Driver app
 
@@ -161,7 +155,6 @@ Shared components (`packages/ui`), checked by hand: `StatCard.tsx:41` (flat tren
 | `apps/driver/src/components/NavigationOverlay.tsx:100` | text-neutral-300 #D1D1D1 | 1.53 | text |
 | `apps/driver/src/components/NavigationOverlay.tsx:120` | colors.neutral[400] #A3A3A3 | 2.52 | text |
 | `apps/driver/src/components/NavigationOverlay.tsx:122` | text-neutral-400 #A3A3A3 | 2.52 | text |
-| `apps/driver/src/components/NetopiaCheckout.tsx:723` | #9A9A9A | 2.81 | text |
 | `apps/driver/src/components/chat/ChatBubble.tsx:114` | #9CA3AF | 2.54 | text |
 | `apps/driver/src/components/chat/ChatInput.tsx:77` | #9CA3AF | 2.54 | icon |
 | `apps/driver/src/components/chat/ChatInput.tsx:88` | #9CA3AF | 2.54 | placeholder |
@@ -284,3 +277,33 @@ Shared components (`packages/ui`), checked by hand: `StatCard.tsx:41` (flat tren
 The tests run react-native-web in jsdom: they check colours, roles and the live-region markup, not how
 TalkBack or VoiceOver read the hint or announce the change, nor how the warm greys look on a real
 screen in sunlight.
+
+
+## 7. December 12 follow-up
+
+- Profile Save requires a name of at least two characters after trimming and a change to the name
+  or email. The email comparison uses the same save plan as submission so clearing an address
+  counts, while case and surrounding whitespace alone do not.
+- Add Fleet Driver asks for the name and phone. Vehicle Next lists the empty required fields,
+  including cargo weight and categories when cargo is enabled. Existing validation handles
+  populated values after a press. The vehicle screen forces the dark button palette.
+- Added reasons for recurring ride creation and editing, fare split invitations, applying a
+  referral code in both apps, saving a place, validating a delivery code and adding a driver-side
+  contact. Loading shows the existing busy state. Sharing a code waits for the app to provide
+  it. Missing session or record data has no field for the person to fill in.
+- The earlier dispute response example uses the fixed light `Screen` background. Its reason
+  previously took the dark palette on a dark phone (2.41:1 on `#F8FAFC`). It now forces the
+  light disabled palette, as does Apply on the driver referral's fixed white card. Contrast
+  coverage now includes the existing dark Input placeholder, on the Input's own `#141418` field.
+- Flat trends use the tertiary text token in light mode (4.97:1 or more on the tested light
+  surfaces). Menu chevrons use neutral 600, including when pressed at 70% opacity. The two
+  fare-detail icons use neutral 500 on the white elevated Card and neutral 400 on the dark
+  Card. The driver NETOPIA footer uses neutral 400 on its fixed `#0A0A0A` chrome in either theme
+  (7.85:1, previously 7.04:1 there). The audit table's white reference was not its surface.
+- Small orange text uses Go Orange 700 light: 5.55:1 on the white search results panel,
+  5.28:1 on the idle map picker row, 4.78:1 on the tinted prediction chip over Cuban paper,
+  4.90:1 for that chip over white on the recurring ride sheet, and 5.39:1 for Change Photo on
+  Cuban paper. Those texts keep Go Orange 500 in dark mode.
+- Pending: the individual greys in section 5 are outside this pass. The amber dollar label
+  belongs to Wallet, the outgoing bubble belongs to Chat, and Send Code belongs to TG-115.
+  Visual rendering and screen-reader behaviour still need a phone.

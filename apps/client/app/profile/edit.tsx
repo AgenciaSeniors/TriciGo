@@ -15,7 +15,7 @@ import { triggerHaptic, realEmail, emailNoticeErrorKey, profileEmailSavePlan, is
 import Toast from 'react-native-toast-message';
 import { AvatarCropModal } from '@tricigo/ui/AvatarCropModal';
 import { LinearGradient } from 'expo-linear-gradient';
-import { colors } from '@tricigo/theme';
+import { colors, cubanDark } from '@tricigo/theme';
 import { useTokens } from '@/hooks/useTokens';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { resizeImageForCrop } from '@/lib/compressImage';
@@ -177,9 +177,21 @@ export default function EditProfileScreen() {
     }
   };
 
+  const name = fullName.trim();
+  const emailPlan = profileEmailSavePlan(email, user?.email);
+  const saveDisabledReason = !user
+    ? t('profile.login_required_edit')
+    : !name
+      ? t('profile.name_required')
+      : name.length < 2
+        ? t('profile.name_too_short')
+        : name === (user.full_name ?? '').trim() && !emailPlan.clear && !emailPlan.send
+          ? t('profile.save_no_changes')
+          : '';
+
   const handleSave = async () => {
     if (!user) return;
-    if (fullName.trim().length < 2) {
+    if (name.length < 2) {
       triggerHaptic('warning');
       Toast.show({
         type: 'info',
@@ -200,11 +212,10 @@ export default function EditProfileScreen() {
     }
     // users.email is written here only to clear it; a new address goes through
     // add-email-with-verification below (see profileEmailSavePlan).
-    const emailPlan = profileEmailSavePlan(email, user.email);
     setSaving(true);
     try {
       const updated = await authService.updateProfile(user.id, {
-        full_name: fullName.trim(),
+        full_name: name,
         ...(emailPlan.clear ? { email: null } : {}),
       });
       setUser(updated);
@@ -267,7 +278,7 @@ export default function EditProfileScreen() {
             />
           </LinearGradient>
           <Pressable onPress={handleAvatarPress} className="mt-3">
-            <Text variant="bodySmall" color="accent">
+            <Text variant="bodySmall" style={{ color: tokens === cubanDark ? colors.brand.orange : colors.link.onLight }}>
               {t('profile.change_photo', { defaultValue: 'Cambiar foto' })}
             </Text>
           </Pressable>
@@ -295,6 +306,8 @@ export default function EditProfileScreen() {
             title={t('save')}
             onPress={handleSave}
             loading={saving}
+            disabled={!!saveDisabledReason}
+            disabledReason={saveDisabledReason}
             fullWidth
             size="lg"
           />

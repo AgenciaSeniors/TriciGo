@@ -10,6 +10,11 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import DisputeRespondScreen from '../../../app/trip/dispute-respond/[disputeId]';
 
+// Screen bg="lightPrimary" stays light when NativeWind switches to dark.
+vi.mock('nativewind', () => ({
+  useColorScheme: () => ({ colorScheme: 'dark' }),
+}));
+
 const SEND = 'Enviar respuesta';
 const live = () => document.querySelector('[aria-live="polite"]')?.textContent ?? '';
 
@@ -29,6 +34,8 @@ describe('dispute response: the disabled button says what is missing', () => {
     await waitFor(() => getButton(SEND));
     expect(isDisabled(getButton(SEND))).toBe(true);
     expect(live()).toBe(tr('dispute.response_missing', { ns: 'driver' }));
+    const reason = document.querySelector('[aria-live="polite"] > *');
+    expect(getComputedStyle(reason!).color).toBe('rgb(82, 82, 82)');
 
     await typeInto(getField(tr('dispute.respond_placeholder', { ns: 'driver' })), '   ');
     expect(isDisabled(getButton(SEND))).toBe(true);

@@ -173,6 +173,10 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         fullWidth
         size="lg"
         disabled={!name.trim() || !phone.trim()}
+        disabledReason={[
+          !name.trim() && t('trusted_contacts.name_required'),
+          !phone.trim() && t('trusted_contacts.phone_required'),
+        ].filter(Boolean).join(' ')}
       />
     </BottomSheet>
   );

@@ -422,6 +422,10 @@ export default function SavedLocationsScreen() {
               fullWidth
               loading={saving}
               disabled={saving || !newLabel.trim() || !selectedAddress}
+              disabledReason={[
+                !newLabel.trim() && t('profile.location_name_missing'),
+                !selectedAddress && t('profile.location_address_missing'),
+              ].filter(Boolean).join(' ')}
               onPress={handleSave}
             />
           </View>

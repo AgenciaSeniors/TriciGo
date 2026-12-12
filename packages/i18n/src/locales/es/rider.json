@@ -223,6 +223,7 @@
   },
 
   "ride": {
+    "split_phone_missing": "Escribe el teléfono de la persona que quieres invitar.",
     "swap_locations_a11y": "Intercambiar recogida y destino",
     "clear_search_a11y": "Borrar búsqueda",
     "no_price": "No pudimos calcular la tarifa",
@@ -1171,6 +1172,9 @@
     "not_reportable_desc": "Solo los viajes completados con conductor asignado admiten reportes."
   },
   "recurring": {
+    "days_missing": "Elige al menos un día de la semana.",
+    "dropoff_missing": "Selecciona un destino.",
+    "pickup_missing": "Selecciona un punto de recogida.",
     "title": "Viajes recurrentes",
     "create": "Crear viaje recurrente",
     "edit": "Editar viaje recurrente",

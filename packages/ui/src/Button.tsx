@@ -20,6 +20,8 @@ export interface ButtonProps extends Omit<PressableProps, 'children'> {
   fullWidth?: boolean;
   /** Force dark-background styling (dark active states, light text for ghost) */
   forceDark?: boolean;
+  /** Use the light disabled palette on a fixed light surface. */
+  forceLight?: boolean;
   /**
    * What is missing for the button to work, shown under it while it is disabled
    * ("Elige una categoría"). Screen readers read it as the button's hint and
@@ -91,6 +93,7 @@ export function Button({
   loading = false,
   fullWidth = false,
   forceDark = false,
+  forceLight = false,
   disabledReason,
   disabled,
   className,
@@ -104,7 +107,8 @@ export function Button({
   // Loading keeps the variant's colours and shows the spinner: it is busy, not
   // missing anything. Only a plain disabled button turns grey.
   const looksDisabled = !!disabled && !loading;
-  const dc = buttonDisabledColors[forceDark || colorScheme === 'dark' ? 'dark' : 'light'];
+  const isDark = forceDark || (!forceLight && colorScheme === 'dark');
+  const dc = buttonDisabledColors[isDark ? 'dark' : 'light'];
   const disabledContainer: ViewStyle | undefined = !looksDisabled
     ? undefined
     : variant === 'ghost'

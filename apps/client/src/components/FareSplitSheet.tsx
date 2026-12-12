@@ -202,13 +202,16 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
               keyboardType="phone-pad"
             />
           </View>
-          <Button
-            title={t('ride.split_invite', { defaultValue: 'Invitar' })}
-            size="md"
-            onPress={handleInvite}
-            loading={loading}
-            disabled={!phone.trim()}
-          />
+          <View className="max-w-[45%]">
+            <Button
+              title={t('ride.split_invite', { defaultValue: 'Invitar' })}
+              size="md"
+              onPress={handleInvite}
+              loading={loading}
+              disabled={!phone.trim()}
+              disabledReason={phone.trim() ? '' : t('ride.split_phone_missing')}
+            />
+          </View>
         </View>
       </View>
 

@@ -154,6 +154,7 @@ export default function DisputeRespondScreen() {
           fullWidth
           onPress={handleSubmit}
           disabled={!message.trim() || submitting}
+          forceLight
           disabledReason={message.trim() ? '' : t('dispute.response_missing')}
         />
       </View>

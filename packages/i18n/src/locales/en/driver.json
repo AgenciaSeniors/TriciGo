@@ -155,6 +155,7 @@
   },
 
   "trip": {
+    "otp_wait_to_retry": "Wait for the countdown to end before trying again.",
     "moto_deportiva_badge": "Sport Motorbike",
     "support_assigned_title": "Support assigned you a ride",
     "support_assigned_body": "It is on your screen now. Go pick up the rider.",
@@ -687,6 +688,7 @@
   },
 
   "onboarding": {
+    "vehicle_missing_fields": "Complete these fields: {{fields}}.",
     "title": "Driver registration",
     "step_personal": "Personal info",
     "step_vehicle": "Vehicle",

@@ -288,7 +288,11 @@ export function DeliveryPhotoSheet({
             fullWidth
             onPress={validateOtp}
             loading={validatingOtp}
+            forceDark
             disabled={validatingOtp || otpLocked || otp.length !== 4}
+            disabledReason={otpLocked
+              ? t('trip.otp_wait_to_retry')
+              : otp.length !== 4 ? t('trip.otp_must_be_4_digits') : ''}
           />
         </View>
       )}

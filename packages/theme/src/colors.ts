@@ -68,6 +68,11 @@ export const colors = {
     dark: '#1E40AF',
   },
 
+  link: {
+    /** Go Orange 700 for small text on light surfaces, including the orange prediction chip. */
+    onLight: '#BF3800',
+  },
+
   // Background variations
   background: {
     primary: '#FFFFFF',

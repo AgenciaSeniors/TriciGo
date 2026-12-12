@@ -155,6 +155,7 @@
   },
 
   "trip": {
+    "otp_wait_to_retry": "Aguarde o fim da contagem regressiva para tentar novamente.",
     "moto_deportiva_badge": "Moto Esportiva",
     "support_assigned_title": "O suporte atribuiu uma viagem a você",
     "support_assigned_body": "Já está na sua tela. Vá buscar o passageiro.",
@@ -687,6 +688,7 @@
   },
 
   "onboarding": {
+    "vehicle_missing_fields": "Preencha estes campos: {{fields}}.",
     "title": "Cadastro de motorista",
     "step_personal": "Dados pessoais",
     "step_vehicle": "Veículo",
