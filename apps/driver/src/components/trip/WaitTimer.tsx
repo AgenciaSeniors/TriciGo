@@ -14,8 +14,10 @@
  *     server charges the wait with its own clock. A phone running ahead showed minutes that the
  *     server does not count.
  *   - «Gratis (3 min)» said neither that 3 minutes were left nor what came after: it says the free
- *     time left (m:ss) and that each minute after it is charged. The app has no wait price, so it
- *     shows none.
+ *     time left (m:ss) and the server's rule after it: each minute charged, up to the most the
+ *     server charges (max_billable_wait_minutes), and when that is reached. The free minutes and
+ *     the cap are the ones the server uses (useWaitRules). The app has no wait price, so it shows
+ *     none.
  *
  * v2 tokenization: container bg follows the `state.success` / `state.danger` family, the border
  * `midnightEmber.map.line.hairline`, the counter `midnightEmber.text.dataLg`.
@@ -31,10 +33,13 @@ import { waitReading } from '@/utils/waitReading';
 interface WaitTimerProps {
   /** rides.driver_arrived_at, or null until the trip row that carries it arrives. */
   arrivedAt: string | null | undefined;
+  /** The service's free_wait_minutes. */
   freeMinutes: number;
+  /** max_billable_wait_minutes: the most minutes of wait the server charges. */
+  maxBillableMinutes: number;
 }
 
-export function WaitTimer({ arrivedAt, freeMinutes }: WaitTimerProps) {
+export function WaitTimer({ arrivedAt, freeMinutes, maxBillableMinutes }: WaitTimerProps) {
   const { t } = useTranslation('driver');
   const [now, setNow] = useState(() => serverNowMs());
 
@@ -44,7 +49,8 @@ export function WaitTimer({ arrivedAt, freeMinutes }: WaitTimerProps) {
     return () => clearInterval(interval);
   }, [arrivedAt]);
 
-  const reading = waitReading(arrivedAt, freeMinutes, now);
+  const reading = waitReading(arrivedAt, freeMinutes, now, maxBillableMinutes);
+  const max = maxBillableMinutes;
   const charging = reading.kind === 'charging';
 
   // 12% alpha on the family color is enough to read as a tinted card on
@@ -63,11 +69,18 @@ export function WaitTimer({ arrivedAt, freeMinutes }: WaitTimerProps) {
       ? t('trip.wait_free_left', { time: reading.freeLeft, defaultValue: 'Espera gratis: quedan {{time}}' })
       // Time past the free minutes, not an amount: the server also caps what it charges.
       : t('trip.wait_past_free', { count: reading.pastFreeMinutes, defaultValue: 'Pasado el tiempo gratis: {{count}} min' });
+  // The rule the server charges with (_wait_charge_for): at most `max` minutes, none with a cap of 0.
   const rule = reading.kind === 'pending'
     ? t('trip.wait_first_free', { minutes: freeMinutes, defaultValue: 'Los primeros {{minutes}} min son gratis' })
     : reading.kind === 'free'
-      ? t('trip.wait_then_charged', { defaultValue: 'Después se cobra cada minuto de espera' })
-      : t('trip.wait_charged_each', { defaultValue: 'Se cobra cada minuto de espera' });
+      ? max > 0
+        ? t('trip.wait_then_charged', { max, defaultValue: 'Después se cobra cada minuto, hasta {{max}} min' })
+        : t('trip.wait_not_charged_after', { defaultValue: 'Después la espera no se cobra' })
+      : max <= 0
+        ? t('trip.wait_not_charged', { defaultValue: 'La espera no se cobra' })
+        : reading.capReached
+          ? t('trip.wait_cap_reached', { max, defaultValue: 'Máximo alcanzado: se cobran {{max}} min' })
+          : t('trip.wait_charged_each', { max, defaultValue: 'Se cobra cada minuto, hasta {{max}} min' });
 
   return (
     <View

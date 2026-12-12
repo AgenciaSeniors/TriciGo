@@ -806,7 +806,8 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 60_000).toISOString() });
     await waitFor(() => expect(waitRows().time).toMatch(/^01:0\d$/), WAIT_MS);
     expect(Object.keys(waitRows()).sort()).toEqual(rows);
-    expect(waitRows().rule).toBe(tr('trip.wait_then_charged', D));
+    // Neither rule could be read here (the backend has no rows): the server's defaults, 5 free and 20 charged.
+    expect(waitRows().rule).toBe(tr('trip.wait_then_charged', { ...D, max: 20 }));
 
     // Past the five free minutes: still the same rows.
     await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 7 * 60_000 - 5_000).toISOString() });
@@ -827,5 +828,39 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     await waitFor(() => expect(waitRows().time).toMatch(/^(00:5\d|01:0\d)$/), WAIT_MS);
     // Four minutes free left by the server's clock, not two.
     expect(waitRows().status).toMatch(new RegExp(`^${tr('trip.wait_free_left', { ...D, time: '0[34]:\\d\\d' })}$`));
+  });
+
+  it('the wait box says the server\'s rules: the service\'s free minutes, and the most minutes that are charged', async () => {
+    // _wait_charge_for: the free minutes are the service's (service_type_configs.free_wait_minutes),
+    // and the charged ones stop at max_billable_wait_minutes (00660).
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ free_wait_minutes: 3 }]));
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: 10 }]));
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { driver_arrived_at: null }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_first_free', { ...D, minutes: 3 })), WAIT_MS);
+
+    // Four minutes in: one past the three free ones, charged.
+    await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 4 * 60_000 - 5_000).toISOString() });
+    await waitFor(() => expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 1 })), WAIT_MS);
+    expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 10 }));
+
+    // Fifteen minutes in: twelve past the free ones, and only ten are charged.
+    await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 15 * 60_000 - 5_000).toISOString() });
+    await waitFor(() => expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 12 })), WAIT_MS);
+    expect(waitRows().rule).toBe(tr('trip.wait_cap_reached', { ...D, max: 10 }));
+  });
+
+  it('during the ride, near the destination without stops, «Cancelar viaje» still offers to finish the ride', async () => {
+    // With the banner gone there, this is the way to driver_finish_ride that is left (00697): a ride
+    // that was done and is cancelled can no longer be charged.
+    useLocationStore.setState({ ...westOf(DROPOFF, 30), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress', { pickup_at: new Date().toISOString() }) });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(getButton(tr('trip.cancel_trip', D))).toBeTruthy(), WAIT_MS);
+
+    await press(getButton(tr('trip.cancel_trip', D)));
+    await waitFor(() => expect(screenText()).toContain(tr('trip.finish_confirm_title', D)), WAIT_MS);
+    expect(getButton(tr('trip.finish_cancel_anyway', D))).toBeTruthy();
   });
 });

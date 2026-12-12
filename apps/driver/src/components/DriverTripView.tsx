@@ -90,6 +90,7 @@ import { deliveryProofProgress } from '@/lib/deliveryProof';
 import { useTripAutoNavigation } from '@/hooks/useTripAutoNavigation';
 import { useNearDropoffPulse } from '@/hooks/useNearDropoffPulse';
 import { useWaypointProximity } from '@/hooks/useWaypointProximity';
+import { useWaitRules } from '@/hooks/useWaitRules';
 import { GpsConsentBanner } from './trip/GpsConsentBanner';
 import { TripStepper } from './trip/TripStepper';
 import { RouteInfoCard } from './trip/RouteInfoCard';
@@ -738,6 +739,8 @@ export function DriverTripView() {
   // The sheet stops under the floating header (TG-96 point 12).
   const insets = useSafeAreaInsets();
   const sheetTopInset = insets.top + FLOATING_HEADER_H;
+  // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
+  const waitRules = useWaitRules(activeTrip?.service_type);
 
   if (!activeTrip) return null;
 
@@ -1124,7 +1127,11 @@ export function DriverTripView() {
                   below it under the driver's finger (TG-96 point 13). */}
               {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer arrivedAt={activeTrip.driver_arrived_at} freeMinutes={5} />
+                  <WaitTimer
+                    arrivedAt={activeTrip.driver_arrived_at}
+                    freeMinutes={waitRules.freeMinutes}
+                    maxBillableMinutes={waitRules.maxBillableMinutes}
+                  />
                 </View>
               ) : null}
             </>
