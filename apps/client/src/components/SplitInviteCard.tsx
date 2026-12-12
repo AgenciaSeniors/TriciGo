@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api';
-import { formatTRC, splitAmountTrc } from '@tricigo/utils';
+import { formatTRC, riderExpectedFareTrc, splitAmountTrc } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { colors } from '@tricigo/theme';
@@ -16,6 +16,20 @@ import type { SplitInvite } from '@tricigo/types';
 interface SplitInviteCardProps {
   /** Called after accepting or declining so parent can refresh */
   onAction?: () => void;
+}
+
+/**
+ * What the guest pays, worked out like complete_ride_and_pay: the fare minus
+ * the discount (00537), then ROUND(fare × share / 100). With a net estimate
+ * in the invite, from that; without one, from the gross estimate.
+ */
+function guestShareTrc(invite: SplitInvite): number | null {
+  const ride = invite.rides;
+  if (!ride) return null;
+  const fareTrc = ride.discount_amount_cup != null
+    ? riderExpectedFareTrc(ride)
+    : ride.estimated_fare_trc;
+  return fareTrc ? splitAmountTrc(fareTrc, invite.share_pct) : null;
 }
 
 function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
@@ -110,8 +124,7 @@ function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
     <View className="mb-4">
       {invites.map((invite) => {
         const isProcessing = loading[invite.id] ?? false;
-        const fareTrc = invite.rides?.estimated_fare_trc;
-        const estimatedShare = fareTrc ? splitAmountTrc(fareTrc, invite.share_pct) : null;
+        const estimatedShare = guestShareTrc(invite);
 
         return (
           <Card key={invite.id} variant="filled" padding="md" className="mb-2 border border-primary-200 dark:border-primary-800 bg-primary-50 dark:bg-primary-900/20">

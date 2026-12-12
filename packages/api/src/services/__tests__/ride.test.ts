@@ -921,6 +921,18 @@ describe('rideService.getMySplitInvites', () => {
     expect(invite!.inviter_name).toBeUndefined();
   });
 
+  it('passes on a net estimate when the function returns one, and nothing when it does not (00616)', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{ ...row, estimated_fare_cup: 1500, discount_amount_cup: 299 }, row],
+      error: null,
+    });
+
+    const [withNet, gross] = await rideService.getMySplitInvites('u-2');
+
+    expect(withNet!.rides).toMatchObject({ estimated_fare_cup: 1500, discount_amount_cup: 299 });
+    expect(gross!.rides).not.toHaveProperty('discount_amount_cup');
+  });
+
   it('shows no invites when migration 00616 is not applied yet', async () => {
     mockRpc.mockResolvedValueOnce({
       data: null,

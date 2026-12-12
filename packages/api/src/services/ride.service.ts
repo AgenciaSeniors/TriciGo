@@ -194,6 +194,9 @@ interface SplitInviteRow {
   pickup_address: string;
   dropoff_address: string;
   estimated_fare_trc: number | null;
+  /** Not returned by 00616; read if a later version of the function adds them. */
+  estimated_fare_cup?: number | null;
+  discount_amount_cup?: number | null;
 }
 
 /**
@@ -2712,6 +2715,9 @@ export const rideService = {
         pickup_address: row.pickup_address,
         dropoff_address: row.dropoff_address,
         estimated_fare_trc: row.estimated_fare_trc,
+        ...(row.discount_amount_cup !== undefined
+          ? { estimated_fare_cup: row.estimated_fare_cup ?? null, discount_amount_cup: row.discount_amount_cup }
+          : {}),
       },
     }));
   },
