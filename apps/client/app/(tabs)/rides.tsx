@@ -596,22 +596,15 @@ function NativeRidesScreen() {
         });
         if (isCurrentQuery() && seq > appliedSeqRef.current.history) {
           appliedSeqRef.current.history = seq;
-          // Scheduled rides are fetched separately (below) — they cannot come
-          // out of this list. `getRideHistoryFiltered` restricts status to
-          // ['completed','canceled'] by default, while a pending scheduled
-          // ride is 'searching', so the old filter over `data` could never
-          // match and the "VIAJES PROGRAMADOS" section was permanently empty
-          // — along with the Pressable inside it, which was unreachable.
-          // `getScheduledRides` exists for exactly this and was used only by
-          // the web. Same split the web does in apps/web/src/app/rides/page.tsx.
-          const now = new Date();
-          const history = data.filter(
-            (r: Ride) => !(r.is_scheduled && r.scheduled_at && new Date(r.scheduled_at) > now && r.status === 'searching'),
-          );
+          // Only completed and canceled rides: `getRideHistoryFiltered` asks for
+          // no other status. A pending scheduled ride is 'searching' and comes
+          // from `getScheduledRides` (below), as on the web
+          // (apps/web/src/app/rides/page.tsx), where the database's clock says
+          // which ones are still due (R9-04).
           if (quiet || page === 0) {
-            setRides(history);
+            setRides(data);
           } else {
-            setRides((prev) => [...prev, ...history]);
+            setRides((prev) => [...prev, ...data]);
           }
           setError(null);
         }
