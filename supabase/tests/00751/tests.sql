@@ -151,6 +151,8 @@ BEGIN
   IF v_built IS NULL OR NOT v_built @> '{"gross_fare":2405,"commission_amount":241,"net_earnings":2264}'::jsonb THEN
     INSERT INTO rehearsal._t_fail VALUES ('D4 null commission rounds halves up like Math.round', v_built::text);
   END IF;
+  -- R1-01: this measurement fixture is charged, even though its rider receipt tested a legacy fallback.
+  UPDATE public.rides SET final_fare_cup = 1505 WHERE id = 'b0000000-0000-4000-8000-000000000002';
   v_built := public._ride_driver_receipt_email_data('b0000000-0000-4000-8000-000000000002');
   IF v_built IS NULL OR NOT v_built @> '{"distance_km":0,"duration_minutes":0,"tip_amount":0,"stops":[]}'::jsonb THEN
     INSERT INTO rehearsal._t_fail VALUES ('D5 missing measurements and tip default to zero', v_built::text);
@@ -204,3 +206,48 @@ BEGIN
 END
 $t$;
 RESET ROLE;
+
+-- R1-01: a dispute opened before completion can be resolved to completed without a charge.
+-- Neither status alone authorizes an income statement; each charge field is required.
+DO $t$
+DECLARE
+  v_ride constant uuid := 'b0000000-0000-4000-8000-000000000004';
+  v_status public.ride_status;
+  v_completed_at timestamptz;
+  v_fare integer;
+  v_built jsonb;
+BEGIN
+  IF to_regprocedure('public._ride_driver_receipt_email_data(uuid)') IS NULL THEN
+    INSERT INTO rehearsal._t_fail VALUES ('R1-01 driver receipt function exists', NULL);
+    RETURN;
+  END IF;
+  INSERT INTO public.rides (id, customer_id, driver_id, status, service_type, payment_method,
+                            pickup_address, dropoff_address)
+  VALUES (v_ride, 'a0000000-0000-4000-8000-000000000001',
+          'd0000000-0000-4000-8000-000000000001', 'disputed', 'moto_standard', 'cash',
+          'Uncharged pickup', 'Uncharged destination');
+  FOREACH v_status IN ARRAY ARRAY['disputed', 'completed']::public.ride_status[] LOOP
+    FOR v_completed_at, v_fare IN
+      SELECT * FROM (VALUES (NULL::timestamptz, NULL::integer),
+                            (NULL::timestamptz, 2400),
+                            ('2026-12-12T15:00:00Z'::timestamptz, NULL::integer)) AS missing(completed_at, fare)
+    LOOP
+      UPDATE public.rides SET status = v_status, completed_at = v_completed_at, final_fare_cup = v_fare
+      WHERE id = v_ride;
+      v_built := public._ride_driver_receipt_email_data(v_ride);
+      IF v_built IS NOT NULL THEN
+        INSERT INTO rehearsal._t_fail VALUES ('R1-01 uncharged ' || v_status || ' has no driver receipt',
+          'completed_at=' || coalesce(v_completed_at::text, 'NULL') || ', fare=' || coalesce(v_fare::text, 'NULL') || ', receipt=' || v_built::text);
+      END IF;
+    END LOOP;
+    FOREACH v_fare IN ARRAY ARRAY[2400, 0] LOOP
+      UPDATE public.rides SET status = v_status, completed_at = '2026-12-12T15:00:00Z', final_fare_cup = v_fare
+      WHERE id = v_ride;
+      v_built := public._ride_driver_receipt_email_data(v_ride);
+      IF v_built IS NULL OR (v_built->>'gross_fare')::integer IS DISTINCT FROM v_fare THEN
+        INSERT INTO rehearsal._t_fail VALUES ('R1-01 charged ' || v_status || ' keeps its driver receipt', coalesce(v_built::text, 'NULL'));
+      END IF;
+    END LOOP;
+  END LOOP;
+END
+$t$;

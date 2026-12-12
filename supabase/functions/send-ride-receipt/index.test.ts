@@ -11,6 +11,8 @@ interface Ride {
   status: string;
   customer_id: string;
   driver_id: string | null;
+  completed_at: string | null;
+  final_fare_cup: number | null;
 }
 
 const db = vi.hoisted(() => ({
@@ -27,7 +29,11 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
   function query(table: string) {
     const filters: Record<string, unknown> = {};
     const q: Record<string, unknown> = {};
-    q.select = () => q;
+    let columns: string[] = [];
+    q.select = (selected: string) => {
+      columns = selected.split(',').map((column) => column.trim());
+      return q;
+    };
     q.eq = (col: string, val: unknown) => {
       filters[col] = val;
       return q;
@@ -37,7 +43,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
         table === 'rides' ? (db.rides as unknown as Record<string, unknown>[]) :
         table === 'driver_profiles' ? (db.drivers as unknown as Record<string, unknown>[]) : [];
       const row = rows.find((r) => Object.entries(filters).every(([k, v]) => r[k] === v));
-      return { data: row ?? null, error: null };
+      return { data: row ? Object.fromEntries(columns.map((column) => [column, row[column]])) : null, error: null };
     };
     return q;
   }
@@ -104,7 +110,8 @@ beforeEach(() => {
   relay.mockReset();
   relay.mockImplementation(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
   db.user = { id: RIDER };
-  db.rides = [{ id: RIDE, status: 'completed', customer_id: RIDER, driver_id: DRIVER_PROFILE }];
+  db.rides = [{ id: RIDE, status: 'completed', customer_id: RIDER, driver_id: DRIVER_PROFILE,
+    completed_at: '2026-12-12T15:00:00Z', final_fare_cup: 2400 }];
   db.drivers = [{ id: DRIVER_PROFILE, user_id: DRIVER_USER }];
   db.mailable = new Map([
     [RIDER, 'rider@example.com'],
@@ -194,6 +201,54 @@ describe('send-ride-receipt', () => {
     db.rides[0].status = 'disputed';
     const res = await handler(ask());
     expect(res.status).toBe(200);
+  });
+
+  describe('R1-01: receipts require evidence of a charge after authorization', () => {
+    const callers = [
+      { id: RIDER, role: undefined, name: 'rider default' },
+      { id: DRIVER_USER, role: undefined, name: 'driver default' },
+      { id: RIDER, role: 'rider', name: 'rider explicit' },
+      { id: DRIVER_USER, role: 'driver', name: 'driver explicit' },
+    ];
+    const missingEvidence = [
+      { name: 'both charge fields', completed_at: null, final_fare_cup: null },
+      { name: 'completion time', completed_at: null, final_fare_cup: 2400 },
+      { name: 'final fare', completed_at: '2026-12-12T15:00:00Z', final_fare_cup: null },
+    ];
+    for (const caller of callers) {
+      for (const status of ['disputed', 'completed']) {
+        it.each(missingEvidence)(`R1-01: rejects ${caller.name}, ${status}, missing $name`, async (evidence) => {
+          db.user = { id: caller.id };
+          Object.assign(db.rides[0], { status, completed_at: evidence.completed_at, final_fare_cup: evidence.final_fare_cup });
+          const res = await handler(ask({ ride_id: RIDE, role: caller.role }));
+          expect(res.status).toBe(409);
+          expect(await res.json()).toEqual({ sent: false, error: 'ride_not_finished' });
+          expect(relay).not.toHaveBeenCalled();
+          // Reject before looking up an email address or building either receipt.
+          expect(db.rpcCalls).toEqual([]);
+        });
+
+        it.each([2400, 0])(`R1-01: accepts ${caller.name}, charged ${status}, fare %i`, async (fare) => {
+          db.user = { id: caller.id };
+          Object.assign(db.rides[0], { status, final_fare_cup: fare });
+          const res = await handler(ask({ ride_id: RIDE, role: caller.role }));
+          expect(res.status).toBe(200);
+          expect(await res.json()).toEqual({ sent: true });
+          expect(relay).toHaveBeenCalledTimes(1);
+          expect(relayed().body.template).toBe(caller.id === RIDER ? 'ride_receipt' : 'ride_driver_receipt');
+        });
+      }
+    }
+
+    it.each(['disputed', 'completed'])('R1-01: hides an uncharged %s ride from a stranger', async (status) => {
+      db.user = { id: STRANGER };
+      Object.assign(db.rides[0], { status, completed_at: null, final_fare_cup: null });
+      const res = await handler(ask());
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ sent: false, error: 'ride_not_found' });
+      expect(relay).not.toHaveBeenCalled();
+      expect(db.rpcCalls).toEqual([]);
+    });
   });
 
   it('refuses a request without a session', async () => {

@@ -126,7 +126,10 @@ DECLARE
   v_stops jsonb;
 BEGIN
   SELECT * INTO r FROM rides WHERE id = p_ride_id;
-  IF NOT FOUND THEN
+  -- R1-01: resolving a dispute opened before completion does not charge the ride.
+  -- Return no statement until both charge fields exist; a zero final fare is valid.
+  IF NOT FOUND OR r.status NOT IN ('completed', 'disputed')
+     OR r.completed_at IS NULL OR r.final_fare_cup IS NULL THEN
     RETURN NULL;
   END IF;
 

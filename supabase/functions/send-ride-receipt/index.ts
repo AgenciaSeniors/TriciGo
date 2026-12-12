@@ -8,7 +8,8 @@
 // Contract: POST { ride_id, role?: 'rider' | 'driver' } with the user's session (verify_jwt = true).
 //   - Only the rider (rides.customer_id) or the driver (driver_profiles.user_id of
 //     rides.driver_id) of the ride may ask, and only for a ride that was charged: completed, or
-//     disputed (a completed ride under review; its fare was charged when it completed).
+//     disputed, with completed_at and final_fare_cup present as evidence of the charge. A dispute
+//     opened before completion, or resolved without charging, must not produce a receipt.
 //   - The receipt goes to the CALLER's proven address (mailable_user_emails, 00635). Nothing in
 //     the request picks the recipient or the content: the data is built in the database by
 //     _ride_receipt_email_data (rider) or _ride_driver_receipt_email_data (driver), in 00751.
@@ -37,7 +38,7 @@ const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filte
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Statuses whose ride was charged, so it has a receipt. */
+/** Candidate receipt statuses; completion time and final fare must also prove the charge. */
 const RECEIPT_STATUSES = new Set(['completed', 'disputed']);
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -109,7 +110,7 @@ Deno.serve(async (req) => {
 
     const { data: ride, error: rideErr } = await admin
       .from('rides')
-      .select('id, status, customer_id, driver_id')
+      .select('id, status, customer_id, driver_id, completed_at, final_fare_cup')
       .eq('id', rideId)
       .maybeSingle();
     if (rideErr) {
@@ -136,7 +137,11 @@ Deno.serve(async (req) => {
     // Same answer as a ride that does not exist: a stranger learns nothing about it.
     if (!isParty) return fail(req, 'ride_not_found', 404);
 
-    if (!RECEIPT_STATUSES.has(String(ride.status))) return fail(req, 'ride_not_finished', 409);
+    // R1-01: status alone is not proof of payment. A pre-completion dispute can be
+    // resolved to completed without ever running the charge. A zero final fare is valid.
+    if (!RECEIPT_STATUSES.has(String(ride.status)) || ride.completed_at == null || ride.final_fare_cup == null) {
+      return fail(req, 'ride_not_finished', 409);
+    }
 
     const email = await fetchMailableEmail(admin, user.id);
     if (!email) return fail(req, 'no_proven_email', 409);
