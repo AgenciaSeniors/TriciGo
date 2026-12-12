@@ -440,9 +440,9 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
     ({ id: 'exp-zone', status: 'active', service_type: 'auto_standard', variant_a_multiplier: a, variant_b_multiplier: b });
 
   // pricing_experiments answers `active`; every other table the Auto config. The zone RPC answers
-  // `zoneMinCup` for Auto (none when null); every other RPC 1 (no weather surge). The signed-in
-  // rider is 'rider-b' (variant B) unless a quote names another one (support's for_user_id).
-  function setUp(zoneMinCup: number | null, active: unknown) {
+  // `zoneMinCup` for Auto (none when null), get_weather_surge `surge`, every other RPC 1. The
+  // signed-in rider is 'rider-b' (variant B) unless a quote names another one (support's for_user_id).
+  function setUp(zoneMinCup: number | null, active: unknown, surge = 1) {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'rider-b' } }, error: null });
     const chain = createMockQueryChain();
     chain.single.mockResolvedValue({ data: AUTO_CONFIG, error: null });
@@ -455,7 +455,7 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
             data: zoneMinCup == null ? [] : [{ service_type: 'auto_standard', min_fare_cup: zoneMinCup, zone_name: AIRPORT }],
             error: null,
           })
-        : Promise.resolve({ data: 1, error: null }));
+        : Promise.resolve({ data: fn === 'get_weather_surge' ? surge : 1, error: null }));
   }
 
   beforeEach(() => {
@@ -523,6 +523,26 @@ describe('rideService.getLocalFareEstimate — zone minimum and a pricing experi
     expect(estimate.estimated_fare_cup).toBe(29400);
     expect(estimate.zone_min_fare_cup).toBe(24500);
     expect(estimate.pricing_zone_name).toBe(AIRPORT);
+  });
+
+  // The server's ceiling for a zone fare is ceil(minimum x surge x highest variant), rounded once
+  // (tg_rides_validate_estimated_fare). The quote rounds the surge and the experiment once too:
+  // rounding after each one quoted 33034 for 25025 x 1.1 x 1.2, one peso above that ceiling (33033),
+  // and the booking was rejected. supabase/tests/00725 (Z22) books this quote through the trigger.
+  it('rounds the surge and the experiment once, so a zone quote never passes the ceiling', async () => {
+    // A fresh module: the weather surge is cached for 20 s, and an earlier test cached 1.
+    vi.resetModules();
+    const { rideService: freshRideService } = await import('../ride.service');
+    setUp(25025, experiment(1, 1.2), 1.1);
+    const rider = await freshRideService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40808) });
+    // Support's quote for the same rider (for_user_id) is the one _ride_service_change_error gets.
+    const support = await freshRideService.getLocalFareEstimate({
+      service_type: 'auto_standard', ...shortTrip(-82.40809), for_user_id: 'rider-b', time_zone: 'America/Havana',
+    });
+    expect(rider.surge_multiplier).toBe(1.1);
+    expect(rider.estimated_fare_cup).toBe(33033);
+    expect(rider.zone_min_fare_cup).toBe(25025);
+    expect(support.estimated_fare_cup).toBe(33033);
   });
 
   it('a route without a zone minimum keeps the discount of a variant under 1', async () => {

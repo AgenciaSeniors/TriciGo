@@ -802,10 +802,12 @@ export const rideService = {
       floorCup: number,
       zone: ZoneFareMinimum | undefined,
     ): FareEstimate => {
-      let surgedFare = applySurge(fare.fare, surgeMultiplier);
-      if (experimentMultiplier !== 1.0) {
-        surgedFare = Math.round(surgedFare * experimentMultiplier);
-      }
+      // 00725: the surge and the experiment multiply the fare together and the
+      // result is rounded once, as the server's zone ceiling does
+      // (tg_rides_validate_estimated_fare: ceil(minimum x surge x variant)).
+      // Rounding after each one could quote a peso above that ceiling (25025 x
+      // 1.1 x 1.2: 33034 against 33033), and the booking was rejected.
+      let surgedFare = applySurge(fare.fare, surgeMultiplier * experimentMultiplier);
       // 00725: a pricing experiment may raise a zone fare, never take it under
       // the zone minimum. The server's floor is the bare minimum, at booking
       // (tg_rides_validate_estimated_fare) and on support's service change

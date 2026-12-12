@@ -495,3 +495,32 @@ EXCEPTION WHEN OTHERS THEN
   PERFORM rehearsal.fail('Z21 experiment under 1', SQLERRM);
 END
 $z21$;
+
+-- Z22: the quote and the zone term of the ceiling round the same way, once, at the end. A minimum of
+-- 25,025 (25 USD at 1,001 CUP per dollar), a weather surge of 1.1 and an experiment of 1.2 make
+-- 33,033 (25,025 x 1.32). That is the apps' quote (rideService.getLocalFareEstimate multiplies the
+-- fare by the surge and the variant and rounds once), and it passes the trigger. 33,034, what the
+-- quote gave when it rounded after the surge and again after the variant, is above the ceiling.
+DO $z22$
+DECLARE v text; v_min int;
+BEGIN
+  UPDATE public.exchange_rates SET usd_cup_rate = 1001 WHERE is_current;
+  PERFORM public.recompute_cup_from_usd_prices();
+  SELECT min_fare_cup INTO v_min FROM public.zone_fare_minimums
+  WHERE zone_id = 'c3f0a1e2-7d4b-4e8a-9b61-0a1f2e3d0725' AND service_type = 'auto_standard';
+  IF v_min IS DISTINCT FROM 25025 THEN
+    PERFORM rehearsal.fail('Z22 the Auto minimum at 1001 CUP per dollar is 25025', coalesce(v_min::text, 'none'));
+  END IF;
+  INSERT INTO public.pricing_experiments (status, variant_a_multiplier, variant_b_multiplier, service_type)
+  VALUES ('active', 1.00, 1.20, 'auto_standard');
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.near_t3(), 33033, 1.1);
+  IF v <> 'ok' THEN PERFORM rehearsal.fail('Z22 surge 1.1, experiment 1.2: the quote 33033 passes the ceiling', v); END IF;
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.near_t3(), 33034, 1.1);
+  IF v <> 'error:fare_above_ceiling' THEN PERFORM rehearsal.fail('Z22 surge 1.1, experiment 1.2: 33034 is above the ceiling', v); END IF;
+  UPDATE public.pricing_experiments SET status = 'completed' WHERE status = 'active';
+  UPDATE public.exchange_rates SET usd_cup_rate = 980 WHERE is_current;
+  PERFORM public.recompute_cup_from_usd_prices();
+EXCEPTION WHEN OTHERS THEN
+  PERFORM rehearsal.fail('Z22 one rounding for the surge and the experiment', SQLERRM);
+END
+$z22$;
