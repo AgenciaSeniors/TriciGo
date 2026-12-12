@@ -31,7 +31,7 @@ export function trustedContactRideStartedHtml(data: TrustedContactRideStartedDat
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin: 4px 0 24px; background: ${COLORS.primaryLight}; border-radius: 12px;">
       <tr>
         <td style="padding: 18px 20px; font-family: ${FONT_STACK};">
-          <span style="display: inline-block; padding: 4px 12px; background: ${COLORS.primary}; border-radius: 999px; font-size: 12px; font-weight: 700; color: #FFFFFF; letter-spacing: 0.01em;">
+          <span style="display: inline-block; padding: 4px 12px; background: ${COLORS.primary}; border-radius: 999px; font-size: 12px; font-weight: 700; color: ${COLORS.onPrimary}; letter-spacing: 0.01em;">
             Seguimiento en vivo
           </span>
           <p style="margin: 12px 0 0; font-size: 15px; line-height: 1.55; color: ${COLORS.text};">

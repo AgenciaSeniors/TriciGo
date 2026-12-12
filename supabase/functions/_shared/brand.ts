@@ -23,6 +23,9 @@ export const BRAND_HEX = {
   primary: '#FF4D00',       // primary-500
   primaryDark: '#E64400',   // primary-600 (promo code text, accents)
   primaryLight: '#FFF3ED',  // primary-50 (subtle highlight bg)
+  // Text on an orange button or pill: black, like the web's --on-primary (TG-57). White on #FF4D00 is
+  // 3.33:1 and small text needs 4.5:1; black is 6.3:1 (Eduardo, 2026-12-12).
+  onPrimary: '#000000',
   ink: '#0F172A',           // Slate-900
   text: '#334155',          // Slate-700
   muted: '#64748B',         // Slate-500

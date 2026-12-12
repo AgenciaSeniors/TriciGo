@@ -142,7 +142,7 @@ Deno.serve(async (req) => {
           + `<p>${nombre ? `Hola ${nombre}. ` : ''}Toca el botón para entrar a tu cuenta sin esperar el código por SMS.</p>`
           + '<p style="margin:24px 0">'
           + `<a href="${safeLink}" `
-          + `style="background:${BRAND_HEX.primary};color:#fff;padding:14px 28px;border-radius:8px;`
+          + `style="background:${BRAND_HEX.primary};color:${BRAND_HEX.onPrimary};padding:14px 28px;border-radius:8px;`
           + 'text-decoration:none;font-weight:600;display:inline-block">Entrar a mi cuenta</a>'
           + '</p>'
           + '<p style="color:#555;font-size:14px">El enlace vence en 1 hora y sirve una sola vez. '

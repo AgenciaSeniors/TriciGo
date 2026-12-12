@@ -4,6 +4,8 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BRAND_HEX, BRAND_RGB } from './brand.ts';
+import { ctaButton } from './email-templates/_layout.ts';
+import { trustedContactRideStartedHtml } from './email-templates/trusted_contact_ride_started.ts';
 
 // TG-3 (decided 2026-11-27): the emails and PDFs use the same orange as the
 // apps, #FF4D00. Before, the emails had #F97316 and the login link email
@@ -83,5 +85,33 @@ describe('brand orange', () => {
       }
     }
     expect(found).toEqual([]);
+  });
+});
+
+/** WCAG relative luminance of a #RRGGBB colour. */
+function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(((n >> 16) & 255) / 255) + 0.7152 * lin(((n >> 8) & 255) / 255) + 0.0722 * lin((n & 255) / 255);
+}
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// Eduardo, 2026-12-12 (TG-3): text on an orange button or pill is black, as on the web (TG-57).
+describe('text on the brand orange', () => {
+  it('reaches 4.5:1, which white does not', () => {
+    expect(contrast(BRAND_HEX.onPrimary, BRAND_HEX.primary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#FFFFFF', BRAND_HEX.primary)).toBeLessThan(4.5);
+  });
+
+  it('is what the button and the live-tracking pill use', () => {
+    const button = ctaButton('Entrar', 'https://tricigo.com/');
+    expect(button).toContain(`color: ${BRAND_HEX.onPrimary}`);
+    expect(button).not.toMatch(/color:\s*#fff(fff)?\b/i);
+    const pill = trustedContactRideStartedHtml({ contact_name: 'Ana', rider_name: 'Luis', share_url: 'https://tricigo.com/track/share/x' })
+      .match(/<span[^>]*>\s*Seguimiento en vivo/)?.[0] ?? '';
+    expect(pill).toContain(`color: ${BRAND_HEX.onPrimary}`);
   });
 });
