@@ -107,17 +107,17 @@ export default function NotificationsScreen() {
   const fetchNotifications = useCallback(async (reset = false) => {
     if (!user?.id) return;
     setLoading(true);
+    // The badge is optional: a failed or slow count must not hide a received page.
+    void notificationService.getUnreadCount(user.id)
+      .then(setUnreadCount)
+      .catch((err) => console.warn('Error fetching unread count:', err));
     try {
       const offset = reset ? 0 : notifications.length;
-      const [data, totalUnread] = await Promise.all([
-        notificationService.getInboxNotifications(user.id, {
-          unreadOnly: filter === 'unread',
-          limit: 20,
-          offset,
-        }),
-        notificationService.getUnreadCount(user.id),
-      ]);
-      setUnreadCount(totalUnread);
+      const data = await notificationService.getInboxNotifications(user.id, {
+        unreadOnly: filter === 'unread',
+        limit: 20,
+        offset,
+      });
       if (reset) {
         setNotifications(data);
       } else {
@@ -372,27 +372,27 @@ export default function NotificationsScreen() {
         </Text>
       )}
 
-      {notifications.length === 0 && !isLoading ? (
-        <EmptyState
-          icon="notifications-off-outline"
-          title={t('notifications.empty')}
-          description={t('notifications.empty_desc')}
-        />
-      ) : (
-        <FlatList
-          data={groupedData}
-          keyExtractor={(item, index) =>
-            item.type === 'header' ? `header-${index}` : `notif-${item.data.id}`
-          }
-          renderItem={renderItem}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />
-          }
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.3}
-          contentContainerStyle={{ paddingBottom: 40 }}
-        />
-      )}
+      <FlatList
+        data={groupedData}
+        keyExtractor={(item, index) =>
+          item.type === 'header' ? `header-${index}` : `notif-${item.data.id}`
+        }
+        renderItem={renderItem}
+        ListEmptyComponent={!isLoading ? (
+          <EmptyState
+            icon="notifications-off-outline"
+            title={t('notifications.empty')}
+            description={t('notifications.empty_desc')}
+          />
+        ) : null}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />
+        }
+        alwaysBounceVertical
+        onEndReached={handleLoadMore}
+        onEndReachedThreshold={0.3}
+        contentContainerStyle={{ paddingBottom: 40, flexGrow: 1 }}
+      />
     </Screen>
   );
 }

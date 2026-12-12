@@ -16,7 +16,7 @@ import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
-import { driverService, getSupabaseClient, walletService, useFeatureFlag, notificationService, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
+import { driverService, getSupabaseClient, walletService, useFeatureFlag, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
 import {
   cubaTimeZone,
   HAVANA_CENTER,
@@ -37,7 +37,7 @@ import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { NotificationBell } from '@/components/NotificationBell';
-import { useNotificationStore } from '@/stores/notification.store';
+import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
 import {
@@ -188,7 +188,6 @@ function NativeDriverHomeScreen() {
   const [isOnBreak, setIsOnBreak] = useState(false);
   const [togglingBreak, setTogglingBreak] = useState(false);
   const notifCenterEnabled = useFeatureFlag('notification_center_enabled');
-  const setUnreadCount = useNotificationStore((s) => s.setUnreadCount);
   const [serviceConfigs, setServiceConfigs] = useState<Record<string, { base_fare_cup: number; per_km_rate_cup: number; per_minute_rate_cup: number; min_fare_cup: number }>>({});
 
   // HF-1: Heartbeat failure counter
@@ -586,27 +585,7 @@ function NativeDriverHomeScreen() {
   // Coming back from the Wallet tab after recharging is the whole point.
   useRefreshOnFocus(refetchEligibility);
 
-  // Fetch unread count + subscribe to realtime notifications
-  useEffect(() => {
-    if (!user?.id || !notifCenterEnabled) return;
-    let cancelled = false;
-    // Requery the account total on inserts too: local increments can count a read
-    // insert or race the initial count, which makes the bell drift from the inbox.
-    const refreshCount = async () => {
-      try {
-        const count = await notificationService.getUnreadCount(user.id);
-        if (!cancelled) setUnreadCount(count);
-      } catch (err) { console.warn('[Notif] Failed to load unread count:', err); }
-    };
-    const subscription = notificationService.subscribeToNotifications(user.id, () => {
-      void refreshCount();
-    });
-    void refreshCount();
-    return () => {
-      cancelled = true;
-      subscription?.unsubscribe();
-    };
-  }, [user?.id, notifCenterEnabled]);
+  useNotificationUnreadCount(user?.id, notifCenterEnabled);
 
   // Init: check for active trip on mount
   useDriverRideInit();
