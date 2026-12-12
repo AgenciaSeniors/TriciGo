@@ -24,6 +24,24 @@ import { plateErrorText } from '@/components/vehicle/PlateField';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 
+// The compression of one photo can be held (a photo still being compressed when the driver saves).
+const compression = vi.hoisted(() => ({ hold: null as null | { uri: string; promise: Promise<void> } }));
+vi.mock('@/lib/compressDocument', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/compressDocument')>();
+  return {
+    ...real,
+    compressDocument: async (uri: string, mime: string) => {
+      if (compression.hold?.uri === uri) await compression.hold.promise;
+      return real.compressDocument(uri, mime);
+    },
+  };
+});
+function holdCompression(uri: string): () => void {
+  let release!: () => void;
+  compression.hold = { uri, promise: new Promise<void>((resolve) => { release = resolve; }) };
+  return release;
+}
+
 const DRIVER_ID = '00000000-0000-4000-8000-0000000000d1';
 const driver = (key: string, opts: Record<string, unknown> = {}) => tr(key, { ns: 'driver', ...opts });
 
@@ -62,6 +80,7 @@ const TRICICLO = vehicle({ id: '00000000-0000-4000-8000-0000000000a3', type: 'tr
 beforeEach(() => {
   vi.mocked(Alert.alert).mockClear();
   vi.restoreAllMocks();
+  compression.hold = null;
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/vehicles', (req) =>
     restRowsResponse(req, req.path.includes('is_active=eq.true') ? [MOTO] : [MOTO, AUTO, TRICICLO]),
@@ -81,6 +100,18 @@ async function attachPhoto(label: string, uri: string) {
   } as unknown as Awaited<ReturnType<typeof ImagePicker.launchImageLibraryAsync>>);
   buttons.find((b) => b.text === driver('onboarding.pick_from_gallery'))!.onPress!();
   await waitFor(() => expect(document.body.querySelector(`img[src="${uri}"], [style*="${uri}"]`)).not.toBeNull());
+}
+
+/** Choose a photo for a row and do not wait for it to show (its compression may be held). */
+async function startPhoto(label: string, uri: string) {
+  vi.mocked(Alert.alert).mockClear();
+  await press(getButton(label));
+  const buttons = vi.mocked(Alert.alert).mock.calls[0]![2]!;
+  vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
+    canceled: false,
+    assets: [{ uri, mimeType: 'image/jpeg', width: 100, height: 100 }],
+  } as unknown as Awaited<ReturnType<typeof ImagePicker.launchImageLibraryAsync>>);
+  buttons.find((b) => b.text === driver('onboarding.pick_from_gallery'))!.onPress!();
 }
 
 describe('Editar vehículo', () => {
@@ -183,6 +214,31 @@ describe('Editar vehículo', () => {
     const lastUpload = Math.max(...upload.mock.invocationCallOrder);
     expect(lastUpload).toBeLessThan(update.mock.invocationCallOrder[0]!);
     expect(upload).toHaveBeenCalledTimes(4);
+  });
+
+  it('waits for a photo still being compressed: the vehicle is not saved before it is uploaded', async () => {
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({} as never);
+    const update = vi.spyOn(driverService, 'updateVehicle').mockResolvedValue({ ...MOTO, color: 'Azul' });
+    await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.vehicle_color')).value).toBe('Rojo'));
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
+    await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///old.jpg');
+    await attachPhoto(driver('profile.plate_photo'), 'file:///b.jpg');
+    await attachPhoto(driver('profile.license_photo'), 'file:///c.jpg');
+    // He picks another vehicle photo, whose compression takes a while, and saves at once.
+    const release = holdCompression('file:///new.jpg');
+    await startPhoto(driver('profile.vehicle_photo_label'), 'file:///new.jpg');
+
+    await press(getButton(driver('profile.cargo_save')));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(3));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(update).not.toHaveBeenCalled();
+
+    release();
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(upload.mock.calls.filter((c) => c[1] === 'vehicle_photo').map((c) => c[2]))
+      .toEqual(['file:///old.jpg', 'file:///new.jpg']);
+    expect(Math.max(...upload.mock.invocationCallOrder)).toBeLessThan(update.mock.invocationCallOrder[0]!);
   });
 
   it('a retry uploads only the photos still missing, each with the same document id', async () => {

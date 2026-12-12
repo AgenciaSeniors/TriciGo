@@ -36,9 +36,20 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
     setPhotosState(current.current);
   }, []);
 
+  // Photos being chosen: from the permission prompt and the picker until the compressed photo is in
+  // its slot. A save waits for them (uploadMissing), so a photo chosen before it ends, even one whose
+  // compression ends after the other uploads, is uploaded in it.
+  const picking = useRef(new Set<Promise<unknown>>());
+  const track = useCallback(<R,>(work: Promise<R>): Promise<R> => {
+    picking.current.add(work);
+    const done = () => { picking.current.delete(work); };
+    work.then(done, done);
+    return work;
+  }, []);
+
   // Shared tail of pickPhoto (compress + fill the slot), also the re-entry point
   // of the recovery path after Android killed the app mid-capture.
-  const applyPickedPhoto = useCallback(async (index: number, asset: ImagePicker.ImagePickerAsset) => {
+  const applyPickedPhoto = useCallback((index: number, asset: ImagePicker.ImagePickerAsset) => track((async () => {
     // Compress now, while the driver still looks at the picker, so the save
     // uploads a small file (3 × 4 MB photos take forever on Cuba's 3G).
     const compressed = await compressDocument(asset.uri, asset.mimeType ?? 'image/jpeg');
@@ -53,9 +64,9 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
     setPhotos((prev) => prev.map((p, i) =>
       i === index ? { ...p, uri: compressed.uri, documentId: newUuid(), uploading: false, uploaded: false, error: null } : p,
     ));
-  }, [setPhotos, t]);
+  })()), [setPhotos, t, track]);
 
-  const pickPhoto = useCallback(async (index: number, source: 'camera' | 'gallery' = 'gallery') => {
+  const pickPhoto = useCallback((index: number, source: 'camera' | 'gallery' = 'gallery') => track((async () => {
     // Ask for the right permission first (Apple 2.1(a): avoid the iOS
     // "Missing camera or camera roll permission" throw).
     const useCamera = source === 'camera' && Platform.OS !== 'web';
@@ -80,7 +91,7 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
       // A photo kept in iCloud that the phone could not download says what to do (TG-53).
       Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.generic'));
     }
-  }, [applyPickedPhoto, flow, tc]);
+  })()), [applyPickedPhoto, flow, tc, track]);
 
   // Recovery: if Android killed the app while the picker was open for one of
   // the slots, put the photo back in its slot. consumeRecoveredPickerAsset is
@@ -123,7 +134,12 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
       const index = current.current.findIndex(
         (p) => !!p.uri && !!p.documentId && !p.uploaded && !done.has(p.documentId),
       );
-      if (index < 0) return null;
+      if (index < 0) {
+        // Nothing left to upload; a photo still being chosen goes in this save too.
+        if (picking.current.size === 0) return null;
+        await Promise.allSettled([...picking.current]);
+        continue;
+      }
       const slot = current.current[index]!;
       const id = slot.documentId!;
       const mark = (patch: Partial<PhotoSlot>) =>
