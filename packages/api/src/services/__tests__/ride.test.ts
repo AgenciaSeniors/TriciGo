@@ -1229,16 +1229,32 @@ describe('rideService.getShareRideTerms', () => {
     mockFrom.mockImplementation(() => createMockQueryChain());
   });
 
+  /** Each table's chain, to see what it was asked for. */
+  let chains: Record<string, ReturnType<typeof createMockQueryChain>>;
   function answer(config: { data: unknown; error: unknown }, capacity: { data: unknown; error: unknown }) {
-    mockFrom.mockImplementation(((table: string) =>
-      createMockQueryChain((table === 'platform_config' ? config : capacity) as { data: any; error: any })) as never);
+    chains = {};
+    mockFrom.mockImplementation(((table: string) => {
+      chains[table] = createMockQueryChain((table === 'platform_config' ? config : capacity) as { data: any; error: any });
+      return chains[table];
+    }) as never);
   }
 
-  it('reads the setting and the triciclo capacity', async () => {
+  it("reads the setting and the triciclo's capacity, the rows the server reads", async () => {
     answer({ data: { value: 5 }, error: null }, { data: { max_passengers: 5 }, error: null });
     expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 5, capacity: 5 });
-    expect(mockFrom).toHaveBeenCalledWith('platform_config');
-    expect(mockFrom).toHaveBeenCalledWith('service_type_configs');
+    // The fallbacks are 7 and 4, so a wrong key or slug would read nothing and look right.
+    expect(chains.platform_config!.eq).toHaveBeenCalledWith('key', 'shared_ride_discount_per_seat_pct');
+    expect(chains.service_type_configs!.eq).toHaveBeenCalledWith('slug', 'triciclo_basico');
+  });
+
+  it('a setting of 0 or less, or a capacity under 2, saves nothing: no terms', async () => {
+    answer({ data: { value: 0 }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    // With a negative setting the server adds to the fare; the booking must not show a saving.
+    answer({ data: { value: -5 }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    answer({ data: { value: 7 }, error: null }, { data: { max_passengers: 1 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
   });
 
   it('a setting written as a string counts, like get_platform_config_numeric', async () => {

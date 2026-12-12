@@ -142,6 +142,16 @@ const card = (name: string) => getByText(name).closest('[role="button"]') as HTM
 const shareSwitch = () => document.querySelector('[role="switch"][aria-label="Compartir viaje"]') as HTMLElement;
 /** Another payment method prices the same trip again. */
 const priceAgain = () => act(async () => { useRideStore.getState().setPaymentMethod('mixed'); });
+const sleep = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const checks = () => requests('/rest/v1/rpc/validate_promo_code').length;
+
+/** The ride being searched for: "Cancelar viaje" and the confirmation. */
+async function cancelTheSearch() {
+  await press(getButton('Cancelar viaje'));
+  const [, , buttons] = vi.mocked(Alert.alert).mock.calls.at(-1)!;
+  await act(async () => { buttons?.find((b) => b.text === 'Cancelar búsqueda')?.onPress?.(); });
+  await waitFor(() => expect(useRideStore.getState().flowStep).toBe('idle'));
+}
 
 describe('what each vehicle is', () => {
   it('the Triciclo says who fits, and the card has no price per km', async () => {
@@ -190,6 +200,60 @@ describe('the vehicle selected before a tap', () => {
     await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
     expect(useRideStore.getState().draft.serviceType).toBe('auto_standard');
     getButton(/^Solicitar viaje Auto/);
+  }, 30000);
+
+  it('while the other prices are on their way the button prices nothing: the selection may still move', async () => {
+    const release = hold('moto_standard');
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+    await waitFor(() => getByText('Lugares populares'));
+    await press(getByText('Hotel Nacional'));
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual(['moto_standard']));
+    // The Triciclo (the store's own) has its price, and it is not requestable.
+    expect(useRideStore.getState().allFareEstimates?.triciclo_basico).toBeTruthy();
+    expect(queryAllButtons(/^Solicitar viaje/)).toHaveLength(0);
+    expect(isDisabled(getButton('Calculando...'))).toBe(true);
+    await release();
+    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
+  }, 30000);
+
+  it('the same trip priced again does not move the selection, even if another one got cheaper', async () => {
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
+    const moto = MIN_FARE.moto_standard!;
+    MIN_FARE.moto_standard = 2000;
+    try {
+      await priceAgain();
+      await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+      await sleep(50);
+      expect(useRideStore.getState().draft.serviceType).toBe('moto_standard');
+      await waitFor(() => getButton('Solicitar viaje Moto · 2,000 CUP'));
+    } finally {
+      MIN_FARE.moto_standard = moto;
+    }
+  }, 30000);
+
+  it('"Cambiar a Moto" after the app was opened again gives the Moto, not the last vehicle used', async () => {
+    await AsyncStorage.setItem(LAST_SERVICE, 'auto_standard');
+    // Opened again while searching: the draft is the default one, the ride comes from the server.
+    useRideStore.setState({
+      activeRide: {
+        id: RIDE_ID, customer_id: RIDER.id, status: 'searching', service_type: 'moto_deportiva',
+        created_at: new Date(Date.now() - 200_000).toISOString(), scheduled_at: null, payment_method: 'cash',
+        pickup_location: { latitude: 23.1357, longitude: -82.3666 }, pickup_address: 'Capitolio',
+        dropoff_location: { latitude: 23.1375, longitude: -82.3964 }, dropoff_address: 'Hotel Nacional',
+        estimated_fare_cup: 380,
+      } as never,
+      flowStep: 'searching',
+    });
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton('Cambiar a Moto'), 10000));
+    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('selecting'));
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]), 10000);
+    await sleep(100);
+    expect(useRideStore.getState().draft.serviceType).toBe('moto_standard');
+    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
   }, 30000);
 
   it('requesting a ride remembers its vehicle for the next booking', async () => {
@@ -314,6 +378,72 @@ describe('a promo code', () => {
     expect(screenText()).toContain('Código AMIGO10: −125 CUP');
     expect(requests('/rest/v1/rpc/validate_promo_code').length).toBe(checksBefore + 1);
   }, 30000);
+
+  it('carried to a delivery it stays in the field, and nothing applies it without a tap', async () => {
+    await chooseHotelNacional();
+    await applyCode('AMIGO10');
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
+    await waitFor(() => getByText('Buscando conductor cercano…'));
+    await cancelTheSearch();
+
+    await chooseHotelNacional({ render: false });
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    await press(card('Mensajería'));
+    await waitFor(() => getButton('Solicitar envío · 580 CUP'));
+    const before = checks();
+    await sleep(800);
+    expect(checks()).toBe(before);
+    expect(useRideStore.getState().promoCode).toBe('AMIGO10');
+    expect(useRideStore.getState().promoResult).toBeNull();
+    getButton('Solicitar envío · 580 CUP');
+  }, 30000);
+
+  it('the signup code carried to a delivery: its own rule, checked once, and no loop', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([{
+      code: 'VIGO10', type: 'percentage', discount_percent: 10, discount_fixed_cup: null,
+      first_ride_only: false, valid_until: null, signup_code: 'VIGO',
+    }]));
+    await chooseHotelNacional();
+    // Filled in and checked without a tap (00665).
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
+    await waitFor(() => getByText('Buscando conductor cercano…'));
+    await cancelTheSearch();
+    expect(useRideStore.getState().carriedPromoCode).toBe('VIGO10');
+
+    const atNextBooking = checks();
+    await chooseHotelNacional({ render: false });
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    // The signup effect checks it; the carried one leaves it to it.
+    expect(checks()).toBe(atNextBooking + 1);
+
+    await press(card('Mensajería'));
+    await waitFor(() => getButton('Solicitar envío · 580 CUP'));
+    const afterDelivery = checks();
+    await sleep(800);
+    expect(checks()).toBe(afterDelivery);
+    expect(useRideStore.getState().promoResult).toBeNull();
+  }, 30000);
+
+  it('a ride that turns out completed spent the code: it is not carried', async () => {
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: false, error: 'ride_already_closed', status: 'completed' }));
+    await chooseHotelNacional();
+    await applyCode('AMIGO10');
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
+    await waitFor(() => getByText('Buscando conductor cercano…'));
+    await cancelTheSearch();
+    expect(useRideStore.getState().promoCode).toBe('');
+    expect(useRideStore.getState().carriedPromoCode).toBeNull();
+  }, 30000);
+
+  it('a ride already closed as canceled gave the use back: the code comes back', async () => {
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: false, error: 'ride_already_closed', status: 'canceled' }));
+    await chooseHotelNacional();
+    await applyCode('AMIGO10');
+    await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
+    await waitFor(() => getByText('Buscando conductor cercano…'));
+    await cancelTheSearch();
+    expect(useRideStore.getState().promoCode).toBe('AMIGO10');
+  }, 30000);
 });
 
 describe('a delivery', () => {
@@ -328,6 +458,34 @@ describe('a delivery', () => {
     await waitFor(() => getButton('Solicitar envío · 1,250 CUP'));
     // The flat mensajería price is no vehicle's.
     expect(screenText()).not.toContain('700 CUP');
+  }, 30000);
+
+  it('another vehicle drops a discount priced on the previous one', async () => {
+    await chooseHotelNacional();
+    await press(card('Mensajería'));
+    await waitFor(() => getButton('Solicitar envío · 580 CUP'));
+    await press(getByText('Código promocional'));
+    await typeInto(await waitFor(() => getField('Ingresa un código')), 'AMIGO10');
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton('Solicitar envío · 522 CUP'));
+    await press(getButton('Auto'));
+    // 1,450 − 58 would be the moto's discount on the auto's fare; the server prices it on 1,450.
+    await waitFor(() => getButton('Solicitar envío · 1,450 CUP'));
+    expect(useRideStore.getState().promoResult).toBeNull();
+  }, 30000);
+
+  it('without a vehicle a code has no price to go on: not the flat mensajería fare', async () => {
+    await chooseHotelNacional();
+    await press(card('Mensajería'));
+    await waitFor(() => getButton('Solicitar envío · 580 CUP'));
+    await typeInto(getField('Peso estimado (kg)'), '400');
+    await waitFor(() => getButton('Elige el vehículo del envío'));
+    await press(getByText('Código promocional'));
+    await typeInto(await waitFor(() => getField('Ingresa un código')), 'AMIGO10');
+    const before = checks();
+    await press(getButton('Aplicar'));
+    await waitFor(() => expect(useRideStore.getState().promoResult?.valid).toBe(false));
+    expect(checks()).toBe(before);
   }, 30000);
 
   it('a package no vehicle can take leaves no price: the button asks for a vehicle', async () => {

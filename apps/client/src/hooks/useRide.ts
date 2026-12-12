@@ -26,6 +26,9 @@ const SEARCH_TIMEOUT_MS = RIDE_CONFIG.SEARCH_TIMEOUT_MS;
  * keeps each slug's object when it copies `allFareEstimates` or picks a service.
  */
 function promoEstimateOf(state: ReturnType<typeof useRideStore.getState>) {
+  // TG-106: a delivery is priced on its vehicle. Without one there is no price
+  // to put a code on; the flat mensajería fare is no vehicle's.
+  if (state.draft.serviceType === 'mensajeria' && !state.draft.delivery.deliveryVehicleType) return null;
   return state.allFareEstimates?.[selectedFareSlug(state.draft)] ?? state.fareEstimate;
 }
 
@@ -946,7 +949,9 @@ export function useRideActions() {
         channelRef.current = null;
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
         resetAll();
-        if (codeToCarry) useRideStore.getState().carryPromoCode(codeToCarry);
+        // Only a ride closed as canceled gave the code's use back; a completed one spent it.
+        const closedAs = (err as { details?: { status?: unknown } } | null)?.details?.status;
+        if (codeToCarry && closedAs === 'canceled') useRideStore.getState().carryPromoCode(codeToCarry);
         Toast.show({
           type: 'info',
           text1: i18next.t('rider:ride.already_closed_title', { defaultValue: 'El viaje ya se había cerrado' }),

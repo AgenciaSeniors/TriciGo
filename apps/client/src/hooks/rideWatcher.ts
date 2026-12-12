@@ -280,6 +280,10 @@ export function startRideWatcher(userId: string): () => void {
         // completion + rating screen, not just clear to idle. Fetch the
         // ride directly by id (no status filter) to find out.
         const final = await rideService.getRideWithDriver(pinned.id).catch(() => null);
+        // Same check after the second answer: the rider's own cancel may have
+        // landed while it was on its way, and its reset (with the code it keeps
+        // for the next booking, TG-106) is the one that counts.
+        if (useRideStore.getState().activeRide?.id !== pinned.id) return;
         if (final?.status === 'completed') {
           // eslint-disable-next-line no-console
           console.log('[Watcher] ride completed — routing to rating', { ride_id: pinned.id });

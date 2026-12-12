@@ -62,3 +62,26 @@ export function pickDefaultService(input: {
   }
   return best;
 }
+
+/**
+ * The default vehicle as soon as it can no longer change, or `'wait'` while a
+ * price still on its way could change it: the last used vehicle (when it fits)
+ * is waiting for its price, or the cheapest one that fits is to be chosen and a
+ * vehicle that fits is still being priced. Prices of vehicles that do not fit
+ * do not matter. Otherwise what pickDefaultService picks (`null` when nothing
+ * that fits has a price).
+ */
+export function decideDefaultService(input: {
+  prices: PriceMap;
+  pending: readonly string[];
+  lastUsed: string | null | undefined;
+  passengers: number;
+}): DefaultableService | null | 'wait' {
+  const { prices, pending, lastUsed, passengers } = input;
+  if (isDefaultableService(lastUsed) && fits(lastUsed, passengers)) {
+    if (priceOf(prices, lastUsed) !== null) return lastUsed;
+    if (pending.includes(lastUsed)) return 'wait';
+  }
+  if (DEFAULTABLE_SERVICES.some((slug) => fits(slug, passengers) && pending.includes(slug))) return 'wait';
+  return pickDefaultService({ prices, lastUsed, passengers });
+}

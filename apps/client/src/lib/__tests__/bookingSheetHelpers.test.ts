@@ -13,7 +13,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { pickDefaultService, SERVICE_SEATS } from '../defaultService';
+import { decideDefaultService, pickDefaultService, SERVICE_SEATS } from '../defaultService';
 import { tabBarHidden } from '../tabBar';
 import { maxSharedOccupied, shareRideDiscount } from '../shareRide';
 import { bookingMapPadding, deliverySheetMaxHeight, MAP_BAND_MIN } from '../mapPadding';
@@ -58,6 +58,40 @@ describe('pickDefaultService', () => {
 
   it('the triciclo has three seats, as its card says', () => {
     expect(SERVICE_SEATS.triciclo_basico).toBe(3);
+  });
+});
+
+describe('decideDefaultService: as soon as it can no longer change', () => {
+  const all = { moto_standard: 580, triciclo_basico: 1250, auto_standard: 1450, auto_confort: 1885 };
+
+  it('the last vehicle with its price: decided, whatever else is still on its way', () => {
+    expect(decideDefaultService({ prices: { triciclo_basico: 1250 }, pending: ['moto_standard', 'auto_confort'], lastUsed: 'triciclo_basico', passengers: 1 }))
+      .toBe('triciclo_basico');
+  });
+
+  it('the last vehicle still being priced: wait', () => {
+    expect(decideDefaultService({ prices: { moto_standard: 580 }, pending: ['auto_standard'], lastUsed: 'auto_standard', passengers: 1 }))
+      .toBe('wait');
+  });
+
+  it('the cheapest is to be chosen and a vehicle that fits is still being priced: wait', () => {
+    expect(decideDefaultService({ prices: { triciclo_basico: 1250 }, pending: ['moto_standard'], lastUsed: null, passengers: 1 }))
+      .toBe('wait');
+    // The last one used failed: the cheapest, so the others count.
+    expect(decideDefaultService({ prices: { auto_standard: 1450 }, pending: ['moto_standard'], lastUsed: 'triciclo_basico', passengers: 1 }))
+      .toBe('wait');
+  });
+
+  it("a vehicle that does not fit can be on its way: it does not change the choice", () => {
+    expect(decideDefaultService({ prices: { triciclo_basico: 1250, auto_standard: 1450, auto_confort: 1885 }, pending: ['moto_standard'], lastUsed: null, passengers: 2 }))
+      .toBe('triciclo_basico');
+  });
+
+  it('nothing on its way: what pickDefaultService picks', () => {
+    expect(decideDefaultService({ prices: all, pending: [], lastUsed: null, passengers: 1 })).toBe('moto_standard');
+    expect(decideDefaultService({ prices: {}, pending: [], lastUsed: 'auto_standard', passengers: 1 })).toBeNull();
+    // A delivery or Moto Deportiva on its way is not a default.
+    expect(decideDefaultService({ prices: all, pending: ['mensajeria', 'moto_deportiva'], lastUsed: null, passengers: 1 })).toBe('moto_standard');
   });
 });
 

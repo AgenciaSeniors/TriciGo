@@ -24,7 +24,7 @@ import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
@@ -99,7 +99,7 @@ import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } fr
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
-import { isDefaultableService, pickDefaultService, type PriceMap } from '@/lib/defaultService';
+import { decideDefaultService, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
 import { bookingMapPadding, deliverySheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
@@ -3556,19 +3556,26 @@ function SelectingView({ openPicker }: {
   }, [promoCode, signupPromo?.code, promoResult, validatingPromo, signupPromoFareCup, signupPromoEligible, validatePromo, setPromoResult]);
   // TG-106: a code that was applied to a ride the rider cancelled comes back to
   // the next booking (cancelling released its use on the server) and is checked
-  // again, without a tap, once that trip has its price.
+  // again, without a tap, once that trip has its price. Same rule as the signup
+  // code: only on a passenger ride the rider pays. On a delivery or a company
+  // ride it stays in the field for the rider to apply or not. It never clears a
+  // result: one there came from the rider's own tap.
   const carriedPromoCode = useRideStore((st) => st.carriedPromoCode);
+  const carriedIsSignupCode = !!signupPromo && isSignupPromoCode(carriedPromoCode ?? '', signupPromo.code);
   useEffect(() => {
+    // The signup code has its own effect, above. Checking it here too undid that
+    // effect's clear on a delivery, and the two validated and cleared without end.
+    if (carriedIsSignupCode) return;
     const action = signupPromoAction({
       promoCode,
       signupPromoCode: carriedPromoCode,
       hasResult: promoResult != null,
       validating: validatingPromo,
       fareCup: signupPromoFareCup,
-      eligible: true,
+      eligible: signupPromoEligible,
     });
     if (action === 'validate') void validatePromo({ auto: true });
-  }, [promoCode, carriedPromoCode, promoResult, validatingPromo, signupPromoFareCup, validatePromo]);
+  }, [carriedIsSignupCode, promoCode, carriedPromoCode, promoResult, validatingPromo, signupPromoFareCup, signupPromoEligible, validatePromo]);
 
   // Live discount preview (promo + "Compartir viaje"). The share part follows
   // the server's rule (00559, shareRideDiscount) with the terms the server uses,
@@ -3622,14 +3629,32 @@ function SelectingView({ openPicker }: {
     void readLastService(user?.id).then((v) => { if (!cancelled) setLastService(v); });
     return () => { cancelled = true; };
   }, [user?.id]);
-  const defaultPricesPending = pendingFares.some((slug) => isDefaultableService(slug));
-  useEffect(() => {
-    if (lastService === undefined || draft.serviceTypeChosen || defaultPricesPending || !allFareEstimates) return;
+  // Decided as soon as it can no longer change (decideDefaultService), and once
+  // per trip and number of people: the refresh of the same trip's prices never
+  // moves the selection, nor clears the error of a request that failed
+  // (applyDefaultServiceType clears the store's error).
+  const defaultPrices = useMemo(() => {
     const prices: PriceMap = {};
-    for (const [slug, est] of Object.entries(allFareEstimates)) prices[slug as ServiceTypeSlug] = est?.estimated_fare_cup;
-    const slug = pickDefaultService({ prices, lastUsed: lastService, passengers: draft.passengerCount || 1 });
-    if (slug) applyDefaultServiceType(slug);
-  }, [lastService, draft.serviceTypeChosen, defaultPricesPending, allFareEstimates, draft.passengerCount, applyDefaultServiceType]);
+    for (const [slug, est] of Object.entries(allFareEstimates ?? {})) prices[slug as ServiceTypeSlug] = est?.estimated_fare_cup;
+    return prices;
+  }, [allFareEstimates]);
+  const defaultDecision = lastService === undefined
+    ? 'wait' as const
+    : decideDefaultService({ prices: defaultPrices, pending: pendingFares, lastUsed: lastService, passengers: draft.passengerCount || 1 });
+  const fareRoute = fareRouteOf(draft);
+  const defaultKey = `${fareRoute}|${draft.passengerCount || 1}`;
+  const [defaultDecidedFor, setDefaultDecidedFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (draft.serviceTypeChosen || defaultDecision === 'wait' || !allFareEstimates) return;
+    if (defaultDecidedFor === defaultKey) return;
+    if (defaultDecision) applyDefaultServiceType(defaultDecision);
+    setDefaultDecidedFor(defaultKey);
+  }, [draft.serviceTypeChosen, defaultDecision, allFareEstimates, applyDefaultServiceType, defaultKey, defaultDecidedFor]);
+  // While it can still change on this trip, the button prices nothing: a tap
+  // would request the store's Triciclo and the selection would then move.
+  const defaultUndecided = !draft.serviceTypeChosen
+    && defaultDecidedFor?.startsWith(`${fareRoute}|`) !== true
+    && defaultDecision === 'wait';
 
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
   // Includes 'waypoint' to match the existing UI branches that
@@ -3786,14 +3811,17 @@ function SelectingView({ openPicker }: {
   // The discount was validated against the previous service's fare; leaving it
   // would show a stale (possibly free-looking) price on the new fare. Mirrors
   // the payment-method effect above.
-  const prevServiceRef = useRef(draft.serviceType);
+  // TG-106: the vehicle a delivery goes in counts too. The discount was priced
+  // on the previous vehicle's fare, and the server prices it on the new one.
+  const selectedSlug = selectedFareSlug(draft);
+  const prevServiceRef = useRef(selectedSlug);
   useEffect(() => {
-    if (draft.serviceType !== prevServiceRef.current) {
-      prevServiceRef.current = draft.serviceType;
+    if (selectedSlug !== prevServiceRef.current) {
+      prevServiceRef.current = selectedSlug;
       const store = useRideStore.getState();
       if (store.promoResult) store.setPromoResult(null);
     }
-  }, [draft.serviceType]);
+  }, [selectedSlug]);
 
   // Load saved locations + ride preferences from the customer profile.
   //
@@ -3904,8 +3932,8 @@ function SelectingView({ openPicker }: {
     hasDropoff: !!draft.dropoff,
     tooClose,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
-    hasEstimate: !!selectedEstimate,
-    estimating: isFareEstimating,
+    hasEstimate: !!selectedEstimate && !defaultUndecided,
+    estimating: isFareEstimating || defaultUndecided,
     isDelivery,
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
     deliveryHasVehicle,
@@ -4695,19 +4723,19 @@ function SelectingView({ openPicker }: {
                     {signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
                       ? t('ride.signup_promo_applied', {
                           code: signupPromo.signupCode,
-                          amount: formatCUP(promoDiscountCup),
+                          amount: formatFare(promoDiscountCup),
                           defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
                         })
                       : t('ride.promo_applied_line', {
                           code: promoCode.trim().toUpperCase(),
-                          amount: formatCUP(promoDiscountCup),
+                          amount: formatFare(promoDiscountCup),
                           defaultValue: 'Código {{code}}: −{{amount}}',
                         })}
                   </Text>
                 )}
                 {shareDiscountCup > 0 && (
                   <Text testID="fare-share-line" variant="caption" style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600' }}>
-                    {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })} · −{formatCUP(shareDiscountCup)}
+                    {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })} · −{formatFare(shareDiscountCup)}
                   </Text>
                 )}
                 {(selectedEstimate as any).surge_multiplier > 1 && (
@@ -4825,9 +4853,9 @@ function SelectingView({ openPicker }: {
                     <Text variant="caption" color="tertiary">
                       {/* TG-106: the amount, with the server's terms; without them, no amount. */}
                       {draft.shareRide && sharePreview && sharePreview.discount > 0
-                        ? t('ride.share_ride_saving', { count: shareFreeSeats, amount: formatCUP(sharePreview.discount), defaultValue: '{{count}} asientos libres: pagas {{amount}} menos' })
+                        ? t('ride.share_ride_saving', { count: shareFreeSeats, amount: formatFare(sharePreview.discount), defaultValue: '{{count}} asientos libres: pagas {{amount}} menos' })
                         : !draft.shareRide && sharePreview && sharePreview.discount > 0
-                        ? t('ride.share_ride_desc_amount', { amount: formatCUP(sharePreview.discount), defaultValue: 'El conductor puede llevar a otras personas en los asientos libres y pagas {{amount}} menos' })
+                        ? t('ride.share_ride_desc_amount', { amount: formatFare(sharePreview.discount), defaultValue: 'El conductor puede llevar a otras personas en los asientos libres y pagas {{amount}} menos' })
                         : t('ride.share_ride_desc', { defaultValue: 'El conductor puede llevar a otras personas en los asientos libres y pagas menos' })}
                     </Text>
                   </View>
@@ -5839,7 +5867,9 @@ function SearchingView() {
     await cancelRide('moto_deportiva_fallback');
     // cancelRide resets the store only when the cancel went through.
     if (useRideStore.getState().activeRide) return;
-    const restore = () => useRideStore.setState({ draft: { ...saved, ...fromRide, serviceType: 'moto_standard' }, flowStep: 'selecting' });
+    // Chosen, not a default: after a cold start `saved` is the default draft, and the
+    // default vehicle would replace the Moto the button promised (TG-106).
+    const restore = () => useRideStore.setState({ draft: { ...saved, ...fromRide, serviceType: 'moto_standard', serviceTypeChosen: true }, flowStep: 'selecting' });
     restore();
     // resetAll may still be settling: set it again after the current tick if it came back empty.
     setTimeout(() => {

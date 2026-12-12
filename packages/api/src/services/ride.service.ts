@@ -2986,21 +2986,16 @@ export const rideService = {
     }));
   },
 
-  // ============================================================
-  // Trip Insurance
-  // ============================================================
-
-  /**
-   * Get the active insurance config for a service type.
-   */
   /**
    * TG-106: the terms the server uses for "Compartir viaje" (00559), so the
    * booking can say how much it saves before the ride exists:
    * `shared_ride_discount_per_seat_pct` (a public platform_config key) and the
    * triciclo's `max_passengers`. Read like get_platform_config_numeric and the
    * trigger read them: a missing or non-numeric setting is 7 and a missing
-   * capacity is 4, the server's own fallbacks. `null` only when a read fails:
-   * the booking then shows no amount and subtracts nothing.
+   * capacity is 4, the server's own fallbacks. `null` when a read fails, and
+   * for a setting of 0 or less or a capacity under 2 (sharing saves nothing,
+   * or the server adds to the fare): the booking then shows no amount and
+   * subtracts nothing.
    */
   async getShareRideTerms(): Promise<{ pctPerSeat: number; capacity: number } | null> {
     const supabase = getSupabaseClient();
@@ -3016,12 +3011,20 @@ export const rideService = {
       else if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw.trim()))) pctPerSeat = Number(raw.trim());
       const cap = (svc.data as { max_passengers?: unknown } | null)?.max_passengers;
       const capacity = typeof cap === 'number' && Number.isFinite(cap) ? cap : 4;
+      if (pctPerSeat <= 0 || capacity < 2) return null;
       return { pctPerSeat, capacity };
     } catch {
       return null;
     }
   },
 
+  // ============================================================
+  // Trip Insurance
+  // ============================================================
+
+  /**
+   * Get the active insurance config for a service type.
+   */
   async getInsuranceConfig(serviceType: ServiceTypeSlug): Promise<TripInsuranceConfig | null> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
