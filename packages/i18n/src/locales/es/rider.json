@@ -51,7 +51,20 @@
     "otp_copy": "Copiar código",
     "tap_to_copy": "Toca para copiar",
     "share_link_and_otp": "Compartir enlace y código",
-    "recipient": "Destinatario"
+    "recipient": "Destinatario",
+    "web_recipient_required": "Ingresa el nombre del destinatario",
+    "web_phone_required": "Ingresa un teléfono válido",
+    "web_recipient_hint": "Completa los datos del destinatario",
+    "web_vehicle_label": "Vehículo *",
+    "web_recipient_label": "Destinatario *",
+    "web_phone_label": "Teléfono *",
+    "web_phone_format_hint": "Usa formato internacional con +: ej. +53 5XXXXXXX",
+    "web_package_type": "Tipo de paquete",
+    "web_category_food": "Comida",
+    "web_category_small": "Pequeño",
+    "web_category_large": "Grande",
+    "web_instructions_label": "Instrucciones",
+    "web_accompany": "Voy con el envío"
   },
 
   "home": {
@@ -161,14 +174,54 @@
     "expanding_moment": "Ampliando la búsqueda, un momento...",
     "searching_offline": "Sin conexión. Seguimos buscando unos minutos; verás al conductor cuando vuelva la red.",
     "recommended": "Recomendado",
-    "request_with_details": "Pedir {{service}} · ${{fare}} · {{eta}} min",
+    "request_with_details": "Pedir {{service}} · {{fare}} · {{eta}} min",
     "other_services": "Otras opciones",
     "passengers_short": "{{count}} pax",
     "eta_with_clock": "~{{minutes}} min · llega ~{{time}}",
     "view_details": "Ver detalles",
     "hide_details": "Ocultar detalles",
     "recenter_fab": "Recentrar mapa",
-    "usual_fare_range_trc": "Este viaje suele costar {{low}} – {{high}}"
+    "usual_fare_range_trc": "Este viaje suele costar {{low}} – {{high}}",
+    "web_search_checking": "Verificando conductores cercanos...",
+    "web_search_expanding": "Ampliando el radio de búsqueda...",
+    "web_tracking_delivery": "Seguimiento de envío",
+    "web_tracking_ride": "Seguimiento de viaje",
+    "web_ride_requested": "¡Viaje solicitado!",
+    "web_drivers_reviewing_one": "{{count}} conductor revisando",
+    "web_drivers_reviewing_many": "{{count}} conductores revisando",
+    "web_drivers_reviewing_other": "{{count}} conductores revisando",
+    "web_step_searching": "Buscando conductor",
+    "web_typical_wait": "Espera habitual 2:00",
+    "web_step_en_route": "En camino a recogerte",
+    "web_step_in_progress": "Viaje en curso",
+    "web_live_search": "Búsqueda en tiempo real",
+    "web_price_updated": "El precio se actualizó a {{amount}} CUP. Revisa y confirma de nuevo.",
+    "web_sign_in_required": "Debes iniciar sesión.",
+    "web_outside_area": "Ubicación fuera del área de servicio.",
+    "web_cancel_failed": "No se pudo cancelar el viaje. Verifica tu conexión e intenta de nuevo.",
+    "web_request_title": "Solicita tu viaje",
+    "web_request_subtitle": "Selecciona origen y destino",
+    "web_pickup_placeholder": "Origen — ¿Dónde te recogemos?",
+    "web_dropoff_placeholder": "Destino — ¿A dónde vas?",
+    "web_search_hint": "Escribe una calle, esquina o lugar conocido — verás sugerencias al tipear.",
+    "web_clear": "Limpiar",
+    "web_choose_service": "Elige tu servicio",
+    "web_service_unavailable_hint": "Este servicio no está disponible para el trayecto seleccionado",
+    "web_not_available": "No disponible",
+    "web_estimate_hint": "Selecciona origen y destino para ver el estimado",
+    "web_surge_badge": "{{multiplier}}x · mal tiempo",
+    "web_mixed_split": "Pagar {{wallet}}% con saldo, {{cash}}% en efectivo",
+    "web_promo_placeholder": "Ingresa un código",
+    "web_promo_remove": "Quitar",
+    "web_promo_validating": "Validando...",
+    "web_promo_discount": "Descuento: -{{amount}}",
+    "web_close_error": "Cerrar error",
+    "web_requesting": "Solicitando...",
+    "web_request_service": "Solicitar {{service}} · {{price}}",
+    "web_finding_address": "Buscando dirección...",
+    "web_dropoff_point": "Punto de destino",
+    "promo_card_a11y": "Promo {{code}}: {{headline}}",
+    "partner_discount_a11y": "{{name}}: {{percent}}% de descuento en tu viaje"
   },
 
   "ride": {
@@ -475,6 +528,7 @@
     "eta_calculating": "Calculando...",
     "subtotal": "Subtotal",
     "min_fare_note": "Se aplicó tarifa mínima",
+    "zone_min_fare_note": "Tarifa mínima de zona: {{zone}}",
     "fare_range": "Rango estimado",
     "cancel_policy_title": "Política de cancelación",
     "cancel_policy_free": "1ra cancelación del día: gratis",
@@ -611,6 +665,14 @@
     "trip_progress_remaining": "{{distance}} km restantes",
     "trip_progress_eta": "~{{minutes}} min",
     "trip_progress_arrival": "Llegas ~{{time}}",
+    "trip_progress_stops_included_one": "Con la parada incluida",
+    "trip_progress_stops_included_many": "Con {{count}} paradas incluidas",
+    "trip_progress_stops_included_other": "Con {{count}} paradas incluidas",
+    "stops_list_next": "PRÓXIMA PARADA",
+    "stops_list_pending": "PARADA {{n}}",
+    "stops_list_arrived": "PARADA {{n}} · YA LLEGÓ",
+    "stops_list_left": "PARADA {{n}} · YA PASÓ",
+    "stops_list_remove": "Eliminar parada {{n}}",
     "pickup_arrival_title": "Tu conductor ha llegado",
     "pickup_arrival_body": "{{name}} te espera en {{vehicle}}",
     "view_driver_profile": "Ver perfil del conductor",
@@ -708,7 +770,17 @@
     "already_closed_title": "El viaje ya se había cerrado",
     "arriving": "Llegando",
     "balance_check_failed_msg": "No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.",
-    "balance_check_failed_title": "Error de verificación"
+    "balance_check_failed_title": "Error de verificación",
+    "cross_streets_header": "Calles que cruzan {{street}}",
+    "no_results_try_other": "No encontramos resultados. Intenta con otro término.",
+    "saved_header": "Guardados",
+    "promo_error_generic": "Error al validar código",
+    "mixed_wallet_pct": "Billetera: {{pct}}%",
+    "mixed_cash_pct": "Efectivo: {{pct}}%",
+    "mixed_split_amounts": "{{wallet}} billetera + {{cash}} efectivo",
+    "promo_discount_applied_exclaim": "¡Descuento de {{amount}} aplicado!",
+    "submit_review_hint": "Enviar calificación al conductor",
+    "receipt_dialog_title": "Recibo de TriciGo"
   },
 
   "dispute": {
@@ -906,7 +978,13 @@
     "no_results_description": "No hay viajes que coincidan con los filtros seleccionados.",
     "no_rides_title": "Aún no has hecho viajes",
     "no_rides_description": "Cuando completes tu primer viaje aparecerá aquí con todos los detalles.",
-    "request_cta": "Pide tu primer viaje"
+    "request_cta": "Pide tu primer viaje",
+    "empty_all_title": "Sin viajes todavía",
+    "empty_completed_title": "Sin viajes completados",
+    "empty_canceled_title": "Sin viajes cancelados",
+    "empty_all_body": "Cuando completes un viaje, aparecerá aquí con todos los detalles.",
+    "empty_filter_body": "No hay viajes con este filtro.",
+    "export_dialog_title": "Exportar historial"
   },
 
   "nearby": {
@@ -1022,7 +1100,42 @@
     "status_suspended": "Suspendida",
     "status_rejected": "Rechazada",
     "budget_remaining_amount": "Presupuesto restante: {{amount}}",
-    "per_ride_cap_amount": "Máximo por viaje: {{amount}}"
+    "per_ride_cap_amount": "Máximo por viaje: {{amount}}",
+    "service_triciclo_basico": "Triciclo Básico",
+    "request_pending_title": "Solicitud en revisión",
+    "request_received_body": "Recibimos tu solicitud para {{name}}. Nuestro equipo la está revisando y te contactaremos en 1–2 días hábiles.",
+    "request_contact_label": "Contacto registrado",
+    "request_rejected_title": "Solicitud rechazada",
+    "request_rejected_reason": "Motivo: {{reason}}",
+    "request_rejected_hint": "Puedes corregir los datos y volver a enviar la solicitud.",
+    "form_intro": "Completa los datos de tu empresa para solicitar una cuenta corporativa. Te contactaremos en 1–2 días hábiles.",
+    "form_name_label": "Nombre comercial *",
+    "form_name_placeholder": "Ej: Hotel Palmares S.A.",
+    "form_tax_id_label": "RUC / Tax ID",
+    "form_optional": "Opcional",
+    "form_sector_label": "Sector *",
+    "form_size_label": "Tamaño (empleados) *",
+    "sector_tourism": "Turismo",
+    "sector_gastronomy": "Gastronomía",
+    "sector_health": "Salud",
+    "sector_education": "Educación",
+    "sector_tech": "Tecnología",
+    "sector_logistics": "Logística",
+    "sector_other": "Otro",
+    "form_contact_name_label": "Nombre del responsable",
+    "form_phone_label": "Teléfono *",
+    "form_email_label": "Email",
+    "form_operation_section": "Operación",
+    "form_estimated_rides_label": "Viajes estimados por mes",
+    "form_estimated_rides_placeholder": "Ej: 200",
+    "form_hours_label": "Horarios habituales (HH:MM)",
+    "form_payment_section": "Pago / Facturación",
+    "form_payment_label": "Método de pago preferido",
+    "form_requires_invoice": "Requiero factura mensual",
+    "form_comments_section": "Comentarios",
+    "form_comments_placeholder": "Cualquier detalle adicional…",
+    "form_submitting": "Enviando…",
+    "form_submit": "Enviar solicitud"
   },
 
   "lost_found": {
@@ -1181,10 +1294,25 @@
   "deeplink": {
     "loading": "Cargando...",
     "ride_not_found": "Viaje no encontrado",
-    "ride_not_found_desc": "El enlace del viaje no es válido o ha expirado."
+    "ride_not_found_desc": "El enlace del viaje no es válido o ha expirado.",
+    "referral_applied_title": "¡Código de referido aplicado!",
+    "promo_saved_title": "Código promocional guardado",
+    "promo_saved_body": "Se aplicará en tu próximo viaje.",
+    "referral_enter_manually": "Ingresar código manualmente"
   },
   "web": {
     "ride_load_error": "Error al cargar el viaje",
     "ride_not_found": "Viaje no encontrado"
+  },
+  "auth": {
+    "phone_placeholder_local": "5XXXXXXX o 6XXXXXXX",
+    "resend_code_countdown": "Reenviar código ({{seconds}}s)"
+  },
+  "block": {
+    "this_user_in_sentence": "este usuario"
+  },
+  "profile": {
+    "photo_process_failed": "No se pudo procesar la imagen. Intenta otra vez.",
+    "photo_open_failed": "No se pudo abrir la imagen. Intenta otra vez."
   }
 }

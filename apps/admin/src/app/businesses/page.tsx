@@ -10,9 +10,12 @@ import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { formatAdminDate } from '@/lib/formatDate';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { useUrlFilter } from '@/hooks/useUrlFilter';
 
 const PAGE_SIZE = 20;
 
+const STATUS_IDS: readonly CorporateAccountStatus[] = ['pending', 'approved', 'suspended', 'rejected'];
 type Filter = 'all' | CorporateAccountStatus;
 
 export default function BusinessesPage() {
@@ -24,6 +27,8 @@ export default function BusinessesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  useUrlFilter('status', STATUS_IDS, setTab);
+  const beginRequest = useRequestGuard();
 
   const TABS: StatusTab<Filter>[] = useMemo(() => [
     { id: 'all', label: t('businesses.filter_all', { defaultValue: 'Todas' }) },
@@ -34,6 +39,7 @@ export default function BusinessesPage() {
   ], [t]);
 
   const fetchAccounts = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
@@ -48,18 +54,20 @@ export default function BusinessesPage() {
         fleetService.getAccountIdsWithFleet(data.map((a) => a.id)),
         fleetService.getPendingMemberCounts(data),
       ]);
+      if (!isLatest()) return;
       setAccounts(data);
       setFleetAccountIds(withFleet);
       setPendingDrivers(pending);
     } catch (err) {
+      if (!isLatest()) return;
       setAccounts([]);
       setFleetAccountIds(new Set());
       setPendingDrivers(new Map());
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [tab, page, t]);
+  }, [tab, page, beginRequest]);
 
   useEffect(() => {
     void fetchAccounts();

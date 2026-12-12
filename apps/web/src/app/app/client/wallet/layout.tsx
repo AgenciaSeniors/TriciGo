@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { privatePageMetadata } from '@/lib/siteMetadata';
+import { WalletBridgeTitle } from '../../WalletBridgeTitle';
 
 export const metadata = privatePageMetadata('Vuelve a la app');
 
@@ -7,5 +8,5 @@ export const metadata = privatePageMetadata('Vuelve a la app');
 // static build. It lives here, not in the root layout: a boundary above every
 // page made each notFound() answer 200 (src/__tests__/notFoundStatus.test.ts).
 export default function ClientWalletBridgeLayout({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={<h1 className="sr-only">Tu recarga en TriciGo</h1>}>{children}</Suspense>;
+  return <Suspense fallback={<WalletBridgeTitle />}>{children}</Suspense>;
 }

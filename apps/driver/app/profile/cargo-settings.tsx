@@ -117,7 +117,7 @@ export default function CargoSettingsScreen() {
       });
       router.back();
     } catch {
-      Alert.alert('Error', t('errors.generic', { ns: 'common' }));
+      Alert.alert(t('common.error', { defaultValue: 'Error' }), t('errors.generic', { ns: 'common' }));
     } finally {
       setSaving(false);
     }
@@ -195,7 +195,7 @@ export default function CargoSettingsScreen() {
                     value={maxLength}
                     onChangeText={setMaxLength}
                     keyboardType="numeric"
-                    placeholder="L (cm)"
+                    placeholder={t('onboarding.cargo_length_placeholder', { defaultValue: 'L (cm)' })}
                     variant="light"
                   />
                 </View>
@@ -204,7 +204,7 @@ export default function CargoSettingsScreen() {
                     value={maxWidth}
                     onChangeText={setMaxWidth}
                     keyboardType="numeric"
-                    placeholder="A (cm)"
+                    placeholder={t('onboarding.cargo_width_placeholder', { defaultValue: 'A (cm)' })}
                     variant="light"
                   />
                 </View>
@@ -213,7 +213,7 @@ export default function CargoSettingsScreen() {
                     value={maxHeight}
                     onChangeText={setMaxHeight}
                     keyboardType="numeric"
-                    placeholder="H (cm)"
+                    placeholder={t('onboarding.cargo_height_placeholder', { defaultValue: 'H (cm)' })}
                     variant="light"
                   />
                 </View>

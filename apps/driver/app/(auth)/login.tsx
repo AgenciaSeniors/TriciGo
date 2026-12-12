@@ -271,7 +271,7 @@ export default function LoginScreen() {
               </View>
               <View className="flex-1">
                 <Input
-                  placeholder="5XXXXXXX o 6XXXXXXX"
+                  placeholder={td('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
                   keyboardType="phone-pad"
                   value={phone}
                   onChangeText={handlePhoneChange}

@@ -210,7 +210,7 @@ export default function SavedLocationsScreen() {
     setSheetVisible(true);
   }, []);
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); loadLocations(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadLocations(); }} />;
 
   return (
     <Screen bg="cuban" padded>

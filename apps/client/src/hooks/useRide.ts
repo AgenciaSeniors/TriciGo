@@ -10,7 +10,7 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
 import { startRideWatcher } from '@/hooks/rideWatcher';
@@ -29,7 +29,7 @@ function promoEstimateOf(state: ReturnType<typeof useRideStore.getState>) {
   // TG-106: a delivery is priced on its vehicle. Without one there is no price
   // to put a code on; the flat mensajería fare is no vehicle's.
   if (state.draft.serviceType === 'mensajeria' && !state.draft.delivery.deliveryVehicleType) return null;
-  return state.allFareEstimates?.[selectedFareSlug(state.draft)] ?? state.fareEstimate;
+  return selectedFareOf(state) ?? state.fareEstimate;
 }
 
 /**
@@ -239,7 +239,9 @@ export function useRideActions() {
         });
         if (!isCurrent()) return;
         setFare(slug, est);
-        if (isSelected(slug)) previewPartnerDiscount(est);
+        // The price on screen, which for a delivery is not the passenger quote (00725).
+        const shown = useRideStore.getState().fareEstimate;
+        if (isSelected(slug) && shown) previewPartnerDiscount(shown);
         answered = true;
         if (failed.size > 0) dropFares([...failed]);
       } catch (err) {

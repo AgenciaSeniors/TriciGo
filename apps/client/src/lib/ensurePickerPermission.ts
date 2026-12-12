@@ -45,7 +45,7 @@ export async function ensurePickerPermission(
     t('common:permissions.title', { defaultValue: 'Permiso necesario' }),
     body,
     res.canAskAgain
-      ? [{ text: t('common:ok', { defaultValue: 'Entendido' }) }]
+      ? [{ text: t('common:ok', { defaultValue: 'Aceptar' }) }]
       : [
           { text: t('common:cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
           {
