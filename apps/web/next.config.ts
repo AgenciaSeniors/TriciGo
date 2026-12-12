@@ -1,5 +1,6 @@
 import type { NextConfig } from 'next';
 import { withSentryConfig } from '@sentry/nextjs/config';
+import { transporteRedirects } from './src/lib/transporteRedirects';
 
 // Content-Security-Policy for the public web app, built from its actual
 // external origins:
@@ -48,6 +49,11 @@ const nextConfig: NextConfig = {
   // post bodies during SSR). Keep it external so Next bundles it as a plain
   // node_modules require instead of trying to trace jsdom's dynamic requires.
   serverExternalPackages: ['isomorphic-dompurify'],
+  // Everybody gets the title and the canonical in the <head>. Next streams those
+  // of a page it renders per request (the blog) into the <body>, except for the
+  // user agents that match this, and its own list does not have Googlebot.
+  // Google ignores a canonical in the <body> (TG-16).
+  htmlLimitedBots: /.*/,
   typescript: {
     // Pre-existing type error in packages/utils/src/analytics.ts
     // dynamic import('@tricigo/api') doesn't resolve during build type-check
@@ -95,6 +101,7 @@ const nextConfig: NextConfig = {
         destination: '/track/share/:token',
         permanent: true,
       },
+      ...transporteRedirects(),
     ];
   },
   async headers() {
@@ -115,12 +122,16 @@ const nextConfig: NextConfig = {
           { key: 'Content-Security-Policy', value: CONTENT_SECURITY_POLICY },
         ],
       },
-      {
-        source: '/blog/:path*',
+      // The index and the share images, not the posts (/blog/<slug>). This goes
+      // out with any status, so a post that failed to load stayed broken in the
+      // browser for an hour. Next sets no-store for a post, and src/middleware.ts
+      // for a page of the index that is missing or failed (TG-16).
+      ...['/blog', '/blog/:slug/:image'].map((source) => ({
+        source,
         headers: [
           { key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' },
         ],
-      },
+      })),
       // Private screens, and pages whose URL carries a token, a code or an id:
       // never in a search index (TG-16). A page with its own metadata.robots
       // keeps it; this header also covers the 'use client' pages that have none.

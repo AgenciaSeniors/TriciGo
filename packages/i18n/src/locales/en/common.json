@@ -195,11 +195,11 @@
     "recharge_success": "Top-up request submitted successfully",
     "recharge_amount": "Amount to top up",
     "pending_recharges": "Pending top-ups",
-    "recharge_card": "Recharge with card",
+    "recharge_card": "Top up with card",
     "redirecting_secure": "Redirecting to secure payment…",
     "redirecting_secure_hint": "This may take a few seconds. Don't close the app.",
     "recharge_coming_soon": "Coming soon",
-    "txn_recharge": "Balance recharge",
+    "txn_recharge": "Balance top-up",
     "txn_ride_payment": "Ride payment",
     "txn_ride_earning": "Ride earning",
     "txn_transfer_received": "Transfer received",
@@ -650,7 +650,7 @@
     "driver_benefit_approval": "An alert as soon as we approve your account",
     "driver_benefit_offers": "Get ride offers instantly",
     "driver_benefit_chat": "Messages from the passenger",
-    "driver_benefit_earnings": "Payment and recharge confirmations"
+    "driver_benefit_earnings": "Payment and top-up confirmations"
   },
 
   "update": {
@@ -716,7 +716,7 @@
     "emergency_contact_failed": "Failed to load emergency contact",
     "profile_save_failed": "Failed to save profile",
     "profile_upload_failed": "Failed to upload photo",
-    "recharge_failed": "Recharge failed",
+    "recharge_failed": "Top-up failed",
     "ride_request_failed": "Ride request failed",
     "fare_estimate_failed": "Fare estimation failed",
     "review_submit_failed": "Failed to submit review",
@@ -736,6 +736,8 @@
     "export_unavailable": "Export unavailable",
     "feature_unavailable": "This feature isn't available yet.",
     "document_locked": "This file is already registered and can't be replaced. Upload the document again.",
+    "photo_unreadable": "We couldn't open that photo. If it's stored in iCloud, open it in the Photos app first so it downloads, or take a new photo.",
+    "photo_picker_failed": "We couldn't open the camera or the gallery. Try again.",
     "invalid_email": "Invalid email",
     "title": "Error"
   },

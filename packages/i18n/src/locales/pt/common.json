@@ -736,6 +736,8 @@
     "export_unavailable": "Exportação indisponível",
     "feature_unavailable": "Esta função ainda não está disponível.",
     "document_locked": "Este arquivo já está registrado e não pode ser substituído. Envie o documento de novo.",
+    "photo_unreadable": "Não conseguimos abrir essa foto. Se ela está guardada no iCloud, abra-a primeiro no app Fotos para baixá-la, ou tire uma foto nova.",
+    "photo_picker_failed": "Não conseguimos abrir a câmera nem a galeria. Tente novamente.",
     "invalid_email": "E-mail inválido",
     "title": "Erro"
   },

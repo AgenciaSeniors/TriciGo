@@ -145,6 +145,7 @@ describe('panelReadService.getDrivers', () => {
     expect(calls[0]!.ops).toEqual(expect.arrayContaining([
       ['eq', ['province', 'la_habana']],
       ['eq', ['is_online', true]],
+      ['gte', ['last_heartbeat_at', new Date(now - 3 * 60_000).toISOString()]],
       ['eq', ['total_rides_completed', 0]],
       ['gte', ['created_at', sevenDaysAgo]],
     ]));

@@ -43,7 +43,7 @@ export function ExcessDistanceSheet({
     { key: 'extra_stop', label: t('excess.reason_extra_stop', { defaultValue: 'El cliente pidió una parada extra' }) },
     { key: 'street_blocked', label: t('excess.reason_street_blocked', { defaultValue: 'Calle bloqueada o desvío forzado' }) },
     { key: 'destination_changed', label: t('excess.reason_destination_changed', { defaultValue: 'El cliente cambió el destino verbalmente' }) },
-    { key: 'traffic_long_detour', label: t('excess.reason_traffic_detour', { defaultValue: 'Tráfico requirió un desvío largo' }) },
+    { key: 'traffic_long_detour', label: t('excess.reason_traffic_detour', { defaultValue: 'El tráfico obligó a un desvío largo' }) },
     { key: 'other', label: t('excess.reason_other', { defaultValue: 'Otro motivo' }) },
   ];
 
