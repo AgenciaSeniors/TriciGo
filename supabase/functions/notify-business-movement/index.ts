@@ -22,6 +22,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { recipientList } from '../_shared/recipient-list.ts';
+import { BRAND_HEX } from '../_shared/brand.ts';
 
 /** Longest wait for one e-mail, its answer included. The list has a handful of addresses. */
 const SEND_TIMEOUT_MS = 10_000;
@@ -180,7 +181,7 @@ Deno.serve(async (req) => {
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"/><title>${escapeHtml(subject)}</title></head>
 <body style="font-family: system-ui, -apple-system, sans-serif; color: #111; max-width: 600px; margin: 0 auto; padding: 24px;">
-  <h2 style="color: #FF4D00; border-bottom: 2px solid #FF4D00; padding-bottom: 8px;">
+  <h2 style="color: ${BRAND_HEX.primary}; border-bottom: 2px solid ${BRAND_HEX.primary}; padding-bottom: 8px;">
     ${escapeHtml(eventLabel(event_type))}
   </h2>
   <table style="width: 100%; border-collapse: collapse; margin: 16px 0;">

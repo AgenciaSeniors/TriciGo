@@ -406,42 +406,6 @@ export const notificationService = {
   },
 
   /**
-   * Send an SMS via the send-sms Edge Function.
-   * Only sends if user has sms_notifications_enabled = true.
-   */
-  async sendSMS(params: {
-    userId: string;
-    body: string;
-    rideId?: string;
-    eventType?: string;
-  }): Promise<{ success: boolean }> {
-    const supabase = getSupabaseClient();
-
-    // Check user phone and SMS preference
-    const { data: user } = await supabase
-      .from('users')
-      .select('phone, sms_notifications_enabled')
-      .eq('id', params.userId)
-      .single();
-
-    if (!user?.phone || !user.sms_notifications_enabled) {
-      return { success: false };
-    }
-
-    const { data, error } = await supabase.functions.invoke('send-sms', {
-      body: {
-        user_id: params.userId,
-        phone: user.phone,
-        body: params.body,
-        ride_id: params.rideId,
-        event_type: params.eventType,
-      },
-    });
-    if (error) throw error;
-    return (data as { success: boolean }) ?? { success: false };
-  },
-
-  /**
    * Update SMS notification preference for a user.
    */
   async updateSmsPreference(userId: string, enabled: boolean): Promise<void> {

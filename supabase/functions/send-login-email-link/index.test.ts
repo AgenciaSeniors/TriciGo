@@ -288,6 +288,10 @@ describe('send-login-email-link handler', () => {
         'https://example.supabase.co/auth/v1/verify?token=%61bcdef&type=magiclink',
       );
       expect(sent[0].body.template).not.toContain('evil.test');
+      // TG-3: the brand orange of the apps, from brand.ts.
+      expect(sent[0].body.template).toContain('background:#FF4D00');
+      expect(sent[0].body.template).toContain('background:#FF4D00;color:#000000');
+      expect(sent[0].body.template).not.toMatch(/#ff6a00/i);
       expect(sent[0].init.headers).toMatchObject({
         apikey: SERVICE,
         Authorization: `Bearer ${SERVICE}`,
