@@ -67,11 +67,12 @@ export function isTooCloseToRide(a: LatLng | null | undefined, b: LatLng | null 
 export type BookingCtaKind =
   | 'request'
   | 'calculating'
+  | 'updating'
   | 'select_locations'
   | 'too_close'
   | 'out_of_area'
   | 'no_price'
-  | 'choose_delivery_vehicle'
+  | 'choose_vehicle'
   | 'complete_delivery';
 
 export interface BookingCtaState {
@@ -91,18 +92,20 @@ export function bookingCtaState(input: {
   isDelivery: boolean;
   deliveryComplete: boolean;
   /** TG-106: a delivery without its vehicle has no price (the flat mensajería one is never shown). */
-  deliveryHasVehicle?: boolean;
+  deliveryVehicleChosen?: boolean;
 }): BookingCtaState {
   if (!input.hasPickup || !input.hasDropoff) return { kind: 'select_locations', disabled: true };
   if (input.tooClose) return { kind: 'too_close', disabled: true };
   if (input.outOfArea) return { kind: 'out_of_area', disabled: true };
-  if (input.isDelivery && input.deliveryHasVehicle === false) return { kind: 'choose_delivery_vehicle', disabled: true };
-  // TG-106: "calculating" only while there is no price. Re-pricing the same trip keeps the
-  // price on screen (it is younger than FARE_ESTIMATE_TTL_MS, which confirmRide checks).
+  if (input.isDelivery && input.deliveryVehicleChosen === false) return { kind: 'choose_vehicle', disabled: true };
   if (!input.hasEstimate) {
-    // A price that could not be calculated: the button tries again, the reason goes above it.
+    // TG-106: a price that could not be calculated: the button tries again, the reason goes above it.
     return input.estimating ? { kind: 'calculating', disabled: true } : { kind: 'no_price', disabled: false };
   }
+  // TG-106 (#1461's rule): a price on screen that is being priced again. The button stays off
+  // (TG-79: no request at a price about to change), but it says "updating", not "Calculando"
+  // next to a price already shown.
+  if (input.estimating) return { kind: 'updating', disabled: true };
   if (input.isDelivery && !input.deliveryComplete) return { kind: 'complete_delivery', disabled: true };
   return { kind: 'request', disabled: false };
 }

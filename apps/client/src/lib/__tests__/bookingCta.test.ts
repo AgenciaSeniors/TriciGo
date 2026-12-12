@@ -68,9 +68,12 @@ describe('bookingCtaState', () => {
     expect(bookingCtaState({ ...base, hasEstimate: false })).toEqual({ kind: 'no_price', disabled: false });
   });
 
-  // TG-106: re-pricing the same trip keeps the price on the button, and the button usable.
-  it('says "calculating" only while there is no price yet', () => {
-    expect(bookingCtaState({ ...base, hasEstimate: true, estimating: true })).toEqual({ kind: 'request', disabled: false });
+  // TG-106 (#1461's rule): a price on screen being priced again says "updating", not
+  // "calculating", and waits (TG-79: no request at a price about to change).
+  it('says "calculating" only while there is no price yet, and "updating" while the shown one is redone', () => {
+    expect(bookingCtaState({ ...base, hasEstimate: false, estimating: true })).toEqual({ kind: 'calculating', disabled: true });
+    expect(bookingCtaState({ ...base, hasEstimate: true, estimating: true })).toEqual({ kind: 'updating', disabled: true });
+    expect(bookingCtaState({ ...base, hasEstimate: true, estimating: false })).toEqual({ kind: 'request', disabled: false });
   });
 
   // TG-106: trying again cannot move a point into Cuba.
@@ -98,12 +101,12 @@ describe('bookingCtaState', () => {
 
   // TG-106: a delivery has no price until its vehicle is chosen.
   it('asks for the delivery vehicle before any price', () => {
-    const delivery = { ...base, isDelivery: true, deliveryComplete: false, deliveryHasVehicle: false };
-    expect(bookingCtaState({ ...delivery, hasEstimate: false })).toEqual({ kind: 'choose_delivery_vehicle', disabled: true });
-    expect(bookingCtaState({ ...delivery, hasEstimate: false, estimating: true })).toEqual({ kind: 'choose_delivery_vehicle', disabled: true });
-    expect(bookingCtaState({ ...delivery, deliveryHasVehicle: true })).toEqual({ kind: 'complete_delivery', disabled: true });
+    const delivery = { ...base, isDelivery: true, deliveryComplete: false, deliveryVehicleChosen: false };
+    expect(bookingCtaState({ ...delivery, hasEstimate: false })).toEqual({ kind: 'choose_vehicle', disabled: true });
+    expect(bookingCtaState({ ...delivery, hasEstimate: false, estimating: true })).toEqual({ kind: 'choose_vehicle', disabled: true });
+    expect(bookingCtaState({ ...delivery, deliveryVehicleChosen: true })).toEqual({ kind: 'complete_delivery', disabled: true });
     // A passenger ride never asks for it.
-    expect(bookingCtaState({ ...base, deliveryHasVehicle: false })).toEqual({ kind: 'request', disabled: false });
+    expect(bookingCtaState({ ...base, deliveryVehicleChosen: false })).toEqual({ kind: 'request', disabled: false });
   });
 });
 

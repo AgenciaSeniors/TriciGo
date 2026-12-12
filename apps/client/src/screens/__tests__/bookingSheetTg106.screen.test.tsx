@@ -299,7 +299,7 @@ describe('"Compartir viaje" with the server\'s terms', () => {
   it('7 % a free seat: says how much, and the price takes it off', async () => {
     await chooseHotelNacional();
     // 1,250 × 3 free seats × 7 % = 262.5 → 262, like the server (00559).
-    await waitFor(() => expect(screenText()).toContain('pagas 262 CUP menos'));
+    await waitFor(() => expect(screenText()).toContain('Pagas 262 CUP menos.'));
     await press(shareSwitch());
     await waitFor(() => getButton('Solicitar viaje Triciclo · 988 CUP'));
     expect(screenText()).toContain('Compartir viaje · −262 CUP');
@@ -309,7 +309,7 @@ describe('"Compartir viaje" with the server\'s terms', () => {
   it('another setting on the server, another amount (5 % → 187)', async () => {
     sharePct = 5;
     await chooseHotelNacional();
-    await waitFor(() => expect(screenText()).toContain('pagas 187 CUP menos'));
+    await waitFor(() => expect(screenText()).toContain('Pagas 187 CUP menos.'));
     await press(shareSwitch());
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,063 CUP'));
   }, 30000);
@@ -317,7 +317,7 @@ describe('"Compartir viaje" with the server\'s terms', () => {
   it('without the terms, no amount and nothing taken off', async () => {
     sharePct = 'fail';
     await chooseHotelNacional();
-    await waitFor(() => expect(screenText()).toContain('El conductor puede llevar a otras personas en los asientos libres y pagas menos'));
+    await waitFor(() => expect(screenText()).toContain('El conductor puede recoger gente en los asientos libres y pagas menos'));
     await press(shareSwitch());
     await waitFor(() => expect(useRideStore.getState().draft.shareRide).toBe(true));
     getButton('Solicitar viaje Triciclo · 1,250 CUP');
@@ -326,16 +326,34 @@ describe('"Compartir viaje" with the server\'s terms', () => {
 });
 
 describe('a price on its way, or one that failed', () => {
-  it('pricing the same trip again keeps the button and its price', async () => {
+  it('pricing the same trip again keeps the price on screen and the button says it is updating', async () => {
     await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico');
     await chooseHotelNacional();
     await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
     const release = hold('triciclo_basico');
     await priceAgain();
     await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual(['triciclo_basico']));
-    expect(isDisabled(getButton(/^Solicitar viaje Triciclo · /))).toBe(false);
+    // #1461's rule (TG-79): no request at a price about to change; "updating", not "Calculando".
+    expect(isDisabled(getButton('Actualizando tarifa…'))).toBe(true);
+    expect(queryAllButtons(/^Solicitar viaje/)).toHaveLength(0);
     expect(screenText()).not.toContain('Calculando...');
+    expect(screenText()).toContain('1,250 CUP');
     await release();
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+  }, 30000);
+
+  it('a stop says what it adds to the price (#1461\'s line)', async () => {
+    backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(164));
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
+    expect(document.querySelector('[data-testid="fare-stops-line"]')).toBeNull();
+    await act(async () => {
+      const store = useRideStore.getState();
+      store.addWaypoint();
+      store.updateWaypoint(0, 'Plaza de la Revolución', { latitude: 23.1225, longitude: -82.3854 });
+    });
+    await waitFor(() => getButton('Solicitar viaje Moto · 744 CUP'));
+    expect(document.querySelector('[data-testid="fare-stops-line"]')?.textContent).toBe('+164 CUP por la parada');
   }, 30000);
 
   it('a fare that failed says so above "Reintentar", which prices the trip again', async () => {
@@ -345,7 +363,7 @@ describe('a price on its way, or one that failed', () => {
     const retry = await waitFor(() => getButton('Reintentar'));
     expect(isDisabled(retry)).toBe(false);
     // No error of its own (it failed while another vehicle was selected): a sentence that says it.
-    expect(document.querySelector('[data-testid="fare-problem"]')?.textContent).toBe('No pudimos calcular el precio de este viaje.');
+    expect(document.querySelector('[data-testid="fare-problem"]')?.textContent).toBe('No pudimos calcular la tarifa');
 
     failing.delete('auto_confort');
     await press(retry);

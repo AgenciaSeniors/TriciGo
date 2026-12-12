@@ -195,7 +195,7 @@ describe('prices of the vehicles', () => {
     await waitFor(() => expect(loadingCards()).toBe(1));
     // Choosing it waits for the price; it does not say the price failed.
     await press(getByText('Confort').closest('[role="button"]') as HTMLElement);
-    expect(screenText()).not.toContain('No pudimos calcular el precio');
+    expect(screenText()).not.toContain('No pudimos calcular la tarifa');
     expect(queryAllButtons('Reintentar')).toHaveLength(0);
 
     await releaseConfort();
@@ -282,8 +282,9 @@ describe('prices of the vehicles', () => {
       await priceAgain();
       await pending(['auto_confort']);
       await press(confortCard());
-      // TG-106: while the same trip is priced again its price stays, and the button with it.
-      expect(isDisabled(getButton('Solicitar viaje Confort · 1,885 CUP'))).toBe(false);
+      // TG-106 (#1461): its old price is still shown, so the button says it is
+      // updating, not "Calculando"; it stays off until the new answer (TG-79).
+      expect(isDisabled(getButton('Actualizando tarifa…'))).toBe(true);
 
       failing.add('auto_confort');
       await releaseConfort();
