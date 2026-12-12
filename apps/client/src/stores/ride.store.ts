@@ -17,8 +17,10 @@ import type {
 } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
+import type { RideWithRedispatch } from '@tricigo/api/services/ride';
 import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { clearDriverPositionCache } from '@/services/driverPositionCache';
 import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
 
 export type RideFlowStep =
@@ -199,7 +201,7 @@ interface RideState {
   draft: RideRequestDraft;
   fareEstimate: FareEstimate | null;
   fareEstimatedAt: number | null;
-  activeRide: Ride | null;
+  activeRide: RideWithRedispatch | null;
   rideWithDriver: RideWithDriver | null;
   isLoading: boolean;
   /** Vehicles whose price for the current route is still on its way (TG-79).
@@ -265,7 +267,7 @@ interface RideState {
   setScheduledAt: (date: Date | null) => void;
   setActiveRide: (ride: Ride | null) => void;
   setRideWithDriver: (ride: RideWithDriver | null) => void;
-  updateRideFromRealtime: (ride: Ride) => void;
+  updateRideFromRealtime: (ride: Ride) => boolean;
   setLoading: (loading: boolean) => void;
   setPendingFares: (slugs: ServiceTypeSlug[]) => void;
   /** A vehicle's new price for the current trip. */
@@ -428,17 +430,48 @@ export const useRideStore = create<RideState>((set, get) => {
 
   setActiveRide: (activeRide) => {
     if (get().activeRide?.id !== activeRide?.id) splitReader.invalidate();
+    if (activeRide?.status === 'searching' && !activeRide.driver_id) void clearDriverPositionCache();
     set({ activeRide });
   },
 
   addConfirmedTip: (rideId, amount) =>
     set((s) => ({ activeRide: withConfirmedTip(s.activeRide, rideId, amount) })),
 
-  setRideWithDriver: (rideWithDriver) => set({ rideWithDriver }),
+  setRideWithDriver: (rideWithDriver) => {
+    const held = get().activeRide;
+    if (rideWithDriver && (!held || held.id !== rideWithDriver.id
+      || held.driver_id !== rideWithDriver.driver_id
+      || held.status !== rideWithDriver.status
+      || (held.updated_at && rideWithDriver.updated_at && held.updated_at !== rideWithDriver.updated_at))) return;
+    set({ rideWithDriver });
+  },
 
   updateRideFromRealtime: (ride) => {
     const { activeRide } = get();
-    if (!activeRide || activeRide.id !== ride.id) return;
+    if (!activeRide || activeRide.id !== ride.id) return false;
+    const micros = (at: string | null | undefined) => {
+      if (!at) return NaN;
+      const ms = Date.parse(at);
+      const fraction = /\.(\d+)/.exec(at)?.[1] ?? '';
+      return ms * 1000 + Number(fraction.padEnd(6, '0').slice(3, 6));
+    };
+    const previousVersion = micros(activeRide.updated_at);
+    const nextVersion = micros(ride.updated_at);
+    const assignmentChanged = activeRide.driver_id !== ride.driver_id;
+    const tupleChanged = assignmentChanged || activeRide.status !== ride.status
+      || (activeRide.driver_redispatch_at ?? null) !== ((ride as RideWithRedispatch).driver_redispatch_at ?? null);
+    if (tupleChanged && Number.isFinite(previousVersion) && nextVersion === previousVersion) return false;
+    const returningToSearch = ride.status === 'searching' && activeRide.status !== 'searching';
+    const terminal = ['completed', 'canceled', 'disputed'].includes(activeRide.status);
+    if (terminal && ride.status !== activeRide.status && !(activeRide.status === 'completed' && ride.status === 'disputed')) return false;
+    if (Number.isFinite(previousVersion) && Number.isFinite(nextVersion) && nextVersion < previousVersion) return false;
+    // A release/replacement needs a strictly newer server version. Missing/equal versions are
+    // ambiguous; leave the assignment on screen and let the next poll refetch it.
+    if (((assignmentChanged && !!activeRide.driver_id) || returningToSearch)
+      && !(Number.isFinite(previousVersion) && Number.isFinite(nextVersion) && nextVersion > previousVersion)) return false;
+    if (ride.status === 'searching' && ride.driver_id) return false;
+    const released = returningToSearch && !ride.driver_id
+      && ['accepted', 'driver_en_route', 'arrived_at_pickup'].includes(activeRide.status);
 
     // X2.2: Validate forward-only status transitions
     if (ride.status !== activeRide.status) {
@@ -456,17 +489,21 @@ export const useRideStore = create<RideState>((set, get) => {
         return nextIdx > currentIdx;
       };
 
-      if (!isValidTransition(activeRide.status, ride.status)) {
+      if (!released && !isValidTransition(activeRide.status, ride.status)) {
         logger.warn('Ignoring invalid ride status transition', {
           rideId: ride.id,
           from: activeRide.status,
           to: ride.status,
         });
-        return;
+        return false;
       }
     }
 
-    set({ activeRide: ride });
+    if (released || assignmentChanged) void clearDriverPositionCache();
+    set({ activeRide: ride,
+      ...((released || assignmentChanged) ? { rideWithDriver: null, searchingDrivers: [],
+        acceptedDriverBroadcast: null, isAcceptAnimating: false } : {}),
+    });
 
     // Advance flowStep based on status
     if (ride.status === 'searching') {
@@ -513,6 +550,7 @@ export const useRideStore = create<RideState>((set, get) => {
         error: null,
       }));
     }
+    return true;
   },
 
   setLoading: (isLoading) => set({ isLoading }),

@@ -14,7 +14,7 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { getButton, getByText, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getByText, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -124,7 +124,7 @@ beforeEach(async () => {
   await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
 });
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('canceling on /track/[id]', () => {
   async function openDialog() {
@@ -147,7 +147,8 @@ describe('canceling on /track/[id]', () => {
     expect(screenText()).not.toContain(rider('ride.cancel_rating_drop'));
 
     await press(getButton(rider('ride.cancel_confirm')));
-    expect(calls('/rest/v1/rpc/cancel_ride').map((r) => r.body)).toEqual([{ p_ride_id: RIDE_ID, p_reason: 'safety' }]);
+    expect(calls('/rest/v1/rpc/cancel_ride').map((r) => r.body)).toEqual([{ p_ride_id: RIDE_ID, p_reason: 'safety', p_expected_status: 'driver_en_route',
+      p_expected_driver_id: DRIVER_PROFILE_ID, p_expected_driver_redispatch_at: null }]);
     await waitFor(() => expect(events.trackRideCanceled.mock.calls.map((c) => c.slice(0, 2))).toEqual([[RIDE_ID, 'safety']]));
     // The page shows the canceled ride at once, and says so a single time.
     await waitFor(() => expect(queryAllByText(web('track.canceled'))).toHaveLength(1));
@@ -430,4 +431,78 @@ describe.each([
     expect(url.hostname).toBe('wa.me');
     expect(url.searchParams.get('text')).toContain('33333333');
   });
+});
+
+
+describe('TG-65 redispatch on tracking', () => {
+  const oldAt = '2026-12-12T18:00:00.000Z';
+  const newAt = '2026-12-12T18:01:00.000Z';
+  const returnedSearch = () => ride({ status: 'searching', driver_id: null,
+    updated_at: newAt, driver_redispatch_at: newAt, estimated_fare_cup: 1500, estimated_fare_trc: 1500 });
+  it('recovers the persistent notice on reload, keeps the price and offers cancel', async () => {
+    row = returnedSearch();
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.'));
+    expect(screenText()).toContain('1,500');
+    expect(getButton(rider('ride.cancel_ride'))).toBeTruthy();
+    expect(screenText()).not.toContain('Carlos Pérez');
+    expect(queryAllByText(web('track.canceled'))).toHaveLength(0);
+  });
+  it('sends the old dialog tuple, refreshes on conflict, then requires a new confirmation', async () => {
+    row = ride({ updated_at: oldAt });
+    events.trackRideCanceled.mockClear();
+    await renderScreen(TrackRidePage);
+    await press(await waitFor(() => getButton(rider('ride.cancel_ride'))));
+    await pick(rider('ride.cancel_reason_safety'));
+    row = returnedSearch();
+    backend.onPath('/rest/v1/rpc/cancel_ride', (req) => {
+      const b = req.body as Record<string, unknown>;
+      if (b.p_expected_driver_id === DRIVER_PROFILE_ID) return json({ error: 'ride_cancel_version_changed',
+        status: 'searching', driver_id: null, driver_redispatch_at: newAt, redispatched: true });
+      row = { ...row, status: 'canceled', driver_redispatch_at: null, updated_at: '2026-12-12T18:02:00Z' };
+      return json({ success: true, rating_penalized: false, fee_cup: 0 });
+    });
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.'));
+    expect(calls('/rest/v1/rpc/cancel_ride')[0]?.body).toMatchObject({
+      p_expected_status: 'driver_en_route', p_expected_driver_id: DRIVER_PROFILE_ID, p_expected_driver_redispatch_at: null });
+    expect(events.trackRideCanceled).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
+    await press(getButton(rider('ride.cancel_ride')));
+    await press(getButton(rider('ride.cancel_search_confirm')));
+    expect(calls('/rest/v1/rpc/cancel_ride')[1]?.body).toMatchObject({
+      p_expected_status: 'searching', p_expected_driver_id: null, p_expected_driver_redispatch_at: newAt });
+    await waitFor(() => expect(queryAllByText(web('track.canceled'))).toHaveLength(1));
+  });
+  it('does not label an ordinary search as a driver cancellation', async () => {
+    row = ride({ status: 'searching', driver_id: null }); await renderScreen(TrackRidePage);
+    await waitFor(() => getButton(rider('ride.cancel_ride')));
+    expect(screenText()).not.toContain('Tu conductor canceló. Buscamos otro.');
+  });
+});
+
+
+it('TG-65 polling ignores a late old assignment after the new unassigned search', async () => {
+  vi.useFakeTimers();
+  row = ride({ updated_at: '2026-12-12T18:00:00Z', estimated_fare_cup: 1500, estimated_fare_trc: 1500 });
+  await renderScreen(TrackRidePage);
+  await press(getButton(rider('ride.cancel_ride')));
+  const oldRow = row;
+  let give!: () => void; let queries = 0;
+  backend.onPath('/rest/v1/rides', req => {
+    if (++queries === 1) return new Promise<Response>(resolve => { give = () => resolve(restRowsResponse(req, [oldRow])); });
+    return restRowsResponse(req, [row]);
+  });
+  await advance(3100);
+  row = ride({ status: 'searching', driver_id: null, updated_at: '2026-12-12T18:01:00Z',
+    driver_redispatch_at: '2026-12-12T18:01:00Z', estimated_fare_cup: 1500, estimated_fare_trc: 1500 });
+  await advance(3100);
+  expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  give(); await flush();
+  expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+  expect(screenText()).toContain('1,500');
+  expect(screenText()).not.toContain('Carlos Pérez');
+  expect(calls('/rest/v1/rpc/touch_searching_ride').length).toBeGreaterThan(0);
 });

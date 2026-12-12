@@ -1191,10 +1191,18 @@ function WebHomeScreen() {
   // Moto Deportiva fallback: cancel (free while searching) and go back to the
   // selection with the same trip and the regular moto preselected.
   const handleSwitchToMoto = async () => {
-    const rideId = useRideStore.getState().activeRide?.id;
+    const displayed = displayedRide;
     try {
-      if (rideId) await rideService.cancelRide(rideId, user?.id, 'moto_deportiva_fallback');
+      if (displayed) await rideService.cancelRide(displayed.id, user?.id, 'moto_deportiva_fallback', {
+        status: displayed.status, driver_id: displayed.driver_id,
+        driver_redispatch_at: displayed.driver_redispatch_at ?? null,
+      });
     } catch (err) {
+      if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
+        const fresh = user?.id ? await rideService.getActiveRide(user.id).catch(() => null) : null;
+        if (fresh) useRideStore.getState().updateRideFromRealtime(fresh);
+        return;
+      }
       // Already closed server-side is fine; any other failure keeps the search on screen.
       if ((err as { code?: string } | null)?.code !== 'RIDE_ALREADY_CLOSED') {
         window.alert(
@@ -1236,7 +1244,8 @@ function WebHomeScreen() {
 
   // ── Phase 5: Web active ride view ──
   const flowStep = useRideStore((s) => s.flowStep);
-  const activeRideId = useRideStore((s) => s.activeRide?.id);
+  const displayedRide = useRideStore((s) => s.activeRide);
+  const activeRideId = displayedRide?.id;
   const activeRideServiceType = useRideStore((s) => s.activeRide?.service_type);
 
   // Keep the search alive server-side.
@@ -2004,6 +2013,8 @@ function NativeHomeScreen() {
   useRiderLocationSharing();
 
   const flowStep = useRideStore((s) => s.flowStep);
+  // Reset driver-bound polls, chat and overlays even if polling skips the intervening search.
+  const assignmentKey = useRideStore((s) => `${s.activeRide?.id ?? ''}:${s.activeRide?.driver_id ?? ''}`);
   const draft = useRideStore((s) => s.draft);
   const setPickup = useRideStore((s) => s.setPickup);
   const setDropoff = useRideStore((s) => s.setDropoff);
@@ -2137,7 +2148,7 @@ function NativeHomeScreen() {
           <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
             {flowStep === 'reviewing' && <ReviewingView />}
             {flowStep === 'searching' && <SearchingView />}
-            {flowStep === 'active' && <RideActiveView />}
+            {flowStep === 'active' && <RideActiveView key={assignmentKey} />}
             {flowStep === 'completed' && <RideCompleteView />}
           </Animated.View>
           {showOnboarding && (
@@ -5841,12 +5852,15 @@ function SearchingView() {
     const saved = useRideStore.getState().draft;
     // Rebuild the trip from the ride itself: the stored draft can be empty
     // (cold start while searching), and the ride always has both endpoints.
-    const ride = useRideStore.getState().activeRide;
+    const ride = activeRide;
     const fromRide = {
       ...(ride?.pickup_location ? { pickup: { ...saved.pickup, address: ride.pickup_address ?? saved.pickup?.address ?? '', location: ride.pickup_location } } : {}),
       ...(ride?.dropoff_location ? { dropoff: { ...saved.dropoff, address: ride.dropoff_address ?? saved.dropoff?.address ?? '', location: ride.dropoff_location } } : {}),
     };
-    await cancelRide('moto_deportiva_fallback');
+    if (!ride) return;
+    const canceled = await cancelRide('moto_deportiva_fallback', { status: ride.status,
+      driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null }, ride.id);
+    if (!canceled) return;
     // cancelRide resets the store only when the cancel went through.
     if (useRideStore.getState().activeRide) return;
     const restore = () => useRideStore.setState({ draft: { ...saved, ...fromRide, serviceType: 'moto_standard' }, flowStep: 'selecting' });
@@ -5856,7 +5870,7 @@ function SearchingView() {
       const d = useRideStore.getState().draft;
       if (!d.pickup || !d.dropoff) restore();
     }, 0);
-  }, [cancelRide]);
+  }, [activeRide, cancelRide]);
 
   // UBER-2.1: Progress bar over the TYPICAL wait (79 % of accepted rides land
   // inside it). Once it is full the wait is simply slower than most — not
@@ -6204,6 +6218,10 @@ function SearchingView() {
       )}
       </ScrollView>
 
+      {activeRide?.status === 'searching' && !activeRide.driver_id && activeRide.driver_redispatch_at && (
+        <Text style={{ textAlign: 'center', paddingVertical: 12 }}>{t('ride.driver_redispatch_notice')}</Text>
+      )}
+
       {/* TG-70: the two ways out of a slow search share this fixed area.
            "Pide ayuda" used to sit at the end of the scrolled content, and
            after 3 minutes the long-wait notice pushed it under this button. */}
@@ -6222,6 +6240,9 @@ function SearchingView() {
           // QA R2-02: this used to warn about a cancellation fee. Cancelling
           // costs nothing (00372–00374): a late cancel lowers the rating, and
           // a cancel before any driver accepted does not even do that.
+          const displayedRideId = activeRide?.id;
+          const displayed = activeRide && { status: activeRide.status, driver_id: activeRide.driver_id,
+            driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
           Alert.alert(
             t('ride.cancel_search_title', { defaultValue: '¿Cancelar la búsqueda?' }),
             t('ride.cancel_search_msg', { defaultValue: 'Todavía no hay conductor asignado, así que cancelar ahora no baja tu calificación.' }),
@@ -6230,7 +6251,7 @@ function SearchingView() {
               {
                 text: t('ride.cancel_search_confirm', { defaultValue: 'Cancelar búsqueda' }),
                 style: 'destructive',
-                onPress: () => cancelRide(t('ride.canceled_by_passenger', { defaultValue: 'Cancelado por el pasajero' })),
+                onPress: () => cancelRide(t('ride.canceled_by_passenger', { defaultValue: 'Cancelado por el pasajero' }), displayed ?? undefined, displayedRideId),
               },
             ],
           );

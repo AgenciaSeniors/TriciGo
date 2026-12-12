@@ -223,6 +223,7 @@
   },
 
   "ride": {
+    "driver_redispatch_notice": "Your driver canceled. We're finding another.",
     "swap_locations_a11y": "Swap pickup and destination",
     "clear_search_a11y": "Clear search",
     "no_price": "We couldn't calculate the fare",

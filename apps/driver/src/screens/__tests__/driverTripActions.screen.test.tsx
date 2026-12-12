@@ -64,6 +64,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useLocationStore } from '@/stores/location.store';
+import { demoteBgLocationToOnline } from '@/services/locationBackgroundTask';
+import { rememberOpenTrip, getOpenTrips } from '@/services/openTrip';
+import { useOfferPauseStore } from '@/stores/offerPause.store';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const DRIVER_ID = '22222222-2222-4222-8222-222222222222';
@@ -106,7 +109,7 @@ function rideRow(overrides: Partial<Ride> = {}): Ride {
 }
 
 function Harness() {
-  const { acceptRide, advanceStatus, clearCompletedTrip } = useDriverRideActions();
+  const { acceptRide, advanceStatus, cancelTrip, clearCompletedTrip } = useDriverRideActions();
   const finish = useFinishRide();
   const trip = useDriverRideStore((s) => s.activeTrip);
   const request = useDriverRideStore((s) => s.incomingRequests[0] ?? null);
@@ -122,6 +125,11 @@ function Harness() {
           driverCustomRateCup={null}
           serviceConfig={null}
         />
+      ) : null}
+      {trip ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Cancelar viaje" onPress={() => { void cancelTrip('too_far'); }}>
+          <Text>Cancelar viaje</Text>
+        </Pressable>
       ) : null}
       {trip ? (
         <Pressable accessibilityRole="button" accessibilityLabel={NEXT_STEP} onPress={() => { void advanceStatus(); }}>
@@ -1568,5 +1576,31 @@ describe('cross-review of the redesign, round 1', () => {
     await flush();
 
     expect(screenStatus()).toBe('accepted');
+  });
+});
+
+
+describe('TG-65 driver exit', () => {
+  it('clears a redispatched trip and open-trip cache, keeps the shift and applies the pause', async () => {
+    const until = new Date(Date.now() + 15 * 60_000).toISOString();
+    useDriverRideStore.getState().setActiveTrip(rideRow());
+    await rememberOpenTrip(DRIVER_ID, RIDE_ID);
+    vi.mocked(demoteBgLocationToOnline).mockClear();
+    backend.onPath('/rest/v1/rpc/driver_cancel_ride', () => json({ success: true, status: 'searching', redispatched: true,
+      driver_cancellation: { kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: until, needs_review: false } }));
+    await renderScreen(Harness);
+    await press(getButton('Cancelar viaje'));
+    expect(useDriverRideStore.getState().activeTrip).toBeNull();
+    expect(await getOpenTrips(DRIVER_ID)).toEqual([]);
+    expect(demoteBgLocationToOnline).toHaveBeenCalledWith(DRIVER_ID);
+    expect(useDriverStore.getState().isOnline).toBe(true);
+    expect(useOfferPauseStore.getState().pausedUntil).toBe(until);
+  });
+  it('keeps the trip when the server verdict changed', async () => {
+    useDriverRideStore.getState().setActiveTrip(rideRow());
+    backend.onPath('/rest/v1/rpc/driver_cancel_ride', () => json({ error: 'verdict_changed',kind: 'counted',pause_minutes: 15 }));
+    await renderScreen(Harness); await press(getButton('Cancelar viaje'));
+    expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_ID);
+    expect(useDriverRideStore.getState().isDriverCanceling).toBe(false);
   });
 });

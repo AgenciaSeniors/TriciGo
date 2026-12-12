@@ -3812,3 +3812,58 @@ describe('rideService.getScheduledRides (R9-04: the database clock decides, not 
     expect(chain.gt).toHaveBeenCalledWith('scheduled_at', 'now');
   });
 });
+
+
+describe('TG-65 passenger cancellation version', () => {
+  const expected = Object.freeze({ status: 'accepted' as const, driver_id: 'driver-a', driver_redispatch_at: null });
+  beforeEach(() => mockRpc.mockReset());
+  it('sends all five named fields, including explicit nulls', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+    await rideService.cancelRide('ride-1', undefined, 'changed_plans', expected);
+    expect(mockRpc).toHaveBeenCalledExactlyOnceWith('cancel_ride', {
+      p_ride_id: 'ride-1', p_reason: 'changed_plans', p_expected_status: 'accepted',
+      p_expected_driver_id: 'driver-a', p_expected_driver_redispatch_at: null,
+    });
+  });
+  it('passes the server timestamp unchanged for an unassigned search', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+    await rideService.cancelRide('ride-1', undefined, undefined, {
+      status: 'searching', driver_id: null, driver_redispatch_at: '2026-12-12T18:30:00.123456+00:00',
+    });
+    expect(mockRpc.mock.calls[0]?.[1]).toMatchObject({ p_expected_driver_id: null,
+      p_expected_driver_redispatch_at: '2026-12-12T18:30:00.123456+00:00' });
+  });
+  it('throws a typed conflict and never falls back or retries', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { error: 'ride_cancel_version_changed', status: 'searching',
+      driver_id: null, driver_redispatch_at: '2026-12-12T18:30:00Z', redispatched: true }, error: null });
+    await expect(rideService.cancelRide('ride-1', undefined, 'other', expected))
+      .rejects.toMatchObject({ code: 'RIDE_CANCEL_VERSION_CHANGED', statusCode: 409 });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+  it('falls back once only when the five-argument overload is explicitly missing', async () => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message:
+      'Could not find the function public.cancel_ride(p_expected_driver_id, p_expected_driver_redispatch_at, p_expected_status, p_reason, p_ride_id) in the schema cache' } })
+      .mockResolvedValueOnce({ data: { success: true }, error: null });
+    await rideService.cancelRide('ride-1', undefined, 'other', expected);
+    expect(mockRpc).toHaveBeenCalledTimes(2);
+    expect(mockRpc).toHaveBeenLastCalledWith('cancel_ride', { p_ride_id: 'ride-1', p_reason: 'other' });
+  });
+  it.each([{ code: 'PGRST000', message: 'Connection lost' }, { code: '42501', message: 'Forbidden' },
+    { code: 'PGRST202', message: 'Could not find some unrelated function' }])('never retries an uncertain or unrelated error %j', async (error) => {
+    mockRpc.mockResolvedValueOnce({ data: null, error });
+    await expect(rideService.cancelRide('ride-1', undefined, 'other', expected)).rejects.toEqual(error);
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('TG-65 optional notice readers', () => {
+  it.each(['getActiveRide', 'getRideWithDriver'] as const)('%s keeps the timestamp through the service without selecting a new column', async (reader) => {
+    const chain = createMockQueryChain({ data: { id: 'ride-1', status: 'searching', driver_id: null,
+      driver_redispatch_at: '2026-12-12T18:30:00.123456+00:00', pickup_lat: 23.13, pickup_lng: -82.36 }, error: null });
+    mockFrom.mockReturnValue(chain);
+    const result = await rideService[reader]('ride-1');
+    expect(result?.driver_redispatch_at).toBe('2026-12-12T18:30:00.123456+00:00');
+    expect(chain.select).toHaveBeenCalledWith('*');
+  });
+});

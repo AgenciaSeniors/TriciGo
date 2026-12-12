@@ -1,3 +1,4 @@
+import type { RideCancelExpectation, RideWithRedispatch } from '@tricigo/api/services/ride';
 import { useEffect, useRef, useCallback, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
@@ -888,12 +889,15 @@ export function useRideActions() {
     }
   }, [setActiveRide, setFlowStep, setLoading, setError, user?.id, clearFares, refreshEstimate]);
 
-  const cancelRide = useCallback(async (reason?: string) => {
+  const cancelRide = useCallback(async (reason?: string, displayed?: RideCancelExpectation, displayedRideId?: string) => {
     // QA 2026-05-13: ride got auto-canceled at insert — trace the caller.
     // eslint-disable-next-line no-console
     console.log('[QA-DEBUG cancelRide] CALLED', { reason, stack: new Error().stack?.split('\n').slice(1, 8).join('\n') });
     const { activeRide } = useRideStore.getState();
-    if (!activeRide) return;
+    if (!activeRide || (displayedRideId && activeRide.id !== displayedRideId)) return false;
+    const requestedRideId = displayedRideId ?? activeRide.id;
+    const expected = displayed ?? { status: activeRide.status, driver_id: activeRide.driver_id,
+      driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
 
     setLoading(true);
     // Mute the watcher's "your trip was canceled" announcement for the next
@@ -902,7 +906,8 @@ export function useRideActions() {
     // race us to the news.
     muteCancelAnnouncementFor(15_000);
     try {
-      const result = await rideService.cancelRide(activeRide.id, user?.id, reason);
+      const result = await rideService.cancelRide(requestedRideId, user?.id, reason, expected);
+      if (useRideStore.getState().activeRide?.id !== requestedRideId) return true;
       channelRef.current?.unsubscribe();
       channelRef.current = null;
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -931,6 +936,20 @@ export function useRideActions() {
         });
       }
     } catch (err) {
+      if (useRideStore.getState().activeRide?.id !== requestedRideId) return false;
+      if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
+        muteCancelAnnouncementFor(0);
+        const fresh = user?.id ? await rideService.getActiveRide(user.id).catch(() => null) : null;
+        if (fresh && useRideStore.getState().activeRide?.id === fresh.id) {
+          const shown = useRideStore.getState().activeRide;
+          const alreadyShown = shown?.status === 'searching' && shown.driver_redispatch_at === fresh.driver_redispatch_at;
+          const accepted = useRideStore.getState().updateRideFromRealtime(fresh);
+          if (accepted && !alreadyShown && fresh.status === 'searching' && !fresh.driver_id && (fresh as RideWithRedispatch).driver_redispatch_at) {
+            Toast.show({ type: 'info', text1: i18next.t('rider:ride.driver_redispatch_notice') });
+          }
+        }
+        return false;
+      }
       // If the ride is already closed on the server (auto-canceled by search timeout
       // or manually closed from another session), treat it as a successful cancel:
       // client state is out of sync and resetting is the right recovery.
@@ -947,10 +966,13 @@ export function useRideActions() {
         });
       } else {
         setError(msg);
+        return false;
       }
     } finally {
-      setLoading(false);
+      const current = useRideStore.getState().activeRide;
+      if (!current || current.id === requestedRideId) setLoading(false);
     }
+    return true;
   }, [user, setLoading, setError, resetAll]);
 
   return { requestEstimate, refreshEstimate, confirmRide, cancelRide, validatePromo, validatingPromo };

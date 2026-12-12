@@ -223,6 +223,7 @@
   },
 
   "ride": {
+    "driver_redispatch_notice": "Seu motorista cancelou. Estamos buscando outro.",
     "swap_locations_a11y": "Trocar embarque e destino",
     "clear_search_a11y": "Limpar busca",
     "no_price": "Não conseguimos calcular a tarifa",

@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 // The real ride store runs; only native modules, the network and the feedback
@@ -319,4 +320,77 @@ describe('startRideWatcher', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(getActiveRide).toHaveBeenCalledTimes(1);
   });
+});
+
+
+describe('TG-65 authoritative redispatch snapshots', () => {
+  beforeEach(() => { vi.useFakeTimers(); useRideStore.setState(INITIAL_STATE, true);
+    getActiveRide.mockReset(); getRideWithDriver.mockReset(); fireRideStatusEffects.mockReset(); });
+  afterEach(() => { stop?.(); stop = null; vi.useRealTimers(); });
+  const oldAt = '2026-12-12T18:00:00.000Z';
+  const newAt = '2026-12-12T18:01:00.000Z';
+  it.each(['accepted', 'driver_en_route', 'arrived_at_pickup'] as const)('returns %s to search and clears the old driver', (status) => {
+    const held = makeRide({ status, updated_at: oldAt });
+    useRideStore.setState({ activeRide: held, rideWithDriver: withDriver(held) as never, flowStep: 'active' });
+    useRideStore.getState().updateRideFromRealtime(makeRide({ status: 'searching', driver_id: null, updated_at: newAt }));
+    expect(useRideStore.getState()).toMatchObject({ flowStep: 'searching', rideWithDriver: null,
+      activeRide: { id: 'ride-1', driver_id: null, estimated_fare_cup: 1500 } });
+  });
+  it.each([undefined, oldAt, '2026-12-12T17:00:00Z'])('rejects an ambiguous/stale release %s without announcing it', async (updated_at) => {
+    const held = makeRide({ updated_at: oldAt });
+    useRideStore.setState({ activeRide: held, flowStep: 'active' });
+    getActiveRide.mockResolvedValue(makeRide({ status: 'searching', driver_id: null, updated_at }));
+    getRideWithDriver.mockResolvedValue(null);
+    stop = startRideWatcher('rider-1'); await settle(); await vi.advanceTimersByTimeAsync(3000);
+    expect(useRideStore.getState().activeRide).toEqual(held);
+    expect(useRideStore.getState().flowStep).toBe('active');
+    expect(fireRideStatusEffects).not.toHaveBeenCalled();
+  });
+  it('rejects an older assignment after a replacement accepted at the same status', () => {
+    const replacement = makeRide({ driver_id: 'driver-b', updated_at: newAt });
+    useRideStore.setState({ activeRide: replacement });
+    useRideStore.getState().updateRideFromRealtime(makeRide({ driver_id: 'driver-1', updated_at: oldAt }));
+    expect(useRideStore.getState().activeRide).toEqual(replacement);
+  });
+  it('never reopens a terminal ride or accepts searching with a driver', () => {
+    const completed = makeRide({ status: 'completed', updated_at: oldAt });
+    useRideStore.setState({ activeRide: completed });
+    useRideStore.getState().updateRideFromRealtime(makeRide({ status: 'searching', driver_id: null, updated_at: newAt }));
+    expect(useRideStore.getState().activeRide).toEqual(completed);
+    const held = makeRide({ updated_at: oldAt }); useRideStore.setState({ activeRide: held });
+    useRideStore.getState().updateRideFromRealtime(makeRide({ status: 'searching', updated_at: newAt }));
+    expect(useRideStore.getState().activeRide).toEqual(held);
+  });
+});
+
+
+describe('TG-65 delayed driver details', () => {
+  afterEach(() => { stop?.(); stop = null; vi.useRealTimers(); });
+  it('a delayed assignment read cannot restore A after the watcher released the ride', async () => {
+    vi.useFakeTimers(); useRideStore.setState(INITIAL_STATE, true);
+    const held = makeRide({ updated_at: '2026-12-12T18:00:00Z' });
+    let give!: (ride: unknown) => void;
+    getActiveRide.mockReset().mockResolvedValue(held);
+    getRideWithDriver.mockReset().mockReturnValueOnce(new Promise(resolve => { give = resolve; }));
+    stop = startRideWatcher('rider-1'); await settle();
+    const released = makeRide({ status: 'searching', driver_id: null, updated_at: '2026-12-12T18:01:00Z' });
+    getActiveRide.mockResolvedValue(released);
+    await vi.advanceTimersByTimeAsync(3000);
+    give(withDriver(held)); await settle();
+    expect(useRideStore.getState()).toMatchObject({ activeRide: released, flowStep: 'searching', rideWithDriver: null });
+  });
+  it('a same-version contradictory forward status cannot announce an assignment', () => {
+    const held = makeRide({ status: 'searching', driver_id: null, updated_at: '2026-12-12T18:00:00Z' });
+    useRideStore.setState({ activeRide: held, flowStep: 'searching' });
+    useRideStore.getState().updateRideFromRealtime(makeRide({ updated_at: held.updated_at }));
+    expect(useRideStore.getState().activeRide).toEqual(held);
+  });
+});
+
+
+it('TG-65 drops the previous assignment position cache on release', () => {
+  const held = makeRide({ updated_at: '2026-12-12T18:00:00Z' });
+  useRideStore.setState({ activeRide: held }); vi.mocked(AsyncStorage.removeItem).mockClear();
+  useRideStore.getState().updateRideFromRealtime(makeRide({ status: 'searching', driver_id: null, updated_at: '2026-12-12T18:01:00Z' }));
+  expect(AsyncStorage.removeItem).toHaveBeenCalledWith('@tricigo/driver-position-cache');
 });
