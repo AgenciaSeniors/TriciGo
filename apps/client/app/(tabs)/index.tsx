@@ -13,7 +13,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText } from '@tricigo/utils';
+import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, isLocationInCuba } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -98,6 +98,12 @@ import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } from '@/lib/userLocation';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { BookingRequestButton } from '@/components/BookingRequestButton';
+import { isDefaultableService, pickDefaultService, type PriceMap } from '@/lib/defaultService';
+import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
+import { bookingMapPadding, deliverySheetMaxHeight } from '@/lib/mapPadding';
+import { readLastService } from '@/services/lastService';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
@@ -121,7 +127,7 @@ function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000
 
 // Service type definitions for web booking
 const WEB_SERVICES: { name: string; desc: string; slug: ServiceTypeSlug; img: any }[] = [
-  { name: 'Triciclo', desc: 'Económico', slug: 'triciclo_basico', img: require('../../assets/vehicles/selection/triciclo.png') },
+  { name: 'Triciclo', desc: 'Hasta 3 personas', slug: 'triciclo_basico', img: require('../../assets/vehicles/selection/triciclo.png') },
   { name: 'Moto', desc: 'Rápido', slug: 'moto_standard', img: require('../../assets/vehicles/selection/moto.png') },
   { name: 'Moto Deportiva', desc: 'Exclusiva', slug: 'moto_deportiva', img: require('../../assets/vehicles/selection/moto_deportiva.png') },
   // TODO: dedicated side-view almendrón asset pending. Using selection/auto.png
@@ -3225,7 +3231,8 @@ function formatCurrency(amount: number): string {
 const SERVICE_META: Record<string, { label: string; desc: string; maxPax: number; slug: ServiceTypeSlug }> = {
   moto_standard: { label: 'Moto', desc: 'Rápido', maxPax: 1, slug: 'moto_standard' },
   moto_deportiva: { label: 'Moto Deportiva', desc: 'Exclusiva', maxPax: 1, slug: 'moto_deportiva' },
-  triciclo_basico: { label: 'Triciclo', desc: 'Económico', maxPax: 3, slug: 'triciclo_basico' },
+  // TG-106: what it is, not "Económico" (it costs more than the moto for the same trip).
+  triciclo_basico: { label: 'Triciclo', desc: 'Hasta 3 personas', maxPax: 3, slug: 'triciclo_basico' },
   auto_standard: { label: 'Auto', desc: 'Cómodo', maxPax: 4, slug: 'auto_standard' },
   auto_confort: { label: 'Confort', desc: 'Premium', maxPax: 4, slug: 'auto_confort' },
   mensajeria: { label: 'Envío', desc: 'Delivery', maxPax: 0, slug: 'mensajeria' },
@@ -3512,11 +3519,14 @@ function SelectingView({ openPicker }: {
   // Compute selectedEstimate from allFareEstimates for the current service type.
   // Mensajería se cobra al precio del VEHÍCULO elegido (alinea con la web): resuelve
   // al slug del vehículo en vez del config plano de 'mensajeria'.
-  const selectedEstimateSlug =
-    draft.serviceType === 'mensajeria' && draft.delivery.deliveryVehicleType
-      ? deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)
+  // TG-106: and none without a vehicle. The flat 'mensajeria' price (3,371 in the
+  // audit) matched no vehicle, and it was on the button of a delivery with none chosen.
+  const deliveryHasVehicle = !!draft.delivery.deliveryVehicleType;
+  const selectedEstimateSlug: ServiceTypeSlug | null =
+    draft.serviceType === 'mensajeria'
+      ? (draft.delivery.deliveryVehicleType ? deliveryVehicleToSlug(draft.delivery.deliveryVehicleType) : null)
       : draft.serviceType;
-  const selectedEstimate = allFareEstimates?.[selectedEstimateSlug] ?? null;
+  const selectedEstimate = selectedEstimateSlug ? allFareEstimates?.[selectedEstimateSlug] ?? null : null;
 
   // 00665: validate the signup code's promotion without a tap, only for a
   // passenger ride the person pays (the rides the server applies it to). Same
@@ -3544,20 +3554,46 @@ function SelectingView({ openPicker }: {
     if (action === 'validate') void validatePromo({ auto: true });
     else if (action === 'clear') setPromoResult(null);
   }, [promoCode, signupPromo?.code, promoResult, validatingPromo, signupPromoFareCup, signupPromoEligible, validatePromo, setPromoResult]);
+  // TG-106: a code that was applied to a ride the rider cancelled comes back to
+  // the next booking (cancelling released its use on the server) and is checked
+  // again, without a tap, once that trip has its price.
+  const carriedPromoCode = useRideStore((st) => st.carriedPromoCode);
+  useEffect(() => {
+    const action = signupPromoAction({
+      promoCode,
+      signupPromoCode: carriedPromoCode,
+      hasResult: promoResult != null,
+      validating: validatingPromo,
+      fareCup: signupPromoFareCup,
+      eligible: true,
+    });
+    if (action === 'validate') void validatePromo({ auto: true });
+  }, [promoCode, carriedPromoCode, promoResult, validatingPromo, signupPromoFareCup, validatePromo]);
 
-  // Live discount preview (promo + "Compartir viaje"). Mirrors the
-  // server-side trigger 00347 exactly so the shown fare = what the server
-  // will charge: shareDiscount = floor(gross × freeSeats × 7%), freeSeats =
-  // cap − occupied with occupied clamped to [1, cap−1]. passengerCount does
-  // NOT trigger a re-estimate, so gross stays stable while only the overlay
-  // changes. The server is still authoritative; this is just the preview.
-  const SHARE_PCT = 7;
+  // Live discount preview (promo + "Compartir viaje"). The share part follows
+  // the server's rule (00559, shareRideDiscount) with the terms the server uses,
+  // read from it (TG-106: 7 % and 4 seats were written in here, so a changed
+  // setting showed a price the server would not charge). Without the terms
+  // nothing is subtracted: the rider sees at most what the server charges.
+  // passengerCount does NOT trigger a re-estimate, so gross stays stable while
+  // only the overlay changes. The server is still authoritative.
   const grossCup = selectedEstimate?.estimated_fare_cup ?? 0;
   // The server discounts the fare without the stops (00633).
   const discountBase = discountBaseCup(selectedEstimate);
-  const shareOcc = Math.min(Math.max(draft.passengerCount || 1, 1), 3);
-  const shareFreeSeats = (draft.serviceType === 'triciclo_basico' && draft.shareRide) ? (4 - shareOcc) : 0;
-  const shareDiscountCup = Math.floor((discountBase * shareFreeSeats * SHARE_PCT) / 100);
+  const [shareTerms, setShareTerms] = useState<ShareRideTerms | null>(null);
+  const refetchShareTerms = useCallback(() => {
+    rideService.getShareRideTerms().then(setShareTerms).catch(() => setShareTerms(null));
+  }, []);
+  useRefreshOnFocus(refetchShareTerms);
+  // What sharing saves with the seats the rider says they take, on or off.
+  const sharePreview = draft.serviceType === 'triciclo_basico' && shareTerms
+    ? shareRideDiscount({ base: discountBase, occupied: draft.passengerCount || 1, terms: shareTerms })
+    : null;
+  const shareOn = draft.serviceType === 'triciclo_basico' && draft.shareRide;
+  const shareDiscountCup = shareOn && sharePreview ? sharePreview.discount : 0;
+  const shareFreeSeats = sharePreview?.freeSeats ?? 0;
+  // The seats the rider can say they take: up to capacity − 1, like the server.
+  const shareMaxOccupied = shareTerms ? maxSharedOccupied(shareTerms) : 3;
   const promoDiscountCup = promoResult?.valid ? (promoResult.discountAmount ?? 0) : 0;
   const totalDiscountCup = Math.min(promoDiscountCup + shareDiscountCup, discountBase);
   const netCup = Math.max(0, grossCup - totalDiscountCup);
@@ -3570,10 +3606,30 @@ function SelectingView({ openPicker }: {
   // control never shows an out-of-range value carried over from another service.
   const handleShareRideToggle = (val: boolean) => {
     setShareRide(val);
-    if (val && draft.serviceType === 'triciclo_basico' && (draft.passengerCount || 1) > 3) {
-      setPassengerCount(3);
+    if (val && draft.serviceType === 'triciclo_basico' && (draft.passengerCount || 1) > shareMaxOccupied) {
+      setPassengerCount(shareMaxOccupied);
     }
   };
+
+  // TG-106: the vehicle selected before the rider taps one: the last one used,
+  // else the cheapest with seats for everyone (pickDefaultService). Decided once
+  // the prices stopped arriving, so the selection does not hop while they land,
+  // and never after the rider (or an entry point that names a vehicle) chose one.
+  const applyDefaultServiceType = useRideStore((st) => st.applyDefaultServiceType);
+  const [lastService, setLastService] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    void readLastService(user?.id).then((v) => { if (!cancelled) setLastService(v); });
+    return () => { cancelled = true; };
+  }, [user?.id]);
+  const defaultPricesPending = pendingFares.some((slug) => isDefaultableService(slug));
+  useEffect(() => {
+    if (lastService === undefined || draft.serviceTypeChosen || defaultPricesPending || !allFareEstimates) return;
+    const prices: PriceMap = {};
+    for (const [slug, est] of Object.entries(allFareEstimates)) prices[slug as ServiceTypeSlug] = est?.estimated_fare_cup;
+    const slug = pickDefaultService({ prices, lastUsed: lastService, passengers: draft.passengerCount || 1 });
+    if (slug) applyDefaultServiceType(slug);
+  }, [lastService, draft.serviceTypeChosen, defaultPricesPending, allFareEstimates, draft.passengerCount, applyDefaultServiceType]);
 
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
   // Includes 'waypoint' to match the existing UI branches that
@@ -3836,15 +3892,23 @@ function SelectingView({ openPicker }: {
   // TG-83: a trip shorter than the minimum gets no price. Say so, never
   // "No pudimos calcular la tarifa" next to cards without a price.
   const tooClose = isTooCloseToRide(draft.pickup?.location, draft.dropoff?.location);
+  // TG-106: a point outside Cuba gets no price, and trying again cannot change that.
+  // The same rule (and demo-mode skip) as requestEstimate.
+  const outsideCuba = (p: { latitude: number; longitude: number } | undefined) =>
+    process.env.EXPO_PUBLIC_DEMO_MODE !== 'true' && !!p && !isLocationInCuba(p.latitude, p.longitude);
+  const pickupOutOfArea = outsideCuba(draft.pickup?.location);
+  const dropoffOutOfArea = outsideCuba(draft.dropoff?.location);
   // QA R5-05 / R5-11: what the request button says and whether it works.
   const ctaState = bookingCtaState({
     hasPickup: !!draft.pickup,
     hasDropoff: !!draft.dropoff,
     tooClose,
+    outOfArea: pickupOutOfArea || dropoffOutOfArea,
     hasEstimate: !!selectedEstimate,
     estimating: isFareEstimating,
     isDelivery,
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
+    deliveryHasVehicle,
   });
   // TG-81: TriciCoin chosen and the balance does not cover it: warn before the tap.
   // The button stays on: the tap reads the balance fresh and decides (a gift may have landed).
@@ -3852,8 +3916,50 @@ function SelectingView({ openPicker }: {
     ctaState.kind === 'request' && draft.paymentMethod === 'tricicoin' && walletBalance !== null
     && !walletCoversFare(walletBalance, selectedEstimate?.estimated_fare_trc ?? 0);
 
+  // TG-106: where the trip is framed, measured in this screen's coordinates:
+  // its height, the bottom of the address card and the top of the sheet.
+  const [mapHeight, setMapHeight] = useState<number | null>(null);
+  const [topBarBottom, setTopBarBottom] = useState<number | null>(null);
+  const [sheetTop, setSheetTop] = useState<number | null>(null);
+  const sheetShown = !searchingField && !!draft.pickup && !!draft.dropoff;
+  // While the sheet is not on screen (searching an address) the last framing stays.
+  const mapFitPadding = sheetShown ? bookingMapPadding({ mapHeight, topReserved: topBarBottom, sheetTop }) : 'hold';
+  // A delivery's form is long: its sheet may grow, as long as the band for the
+  // trip stays (deliverySheetMaxHeight). On the keyboard it keeps today's half screen.
+  const sheetMaxHeight: number | `${number}%` =
+    isDelivery && sheetBottom === 0 && mapHeight != null && topBarBottom != null
+      ? deliverySheetMaxHeight(mapHeight, topBarBottom)
+      : '50%';
+  const routePillBottom: number | `${number}%` =
+    mapHeight != null && sheetTop != null ? mapHeight - sheetTop + 8 : '52%';
+  // "Reintentar" prices the trip again; a request goes through confirmRide.
+  const onPressCta = ctaState.kind === 'no_price' ? () => { void requestEstimate(); } : debouncedConfirmRide;
+  const ctaPrice = ctaState.kind === 'request' || ctaState.kind === 'complete_delivery'
+    ? (selectedEstimate ? formatFare(netCup, netTrc) : null)
+    : null;
+  const ctaLabel =
+    ctaState.kind === 'select_locations'
+      ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
+      : ctaState.kind === 'too_close'
+      ? t('ride.too_close_cta', { defaultValue: 'La recogida y el destino están muy cerca' })
+      : ctaState.kind === 'out_of_area'
+      ? t('ride.out_of_area_title', { defaultValue: 'Fuera del área de servicio' })
+      : ctaState.kind === 'choose_delivery_vehicle'
+      ? t('delivery.choose_vehicle_cta', { defaultValue: 'Elige el vehículo del envío' })
+      : ctaState.kind === 'calculating'
+      ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
+      : ctaState.kind === 'no_price'
+      ? t('home.retry_estimate', { defaultValue: 'Reintentar' })
+      : isDelivery
+      ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' })
+      : `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })}`;
+  // TG-106: why there is no price, above the button that tries again.
+  const fareProblem = ctaState.kind === 'no_price' || ctaState.kind === 'out_of_area'
+    ? (error ?? t('ride.fare_error_generic', { defaultValue: 'No pudimos calcular el precio de este viaje.' }))
+    : null;
+
   return (
-    <View ref={rootRef} style={{ flex: 1 }}>
+    <View ref={rootRef} style={{ flex: 1 }} onLayout={(e) => setMapHeight(e.nativeEvent.layout.height)}>
       <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
       {/* Opens only on demand here ("Avísame" with notifications off); the idle screen owns the automatic prompt. */}
       <NotificationPermissionSheet autoPrompt={false} />
@@ -3881,6 +3987,8 @@ function SelectingView({ openPicker }: {
         // is exactly how a destination ends up saying one thing and
         // pointing at another.
         onPlacePress={(_name, lng, lat) => openPickerAt(lng, lat)}
+        // TG-106: the trip in the band between the address card and the sheet.
+        fitPadding={mapFitPadding}
       />
 
       {/* "Center on my location". This fullscreen map was the only one
@@ -3951,7 +4059,10 @@ function SelectingView({ openPicker }: {
 
       {/* Floating top bar: [X] + compact address summary */}
       {!searchingField && (
-        <View style={{ position: 'absolute', top: insets.top + 8, left: 12, right: 12, zIndex: 10, flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+        <View
+          onLayout={(e) => setTopBarBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
+          style={{ position: 'absolute', top: insets.top + 8, left: 12, right: 12, zIndex: 10, flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}
+        >
           {/* Close button — 44px touch target. Sticky-serviceType fix:
               closing SelectingView discards the whole draft (start fresh) so a
               half-configured mensajería order can't leak into the next trip. */}
@@ -4160,7 +4271,8 @@ function SelectingView({ openPicker }: {
           node — a LogBox toast in dev, an Invariant CRASH in release. */}
       {/* TG-83: not for a trip that is too short to price ("0.0 km · ~1 min"); the sheet says why. */}
       {!searchingField && !tooClose && (routeDistanceM ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) > 0 && (
-        <View style={{ position: 'absolute', bottom: '52%', alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
+        // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
+        <View style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
             {((routeDistanceM ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) / 60)} min
           </Text>
@@ -4196,10 +4308,14 @@ function SelectingView({ openPicker }: {
       {/* Bottom panel — services, payment, request (hidden during search) */}
       {!searchingField && (draft.pickup && draft.dropoff) && (
         // On the keyboard it goes over the address card and the map's buttons, and needs no safe area.
-        <View testID="booking-sheet" style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, maxHeight: '50%' }}>
+        <View
+          testID="booking-sheet"
+          onLayout={(e) => setSheetTop(e.nativeEvent.layout.y)}
+          style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, maxHeight: sheetMaxHeight }}
+        >
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 20 }}>
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View
@@ -4224,10 +4340,12 @@ function SelectingView({ openPicker }: {
               const motoLocked = slug === 'moto_deportiva' && (!motoCard.requestable || motoModeBlocked);
               // Mensajería muestra el precio del VEHÍCULO elegido (no su config
               // plano): resuelve al slug del vehículo. Alinea con la web.
+              // TG-106: sin vehículo no hay precio (el plano no es de ningún vehículo).
               const est =
-                slug === 'mensajeria' && draft.delivery.deliveryVehicleType
-                  ? allFareEstimates?.[deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)]
+                slug === 'mensajeria'
+                  ? (draft.delivery.deliveryVehicleType ? allFareEstimates?.[deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)] : undefined)
                   : allFareEstimates?.[slug];
+              const deliveryWithoutVehicle = slug === 'mensajeria' && !draft.delivery.deliveryVehicleType;
               const isSelected = draft.serviceType === slug;
               const eta = etaByVehicleType[slug === 'moto_deportiva' ? 'moto_standard' : slug];
               return (
@@ -4274,6 +4392,8 @@ function SelectingView({ openPicker }: {
                           <Text variant="caption" color="tertiary">{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
                         ) : null}
                       </>
+                    ) : deliveryWithoutVehicle && !tooClose ? (
+                      <Text variant="caption" color="tertiary">{t('delivery.price_by_vehicle', { defaultValue: 'Según vehículo' })}</Text>
                     ) : !tooClose && pendingFares.includes(selectedFareSlug({ serviceType: slug, delivery: draft.delivery })) ? (
                       <ActivityIndicator
                         size="small"
@@ -4317,6 +4437,7 @@ function SelectingView({ openPicker }: {
                     const reason = blocked
                       ? INCOMPATIBILITY_REASON_LABELS[opt!.compatibility.reason ?? '']?.[deliveryReasonLang] ?? null
                       : null;
+                    const vehicleEst = allFareEstimates?.[deliveryVehicleToSlug(vt)];
                     return (
                       <Pressable
                         key={vt}
@@ -4328,6 +4449,12 @@ function SelectingView({ openPicker }: {
                         style={{ flex: 1, paddingVertical: 8, borderRadius: 8, opacity: blocked ? 0.45 : 1, borderWidth: isSel ? 2 : 1, borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
                       >
                         <Text variant="caption" style={{ fontWeight: isSel ? '700' : '400', color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontSize: 11 }}>{vLabel}</Text>
+                        {/* TG-106: what each vehicle costs for this delivery. */}
+                        {vehicleEst && !tooClose ? (
+                          <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.subtle : colors.neutral[500]) }}>
+                            {formatFare(vehicleEst.estimated_fare_cup, vehicleEst.estimated_fare_trc)}
+                          </Text>
+                        ) : null}
                       </Pressable>
                     );
                   })}
@@ -4339,15 +4466,28 @@ function SelectingView({ openPicker }: {
                     {deliveryBlockedNote}
                   </Text>
                 )}
-                {/* Recipient */}
-                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-                  <View style={{ flex: 1 }}>
-                    <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_name', { defaultValue: 'Destinatario' })}</Text>
-                    <TextInput value={draft.delivery.recipientName} onChangeText={(v) => setDeliveryField('recipientName', v)} maxLength={DELIVERY_MAX_RECIPIENT_NAME} placeholder={t('delivery.recipient_name_placeholder', { defaultValue: 'Nombre' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_phone', { defaultValue: 'Teléfono' })}</Text>
-                    <TextInput value={draft.delivery.recipientPhone} onChangeText={(v) => setDeliveryField('recipientPhone', v)} placeholder="+53 5..." placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} keyboardType="phone-pad" style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
+                {/* Recipient. TG-106: one row each; at half width the phone did not fit. */}
+                <View style={{ marginBottom: 8 }}>
+                  <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_name', { defaultValue: 'Destinatario' })}</Text>
+                  <TextInput value={draft.delivery.recipientName} onChangeText={(v) => setDeliveryField('recipientName', v)} maxLength={DELIVERY_MAX_RECIPIENT_NAME} placeholder={t('delivery.recipient_name_placeholder', { defaultValue: 'Nombre' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }} />
+                </View>
+                <View style={{ marginBottom: 8 }}>
+                  <Text variant="caption" color="tertiary" style={{ marginBottom: 2 }}>{t('delivery.recipient_phone', { defaultValue: 'Teléfono' })}</Text>
+                  {/* "+53" is fixed: a Cuban number is typed as its 8 digits. One of another
+                      country starts with "+", and then the prefix gives way. */}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10 }}>
+                    {!draft.delivery.recipientPhone.trim().startsWith('+') && (
+                      <Text style={{ fontSize: 14, color: mode === 'dark' ? tokens.ink.secondary : colors.neutral[600], marginRight: 6 }}>+53</Text>
+                    )}
+                    <TextInput
+                      value={draft.delivery.recipientPhone}
+                      onChangeText={(v) => setDeliveryField('recipientPhone', v)}
+                      placeholder="5XXXXXXX"
+                      accessibilityLabel={t('delivery.recipient_phone_a11y', { defaultValue: 'Teléfono del destinatario' })}
+                      placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]}
+                      keyboardType="phone-pad"
+                      style={{ flex: 1, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary }}
+                    />
                   </View>
                 </View>
                 {/* maxLength stops typing past the API's limits; a pasted or restored text can still be
@@ -4549,14 +4689,25 @@ function SelectingView({ openPicker }: {
                     <Text variant="caption" color="tertiary">~${(netCup / selectedEstimate.exchange_rate_usd_cup).toFixed(2)} USD</Text>
                   ) : null}
                 </View>
-                {selectedEstimate.estimated_distance_m > 0 && (
-                  <Text variant="caption" color="tertiary" style={{ marginTop: 4 }}>
-                    {t('ride.cup_per_km', { amount: Math.round(selectedEstimate.estimated_fare_cup / (selectedEstimate.estimated_distance_m / 1000)), defaultValue: '{{amount}} CUP por km' })}
+                {/* TG-106: no "CUP por km": the price is not per km (base, minutes, minimum). */}
+                {promoDiscountCup > 0 && (
+                  <Text testID="fare-promo-line" variant="caption" style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600' }}>
+                    {signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
+                      ? t('ride.signup_promo_applied', {
+                          code: signupPromo.signupCode,
+                          amount: formatCUP(promoDiscountCup),
+                          defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
+                        })
+                      : t('ride.promo_applied_line', {
+                          code: promoCode.trim().toUpperCase(),
+                          amount: formatCUP(promoDiscountCup),
+                          defaultValue: 'Código {{code}}: −{{amount}}',
+                        })}
                   </Text>
                 )}
                 {shareDiscountCup > 0 && (
-                  <Text variant="caption" style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600' }}>
-                    {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })} · −{formatCUP(shareDiscountCup)} (−{shareFreeSeats * SHARE_PCT}%)
+                  <Text testID="fare-share-line" variant="caption" style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600' }}>
+                    {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })} · −{formatCUP(shareDiscountCup)}
                   </Text>
                 )}
                 {(selectedEstimate as any).surge_multiplier > 1 && (
@@ -4573,11 +4724,24 @@ function SelectingView({ openPicker }: {
             {/* Payment method selector */}
             <Text variant="caption" color="secondary" style={{ marginBottom: 8, fontWeight: '600' }}>{t('ride.payment_method', { defaultValue: 'Método de pago' })}</Text>
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-              {(['cash', 'tricicoin', 'mixed'] as const).map((method) => (
-                <Pressable key={method} accessibilityRole="button" accessibilityState={{ selected: draft.paymentMethod === method }} onPress={() => handlePaymentMethodChange(method)} style={{ flex: 1, paddingVertical: 14, borderRadius: 10, borderWidth: draft.paymentMethod === method ? 2 : 1, borderColor: draft.paymentMethod === method ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: draft.paymentMethod === method ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
-                  <Text variant="caption" style={{ fontWeight: draft.paymentMethod === method ? '700' : '400', color: draft.paymentMethod === method ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{t(`payment.${method}` as const, { defaultValue: method === 'cash' ? 'Efectivo' : method === 'tricicoin' ? 'TriciCoin' : 'Mixto' })}</Text>
-                </Pressable>
-              ))}
+              {(['cash', 'tricicoin', 'mixed'] as const).map((method) => {
+                const chosen = draft.paymentMethod === method;
+                const methodLabel = t(`payment.${method}` as const, { defaultValue: method === 'cash' ? 'Efectivo' : method === 'tricicoin' ? 'TriciCoin' : 'Mixto' });
+                // TG-106: what each one means, under its name.
+                const hint = method === 'cash'
+                  ? t('ride.payment_cash_hint', { defaultValue: 'Al conductor' })
+                  : method === 'tricicoin'
+                  ? (walletBalance !== null ? t('ride.payment_balance', { amount: formatTRC(walletBalance), defaultValue: 'Saldo: {{amount}}' }) : null)
+                  : t('ride.payment_mixed_hint', { defaultValue: 'TriciCoin + efectivo' });
+                return (
+                  <Pressable key={method} accessibilityRole="button" accessibilityLabel={methodLabel} accessibilityHint={hint ?? undefined} accessibilityState={{ selected: chosen }} onPress={() => handlePaymentMethodChange(method)} style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 4, minHeight: 52, borderRadius: 10, borderWidth: chosen ? 2 : 1, borderColor: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: chosen ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev2 : '#fff'), alignItems: 'center', justifyContent: 'center' }}>
+                    <Text variant="caption" style={{ fontWeight: chosen ? '700' : '400', color: chosen ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[500]) }}>{methodLabel}</Text>
+                    {hint ? (
+                      <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, marginTop: 2, color: mode === 'dark' ? tokens.ink.subtle : colors.neutral[500] }}>{hint}</Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
             </View>
 
             {/* Mixed payment slider */}
@@ -4635,20 +4799,7 @@ function SelectingView({ openPicker }: {
                 )}
               </>
             )}
-            {promoResult?.valid && (
-              <View style={{ backgroundColor: '#f0fdf4', borderRadius: 8, padding: 8, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Ionicons name="checkmark-circle" size={16} color={MAP_COLORS.pickup} />
-                <Text variant="caption" style={{ color: MAP_COLORS.pickup }}>
-                  {signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
-                    ? t('ride.signup_promo_applied', {
-                        code: signupPromo.signupCode,
-                        amount: formatCUP(promoResult.discountAmount),
-                        defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
-                      })
-                    : <>{'¡'}Descuento de {formatCUP(promoResult.discountAmount)} aplicado!</>}
-                </Text>
-              </View>
-            )}
+            {/* TG-106: an applied code is a line of the price above, not a second box here. */}
             {/* QA R5-08: an invalid code used to leave no message here. */}
             {promoResult && !promoResult.valid && (
               <Text variant="caption" color="error" style={{ marginBottom: 8 }} accessibilityLiveRegion="polite">
@@ -4672,9 +4823,12 @@ function SelectingView({ openPicker }: {
                       {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })}
                     </Text>
                     <Text variant="caption" color="tertiary">
-                      {draft.shareRide && shareFreeSeats > 0
-                        ? t('ride.share_ride_active', { defaultValue: '{{count}} asientos libres · −{{pct}}%', count: shareFreeSeats, pct: shareFreeSeats * SHARE_PCT })
-                        : t('ride.share_ride_desc', { defaultValue: 'El chofer puede recoger gente en los asientos libres y pagas menos' })}
+                      {/* TG-106: the amount, with the server's terms; without them, no amount. */}
+                      {draft.shareRide && sharePreview && sharePreview.discount > 0
+                        ? t('ride.share_ride_saving', { count: shareFreeSeats, amount: formatCUP(sharePreview.discount), defaultValue: '{{count}} asientos libres: pagas {{amount}} menos' })
+                        : !draft.shareRide && sharePreview && sharePreview.discount > 0
+                        ? t('ride.share_ride_desc_amount', { amount: formatCUP(sharePreview.discount), defaultValue: 'El conductor puede llevar a otras personas en los asientos libres y pagas {{amount}} menos' })
+                        : t('ride.share_ride_desc', { defaultValue: 'El conductor puede llevar a otras personas en los asientos libres y pagas menos' })}
                     </Text>
                   </View>
                   <Switch
@@ -4695,7 +4849,7 @@ function SelectingView({ openPicker }: {
                         <Text style={{ fontWeight: '700', color: colors.neutral[700] }}>−</Text>
                       </Pressable>
                       <Text variant="body" style={{ minWidth: 20, textAlign: 'center', fontWeight: '700' }}>{draft.passengerCount || 1}</Text>
-                      <Pressable onPress={() => { triggerHaptic('light'); setPassengerCount(Math.min(3, (draft.passengerCount || 1) + 1)); }} hitSlop={8} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.neutral[200], alignItems: 'center', justifyContent: 'center' }}>
+                      <Pressable onPress={() => { triggerHaptic('light'); setPassengerCount(Math.min(shareMaxOccupied, (draft.passengerCount || 1) + 1)); }} hitSlop={8} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.neutral[200], alignItems: 'center', justifyContent: 'center' }}>
                         <Text style={{ fontWeight: '700', color: colors.neutral[700] }}>+</Text>
                       </Pressable>
                     </View>
@@ -4705,6 +4859,13 @@ function SelectingView({ openPicker }: {
             )}
 
           </ScrollView>
+          {/* TG-106: the list fades out above the button instead of being cut by it. */}
+          <View pointerEvents="none" style={{ height: 0 }}>
+            <LinearGradient
+              colors={[`${tokens.bg.elev1}00`, tokens.bg.elev1]}
+              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 20 }}
+            />
+          </View>
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
               QA R5-11: a delivery needs its form before it can be requested. */}
           {/* TG-91 / TG-81: a request that failed says why here too; its toast was not seen over this sheet.
@@ -4716,7 +4877,19 @@ function SelectingView({ openPicker }: {
               onPayCash={() => handlePaymentMethodChange('cash')}
             />
           )}
-          {(ctaState.kind === 'no_price' || ctaState.kind === 'request') && error
+          {fareProblem ? (
+            // TG-106: why there is no price; the button below tries again (not outside Cuba).
+            <View
+              testID="fare-problem"
+              accessibilityLiveRegion="polite"
+              style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 12, paddingVertical: 10, marginTop: 8, borderRadius: 12, backgroundColor: mode === 'dark' ? tokens.bg.elev2 : colors.neutral[50] }}
+            >
+              <Ionicons name="alert-circle-outline" size={18} color={colors.error.DEFAULT} />
+              <Text variant="caption" style={{ flex: 1, color: mode === 'dark' ? tokens.ink.primary : colors.neutral[800] }}>
+                {fareProblem}
+              </Text>
+            </View>
+          ) : ctaState.kind === 'request' && error
             && !(walletShort && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {error}
@@ -4728,26 +4901,14 @@ function SelectingView({ openPicker }: {
                 : t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
             </Text>
           ) : null}
-          <Button
-            title={
-              ctaState.kind === 'select_locations'
-                ? t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
-                : ctaState.kind === 'too_close'
-                ? t('ride.too_close_cta', { defaultValue: 'La recogida y el destino están muy cerca' })
-                : ctaState.kind === 'calculating'
-                  ? t('home.calculating', { defaultValue: 'Calculando tarifa...' })
-                  : ctaState.kind === 'no_price'
-                    ? t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' })
-                    : selectedEstimate
-                      ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
-                      : t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
-            }
-            size="lg"
-            fullWidth
-            onPress={debouncedConfirmRide}
-            loading={isFareEstimating || validatingPromo}
+          {/* TG-106: the label on the left and the price on the right, each in one line.
+              Re-pricing the same trip keeps the button (and its price) usable. */}
+          <BookingRequestButton
+            label={ctaLabel}
+            price={ctaPrice}
+            onPress={onPressCta}
+            loading={ctaState.kind === 'calculating' || validatingPromo}
             disabled={ctaState.disabled}
-            style={{ marginTop: 8 }}
           />
         </View>
       )}
@@ -5302,7 +5463,7 @@ function ReviewingView() {
                 <Text variant="caption" color="secondary">
                   {draft.shareRide && shareFreeSeats > 0
                     ? t('ride.share_ride_active', { defaultValue: '{{count}} asientos libres · −{{pct}}%', count: shareFreeSeats, pct: shareFreeSeats * 7 })
-                    : t('ride.share_ride_desc', { defaultValue: 'El chofer puede recoger gente en los asientos libres y pagas menos' })}
+                    : t('ride.share_ride_desc', { defaultValue: 'El conductor puede llevar a otras personas en los asientos libres y pagas menos' })}
                 </Text>
               </View>
               <Switch

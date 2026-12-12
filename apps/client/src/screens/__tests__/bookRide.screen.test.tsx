@@ -90,6 +90,8 @@ beforeEach(async () => {
   });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -221,7 +223,7 @@ describe('rider books a ride from the home screen', () => {
     await waitFor(() => getByText('Datos del envío'));
     await press(getButton('Moto'));
     await typeInto(getField('Nombre'), 'Ana Pérez');
-    await typeInto(getField('+53 5...'), '+5355551234');
+    await typeInto(getField('Teléfono del destinatario'), '+5355551234');
     await typeInto(getField('Descripción del paquete'), 'Un sobre con papeles');
     await typeInto(getField('Peso estimado (kg)'), '1,5');
     return waitFor(() => getButton(/^Solicitar/));
