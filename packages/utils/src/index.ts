@@ -315,3 +315,5 @@ export { devicePlatformLabel } from './devicePlatform';
 export { DRIVER_SIGNAL_MAX_AGE_MS, hasRecentSignal } from './driverSignal';
 
 export { SEARCH_CATEGORIES } from './searchCategories';
+
+export { mapOsmCategoryToTricigo } from './osmCategory';

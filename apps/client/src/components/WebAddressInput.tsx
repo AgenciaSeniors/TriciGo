@@ -2,7 +2,7 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { View, TextInput, Pressable, ScrollView, ActivityIndicator, Platform } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import {
-  mapExternalCategoryToTricigo,
+  mapOsmCategoryToTricigo,
   categoryQueryCategories,
   filterCategoryQueryResults,
   searchAddressUnified,
@@ -106,7 +106,7 @@ async function searchNominatimEnhanced(
       place_name: item.namedetails?.name || item.display_name.split(',')[0],
       full_address: item.display_name,
       category: item.type || item.class,
-      tricigoCategory: mapExternalCategoryToTricigo('mapbox', item.type || item.class),
+      tricigoCategory: mapOsmCategoryToTricigo(item.class, item.type),
       source: 'nominatim' as const,
       specificity: 0.5,
     }));

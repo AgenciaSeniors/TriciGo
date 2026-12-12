@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { SEARCH_CATEGORIES, mapExternalCategoryToTricigo, categoryQueryCategories, filterCategoryQueryResults, haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanPlaceName, completeAddress, isCoordinateText, ownName, savedPlaceLabel, usableStoredAddress, asReceived } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, mapOsmCategoryToTricigo, categoryQueryCategories, filterCategoryQueryResults, haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanPlaceName, completeAddress, isCoordinateText, ownName, savedPlaceLabel, usableStoredAddress, asReceived } from '@tricigo/utils';
 import type { SearchBoxResult, CubanParsed, ReceivedText, StreetLine } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -246,7 +246,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
           longitude: parseFloat(item.lon),
           place_name: placeName,
           category,
-          tricigoCategory: mapExternalCategoryToTricigo('mapbox', category),
+          tricigoCategory: mapOsmCategoryToTricigo(item.class, item.type),
           source: 'nominatim' as const,
           specificity: computeSpecificity(placeName),
         };

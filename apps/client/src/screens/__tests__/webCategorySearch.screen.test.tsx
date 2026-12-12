@@ -124,3 +124,32 @@ it('R2 keeps only the explicitly typed bank from Nominatim', async () => {
     fetchSpy.mockRestore();
   }
 }, 20000);
+
+it('R2 maps OSM bus stations to transport and excludes incompatible Nominatim rows', async () => {
+  backend.onPath('/rest/v1/rpc/search_streets', () => json([]));
+  backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([]));
+  backend.onFunction('search-places-google', () => json({ source: 'live', data: [] }));
+  const originalFetch = globalThis.fetch;
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith('https://nominatim.openstreetmap.org/search?')) {
+      return Promise.resolve(json([
+        { class: 'amenity', type: 'bus_station', namedetails: { name: 'Terminal de Omnibus Nacional OSM' }, display_name: 'Terminal de Omnibus Nacional OSM, La Habana', lat: '23.14', lon: '-82.36' },
+        { class: 'highway', type: 'residential', namedetails: { name: 'Calle Terminal OSM' }, display_name: 'Calle Terminal OSM, La Habana', lat: '23.12', lon: '-82.38' },
+        { class: 'amenity', type: 'hospital', namedetails: { name: 'Hospital Terminal OSM' }, display_name: 'Hospital Terminal OSM, Vedado', lat: '23.15', lon: '-82.39' },
+        { class: 'unknown', type: 'bus_station', namedetails: { name: 'Terminal sin clase OSM' }, display_name: 'Terminal sin clase OSM, Cerro', lat: '23.11', lon: '-82.40' },
+      ]));
+    }
+    return originalFetch(input, init);
+  });
+  try {
+    await render();
+    await typeInto(getField('Buscar'), 'terminal de ómnibus');
+    await waitFor(() => getByText('Terminal de Omnibus Nacional OSM'), 8000);
+    expect(screenText()).not.toContain('Calle Terminal OSM');
+    expect(screenText()).not.toContain('Hospital Terminal OSM');
+    expect(screenText()).not.toContain('Terminal sin clase OSM');
+  } finally {
+    fetchSpy.mockRestore();
+  }
+}, 20000);
