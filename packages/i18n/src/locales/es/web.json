@@ -72,6 +72,7 @@
   "split": {
     "title": "Te invitaron a dividir una tarifa",
     "your_share": "Tu parte: {{pct}}%",
+    "amount_at_end": "El monto final se calcula al terminar el viaje.",
     "decline": "Rechazar",
     "accept": "Aceptar",
     "decline_failed": "No se pudo rechazar la invitación. Inténtalo de nuevo.",

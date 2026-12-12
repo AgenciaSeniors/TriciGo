@@ -8,7 +8,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { rideService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { formatTRC, splitAmountTrc } from '@tricigo/utils';
+import { formatTRC, inviteeShareTrc } from '@tricigo/utils';
 import type { SplitInvite } from '@tricigo/types';
 
 const POLL_MS = 20_000;
@@ -99,8 +99,9 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
       )}
       {invites.map((invite) => {
         const isBusy = busy[invite.id] ?? false;
-        const fareTrc = invite.rides?.estimated_fare_trc ?? null;
-        const estimatedShare = fareTrc != null ? splitAmountTrc(fareTrc, invite.share_pct) : null;
+        // Only from a net estimate (00537 splits the fare after the discount);
+        // get_my_split_invites (00616) sends the gross one, so today: null.
+        const estimatedShare = inviteeShareTrc(invite.rides, invite.share_pct);
         return (
           <div
             key={invite.id}
@@ -137,6 +138,11 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
                 <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--primary)' }}>~{formatTRC(estimatedShare)}</span>
               )}
             </div>
+            {estimatedShare == null && (
+              <p style={{ margin: '-0.4rem 0 0.75rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                {t('split.amount_at_end', { defaultValue: 'El monto final se calcula al terminar el viaje.' })}
+              </p>
+            )}
 
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button
