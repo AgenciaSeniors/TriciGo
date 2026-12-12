@@ -61,7 +61,7 @@
     "error_phone": "Digite os 8 dígitos do número em Cuba.",
     "error_phone_check": "Não conseguimos verificar o número. Confira sua conexão e tente de novo.",
     "error_name": "Digite seu nome, com 2 letras ou mais.",
-    "error_email": "Digite um email completo, por exemplo nome@correio.com.",
+    "error_email": "Digite um e-mail completo, por exemplo nome@correio.com.",
     "paid_with_netopia": "Você paga na página segura da NETOPIA Payments, com cartão de crédito ou débito Visa ou Mastercard.",
     "paid_with_stripe": "Você paga na página segura da Stripe, com cartão de crédito ou débito Visa ou Mastercard."
   },
