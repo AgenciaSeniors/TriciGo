@@ -259,10 +259,10 @@
     "chained_ride_info": "Chained ride",
     "auto_accepting_next": "Auto-accepting next ride...",
     "download_receipt": "Download receipt",
-    "sos_title": "SOS - Emergency",
-    "sos_body": "Are you in danger? An emergency report will be filed.",
+    "sos_title": "SOS · Police (106)",
+    "sos_body": "Are you in danger? An emergency report will be filed and the Police (106) will be called.",
     "sos_cancel": "Cancel",
-    "sos_call_emergency": "Call emergency",
+    "sos_call_emergency": "Police (106)",
     "far_pin_title": "You are far from the marked destination",
     "far_pin_body": "If the passenger already reached their real destination, you can finish here.",
     "far_pin_body_distance": "The marked destination is {{distance}} away. If the passenger already reached their real destination, you can finish here.",
@@ -996,6 +996,9 @@
 
   "notifications": {
     "title": "Notifications",
+    "more_unread_one": "There is {{count}} more unread notification. Scroll to load it.",
+    "more_unread_many": "There are {{count}} more unread notifications. Scroll to load them.",
+    "more_unread_other": "There are {{count}} more unread notifications. Scroll to load them.",
     "empty": "No notifications yet",
     "empty_desc": "You'll see ride updates, earnings, and more here",
     "mark_all_read": "Mark all as read",

@@ -232,7 +232,7 @@ export default function DriverDevicesScreen() {
                               style={{ backgroundColor: `${midnightEmber.accent[500]}20` }}
                             >
                               <Text variant="caption" color="accent">
-                                {t('devices.this_device', { defaultValue: 'Este dispositivo' })}
+                                {t('devices.this_device_active', { defaultValue: 'Este dispositivo · Activo ahora' })}
                               </Text>
                             </View>
                           )}
@@ -243,7 +243,7 @@ export default function DriverDevicesScreen() {
                           </Text>
                         )}
                         <Text variant="caption" style={{ color: midnightEmber.screen.text.tertiary }}>
-                          {t('devices.last_seen', {
+                          {!isCurrent && t('devices.last_seen', {
                             // The shared string embeds the date; concatenating
                             // it separately printed "{{when}}" next to it.
                             when: formatLastSeen(device.last_seen_at),
@@ -252,7 +252,7 @@ export default function DriverDevicesScreen() {
                         </Text>
                       </View>
 
-                      {!isCurrent && (
+                      {currentDeviceId !== null && !isCurrent && (
                         <Pressable
                           onPress={() => handleRemove(device)}
                           hitSlop={8}
@@ -262,19 +262,19 @@ export default function DriverDevicesScreen() {
                             paddingVertical: 8,
                             paddingHorizontal: 12,
                             borderRadius: midnightEmber.radius.input,
-                            backgroundColor: `${midnightEmber.state.danger}1F`,
+                            backgroundColor: midnightEmber.screen.bg.sunken,
                             borderWidth: 1,
-                            borderColor: `${midnightEmber.state.danger}4D`,
+                            borderColor: midnightEmber.screen.line.default,
                             opacity: pressed ? 0.7 : 1,
                           })}
-                          android_ripple={{ color: `${midnightEmber.state.danger}26` }}
+                          android_ripple={{ color: midnightEmber.screen.bg.sunken }}
                           accessibilityRole="button"
                           accessibilityLabel={t('devices.revoke', { defaultValue: 'Quitar' })}
                         >
-                          <Ionicons name="trash-outline" size={16} color={midnightEmber.state.danger} />
+                          <Ionicons name="trash-outline" size={16} color={midnightEmber.screen.text.secondary} />
                           <Text
                             variant="caption"
-                            style={{ color: midnightEmber.state.danger, marginLeft: 6, fontWeight: '600' }}
+                            style={{ color: midnightEmber.screen.text.secondary, marginLeft: 6, fontWeight: '600' }}
                           >
                             {t('devices.revoke', { defaultValue: 'Quitar' })}
                           </Text>

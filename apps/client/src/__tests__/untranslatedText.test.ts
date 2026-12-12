@@ -48,7 +48,6 @@ const ALLOWED: Allowed[] = [
   { text: 'ID:', file: 'app/ride/[id].tsx', reason: 'abbreviation, the same in es, en and pt' },
   { text: 'km', file: 'app/ride/[id].tsx', reason: 'unit (kilometres)' },
   { text: 'min', file: 'app/ride/[id].tsx', reason: 'unit (minutes)' },
-  { text: 'TriciGo v1.0.0', file: 'app/support.tsx', reason: 'brand name and version' },
   { text: '+53XXXXXXXX', file: 'app/wallet/gift.tsx', reason: 'phone number format, the same in every language' },
   { text: 'TriciCoin', file: 'packages/ui/src/BalanceBadge.tsx', reason: 'the currency\'s name, the same in every language' },
   { text: 'TriciCoin', file: 'packages/ui/src/BalanceHeroCard.tsx', reason: 'the currency\'s name, the same in every language' },

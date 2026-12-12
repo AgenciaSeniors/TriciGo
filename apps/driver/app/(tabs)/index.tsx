@@ -36,6 +36,7 @@ import { homeEarnings } from '@/utils/tripNetEarnings';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
+import { NotificationBell } from '@/components/NotificationBell';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
@@ -188,8 +189,6 @@ function NativeDriverHomeScreen() {
   const [togglingBreak, setTogglingBreak] = useState(false);
   const notifCenterEnabled = useFeatureFlag('notification_center_enabled');
   const setUnreadCount = useNotificationStore((s) => s.setUnreadCount);
-  const incrementUnread = useNotificationStore((s) => s.incrementUnread);
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
   const [serviceConfigs, setServiceConfigs] = useState<Record<string, { base_fare_cup: number; per_km_rate_cup: number; per_minute_rate_cup: number; min_fare_cup: number }>>({});
 
   // HF-1: Heartbeat failure counter
@@ -591,19 +590,18 @@ function NativeDriverHomeScreen() {
   useEffect(() => {
     if (!user?.id || !notifCenterEnabled) return;
     let cancelled = false;
-    // BUG-080: Record fetch time to avoid counting notifications that arrived between fetch and subscribe
-    const fetchTime = new Date().toISOString();
-    (async () => {
+    // Requery the account total on inserts too: local increments can count a read
+    // insert or race the initial count, which makes the bell drift from the inbox.
+    const refreshCount = async () => {
       try {
         const count = await notificationService.getUnreadCount(user.id);
         if (!cancelled) setUnreadCount(count);
       } catch (err) { console.warn('[Notif] Failed to load unread count:', err); }
-    })();
-    const subscription = notificationService.subscribeToNotifications(user.id, (notification) => {
-      if (!cancelled && (!notification?.created_at || notification.created_at > fetchTime)) {
-        incrementUnread();
-      }
+    };
+    const subscription = notificationService.subscribeToNotifications(user.id, () => {
+      void refreshCount();
     });
+    void refreshCount();
     return () => {
       cancelled = true;
       subscription?.unsubscribe();
@@ -1267,7 +1265,7 @@ function NativeDriverHomeScreen() {
 
         {/* Layer 2: Floating header */}
         <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-          <FloatingHeader isOnline={isOnline} unreadCount={unreadCount} notifEnabled={notifCenterEnabled} t={t} />
+          <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
         </View>
 
         {/* Layer 3: Trip DraggableSheet from bottom. Keyed by ride: a ride
@@ -1327,7 +1325,7 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 2: Floating header + badges ── */}
       <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-        <FloatingHeader isOnline={isOnline} unreadCount={unreadCount} notifEnabled={notifCenterEnabled} t={t} />
+        <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
       </View>
 
       {/* N5 — popular pickup/dropoff clusters toggle. Floats on the
@@ -1600,12 +1598,11 @@ function NativeDriverHomeScreen() {
 // ─── Floating Header ───────────────────────────────────────────────────────────
 interface FloatingHeaderProps {
   isOnline: boolean;
-  unreadCount: number;
   notifEnabled: boolean;
   t: (key: string, opts?: any) => string;
 }
 
-function FloatingHeader({ isOnline, unreadCount, notifEnabled, t }: FloatingHeaderProps) {
+function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
   return (
     <View style={styles.floatingHeader} pointerEvents="box-none">
       {/* Logo */}
@@ -1625,23 +1622,7 @@ function FloatingHeader({ isOnline, unreadCount, notifEnabled, t }: FloatingHead
         <LanguageSwitcher variant="pill" />
 
         {notifEnabled && (
-          <Pressable
-            style={styles.headerActionBtn}
-            onPress={() => router.push('/notifications')}
-            accessibilityRole="button"
-            accessibilityLabel={unreadCount > 0 ? `${t('notifications.title')}, ${unreadCount}` : t('notifications.title')}
-          >
-            <Ionicons
-              name={unreadCount > 0 ? 'notifications' : 'notifications-outline'}
-              size={20}
-              color="#fff"
-            />
-            {unreadCount > 0 && (
-              <View style={styles.notifBadge}>
-                <RNText style={styles.notifBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</RNText>
-              </View>
-            )}
-          </Pressable>
+          <NotificationBell />
         )}
 
         {/* Online status pill */}
@@ -1744,34 +1725,6 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     alignItems: 'center',
     gap: 10,
-  },
-  headerActionBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(14,14,26,0.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-  },
-  notifBadge: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: '#ef4444',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  notifBadgeText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '700',
   },
   statusPill: {
     flexDirection: 'row',

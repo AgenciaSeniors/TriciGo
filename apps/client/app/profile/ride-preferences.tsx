@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Pressable, Switch, ActivityIndicator } from 'react-native';
+import { View, Pressable, Switch, ActivityIndicator, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -35,6 +35,7 @@ const TEMP_OPTIONS: { value: TemperaturePref; labelKey: string; icon: string }[]
 
 export default function RidePreferencesScreen() {
   const { t } = useTranslation('common');
+  const isDark = useColorScheme() === 'dark';
   const userId = useAuthStore((s) => s.user?.id);
   const setRidePreferences = useRideStore((s) => s.setRidePreferences);
 
@@ -49,9 +50,18 @@ export default function RidePreferencesScreen() {
     if (!userId) { setLoading(false); return; }
     setLoading(true);
     setLoadError(false);
-    customerService.ensureProfile(userId).then((profile) => {
+    customerService.ensureProfile(userId).then(async (profile) => {
+      const stored = profile.ride_preferences ?? {};
+      // Repair old independent flags before showing or reusing the preferences.
+      const normalized = stored.quiet_mode && stored.conversation_ok
+        ? { ...stored, conversation_ok: false }
+        : stored;
+      if (normalized !== stored) {
+        await customerService.updateProfile(profile.id, { ride_preferences: normalized });
+      }
       setProfileId(profile.id);
-      setPrefs(profile.ride_preferences ?? {});
+      setPrefs(normalized);
+      setRidePreferences(normalized);
       setLoading(false);
     }).catch((err) => {
       // Without this the screen rendered the full, fully interactive form
@@ -63,7 +73,7 @@ export default function RidePreferencesScreen() {
       setLoadError(true);
       setLoading(false);
     });
-  }, [userId]);
+  }, [userId, setRidePreferences]);
 
   useEffect(() => { loadProfile(); }, [loadProfile]);
 
@@ -93,11 +103,19 @@ export default function RidePreferencesScreen() {
   }, [profileId, setRidePreferences, t]);
 
   const toggleQuietMode = useCallback(() => {
-    savePrefs({ ...prefs, quiet_mode: !prefs.quiet_mode });
+    savePrefs({
+      ...prefs,
+      quiet_mode: !prefs.quiet_mode,
+      conversation_ok: prefs.quiet_mode ? prefs.conversation_ok : false,
+    });
   }, [prefs, savePrefs]);
 
   const toggleConversation = useCallback(() => {
-    savePrefs({ ...prefs, conversation_ok: !prefs.conversation_ok });
+    savePrefs({
+      ...prefs,
+      conversation_ok: !prefs.conversation_ok,
+      quiet_mode: prefs.conversation_ok ? prefs.quiet_mode : false,
+    });
   }, [prefs, savePrefs]);
 
   const toggleLuggage = useCallback(() => {
@@ -192,6 +210,15 @@ export default function RidePreferencesScreen() {
                   <Pressable
                     key={opt.value}
                     onPress={() => setTemperature(opt.value)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t(opt.labelKey)}
+                    accessibilityState={{ selected }}
+                  aria-selected={selected}
+                    style={{
+                      borderWidth: selected ? 2 : 1,
+                      borderColor: selected ? colors.primary[500] : isDark ? colors.neutral[700] : colors.neutral[200],
+                      backgroundColor: selected ? isDark ? colors.neutral[800] : colors.primary[50] : isDark ? colors.neutral[900] : colors.brand.white,
+                    }}
                     className={`flex-1 flex-row items-center justify-center gap-1.5 py-2.5 rounded-xl border ${
                       selected
                         ? 'bg-primary-50 border-primary-500'
@@ -205,11 +232,12 @@ export default function RidePreferencesScreen() {
                     />
                     <Text
                       className={`text-sm font-medium ${
-                        selected ? 'text-primary-600' : 'text-neutral-600 dark:text-neutral-300'
+                        selected ? 'text-primary-600 dark:text-primary-400' : 'text-neutral-600 dark:text-neutral-300'
                       }`}
                     >
                       {t(opt.labelKey)}
                     </Text>
+                    {selected && <Ionicons name="checkmark-circle" size={16} color={colors.primary[500]} />}
                   </Pressable>
                 );
               })}
@@ -283,6 +311,15 @@ export default function RidePreferencesScreen() {
                 <Pressable
                   key={opt.value}
                   onPress={() => toggleAccessibility(opt.value)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(opt.labelKey)}
+                  accessibilityState={{ selected }}
+                  aria-selected={selected}
+                  style={{
+                    borderWidth: selected ? 2 : 1,
+                    borderColor: selected ? colors.primary[500] : isDark ? colors.neutral[700] : colors.neutral[200],
+                    backgroundColor: selected ? isDark ? colors.neutral[800] : colors.primary[50] : isDark ? colors.neutral[900] : colors.brand.white,
+                  }}
                   className={`flex-row items-center gap-3 px-3 py-3 rounded-xl border ${
                     selected
                       ? 'bg-primary-50 border-primary-300'
@@ -297,7 +334,7 @@ export default function RidePreferencesScreen() {
                   <View className="flex-1">
                     <Text
                       className={`text-sm font-medium ${
-                        selected ? 'text-primary-700' : 'text-neutral-800 dark:text-neutral-100'
+                        selected ? 'text-primary-700 dark:text-primary-400' : 'text-neutral-800 dark:text-neutral-100'
                       }`}
                     >
                       {t(opt.labelKey)}

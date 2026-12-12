@@ -259,10 +259,10 @@
     "chained_ride_info": "Viagem encadeada",
     "auto_accepting_next": "Aceitando próxima viagem...",
     "download_receipt": "Baixar recibo",
-    "sos_title": "SOS - Emergência",
-    "sos_body": "Você está em perigo? Um relatório de emergência será registrado.",
+    "sos_title": "SOS · Polícia (106)",
+    "sos_body": "Você está em perigo? Uma ocorrência de emergência será registrada e a Polícia (106) será chamada.",
     "sos_cancel": "Cancelar",
-    "sos_call_emergency": "Ligar emergência",
+    "sos_call_emergency": "Polícia (106)",
     "far_pin_title": "Você está longe do destino marcado",
     "far_pin_body": "Se o passageiro já chegou ao destino real, você pode finalizar aqui.",
     "far_pin_body_distance": "O destino marcado está a {{distance}}. Se o passageiro já chegou ao destino real, você pode finalizar aqui.",
@@ -996,6 +996,9 @@
 
   "notifications": {
     "title": "Notificações",
+    "more_unread_one": "Há mais {{count}} notificação não lida. Role para carregá-la.",
+    "more_unread_many": "Há mais {{count}} notificações não lidas. Role para carregá-las.",
+    "more_unread_other": "Há mais {{count}} notificações não lidas. Role para carregá-las.",
     "empty": "Sem notificações",
     "empty_desc": "Aqui você verá atualizações de viagens, ganhos e mais",
     "mark_all_read": "Marcar tudo como lido",

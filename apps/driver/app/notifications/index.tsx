@@ -96,7 +96,7 @@ export default function NotificationsScreen() {
   const { t } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
   const {
-    notifications, isLoading, setNotifications, appendNotifications,
+    notifications, unreadCount, isLoading, setNotifications, appendNotifications,
     markRead, markAllRead, setLoading, setUnreadCount, decrementUnread,
   } = useNotificationStore();
 
@@ -109,11 +109,15 @@ export default function NotificationsScreen() {
     setLoading(true);
     try {
       const offset = reset ? 0 : notifications.length;
-      const data = await notificationService.getInboxNotifications(user.id, {
-        unreadOnly: filter === 'unread',
-        limit: 20,
-        offset,
-      });
+      const [data, totalUnread] = await Promise.all([
+        notificationService.getInboxNotifications(user.id, {
+          unreadOnly: filter === 'unread',
+          limit: 20,
+          offset,
+        }),
+        notificationService.getUnreadCount(user.id),
+      ]);
+      setUnreadCount(totalUnread);
       if (reset) {
         setNotifications(data);
       } else {
@@ -139,10 +143,6 @@ export default function NotificationsScreen() {
   const handleRefresh = async () => {
     setRefreshing(true);
     await fetchNotifications(true);
-    if (user?.id) {
-      const count = await notificationService.getUnreadCount(user.id);
-      setUnreadCount(count);
-    }
     setRefreshing(false);
   };
 
@@ -231,7 +231,8 @@ export default function NotificationsScreen() {
     return groups;
   }, [notifications, t]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  // The bell and this badge use the account total, not just the loaded page.
+  const remainingUnread = Math.max(0, unreadCount - notifications.filter((n) => !n.read).length);
 
   const renderItem = ({ item }: { item: GroupedNotification }) => {
     if (item.type === 'header') {
@@ -364,6 +365,12 @@ export default function NotificationsScreen() {
           );
         })}
       </View>
+
+      {!isLoading && remainingUnread > 0 && (
+        <Text variant="caption" color="secondary" className="px-4 pb-3">
+          {t('notifications.more_unread', { count: remainingUnread })}
+        </Text>
+      )}
 
       {notifications.length === 0 && !isLoading ? (
         <EmptyState

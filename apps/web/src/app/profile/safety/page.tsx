@@ -136,13 +136,17 @@ export default function SafetyPage() {
         <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 1rem', lineHeight: 1.5 }}>
           {t('web.sos_description', { defaultValue: 'Durante un viaje, puedes presionar el botón SOS para alertar a tus contactos de confianza y compartir tu ubicación en tiempo real. Tu seguridad es nuestra prioridad.' })}
         </p>
-        {/* Llamada directa a emergencias (parity con el botón tel:106 del safety móvil). */}
-        <a
-          href="tel:106"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0.6rem 1.2rem', borderRadius: '0.6rem', background: '#e53e3e', color: '#fff', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}
-        >
-          📞 {t('web.call_emergency', { defaultValue: 'Llamar a emergencias (106)' })}
-        </a>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {[
+            { labelKey: 'safety.police_number', href: 'tel:106' },
+            { labelKey: 'safety.ambulance_number', href: 'tel:104' },
+            { labelKey: 'safety.fire_number', href: 'tel:105' },
+          ].map(({ labelKey, href }) => (
+            <a key={href} href={href} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0.6rem 1.2rem', borderRadius: '0.6rem', background: '#e53e3e', color: '#fff', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}>
+              {t(labelKey)}
+            </a>
+          ))}
+        </div>
       </div>
 
       {/* Trusted contacts, emergency ones marked. They are one list in the database
