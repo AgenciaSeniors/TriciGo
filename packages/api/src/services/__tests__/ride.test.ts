@@ -1219,6 +1219,52 @@ const INSURANCE_CONFIG = {
   updated_at: '2024-01-01',
 };
 
+// TG-106: the booking shows how much "Compartir viaje" saves with the server's own terms (00559).
+describe('rideService.getShareRideTerms', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  // The other describes count on the default chain.
+  afterEach(() => {
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  function answer(config: { data: unknown; error: unknown }, capacity: { data: unknown; error: unknown }) {
+    mockFrom.mockImplementation(((table: string) =>
+      createMockQueryChain((table === 'platform_config' ? config : capacity) as { data: any; error: any })) as never);
+  }
+
+  it('reads the setting and the triciclo capacity', async () => {
+    answer({ data: { value: 5 }, error: null }, { data: { max_passengers: 5 }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 5, capacity: 5 });
+    expect(mockFrom).toHaveBeenCalledWith('platform_config');
+    expect(mockFrom).toHaveBeenCalledWith('service_type_configs');
+  });
+
+  it('a setting written as a string counts, like get_platform_config_numeric', async () => {
+    answer({ data: { value: '6.5' }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 6.5, capacity: 4 });
+  });
+
+  it("a missing or non-numeric setting and a missing capacity are the server's fallbacks: 7 and 4", async () => {
+    answer({ data: null, error: null }, { data: null, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
+    answer({ data: { value: 'mucho' }, error: null }, { data: { max_passengers: null }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
+    answer({ data: { value: true }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
+  });
+
+  it('a read that fails gives no terms: nothing is guessed', async () => {
+    answer({ data: null, error: { message: 'offline' } }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    answer({ data: { value: 7 }, error: null }, { data: null, error: { message: 'offline' } });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    mockFrom.mockImplementation((() => { throw new Error('network'); }) as never);
+    expect(await rideService.getShareRideTerms()).toBeNull();
+  });
+});
+
 describe('rideService.getInsuranceConfig', () => {
   beforeEach(() => {
     vi.clearAllMocks();

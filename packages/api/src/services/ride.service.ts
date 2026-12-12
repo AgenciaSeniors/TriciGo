@@ -2993,6 +2993,35 @@ export const rideService = {
   /**
    * Get the active insurance config for a service type.
    */
+  /**
+   * TG-106: the terms the server uses for "Compartir viaje" (00559), so the
+   * booking can say how much it saves before the ride exists:
+   * `shared_ride_discount_per_seat_pct` (a public platform_config key) and the
+   * triciclo's `max_passengers`. Read like get_platform_config_numeric and the
+   * trigger read them: a missing or non-numeric setting is 7 and a missing
+   * capacity is 4, the server's own fallbacks. `null` only when a read fails:
+   * the booking then shows no amount and subtracts nothing.
+   */
+  async getShareRideTerms(): Promise<{ pctPerSeat: number; capacity: number } | null> {
+    const supabase = getSupabaseClient();
+    try {
+      const [cfg, svc] = await Promise.all([
+        supabase.from('platform_config').select('value').eq('key', 'shared_ride_discount_per_seat_pct').maybeSingle(),
+        supabase.from('service_type_configs').select('max_passengers').eq('slug', 'triciclo_basico').maybeSingle(),
+      ]);
+      if (cfg.error || svc.error) return null;
+      const raw = (cfg.data as { value?: unknown } | null)?.value;
+      let pctPerSeat = 7;
+      if (typeof raw === 'number' && Number.isFinite(raw)) pctPerSeat = raw;
+      else if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw.trim()))) pctPerSeat = Number(raw.trim());
+      const cap = (svc.data as { max_passengers?: unknown } | null)?.max_passengers;
+      const capacity = typeof cap === 'number' && Number.isFinite(cap) ? cap : 4;
+      return { pctPerSeat, capacity };
+    } catch {
+      return null;
+    }
+  },
+
   async getInsuranceConfig(serviceType: ServiceTypeSlug): Promise<TripInsuranceConfig | null> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
