@@ -26,7 +26,7 @@ import { walletService, customerService, useFeatureFlag, notificationService, ge
 import { useAuthStore } from '@/stores/auth.store';
 import { isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
-import { useThemeStore } from '@/stores/theme.store';
+import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
 import { useMotoDeportivaStatus, useMotoDeportivaStore, isMotoDeportivaRequestable } from '@/hooks/useMotoDeportivaStatus';
 import { useSignupPromotion } from '@/hooks/useSignupPromotion';
@@ -2186,7 +2186,6 @@ function IdleView() {
   const draft = useRideStore((s) => s.draft);
   const setFlowStep = useRideStore((s) => s.setFlowStep);
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
-  const setMode = useThemeStore((s) => s.setMode);
   const mode: 'light' | 'dark' = resolvedScheme;
   const tokens = mode === 'dark' ? cubanDark : cubanLight;
   const setDropoff = useRideStore((s) => s.setDropoff);
@@ -2611,7 +2610,8 @@ function IdleView() {
             )}
             {/* Theme toggle */}
             <Pressable
-              onPress={() => setMode(mode === 'dark' ? 'light' : 'dark')}
+              // Saved like Settings does, so it survives a restart (TG-93).
+              onPress={() => setThemeMode(mode === 'dark' ? 'light' : 'dark')}
               style={{
                 width: 36, height: 36, borderRadius: 18,
                 backgroundColor: tokens.bg.elev1,
