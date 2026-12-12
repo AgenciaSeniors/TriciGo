@@ -20,6 +20,7 @@ import { tr } from '@tricigo/screen-test/i18n';
 
 import EditVehicleScreen from '../../../app/profile/edit-vehicle';
 import { getWorkVehicle } from '@/services/workVehicle';
+import { plateErrorText } from '@/components/vehicle/PlateField';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 
@@ -156,5 +157,52 @@ describe('Editar vehículo', () => {
     expect(update).toHaveBeenCalledTimes(1);
     // The next accept announces it as it is now.
     expect(getWorkVehicle(DRIVER_ID)).toMatchObject({ id: MOTO.id, color: 'Azul' });
+  });
+
+  describe('an auto approved before 00745 with the old form\'s example plate', () => {
+    const LEGACY = vehicle({
+      id: '00000000-0000-4000-8000-0000000000a4', type: 'auto', make: 'Lada', plate_number: 'P123456', capacity: 4, is_active: false,
+    });
+    beforeEach(() => {
+      installFakeSupabase().onPath('/rest/v1/vehicles', (req) => restRowsResponse(req, [MOTO, LEGACY]));
+      setSearchParams({ vehicleId: LEGACY.id });
+    });
+    async function attachAll() {
+      await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///a.jpg');
+      await attachPhoto(driver('profile.plate_photo'), 'file:///b.jpg');
+      await attachPhoto(driver('profile.license_photo'), 'file:///c.jpg');
+      vi.mocked(Alert.alert).mockClear();
+    }
+
+    it('saves a new color with the plate as it is, without a review', async () => {
+      vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({} as never);
+      const update = vi.spyOn(driverService, 'updateVehicle').mockResolvedValue({ ...LEGACY, color: 'Azul' });
+      await renderScreen(EditVehicleScreen);
+      await waitFor(() => expect(getField(driver('onboarding.plate_number')).value).toBe('P123456'));
+      await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
+      await attachAll();
+
+      await press(getButton(driver('profile.cargo_save')));
+
+      await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+      expect(update.mock.calls[0]![1]).toMatchObject({ color: 'Azul', plate_number: 'P123456', has_plate: true });
+      expect(screenText()).not.toContain(plateErrorText('auto', (k, o) => driver(k, o)));
+    });
+
+    it('still refuses an example plate as a new plate, and a new type with it', async () => {
+      const update = vi.spyOn(driverService, 'updateVehicle');
+      await renderScreen(EditVehicleScreen);
+      await waitFor(() => expect(getField(driver('onboarding.plate_number')).value).toBe('P123456'));
+      await typeInto(getField(driver('onboarding.plate_number')), 'P000000');
+      await attachAll();
+      await press(getButton(driver('profile.cargo_save')));
+      expect(screenText()).toContain(plateErrorText('auto', (k, o) => driver(k, o)));
+
+      await typeInto(getField(driver('onboarding.plate_number')), 'P123456');
+      await press(document.body.querySelector<HTMLElement>('[role="radio"][aria-label="Confort"]')!);
+      await press(getButton(driver('profile.cargo_save')));
+      expect(screenText()).toContain(plateErrorText('confort', (k, o) => driver(k, o)));
+      expect(update).not.toHaveBeenCalled();
+    });
   });
 });

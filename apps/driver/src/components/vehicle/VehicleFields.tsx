@@ -10,7 +10,7 @@ import { isValidVehicleYear } from '@tricigo/utils';
 import type { VehicleType } from '@tricigo/types';
 import { VEHICLE_CONFIGS, type VehicleConfig } from './vehicleConfigs';
 import { PlateField, plateErrorText } from './PlateField';
-import { canHaveNoPlate, isPlateAcceptable } from '@/lib/vehiclePlate';
+import { canHaveNoPlate, isPlateAcceptable, keepsSavedPlate, type SavedPlate } from '@/lib/vehiclePlate';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
 
@@ -37,15 +37,25 @@ export const EMPTY_VEHICLE_FIELDS: VehicleFieldsValue = {
   capacity: '',
 };
 
-/** The errors of the fields, by field (empty when everything can be saved). */
-export function validateVehicleFields(value: VehicleFieldsValue, t: Translate): Record<string, string> {
+/**
+ * The errors of the fields, by field (empty when everything can be saved).
+ * `saved` is the vehicle being edited: a plate it keeps as it is is not checked again.
+ */
+export function validateVehicleFields(
+  value: VehicleFieldsValue,
+  t: Translate,
+  saved?: SavedPlate | null,
+): Record<string, string> {
   const e: Record<string, string> = {};
   if (!value.type) e.type = t('onboarding.error_vehicle_type_required', { defaultValue: 'Selecciona un tipo' });
   if (!value.make.trim()) e.make = t('onboarding.error_make_required', { defaultValue: 'Marca requerida' });
   if (!value.model.trim()) e.model = t('onboarding.error_model_required', { defaultValue: 'Modelo requerido' });
   if (!isValidVehicleYear(value.year)) e.year = t('onboarding.error_year_invalid', { defaultValue: 'Año inválido' });
   if (!value.color.trim()) e.color = t('onboarding.error_color_required', { defaultValue: 'Color requerido' });
-  if (!isPlateAcceptable(value.plate, value.hasPlate, value.type)) e.plate = plateErrorText(value.type, t);
+  if (!keepsSavedPlate(value.plate, value.hasPlate, value.type, saved)
+      && !isPlateAcceptable(value.plate, value.hasPlate, value.type)) {
+    e.plate = plateErrorText(value.type, t);
+  }
   const c = parseInt(value.capacity, 10);
   const maxCap = VEHICLE_CONFIGS.find((cfg) => cfg.vehicleType === value.type)?.maxCapacity ?? 16;
   if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid', { defaultValue: 'Capacidad inválida' });

@@ -64,7 +64,7 @@ export default function EditVehicleScreen() {
   const tripStatus = useDriverRideStore((s) => s.activeTrip?.status);
   const onTrip = !!tripStatus && TRIP_IN_PROGRESS.has(tripStatus);
   // Type and plate as loaded, and whether it is the vehicle he works with.
-  const savedRef = useRef<{ type: string; plate: string; chosen: boolean } | null>(null);
+  const savedRef = useRef<{ type: string; plate: string; hasPlate: boolean; chosen: boolean } | null>(null);
 
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [fields, setFields] = useState<VehicleFieldsValue>(EMPTY_VEHICLE_FIELDS);
@@ -100,7 +100,7 @@ export default function EditVehicleScreen() {
           hasPlate: plate.hasPlate,
           capacity: String(v.capacity),
         });
-        savedRef.current = { type: v.type, plate: v.plate_number, chosen: v.is_active };
+        savedRef.current = { type: v.type, plate: v.plate_number, hasPlate: plate.hasPlate, chosen: v.is_active };
       } else if (vehicleIdParam) {
         // Deleted, or not his: nothing to edit here.
         Alert.alert('', t('vehicles.not_found', { defaultValue: 'No encontramos ese vehículo en tu cuenta.' }), [
@@ -134,7 +134,7 @@ export default function EditVehicleScreen() {
 
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = (): boolean => {
-    const e = validateVehicleFields(fields, t);
+    const e = validateVehicleFields(fields, t, savedRef.current);
     // Check all 3 photos
     if (!photos.every((p) => p.uri)) {
       e.photos = t('profile.all_photos_required', { defaultValue: 'Debes subir las 3 fotos de verificación' });
@@ -257,7 +257,7 @@ export default function EditVehicleScreen() {
       const updated = savedRef.current?.chosen
         ? await changeWorkVehicle(driverId, update, (v) => (v.is_active ? v : null))
         : await update();
-      savedRef.current = { type: fields.type, plate: plate.plate_number, chosen: updated.is_active };
+      savedRef.current = { type: fields.type, plate: plate.plate_number, hasPlate: plate.has_plate, chosen: updated.is_active };
 
       Alert.alert(
         '',

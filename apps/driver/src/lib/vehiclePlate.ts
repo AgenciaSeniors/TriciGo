@@ -1,4 +1,4 @@
-import { NO_PLATE_TEXT, isPlaceholderPlate, isValidPlateNumber, vehicleCanHaveNoPlate } from '@tricigo/utils';
+import { NO_PLATE_TEXT, isPlaceholderPlate, isValidPlateNumber, plateKey, vehicleCanHaveNoPlate } from '@tricigo/utils';
 import type { VehicleType } from '@tricigo/types';
 
 /** 00745: a moto or a triciclo can be registered without a plate ("Sin chapa"). */
@@ -14,6 +14,29 @@ export function isPlateAcceptable(plate: string, hasPlate: boolean, type: Vehicl
   if (!hasPlate && canHaveNoPlate(type)) return true;
   const typed = plate.trim().toUpperCase();
   return isValidPlateNumber(typed) && !isPlaceholderPlate(typed);
+}
+
+/** The type and plate a vehicle has on the server, as "Editar vehículo" loaded it. */
+export interface SavedPlate {
+  type: VehicleType | string;
+  plate: string;
+  hasPlate: boolean;
+}
+
+/**
+ * Whether the form keeps the saved plate as it is: the same type, a plate on
+ * both sides, and the same plate (by its key). The server keeps such a plate
+ * even when it is not one a new vehicle could get (an auto approved before
+ * 00745 with the old form's example, P123456), so its other fields still save;
+ * only a new plate, or a new type, is checked (tg_vehicles_client_guard).
+ */
+export function keepsSavedPlate(
+  plate: string,
+  hasPlate: boolean,
+  type: VehicleType | null | undefined,
+  saved: SavedPlate | null | undefined,
+): boolean {
+  return !!saved && saved.hasPlate && hasPlate && type === saved.type && plateKey(plate) === plateKey(saved.plate);
 }
 
 /** What the vehicle row gets: the plate as typed, or "Sin chapa" without one. */
