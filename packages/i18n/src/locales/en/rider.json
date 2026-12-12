@@ -192,6 +192,7 @@
     "stops_surcharge_many": "+{{amount}} for the stops",
     "stops_surcharge_other": "+{{amount}} for the stops",
     "share_ride_desc_amount": "The driver can pick up other people in the free seats. You pay {{amount}} less.",
+    "share_ride_desc_no_saving": "The driver can pick up other people in the free seats.",
     "share_ride_seats_q": "How many are going with you?",
     "share_discount": "Share ride",
     "select_locations": "Select pickup and destination",

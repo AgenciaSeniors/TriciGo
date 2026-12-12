@@ -192,6 +192,7 @@
     "stops_surcharge_many": "+{{amount}} pelas paradas",
     "stops_surcharge_other": "+{{amount}} pelas paradas",
     "share_ride_desc_amount": "O motorista pode buscar outras pessoas nos assentos livres. Você paga {{amount}} a menos.",
+    "share_ride_desc_no_saving": "O motorista pode buscar outras pessoas nos assentos livres.",
     "share_ride_seats_q": "Quantos vão com você?",
     "share_discount": "Compartilhar viagem",
     "select_locations": "Selecione a origem e o destino",

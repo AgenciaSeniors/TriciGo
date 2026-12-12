@@ -3555,6 +3555,13 @@ function SelectingView({ openPicker }: {
   const promoDiscountCup = promoResult?.valid ? (promoResult.discountAmount ?? 0) : 0;
   const totalDiscountCup = Math.min(promoDiscountCup + shareDiscountCup, discountBase);
   const netCup = Math.max(0, grossCup - totalDiscountCup);
+  // TG-106 (cross-review TG106-02): what turning sharing on would save, by the
+  // same capped rule as totalDiscountCup: the net fare off minus the net fare on.
+  const shareSavingCup = (() => {
+    const potentialShare = Math.floor((discountBase * (4 - shareOcc) * SHARE_PCT) / 100);
+    const netWith = (share: number) => Math.max(0, grossCup - Math.min(promoDiscountCup + share, discountBase));
+    return netWith(0) - netWith(potentialShare);
+  })();
   const netTrc = (selectedEstimate?.estimated_fare_trc != null && grossCup > 0)
     ? Math.round(selectedEstimate.estimated_fare_trc * (netCup / grossCup))
     : selectedEstimate?.estimated_fare_trc;
@@ -4673,12 +4680,17 @@ function SelectingView({ openPicker }: {
                     <Text variant="caption" color="tertiary">
                       {draft.shareRide && shareFreeSeats > 0
                         ? t('ride.share_ride_active', { defaultValue: '{{count}} asientos libres · −{{pct}}%', count: shareFreeSeats, pct: shareFreeSeats * SHARE_PCT })
-                        // TG-106: say how much, not just "pagas menos": the same rule as
-                        // shareDiscountCup, with the seats the rider would leave free.
-                        : t('ride.share_ride_desc_amount', {
-                            amount: formatCUP(Math.floor((discountBase * (4 - shareOcc) * SHARE_PCT) / 100)),
-                            defaultValue: 'El conductor puede recoger a otras personas en los asientos libres. Pagas {{amount}} menos.',
-                          })}
+                        // TG-106: say how much, not just "pagas menos": what the rider
+                        // would pay less with sharing on (shareSavingCup, capped like the
+                        // fare), and no promise when the fare is already fully discounted.
+                        : shareSavingCup > 0
+                          ? t('ride.share_ride_desc_amount', {
+                              amount: formatCUP(shareSavingCup),
+                              defaultValue: 'El conductor puede recoger a otras personas en los asientos libres. Pagas {{amount}} menos.',
+                            })
+                          : t('ride.share_ride_desc_no_saving', {
+                              defaultValue: 'El conductor puede recoger a otras personas en los asientos libres.',
+                            })}
                     </Text>
                   </View>
                   <Switch
@@ -4759,7 +4771,9 @@ function SelectingView({ openPicker }: {
             fullWidth
             // TG-106: "Reintentar" prices the trip again now (keeping the promo code).
             onPress={ctaState.kind === 'no_price' ? () => { void refreshEstimate(); } : debouncedConfirmRide}
-            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || validatingPromo}
+            // TG-106 (cross-review TG106-01): a promo code being validated
+            // holds the request, never "Reintentar": there is no price to apply it to.
+            loading={ctaState.kind === 'calculating' || ctaState.kind === 'updating' || (validatingPromo && ctaState.kind !== 'no_price')}
             disabled={ctaState.disabled}
             style={{ marginTop: 8 }}
           />

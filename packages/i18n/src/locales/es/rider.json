@@ -192,6 +192,7 @@
     "stops_surcharge_many": "+{{amount}} por las paradas",
     "stops_surcharge_other": "+{{amount}} por las paradas",
     "share_ride_desc_amount": "El conductor puede recoger a otras personas en los asientos libres. Pagas {{amount}} menos.",
+    "share_ride_desc_no_saving": "El conductor puede recoger a otras personas en los asientos libres.",
     "share_ride_seats_q": "¿Cuántos van contigo?",
     "share_discount": "Compartir viaje",
     "select_locations": "Selecciona recogida y destino",
