@@ -22,6 +22,8 @@ export default defineConfig({
       // add-email-with-verification's handler: same, plus its own esm.sh import of
       // supabase-js, which the test also replaces with vi.mock.
       '../../supabase/functions/add-email-with-verification/*.test.ts',
+      // send-ride-receipt: the receipt button's relay (TG-3).
+      '../../supabase/functions/send-ride-receipt/*.test.ts',
       // behavioral-emails, send-bulk-email and notify-document-rejection: same,
       // supabase-js replaced with vi.mock.
       '../../supabase/functions/behavioral-emails/*.test.ts',

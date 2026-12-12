@@ -1,0 +1,177 @@
+// ============================================================
+// TriciGo — send-ride-receipt (TG-3 D1)
+//
+// The "Email receipt" button of the rider app and the web. Until this function they called
+// send-email with the user's session; send-email takes only the service key, so every press
+// got a 401, the client swallowed it and the screen said "sent".
+//
+// Contract: POST { ride_id } with the user's session (verify_jwt = true).
+//   - Only the rider (rides.customer_id) or the driver (driver_profiles.user_id of
+//     rides.driver_id) of the ride may ask, and only for a ride that was charged: completed, or
+//     disputed (a completed ride under review; its fare was charged when it completed).
+//   - The receipt goes to the CALLER's proven address (mailable_user_emails, 00635). Nothing in
+//     the request picks the recipient or the content: the data is built in the database by
+//     _ride_receipt_email_data (00751), the same data the automatic receipt trigger sends.
+//   - Limits, counted after the session check and before any work: 5 an hour per user and 10 an
+//     hour per client IP. send-email does not count calls that carry the service key (#1097),
+//     so a relay like this one has to put its own brake.
+//   - { sent: true } only when send-email answered 2xx with success: true. Anything else is
+//     { sent: false, error } with a non-2xx status, so the screen never says "sent" by mistake.
+//
+// Error codes: unauthorized (401), invalid_ride_id (400), ride_not_found (404, also for a ride
+// the caller is not part of, so the answer does not reveal that the ride exists),
+// ride_not_finished (409), no_proven_email (409), rate_limited (429), send_failed (502),
+// internal (500).
+//
+// Logs never carry the address.
+// ============================================================
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
+import { rateLimit } from '../_shared/rate-limiter.ts';
+import { getServiceKey } from '../_shared/service-key.ts';
+import { fetchMailableEmail } from '../_shared/mailable-emails.ts';
+
+const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Statuses whose ride was charged, so it has a receipt. */
+const RECEIPT_STATUSES = new Set(['completed', 'disputed']);
+
+const HOUR_MS = 60 * 60 * 1000;
+export const USER_LIMIT = 5;
+export const IP_LIMIT = 10;
+
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') ?? '';
+  return {
+    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : '',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  };
+}
+
+function json(req: Request, body: Record<string, unknown>, status: number, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders(req), 'Content-Type': 'application/json', ...extra },
+  });
+}
+
+function fail(req: Request, error: string, status: number, extra: Record<string, string> = {}): Response {
+  return json(req, { sent: false, error }, status, extra);
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(req) });
+  if (req.method !== 'POST') return fail(req, 'method_not_allowed', 405);
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
+    const serviceKey = getServiceKey();
+    const authHeader = req.headers.get('Authorization') ?? '';
+    if (!authHeader.startsWith('Bearer ')) return fail(req, 'unauthorized', 401);
+
+    const supaUser = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: { user }, error: userErr } = await supaUser.auth.getUser();
+    if (userErr || !user) return fail(req, 'unauthorized', 401);
+
+    const perUser = await rateLimit(`ride-receipt:${user.id}`, USER_LIMIT, HOUR_MS);
+    if (!perUser.allowed) {
+      return fail(req, 'rate_limited', 429, { 'Retry-After': String(Math.ceil(perUser.retryAfterMs / 1000)) });
+    }
+    const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    const perIp = await rateLimit(`ride-receipt-ip:${clientIP}`, IP_LIMIT, HOUR_MS);
+    if (!perIp.allowed) {
+      return fail(req, 'rate_limited', 429, { 'Retry-After': String(Math.ceil(perIp.retryAfterMs / 1000)) });
+    }
+
+    let rideId: unknown;
+    try {
+      rideId = ((await req.json()) as { ride_id?: unknown })?.ride_id;
+    } catch {
+      rideId = undefined;
+    }
+    if (typeof rideId !== 'string' || !UUID_RE.test(rideId)) return fail(req, 'invalid_ride_id', 400);
+
+    const admin = createClient(supabaseUrl, serviceKey);
+
+    const { data: ride, error: rideErr } = await admin
+      .from('rides')
+      .select('id, status, customer_id, driver_id')
+      .eq('id', rideId)
+      .maybeSingle();
+    if (rideErr) {
+      console.error('[send-ride-receipt] ride lookup failed:', rideErr.message);
+      return fail(req, 'internal', 500);
+    }
+    if (!ride) return fail(req, 'ride_not_found', 404);
+
+    let isParty = ride.customer_id === user.id;
+    if (!isParty && ride.driver_id) {
+      const { data: driver, error: driverErr } = await admin
+        .from('driver_profiles')
+        .select('user_id')
+        .eq('id', ride.driver_id)
+        .maybeSingle();
+      if (driverErr) {
+        console.error('[send-ride-receipt] driver lookup failed:', driverErr.message);
+        return fail(req, 'internal', 500);
+      }
+      isParty = !!driver && driver.user_id === user.id;
+    }
+    // Same answer as a ride that does not exist: a stranger learns nothing about it.
+    if (!isParty) return fail(req, 'ride_not_found', 404);
+
+    if (!RECEIPT_STATUSES.has(String(ride.status))) return fail(req, 'ride_not_finished', 409);
+
+    const email = await fetchMailableEmail(admin, user.id);
+    if (!email) return fail(req, 'no_proven_email', 409);
+
+    const { data: receipt, error: dataErr } = await admin.rpc('_ride_receipt_email_data', {
+      p_ride_id: rideId,
+    });
+    if (dataErr || !receipt || typeof receipt !== 'object') {
+      console.error('[send-ride-receipt] receipt data failed for ride', rideId, dataErr?.message ?? 'empty');
+      return fail(req, 'internal', 500);
+    }
+
+    let sendRes: Response;
+    try {
+      sendRes = await fetch(`${supabaseUrl}/functions/v1/send-email`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${serviceKey}`,
+          apikey: serviceKey,
+        },
+        body: JSON.stringify({
+          template: 'ride_receipt',
+          recipient_email: email,
+          subject: 'Tu recibo de viaje TriciGo',
+          locale: 'es',
+          data: receipt,
+        }),
+      });
+    } catch (err) {
+      console.error('[send-ride-receipt] send-email unreachable for ride', rideId, String(err));
+      return fail(req, 'send_failed', 502);
+    }
+    let sendBody: { success?: unknown } | null = null;
+    try {
+      sendBody = (await sendRes.json()) as { success?: unknown };
+    } catch {
+      sendBody = null;
+    }
+    if (!sendRes.ok || sendBody?.success !== true) {
+      console.error('[send-ride-receipt] send-email refused for ride', rideId, 'status', sendRes.status);
+      return fail(req, 'send_failed', 502);
+    }
+
+    return json(req, { sent: true }, 200);
+  } catch (err) {
+    console.error('[send-ride-receipt] unexpected error:', String(err));
+    return fail(req, 'internal', 500);
+  }
+});
