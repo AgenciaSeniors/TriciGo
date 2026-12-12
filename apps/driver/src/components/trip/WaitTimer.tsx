@@ -15,9 +15,10 @@
  *     server does not count.
  *   - «Gratis (3 min)» said neither that 3 minutes were left nor what came after: it says the free
  *     time left (m:ss) and the server's rule after it: each minute charged, up to the most the
- *     server charges (max_billable_wait_minutes), and when that is reached. The free minutes and
- *     the cap are the ones the server uses (useWaitRules). The app has no wait price, so it shows
- *     none.
+ *     server charges (max_billable_wait_minutes), and when that is reached; or that the wait is not
+ *     charged when the rate of the band it started in is 0 (a 0 rate charges 0). While the rate is
+ *     not known, it only says the wait may be charged. The free minutes, the cap and the rate are
+ *     the ones the server uses (useWaitRules, waitRateAt). It shows no amount.
  *
  * v2 tokenization: container bg follows the `state.success` / `state.danger` family, the border
  * `midnightEmber.map.line.hairline`, the counter `midnightEmber.text.dataLg`.
@@ -28,18 +29,17 @@ import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { serverNowMs } from '@tricigo/api/serverClock';
-import { waitReading } from '@/utils/waitReading';
+import { waitRateAt, waitReading, type WaitRules } from '@/utils/waitReading';
 
 interface WaitTimerProps {
   /** rides.driver_arrived_at, or null until the trip row that carries it arrives. */
   arrivedAt: string | null | undefined;
-  /** The service's free_wait_minutes. */
-  freeMinutes: number;
-  /** max_billable_wait_minutes: the most minutes of wait the server charges. */
-  maxBillableMinutes: number;
+  /** The server's wait rules for the ride's service (useWaitRules). */
+  rules: WaitRules;
 }
 
-export function WaitTimer({ arrivedAt, freeMinutes, maxBillableMinutes }: WaitTimerProps) {
+export function WaitTimer({ arrivedAt, rules }: WaitTimerProps) {
+  const { freeMinutes, maxBillableMinutes } = rules;
   const { t } = useTranslation('driver');
   const [now, setNow] = useState(() => serverNowMs());
 
@@ -51,7 +51,10 @@ export function WaitTimer({ arrivedAt, freeMinutes, maxBillableMinutes }: WaitTi
 
   const reading = waitReading(arrivedAt, freeMinutes, now, maxBillableMinutes);
   const max = maxBillableMinutes;
-  const charging = reading.kind === 'charging';
+  // The rate of the band the wait started in: 0 charges nothing; null is not known yet.
+  const rate = waitRateAt(rules, arrivedAt);
+  const notCharged = max <= 0 || rate === 0;
+  const charging = reading.kind === 'charging' && !notCharged;
 
   // 12% alpha on the family color is enough to read as a tinted card on
   // the dark map surface without competing with the timer numbers.
@@ -69,18 +72,24 @@ export function WaitTimer({ arrivedAt, freeMinutes, maxBillableMinutes }: WaitTi
       ? t('trip.wait_free_left', { time: reading.freeLeft, defaultValue: 'Espera gratis: quedan {{time}}' })
       // Time past the free minutes, not an amount: the server also caps what it charges.
       : t('trip.wait_past_free', { count: reading.pastFreeMinutes, defaultValue: 'Pasado el tiempo gratis: {{count}} min' });
-  // The rule the server charges with (_wait_charge_for): at most `max` minutes, none with a cap of 0.
+  // The rule the server charges with (_wait_charge_for): at most `max` minutes, at the band's rate.
   const rule = reading.kind === 'pending'
     ? t('trip.wait_first_free', { minutes: freeMinutes, defaultValue: 'Los primeros {{minutes}} min son gratis' })
     : reading.kind === 'free'
-      ? max > 0
-        ? t('trip.wait_then_charged', { max, defaultValue: 'Después se cobra cada minuto, hasta {{max}} min' })
-        : t('trip.wait_not_charged_after', { defaultValue: 'Después la espera no se cobra' })
-      : max <= 0
+      ? notCharged
+        ? t('trip.wait_not_charged_after', { defaultValue: 'Después la espera no se cobra' })
+        : rate === null
+          ? t('trip.wait_then_may_charge', { max, defaultValue: 'Después la espera se puede cobrar, hasta {{max}} min' })
+          : t('trip.wait_then_charged', { max, defaultValue: 'Después se cobra cada minuto, hasta {{max}} min' })
+      : notCharged
         ? t('trip.wait_not_charged', { defaultValue: 'La espera no se cobra' })
         : reading.capReached
-          ? t('trip.wait_cap_reached', { max, defaultValue: 'Máximo alcanzado: se cobran {{max}} min' })
-          : t('trip.wait_charged_each', { max, defaultValue: 'Se cobra cada minuto, hasta {{max}} min' });
+          ? rate === null
+            ? t('trip.wait_cap_reached_unknown', { max, defaultValue: 'Máximo alcanzado: no se cobran más de {{max}} min' })
+            : t('trip.wait_cap_reached', { max, defaultValue: 'Máximo alcanzado: se cobran {{max}} min' })
+          : rate === null
+            ? t('trip.wait_may_charge', { max, defaultValue: 'La espera se puede cobrar, hasta {{max}} min' })
+            : t('trip.wait_charged_each', { max, defaultValue: 'Se cobra cada minuto, hasta {{max}} min' });
 
   return (
     <View

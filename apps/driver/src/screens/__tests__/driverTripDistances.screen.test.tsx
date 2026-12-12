@@ -811,6 +811,8 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
   });
 
   it('the wait box comes with the step, before driver_arrived_at, and keeps its rows when the count starts (point 13)', async () => {
+    // The service has a wait rate (00660 falls back to it without a pricing band); nothing else is set.
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ per_wait_minute_rate_cup: 79 }]));
     useLocationStore.setState({ ...PICKUP, heading: null });
     useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { driver_arrived_at: null }) });
     await renderScreen(DriverTripView);
@@ -822,7 +824,7 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 60_000).toISOString() });
     await waitFor(() => expect(waitRows().time).toMatch(/^01:0\d$/), WAIT_MS);
     expect(Object.keys(waitRows()).sort()).toEqual(rows);
-    // Neither rule could be read here (the backend has no rows): the server's defaults, 5 free and 20 charged.
+    // No free minutes nor cap set here: the server's defaults, 5 free and 20 charged.
     expect(waitRows().rule).toBe(tr('trip.wait_then_charged', { ...D, max: 20 }));
 
     // Past the five free minutes: still the same rows.
@@ -849,7 +851,7 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
   it('the wait box says the server\'s rules: the service\'s free minutes, and the most minutes that are charged', async () => {
     // _wait_charge_for: the free minutes are the service's (service_type_configs.free_wait_minutes),
     // and the charged ones stop at max_billable_wait_minutes (00660).
-    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ free_wait_minutes: 3 }]));
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ free_wait_minutes: 3, per_wait_minute_rate_cup: 79 }]));
     backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: 10 }]));
     useLocationStore.setState({ ...PICKUP, heading: null });
     useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { driver_arrived_at: null }) });
@@ -865,6 +867,31 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 15 * 60_000 - 5_000).toISOString() });
     await waitFor(() => expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 12 })), WAIT_MS);
     expect(waitRows().rule).toBe(tr('trip.wait_cap_reached', { ...D, max: 10 }));
+  });
+
+  it('a wait the server charges nothing for (a 0 rate in the band it started in) is not shown as charged', async () => {
+    // _wait_charge_for multiplies the minutes by the band's rate: with 0 the charge is 0.
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ free_wait_minutes: 0, per_wait_minute_rate_cup: 79 }]));
+    backend.onPath('/rest/v1/pricing_rules', (req) => restRowsResponse(req, [
+      { per_wait_minute_rate_cup: 0, time_window_start: null, time_window_end: null, day_of_week: null },
+    ]));
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 10 * 60_000).toISOString() }) });
+    await renderScreen(DriverTripView);
+
+    await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_not_charged', D)), WAIT_MS);
+    expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 10 }));
+    expect(screenText()).not.toContain(tr('trip.wait_charged_each', { ...D, max: 20 }));
+  });
+
+  it('when the wait rate could not be read, the box does not promise a charge', async () => {
+    backend.onPath('/rest/v1/pricing_rules', () => { throw new TypeError('Network request failed'); });
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ per_wait_minute_rate_cup: 79 }]));
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 8 * 60_000).toISOString() }) });
+    await renderScreen(DriverTripView);
+
+    await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_may_charge', { ...D, max: 20 })), WAIT_MS);
   });
 
   it('during the ride, near the destination without stops, «Cancelar viaje» still offers to finish the ride', async () => {

@@ -1133,11 +1133,7 @@ export function DriverTripView() {
                   below it under the driver's finger (TG-96 point 13). */}
               {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer
-                    arrivedAt={activeTrip.driver_arrived_at}
-                    freeMinutes={waitRules.freeMinutes}
-                    maxBillableMinutes={waitRules.maxBillableMinutes}
-                  />
+                  <WaitTimer arrivedAt={activeTrip.driver_arrived_at} rules={waitRules} />
                 </View>
               ) : null}
             </>
