@@ -946,6 +946,7 @@
   },
 
   "corporate": {
+    "request_phone_invalid": "Digite um celular cubano: 8 dígitos começando com 5 ou 6.",
     "title": "Conta Corporativa",
     "personal": "Pessoal",
     "company_label": "Empresa",

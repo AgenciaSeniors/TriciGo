@@ -946,6 +946,7 @@
   },
 
   "corporate": {
+    "request_phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6.",
     "title": "Corporate Account",
     "personal": "Personal",
     "company_label": "Company",

@@ -12,8 +12,9 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { useAuthStore } from '@/stores/auth.store';
-import { corporateService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { corporateService, type CorporatePreferredPayment } from '@tricigo/api';
+import { useTranslation } from '@tricigo/i18n';
+import { getErrorMessage, isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
 
 const SECTORS = [
   { id: 'tourism', label: 'Turismo' },
@@ -32,11 +33,12 @@ const SIZE_RANGES = [
   { id: '200+', label: '200+' },
 ];
 
-const PAYMENT_OPTIONS: Array<{ id: 'cash' | 'tricicoin' | 'mixed' | 'card'; label: string }> = [
+// No card option: a company ride always bills the company's corporate_cash
+// wallet (00625), so "card" was never a way to pay (TG-134).
+const PAYMENT_OPTIONS: Array<{ id: CorporatePreferredPayment; label: string }> = [
   { id: 'cash', label: 'Efectivo' },
   { id: 'tricicoin', label: 'TriciCoin' },
   { id: 'mixed', label: 'Mixto' },
-  { id: 'card', label: 'Tarjeta' },
 ];
 
 interface Props {
@@ -45,6 +47,7 @@ interface Props {
 }
 
 export default function CorporateRequestForm({ onSubmitted, initialError }: Props) {
+  const { t } = useTranslation('rider');
   const userId = useAuthStore((s) => s.user?.id);
 
   const [name, setName] = useState('');
@@ -57,20 +60,23 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
   const [estimatedRides, setEstimatedRides] = useState('');
   const [hoursStart, setHoursStart] = useState('');
   const [hoursEnd, setHoursEnd] = useState('');
-  const [payment, setPayment] = useState<'cash' | 'tricicoin' | 'mixed' | 'card' | ''>('');
+  const [payment, setPayment] = useState<CorporatePreferredPayment | ''>('');
   const [requiresInvoice, setRequiresInvoice] = useState(false);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const canSubmit = !!name.trim() && !!contactPhone.trim() && !!sector && !!size && !submitting;
+  // Same rule as the web form (#1401): a Cuban mobile, sent in E.164.
+  const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
+  const canSubmit =
+    !!name.trim() && !!contactPhone.trim() && !phoneInvalid && !!sector && !!size && !submitting;
 
   const handleSubmit = async () => {
-    if (!userId) return;
+    if (!userId || !canSubmit) return;
     setSubmitting(true);
     try {
       await corporateService.submitClientRequest({
         name: name.trim(),
-        contact_phone: contactPhone.trim(),
+        contact_phone: normalizeCubanPhone(contactPhone.trim()),
         contact_email: contactEmail.trim() || undefined,
         tax_id: taxId.trim() || undefined,
         created_by: userId,
@@ -154,6 +160,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
           onChangeText={setContactPhone}
           keyboardType="phone-pad"
           placeholder="+53 5XXXXXXX o 6XXXXXXX"
+          error={phoneInvalid ? t('corporate.request_phone_invalid') : undefined}
         />
         <View className="h-3" />
         <Input
