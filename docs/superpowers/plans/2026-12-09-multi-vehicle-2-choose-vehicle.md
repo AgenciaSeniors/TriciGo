@@ -214,7 +214,7 @@ Every screen that shows vehicles refreshes on focus (`useRefreshOnFocus`, the st
 
 ### Task 8: Rehearsal in prod, rolled back
 
-- [ ] **Step 1: The probe** (one `execute_sql`, all inside a `DO` that ends in `RAISE EXCEPTION` with the results, so nothing stays): read the migration text from the commit with `net.http_get` (`raw.githubusercontent.com`, the branch's sha), check its md5 against the file's, `EXECUTE` it, and then, as the QA accounts (QA Moto `2cde9fb0…` / user `defc7431…`, QA Auto `2d148ee0…` / user `49d106b1…`, an active admin read from `users`):
+- [x] **Step 1: The probe** (one `DO` that ends in `RAISE EXCEPTION` with the results, so nothing stays). The repository is private now, so it cannot read the migration from `raw.githubusercontent.com`: `supabase/tests/00745/make-prod-probe.py` puts the migration text in, with its md5, which the probe checks before it `EXECUTE`s it. `prod-probe-local.sh` runs it on the scaffold (32 checks; the dispatch checks and the push recipient need prod). Then, and then, as the QA accounts (QA Moto `2cde9fb0…` / user `defc7431…`, QA Auto `2d148ee0…` / user `49d106b1…`, an active admin read from `users`):
   - the backfill numbers (removed, approved, "Sin chapa", unconfirmed shared plates) against query (e);
   - QA Moto adds an auto with QA Auto's plate: pending, not chosen; QA Auto's user gets the plate notice (in `net.http_request_queue`);
   - without documents the approval is `vehicle_documents_missing`; with them the admin approves it;
@@ -222,7 +222,9 @@ Every screen that shows vehicles refreshes on focus (`useRefreshOnFocus`, the st
   - QA Auto online with a confirmed plate: QA Moto going online with the auto is `vehicle_in_use_elsewhere`; with QA Moto online on the auto before its plate is confirmed, the confirmation is `plate_in_use_elsewhere`;
   - a second `EXECUTE` of the migration changes no row (the md5 of `vehicles`, `driver_documents` and `admin_actions` before and after);
   - QA Moto chooses the moto again and goes online.
-- [ ] **Step 2: Run it and read the result.** Every line as expected, and afterwards the three md5 of query (b) unchanged (nothing stayed).
+- [x] **Step 2: Run it and read the result.** Every line as expected, and afterwards the three md5 of query (b) unchanged (nothing stayed).
+  On 2026-12-12, from the SQL Editor (no Supabase MCP in that session, and the CLI's direct Postgres connection does not get through from Luis's network): `PROBE 00745 OK: 0 of 37 checks failed`. The backfill gave what query (e) said (16 removed, 663 approved, 128 "Sin chapa"), plus 529 confirmed plates and 14 approved vehicles whose real plate another account shares (they wait in the panel's queue for a confirmation). A second application changed no row. The pending offers of the vehicle change were not probed (no ride is created in prod; T6 covers them). The migration took **4.6 s** inside the probe, against 27 ms on the scaffold: for that long it holds `vehicles` and keeps `driver_profiles` from changing, so heartbeats and drivers going online wait about 5 s (under the API's 8 s). Apply it at a quiet hour. Afterwards prod had the guard of before (`e73b942b…`), no `review_status` column, no `vehicle_review_notes` and one vehicle with QA Auto's plate: nothing stayed.
+  Before building a new probe, check that the drivers in it are still the QA accounts, approved and offline: the probe stops (`PROBE 00745 STOP`) if not.
 
 ### Task 9: PR, apply, merge, document
 
