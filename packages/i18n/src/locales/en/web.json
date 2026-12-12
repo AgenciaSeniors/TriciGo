@@ -1120,5 +1120,12 @@
     "tip_custom_placeholder": "Enter an amount in TriciCoin",
     "tip_send": "Send",
     "tip_preview": "= {{amount}}"
+  },
+  "corporate_request": {
+    "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6."
+  },
+  "driver_landing": {
+    "store_play": "TriciGo Conductor on Google Play",
+    "store_apple": "TriciGo Conductor on the App Store"
   }
 }
