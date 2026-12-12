@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { removePushTokenBeforeLogout } from './useNotifications';
 import { authService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -14,6 +15,9 @@ import { useNotificationStore } from '@/stores/notification.store';
  * `apps/client/app/_layout.tsx` (line 144-147) sees `!isAuthenticated`
  * and redirects to `/(auth)/login` automatically — no `router.replace`
  * needed at the call site.
+ *
+ * First removes this phone's push token within a 3-second best-effort budget,
+ * while the session still permits the delete. Notification preferences persist.
  *
  * Resets, in order:
  *   1. Supabase auth session via `authService.signOut()`. Best-effort:
@@ -42,6 +46,7 @@ export function useLogout() {
   const resetNotifications = useNotificationStore((s) => s.reset);
 
   return useCallback(async () => {
+    await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
     try {
       await authService.signOut();
     } catch {

@@ -9,6 +9,7 @@ import { Avatar } from '@tricigo/ui/Avatar';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout } from '@/hooks/useNotifications';
 import { authService, useFeatureFlag } from '@tricigo/api';
 import { realEmail, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
@@ -59,9 +60,10 @@ function WebProfileScreen() {
   const doLogout = async () => {
     setLoggingOut(true);
     try {
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOut();
       await AsyncStorage.multiRemove([
-        '@tricigo/notifications_enabled', '@tricigo/sms_enabled',
+        '@tricigo/sms_enabled',
         '@tricigo/notification_pref_ride_updates', '@tricigo/notification_pref_promotions',
         '@tricigo/notification_pref_chat', '@tricigo/notification_pref_payment',
         '@tricigo/notification_permission_shown', '@tricigo/recent_addresses',
@@ -260,10 +262,10 @@ function NativeProfileScreen() {
   const doLogout = async () => {
     setLoggingOut(true);
     try {
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOut();
       // Clear sensitive data from AsyncStorage
       const keysToRemove = [
-        '@tricigo/notifications_enabled',
         '@tricigo/sms_enabled',
         '@tricigo/notification_pref_ride_updates',
         '@tricigo/notification_pref_promotions',

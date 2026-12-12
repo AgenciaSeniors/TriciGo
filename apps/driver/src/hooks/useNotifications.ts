@@ -316,8 +316,10 @@ export async function switchNotificationsOn(): Promise<void> {
  * After a registration lands: if the switch was turned off meanwhile, its delete
  * may have run before this write, so take the token back out. Never throws.
  */
-async function settleRegistration(userId: string, token: string): Promise<void> {
-  if (!(await notificationsSwitchedOff())) {
+async function settleRegistration(userId: string, token: string, generation: number): Promise<void> {
+  const switchedOff = await notificationsSwitchedOff();
+  if (notificationService.pushRegistrationGeneration(userId) !== generation) return;
+  if (!switchedOff) {
     registeredFor = userId;
     return;
   }
@@ -336,14 +338,25 @@ async function settleRegistration(userId: string, token: string): Promise<void> 
  * delete lands, its registration may have landed first: this puts the token back.
  */
 export async function unregisterPushTokenForUser(userId: string): Promise<void> {
+  const generation = notificationService.pushRegistrationGeneration(userId);
+  if (generation === null) return;
   registeredFor = null;
   // Through the proxy when Expo will not answer this phone: otherwise the
   // token cannot be resolved, the row is never deleted, and the person
   // keeps receiving pushes after switching them off.
   const token = await resolveExpoPushToken();
-  if (!token) return;
+  if (!token || notificationService.pushRegistrationGeneration(userId) !== generation) return;
   await notificationService.removePushToken(userId, token);
-  if (!(await notificationsSwitchedOff())) await registerPushTokenForUser(userId);
+  if (!(await notificationsSwitchedOff()) && notificationService.pushRegistrationGeneration(userId) === generation) {
+    await registerPushTokenForUser(userId);
+  }
+}
+
+/** Logout never changes the switch and never re-registers after deleting. */
+export async function removePushTokenBeforeLogout(userId: string | null | undefined): Promise<void> {
+  registeredFor = null;
+  if (!userId) return;
+  await notificationService.removeDevicePushTokenForLogout(userId, resolveExpoPushToken);
 }
 
 /** Outcome of a push-token registration attempt. */
@@ -375,6 +388,9 @@ export async function registerPushTokenForUser(
   userId: string,
   opts?: { promptIfNeeded?: boolean },
 ): Promise<PushRegistrationResult> {
+  const generation = notificationService.pushRegistrationGeneration(userId);
+  if (generation === null) return 'error';
+
   // Telemetry ONLY. Deliberately fire-and-forget and deliberately unable to
   // throw (see notificationService.recordPushRegistration): this function's
   // return value and timing must stay exactly what they were, or measuring the
@@ -463,15 +479,17 @@ export async function registerPushTokenForUser(
     }
     if (!tokenData) throw new Error('Expo push token unavailable after retries');
 
+    if (notificationService.pushRegistrationGeneration(userId) !== generation) return 'error';
     await notificationService.registerPushToken(
       userId,
       tokenData.data,
       Platform.OS,
     );
+    if (notificationService.pushRegistrationGeneration(userId) !== generation) return 'error';
     // 'via=' rides in detail rather than becoming a new `outcome` value: the
     // column has a CHECK and the driver_push_reachability view reads it.
     report('registered', via);
-    await settleRegistration(userId, tokenData.data);
+    await settleRegistration(userId, tokenData.data, generation);
     return 'registered';
   } catch (err) {
     registeredFor = null;
@@ -485,6 +503,7 @@ export function useNotificationSetup(userId: string | null | undefined) {
 
   useEffect(() => {
     if (!userId) return;
+    notificationService.resumePushRegistration(userId);
 
     let cancelled = false;
 

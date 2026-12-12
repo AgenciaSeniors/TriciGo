@@ -37,7 +37,7 @@ describe('notificationService', () => {
       const mockUpsertFn = vi.fn().mockResolvedValue({ error: null });
 
       mockFrom.mockReturnValueOnce({
-        upsert: mockUpsertFn,
+        upsert: (...args: unknown[]) => ({ abortSignal: () => mockUpsertFn(...args) }),
       });
 
       await notificationService.registerPushToken('user-1', 'ExponentPushToken[abc123]', 'android');
@@ -51,13 +51,59 @@ describe('notificationService', () => {
 
     it('throws on supabase error', async () => {
       mockFrom.mockReturnValueOnce({
-        upsert: vi.fn().mockResolvedValue({ error: { message: 'DB error', code: '23505' } }),
+        upsert: () => ({ abortSignal: vi.fn().mockResolvedValue({ error: { message: 'DB error', code: '23505' } }) }),
       });
 
       await expect(
         notificationService.registerPushToken('user-1', 'token', 'ios'),
       ).rejects.toEqual({ message: 'DB error', code: '23505' });
     });
+  });
+
+  it('aborts outstanding registration and logout deletion at the shared deadline', async () => {
+    vi.useFakeTimers();
+    const userId = 'logout-deadline';
+    let registrationSignal: AbortSignal | undefined;
+    let deletionSignal: AbortSignal | undefined;
+    mockFrom.mockReturnValue({
+      upsert: () => ({
+        abortSignal: (signal: AbortSignal) => {
+          registrationSignal = signal;
+          return new Promise((resolve) => signal.addEventListener('abort', () => resolve({ error: new Error('aborted') })));
+        },
+      }),
+      delete: () => ({ eq: () => ({ eq: () => ({
+        abortSignal: (signal: AbortSignal) => {
+          deletionSignal = signal;
+          return new Promise((resolve) => signal.addEventListener('abort', () => resolve({ error: new Error('aborted') })));
+        },
+      }) }) }),
+    });
+    try {
+      const registration = notificationService.registerPushToken(userId, 'token', 'android').catch(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      const pending = notificationService.removeDevicePushTokenForLogout(userId, async () => 'token');
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(registrationSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(registrationSignal?.aborted).toBe(true);
+      await registration;
+
+      // A later attempt with a known token reaches DELETE and aborts it too.
+      notificationService.resumePushRegistration(userId);
+      mockFrom.mockReturnValueOnce({ upsert: () => ({ abortSignal: async () => ({ error: null }) }) });
+      await notificationService.registerPushToken(userId, 'token', 'android');
+      const deleting = notificationService.removeDevicePushTokenForLogout(userId, async () => 'token');
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(deletionSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await deleting;
+      expect(deletionSignal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      mockFrom.mockReset();
+    }
   });
 
   describe('recordPushRegistration', () => {
@@ -166,7 +212,7 @@ describe('notificationService', () => {
   describe('removePushToken', () => {
     it('calls supabase delete with correct eq chain', async () => {
       const mockSecondEq = vi.fn().mockResolvedValue({ error: null });
-      const mockFirstEq = vi.fn(() => ({ eq: mockSecondEq }));
+      const mockFirstEq = vi.fn(() => ({ eq: (...args: unknown[]) => ({ abortSignal: () => mockSecondEq(...args) }) }));
       const mockDeleteFn = vi.fn(() => ({ eq: mockFirstEq }));
 
       mockFrom.mockReturnValueOnce({
@@ -185,7 +231,7 @@ describe('notificationService', () => {
       const mockSecondEq = vi.fn().mockResolvedValue({
         error: { message: 'Delete failed', code: '42P01' },
       });
-      const mockFirstEq = vi.fn(() => ({ eq: mockSecondEq }));
+      const mockFirstEq = vi.fn(() => ({ eq: (...args: unknown[]) => ({ abortSignal: () => mockSecondEq(...args) }) }));
       const mockDeleteFn = vi.fn(() => ({ eq: mockFirstEq }));
 
       mockFrom.mockReturnValueOnce({

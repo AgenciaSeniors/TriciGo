@@ -37,6 +37,7 @@ import { devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout } from '@/hooks/useNotifications';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
 
@@ -127,6 +128,7 @@ export default function DriverDevicesScreen() {
       // Global scope: this is the one action where the user explicitly
       // asked to end sessions everywhere. The plain `signOut()` is
       // local-only by design.
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOutAllDevices();
       reset();
       resetDriver();
