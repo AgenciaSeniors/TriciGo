@@ -148,7 +148,8 @@ BEGIN
     ('tg_ride_offer_refresh_acceptance', '3643ec69ce31c4bef3081e52fde629c4'), ('find_nearby_vehicles', '84b198263456992160212f951b8419d3'),
     ('admin_offer_ride_to_driver', 'acb8692ca5d6ea8cfe0211646996a9a7'), ('admin_assign_ride_to_driver', 'b74ff9ea6ab17c6aa64148297e64bcf3'),
     ('admin_incomplete_driver_signups', '8b9c5c6014c48768b51735b199d34d81'),
-    ('notify_offline_drivers_for_searching_rides', '169dbc8b959c8366565eca55a08ab6fc')) v(fn, want)
+    ('notify_offline_drivers_for_searching_rides', '169dbc8b959c8366565eca55a08ab6fc'),
+    ('get_cargo_vehicle_caps', 'e745bfcc0a1b490f412f4f8c8c3c01b7')) v(fn, want)
   LOOP
     IF (SELECT md5(prosrc) FROM pg_proc WHERE proname = r.fn AND pronamespace = 'public'::regnamespace) IS DISTINCT FROM r.want THEN
       RAISE EXCEPTION 'scaffold: % is not the production body', r.fn;

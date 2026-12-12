@@ -249,6 +249,26 @@ UPDATE public.vehicles SET is_active = false WHERE id = pg_temp.u(213);
 INSERT INTO public.vehicles (id, driver_id, type) VALUES (pg_temp.u(214), pg_temp.u(111), 'bicicleta');
 SELECT pg_temp.ok('A11 a second bicycle does not take the photo of the first vehicle', v = 'vehicle_photo_not_verified', v) FROM pg_temp.approve(111) v;
 
+-- ── What the delivery picker counts ──
+-- Driver 12: a test account with an approved bicycle. 92 is a rider with a test account.
+INSERT INTO public.users (id, role, is_test) VALUES (pg_temp.u(12), 'driver', true), (pg_temp.u(92), 'customer', true);
+INSERT INTO public.driver_profiles (id, user_id, current_location) VALUES (pg_temp.u(112), pg_temp.u(12), pg_temp.here());
+INSERT INTO public.vehicles (id, driver_id, type, max_cargo_weight_kg, accepted_cargo_categories)
+VALUES (pg_temp.u(215), pg_temp.u(112), 'bicicleta', 15, ARRAY['comida', 'documentos']);
+CREATE FUNCTION pg_temp.caps_for(p_user int) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM pg_temp.login(p_user);
+  SELECT string_agg(vehicle_type || ':' || available_count, ',' ORDER BY vehicle_type) INTO v FROM public.get_cargo_vehicle_caps();
+  PERFORM pg_temp.login(0);
+  RETURN COALESCE(v, '');
+END $$;
+SELECT pg_temp.ok('C1 a test rider counts only the test bicycle', v = 'bicicleta:1', v) FROM pg_temp.caps_for(92) v;
+SELECT pg_temp.ok('C2 a real rider counts only real drivers', v = (
+  SELECT string_agg(t || ':' || n, ',' ORDER BY t) FROM (
+    SELECT v.type::text t, count(*) n FROM public.vehicles v JOIN public.driver_profiles dp ON dp.id = v.driver_id JOIN public.users u ON u.id = dp.user_id
+     WHERE v.is_active AND v.accepts_cargo AND dp.status = 'approved' AND NOT u.is_test GROUP BY 1) x), v) FROM pg_temp.caps_for(90) v;
+
 -- ── Incomplete sign-ups and the panel ──
 UPDATE public.driver_profiles SET status = 'pending_verification' WHERE id IN (pg_temp.u(108), pg_temp.u(109));
 SELECT pg_temp.try(format('UPDATE public.driver_profiles SET signup_vehicle_type = ''bicicleta'' WHERE id = %s RETURNING 1', pg_temp.q(108)));

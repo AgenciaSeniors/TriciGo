@@ -1,4 +1,4 @@
--- The twelve functions 00748 patches, as the migrations before it leave them. scaffold.sql checks
+-- The functions 00748 patches, as the migrations before it leave them. scaffold.sql checks
 -- each md5. Built from the production copies of earlier rehearsals (00683, 00714, 00726) and from
 -- the migrations that came after them.
 
@@ -1029,4 +1029,43 @@ BEGIN
    WHERE id = NEW.driver_profile_id;
   RETURN NEW;
 END;
+$function$;
+
+-- 00719 (cargo caps), copied from supabase/migrations/00719_cargo_caps_reachable_drivers.sql.
+CREATE OR REPLACE FUNCTION public.get_cargo_vehicle_caps()
+ RETURNS TABLE(vehicle_type text, max_weight_kg numeric, max_length_cm integer, max_width_cm integer, max_height_cm integer, accepted_categories text[], available_count integer)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+  -- 00644: what the delivery selector needs, per vehicle type. No plate, photo
+  -- or driver id.
+  -- 00719: only vehicles a real delivery can reach: an approved driver, not a
+  -- test account, who connected in the last 30 days.
+  WITH reachable AS (
+    SELECT v.type, v.max_cargo_weight_kg, v.max_cargo_length_cm, v.max_cargo_width_cm,
+           v.max_cargo_height_cm, v.accepted_cargo_categories
+    FROM vehicles v
+    JOIN driver_profiles dp ON dp.id = v.driver_id
+    JOIN users u ON u.id = dp.user_id
+    WHERE v.is_active AND v.accepts_cargo
+      AND dp.status = 'approved'
+      AND dp.last_heartbeat_at > now() - interval '30 days'
+      AND NOT u.is_test
+  )
+  SELECT
+    r.type::text,
+    max(r.max_cargo_weight_kg),
+    max(r.max_cargo_length_cm),
+    max(r.max_cargo_width_cm),
+    max(r.max_cargo_height_cm),
+    COALESCE((
+      SELECT array_agg(DISTINCT c ORDER BY c)
+      FROM reachable r2, unnest(r2.accepted_cargo_categories) c
+      WHERE r2.type = r.type
+    ), '{}'::text[]),
+    count(*)::integer
+  FROM reachable r
+  GROUP BY r.type
+  ORDER BY r.type;
 $function$;

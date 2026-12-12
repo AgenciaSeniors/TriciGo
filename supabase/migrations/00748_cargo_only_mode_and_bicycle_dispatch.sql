@@ -418,6 +418,15 @@ $p$      AND (NOT v_group.is_cargo OR v.accepts_cargo = true)  -- 00716
       AND (v_group.is_cargo OR NOT dp.cargo_only)  -- 00748
 $p$]);
 
+-- What the delivery picker counts: the drivers dispatch can pair with the caller (00685: test with
+-- test, real with real). A rider with a test account sees the test bicycles, so the bicycle can be
+-- tried before it opens to everyone; a real rider sees what he saw before.
+SELECT pg_temp.m00748_patch('public.get_cargo_vehicle_caps()', 'e745bfcc0a1b490f412f4f8c8c3c01b7', 'ddfe192637272c9df483cdf663eff991', ARRAY[
+$p$      AND NOT u.is_test
+$p$,
+$p$      AND u.is_test = COALESCE((SELECT cu.is_test FROM users cu WHERE cu.id = auth.uid()), false)  -- 00748
+$p$]);
+
 SELECT pg_temp.m00748_patch('public._reclaim_released_ride(uuid)', '638c90286e1a40992a3e236014a0bf24', '70f08ee34eeab040a53524c41b66a55a', ARRAY[
 $p$  IF NOT FOUND OR v_ride.status <> 'searching' OR v_ride.driver_id IS NOT NULL THEN
     RETURN NULL;
