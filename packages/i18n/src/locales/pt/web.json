@@ -524,6 +524,7 @@
     "error_incomplete": "Dados da viagem incompletos. Verifique a origem e o destino.",
     "swap_aria": "Inverter origem e destino",
     "map_reset_aria": "Reiniciar a seleção no mapa",
+    "map_unavailable_browser": "Não conseguimos mostrar o mapa neste navegador. Você ainda pode digitar a origem e o destino.",
     "stop_number": "Parada {{n}}:",
     "remove_stop_aria": "Remover parada {{n}}",
     "phone_placeholder": "+53 5XXXXXXX ou 6XXXXXXX",

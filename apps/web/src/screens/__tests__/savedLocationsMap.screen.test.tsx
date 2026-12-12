@@ -38,7 +38,7 @@ vi.mock('mapbox-gl', () => {
   }
   class NavigationControl {}
   class LngLatBounds { extend() { return this; } }
-  return { default: { accessToken: '', Map: FakeMap, Popup, Marker, NavigationControl, LngLatBounds } };
+  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Popup, Marker, NavigationControl, LngLatBounds } };
 });
 
 import SavedLocationsMap from '@/app/profile/saved-locations/SavedLocationsMap';
