@@ -8,7 +8,7 @@ import { Input } from '@tricigo/ui/Input';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
-import { formatTRC, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, formatTRC, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
@@ -28,15 +28,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide, EmployeeReport } from '@tricigo/types';
 
-const ALL_SERVICE_TYPES = [
-  'triciclo_basico', 'triciclo_premium', 'triciclo_cargo',
-  'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria',
-] as const;
-
 const SERVICE_LABELS: Record<string, string> = {
   triciclo_basico: 'Triciclo Básico',
   triciclo_premium: 'Triciclo Premium',
-  triciclo_cargo: 'Triciclo Cargo',
   moto_standard: 'Moto',
   auto_standard: 'Auto',
   auto_confort: 'Confort',
@@ -470,7 +464,7 @@ export default function CorporateProfileScreen() {
       setPolicyForm({
         monthly_budget_trc: acc.monthly_budget_trc,
         per_ride_cap_trc: acc.per_ride_cap_trc,
-        allowed_service_types: [...acc.allowed_service_types],
+        allowed_service_types: corporateAllowedKinds(acc.allowed_service_types),
         allowed_hours_start: acc.allowed_hours_start ?? '',
         allowed_hours_end: acc.allowed_hours_end ?? '',
       });
@@ -669,7 +663,9 @@ export default function CorporateProfileScreen() {
               <Text variant="caption" color="secondary">
                 {t('corporate.allowed_services', { defaultValue: 'Servicios permitidos' })}
               </Text>
-              <Text variant="body">{acc.allowed_service_types.join(', ')}</Text>
+              <Text variant="body">
+                {corporateAllowedKinds(acc.allowed_service_types).map((svc) => SERVICE_LABELS[svc] || svc).join(', ')}
+              </Text>
             </View>
           )}
 
@@ -802,7 +798,7 @@ export default function CorporateProfileScreen() {
                     {t('corporate.allowed_services_label', { defaultValue: 'Servicios permitidos' })}
                   </Text>
                   <View className="flex-row flex-wrap gap-2 mb-3">
-                    {ALL_SERVICE_TYPES.map((svc) => {
+                    {CORPORATE_RIDE_KINDS.map((svc) => {
                       const selected = policyForm.allowed_service_types.includes(svc);
                       return (
                         <Pressable
@@ -936,7 +932,7 @@ export default function CorporateProfileScreen() {
                             {corporateBalance !== null && (
                               <View className="items-end">
                                 <Text variant="caption" color="secondary">
-                                  {t('corporate.billing_balance', { defaultValue: 'Balance corporativo' })}
+                                  {t('corporate.billing_balance', { defaultValue: 'Saldo corporativo' })}
                                 </Text>
                                 <Text variant="body" className="font-semibold">{formatTRC(corporateBalance)}</Text>
                               </View>

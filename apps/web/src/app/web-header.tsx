@@ -1,13 +1,59 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type CSSProperties } from 'react';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, notificationService, useFeatureFlag } from '@tricigo/api';
 import { realEmail } from '@tricigo/utils';
 import type { User } from '@supabase/supabase-js';
 import { subscribeToTheme, toggleTheme } from '@/lib/webTheme';
+
+interface NavLink {
+  href: string;
+  label: string;
+  /** False for a link that shares its page with another one, so only that one lights up. */
+  highlight?: boolean;
+}
+
+/**
+ * A row of the phone menu: at least 48 px tall, so it is easy to hit with a
+ * thumb (TG-135, F08: the links without a session were 18 px tall).
+ */
+function menuRowStyle(active: boolean): CSSProperties {
+  return {
+    color: active ? 'var(--primary)' : 'var(--text-primary)',
+    textDecoration: 'none',
+    fontWeight: active ? 600 : 500,
+    fontSize: 'var(--text-md)',
+    minHeight: 48,
+    padding: '0 0.5rem',
+    borderRadius: 'var(--radius-sm)',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.5rem',
+    transition: 'background var(--transition-fast)',
+    background: active ? 'var(--primary-alpha-10)' : 'transparent',
+  };
+}
+
+/** «Pedir viaje» at the top of the phone menu: the main action, as a full-width button. */
+const MENU_BOOK_STYLE: CSSProperties = {
+  minHeight: 48,
+  width: '100%',
+  padding: '0 1rem',
+  marginBottom: '0.5rem',
+  textDecoration: 'none',
+};
+
+const MENU_GROUP_TITLE_STYLE: CSSProperties = {
+  fontSize: 'var(--text-xs)',
+  fontWeight: 700,
+  textTransform: 'uppercase',
+  letterSpacing: '0.05em',
+  color: 'var(--text-tertiary)',
+  padding: '0.5rem 0.5rem 0.25rem',
+};
 
 export function WebHeader() {
   const { t } = useTranslation('web');
@@ -111,9 +157,11 @@ export function WebHeader() {
       <span
         className="badge-pulse"
         style={{
-          position: isSm ? 'absolute' : 'static',
+          // In the text flow, raised a little: placed with `absolute` it
+          // covered the end of «Notificaciones» (TG-135, V38).
+          position: isSm ? 'relative' : 'static',
           top: isSm ? -6 : undefined,
-          right: isSm ? -10 : undefined,
+          marginLeft: isSm ? 2 : undefined,
           minWidth: isSm ? 16 : 18,
           height: isSm ? 16 : 18,
           borderRadius: 'var(--radius-full)',
@@ -141,12 +189,29 @@ export function WebHeader() {
     );
   }
 
+  const isActive = (l: NavLink) => l.highlight !== false && pathname.startsWith(l.href);
+
+  /** «Pedir viaje», first in every menu (TG-135, F08 and F09). /book sends a visitor without a session to the login. */
+  const bookLink: NavLink = { href: '/book', label: t('nav.book_ride') };
+
+  function MenuBookButton() {
+    return (
+      <a href={bookLink.href} className="btn-base btn-primary-solid" style={MENU_BOOK_STYLE}>
+        {bookLink.label}
+      </a>
+    );
+  }
+
   function AuthNav({ mobile }: { mobile?: boolean }) {
     if (isLoading) return null;
 
     if (isAuthenticated) {
-      const links = [
-        ...(rechargeOn ? [{ href: '/recargar', label: t('recharge.nav') }] : []),
+      const links: NavLink[] = [
+        bookLink,
+        // With a session, «Recargar» tops up the person's own wallet. /recargar
+        // is the form for topping up a relative (TG-135, F10). «Créditos»
+        // opens the same page and is the one that lights up there.
+        ...(rechargeOn ? [{ href: '/wallet', label: t('recharge.nav'), highlight: false }] : []),
         { href: '/rides', label: t('nav.rides') },
         { href: '/wallet', label: t('nav.wallet') },
         { href: '/notifications', label: t('nav.notifications') },
@@ -156,24 +221,9 @@ export function WebHeader() {
       if (mobile) {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-            {links.map((l) => (
-              <a
-                key={l.href}
-                href={l.href}
-                style={{
-                  color: pathname.startsWith(l.href) ? 'var(--primary)' : 'var(--text-primary)',
-                  textDecoration: 'none',
-                  fontWeight: pathname.startsWith(l.href) ? 600 : 500,
-                  fontSize: 'var(--text-md)',
-                  padding: '0.75rem 0.5rem',
-                  borderRadius: 'var(--radius-sm)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  transition: 'background var(--transition-fast)',
-                  background: pathname.startsWith(l.href) ? 'var(--primary-alpha-10)' : 'transparent',
-                }}
-              >
+            <MenuBookButton />
+            {links.slice(1).map((l) => (
+              <a key={`${l.href}-${l.label}`} href={l.href} style={menuRowStyle(isActive(l))}>
                 {l.label}
                 {l.href === '/notifications' && <NotificationBadge size="md" />}
               </a>
@@ -186,17 +236,31 @@ export function WebHeader() {
               marginTop: '0.5rem',
               borderTop: '1px solid var(--border-light)',
             }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: '50%',
-                background: 'var(--gradient-primary)', color: 'white',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: '0.85rem', fontWeight: 700, overflow: 'hidden',
-              }}>
-                {avatarUrl ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : initial}
-              </div>
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', flex: 1, fontWeight: 500 }}>
-                {user?.user_metadata?.full_name || realEmail(user?.email) || user?.phone}
-              </span>
+              <a
+                href="/profile"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: 48,
+                  textDecoration: 'none',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <span style={{
+                  width: 36, height: 36, borderRadius: '50%', flexShrink: 0,
+                  background: 'var(--gradient-primary)', color: 'white',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: '0.85rem', fontWeight: 700, overflow: 'hidden',
+                }}>
+                  {avatarUrl ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : initial}
+                </span>
+                <span style={{ fontSize: 'var(--text-sm)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {user?.user_metadata?.full_name || realEmail(user?.email) || user?.phone}
+                </span>
+              </a>
               <button
                 onClick={signOut}
                 aria-label={t('nav.logout')}
@@ -219,18 +283,21 @@ export function WebHeader() {
         );
       }
 
+      // No «Salir» here: next to the avatar it signed out in one tap. It is in
+      // the profile («Cerrar sesión»), which the avatar opens (TG-135, F12).
       return (
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
           {links.map((l) => (
             <a
-              key={l.href}
+              key={`${l.href}-${l.label}`}
               href={l.href}
               className="nav-link-animated"
               style={{
-                color: pathname.startsWith(l.href) ? 'var(--primary)' : undefined,
+                color: isActive(l) ? 'var(--primary)' : undefined,
                 position: 'relative',
-                fontWeight: pathname.startsWith(l.href) ? 600 : undefined,
+                fontWeight: isActive(l) ? 600 : undefined,
                 fontSize: 'var(--text-base)',
+                whiteSpace: 'nowrap',
               }}
               aria-label={l.label}
             >
@@ -238,33 +305,50 @@ export function WebHeader() {
               {l.href === '/notifications' && <NotificationBadge />}
             </a>
           ))}
-          <div style={{
-            width: 34, height: 34, borderRadius: '50%',
-            background: 'var(--gradient-primary)', color: 'white',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '0.8rem', fontWeight: 700, overflow: 'hidden',
-            boxShadow: 'var(--shadow-sm)',
-          }} aria-label="Avatar de usuario">
-            {avatarUrl ? <img src={avatarUrl} alt="Foto de perfil" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : initial}
-          </div>
-          <button
-            onClick={signOut}
-            aria-label={t('nav.logout')}
+          <a
+            href="/profile"
+            aria-label={t('nav.profile')}
+            title={t('nav.profile')}
             style={{
-              background: 'none',
-              border: '1px solid var(--border)',
-              padding: '0.35rem 0.75rem',
-              borderRadius: 'var(--radius-sm)',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              fontSize: 'var(--text-xs)',
-              fontWeight: 500,
-              fontFamily: 'inherit',
-              transition: 'all var(--transition-fast)',
+              width: 34, height: 34, borderRadius: '50%', flexShrink: 0,
+              background: 'var(--gradient-primary)', color: 'white',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '0.8rem', fontWeight: 700, overflow: 'hidden',
+              boxShadow: 'var(--shadow-sm)',
+              textDecoration: 'none',
             }}
           >
-            {t('nav.logout')}
-          </button>
+            {avatarUrl ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : initial}
+          </a>
+        </div>
+      );
+    }
+
+    if (mobile) {
+      // TG-135, F08: «Pedir viaje», the services and Empresas, and rows a thumb can hit.
+      const services: NavLink[] = [
+        { href: '/triciclo', label: t('home.service_triciclo') },
+        { href: '/moto', label: t('home.service_moto') },
+        { href: '/auto', label: t('home.service_auto') },
+        { href: '/mensajeria', label: t('home.service_mensajeria') },
+      ];
+      const more: NavLink[] = [
+        { href: '/conductores', label: t('nav.drivers') },
+        { href: '/empresas', label: t('nav.business') },
+        ...(rechargeOn ? [{ href: '/recargar', label: t('recharge.nav') }] : []),
+        { href: '/blog', label: t('nav.blog') },
+      ];
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+          <MenuBookButton />
+          <div style={MENU_GROUP_TITLE_STYLE}>{t('nav.services')}</div>
+          {services.map((l) => (
+            <a key={l.href} href={l.href} style={menuRowStyle(isActive(l))}>{l.label}</a>
+          ))}
+          <div style={{ borderTop: '1px solid var(--border-light)', margin: '0.5rem 0' }} />
+          {more.map((l) => (
+            <a key={l.href} href={l.href} style={menuRowStyle(isActive(l))}>{l.label}</a>
+          ))}
         </div>
       );
     }
@@ -272,7 +356,7 @@ export function WebHeader() {
     return (
       <>
         {rechargeOn && <a href="/recargar" className="nav-link-animated" style={{ fontSize: 'var(--text-base)' }}>{t('recharge.nav')}</a>}
-        <a href="/#conductores" className="nav-link-animated" style={{ fontSize: 'var(--text-base)' }}>{t('nav.drivers', { defaultValue: 'Conductores' })}</a>
+        <a href="/conductores" className="nav-link-animated" style={{ fontSize: 'var(--text-base)' }}>{t('nav.drivers')}</a>
         <a href="/blog" className="nav-link-animated" style={{ fontSize: 'var(--text-base)' }}>{t('nav.blog')}</a>
       </>
     );
@@ -280,7 +364,9 @@ export function WebHeader() {
 
   return (
     <header
-      className="header-glass"
+      // With a session the links need more room: globals.css keeps the phone
+      // menu up to 900 px for header-signed-in (review of #1406, R2).
+      className={isAuthenticated ? 'header-glass header-signed-in' : 'header-glass'}
       style={{ position: 'sticky', top: 0, zIndex: 50 }}
     >
       <div className="header-bar" style={{

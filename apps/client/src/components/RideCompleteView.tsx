@@ -749,7 +749,7 @@ export function RideCompleteView() {
               Toast.show({
                 type: 'info',
                 text1: t('ride.skip_confirm_title', { defaultValue: '¿Saltar calificación?' }),
-                text2: t('ride.skip_confirm_body', { defaultValue: 'Toca otra vez para descartar tu feedback.' }),
+                text2: t('ride.skip_confirm_body', { defaultValue: 'Toca este aviso para descartarla.' }),
                 visibilityTime: 3000,
                 onPress: () => { resetAll(); Toast.hide(); },
               });

@@ -16,7 +16,7 @@ import {
   tickOtpCountdown,
 } from '@tricigo/utils';
 import { PENDING_LOGIN_STORAGE_KEY, serializePendingLogin } from '@tricigo/utils/authCallback';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '../providers';
 import { registerWebLoginDevice } from '@/lib/webDevice';
 import { loginSubtitleKey, peekReturnTo, popReturnTo, rememberReturnTo } from '@/lib/loginReturn';

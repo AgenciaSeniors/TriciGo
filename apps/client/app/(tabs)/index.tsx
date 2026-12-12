@@ -13,7 +13,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText } from '@tricigo/utils';
+import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -22,7 +22,7 @@ import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooC
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService, serverNowMs } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -751,7 +751,8 @@ function WebHomeScreen() {
   const [centerAddressLoading, setCenterAddressLoading] = useState(false);
 
   // Derived
-  const selectedEstimate = serviceType === 'mensajeria' ? allEstimates[deliveryVehicle] : allEstimates[serviceType];
+  // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
+  const selectedEstimate = serviceType === 'mensajeria' ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[serviceType];
   const hasBothLocations = !!(pickup && dropoff);
 
   // Partner-place discount for this destination (00559). Display only: the
@@ -1007,9 +1008,9 @@ function WebHomeScreen() {
           dropoff_lng: dropoff.longitude,
         });
         setAllEstimates((prev) => ({ ...prev, [activeSlug]: reEstimated }));
-        freshEstimate = reEstimated;
+        freshEstimate = estimateForRideMode(reEstimated, serviceType === 'mensajeria') ?? reEstimated;
         const oldFare = selectedEstimate.estimated_fare_cup;
-        const newFare = reEstimated.estimated_fare_cup;
+        const newFare = freshEstimate.estimated_fare_cup;
         if (oldFare > 0 && Math.abs(newFare - oldFare) / oldFare > 0.05) {
           setError(`El precio se actualizó a ${newFare.toLocaleString()} CUP. Revisa y confirma de nuevo.`);
           setIsRequesting(false);
@@ -1375,7 +1376,7 @@ function WebHomeScreen() {
                 {WEB_SERVICES.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
                   const isMensajeria = svc.slug === 'mensajeria';
                   const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || isScheduled);
-                  const est = isMensajeria ? allEstimates[deliveryVehicle] : allEstimates[svc.slug];
+                  const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
                   const isSelected = serviceType === svc.slug;
                   const isLoadingEst = estimateLoading && !est;
 
@@ -1456,6 +1457,13 @@ function WebHomeScreen() {
                 })}
               </div>
             </div>
+
+            {/* 00725: a zone minimum (the airport) set this price: say so. */}
+            {selectedEstimate?.pricing_zone_name && (
+              <div style={{ margin: '-8px 0 16px', fontSize: 12, color: c.textMuted }}>
+                {t('ride.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
+              </div>
+            )}
 
             {/* ═══ Delivery form ═══ */}
             {serviceType === 'mensajeria' && (
@@ -3517,7 +3525,9 @@ function SelectingView({ openPicker }: {
     draft.serviceType === 'mensajeria' && draft.delivery.deliveryVehicleType
       ? deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)
       : draft.serviceType;
-  const selectedEstimate = allFareEstimates?.[selectedEstimateSlug] ?? null;
+  // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
+  const selectedEstimate =
+    estimateForRideMode(allFareEstimates?.[selectedEstimateSlug], draft.serviceType === 'mensajeria') ?? null;
 
   // 00665: validate the signup code's promotion without a tap, only for a
   // passenger ride the person pays (the rides the server applies it to). Same
@@ -4227,7 +4237,7 @@ function SelectingView({ openPicker }: {
               // plano): resuelve al slug del vehículo. Alinea con la web.
               const est =
                 slug === 'mensajeria' && draft.delivery.deliveryVehicleType
-                  ? allFareEstimates?.[deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)]
+                  ? estimateForRideMode(allFareEstimates?.[deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)], true)
                   : allFareEstimates?.[slug];
               const isSelected = draft.serviceType === slug;
               const eta = etaByVehicleType[slug === 'moto_deportiva' ? 'moto_standard' : slug];
@@ -4555,6 +4565,12 @@ function SelectingView({ openPicker }: {
                     {t('ride.cup_per_km', { amount: Math.round(selectedEstimate.estimated_fare_cup / (selectedEstimate.estimated_distance_m / 1000)), defaultValue: '{{amount}} CUP por km' })}
                   </Text>
                 )}
+                {/* 00725: a zone minimum (the airport) set this price: say so. */}
+                {selectedEstimate.pricing_zone_name ? (
+                  <Text variant="caption" color="secondary" style={{ marginTop: 4 }}>
+                    {t('ride.zone_min_fare_note', { zone: selectedEstimate.pricing_zone_name })}
+                  </Text>
+                ) : null}
                 {shareDiscountCup > 0 && (
                   <Text variant="caption" style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600' }}>
                     {t('ride.share_ride_toggle', { defaultValue: 'Compartir viaje' })} · −{formatCUP(shareDiscountCup)} (−{shareFreeSeats * SHARE_PCT}%)
@@ -5003,7 +5019,7 @@ function ReviewingView() {
               // Mensajería muestra el precio del vehículo elegido (alinea con la web).
               const est =
                 slug === 'mensajeria' && draft.delivery.deliveryVehicleType
-                  ? allFareEstimates?.[deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)]
+                  ? estimateForRideMode(allFareEstimates?.[deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)], true)
                   : allFareEstimates?.[slug];
               return (
                 <Pressable
@@ -5208,7 +5224,9 @@ function ReviewingView() {
                       : t('ride.discount', { defaultValue: 'Descuento' }))
                 : undefined}
               minFareApplied={fareEstimate.min_fare_applied}
-              minFareNote={fareEstimate.min_fare_applied ? t('ride.min_fare_note', { defaultValue: 'Se aplicó tarifa mínima' }) : undefined}
+              minFareNote={fareEstimate.pricing_zone_name
+                ? t('ride.zone_min_fare_note', { zone: fareEstimate.pricing_zone_name })
+                : fareEstimate.min_fare_applied ? t('ride.min_fare_note', { defaultValue: 'Se aplicó tarifa mínima' }) : undefined}
               fareRangeMinTrc={fareEstimate.fare_range_min_trc}
               fareRangeMaxTrc={fareEstimate.fare_range_max_trc}
               fareRangeLabel={t('ride.fare_range', { defaultValue: 'Rango estimado' })}
@@ -5579,7 +5597,8 @@ function SearchingView() {
     }
     const expiresMs = new Date(offerStats.earliest_expires_at).getTime();
     const tick = () => {
-      const remaining = Math.max(0, Math.ceil((expiresMs - Date.now()) / 1000));
+      // expires_at is the server's time: compare it with the server's clock (R9-04).
+      const remaining = Math.max(0, Math.ceil((expiresMs - serverNowMs()) / 1000));
       setOfferSecondsLeft(remaining);
     };
     tick();

@@ -5,7 +5,7 @@
 // the one the trusted contacts got by SMS) no longer opens.
 
 import { useEffect, useState } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 interface Props {
   shared: boolean;

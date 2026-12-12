@@ -21,6 +21,7 @@ import type {
   VehicleType,
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
+import { DRIVER_SIGNAL_MAX_AGE_MS } from '@tricigo/utils';
 import { applyRideListFilters, driverSearch, type RideListFilters } from './_search';
 
 /** Who canceled a ride: unknown is a canceler who is none of the others (00663). */
@@ -336,7 +337,12 @@ export const panelReadService = {
 
     const now = Date.now();
     const sevenDaysAgo = new Date(now - 7 * DAY_MS).toISOString();
-    if (filters.connection === 'online') query = query.eq('is_online', true);
+    // "Online now" needs a recent heartbeat too, as the home's count (get_admin_dashboard_metrics, 00737).
+    if (filters.connection === 'online') {
+      query = query
+        .eq('is_online', true)
+        .gte('last_heartbeat_at', new Date(now - DRIVER_SIGNAL_MAX_AGE_MS).toISOString());
+    }
     // last_heartbeat_at is never null on driver_profiles (measured 2026-11-27), so lt() misses nobody.
     if (filters.connection === 'active_7d') query = query.gte('last_heartbeat_at', sevenDaysAgo);
     if (filters.connection === 'inactive_7d') query = query.lt('last_heartbeat_at', sevenDaysAgo);
