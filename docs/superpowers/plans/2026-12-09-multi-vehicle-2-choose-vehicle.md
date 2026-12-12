@@ -99,8 +99,15 @@ SELECT mp.driver_profile_id, dp.is_online, v.type FROM moto_deportiva_pilots mp
 
 - [x] **Step 1: Worktree and branch.** `git -C C:/SENORES/TriciGo-actual/.claude/worktrees/multi-vehicle-2 status -sb` shows `feat/multi-vehicle-2`, created from `origin/master`. Before the first commit, `git merge --ff-only origin/master` if master moved (no review has happened yet, so updating the base is free; after the cross-review, master is merged in, never rebased).
 - [x] **Step 2: 00745 is still free.** The first verification command. Written as 00729 on 2026-12-09 (master's top was 00727, the open PRs reached 00728); renumbered to 00745 on 2026-12-10, when master had taken 00729 (#1405) and the open PRs reached 00739.
-- [ ] **Step 3: Delivery 1 is applied in prod** (query (d)). If not, stop: the migration refuses with "00713 is not applied".
-- [ ] **Step 4: The prod measurements** (queries (a), (b), (c), (e), (f)), written into the PR description. (b) has to give exactly the three md5 of the comments; if it does not, re-capture the live body into the scaffold and rewrite the patch before going on.
+- [x] **Step 3: Delivery 1 is applied in prod** (query (d)). If not, stop: the migration refuses with "00713 is not applied". On 2026-12-12 (d) gave `true, true, true` (`_vehicle_serves_ride`, `rides.vehicle_id`, `ride_offers.vehicle_id`).
+- [x] **Step 4: The prod measurements** (queries (a), (b), (c), (e), (f)), written into the PR description. (b) has to give exactly the three md5 of the comments; if it does not, re-capture the live body into the scaffold and rewrite the patch before going on. On 2026-12-12, from the SQL Editor (the CLI's direct Postgres connection does not get through from Luis's network, so the six queries went as one SELECT):
+  - (a) no driver with two active vehicles;
+  - (b) `tg_vehicles_client_guard` `e73b942b…`, `tg_driver_profiles_protect_admin_fields` `eb950c28…`, `_reclaim_released_ride` `638c9028…`: the three of git;
+  - (c) `v_admin_select r`, `v_insert a`, `v_select r`, `v_update w`;
+  - (e) 699 vehicles: 16 will be removed, 663 approved, 128 become "Sin chapa";
+  - (f) one pilot, whose chosen vehicle is a moto.
+
+  The same day, 00745 was still free (only #1459 has it; master's top is 00741, the open PRs reach 00744), and neither the migrations master added since the fork (00725, 00737) nor the open PRs (#1434, #1441, #1442, #1444) touch the three bodies.
 - [x] **Step 5: Dependencies.** `pnpm install --frozen-lockfile` once per worktree; `git checkout HEAD -- pnpm-lock.yaml` if it moved.
 - [x] **Step 6: Where the rehearsal runs.** WSL Ubuntu, Postgres 18 on `127.0.0.1:5433`, user `pgtest`, no PostGIS: the scaffold keeps the location columns as text, since no function the migration touches reads them. The CI runs Postgres 17 (the PostGIS image); the scaffold works on both. On 2026-12-09 the rehearsal ran from the repository: RED 20 failures, GREEN twice, CRLF, `negative.sh` 12, `race.sh` R1–R6, `reapply.sh` A1–A2.
 
