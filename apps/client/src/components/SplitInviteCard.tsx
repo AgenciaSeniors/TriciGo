@@ -20,15 +20,15 @@ interface SplitInviteCardProps {
 
 /**
  * What the guest pays, worked out like complete_ride_and_pay: the fare minus
- * the discount (00537), then ROUND(fare × share / 100). With a net estimate
- * in the invite, from that; without one, from the gross estimate.
+ * the discount (00537), then ROUND(fare × share / 100). Only from a net
+ * estimate: get_my_split_invites (00616) returns just the gross one, and an
+ * amount from it would be more than the guest pays whenever the ride has a
+ * promo. Without a net estimate the card shows the share and no amount.
  */
 function guestShareTrc(invite: SplitInvite): number | null {
   const ride = invite.rides;
-  if (!ride) return null;
-  const fareTrc = ride.discount_amount_cup != null
-    ? riderExpectedFareTrc(ride)
-    : ride.estimated_fare_trc;
+  if (!ride || ride.discount_amount_cup == null) return null;
+  const fareTrc = riderExpectedFareTrc(ride);
   return fareTrc ? splitAmountTrc(fareTrc, invite.share_pct) : null;
 }
 
@@ -161,6 +161,13 @@ function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
                 </Text>
               )}
             </View>
+            {estimatedShare == null && (
+              <Text variant="caption" color="secondary" className="-mt-2 mb-3">
+                {t('ride.split_invite_amount_at_end', {
+                  defaultValue: 'El monto final se calcula al terminar el viaje.',
+                })}
+              </Text>
+            )}
 
             <View className="flex-row gap-2">
               <View className="flex-1">

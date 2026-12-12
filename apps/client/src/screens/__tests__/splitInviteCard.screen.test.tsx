@@ -81,4 +81,14 @@ describe('split invite card: the guest amount (TG-84)', () => {
 
     expect(screenText()).toContain('~1,000 TRC');
   });
+
+  it('with only the gross estimate (00616 today), shows no amount, only the share and when it is worked out', async () => {
+    invitesAre([INVITE_ROW]);
+    await openCard();
+
+    const text = screenText();
+    expect(text).toMatch(/50\s?%/);
+    expect(text).not.toContain('TRC');
+    expect(text).toContain(tr('rider:ride.split_invite_amount_at_end'));
+  });
 });

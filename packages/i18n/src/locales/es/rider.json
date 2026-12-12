@@ -445,6 +445,7 @@
     "cancel_fee_driver_compensated": "El conductor recibirá una compensación por su tiempo",
     "split_fare": "Dividir tarifa",
     "split_your_share": "Tu parte",
+    "split_invite_amount_at_end": "El monto final se calcula al terminar el viaje.",
     "split_search_user": "Buscar por teléfono",
     "split_invite": "Invitar",
     "split_remove": "Quitar",

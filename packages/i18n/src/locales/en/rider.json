@@ -445,6 +445,7 @@
     "cancel_fee_driver_compensated": "The driver will receive compensation for their time",
     "split_fare": "Split fare",
     "split_your_share": "Your share",
+    "split_invite_amount_at_end": "The final amount is worked out when the ride ends.",
     "split_search_user": "Search by phone",
     "split_invite": "Invite",
     "split_remove": "Remove",
