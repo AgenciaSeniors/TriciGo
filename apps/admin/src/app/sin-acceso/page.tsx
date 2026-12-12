@@ -6,6 +6,7 @@ import { LogOut, ShieldAlert } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { maskedEmailParam, noAccessReason } from '@tricigo/utils/teamInvitation';
 import { createBrowserClient } from '@/lib/supabase-server';
+import { signedInPanelHome } from '@/lib/panelAccountHome';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
 import {
   AuthAlert,
@@ -20,7 +21,8 @@ import { authErrorKey, type AuthErrorKey } from '@/components/auth/authErrors';
 /**
  * Where the panel sends a signed-in account that has no panel role (00661), with
  * the reason: no invitation, the invitation is for another address, it expired, etc.
- * Public on purpose (outside the middleware), so it never loops.
+ * Public on purpose (outside the middleware), so it never loops. Because it is public,
+ * it checks the account itself: one with a panel role goes to its home (TG-121).
  */
 function NoAccess() {
   const { t } = useTranslation('admin');
@@ -34,12 +36,30 @@ function NoAccess() {
   const [leaving, setLeaving] = useState<'google' | 'sign_out' | null>(null);
   const leavingRef = useRef(false);
   const [error, setError] = useState<AuthErrorKey | null>(null);
+  /** Until the role is read, nothing says "no access": the account may have it. */
+  const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    createBrowserClient()
-      .auth.getSession()
-      .then(({ data }) => setSignedInAs(data.session?.user.email ?? ''));
-  }, []);
+    let cancelled = false;
+    const supabase = createBrowserClient();
+    void (async () => {
+      const { data } = await supabase.auth.getSession();
+      if (cancelled) return;
+      setSignedInAs(data.session?.user.email ?? '');
+      const home = await signedInPanelHome(supabase);
+      if (cancelled) return;
+      if (home) {
+        router.replace(home);
+        return;
+      }
+      setChecked(true);
+    })().catch(() => {
+      if (!cancelled) setChecked(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   const signOut = async () => {
     if (leavingRef.current) return;
@@ -78,34 +98,34 @@ function NoAccess() {
     none: signedInAs
       ? t('no_access.none', {
           defaultValue:
-            'Entraste como {{account}}, y esa cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, entra con la cuenta de Google a la que llegó la invitación.',
+            'Entraste como {{account}}, y esa cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.',
           account: signedInAs,
         })
       : t('no_access.none_unknown', {
           defaultValue:
-            'Esta cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, entra con la cuenta de Google a la que llegó la invitación.',
+            'Esta cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.',
         }),
     wrong_account: !invited
       ? t('no_access.wrong_account_no_email', {
-          defaultValue: 'La invitación es para otra cuenta de Google. Entra con la cuenta a la que llegó la invitación.',
+          defaultValue: 'La invitación es para otra dirección. Abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.',
         })
       : signedInAs
       ? t('no_access.wrong_account', {
-          defaultValue: 'La invitación es para {{invited}}, pero entraste como {{account}}. Cierra sesión y entra con esa cuenta de Google.',
+          defaultValue: 'La invitación es para {{invited}}, pero entraste como {{account}}. Abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.',
           invited,
           account: signedInAs,
         })
       : t('no_access.wrong_account_unknown', {
-          defaultValue: 'La invitación es para {{invited}}, pero entraste con otra cuenta. Cierra sesión y entra con esa cuenta de Google.',
+          defaultValue: 'La invitación es para {{invited}}, pero entraste con otra cuenta. Abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.',
           invited,
         }),
     needs_google: invited
       ? t('no_access.needs_google', {
-          defaultValue: 'La invitación es para {{invited}}. Para aceptarla tienes que entrar con Google usando esa dirección.',
+          defaultValue: 'La invitación es para {{invited}}. Para aceptarla, abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.',
           invited,
         })
       : t('no_access.needs_google_no_email', {
-          defaultValue: 'Para aceptar la invitación tienes que entrar con Google, con la dirección a la que llegó.',
+          defaultValue: 'Para aceptar la invitación, abre su enlace y entra con la cuenta de Google de la dirección a la que llegó o con un código que te mandamos a ella.',
         }),
     expired: t('no_access.expired', { defaultValue: 'La invitación venció. Pídele a quien te invitó que te mande una nueva.' }),
     canceled: t('no_access.canceled', { defaultValue: 'La invitación fue cancelada. Si crees que es un error, pídele a quien te invitó una nueva.' }),
@@ -113,6 +133,17 @@ function NoAccess() {
     blocked: t('no_access.blocked', { defaultValue: 'Tu cuenta está bloqueada. Escribe a soporte@tricigo.com.' }),
     not_found: t('no_access.not_found', { defaultValue: 'No encontramos esa invitación. Revisa el enlace o pide uno nuevo.' }),
   };
+
+  if (!checked) {
+    return (
+      <AuthShell>
+        <p role="status" className="flex items-center gap-2.5 text-[15px] text-ink-muted">
+          <Spinner />
+          {t('no_access.checking', { defaultValue: 'Revisando tu cuenta…' })}
+        </p>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell

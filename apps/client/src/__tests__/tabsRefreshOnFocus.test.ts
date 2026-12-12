@@ -546,7 +546,10 @@ describe('TriciCoin (native) on focus', () => {
 
     expect(walletApi.getBalance).toHaveBeenCalledTimes(2);
     // Not the full-screen placeholder: the title and the old figure stay.
-    expect(screenText()).toContain('Créditos TriciGo');
+    // The title alone in its element: the balance figure also says TriciCoin.
+    expect(
+      Array.from(document.querySelectorAll('*')).some((el) => el.childElementCount === 0 && el.textContent === 'TriciCoin'),
+    ).toBe(true);
     expect(screenText()).toContain(formatTriciCoin(5794));
 
     reload.resolve(balance(5594));

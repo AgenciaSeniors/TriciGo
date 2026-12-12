@@ -91,6 +91,27 @@ describe('client Regalar', { timeout: 30_000 }, () => {
     await waitFor(() => expect(screenText()).toContain('QAMOTO73'));
   });
 
+  it('a balance that could not be refreshed says so, and can be retried', async () => {
+    await backend.signIn({ id: USER });
+    answerAll();
+    backend.onPath('/rest/v1/rpc/get_or_create_referral_code', boom);
+    await renderScreen(GiftScreen);
+    await waitFor(() => expect(screenText()).toContain(formatTriciCoin(14805)));
+    expect(screenText()).not.toContain(tr('gift.balance_last_known'));
+
+    // "Reintentar" for the code reads both again, and now the balance fails.
+    answerAll();
+    backend.onPath('/rest/v1/wallet_accounts', boom);
+    await press(getButton(RETRY));
+    await waitFor(() => expect(screenText()).toContain(tr('gift.balance_last_known')));
+    expect(screenText()).toContain(formatTriciCoin(14805));
+
+    answerAll(9000);
+    await press(getButton(RETRY));
+    await waitFor(() => expect(screenText()).toContain(formatTriciCoin(9000)));
+    expect(screenText()).not.toContain(tr('gift.balance_last_known'));
+  });
+
   it('without a session, the hidden wallet row is an error and not a balance of 0', async () => {
     await renderScreen(GiftScreen);
     await waitFor(() => expect(screenText()).toContain(tr('gift.balance_load_error')));

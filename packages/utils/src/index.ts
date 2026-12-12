@@ -7,6 +7,7 @@ export * from './geo';
 // Pure turn-by-turn helpers (spoken instructions + maneuver arc-length),
 // extracted from the driver hook so they're unit-testable without React Native.
 export * from './navigation';
+export * from './tripLeg';
 export * from './fareCalculator';
 export * from './farePresentation';
 export * from './ledger';
@@ -47,6 +48,7 @@ export type { MinimalSentryEvent, MinimalSentryHint } from './sentryNoise';
 // No URL fragment reaches Sentry: the web gets the login session and the digest opt-out token there.
 export { scrubUrlSecrets, stripUrlSecrets } from './sentryPrivacy';
 export { isNetworkError } from './networkError';
+export { isUnreadablePickedPhoto, pickErrorCode } from './photoPicker';
 export { walletCoversFare, WALLET_FARE_MARGIN } from './walletCoverage';
 export { useDebouncePress } from './useDebouncePress';
 // BUG-marker-position-lag: smooth coordinate interpolation for Uber-style
@@ -113,6 +115,9 @@ export {
 export type { ScorableResult } from './addressSearch';
 export { joinAddressParts } from './addressParts';
 export { addressLostItsStreet, cleanAddress, isCubanPlaceName, shownAddress, shownName } from './addressPlaces';
+export { categoryQueryCategories, filterCategoryQueryResults } from './categoryQuery';
+export { isSamePlace, withoutPlacesShown, SAME_PLACE_MAX_DISTANCE_M } from './samePlace';
+export type { PlaceLike } from './samePlace';
 export { completeAddress, ownName, pickedLabel } from './pickedAddress';
 export type { PickedPlace } from './pickedAddress';
 export {
@@ -295,7 +300,7 @@ export { shortAddress, riderAssistMessage, activeDriverAssistMessage } from './a
 export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
 export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress } from './rideProgress';
-export { sameStops, routeVisitsStops, pickTripRoute } from './rideProgress';
+export { sameStops, routeVisitsStops, pickTripRoute, tripLeftGuessM } from './rideProgress';
 export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute } from './rideProgress';
 export * from './cancellationReason';
 export { cancelPenaltyNotice } from './cancelPenaltyNotice';

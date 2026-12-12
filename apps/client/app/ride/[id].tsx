@@ -372,7 +372,7 @@ export default function RideDetailScreen() {
         {/* Driver info */}
         {ride.driver_name && (
           <Card variant="filled" padding="md" className="mb-4">
-            <Text variant="label" className="mb-2">{t('ride.driver_info', { defaultValue: 'Conductor' })}</Text>
+            <Text variant="label" className="mb-2">{t('ride.driver_info', { defaultValue: 'Información del conductor' })}</Text>
             <View className="flex-row items-center" accessible={true} accessibilityLabel={t('a11y.driver_info', { ns: 'common', name: ride.driver_name, rating: ride.driver_rating != null ? Number(ride.driver_rating).toFixed(1) : '—', vehicle: `${ride.vehicle_make ?? ''} ${ride.vehicle_model ?? ''} ${ride.vehicle_plate ?? ''}`.trim() })}>
               <View className="w-10 h-10 rounded-full bg-primary-500 items-center justify-center mr-3">
                 <Text variant="body" color="inverse" className="font-bold">
@@ -453,7 +453,7 @@ export default function RideDetailScreen() {
         {/* Trip stats */}
         {(ride.actual_distance_m != null || ride.estimated_distance_m > 0) && (
           <Card variant="outlined" padding="md" className="mb-4">
-            <Text variant="label" className="mb-2">{t('ride.trip_stats', { defaultValue: 'Estadísticas' })}</Text>
+            <Text variant="label" className="mb-2">{t('ride.trip_stats', { defaultValue: 'Estadísticas del viaje' })}</Text>
             <View className="flex-row gap-6">
               <View accessible={true} accessibilityLabel={t('a11y.stat_distance', { ns: 'common', value: `${((ride.actual_distance_m ?? ride.estimated_distance_m) / 1000).toFixed(1)} km` })}>
                 <Text variant="caption" color="secondary">{t('ride.distance')}</Text>

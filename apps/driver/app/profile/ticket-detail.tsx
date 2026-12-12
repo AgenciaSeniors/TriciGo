@@ -24,6 +24,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 export default function DriverTicketDetailScreen() {
   const { t } = useTranslation('common');
+  const { t: td } = useTranslation('driver');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
@@ -91,7 +92,7 @@ export default function DriverTicketDetailScreen() {
         >
           {item.is_admin && (
             <Text variant="caption" className="font-semibold mb-0.5" style={{ color: isOwn ? midnightEmber.screen.text.inverse : theirs.label }}>
-              Soporte
+              {t('profile.support_label', { defaultValue: 'Soporte' })}
             </Text>
           )}
           <Text variant="bodySmall" style={{ color: bodyColor }}>
@@ -149,7 +150,7 @@ export default function DriverTicketDetailScreen() {
               !loading ? (
                 <View className="flex-1 items-center justify-center">
                   <Text variant="bodySmall" color="primary" className="opacity-50">
-                    No hay mensajes aún. Escribe el primero.
+                    {t('profile.ticket_no_messages', { defaultValue: 'No hay mensajes aún. Escribe el primero.' })}
                   </Text>
                 </View>
               ) : null
@@ -162,7 +163,7 @@ export default function DriverTicketDetailScreen() {
               <TextInput
                 className="flex-1 border rounded-2xl px-4 py-2.5 mr-2 max-h-24"
                 style={{ borderColor: midnightEmber.screen.line.default, color: midnightEmber.screen.text.primary }}
-                placeholder="Escribe un mensaje..."
+                placeholder={t('profile.ticket_message_placeholder', { defaultValue: 'Escribe un mensaje...' })}
                 placeholderTextColor={midnightEmber.screen.text.tertiary}
                 value={messageText}
                 onChangeText={setMessageText}
@@ -184,7 +185,9 @@ export default function DriverTicketDetailScreen() {
           ) : (
             <View className="px-4 py-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
               <Text variant="bodySmall" color="primary" className="text-center opacity-50">
-                Este ticket está {ticket?.status === 'resolved' ? 'resuelto' : 'cerrado'}
+                {ticket?.status === 'resolved'
+                  ? td('profile.ticket_resolved_notice', { defaultValue: 'Este ticket está resuelto' })
+                  : td('profile.ticket_closed_notice', { defaultValue: 'Este ticket está cerrado' })}
               </Text>
             </View>
           )}

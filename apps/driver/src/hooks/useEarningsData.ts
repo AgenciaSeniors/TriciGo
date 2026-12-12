@@ -21,6 +21,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Toast from 'react-native-toast-message';
+import i18next from 'i18next';
 import { walletService } from '@tricigo/api/services/wallet';
 import { driverService } from '@tricigo/api/services/driver';
 import { reviewService } from '@tricigo/api/services/review';
@@ -215,7 +216,11 @@ export function useEarningsData({
       }
     } catch (err) {
       console.error('Error fetching earnings:', err);
-      Toast.show({ type: 'error', text1: 'Error cargando ganancias', text2: 'Desliza para reintentar' });
+      Toast.show({
+        type: 'error',
+        text1: i18next.t('driver:earnings.load_error', { defaultValue: 'Error cargando ganancias' }),
+        text2: i18next.t('driver:earnings.load_error_hint', { defaultValue: 'Desliza para reintentar' }),
+      });
     } finally {
       setLoading(false);
       setRefreshing(false);

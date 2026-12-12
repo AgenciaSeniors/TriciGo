@@ -189,14 +189,14 @@
     "coming_soon": "Coming soon",
     "no_account": "No TriciCoin yet",
     "request_recharge": "Request top-up",
-    "recharge_success": "Top-up request submitted successfully",
+    "recharge_success": "Top-up successful!",
     "recharge_amount": "Amount to top up",
     "pending_recharges": "Pending top-ups",
-    "recharge_card": "Recharge with card",
+    "recharge_card": "Top up with card",
     "redirecting_secure": "Redirecting to secure payment…",
     "redirecting_secure_hint": "This may take a few seconds. Don't close the app.",
     "recharge_coming_soon": "Coming soon",
-    "txn_recharge": "Balance recharge",
+    "txn_recharge": "Balance top-up",
     "txn_ride_payment": "Ride payment",
     "txn_ride_earning": "Ride earning",
     "txn_transfer_received": "Transfer received",
@@ -265,6 +265,7 @@
     "no_saved_locations_desc": "Save your frequent addresses to book faster.",
     "notif_permission_msg_rider": "TriciGo notifications are turned off on your phone. Turn them on in your system settings to get them again.",
     "notif_permission_title": "Notifications blocked",
+    "notif_phone_off": "Your phone has TriciGo notifications turned off.",
     "pick_from_map": "Pick on the map",
     "privacy": "Privacy policy",
     "safety": "Safety",
@@ -505,7 +506,9 @@
     "edit_location": "Edit location",
     "help_subject_required": "Enter a subject for your ticket",
     "location_address_placeholder": "Search address...",
-    "location_saved": "Location saved"
+    "location_saved": "Location saved",
+    "name_missing": "User",
+    "phone_missing_hint": "+53 5XXXXXXX or 6XXXXXXX"
   },
 
   "reviews": {
@@ -647,7 +650,7 @@
     "driver_benefit_approval": "An alert as soon as we approve your account",
     "driver_benefit_offers": "Get ride offers instantly",
     "driver_benefit_chat": "Messages from the passenger",
-    "driver_benefit_earnings": "Payment and recharge confirmations"
+    "driver_benefit_earnings": "Payment and top-up confirmations"
   },
 
   "update": {
@@ -713,7 +716,7 @@
     "emergency_contact_failed": "Failed to load emergency contact",
     "profile_save_failed": "Failed to save profile",
     "profile_upload_failed": "Failed to upload photo",
-    "recharge_failed": "Recharge failed",
+    "recharge_failed": "Top-up failed",
     "ride_request_failed": "Ride request failed",
     "fare_estimate_failed": "Fare estimation failed",
     "review_submit_failed": "Failed to submit review",
@@ -733,6 +736,8 @@
     "export_unavailable": "Export unavailable",
     "feature_unavailable": "This feature isn't available yet.",
     "document_locked": "This file is already registered and can't be replaced. Upload the document again.",
+    "photo_unreadable": "We couldn't open that photo. If it's stored in iCloud, open it in the Photos app first so it downloads, or take a new photo.",
+    "photo_picker_failed": "We couldn't open the camera or the gallery. Try again.",
     "invalid_email": "Invalid email",
     "title": "Error"
   },
@@ -1099,6 +1104,7 @@
     "title": "Send a gift",
     "your_balance": "Your balance",
     "balance_load_error": "We couldn't load your balance. Please try again.",
+    "balance_last_known": "Last known balance. We couldn't update it.",
     "code_load_error": "We couldn't load your code. Please try again.",
     "find_recipient": "Who's the gift for?",
     "by_code": "Code",
@@ -1178,5 +1184,123 @@
   "type_message": "Type a message...",
   "send": "Send",
   "otp_code": "Verification code",
-  "copy_code": "Copy my code"
+  "copy_code": "Copy my code",
+  "splash": {
+    "loading_a11y": "TriciGo loading"
+  },
+  "not_found": {
+    "title": "Page not found"
+  },
+  "contact_sheet": {
+    "phone_placeholder": "+53 5XXXXXXX or 6XXXXXXX",
+    "email_placeholder": "example@email.com"
+  },
+  "offline_banner": {
+    "syncing_action": "Syncing {{current}}/{{total}}: {{action}}...",
+    "offline_pending_one": "Offline · {{count}} pending",
+    "offline_pending_many": "Offline · {{count}} pending",
+    "offline_pending_other": "Offline · {{count}} pending",
+    "syncing_changes_one": "Syncing {{count}} change...",
+    "syncing_changes_many": "Syncing {{count}} changes...",
+    "syncing_changes_other": "Syncing {{count}} changes...",
+    "action_ride_cancel": "Cancel ride",
+    "action_ride_complete": "Finish ride",
+    "action_review_submit": "Send review",
+    "action_sos": "Emergency report",
+    "action_support_ticket": "Support ticket",
+    "action_location_flush": "Sync GPS",
+    "queued_now": "just now",
+    "queued_minutes_ago_one": "{{count}} min ago",
+    "queued_minutes_ago_many": "{{count}} min ago",
+    "queued_minutes_ago_other": "{{count}} min ago",
+    "queued_hours_ago_one": "{{count}} h ago",
+    "queued_hours_ago_many": "{{count}} h ago",
+    "queued_hours_ago_other": "{{count}} h ago"
+  },
+  "checkout": {
+    "cancel_title": "Cancel the payment",
+    "cancel_body": "If you leave now, the top-up won't be completed.",
+    "keep_paying": "Keep paying",
+    "cancel_confirm": "Cancel payment",
+    "secure_title": "Secure payment",
+    "protected_by": "Protected by NETOPIA · 3-D Secure",
+    "close_a11y": "Close payment",
+    "encrypted": "Encrypted connection",
+    "amount_label": "Top-up",
+    "connecting_a11y": "Connecting to secure payment",
+    "connecting_title": "Connecting to secure payment…",
+    "connecting_hint": "This may take a few seconds. Don't close this screen.",
+    "offline_title": "No internet connection",
+    "connect_failed_title": "We couldn't connect to the payment",
+    "offline_body": "Check your internet connection and try again.",
+    "connect_failed_body": "The payment service didn't respond. Retry or open it in the browser.",
+    "retry_a11y": "Retry the payment",
+    "open_browser_a11y": "Open the payment in the browser",
+    "open_browser": "Open in browser",
+    "card_data_footer": "Your card details never go through TriciGo"
+  },
+  "ui": {
+    "avatar": {
+      "label_named": "{{name}}'s avatar",
+      "label": "User avatar"
+    },
+    "avatar_crop_modal": {
+      "title": "Adjust photo",
+      "hint": "Drag the image to center your face in the circle"
+    },
+    "balance_badge": {
+      "a11y": "TriciCoin: {{amount}}",
+      "held": "On hold: {{amount}}",
+      "held_a11y": "on hold {{amount}}"
+    },
+    "error_boundary": {
+      "title": "Something went wrong",
+      "message": "An unexpected error occurred. Please try again."
+    },
+    "error_state": {
+      "title": "Something went wrong",
+      "description": "Couldn't load the information. Please try again."
+    },
+    "submit_poi_sheet": {
+      "title": "Suggest a place",
+      "name_label": "Place name",
+      "name_placeholder": "E.g. Paladar La Guarida",
+      "category_label": "Category",
+      "location_label": "Location",
+      "nearby_existing_one": "⚠ There is {{count}} place nearby already registered. Is it that one?",
+      "nearby_existing_many": "⚠ There are {{count}} places nearby already registered. Is it one of them?",
+      "nearby_existing_other": "⚠ There are {{count}} places nearby already registered. Is it one of them?",
+      "error_unauthenticated": "You need to sign in.",
+      "error_invalid_name": "The name is required.",
+      "error_invalid_category": "Choose a category.",
+      "error_outside_cuba": "We only accept places in Cuba.",
+      "error_rate_limit_hour": "Wait a while — you already sent several. Come back in an hour.",
+      "error_rate_limit_day": "You reached the daily limit. Come back tomorrow.",
+      "error_unknown": "Something went wrong. Try again.",
+      "success": "Thanks! Your suggestion is being reviewed.",
+      "group_food": "Food",
+      "group_lodging": "Lodging",
+      "group_shopping": "Shopping",
+      "group_health": "Health",
+      "group_finance": "Banking",
+      "group_civic": "Services",
+      "group_culture": "Culture",
+      "group_transport": "Transport",
+      "group_other": "Place"
+    },
+    "wallet_migration_banner": {
+      "notice_usd": "Your balance now keeps its value in dollars: you see it in USD and, below it, how much that is in CUP (1 TriciCoin = 1 CUP).",
+      "notice_tricicoin": "Your balance now keeps its value in dollars: you see it in TriciCoin (1 TriciCoin = 1 CUP).",
+      "bonus_gift": "We've gifted you ~${{usd}} ({{pct}}%) as a welcome to the new model.",
+      "a11y_bonus": "TriciCoin updated. We've gifted you a {{pct}} percent welcome bonus.",
+      "a11y": "TriciCoin updated. Your balance now keeps its value in dollars.",
+      "title_bonus": "🎁 New TriciCoin with bonus!",
+      "title": "TriciCoin updated",
+      "dismiss": "Got it"
+    },
+    "weather_chip": {
+      "a11y": "{{temp}} degrees",
+      "a11y_city": "{{temp}} degrees, {{city}}"
+    }
+  }
 }

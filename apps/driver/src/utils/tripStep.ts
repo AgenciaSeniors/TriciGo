@@ -1,0 +1,74 @@
+/**
+ * One notice and one main button per step of the driver's trip (TG-96 point 8; the rule
+ * comes from Lucía's TG-108 branch, adapted to the leg's measurement of TG-78).
+ *
+ * On 6/12, at the destination during the ride, the sheet showed «Llegué al destino» and,
+ * above it, the card «¿Ya dejaste al pasajero en su destino?» with «Ya terminé el viaje»:
+ * two big orange buttons that meant the same.
+ */
+
+/** The step's button at full weight, or stepped back (outlined) while another action leads. */
+export type StepEmphasis = 'primary' | 'secondary';
+
+/**
+ * The finish phases (useFinishRide) with an answer the driver has to see: the passenger said no,
+ * the trail did not prove the ride, support has to look, or it failed. Not «awaiting_rider» (see
+ * showFinishBanner) nor «confirm», the driver's own question that «Todavía no» closes.
+ */
+const FINISH_PHASES_WITH_AN_ANSWER = new Set(['rider_rejected', 'no_proof', 'needs_support', 'error']);
+
+export function finishHasAnswer(phase: string): boolean {
+  return FINISH_PHASES_WITH_AN_ANSWER.has(phase);
+}
+
+export interface FinishBannerInput {
+  status: string;
+  /** shouldOfferFinishRide: a step before the arrival at the destination, within its radius. */
+  offerFinish: boolean;
+  /** The finish was asked and the passenger has not answered: the way back to the sheet. */
+  awaitingRider: boolean;
+  /**
+   * The finish came back with an answer to see (finishHasAnswer). On the phone it can come by the
+   * hidden 30 s check, with no toast: the banner is the way back to it.
+   */
+  finishAnswered: boolean;
+  /** During the ride, a stop still to make before the destination. */
+  pendingStop: boolean;
+}
+
+/**
+ * «Ya terminé el viaje» shows when the app is behind the ride: the driver is at the destination
+ * on an earlier step (one was missed), or during the ride with a stop still pending. During the
+ * ride without stops, «Llegué al destino» takes the driver there, and the banner would be a second
+ * button for the same thing, except when the finish already came back with an answer to see (a
+ * «no», the trail without proof, support): then it stays, as before this rule. While the passenger
+ * has not answered, it shows wherever the driver is.
+ */
+export function showFinishBanner({ status, offerFinish, awaitingRider, finishAnswered, pendingStop }: FinishBannerInput): boolean {
+  if (awaitingRider) return true;
+  if (!offerFinish) return false;
+  return status !== 'in_progress' || pendingStop || finishAnswered;
+}
+
+/** The step's button steps back while the finish banner leads: one main button on the sheet. */
+export function stepEmphasis({ finishBannerShown }: { finishBannerShown: boolean }): StepEmphasis {
+  return finishBannerShown ? 'secondary' : 'primary';
+}
+
+export interface StepButtonLook {
+  variant: 'primary' | 'outline';
+  forceDark: boolean;
+  /** The phase's color as the background, at full weight only; an outlined button has none. */
+  style?: { backgroundColor: string; minHeight: number } | { minHeight: number };
+}
+
+/**
+ * How the step's button looks at a weight: the full button (in the phase's color, when given), or
+ * outlined (dark theme) while the finish banner leads.
+ */
+export function stepButtonLook(emphasis: StepEmphasis, phaseColor?: string): StepButtonLook {
+  if (emphasis === 'secondary') {
+    return { variant: 'outline', forceDark: true, ...(phaseColor ? { style: { minHeight: 56 } } : {}) };
+  }
+  return { variant: 'primary', forceDark: false, ...(phaseColor ? { style: { backgroundColor: phaseColor, minHeight: 56 } } : {}) };
+}

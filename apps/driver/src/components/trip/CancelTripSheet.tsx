@@ -40,22 +40,28 @@ import {
   cancelConsequence, cancelExpectation, cancelNoteRequired, canSendCancellation, type DriverCancelOutcome,
 } from '@/utils/cancelConsequence';
 
-/** Fallback labels; i18n `trip.cancel_reason_<code>` wins when present. */
-export const DRIVER_REASON_LABELS: Record<CancellationReasonCode, string> = {
-  too_far: 'La recogida está muy lejos',
-  accepted_by_mistake: 'Acepté por error',
-  rider_asked: 'El pasajero me pidió cancelar',
-  cant_find_rider: 'No encuentro al pasajero o la dirección está mal',
-  breakdown: 'Avería / problema mecánico',
-  safety: 'Seguridad / incomodidad',
-  emergency: 'Emergencia',
-  changed_plans: 'Cambio de planes',
-  other: 'Otro motivo',
+/**
+ * The driver's own words for each reason (`trip.cancel_reason_<code>`, first person), with their
+ * Spanish defaults. common:cancel_reason.* are the third-person texts everyone else reads.
+ */
+export const DRIVER_REASON_LABELS: Record<CancellationReasonCode, { labelKey: string; defaultLabel: string }> = {
+  too_far: { labelKey: 'trip.cancel_reason_too_far', defaultLabel: 'La recogida está muy lejos' },
+  accepted_by_mistake: { labelKey: 'trip.cancel_reason_accepted_by_mistake', defaultLabel: 'Acepté por error' },
+  rider_asked: { labelKey: 'trip.cancel_reason_rider_asked', defaultLabel: 'El pasajero me pidió cancelar' },
+  cant_find_rider: {
+    labelKey: 'trip.cancel_reason_cant_find_rider',
+    defaultLabel: 'No encuentro al pasajero o la dirección está mal',
+  },
+  breakdown: { labelKey: 'trip.cancel_reason_breakdown', defaultLabel: 'Avería / problema mecánico' },
+  safety: { labelKey: 'trip.cancel_reason_safety', defaultLabel: 'Seguridad / incomodidad' },
+  emergency: { labelKey: 'trip.cancel_reason_emergency', defaultLabel: 'Emergencia' },
+  changed_plans: { labelKey: 'trip.cancel_reason_changed_plans', defaultLabel: 'Cambio de planes' },
+  other: { labelKey: 'trip.cancel_reason_other', defaultLabel: 'Otro motivo' },
   // Not in the driver's list, but typed for completeness.
-  no_show: 'El pasajero no apareció',
-  driver_delay: 'Demora',
-  wrong_price: 'Precio incorrecto',
-  passenger_gone: 'El pasajero no está',
+  no_show: { labelKey: 'trip.cancel_reason_no_show', defaultLabel: 'El pasajero no apareció' },
+  driver_delay: { labelKey: 'trip.cancel_reason_driver_delay', defaultLabel: 'Demora' },
+  wrong_price: { labelKey: 'trip.cancel_reason_wrong_price', defaultLabel: 'Precio incorrecto' },
+  passenger_gone: { labelKey: 'trip.cancel_reason_passenger_gone', defaultLabel: 'El pasajero no está' },
 };
 
 interface Props {
@@ -101,7 +107,7 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
   useEffect(() => stopRecheck, []);
 
   const label = (code: CancellationReasonCode) =>
-    t(`trip.cancel_reason_${code}`, { defaultValue: DRIVER_REASON_LABELS[code] });
+    t(DRIVER_REASON_LABELS[code].labelKey, { defaultValue: DRIVER_REASON_LABELS[code].defaultLabel });
 
   // Asks the server what cancelling with this reason does. The line goes back to "Revisando…" (and
   // the button off) until the answer comes. No answer in PREVIEW_TIMEOUT_MS counts as unknown. A

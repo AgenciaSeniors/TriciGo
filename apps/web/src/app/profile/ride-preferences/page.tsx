@@ -19,18 +19,18 @@ import { coherentRidePreferences } from '@/lib/ridePreferences';
 
 type TemperaturePref = 'cool' | 'warm' | 'no_preference';
 
-const ACCESSIBILITY_OPTIONS: { value: AccessibilityNeed; labelKey: string; labelDefault: string; descKey: string; descDefault: string; icon: string }[] = [
-  { value: 'wheelchair', labelKey: 'preferences.a11y_wheelchair', labelDefault: 'Silla de ruedas', descKey: 'preferences.a11y_wheelchair_desc', descDefault: 'Necesito asistencia con silla de ruedas', icon: '♿' },
-  { value: 'hearing_impaired', labelKey: 'preferences.a11y_hearing', labelDefault: 'Discapacidad auditiva', descKey: 'preferences.a11y_hearing_desc', descDefault: 'Tengo dificultad auditiva', icon: '🦻' },
-  { value: 'visual_impaired', labelKey: 'preferences.a11y_visual', labelDefault: 'Discapacidad visual', descKey: 'preferences.a11y_visual_desc', descDefault: 'Tengo dificultad visual', icon: '🦯' },
-  { value: 'service_animal', labelKey: 'preferences.a11y_service_animal', labelDefault: 'Animal de servicio', descKey: 'preferences.a11y_service_animal_desc', descDefault: 'Viajo con un animal de servicio', icon: '🐕' },
-  { value: 'extra_space', labelKey: 'preferences.a11y_extra_space', labelDefault: 'Espacio extra', descKey: 'preferences.a11y_extra_space_desc', descDefault: 'Necesito espacio adicional', icon: '↔️' },
+const ACCESSIBILITY_OPTIONS: { value: AccessibilityNeed; labelKey: string; defaultLabel: string; descKey: string; defaultDesc: string; icon: string }[] = [
+  { value: 'wheelchair', labelKey: 'preferences.a11y_wheelchair', defaultLabel: 'Silla de ruedas', descKey: 'preferences.a11y_wheelchair_desc', defaultDesc: 'Necesito asistencia con silla de ruedas', icon: '♿' },
+  { value: 'hearing_impaired', labelKey: 'preferences.a11y_hearing', defaultLabel: 'Discapacidad auditiva', descKey: 'preferences.a11y_hearing_desc', defaultDesc: 'Tengo dificultad auditiva', icon: '🦻' },
+  { value: 'visual_impaired', labelKey: 'preferences.a11y_visual', defaultLabel: 'Discapacidad visual', descKey: 'preferences.a11y_visual_desc', defaultDesc: 'Tengo dificultad visual', icon: '🦯' },
+  { value: 'service_animal', labelKey: 'preferences.a11y_service_animal', defaultLabel: 'Animal de servicio', descKey: 'preferences.a11y_service_animal_desc', defaultDesc: 'Viajo con un animal de servicio', icon: '🐕' },
+  { value: 'extra_space', labelKey: 'preferences.a11y_extra_space', defaultLabel: 'Espacio extra', descKey: 'preferences.a11y_extra_space_desc', defaultDesc: 'Necesito espacio adicional', icon: '↔️' },
 ];
 
-const TEMP_OPTIONS: { value: TemperaturePref; labelKey: string; labelDefault: string; icon: string }[] = [
-  { value: 'cool', labelKey: 'preferences.temp_cool', labelDefault: 'Fresco', icon: '❄️' },
-  { value: 'warm', labelKey: 'preferences.temp_warm', labelDefault: 'Cálido', icon: '☀️' },
-  { value: 'no_preference', labelKey: 'preferences.temp_no_preference', labelDefault: 'Sin pref.', icon: '—' },
+const TEMP_OPTIONS: { value: TemperaturePref; labelKey: string; defaultLabel: string; icon: string }[] = [
+  { value: 'cool', labelKey: 'preferences.temp_cool', defaultLabel: 'Fresco', icon: '❄️' },
+  { value: 'warm', labelKey: 'preferences.temp_warm', defaultLabel: 'Cálido', icon: '☀️' },
+  { value: 'no_preference', labelKey: 'preferences.temp_no_preference', defaultLabel: 'Sin pref.', icon: '—' },
 ];
 
 const cardStyle: React.CSSProperties = {
@@ -231,7 +231,7 @@ export default function RidePreferencesPage() {
                       color: selected ? 'var(--primary)' : 'var(--text-secondary)',
                     }}
                   >
-                    {opt.icon} {t(opt.labelKey, { defaultValue: opt.labelDefault })}
+                    {opt.icon} {t(opt.labelKey, { defaultValue: opt.defaultLabel })}
                   </button>
                 );
               })}
@@ -288,10 +288,10 @@ export default function RidePreferencesPage() {
                     <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>{opt.icon}</span>
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: '0.88rem', fontWeight: 600, color: selected ? 'var(--primary)' : 'var(--text-primary)' }}>
-                        {t(opt.labelKey, { defaultValue: opt.labelDefault })}
+                        {t(opt.labelKey, { defaultValue: opt.defaultLabel })}
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: 1 }}>
-                        {t(opt.descKey, { defaultValue: opt.descDefault })}
+                        {t(opt.descKey, { defaultValue: opt.defaultDesc })}
                       </div>
                     </div>
                     <span aria-hidden="true" style={{ fontSize: '1rem', color: selected ? 'var(--primary)' : 'var(--border)' }}>

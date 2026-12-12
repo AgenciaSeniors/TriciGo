@@ -45,7 +45,6 @@ import type { Ride } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { EarningsBarChart } from '@/components/EarningsBarChart';
-import type { BarChartDataPoint } from '@/components/EarningsBarChart';
 import { HourlyHeatmap } from '@/components/HourlyHeatmap';
 import { PersonalPeakHours } from '@/components/earnings/PersonalPeakHours';
 import { useDriverPeakHours } from '@/hooks/useDriverPeakHours';
@@ -53,8 +52,8 @@ import { EarningsByZoneChart } from '@/components/EarningsByZoneChart';
 import { useDriverEarningsByZone } from '@/hooks/useDriverEarningsByZone';
 import { useEarningsData, getDateRange, type Period } from '@/hooks/useEarningsData';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { tripNetEarnings } from '@/utils/tripNetEarnings';
 import { periodEarningsStats } from '@/utils/periodEarningsStats';
+import { earningsChartSeries } from '@/utils/earningsChart';
 import { PeriodTabs } from '@/components/earnings/PeriodTabs';
 import { EarningsGoalCard } from '@/components/earnings/EarningsGoalCard';
 import { EarningsStatsCards } from '@/components/earnings/EarningsStatsCards';
@@ -64,28 +63,6 @@ import { RecentActivitySection } from '@/components/earnings/RecentActivitySecti
 
 // Tabular-nums style for number alignment
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
-
-/**
- * Aggregate completed trips by day for the bar chart. NET earnings per
- * day (fare − commission + tip) matches the headline totals.
- */
-function groupTripsByDay(
-  trips: Ride[],
-  commissionRate: number,
-): Map<string, { earnings: number; count: number }> {
-  const grouped = new Map<string, { earnings: number; count: number }>();
-  for (const trip of trips) {
-    const dateKey = new Date(trip.completed_at ?? trip.created_at).toLocaleDateString('es-CU', {
-      day: '2-digit',
-      month: '2-digit',
-    });
-    const existing = grouped.get(dateKey) ?? { earnings: 0, count: 0 };
-    existing.earnings += tripNetEarnings(trip, commissionRate);
-    existing.count += 1;
-    grouped.set(dateKey, existing);
-  }
-  return grouped;
-}
 
 function NativeEarningsScreen() {
   const { t } = useTranslation('driver');
@@ -177,17 +154,21 @@ function NativeEarningsScreen() {
     enabled: !!driverProfileId,
   });
 
-  const chartData: BarChartDataPoint[] = useMemo(() => {
-    const dailyData = groupTripsByDay(periodTrips, commissionRate);
-    const today = new Date().toLocaleDateString('es-CU', { day: '2-digit', month: '2-digit' });
-    return Array.from(dailyData.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([label, val]) => ({
-        label,
-        value: val.earnings,
-        isToday: label === today,
-      }));
-  }, [periodTrips, commissionRate]);
+  // TG-97 (9): the week shows its seven days, Monday to Sunday, not only the
+  // days with trips; the month keeps its days with trips, in date order.
+  const chartData = useMemo(
+    () =>
+      earningsChartSeries(periodTrips, period, commissionRate, [
+        t('earnings.weekday_mon'),
+        t('earnings.weekday_tue'),
+        t('earnings.weekday_wed'),
+        t('earnings.weekday_thu'),
+        t('earnings.weekday_fri'),
+        t('earnings.weekday_sat'),
+        t('earnings.weekday_sun'),
+      ]),
+    [periodTrips, period, commissionRate, t],
+  );
 
   const trendPct = useMemo(() => {
     if (prevPeriodEarnings == null || prevPeriodEarnings === 0) return null;
@@ -364,15 +345,19 @@ function NativeEarningsScreen() {
             </View>
           ) : (
             <>
-              {/* ── Daily Goal ───────────────────────────────────── */}
-              <Animated.View style={sectionStyle(1)}>
-                <EarningsGoalCard currentEarnings={todayEarnings} />
-              </Animated.View>
-
               {/* ── Period Tabs ──────────────────────────────────── */}
-              <Animated.View style={sectionStyle(2)}>
+              <Animated.View style={sectionStyle(1)}>
                 <PeriodTabs period={period} onChange={setPeriod} />
               </Animated.View>
+
+              {/* ── Daily Goal ───────────────────────────────────────
+                  A goal for the day, so only under "Hoy" (TG-97, 11). It sits
+                  below the tabs, so the tabs stay put when it is not there. */}
+              {period === 'day' && (
+                <Animated.View style={sectionStyle(2)}>
+                  <EarningsGoalCard currentEarnings={todayEarnings} />
+                </Animated.View>
+              )}
 
               {/* ── Charts + Stats ───────────────────────────────── */}
               <Animated.View style={sectionStyle(3)}>

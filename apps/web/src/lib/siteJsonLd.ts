@@ -39,7 +39,9 @@ export const organizationJsonLd = {
   url: SITE,
   logo: `${SITE}/logo-wordmark.png`,
   // Official brand profiles: strengthens entity recognition / knowledge panel.
-  sameAs: ['https://facebook.com/tricigoapp', 'https://www.instagram.com/tricigo_app', PLAY_STORE_CLIENT, APP_STORE_CLIENT],
+  // No Instagram or Facebook (TG-135): the account tricigo_app does not exist
+  // and the Facebook page is abandoned.
+  sameAs: [PLAY_STORE_CLIENT, APP_STORE_CLIENT],
   description: 'Plataforma de transporte urbano. Solicita triciclos, motos y autos de forma rápida y segura.',
   taxID: '54552055',
   address: ADDRESS,

@@ -13,8 +13,11 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getButton, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import Toast from 'react-native-toast-message';
+import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -99,6 +102,30 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
   useRideStore.getState().setActiveRide(COMPLETED_RIDE as never);
   useRideStore.getState().setFlowStep('completed');
+});
+
+// The notice said "Toca otra vez para descartar tu feedback", but a second tap on
+// "Omitir" only showed it again: what discards the rating is the notice (TG-92).
+describe('skipping the rating after choosing stars', () => {
+  it('asks to tap the notice, and only that tap leaves the ride', async () => {
+    useRideStore.getState().setRideWithDriver({
+      ...COMPLETED_RIDE, driver_user_id: '66666666-6666-4666-8666-666666666666', driver_name: 'QA Moto',
+    } as never);
+    await renderScreen(HomeScreen);
+    const fourStars = '[aria-label="4 estrellas"]';
+    await waitFor(() => expect(document.querySelector(fourStars)).not.toBeNull(), 8000);
+    await press(document.querySelector(fourStars) as HTMLElement);
+
+    const skip = tr('ride.skip_rating', { ns: 'rider' });
+    await press(getButton(skip));
+    await press(getButton(skip));
+    expect(useRideStore.getState().flowStep).toBe('completed');
+
+    const notice = vi.mocked(Toast.show).mock.calls.at(-1)![0] as { text2?: string; onPress?: () => void };
+    expect(notice.text2).toBe('Toca este aviso para descartarla.');
+    await act(async () => { notice.onPress!(); });
+    expect(useRideStore.getState().activeRide).toBeNull();
+  }, 20_000);
 });
 
 describe('end of the ride', () => {

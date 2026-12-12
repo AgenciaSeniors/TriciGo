@@ -88,10 +88,10 @@ export default function ReferralDeepLinkScreen() {
           ) : (
             <>
               <Text variant="h3" color="inverse" className="mb-2">
-                {t('profile.referral_success_title', { defaultValue: '¡Código aplicado!' })}
+                {t('driver:profile.referral_code_applied_title', { defaultValue: '¡Código aplicado!' })}
               </Text>
               <Text variant="body" color="secondary" className="text-center" style={{ color: midnightEmber.map.text.secondary }}>
-                {t('profile.referral_success_message', { defaultValue: 'Tu bono de referido ha sido aplicado.' })}
+                {t('profile.referral_success_message', { defaultValue: 'Código aplicado exitosamente. Recibirás tu bono pronto.' })}
               </Text>
             </>
           )}
@@ -105,13 +105,13 @@ export default function ReferralDeepLinkScreen() {
       <Screen bg="dark" statusBarStyle="light-content" padded>
         <View className="flex-1 items-center justify-center">
           <Text variant="h3" color="inverse" className="mb-2">
-            {t('error', { defaultValue: 'Error' })}
+            {t('error', { defaultValue: 'Ha ocurrido un error' })}
           </Text>
           <Text variant="body" color="secondary" className="mb-6 text-center" style={{ color: midnightEmber.map.text.secondary }}>
             {error}
           </Text>
           <Button
-            title={t('profile.referral_have_code', { defaultValue: 'Ingresar código manualmente' })}
+            title={t('driver:profile.referral_enter_manually', { defaultValue: 'Ingresar código manualmente' })}
             onPress={() => router.replace('/profile/referral')}
             size="lg"
           />

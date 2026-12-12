@@ -10,6 +10,7 @@ import type {
   RidePricingSnapshot,
   RideTransition,
   FareEstimate,
+  ZoneFareMinimum,
   ServiceTypeConfig,
   PricingRule,
   Promotion,
@@ -205,6 +206,31 @@ export interface CreateRideParams {
     client_accompanies?: boolean;
     delivery_vehicle_type?: string | null;
   };
+}
+
+// ─── Zone minimums (00725: the airport) ───
+// One call per route, shared by the service cards of the home screen. Any error
+// (the migration not applied yet, no network) means "no zone minimum": the quote
+// never fails because of the zone, and the server accepts it while
+// zone_fare_floor_enforced is off.
+async function fetchZoneFareMinimums(
+  supabase: ReturnType<typeof getSupabaseClient>,
+  pickupLat: number, pickupLng: number, dropoffLat: number, dropoffLng: number,
+): Promise<ZoneFareMinimum[]> {
+  try {
+    const res = await supabase.rpc('get_zone_fare_minimums', {
+      p_pickup_lat: pickupLat,
+      p_pickup_lng: pickupLng,
+      p_dropoff_lat: dropoffLat,
+      p_dropoff_lng: dropoffLng,
+    });
+    if (!res || res.error || !Array.isArray(res.data)) return [];
+    return (res.data as ZoneFareMinimum[]).filter(
+      (z) => typeof z?.service_type === 'string' && Number.isFinite(Number(z.min_fare_cup)),
+    );
+  } catch {
+    return [];
+  }
 }
 
 // ─── In-flight request dedupe (coalesces concurrent calls) ───
@@ -556,8 +582,9 @@ export const rideService = {
     const stops = params.waypoints ?? [];
     const hasStops = stops.length > 0;
     const directRouteKey = `route:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
+    const zoneKey = `zonemin:${params.pickup_lat.toFixed(6)},${params.pickup_lng.toFixed(6)}->${params.dropoff_lat.toFixed(6)},${params.dropoff_lng.toFixed(6)}`;
 
-    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig] =
+    const [configResult, rulesResult, routeResult, surgeResult, experimentResult, exchangeRate, directRouteResult, insuranceConfig, zoneMinimums] =
       await Promise.all([
         supabase
           .from('service_type_configs')
@@ -565,11 +592,14 @@ export const rideService = {
           .eq('slug', params.service_type)
           .eq('is_active', true)
           .single(),
+        // 00725: a zone never lives in pricing_rules (the apps installed before it
+        // would apply such a row citywide); read only the citywide rules.
         supabase
           .from('pricing_rules')
           .select('*')
           .eq('service_type', params.service_type)
-          .eq('is_active', true),
+          .eq('is_active', true)
+          .is('zone_id', null),
         dedupe(routeKey, () =>
           allRoutePoints.length > 2
             ? fetchMultiStopRoute(allRoutePoints).catch(() => null)
@@ -602,6 +632,9 @@ export const rideService = {
         // Not critical, and it depends on nothing above: read with the rest
         // instead of one more round trip after them (TG-79).
         this.getInsuranceConfig(params.service_type).catch(() => null),
+        dedupe(zoneKey, () =>
+          fetchZoneFareMinimums(supabase, params.pickup_lat, params.pickup_lng, params.dropoff_lat, params.dropoff_lng),
+        ),
       ]);
 
     if (configResult.error) throw configResult.error;
@@ -637,6 +670,16 @@ export const rideService = {
         minFare = matchingRule.min_fare_cup;
         ruleId = matchingRule.id;
       }
+    }
+
+    // 00725: the zone minimum (the airport) works like the band's minimum fare,
+    // and a pricing experiment never takes the fare under it (buildEstimate). It
+    // is reported only when it is what set the fare. A delivery keeps the band's
+    // minimum (the server leaves deliveries out of the zone).
+    const bandMinFare = minFare;
+    const zoneMin = zoneMinimums.find((z) => z.service_type === params.service_type);
+    if (zoneMin && Number(zoneMin.min_fare_cup) > minFare) {
+      minFare = Number(zoneMin.min_fare_cup);
     }
 
     // BUG-221: separate two durations.
@@ -678,21 +721,23 @@ export const rideService = {
 
     // Calculate fare using pure function — uses fareDuration (neutral)
     const isCargo = params.service_type === 'triciclo_cargo';
-    const fareResult = isCargo
-      ? calculateCargoFare({
-          durationMin: fareDurationMin > 0 ? fareDurationMin : 60, // default 1 hour
-          baseFare,
-          perMinRate,
-          minimumFare: minFare,
-        })
-      : calculateBaseFare({
-          distanceKm,
-          durationMin: fareDurationMin,
-          baseFare,
-          perKmRate,
-          perMinRate,
-          minimumFare: minFare,
-        });
+    const fareWithMinimum = (minimumFare: number) =>
+      isCargo
+        ? calculateCargoFare({
+            durationMin: fareDurationMin > 0 ? fareDurationMin : 60, // default 1 hour
+            baseFare,
+            perMinRate,
+            minimumFare,
+          })
+        : calculateBaseFare({
+            distanceKm,
+            durationMin: fareDurationMin,
+            baseFare,
+            perKmRate,
+            perMinRate,
+            minimumFare,
+          });
+    const fareResult = fareWithMinimum(minFare);
 
     // ─── Weather surge (global, the only surge left) ───
     // Bad weather (rain / storm / extreme / cold front) is the sole factor that
@@ -705,9 +750,8 @@ export const rideService = {
       surgeType = 'weather';
     }
 
-    let surgedFare = applySurge(fareResult.fare, surgeMultiplier);
-
     // ─── A/B Pricing Experiment (conditional user check) ───
+    let experimentMultiplier = 1.0;
     try {
       const experiment = experimentResult.data;
       if (experiment) {
@@ -720,9 +764,9 @@ export const rideService = {
           const variant = isVariantB ? 'b' : 'a';
           const multiplier = isVariantB ? experiment.variant_b_multiplier : experiment.variant_a_multiplier;
 
-          // Apply experiment multiplier to fare
+          // Applied to the fare below.
           if (multiplier && multiplier !== 1.0) {
-            surgedFare = Math.round(surgedFare * multiplier);
+            experimentMultiplier = multiplier;
           }
 
           // Increment rides counter (non-blocking, fire-and-forget). A quote made for someone
@@ -748,72 +792,112 @@ export const rideService = {
           perKmCup: svcConfig.per_km_rate_cup,
         })
       : 0;
-    const totalFare = surgedFare + stopsSurchargeCup;
-
-    // ─── Exchange Rate: convert CUP → TRC ───
-    const estimatedFareTrc = cupToTrc(totalFare);
-
-    // ─── Fare Range (min-max considering traffic variance) ───
-    // The stops' surcharge is fixed: it moves both ends by the same amount.
-    const fareRange = calculateFareRange({
-      fareCup: surgedFare,
-      surgeMultiplier,
-      exchangeRate,
-    });
     const stopsSurchargeTrc = cupToTrc(stopsSurchargeCup);
 
-    // ─── Insurance Premium (optional) ───
-    let insurancePremiumCup: number | undefined;
-    let insurancePremiumTrc: number | undefined;
-    let insuranceAvailable = false;
-    let insuranceCoverageDesc: string | undefined;
+    // The quote for a fare (the passenger one, and the delivery one when a zone
+    // minimum applies): surge, experiment, stops, range and insurance on top.
+    // `zone` is the zone minimum of this route and service, if any.
+    const buildEstimate = (
+      fare: { fare: number; minFareApplied: boolean },
+      floorCup: number,
+      zone: ZoneFareMinimum | undefined,
+    ): FareEstimate => {
+      // 00725: the surge and the experiment multiply the fare together and the
+      // result is rounded once, as the server's zone ceiling does
+      // (tg_rides_validate_estimated_fare: ceil(minimum x surge x variant)).
+      // Rounding after each one could quote a peso above that ceiling (25025 x
+      // 1.1 x 1.2: 33034 against 33033), and the booking was rejected.
+      let surgedFare = applySurge(fare.fare, surgeMultiplier * experimentMultiplier);
+      // 00725: a pricing experiment may raise a zone fare, never take it under
+      // the zone minimum. The server's floor is the bare minimum, at booking
+      // (tg_rides_validate_estimated_fare) and on support's service change
+      // (_ride_service_change_error): a variant under 1 would quote less, and
+      // with zone_fare_floor_enforced on that quote is rejected. Support's quote
+      // goes through here too (for_user_id).
+      const zoneCup = zone ? Number(zone.min_fare_cup) : 0;
+      const zoneLifted = surgedFare < zoneCup;
+      if (zoneLifted) surgedFare = zoneCup;
+      // The zone minimum set this fare: it lifted the band formula, or the
+      // experiment would have taken the fare under it.
+      const zoneSetFare = zone !== undefined
+        && (zoneLifted || (fare.minFareApplied && zoneCup > bandMinFare));
+      const totalFare = surgedFare + stopsSurchargeCup;
 
-    try {
-      if (insuranceConfig) {
-        insuranceAvailable = true;
-        const premium = this.calculateInsurancePremium(totalFare, insuranceConfig);
-        insurancePremiumCup = premium;
-        insurancePremiumTrc = cupToTrc(premium);
-        insuranceCoverageDesc = insuranceConfig.coverage_description_es;
+      // ─── Exchange Rate: convert CUP → TRC ───
+      const estimatedFareTrc = cupToTrc(totalFare);
+
+      // ─── Fare Range (min-max considering traffic variance) ───
+      // The stops' surcharge is fixed: it moves both ends by the same amount.
+      const fareRange = calculateFareRange({
+        fareCup: surgedFare,
+        surgeMultiplier,
+        exchangeRate,
+      });
+
+      // ─── Insurance Premium (optional) ───
+      let insurancePremiumCup: number | undefined;
+      let insurancePremiumTrc: number | undefined;
+      let insuranceAvailable = false;
+      let insuranceCoverageDesc: string | undefined;
+
+      try {
+        if (insuranceConfig) {
+          insuranceAvailable = true;
+          const premium = this.calculateInsurancePremium(totalFare, insuranceConfig);
+          insurancePremiumCup = premium;
+          insurancePremiumTrc = cupToTrc(premium);
+          insuranceCoverageDesc = insuranceConfig.coverage_description_es;
+        }
+      } catch {
+        // Insurance not available — not critical
       }
-    } catch {
-      // Insurance not available — not critical
-    }
 
-    return {
-      service_type: params.service_type,
-      estimated_fare_cup: totalFare,
-      estimated_fare_trc: estimatedFareTrc,
-      stops_surcharge_cup: stopsSurchargeCup,
-      estimated_distance_m: Math.round(roadDistance),
-      // BUG-221 (final): expose PER-VEHICLE duration to the client so each
-      // card shows the realistic ETA for that specific service (moto 25,
-      // triciclo 64, auto 30, confort 28). The FARE component still uses
-      // fareDuration (neutral 40 km/h) internally so slow vehicles aren't
-      // punished — but the user-facing "min" reflects what they'll actually
-      // experience in the trip.
-      estimated_duration_s: displayDuration,
-      surge_multiplier: surgeMultiplier,
-      surge_type: surgeType,
-      pricing_rule_id: ruleId,
-      per_km_rate_cup: perKmRate,
-      base_fare_cup: baseFare,
-      per_minute_rate_cup: perMinRate,
-      min_fare_applied: fareResult.minFareApplied,
-      // BUG-fare-audit-followup Cambio 3: exponer el min_fare efectivo
-      // (puede venir de la pricing rule o del service default) para que
-      // el client lo pase a createRide y el RPC lo use como floor.
-      min_fare_cup: minFare,
-      exchange_rate_usd_cup: exchangeRate,
-      fare_range_min_cup: fareRange.minFareCup + stopsSurchargeCup,
-      fare_range_max_cup: fareRange.maxFareCup + stopsSurchargeCup,
-      fare_range_min_trc: fareRange.minFareTrc + stopsSurchargeTrc,
-      fare_range_max_trc: fareRange.maxFareTrc + stopsSurchargeTrc,
-      insurance_premium_cup: insurancePremiumCup,
-      insurance_premium_trc: insurancePremiumTrc,
-      insurance_available: insuranceAvailable,
-      insurance_coverage_desc: insuranceCoverageDesc,
+      return {
+        service_type: params.service_type,
+        estimated_fare_cup: totalFare,
+        estimated_fare_trc: estimatedFareTrc,
+        stops_surcharge_cup: stopsSurchargeCup,
+        estimated_distance_m: Math.round(roadDistance),
+        // BUG-221 (final): expose PER-VEHICLE duration to the client so each
+        // card shows the realistic ETA for that specific service (moto 25,
+        // triciclo 64, auto 30, confort 28). The FARE component still uses
+        // fareDuration (neutral 40 km/h) internally so slow vehicles aren't
+        // punished — but the user-facing "min" reflects what they'll actually
+        // experience in the trip.
+        estimated_duration_s: displayDuration,
+        surge_multiplier: surgeMultiplier,
+        surge_type: surgeType,
+        pricing_rule_id: ruleId,
+        per_km_rate_cup: perKmRate,
+        base_fare_cup: baseFare,
+        per_minute_rate_cup: perMinRate,
+        min_fare_applied: fare.minFareApplied || zoneLifted,
+        // BUG-fare-audit-followup Cambio 3: exponer el min_fare efectivo
+        // (puede venir de la pricing rule o del service default) para que
+        // el client lo pase a createRide y el RPC lo use como floor.
+        min_fare_cup: floorCup,
+        exchange_rate_usd_cup: exchangeRate,
+        fare_range_min_cup: fareRange.minFareCup + stopsSurchargeCup,
+        fare_range_max_cup: fareRange.maxFareCup + stopsSurchargeCup,
+        fare_range_min_trc: fareRange.minFareTrc + stopsSurchargeTrc,
+        fare_range_max_trc: fareRange.maxFareTrc + stopsSurchargeTrc,
+        insurance_premium_cup: insurancePremiumCup,
+        insurance_premium_trc: insurancePremiumTrc,
+        insurance_available: insuranceAvailable,
+        insurance_coverage_desc: insuranceCoverageDesc,
+        ...(zone && zoneSetFare
+          ? { zone_min_fare_cup: zoneCup, pricing_zone_name: zone.zone_name }
+          : {}),
+      };
     };
+
+    const estimate = buildEstimate(fareResult, minFare, zoneMin);
+    // A delivery keeps its vehicle's price: when the zone minimum is what set
+    // this fare, the delivery copy is the same quote with the band's minimum.
+    if (estimate.zone_min_fare_cup !== undefined) {
+      estimate.delivery_estimate = buildEstimate(fareWithMinimum(bandMinFare), bandMinFare, undefined);
+    }
+    return estimate;
   },
 
   /**
@@ -1016,11 +1100,13 @@ export const rideService = {
       // An estimate above what the tariff could produce (00631): the server's
       // message is a sentence for the rider; the HINT carries the numbers.
       // A ride without a price, or a sixth pending scheduled ride (00655): same.
+      // A fare under the zone minimum (00725, only with the floor switch on): same.
       if (
         (error.details === 'fare_above_ceiling'
           || error.details === 'fare_required'
           || error.details === 'scheduled_limit'
-          || error.details === 'moto_deportiva_unavailable')
+          || error.details === 'moto_deportiva_unavailable'
+          || error.details === 'zone_fare_minimum')
         && error.message
       ) {
         throw new AppError(error.message, error.details.toUpperCase(), 400);
@@ -1861,8 +1947,12 @@ export const rideService = {
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
-      // The server's clock: a phone an hour ahead (R9-04) lost the next hour's rides.
-      .gt('scheduled_at', new Date(serverNowMs()).toISOString())
+      // 'now' is read by Postgres with its own clock, on each request (PostgREST sends the
+      // value as a bound parameter, so it is not frozen in a prepared statement). A time
+      // worked out on the phone hid the next hour's rides on a phone set an hour ahead, and
+      // serverNowMs() is the phone's time until an answer brings a readable Date header,
+      // which browsers hide (R9-04).
+      .gt('scheduled_at', 'now')
       .order('scheduled_at', { ascending: true });
     if (error) throw error;
     return (data ?? []) as Ride[];
@@ -2684,7 +2774,11 @@ export const rideService = {
     const { data, error } = await supabase
       .rpc('get_ride_waypoints_with_coords', { p_ride_id: rideId });
     if (error) throw error;
-    return (data ?? []) as Waypoint[];
+    // The RPC answers the coordinates on their own. Returned as they came, every
+    // reader of `location` failed: the rider's app never loaded a trip's stops and
+    // the web's /track broke (TG-71).
+    const rows = (data ?? []) as Array<Omit<Waypoint, 'location'> & Waypoint['location']>;
+    return rows.map(({ latitude, longitude, ...row }) => ({ ...row, location: { latitude, longitude } }));
   },
 
   /**

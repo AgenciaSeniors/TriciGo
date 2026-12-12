@@ -2,7 +2,7 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import { getSupabaseClient, notificationService } from '@tricigo/api';
-import { resolveExpoPushToken } from '@/hooks/useNotifications';
+import { notificationsSwitchedOff, resolveExpoPushToken } from '@/hooks/useNotifications';
 import { ensureAndroidRidesChannel } from '@/lib/appNotifications';
 
 // NOTE: this module deliberately no longer calls setNotificationHandler.
@@ -38,6 +38,11 @@ export async function registerForPushNotifications(
   // First, on every launch: the channel needs no permission and no physical
   // device, and the local ride notifications use it (QA R3-07).
   await ensureAndroidRidesChannel().catch(() => {});
+
+  // Switched off in this app's settings: no token, whatever the phone allows.
+  // The root layout runs this on every start, so without it the token deleted
+  // by the switch came back at the next launch.
+  if (await notificationsSwitchedOff()) return null;
 
   if (!Device.isDevice) {
     console.warn('Push notifications require a physical device');

@@ -11,13 +11,14 @@ import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
 import { redirectToLogin } from '@/lib/loginReturn';
 
-const SERVICE_LABELS: Record<string, string> = {
-  triciclo_basico: 'Triciclo Básico',
-  triciclo_premium: 'Triciclo Premium',
-  moto_standard: 'Moto',
-  auto_standard: 'Auto',
-  auto_confort: 'Confort',
-  mensajeria: 'Mensajería',
+// Keys of the web namespace, translated where the services render (serviceLabel).
+const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo Básico' },
+  triciclo_premium: { labelKey: 'corporate.service_triciclo_premium', defaultLabel: 'Triciclo Premium' },
+  moto_standard: { labelKey: 'corporate.service_moto_standard', defaultLabel: 'Moto' },
+  auto_standard: { labelKey: 'corporate.service_auto_standard', defaultLabel: 'Auto' },
+  auto_confort: { labelKey: 'corporate.service_auto_confort', defaultLabel: 'Confort' },
+  mensajeria: { labelKey: 'corporate.service_mensajeria', defaultLabel: 'Mensajería' },
 };
 
 type AccountWithMeta = CorporateAccount & {
@@ -27,6 +28,10 @@ type AccountWithMeta = CorporateAccount & {
 export default function CorporatePage() {
   const router = useRouter();
   const { t } = useTranslation('web');
+  const serviceLabel = (svc: string) => {
+    const label = SERVICE_LABELS[svc];
+    return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : svc;
+  };
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [accounts, setAccounts] = useState<AccountWithMeta[]>([]);
@@ -208,13 +213,13 @@ export default function CorporatePage() {
   };
 
   const handleRemoveEmployee = async (accountId: string, empUserId: string) => {
-    if (!window.confirm(t('corporate_remove_employee_confirm', { defaultValue: '¿Remover este empleado?' }))) return;
+    if (!window.confirm(t('corporate_remove_employee_confirm', { defaultValue: '¿Quitar a este empleado?' }))) return;
     setError(null);
     try {
       await corporateService.removeEmployee(accountId, empUserId);
       await loadEmployees(accountId);
     } catch (err) {
-      setError(err instanceof AppError ? err.message : t('corporate_employee_remove_error', { defaultValue: 'No se pudo remover al empleado' }));
+      setError(err instanceof AppError ? err.message : t('corporate_employee_remove_error', { defaultValue: 'No se pudo quitar al empleado' }));
     }
   };
 
@@ -623,7 +628,7 @@ export default function CorporatePage() {
                 {/* Corporate balance & recharge (admin only) */}
                 {isAdmin && (
                   <div style={{ marginBottom: '0.75rem' }}>
-                    <p style={labelStyle}>{t('corporate_balance', { defaultValue: 'Balance corporativo' })}</p>
+                    <p style={labelStyle}>{t('corporate_balance', { defaultValue: 'Saldo corporativo' })}</p>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                       <p style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                         {formatTRC(corporateBalances[acc.id] ?? 0)}
@@ -663,7 +668,7 @@ export default function CorporatePage() {
                         >
                           {recharging
                             ? t('corporate_generating', { defaultValue: 'Generando...' })
-                            : t('corporate_generate_link', { defaultValue: 'Generar link' })}
+                            : t('corporate_generate_link', { defaultValue: 'Generar enlace' })}
                         </button>
                       </div>
                     )}
@@ -716,7 +721,7 @@ export default function CorporatePage() {
                                     </p>
                                   </div>
                                   <div style={{ textAlign: 'right' }}>
-                                    <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_balance', { defaultValue: 'Balance corporativo' })}</p>
+                                    <p style={{ margin: 0, fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{t('corporate_balance', { defaultValue: 'Saldo corporativo' })}</p>
                                     <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{formatTRC(corporateBalances[acc.id] ?? 0)}</p>
                                   </div>
                                 </div>
@@ -764,7 +769,7 @@ export default function CorporatePage() {
                             <span key={svc} style={{
                               fontSize: '0.78rem', padding: '0.2rem 0.5rem', borderRadius: '0.35rem',
                               background: 'var(--border-light)', color: 'var(--text-secondary)',
-                            }}>{SERVICE_LABELS[svc] || svc}</span>
+                            }}>{serviceLabel(svc)}</span>
                           ))}
                         </div>
                       </div>
@@ -864,7 +869,7 @@ export default function CorporatePage() {
                                 cursor: 'pointer',
                               }}
                             >
-                              {SERVICE_LABELS[svc] || svc}
+                              {serviceLabel(svc)}
                             </button>
                           );
                         })}
@@ -995,7 +1000,7 @@ export default function CorporatePage() {
                             {isAdmin && emp.user_id !== userId && emp.user_id !== acc.created_by && (
                               <button
                                 onClick={() => handleRemoveEmployee(acc.id, emp.user_id)}
-                                aria-label={t('corporate_remove_employee', { defaultValue: 'Remover empleado' })}
+                                aria-label={t('corporate_remove_employee', { defaultValue: 'Quitar empleado' })}
                                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626', padding: '0.25rem', fontSize: '1.1rem', lineHeight: 1 }}
                               >
                                 ✕
@@ -1013,7 +1018,7 @@ export default function CorporatePage() {
                               type="tel"
                               value={newEmpPhone}
                               onChange={(e) => setNewEmpPhone(e.target.value)}
-                              placeholder="+53 5XXXXXXX o 6XXXXXXX"
+                              placeholder={t('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                               style={inputStyle}
                             />
                             <p style={{ ...labelStyle, marginTop: '0.6rem' }}>{t('corporate_employee_role', { defaultValue: 'Rol' })}</p>
