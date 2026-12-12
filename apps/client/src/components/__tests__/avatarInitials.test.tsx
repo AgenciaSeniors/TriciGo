@@ -1,11 +1,14 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { renderScreen } from '@tricigo/screen-test/dom';
+import { press, renderScreen } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { Avatar } from '@tricigo/ui/Avatar';
 import type { DriverAcceptedBroadcast, SearchingDriverPresence } from '@tricigo/types';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
+import { DriverProfileScreen } from '@/components/DriverProfileScreen';
+import { useRideStore } from '@/stores/ride.store';
 
 // TG-104: the same person showed up as "M" or "MP", on #FF4D00 or on #F97316.
 // The shared Avatar now takes its initials from @tricigo/utils (two letters
@@ -15,6 +18,21 @@ import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 const BRAND_ORANGE = 'rgb(255, 77, 0)'; // #FF4D00
 const WHITE = 'rgb(255, 255, 255)';
 const BRAND_BLACK = 'rgb(17, 17, 17)'; // #111111
+
+it('shows the same avatar when the rider opens the driver profile', async () => {
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', () => json([]));
+  useRideStore.setState({
+    rideWithDriver: { driver_name: 'Mara Perez', driver_avatar_url: null } as never,
+  });
+  try {
+    const { container, unmount } = await renderScreen(DriverProfileScreen, { driverUserId: 'driver-test' });
+    expect(circles(container).find((circle) => circle.text === 'MP')?.background).toBe(BRAND_ORANGE);
+    await unmount();
+  } finally {
+    useRideStore.setState({ rideWithDriver: null });
+  }
+});
 
 interface Circle {
   text: string;
@@ -93,6 +111,28 @@ describe('Avatar: one rule for initials, on the brand orange', () => {
     const { container } = await renderScreen(() => <Avatar name="   " size={48} />);
     expect(circles(container).filter((c) => c.background === BRAND_ORANGE)).toEqual([]);
     expect(container.querySelector('[data-icon="Ionicons:person-circle"]')).not.toBeNull();
+  });
+
+  it('uses the same initials when names are separated by pasted whitespace', async () => {
+    expect((await avatar('  Mara\tPerez  ')).text).toBe('MP');
+  });
+
+  it('keeps the camera outside the clipped circle and inside the photo button', async () => {
+    const onPress = vi.fn();
+    const { container } = await renderScreen(() => (
+      <Avatar name="Mara Perez" size={96} showEditBadge onPress={onPress} />
+    ));
+    const camera = container.querySelector<HTMLElement>('[data-icon="Ionicons:camera"]')!;
+    const badge = camera.parentElement!;
+    const circle = badge.previousElementSibling as HTMLElement;
+    const style = getComputedStyle(circle);
+    expect([style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius])
+      .toEqual(['48px', '48px', '48px', '48px']);
+    expect([style.overflowX, style.overflowY]).toEqual(['hidden', 'hidden']);
+    expect(circle.contains(camera)).toBe(false);
+    expect(badge.style.position).toBe('absolute');
+    await press(camera);
+    expect(onPress).toHaveBeenCalledOnce();
   });
 });
 

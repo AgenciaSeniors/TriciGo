@@ -4,7 +4,7 @@ import { colors } from '@tricigo/theme';
 
 /**
  * The colours of every TriciGo switch: the brand orange track when on, a
- * neutral track when off, and a white knob in both states.
+ * neutral track when off, and a knob that stays visible in both states.
  *
  * Each screen used to colour its own system switch, and they drifted apart:
  * - With only `trackColor`, the knob takes the platform default when on:
@@ -19,6 +19,7 @@ export const SWITCH_COLORS = {
   trackOn: colors.brand.orange,
   trackOff: colors.neutral[300],
   thumb: colors.brand.white,
+  thumbOff: colors.neutral[600],
 } as const;
 
 export interface SwitchProps {
@@ -57,7 +58,7 @@ export function Switch({
       accessibilityState={{ checked: value, disabled: !!disabled }}
       testID={testID}
       trackColor={{ false: SWITCH_COLORS.trackOff, true: SWITCH_COLORS.trackOn }}
-      thumbColor={SWITCH_COLORS.thumb}
+      thumbColor={value ? SWITCH_COLORS.thumb : SWITCH_COLORS.thumbOff}
       ios_backgroundColor={SWITCH_COLORS.trackOff}
       {...webProps}
     />

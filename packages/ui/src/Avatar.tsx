@@ -64,51 +64,77 @@ export function Avatar({
   const badgeSize = Math.max(20, Math.round(size * 0.35));
   // One rule for initials across the apps: the first letter of the first two
   // names ("María Pérez" → "MP", "María" → "M").
-  const initials = name ? getInitials(name) : '';
+  const initials = name ? getInitials(name.trim().replace(/\s+/g, ' ')) : '';
 
   const content = (
-    <View
-      className="rounded-full overflow-hidden items-center justify-center"
-      style={{
-        width: size,
-        height: size,
-        backgroundColor: uri || !initials ? '#e5e7eb' : AVATAR_INITIALS_BACKGROUND,
-      }}
-    >
-      {uri ? (
-        <Image
-          source={{ uri }}
-          placeholder={{ blurhash: AVATAR_BLURHASH }}
-          transition={200}
-          style={{ width: size, height: size }}
-          contentFit="cover"
-        />
-      ) : initials ? (
-        <Text
-          variant="label"
-          style={{ ...avatarInitialsStyle(size), fontWeight: '700' }}
-          // Initials are a decorative glyph in a fixed-size circle that can't
-          // grow — like an icon, they must not scale with the OS text-size
-          // setting, or at large accessibility scales the glyph outgrows the
-          // circle (and its injected line box) and clips on iOS.
-          allowFontScaling={false}
-        >
-          {initials}
-        </Text>
-      ) : (
-        <Ionicons name="person-circle" size={size} color="#9ca3af" />
-      )}
+    <>
+      <View
+        className="items-center justify-center"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          overflow: 'hidden',
+          backgroundColor: uri || !initials ? '#e5e7eb' : AVATAR_INITIALS_BACKGROUND,
+        }}
+      >
+        {uri ? (
+          <Image
+            source={{ uri }}
+            placeholder={{ blurhash: AVATAR_BLURHASH }}
+            transition={200}
+            style={{ width: size, height: size }}
+            contentFit="cover"
+          />
+        ) : initials ? (
+          <Text
+            variant="label"
+            style={{ ...avatarInitialsStyle(size), fontWeight: '700' }}
+            // Initials are a decorative glyph in a fixed-size circle that can't
+            // grow — like an icon, they must not scale with the OS text-size
+            // setting, or at large accessibility scales the glyph outgrows the
+            // circle (and its injected line box) and clips on iOS.
+            allowFontScaling={false}
+          >
+            {initials}
+          </Text>
+        ) : (
+          <Ionicons name="person-circle" size={size} color="#9ca3af" />
+        )}
 
-      {/* Loading overlay */}
-      {loading && (
+        {/* Loading overlay */}
+        {loading && (
+          <View
+            className="absolute inset-0 items-center justify-center rounded-full"
+            style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
+          >
+            <ActivityIndicator color="#ffffff" size="small" />
+          </View>
+        )}
+      </View>
+
+      {/* Edit badge */}
+      {showEditBadge && (
         <View
-          className="absolute inset-0 items-center justify-center rounded-full"
-          style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
+          pointerEvents="none"
+          className="items-center justify-center rounded-full bg-white"
+          style={{
+            position: 'absolute',
+            width: badgeSize,
+            height: badgeSize,
+            bottom: 0,
+            right: 0,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.2,
+            shadowRadius: 2,
+            elevation: 3,
+          }}
         >
-          <ActivityIndicator color="#ffffff" size="small" />
+          <Ionicons name="camera" size={Math.round(badgeSize * 0.6)} color="#374151" />
         </View>
       )}
-    </View>
+    </>
   );
 
   return (
@@ -134,26 +160,6 @@ export function Avatar({
           accessibilityLabel={label}
         >
           {content}
-        </View>
-      )}
-
-      {/* Edit badge */}
-      {showEditBadge && (
-        <View
-          className="absolute items-center justify-center rounded-full bg-white"
-          style={{
-            width: badgeSize,
-            height: badgeSize,
-            bottom: 0,
-            right: 0,
-            shadowColor: '#000',
-            shadowOffset: { width: 0, height: 1 },
-            shadowOpacity: 0.2,
-            shadowRadius: 2,
-            elevation: 3,
-          }}
-        >
-          <Ionicons name="camera" size={Math.round(badgeSize * 0.6)} color="#374151" />
         </View>
       )}
     </View>

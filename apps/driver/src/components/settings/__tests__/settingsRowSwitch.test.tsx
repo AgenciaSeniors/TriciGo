@@ -12,6 +12,7 @@ import { SettingsRow } from '@/components/settings/SettingsRow';
 
 const BRAND_ORANGE = 'rgb(255, 77, 0)';
 const TRACK_OFF = 'rgb(209, 209, 209)'; // neutral[300]
+const THUMB_OFF = 'rgb(82, 82, 82)';
 const WHITE = 'rgb(255, 255, 255)';
 
 /** react-native-web draws a switch as a box with a track, a knob and a checkbox. */
@@ -37,7 +38,7 @@ describe('SettingsRow draws the shared switch', () => {
     expect(onValueChange).toHaveBeenCalledWith(true);
   });
 
-  it('on: brand orange track; off: neutral track and a white knob', async () => {
+  it('on: brand orange track; off: neutral track and a visible gray knob', async () => {
     await renderScreen(() => (
       <>
         <Row value title="Encendido" onValueChange={vi.fn()} />
@@ -47,7 +48,7 @@ describe('SettingsRow draws the shared switch', () => {
     expect(switchParts('Encendido').track.style.backgroundColor).toBe(BRAND_ORANGE);
     const off = switchParts('Apagado');
     expect(off.track.style.backgroundColor).toBe(TRACK_OFF);
-    expect(off.knob.style.backgroundColor).toBe(WHITE);
+    expect(off.knob.style.backgroundColor).toBe(THUMB_OFF);
   });
 
   it('every row gets the same switch size, with no scale', async () => {

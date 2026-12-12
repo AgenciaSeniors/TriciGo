@@ -84,6 +84,18 @@ beforeEach(() => {
 
 const RECURRING = 'Viajes recurrentes';
 
+it('uses a full-size orange switch for push notifications and their categories', async () => {
+  await renderScreen(SettingsScreen);
+  await flush();
+  const boxes = ['profile.notifications_toggle', 'profile.notif_rides', 'profile.notif_chat']
+    .map((key) => getSwitch(tr(key)).parentElement!);
+  for (const box of boxes) {
+    expect(box.style.width).toBe('40px');
+    expect(box.style.transform).toBe('');
+    expect((box.firstElementChild as HTMLElement).style.backgroundColor).toBe('rgb(255, 77, 0)');
+  }
+});
+
 describe('rider profile: Viajes recurrentes', () => {
   it('is hidden while recurring_rides_enabled is off', async () => {
     await renderScreen(ProfileScreen);
