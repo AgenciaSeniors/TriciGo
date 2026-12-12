@@ -187,8 +187,8 @@ export default function UsersPage() {
               {t('users.status_active', { defaultValue: 'Activo' })}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-              {t('users.status_inactive', { defaultValue: 'Inactivo' })}
+            <span className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-700 dark:text-red-400">
+              {t('users.status_blocked')}
             </span>
           ),
         width: '110px',
@@ -257,7 +257,7 @@ export default function UsersPage() {
             >
               <option value="">{t('users.filter_all', { defaultValue: 'Todos' })}</option>
               <option value="true">{t('users.filter_active', { defaultValue: 'Activos' })}</option>
-              <option value="false">{t('users.filter_inactive', { defaultValue: 'Inactivos' })}</option>
+              <option value="false">{t('users.filter_blocked')}</option>
             </select>
           </label>
           <label className="flex flex-col gap-1">

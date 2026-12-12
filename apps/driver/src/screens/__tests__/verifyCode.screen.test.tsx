@@ -42,6 +42,12 @@ import EditProfileScreen from '../../../app/profile/edit';
 
 const RESEND = 'Reenviar código';
 
+// Alone each case takes 10 to 40 ms. With the whole suite running in parallel
+// in CI, the first mount of the onboarding screen once went past vitest's
+// default 5 s (cross-review pr1434-tg90-early), so these cases get 30 s, like
+// the other screen tests that mount a whole screen.
+const MOUNT_BUDGET = { timeout: 30_000 };
+
 let backend: FakeSupabase;
 
 beforeEach(() => {
@@ -51,7 +57,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-11-28T15:00:00Z') });
 });
 
-describe('driver verify-otp: resend while SMS are paused', () => {
+describe('driver verify-otp: resend while SMS are paused', MOUNT_BUDGET, () => {
   beforeEach(() => {
     setSearchParams({ phone: '+5350000001' });
   });
@@ -103,7 +109,7 @@ function fillPersonalInfo() {
   });
 }
 
-describe('driver onboarding: verifying a typed phone while SMS are paused', () => {
+describe('driver onboarding: verifying a typed phone while SMS are paused', MOUNT_BUDGET, () => {
   beforeEach(() => {
     useAuthStore.getState().setUser(GOOGLE_DRIVER);
     fillPersonalInfo();
@@ -143,7 +149,7 @@ describe('driver onboarding: verifying a typed phone while SMS are paused', () =
   });
 });
 
-describe('driver edit profile: changing the phone while SMS are paused', () => {
+describe('driver edit profile: changing the phone while SMS are paused', MOUNT_BUDGET, () => {
   beforeEach(() => {
     useAuthStore.getState().setUser({
       ...GOOGLE_DRIVER,
@@ -174,7 +180,7 @@ describe('driver edit profile: changing the phone while SMS are paused', () => {
   });
 });
 
-describe('driver verify-otp: opened from the login after a 429 (#1299)', () => {
+describe('driver verify-otp: opened from the login after a 429 (#1299)', MOUNT_BUDGET, () => {
   beforeEach(() => {
     setSearchParams({ phone: '+5350000001', wait: '480' });
   });

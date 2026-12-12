@@ -21,10 +21,10 @@ export function pauseDuration(minutes: number, t: T): string {
   if (minutes >= 60 && minutes % 60 === 0) {
     const hours = minutes / 60;
     return hours === 1
-      ? t('trip.pause_one_hour', { defaultValue: '1 hora' })
-      : t('trip.pause_hours', { count: hours, defaultValue: '{{count}} horas' });
+      ? t('driver:trip.pause_one_hour', { defaultValue: '1 hora' })
+      : t('driver:trip.pause_hours', { count: hours, defaultValue: '{{count}} horas' });
   }
-  return t('trip.pause_minutes', { count: minutes, defaultValue: '{{count}} minutos' });
+  return t('driver:trip.pause_minutes', { count: minutes, defaultValue: '{{count}} minutos' });
 }
 
 /**
@@ -39,36 +39,36 @@ export function cancelConsequence(
   if (!preview) return null;
   switch (preview.kind) {
     case 'grace':
-      return t('trip.cancel_effect_grace', {
+      return t('driver:trip.cancel_effect_grace', {
         defaultValue: 'No cuenta: aceptaste hace muy poco. Si vuelves a cancelar rápido esta semana, sí contará.',
       });
     case 'exempt_reason':
-      return t('trip.cancel_effect_exempt', {
+      return t('driver:trip.cancel_effect_exempt', {
         defaultValue: 'Este motivo no te quita ofertas. Si lo usas seguido, el equipo de TriciGo lo revisa.',
       });
     case 'no_show_verified':
-      return t('trip.cancel_effect_no_show', {
+      return t('driver:trip.cancel_effect_no_show', {
         defaultValue: 'No cuenta: esperaste al pasajero en el punto de recogida.',
       });
     case 'trip_done':
-      return t('trip.cancel_effect_trip_done', {
+      return t('driver:trip.cancel_effect_trip_done', {
         defaultValue: 'Parece que ya hiciste el viaje. El equipo de TriciGo va a revisar esta cancelación.',
       });
     default:
       if (preview.pause_minutes > 0) {
         const duration = pauseDuration(preview.pause_minutes, t);
         return preview.pause_until
-          ? t('trip.cancel_effect_pause_until', {
+          ? t('driver:trip.cancel_effect_pause_until', {
             duration,
             time: formatTime(preview.pause_until),
             defaultValue: 'Si cancelas, no recibirás ofertas durante {{duration}}, hasta las {{time}}.',
           })
-          : t('trip.cancel_effect_pause', {
+          : t('driver:trip.cancel_effect_pause', {
             duration,
             defaultValue: 'Si cancelas, no recibirás ofertas durante {{duration}}.',
           });
       }
-      return t('trip.cancel_effect_counted', {
+      return t('driver:trip.cancel_effect_counted', {
         defaultValue: 'Esta cancelación queda en tu historial.',
       });
   }
@@ -132,7 +132,7 @@ export function pauseToast(
   formatTime: (iso: string) => string,
 ): string | null {
   if (!pauseUntil || pauseMinutes <= 0) return null;
-  return t('trip.cancel_paused_toast', {
+  return t('driver:trip.cancel_paused_toast', {
     time: formatTime(pauseUntil),
     defaultValue: 'No recibirás ofertas hasta las {{time}}.',
   });

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Download, Route, Search } from 'lucide-react';
 import { panelReadService, type PanelRide } from '@tricigo/api';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, rideCharge } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
@@ -18,13 +18,16 @@ import { rideCancelSummary } from '@/lib/rideCancel';
 import { exportToCsv } from '@/lib/exportCsv';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { useUrlFilter } from '@/hooks/useUrlFilter';
 import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
+import { utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { canAssistRide, rideAssistHref } from '@/lib/rideAssist';
 import { usePanelRole } from '@/lib/panelRole';
 
 const PAGE_SIZE = 20;
 
-type StatusFilter = 'all' | 'searching' | 'accepted' | 'in_progress' | 'completed' | 'canceled' | 'disputed';
+const STATUS_IDS = ['searching', 'accepted', 'in_progress', 'completed', 'canceled', 'disputed'] as const;
+type StatusFilter = 'all' | (typeof STATUS_IDS)[number];
 
 const EMPTY_FILTERS = {
   serviceType: '',
@@ -72,6 +75,13 @@ export default function RidesPage() {
   const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
   const [selectedCity, setSelectedCity] = useState('');
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
+
+  // The home links its counts here: ?status=searching, ?day=today&status=canceled.
+  useUrlFilter('status', STATUS_IDS, setStatusFilter);
+  useUrlFilter('day', ['today'], () => {
+    const today = utcIsoToHavanaLocal(new Date().toISOString()).slice(0, 10);
+    setFilters((prev) => ({ ...prev, dateFrom: today, dateTo: today }));
+  });
 
   useEffect(() => {
     const supabase = createBrowserClient();
@@ -225,7 +235,8 @@ export default function RidesPage() {
       id: 'fare',
       header: t('rides.col_fare', { defaultValue: 'Tarifa' }),
       cell: (r) => {
-        if (r.final_fare_cup != null) {
+        const { kind } = rideCharge(r);
+        if (kind === 'charged' && r.final_fare_cup != null) {
           return (
             <span className="inline-flex items-baseline gap-1.5">
               <span className="font-medium text-ink">{formatCUP(r.final_fare_cup)}</span>
@@ -237,10 +248,17 @@ export default function RidesPage() {
             </span>
           );
         }
-        return (
+        const estimate = (
           <span className="text-ink-muted">
             {formatCUP(r.estimated_fare_cup)}{' '}
             <span className="text-[10px] text-ink-subtle">({t('rides.fare_estimated_suffix', { defaultValue: 'est.' })})</span>
+          </span>
+        );
+        if (kind !== 'not_charged') return estimate;
+        return (
+          <span className="flex flex-col items-end">
+            <span className="font-sans text-ink-muted">{t('rides.not_charged', { defaultValue: 'No se cobró nada' })}</span>
+            {estimate}
           </span>
         );
       },

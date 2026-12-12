@@ -1,7 +1,7 @@
 {
   "moto_deportiva": {
     "show_card_title": "Poner la tarjeta en la app",
-    "show_card_message": "La tarjeta vuelve a aparecer en la app y en la web. Si el piloto está disponible, se avisará a las personas suscritas.",
+    "show_card_message": "La tarjeta vuelve a aparecer en la app y en la web. Si el piloto está disponible, se avisará a las personas suscritas ({{n}}).",
     "show_card": "Poner tarjeta en la app",
     "hide_card_title": "Quitar la tarjeta de la app",
     "hide_card_message": "La Moto Deportiva dejará de aparecer en la app y en la web, aunque el piloto esté conectado. Nadie podrá pedirla y no saldrán avisos.",
@@ -19,7 +19,7 @@
     "last_notice": "Último aviso: {{when}}",
     "days": "{{count}} días",
     "activate": "Activar",
-    "activate_message": "Se podrá pedir mientras el piloto esté conectado. Si hay un piloto en línea, se avisará a las personas suscritas.",
+    "activate_message": "Se podrá pedir mientras el piloto esté conectado. Si hay un piloto en línea, se avisará a las personas suscritas ({{n}}).",
     "activate_title": "Activar Moto Deportiva",
     "activated_toast": "Moto Deportiva activada.",
     "add": "Agregar",
@@ -115,14 +115,29 @@
     "export_csv": "Exportar CSV",
     "show_less": "Ver menos",
     "showing": "Mostrando",
-    "uploading": "Subiendo…"
+    "uploading": "Subiendo…",
+    "more_actions": "Más acciones"
   },
   "header": {
     "light_mode": "Modo claro",
     "dark_mode": "Modo oscuro",
     "role_admin": "Administrador",
     "role_marketing": "Marketing",
-    "role_operator": "Operador"
+    "role_operator": "Operador",
+    "detail": {
+      "ride": "Viaje",
+      "driver": "Conductor",
+      "user": "Usuario",
+      "incident": "Incidente",
+      "case": "Caso de colusión",
+      "business": "Empresa"
+    },
+    "page": {
+      "ride_assist": "Asistir viaje",
+      "poi_submissions": "Sugerencias de lugares",
+      "data_preview": "Vista previa de datos",
+      "not_found": "Página no encontrada"
+    }
   },
   "notifications_bell": {
     "aria": "Novedades",
@@ -130,9 +145,15 @@
     "sos": "SOS activo",
     "sos_body": "Incidente crítico abierto.",
     "incidents": "Incidentes abiertos",
-    "incidents_body": "Requieren revisión",
-    "pending_drivers": "Conductores por verificar",
+    "incidents_body": "Nadie los tomó todavía",
+    "pending_drivers": "Conductores por aprobar",
     "pending_drivers_body": "Esperan aprobación",
+    "tickets": "Tickets de soporte",
+    "tickets_body": "Abiertos, sin respuesta",
+    "businesses": "Empresas y flotas",
+    "businesses_body": "Esperan aprobación",
+    "places": "Lugares sugeridos",
+    "places_body": "Esperan revisión",
     "empty_title": "Sin novedades",
     "empty_body": "Todo en calma. Cuando algo necesite tu atención, aparecerá aquí."
   },
@@ -158,29 +179,29 @@
   },
   "sidebar": {
     "moto_deportiva": "Moto Deportiva",
-    "dashboard": "Dashboard",
+    "dashboard": "Pulso general",
     "drivers": "Conductores",
     "rides": "Viajes",
     "users": "Usuarios",
-    "wallet": "Créditos / Finanzas",
-    "settings": "Configuración",
+    "wallet": "Billeteras",
+    "settings": "Ajustes",
     "audit": "Auditoría",
     "reports": "Reportes",
     "incidents": "Incidentes",
-    "cancellations": "Cancelaciones",
+    "cancellations": "Anticolusión",
     "support": "Soporte",
     "disputes": "Disputas",
-    "lost_found": "Objetos Perdidos",
-    "fraud": "Fraude",
+    "lost_found": "Objetos perdidos",
+    "fraud": "Antifraude",
     "referrals": "Referidos",
-    "code_performance": "Rendimiento",
+    "code_performance": "Rendimiento de códigos",
     "launch_pulse": "Pulso del lanzamiento",
     "launch_pulse_short": "Pulso",
-    "incomplete_drivers": "Choferes sin terminar",
-    "missed_rides": "Sin chofer",
-    "driver_cancellations": "Cancelaciones de choferes",
-    "notifications": "Notificaciones",
-    "content": "Contenido",
+    "incomplete_drivers": "Registros incompletos",
+    "missed_rides": "Pasajeros sin conductor",
+    "driver_cancellations": "Cancelaciones de conductores",
+    "notifications": "Notificaciones push",
+    "content": "Páginas legales y FAQ",
     "live_map": "Mapa en vivo",
     "quests": "Misiones",
     "blog": "Blog",
@@ -190,13 +211,29 @@
     "cities": "Ciudades",
     "segments": "Segmentos",
     "campaigns": "Campañas",
-    "funnel": "Conversión",
+    "funnel": "Embudo de conversión",
     "validation": "Validación",
     "logout": "Cerrar sesión",
     "close_menu": "Cerrar menú",
     "open_menu": "Abrir menú",
     "competitors": "Competencia",
-    "team": "Equipo"
+    "team": "Equipo",
+    "dashboard_short": "Pulso",
+    "wallet_receipts": "Comprobantes",
+    "gifts": "Regalos",
+    "earnings": "Ingresos",
+    "promotions": "Promociones",
+    "announcements": "Anuncios del inicio",
+    "pois": "Puntos de interés",
+    "partners": "Lugares aliados",
+    "group": {
+      "overview": "Panorama",
+      "operations": "Operación",
+      "people": "Gente",
+      "growth": "Crecimiento",
+      "content": "Contenido",
+      "system": "Sistema"
+    }
   },
   "referrals": {
     "title": "Referidos",
@@ -260,6 +297,33 @@
     "amount_referral_welcome_bonus_driver_cup": "Bienvenida para el chofer invitado",
     "amount_referral_welcome_bonus_driver_cup_help": "Lo recibe el chofer invitado en su primer viaje. 0 usa la bienvenida del pasajero."
   },
+  "home": {
+    "active_rides": "Viajes activos",
+    "active_rides_hint": "{{searching}} buscando conductor",
+    "online": "Conductores en línea",
+    "online_hint": "Con señal en los últimos 3 minutos",
+    "requested_today": "Pedidos hoy",
+    "requested_today_hint": "Viajes pedidos hoy, en cualquier estado",
+    "completed_today": "Completados hoy",
+    "canceled_today": "Cancelados hoy",
+    "of_requested_today": "De los pedidos hoy",
+    "commission_today": "Comisión hoy",
+    "commission_today_hint": "Lo que gana TriciGo por los viajes completados hoy",
+    "waiting_title": "Lo que espera",
+    "waiting_description": "Colas que necesitan a alguien del equipo.",
+    "review_title": "Conductores por aprobar",
+    "review_description": "Enviaron la solicitud y esperan una respuesta.",
+    "review_action": "Ver cola",
+    "review_error": "No pudimos cargar la cola.",
+    "review_empty_title": "Nadie espera aprobación",
+    "review_empty_body": "Cuando un conductor envíe su solicitud, aparecerá aquí.",
+    "unfinished": "Registros sin terminar: {{total}}"
+  },
+  "live_map": {
+    "driver_no_signal": "Sin señal",
+    "layer_online": "Conductores en línea",
+    "last_signal": "Última señal"
+  },
   "dashboard": {
     "title": "Panel de control",
     "active_rides": "Viajes activos",
@@ -284,6 +348,15 @@
     "no_pending_drivers": "Sin verificaciones pendientes"
   },
   "drivers": {
+    "suspend_effect_offline": "Queda fuera de línea y no recibe viajes nuevos.",
+    "suspend_effect_ride": "Si tiene un viaje en curso, el viaje sigue: no se cancela.",
+    "suspend_effect_wallet": "Su billetera no cambia.",
+    "suspend_effect_undo": "Puedes volver a aprobarlo desde esta página, aunque le falten documentos.",
+    "action_reapprove": "Volver a aprobar",
+    "suspended_notice": "Conductor suspendido: no recibe viajes.",
+    "reapprove_title": "¿Volver a aprobar a {{name}}?",
+    "reapprove_message": "Termina la suspensión y puede volver a conectarse para recibir viajes.",
+    "reapprove_missing_docs": "Le faltan documentos verificados: {{docs}}.",
     "title": "Gestión de conductores",
     "pending": "Pendientes",
     "approved": "Aprobados",
@@ -327,7 +400,7 @@
     "filter_approved": "Aprobados",
     "filter_rejected": "Rechazados",
     "filter_suspended": "Suspendidos",
-    "status_pending": "Pendiente",
+    "status_pending": "Registro sin terminar",
     "status_in_review": "En revisión",
     "status_approved": "Aprobado",
     "status_rejected": "Rechazado",
@@ -433,7 +506,7 @@
     "no_work_wallet": "Sin billetera de trabajo todavía",
     "on_break": "En descanso",
     "online_label": "en línea",
-    "pending_label": "pendientes",
+    "pending_label": "por aprobar",
     "reject_helper": "Explica al conductor por qué su solicitud fue rechazada.",
     "rejected_success": "Conductor rechazado",
     "relative_days": "hace {{count}} días",
@@ -444,10 +517,7 @@
     "relative_yesterday": "ayer",
     "replace_doc_admin": "Reemplazar (admin)",
     "suspend_helper": "Esta acción tiene consecuencias importantes. Revisa antes de continuar.",
-    "suspend_warning_active_rides": "Sus viajes activos serán cancelados",
-    "suspend_warning_no_new": "No podrá aceptar nuevos viajes",
     "suspend_warning_title": "Al suspender este conductor",
-    "suspend_warning_wallet": "Su billetera quedará restringida",
     "suspended_success": "Conductor suspendido",
     "type_confort": "Confort",
     "upload_for_driver": "Subir foto",
@@ -474,7 +544,8 @@
     "selfie_col_date": "Fecha",
     "selfie_col_status": "Estado",
     "selfie_col_match": "Parecido",
-    "selfie_col_liveness": "Persona real"
+    "selfie_col_liveness": "Persona real",
+    "approve_missing_docs": "Faltan documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -551,7 +622,7 @@
     "cancel_confirm_title": "Cancelar viaje",
     "cancel_confirm_body": "Se cancelará el viaje sin cobro y sin afectar la calificación del pasajero ni del conductor.",
     "cancel_in_progress_warning": "Este viaje está en curso. Se cancelará sin cobro y sin afectar la calificación del pasajero ni del conductor.",
-    "cancel_reason_placeholder": "Motivo (opcional)",
+    "cancel_reason_placeholder": "Motivo (obligatorio)",
     "cancel_submit": "Sí, cancelar viaje",
     "cancel_dismiss": "No, volver",
     "cancel_success": "Viaje cancelado",
@@ -618,6 +689,11 @@
     "empty_zero_body": "Aún no hay viajes registrados. Cuando lleguen, los verás aquí en tiempo real.",
     "label_driver_earnings": "Conductor",
     "label_total_charged": "Total cobrado",
+    "not_charged": "No se cobró nada",
+    "label_estimated": "Estimado",
+    "label_cancellation_fee": "Tarifa de cancelación",
+    "label_wait": "Espera",
+    "label_tip": "Propina",
     "label_trip_fare": "Tarifa del viaje",
     "type_triciclo_premium": "Triciclo Premium",
     "label_finished_via": "Cómo terminó",
@@ -631,6 +707,15 @@
     "type_triciclo_cargo": "Triciclo de carga"
   },
   "users": {
+    "status_blocked": "Bloqueado",
+    "filter_blocked": "Bloqueados",
+    "blocked_notice": "Cuenta bloqueada: no puede iniciar sesión.",
+    "unblock_confirm": "¿Desbloquear a este usuario? Podrá volver a iniciar sesión.",
+    "unblock_reason": "Motivo del desbloqueo",
+    "block_cancel_rides": "Cancelar también el viaje que pidió. Se cancela sin cobro.",
+    "user_blocked_ride_canceled": "Usuario bloqueado y viaje cancelado.",
+    "user_blocked_ride_closed": "Usuario bloqueado. Su viaje ya había terminado.",
+    "blocked_ride_not_canceled": "El usuario quedó bloqueado, pero no pudimos cancelar su viaje. Ábrelo en Viajes para cancelarlo.",
     "title": "Usuarios",
     "top_review_tags": "Tags de reseñas más frecuentes",
     "total_users": "Total de usuarios",
@@ -726,12 +811,10 @@
     "col_email": "Email",
     "col_active": "Activo",
     "status_active": "Activo",
-    "status_inactive": "Inactivo",
     "yes": "Sí",
     "no": "No",
     "filter_state_label": "Estado",
     "filter_active": "Activos",
-    "filter_inactive": "Inactivos",
     "filter_desde": "Desde",
     "filter_hasta": "Hasta",
     "clear_all": "Limpiar todo",
@@ -1006,20 +1089,20 @@
     "section_operations": "Operaciones",
     "section_finance": "Finanzas / Créditos",
     "active_rides": "Viajes activos",
-    "rides_today": "Viajes hoy",
+    "rides_today": "Pedidos hoy",
     "online_drivers": "Conductores en línea",
-    "revenue_today": "Ingresos hoy",
-    "pending_verifications": "Verificaciones pendientes",
+    "revenue_today": "Comisión hoy",
+    "pending_verifications": "Conductores por aprobar",
     "open_incidents": "Incidentes abiertos",
     "circulation": "TC en circulación",
     "pending_redemptions": "Canjes pendientes",
     "pending_amount": "Monto pendiente",
     "desc_active_rides": "Viajes en curso en este momento",
-    "desc_rides_today": "Total de viajes creados hoy",
-    "desc_online_drivers": "Conductores actualmente disponibles",
-    "desc_revenue_today": "Ingresos generados hoy en CUP",
-    "desc_pending_verifications": "Conductores esperando verificación",
-    "desc_open_incidents": "Incidentes sin resolver",
+    "desc_rides_today": "Viajes pedidos hoy, en cualquier estado",
+    "desc_online_drivers": "Con señal en los últimos 3 minutos",
+    "desc_revenue_today": "Lo que gana TriciGo por los viajes completados hoy",
+    "desc_pending_verifications": "Enviaron la solicitud y esperan una respuesta",
+    "desc_open_incidents": "Nadie los tomó todavía",
     "desc_circulation": "Total de TriciCoin en el sistema",
     "note": "Los datos se obtienen en tiempo real del servidor. Las métricas de ingresos son del día actual. Para información histórica detallada, consulte la sección de Créditos / Finanzas o la Auditoría.",
     "revenue_trend": "Tendencia de ingresos",
@@ -1145,7 +1228,14 @@
     "policy_upper": "Una mayúscula (A-Z)",
     "policy_lower": "Una minúscula (a-z)",
     "policy_digit": "Un número (0-9)",
-    "policy_special": "Un símbolo, como ! @ # o $"
+    "policy_special": "Un símbolo, como ! @ # o $",
+    "needs_link_title": "Confirma que eres tú",
+    "needs_link": "Para cambiar la contraseña de {{email}}, te mandamos un enlace a ese correo. Ábrelo en este navegador.",
+    "needs_link_no_email": "Esta cuenta no tiene un correo al que mandarle el enlace. Para cambiar la contraseña, cierra sesión y toca «¿Olvidaste tu contraseña?» en la página de inicio de sesión.",
+    "send_link": "Enviarme el enlace",
+    "sending_link": "Enviando…",
+    "link_sent": "Te mandamos el enlace a {{email}}. Ábrelo en este navegador para elegir la contraseña nueva. Si no lo ves, revisa la carpeta de spam.",
+    "back_to_panel": "Volver al panel"
   },
   "promotions": {
     "title": "Promociones",
@@ -1191,7 +1281,10 @@
     "field_grant_only": "Cupón de disculpa",
     "grant_only_help": "Solo lo usa quien lo recibe de soporte desde Sin chofer. No se publica.",
     "grant_only_locked": "Se elige al crear la promoción",
-    "badge_grant_only": "Disculpa"
+    "badge_grant_only": "Disculpa",
+    "action_activate": "Activar",
+    "action_deactivate": "Desactivar",
+    "notify_on_publish_help": "Al activarla te dice a cuántas personas llega y te pide confirmar"
   },
   "service_types": {
     "title": "Tipos de servicio",
@@ -1290,7 +1383,13 @@
     "key_placeholder": "nombre_de_flag",
     "description_placeholder": "Descripción del flag",
     "no_flags": "Sin feature flags configurados",
-    "no_description": "Sin descripción"
+    "no_description": "Sin descripción",
+    "turn_on_title": "Encender {{key}}",
+    "turn_off_title": "Apagar {{key}}",
+    "turn_on": "Encender",
+    "turn_off": "Apagar",
+    "turn_on_confirm": "La función se enciende para todas las personas que usan TriciGo, sin publicar una versión nueva.",
+    "turn_off_confirm": "La función se apaga para todas las personas que usan TriciGo, sin publicar una versión nueva."
   },
   "settings": {
     "title": "Configuración",
@@ -1569,8 +1668,13 @@
     "type_review_abuse": "Reseña denunciada"
   },
   "platform_config": {
+    "netopia_close_enabled": "Cerrar en NETOPIA un pago rechazado",
+    "netopia_close_enabled_help": "true/false: cuando alguien quiere pagar de nuevo después de un rechazo, el servidor le pide a NETOPIA que cierre ese pago antes de ofrecerlo. Encender solo cuando NETOPIA confirme que podemos cerrar pagos.",
+    "netopia_retry_unprocessed": "Pagar de nuevo si no se procesó",
+    "netopia_retry_unprocessed_help": "true/false: si NETOPIA dice que un pago está creado y sin procesar, y no hubo rechazo, la página de resultado deja hacer otra recarga. Apagado, solo cuando el pago figura anulado o vencido.",
     "fare_raise_enabled": "Subir la oferta",
     "fare_raise_enabled_help": "Permite que el pasajero suba su oferta cuando nadie aceptó la primera ronda (TG-34).",
+    "zone_fare_floor_enforced_help": "Rechaza un viaje de zona (aeropuerto) cotizado por debajo de su mínimo. Enciéndelo cuando casi nadie use una versión de la app anterior a la que cotiza el mínimo (TG-36, con la 2.0.0).",
     "fare_raise_after_s": "Espera para subir la oferta (segundos)",
     "fare_raise_after_s_help": "Segundos de búsqueda antes de mostrar la opción (por defecto 45).",
     "fare_raise_steps_pct": "Pasos de la subida (%)",
@@ -1710,7 +1814,7 @@
     "whatsapp_invite_no_url": "Configura primero el enlace del grupo (driver_whatsapp_group_url, abajo) para poder invitar.",
     "whatsapp_invite_button": "Invitar a conductores aprobados",
     "whatsapp_invite_sending": "Enviando…",
-    "whatsapp_invite_confirm": "Se enviará una notificación push a todos los conductores aprobados invitándolos al grupo de WhatsApp. ¿Continuar?",
+    "whatsapp_invite_confirm": "Se envía una notificación a todos los conductores aprobados: {{people}}. Una vez enviada, no se puede deshacer.",
     "whatsapp_invite_sent": "Invitación enviada a {{count}} conductor(es).",
     "whatsapp_invite_none": "No hay conductores aprobados para invitar.",
     "whatsapp_invite_error": "No se pudo enviar la invitación.",
@@ -1750,6 +1854,7 @@
     "competitor_session_warn_hours_help": "Avisar cuando la sesión de un competidor vence dentro de estas horas.",
     "competitor_quotes_retention_days_help": "Días de historial de cotizaciones a conservar antes de podar.",
     "competitor_quotes_prune_batch_help": "Filas borradas por corrida de poda (por tandas, evita picos de WAL).",
+    "whatsapp_invite_confirm_title": "Invitar al grupo de WhatsApp",
     "active_payment_provider": "Proveedor de pagos activo",
     "active_payment_provider_help": "Con qué proveedor se cobran las recargas con tarjeta en la página de recargas y en la billetera web.",
     "coupon_validate_max_per_window": "Validaciones de cupón permitidas",
@@ -1797,7 +1902,12 @@
     "col_rate": "Tasa (CUP/USD)",
     "col_source": "Fuente",
     "col_status": "Estado",
-    "active": "Actual"
+    "active": "Actual",
+    "confirm_title": "Cambiar la tasa de cambio",
+    "confirm_change": "1 USD pasa de {{from}} a {{to}} CUP ({{change}} %).",
+    "confirm_new": "1 USD pasa a valer {{to}} CUP.",
+    "confirm_effect": "Cambian enseguida las tarifas de los viajes nuevos y lo que acredita cada recarga. Esta noche se recalculan con esta tasa los saldos de las billeteras. Si la actualización automática está encendida, el próximo dato de elTOQUE la reemplaza.",
+    "confirm_button": "Cambiar la tasa"
   },
   "notifications": {
     "title": "Notificaciones",
@@ -1870,7 +1980,12 @@
     "history_eyebrow": "Historial",
     "history_title": "Pushes enviados",
     "empty_history_title": "Sin historial",
-    "empty_history_body": "Todavía no se envió ninguna notificación desde este panel."
+    "empty_history_body": "Todavía no se envió ninguna notificación desde este panel.",
+    "compose_open": "Nuevo aviso",
+    "compose_cancel": "Cancelar",
+    "placeholder_audience": "Elige a quién le llega",
+    "choose_audience_error": "Elige a quién le llega",
+    "confirm_title": "Enviar a: {{audience}}"
   },
   "lost_found": {
     "title": "Objetos perdidos",
@@ -1982,10 +2097,12 @@
     "empty_title": "Sin posts",
     "empty_body": "Crea el primero para que la bitácora cuente la historia de TriciGo.",
     "action_edit": "Editar",
-    "action_toggle_publish": "Publicar/Despublicar",
     "action_delete": "Eliminar",
     "delete_title": "Eliminar post",
-    "delete_confirm": "Esta acción no se puede deshacer."
+    "delete_confirm": "Esta acción no se puede deshacer.",
+    "action_publish": "Publicar",
+    "action_unpublish": "Despublicar",
+    "notify_on_publish_help": "Al publicarlo te dice a cuántas personas llega y te pide confirmar"
   },
   "businesses": {
     "title": "Empresas aliadas",
@@ -2220,14 +2337,16 @@
     "filter_hasta": "Hasta",
     "empty_title": "Sin reseñas aún",
     "empty_body": "Cuando lleguen las primeras opiniones, van a aparecer aquí.",
-    "action_toggle_visibility": "Mostrar/Ocultar",
-    "action_toggle_featured": "Destacar",
     "toast_visible": "Reseña visible",
     "toast_hidden": "Reseña ocultada",
     "visibility_error": "No pudimos cambiar la visibilidad.",
     "toast_featured": "Reseña destacada",
     "toast_unfeatured": "Reseña sin destacar",
-    "featured_error": "No pudimos cambiar el destacado."
+    "featured_error": "No pudimos cambiar el destacado.",
+    "action_hide": "Ocultar",
+    "action_show": "Mostrar",
+    "action_feature": "Destacar",
+    "action_unfeature": "Quitar de destacadas"
   },
   "segments": {
     "title": "Segmentos",
@@ -2350,6 +2469,7 @@
     "required": "Requerido",
     "choose_city_error": "Elige una ciudad",
     "future_error": "Tiene que ser en el futuro",
+    "schedule_passed": "La hora elegida pasó mientras confirmabas, así que no se programó nada. Elige otra.",
     "processing": "Procesando…",
     "schedule_btn": "Programar",
     "send_now_btn": "Enviar ahora",
@@ -2384,7 +2504,13 @@
     "warn_not_recorded": "El envío salió, pero la lista no pudo guardar el resultado. Antes de volver a mandarla, revisa los contadores.",
     "segment_never_rode": "Nunca pidieron",
     "segment_missed_ride": "Sin chofer",
-    "segment_lapsed": "Viajaron, +30 días sin pedir"
+    "segment_lapsed": "Viajaron, +30 días sin pedir",
+    "confirm_send_title": "Enviar la campaña ahora",
+    "confirm_schedule_title": "Programar la campaña para el {{when}} (hora de Cuba)",
+    "confirm_reach": "{{audience}}, segmento «{{segment}}»: hoy son {{people}}.",
+    "confirm_no_undo": "Una vez enviada, no se puede deshacer.",
+    "confirm_recount": "La cantidad se vuelve a calcular al enviarla. Puedes cancelarla hasta esa hora.",
+    "confirm_back": "Volver"
   },
   "status_registry": {
     "ride": {
@@ -2399,7 +2525,7 @@
       "disputed": "En disputa"
     },
     "driver": {
-      "pending_verification": "Verificación pendiente",
+      "pending_verification": "Registro sin terminar",
       "verified": "Verificado",
       "rejected": "Rechazado",
       "suspended": "Suspendido",
@@ -2557,7 +2683,8 @@
     "col_period": "Periodo",
     "empty_title": "Sin misiones",
     "empty_body": "Crea la primera para motivar a los conductores con recompensas.",
-    "action_toggle": "Activar/Desactivar"
+    "action_activate": "Activar",
+    "action_deactivate": "Desactivar"
   },
   "content": {
     "page_eyebrow": "Contenido · CMS",
@@ -2624,7 +2751,8 @@
     "section_experiments_title": "Experimentos",
     "section_experiments_desc": "A/B tests activos y resultados",
     "section_platform_config_title": "Configuración de plataforma",
-    "section_platform_config_desc": "Valores internos del sistema"
+    "section_platform_config_desc": "Valores internos del sistema",
+    "section_weather_title": "Clima (tarifa por mal tiempo)"
   },
   "competitors": {
     "eyebrow": "Inteligencia de precios",
@@ -2907,7 +3035,42 @@
     "no_results_title": "Sin resultados",
     "no_results_body": "Prueba con otra pestaña o limpia la búsqueda."
   },
+  "account_history": {
+    "title": "Bloqueos y decisiones",
+    "empty": "No hay bloqueos ni decisiones registradas.",
+    "by": "Por {{name}}",
+    "reason": "Motivo: {{reason}}",
+    "no_name": "una cuenta sin nombre",
+    "action_block_user": "Cuenta bloqueada",
+    "action_unblock_user": "Cuenta desbloqueada",
+    "action_suspend_driver": "Conductor suspendido",
+    "action_approve_driver": "Conductor aprobado",
+    "action_reject_driver": "Conductor rechazado",
+    "action_auto_approve_driver": "Conductor aprobado por el sistema"
+  },
+  "open_rides": {
+    "loading": "Buscando si tiene un viaje en curso…",
+    "error": "No pudimos comprobar si tiene un viaje en curso. Búscalo en Viajes.",
+    "none": "No tiene viajes en curso.",
+    "title": "Tiene un viaje en curso, y sigue aunque continúes:",
+    "as_rider": "Como pasajero ({{status}})",
+    "as_driver": "Como conductor ({{status}})"
+  },
   "ride_assist": {
+    "ride_ended": "Este viaje ya terminó (estado: {{status}}).",
+    "offer_sent_at": "Último envío: {{time}}",
+    "chip_real": "Conductor real",
+    "online_no_signal": "En línea · sin señal hace {{time}}",
+    "online_never_signal": "En línea · sin señal",
+    "assign_no_signal": "No puedes asignarle el viaje directo: su app no responde. Llámalo para que la abra.",
+    "cross_real_driver": "Este es un viaje de prueba y {{name}} es un conductor real: saldría a buscar a alguien que no existe.",
+    "cross_test_driver": "Este es un viaje real y {{name}} es una cuenta de prueba: el pasajero se quedaría esperando.",
+    "offer_confirm_title": "¿Enviar la oferta a {{name}}?",
+    "offer_confirm": "Enviar de todos modos",
+    "offer_no_signal": "Su app no responde hace más de 3 minutos: puede que no vea la oferta. Llámalo para avisarle.",
+    "nobody_online": "No hay conductores en línea para este viaje.",
+    "show_offline": "Ver desconectados ({{total}})",
+    "hide_offline": "Ocultar desconectados ({{total}})",
     "fare_raise_card": "Oferta del pasajero",
     "fare_raise_none": "El pasajero no subió su oferta.",
     "fare_raise_reset": "La subida se anuló porque cambió el tipo de vehículo.",
@@ -3081,7 +3244,7 @@
     "error_no_agreed_price": "Este viaje no tiene precio acordado; no se puede cobrar desde soporte.",
     "error_self_ride": "No puedes asistir un viaje en el que eres el pasajero o el conductor.",
     "shift_label": "En turno",
-    "shift_switch_aria": "Estar en turno de soporte",
+    "shift_switch_aria": "Ponerme en turno de soporte",
     "shift_details_aria": "Detalles del turno",
     "shift_my_number": "Tu WhatsApp: {{phone}}",
     "shift_change_number": "Cambiar número",
@@ -3125,12 +3288,13 @@
     "delivery_proof_missing_note": "Envío sin prueba de entrega (código del destinatario y foto). La app del conductor la pide mientras el viaje está en curso; soporte no puede marcar la llegada al destino ni cobrarlo. Si la app no funciona, cancélalo desde el detalle del viaje.",
     "delivery_proof_missing_note_at_destination": "Envío sin prueba de entrega: no se puede terminar y cobrar desde soporte, y en el destino la app del conductor ya no pide el código del destinatario ni la foto. Cancélalo desde el detalle del viaje.",
     "done_started": "Viaje iniciado a las {{time}}. Espera registrada: {{wait}}.",
-    "done_complete_cash": "Viaje terminado por {{total}}. Avísale al conductor que cobre {{cash}} en efectivo."
+    "done_complete_cash": "Viaje terminado por {{total}}. Avísale al conductor que cobre {{cash}} en efectivo.",
+    "shift_label_off": "Ponerme en turno"
   },
   "team": {
     "title": "Equipo",
     "eyebrow": "Sistema · equipo",
-    "description": "Quién entra al panel y con qué rol. La invitación llega por correo y la persona entra con la cuenta de Google de esa dirección.",
+    "description": "Quién entra al panel y con qué rol. La invitación llega por correo, y desde su enlace la persona entra con la cuenta de Google de esa dirección o con un código que le mandamos a ella.",
     "role_super_admin": "Superadministrador",
     "role_admin": "Administrador",
     "role_marketing": "Marketing",
@@ -3171,7 +3335,8 @@
     "remove": "Quitar acceso",
     "remove_title": "Quitar acceso al panel",
     "remove_message": "{{name}} deja de entrar al panel. Su cuenta sigue funcionando como pasajero o conductor.",
-    "member_removed": "Acceso quitado."
+    "member_removed": "Acceso quitado.",
+    "role_placeholder": "Elige el rol"
   },
   "invitation": {
     "loading": "Cargando la invitación…",
@@ -3214,24 +3379,27 @@
     "expired": "La invitación venció. Pídele a quien te invitó que te mande una nueva.",
     "canceled": "La invitación fue cancelada. Si crees que es un error, pídele a quien te invitó una nueva.",
     "accepted": "Esta invitación ya se usó. Entra desde la página de inicio de sesión.",
-    "not_found": "No encontramos esa invitación. Revisa el enlace o pide uno nuevo."
+    "not_found": "No encontramos esa invitación. Revisa el enlace o pide uno nuevo.",
+    "go_login": "Iniciar sesión",
+    "go_panel": "Ir al panel"
   },
   "no_access": {
     "title": "Sin acceso al panel",
-    "none": "Entraste como {{account}}, y esa cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, entra con la cuenta de Google a la que llegó la invitación.",
-    "wrong_account": "La invitación es para {{invited}}, pero entraste como {{account}}. Cierra sesión y entra con esa cuenta de Google.",
-    "needs_google": "La invitación es para {{invited}}. Para aceptarla tienes que entrar con Google usando esa dirección.",
+    "none": "Entraste como {{account}}, y esa cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
+    "wrong_account": "La invitación es para {{invited}}, pero entraste como {{account}}. Abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
+    "needs_google": "La invitación es para {{invited}}. Para aceptarla, abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
     "expired": "La invitación venció. Pídele a quien te invitó que te mande una nueva.",
     "canceled": "La invitación fue cancelada. Si crees que es un error, pídele a quien te invitó una nueva.",
     "used": "Esa invitación ya se usó.",
     "blocked": "Tu cuenta está bloqueada. Escribe a soporte@tricigo.com.",
     "not_found": "No encontramos esa invitación. Revisa el enlace o pide uno nuevo.",
     "sign_out": "Cerrar sesión",
-    "none_unknown": "Esta cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, entra con la cuenta de Google a la que llegó la invitación.",
-    "wrong_account_unknown": "La invitación es para {{invited}}, pero entraste con otra cuenta. Cierra sesión y entra con esa cuenta de Google.",
+    "none_unknown": "Esta cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
+    "wrong_account_unknown": "La invitación es para {{invited}}, pero entraste con otra cuenta. Abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
     "other_google": "Entrar con otra cuenta de Google",
-    "wrong_account_no_email": "La invitación es para otra cuenta de Google. Entra con la cuenta a la que llegó la invitación.",
-    "needs_google_no_email": "Para aceptar la invitación tienes que entrar con Google, con la dirección a la que llegó."
+    "wrong_account_no_email": "La invitación es para otra dirección. Abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
+    "needs_google_no_email": "Para aceptar la invitación, abre su enlace y entra con la cuenta de Google de la dirección a la que llegó o con un código que te mandamos a ella.",
+    "checking": "Revisando tu cuenta…"
   },
   "admin_ops": {
     "adjust_success": "Saldo ajustado. Nuevo balance: {{balance}}",
@@ -3602,5 +3770,47 @@
   "auth_shell": {
     "help_prefix": "¿Problemas para entrar?",
     "help_link": "Escríbenos a soporte@tricigo.com"
+  },
+  "audience_confirm": {
+    "starts_later": "Todavía no empieza, así que ahora no se avisa a nadie. Desde el {{when}} puedes hacerlo con «Notificar ahora».",
+    "ended_meanwhile": "Terminó mientras confirmabas, así que no se avisó a nadie.",
+    "one_person": "1 persona",
+    "n_people": "{{n}} personas",
+    "counting": "Calculando a cuántas personas llega…",
+    "unknown": "No pudimos calcular a cuántas personas llega. Si sigues, se envía igual.",
+    "nobody": "Ahora mismo no llega a nadie.",
+    "preview_title": "Título: «{{title}}»",
+    "preview_body": "Mensaje: «{{body}}»",
+    "sending": "Enviando…",
+    "send": "Enviar",
+    "send_to": "Enviar a {{people}}",
+    "cancel": "No enviar",
+    "notify_title": "Enviar notificación",
+    "published_title": "Ya se publicó. ¿Quieres avisar ahora?",
+    "reach_active": "Llega como máximo a {{people}}: quienes entraron en los últimos 30 días y tienen las notificaciones activas. No la recibe quien apagó este tipo de avisos. Una vez enviada, no se puede deshacer.",
+    "reach_group": "Llega como máximo a {{people}} con las notificaciones activas. No la recibe quien apagó este tipo de avisos. Una vez enviada, no se puede deshacer."
+  },
+  "announcements": {
+    "action_activate": "Activar",
+    "action_deactivate": "Desactivar",
+    "notify_on_publish_help": "Al activarlo te dice a cuántas personas llega y te pide confirmar"
+  },
+  "weather": {
+    "enable_title": "Activar el recargo por mal tiempo",
+    "disable_title": "Desactivar el recargo por mal tiempo",
+    "enable_confirm": "Los viajes nuevos de todo el país van a costar más cuando haya mal tiempo. El recargo empieza con el próximo chequeo del clima, en 15 minutos como máximo.",
+    "disable_confirm": "Los viajes nuevos dejan de tener recargo en todo el país, aunque haya mal tiempo. Los viajes ya pedidos conservan su precio."
+  },
+  "pois": {
+    "deactivate": "Desactivar"
+  },
+  "poi_submissions": {
+    "approve": "Aprobar",
+    "reject": "Rechazar",
+    "approve_title": "Aprobar este lugar",
+    "approve_message": "«{{name}}» va a aparecer en el mapa y en las búsquedas para todos.",
+    "reject_title": "Rechazar este lugar",
+    "reject_message": "«{{name}}» no se agrega al mapa. Quien lo sugirió va a ver el motivo.",
+    "reject_reason": "Motivo del rechazo"
   }
 }

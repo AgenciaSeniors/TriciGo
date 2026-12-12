@@ -8,8 +8,8 @@
  * `screen.line.default` (light) or a dimmer accent (dark). Grid lines
  * + axis text use the appropriate `screen` / `map` text tokens.
  */
-import React from 'react';
-import { View, Dimensions } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { View, Dimensions, type LayoutChangeEvent } from 'react-native';
 import Svg, { Rect, Text as SvgText, Line } from 'react-native-svg';
 import { midnightEmber } from '@tricigo/theme';
 import { formatCUP } from '@tricigo/utils';
@@ -26,23 +26,43 @@ interface EarningsBarChartProps {
   theme?: 'light' | 'dark';
 }
 
+const CARD_PADDING = 12;
+const CARD_BORDER = 1;
+/** Horizontal padding of the Earnings scroll view (app/(tabs)/earnings.tsx). */
+const SCREEN_PADDING = 16;
+
+/**
+ * The card's inner width before the first layout: the screen less the scroll
+ * view's padding, the card's padding and its border. onLayout replaces it with
+ * the measured width. TG-97, improvement 9: the width used to come from the
+ * screen (`screen − 56`), not from the card, 2 px more than the space inside
+ * it, and the card's padding was a NativeWind class the math depended on.
+ */
+function estimatedChartWidth(): number {
+  const width = Dimensions.get('window').width - 2 * SCREEN_PADDING - 2 * CARD_PADDING - 2 * CARD_BORDER;
+  return Math.max(0, Math.floor(width));
+}
+
 export function EarningsBarChart({ data, height = 160, theme = 'dark' }: EarningsBarChartProps) {
   const isLight = theme === 'light';
+  const [chartWidth, setChartWidth] = useState(estimatedChartWidth);
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    const inner = Math.floor(e.nativeEvent.layout.width - 2 * CARD_PADDING - 2 * CARD_BORDER);
+    if (inner > 0) setChartWidth(inner);
+  }, []);
   if (data.length === 0) return null;
 
-  const screenWidth = Dimensions.get('window').width;
-  const chartWidth = screenWidth - 56; // px-5 + padding
   const paddingLeft = 50;
   const paddingBottom = 24;
   const paddingTop = 8;
   const chartH = height - paddingBottom - paddingTop;
 
   const maxValue = Math.max(...data.map((d) => d.value), 1);
+  // One slot per bar across the plot, the bar centred in it: the bars and
+  // their labels always end inside the SVG, however many there are.
   const barGap = 4;
-  const barWidth = Math.min(
-    32,
-    (chartWidth - paddingLeft - barGap * data.length) / Math.max(data.length, 1),
-  );
+  const slotWidth = Math.max(chartWidth - paddingLeft, 0) / data.length;
+  const barWidth = Math.max(2, Math.min(32, slotWidth - barGap));
 
   // Grid lines (3 horizontal reference lines)
   const gridLines = [0.25, 0.5, 0.75, 1].map((pct) => ({
@@ -75,20 +95,16 @@ export function EarningsBarChart({ data, height = 160, theme = 'dark' }: Earning
 
   return (
     <View
-      className="rounded-xl p-3 mb-4"
-      style={isLight
-        ? {
-            backgroundColor: surfaceBg,
-            borderWidth: 1,
-            borderColor: surfaceBorder,
-            ...midnightEmber.shadow.card,
-          }
-        : {
-            backgroundColor: surfaceBg,
-            borderWidth: 1,
-            borderColor: surfaceBorder,
-          }
-      }
+      onLayout={onLayout}
+      style={{
+        borderRadius: 12,
+        padding: CARD_PADDING,
+        marginBottom: 16,
+        backgroundColor: surfaceBg,
+        borderWidth: CARD_BORDER,
+        borderColor: surfaceBorder,
+        ...(isLight ? midnightEmber.shadow.card : null),
+      }}
     >
       <Svg width={chartWidth} height={height}>
         {/* Grid lines */}
@@ -117,7 +133,7 @@ export function EarningsBarChart({ data, height = 160, theme = 'dark' }: Earning
         {/* Bars */}
         {data.map((d, i) => {
           const barH = Math.max((d.value / maxValue) * chartH, 2);
-          const x = paddingLeft + i * (barWidth + barGap) + barGap / 2;
+          const x = paddingLeft + i * slotWidth + (slotWidth - barWidth) / 2;
           const y = paddingTop + chartH - barH;
 
           return (

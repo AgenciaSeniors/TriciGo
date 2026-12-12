@@ -49,7 +49,15 @@ const mockFrom = vi.fn().mockImplementation((table: string) => {
 
 vi.mock('../client', () => ({
   getSupabaseClient: () => ({
-    auth: { getUser: mockGetUser },
+    auth: {
+      getUser: mockGetUser,
+      // createRide reads the caller from the local session (TG-91): mirror whatever
+      // user mockGetUser hands out, so the tests keep setting it in one place.
+      getSession: vi.fn(async () => {
+        const { data } = await mockGetUser();
+        return { data: { session: data?.user ? { user: data.user } : null }, error: null };
+      }),
+    },
     from: mockFrom,
     rpc: mockRpc,
   }),

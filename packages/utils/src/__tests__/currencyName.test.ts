@@ -1,0 +1,172 @@
+// ============================================================
+// TG-81: the currency has one name people see, "TriciCoin" (Eduardo,
+// 2026-12-08). QA found four: "TriciCoin" on the tab, "Créditos de viaje" on
+// the screen, "TC" on the balance and "TRC" on the price.
+//
+// This guard reads every text of the rider, driver, web and shared namespaces
+// in es/en/pt and fails on "TC", "TRC" or "créditos de viaje" (and its
+// translations). Identifiers in code and data (`tricicoin`, `trc`, `*_trc`)
+// are not text and stay as they are.
+//
+// The legal texts keep their wording on purpose: they define TriciCoin as a
+// prepaid trip credit, not money (terms, privacy, the "what is TriciCoin"
+// answer). The admin panel is for the team and is out of this guard.
+// ============================================================
+import { describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { TRICICOIN_NAME, formatTRC, formatTriciCoin, formatTriciCoinName } from '../currency';
+
+const LOCALES_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../i18n/src/locales');
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+/**
+ * Code that draws text for riders and drivers. Cross-review (R1-02, R1-03) found
+ * "+10,000 TC" and "12,345 TRC" written in code, where the locale guard below
+ * does not look.
+ */
+const CODE_DIRS = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'apps/driver/src', 'apps/web/src', 'packages/ui/src'];
+
+/**
+ * TriciCoin said to be worth a dollar. 1 TriciCoin = 1 CUP (migration 00379); the web wallet's Wallet v2
+ * notice said "1 TriciCoin ≡ 1 USD" over a card in TriciCoin at 1 CUP each (cross-review R1-01).
+ */
+const TRICICOIN_IS_USD = /TriciCoin\s*[≡=]\s*1?\s*(?:USD|US\$|\$)|1\s*(?:USD|US\$|\$)\s*[≡=]\s*1?\s*TriciCoin/i;
+
+/** A number, `}` or `)` followed by the old unit: "100 TRC", "{amount} TC", "{{bal}} TRC". */
+const OLD_UNIT_AFTER_AMOUNT = /[\d})] ?(?:TC|TRC)\b(?![\w-])/;
+
+/** The code without its comments, which talk about the old units on purpose. */
+function withoutComments(code: string): string {
+  return code
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:'"`\w])\/\/[^\n]*/gm, '$1');
+}
+
+function codeFiles(dir: string, out: string[]): void {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (name === 'node_modules' || name === '__tests__') continue;
+    if (statSync(path).isDirectory()) codeFiles(path, out);
+    else if (/\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) && !name.endsWith('.d.ts')) out.push(path);
+  }
+}
+const NAMESPACES = ['rider', 'common', 'web', 'driver'];
+const LANGUAGES = ['es', 'en', 'pt'];
+
+/** Texts that keep "créditos" on purpose: the legal definition of TriciCoin. */
+const LEGAL_KEYS = [/^web:terms\./, /^web:privacy\./, /^web:help\.q4_answer$/];
+
+const OLD_UNITS = /\bTRC\b|\bTC\b/;
+const OLD_WORDS = /cr[eé]ditos? de viaje|cr[eé]ditos? de viagem|\btrip credits?\b/i;
+
+/** The text without its {{placeholders}}: `{{tc}}` is a variable, not a name people read. */
+function usesAnotherName(text: string): boolean {
+  const visible = text.replace(/\{\{[^}]*\}\}/g, '');
+  return OLD_UNITS.test(visible) || OLD_WORDS.test(visible);
+}
+
+function flatten(value: unknown, prefix: string, out: Map<string, string>): void {
+  if (typeof value === 'string') {
+    out.set(prefix, value);
+  } else if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) flatten(v, prefix ? `${prefix}.${k}` : k, out);
+  }
+}
+
+describe('TG-81: one name for the currency', () => {
+  it('the formatters spell it out', () => {
+    expect(TRICICOIN_NAME).toBe('TriciCoin');
+    expect(formatTRC(1250)).toMatch(/^1\D?250 TriciCoin$/);
+    expect(formatTriciCoin(1250)).toMatch(/^1\D?250 TriciCoin$/);
+    expect(formatTriciCoinName(1250)).toMatch(/^1\D?250 TriciCoin$/);
+  });
+
+  for (const lang of LANGUAGES) {
+    it(`no other name in the ${lang} texts`, () => {
+      const offenders: string[] = [];
+      for (const ns of NAMESPACES) {
+        const texts = new Map<string, string>();
+        flatten(JSON.parse(readFileSync(join(LOCALES_DIR, lang, `${ns}.json`), 'utf8')), '', texts);
+        for (const [key, text] of texts) {
+          const id = `${ns}:${key}`;
+          if (LEGAL_KEYS.some((re) => re.test(id))) continue;
+          if (usesAnotherName(text)) offenders.push(`${id}: ${text}`);
+        }
+      }
+      expect(offenders).toEqual([]);
+    });
+  }
+
+  // The driver's balance has the same name (Eduardo, 2026-12-08), not "Crédito".
+  for (const lang of LANGUAGES) {
+    it(`the driver's tab and wallet header say TriciCoin in ${lang}`, () => {
+      const driver = JSON.parse(readFileSync(join(LOCALES_DIR, lang, 'driver.json'), 'utf8'));
+      expect(driver.common.wallet_tab).toBe('TriciCoin');
+      expect(driver.wallet.balance_title).toBe('TriciCoin');
+    });
+  }
+
+  it('no amount is written with the old unit in code', () => {
+    const offenders: string[] = [];
+    for (const dir of CODE_DIRS) {
+      const files: string[] = [];
+      codeFiles(join(REPO, dir), files);
+      for (const file of files) {
+        withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
+          if (OLD_UNIT_AFTER_AMOUNT.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
+        });
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('no text or default text says a TriciCoin is a dollar', () => {
+    const offenders: string[] = [];
+    for (const lang of LANGUAGES) {
+      for (const ns of NAMESPACES) {
+        const texts = new Map<string, string>();
+        flatten(JSON.parse(readFileSync(join(LOCALES_DIR, lang, `${ns}.json`), 'utf8')), '', texts);
+        for (const [key, text] of texts) if (TRICICOIN_IS_USD.test(text)) offenders.push(`${lang}/${ns}:${key}: ${text}`);
+      }
+    }
+    for (const dir of CODE_DIRS) {
+      const files: string[] = [];
+      codeFiles(join(REPO, dir), files);
+      for (const file of files) {
+        withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
+          if (TRICICOIN_IS_USD.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
+        });
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the dollar guard sees the old notice and not the true equivalences', () => {
+    for (const text of ['Tu saldo ahora se muestra en USD (1 TriciCoin ≡ 1 USD).', '1 TriciCoin = 1 USD', '1 USD = 1 TriciCoin', '1 TriciCoin = $1']) {
+      expect(TRICICOIN_IS_USD.test(text)).toBe(true);
+    }
+    for (const text of ['1 TriciCoin = 1 CUP', '1 CUP = 1 TriciCoin', 'Tasa: 1 USD = {{rate}} CUP', '≈ $83.00 USD', 'cuánto vale en USD']) {
+      expect(TRICICOIN_IS_USD.test(text)).toBe(false);
+    }
+  });
+
+  it('the code guard still sees an amount with the old unit, and not a comment or a data value', () => {
+    for (const line of ["+{n.toLocaleString('es-CU')} TC", "{Math.round(b).toLocaleString('es-CU')} TRC", "defaultValue: 'Necesitas {{req}} TRC.'", '`${total} TRC`']) {
+      expect(OLD_UNIT_AFTER_AMOUNT.test(withoutComments(line))).toBe(true);
+    }
+    for (const line of ["// showed \"0 TC\" before", "/* 70,000 TC gastado */", "currency: 'TRC',", "{ slug: 'triciclo_basico', abbr: 'TC' }", "+{formatTRC(n)}", "const url = 'https://x.test/a'; // 5 TC"]) {
+      expect(OLD_UNIT_AFTER_AMOUNT.test(withoutComments(line))).toBe(false);
+    }
+  });
+
+  it('the guard still sees the old names', () => {
+    for (const text of ['500 TRC', 'Saldo: 4,150 TC', '(= {{tc}} TC)', 'Créditos de viaje', 'Trip credits', 'Créditos de viagem']) {
+      expect(usesAnotherName(text)).toBe(true);
+    }
+    for (const text of ['500 TriciCoin', '(= {{tc}} TriciCoin)', 'Crédito de comisión', 'Crédito promocional', 'TriciCoins']) {
+      expect(usesAnotherName(text)).toBe(false);
+    }
+  });
+});

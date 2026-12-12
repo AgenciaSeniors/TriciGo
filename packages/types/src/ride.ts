@@ -112,6 +112,8 @@ export interface Ride {
   // Actuals (set at completion)
   final_fare_cup: number | null;
   actual_distance_m: number | null;
+  /** 00744 (TG-82): measured on the server, from pickup_at to the first arrival at the destination
+   *  after it (or the completion). null when the server cannot know it: never the estimate. */
   actual_duration_s: number | null;
 
   // Scheduling
@@ -169,6 +171,11 @@ export interface Ride {
 
   created_at: string;
   updated_at: string;
+  /**
+   * Grows on every change of the ride (00731, global sequence). The driver app applies a snapshot
+   * only when its version is greater than the last one it applied (TG-96). Absent before 00731.
+   */
+  version?: number;
 
   // Corporate
   corporate_account_id: string | null;
@@ -384,6 +391,9 @@ export interface CompleteRideResult {
   server_distance_m?: number | null;
   /** 00537: distance exactly as the app reported it (audit). */
   reported_distance_m?: number | null;
+  /** 00744 (TG-82): seconds from the pickup to the arrival at the destination, measured on the
+   *  server (rides.actual_duration_s). null when the server cannot know it. Missing before 00744. */
+  actual_duration_s?: number | null;
   /** The waiting at the pickup that the fare includes (calculate_wait_charge), in CUP. */
   wait_time_charge_cup?: number | null;
   /** Minutes of that waiting. complete_ride_and_pay does not return them: they are on the ride

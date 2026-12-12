@@ -7,6 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import type { FeatureFlag } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
@@ -24,6 +25,8 @@ export default function FeatureFlagsPage() {
   const [newKey, setNewKey] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [creating, setCreating] = useState(false);
+  const [pendingFlag, setPendingFlag] = useState<FeatureFlag | null>(null);
+  const closeConfirm = useCallback(() => setPendingFlag(null), []);
 
   // Extracted so the error banner's "Reintentar" can actually retry. It was
   // wired to `setError(null)` — the fetch lived inside the effect, so there
@@ -54,7 +57,7 @@ export default function FeatureFlagsPage() {
     try {
       await adminService.updateFeatureFlag(flag.id, { value: newValue });
     } catch (err) {
-      // Error handled by UI
+      showToast('error', getErrorMessage(err));
       setFlags((prev) => prev.map((f) => f.id === flag.id ? { ...f, value: !newValue } : f));
     }
   }
@@ -176,7 +179,7 @@ export default function FeatureFlagsPage() {
                 <p className="text-sm text-ink-muted mt-0.5">{flag.description || t('feature_flags.no_description')}</p>
               </div>
               <button
-                onClick={() => handleToggle(flag)}
+                onClick={() => setPendingFlag(flag)}
                 role="switch"
                 aria-checked={flag.value}
                 aria-label={`Toggle ${flag.key}`}
@@ -196,6 +199,36 @@ export default function FeatureFlagsPage() {
           ))}
         </div>
       )}
+
+      <AdminConfirmModal
+        open={!!pendingFlag}
+        title={
+          pendingFlag?.value
+            ? t('feature_flags.turn_off_title', { defaultValue: 'Apagar {{key}}', key: pendingFlag.key })
+            : t('feature_flags.turn_on_title', { defaultValue: 'Encender {{key}}', key: pendingFlag?.key ?? '' })
+        }
+        message={[
+          pendingFlag?.description,
+          pendingFlag?.value
+            ? t('feature_flags.turn_off_confirm', { defaultValue: 'La función se apaga para todas las personas que usan TriciGo, sin publicar una versión nueva.' })
+            : t('feature_flags.turn_on_confirm', { defaultValue: 'La función se enciende para todas las personas que usan TriciGo, sin publicar una versión nueva.' }),
+        ]
+          .filter(Boolean)
+          .join('\n\n')}
+        confirmLabel={
+          pendingFlag?.value
+            ? t('feature_flags.turn_off', { defaultValue: 'Apagar' })
+            : t('feature_flags.turn_on', { defaultValue: 'Encender' })
+        }
+        cancelLabel={t('common.cancel')}
+        variant="warning"
+        onConfirm={async () => {
+          if (!pendingFlag) return;
+          setPendingFlag(null);
+          await handleToggle(pendingFlag);
+        }}
+        onCancel={closeConfirm}
+      />
     </div>
   );
 }

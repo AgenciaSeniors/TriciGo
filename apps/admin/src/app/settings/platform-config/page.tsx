@@ -7,6 +7,7 @@ import { notificationService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
 type ConfigEntry = { key: string; value: string };
@@ -196,11 +197,14 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },
   support_offer_ttl_s: { type: 'number', helpKey: 'platform_config.support_offer_ttl_s_help' },
   support_proposal_ttl_s: { type: 'number', helpKey: 'platform_config.support_proposal_ttl_s_help' },
+  netopia_close_enabled: { type: 'select', helpKey: 'platform_config.netopia_close_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  netopia_retry_unprocessed: { type: 'select', helpKey: 'platform_config.netopia_retry_unprocessed_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   fare_raise_enabled: { type: 'select', helpKey: 'platform_config.fare_raise_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   fare_raise_after_s: { type: 'number', helpKey: 'platform_config.fare_raise_after_s_help' },
   fare_raise_steps_pct: { type: 'text', helpKey: 'platform_config.fare_raise_steps_pct_help' },
   fare_raise_max_pct: { type: 'number', helpKey: 'platform_config.fare_raise_max_pct_help' },
   fare_raise_min_interval_s: { type: 'number', helpKey: 'platform_config.fare_raise_min_interval_s_help' },
+  zone_fare_floor_enforced: { type: 'select', helpKey: 'platform_config.zone_fare_floor_enforced_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   support_alert_email: { type: 'text', helpKey: 'platform_config.support_alert_email_help' },
   support_help_keepalive_s: { type: 'number', helpKey: 'platform_config.support_help_keepalive_s_help' },
 
@@ -224,6 +228,7 @@ export default function PlatformConfigPage() {
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [invitingDrivers, setInvitingDrivers] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   // Current WhatsApp group invite link (saved value, not the in-progress
   // edit). Strip any jsonb quoting defensively.
@@ -293,15 +298,8 @@ export default function PlatformConfigPage() {
   }
 
   async function handleInviteDrivers() {
+    setInviteOpen(false);
     if (!isSuperAdmin || !whatsappGroupUrl || invitingDrivers) return;
-    const confirmed = window.confirm(
-      t('platform_config.whatsapp_invite_confirm', {
-        defaultValue:
-          'Se enviará una notificación push a todos los conductores aprobados invitándolos al grupo de WhatsApp. ¿Continuar?',
-      }),
-    );
-    if (!confirmed) return;
-
     setInvitingDrivers(true);
     try {
       const userIds = await adminService.getApprovedDriverUserIds();
@@ -383,7 +381,7 @@ export default function PlatformConfigPage() {
               )}
             </div>
             <button
-              onClick={handleInviteDrivers}
+              onClick={() => setInviteOpen(true)}
               disabled={!isSuperAdmin || !whatsappGroupUrl || invitingDrivers}
               title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede invitar' }) : undefined}
               className="px-4 py-2 rounded-lg text-sm font-medium bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
@@ -395,6 +393,27 @@ export default function PlatformConfigPage() {
           </div>
         </div>
       )}
+
+      <AudienceConfirmModal
+        open={inviteOpen}
+        title={t('platform_config.whatsapp_invite_confirm_title', { defaultValue: 'Invitar al grupo de WhatsApp' })}
+        count={async () => (await adminService.getApprovedDriverUserIds()).length}
+        describe={(people) =>
+          t('platform_config.whatsapp_invite_confirm', {
+            defaultValue:
+              'Se envía una notificación a todos los conductores aprobados: {{people}}. Una vez enviada, no se puede deshacer.',
+            people,
+          })
+        }
+        preview={{
+          title: t('platform_config.whatsapp_invite_push_title', { defaultValue: 'Grupo de WhatsApp de conductores' }),
+          body: t('platform_config.whatsapp_invite_push_body', {
+            defaultValue: 'Únete al grupo oficial de conductores de TriciGo. Abre la app para entrar.',
+          }),
+        }}
+        onConfirm={handleInviteDrivers}
+        onCancel={() => setInviteOpen(false)}
+      />
 
       {loading ? (
         <p className="text-ink-subtle">{t('common.loading')}</p>

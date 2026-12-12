@@ -1,0 +1,90 @@
+// ============================================================
+// "Eliminar cuenta" in the driver's settings (TG-150).
+//
+// On Android the button did nothing since April: it asked `if (Alert.prompt)`, and React Native has that
+// function on Android too, only empty. Google Play wants the account to be deletable inside the app. The
+// typed confirmation is now a sheet of ours, the same on both systems. These tests run as Android.
+// ============================================================
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { router } from 'expo-router';
+import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { useAuthStore } from '@/stores/auth.store';
+import SettingsScreen from '../../../app/profile/settings';
+
+vi.mock('@/hooks/useNotifications', () => ({ resolveExpoPushToken: vi.fn(), registerPushTokenForUser: vi.fn() }));
+vi.mock('../../../modules/driver-overlay', () => ({ default: { canDrawOverlays: () => true }, isDriverOverlayAvailable: false }));
+vi.mock('@/lib/overlayPrompt', () => ({ isXiaomiPhone: () => false, openXiaomiPermissions: async () => undefined }));
+
+let backend: FakeSupabase;
+const deletions = () => backend.requests.filter((r) => r.path.startsWith('/functions/v1/delete-account'));
+
+/** The sheet's own button: the last one with that name, over the one that opened it. */
+const confirmButton = () => {
+  const all = Array.from(document.querySelectorAll<HTMLElement>('[role="button"],button'))
+    .filter((b) => b.textContent?.trim() === tr('profile.delete_account'));
+  expect(all).toHaveLength(2);
+  return all[1]!;
+};
+
+beforeEach(() => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', () => json([]));
+  backend.onPath('/auth/v1/', () => json({}));
+  backend.onFunction('delete-account', () => json({ success: true }));
+  useAuthStore.setState({
+    user: { id: '11111111-1111-4111-8111-111111111111', role: 'driver' } as never,
+    isAuthenticated: true,
+    isLoading: false,
+  });
+});
+
+async function openSheet() {
+  await renderScreen(SettingsScreen);
+  await press(getButton(tr('profile.delete_account')));
+}
+
+describe('deleting the driver account', () => {
+  it('asks to type the word, and sends nothing until it is there', async () => {
+    await openSheet();
+    expect(screenText()).toContain(tr('profile.delete_account_confirm_msg'));
+    expect(isDisabled(confirmButton())).toBe(true);
+
+    await typeInto(getField(tr('profile.delete_account_type')), 'elimina');
+    expect(isDisabled(confirmButton())).toBe(true);
+    expect(deletions()).toHaveLength(0);
+  });
+
+  it('deletes once, even with two taps, and goes to the login', async () => {
+    await openSheet();
+    await typeInto(getField(tr('profile.delete_account_type')), ' eliminar ');
+    const confirm = confirmButton();
+    confirm.click();
+    confirm.click();
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/login'), 3000);
+    expect(deletions()).toHaveLength(1);
+  });
+
+  it('a refusal of the server stays on screen, and the account stays', async () => {
+    const reason = 'Tienes un viaje en curso. Termínalo antes de eliminar tu cuenta.';
+    backend.onFunction('delete-account', () => json({ error: 'deletion_active_ride', message: reason }, { status: 409 }));
+    await openSheet();
+    await typeInto(getField(tr('profile.delete_account_type')), 'ELIMINAR');
+    await press(confirmButton());
+    await waitFor(() => expect(screenText()).toContain(reason), 3000);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('cancelling sends nothing and forgets the word', async () => {
+    await openSheet();
+    await typeInto(getField(tr('profile.delete_account_type')), 'ELIMINAR');
+    expect(isDisabled(confirmButton())).toBe(false);
+    await press(getButton(tr('cancel')));
+
+    // jsdom never ends the closing animation, so the sheet is still drawn.
+    expect(isDisabled(confirmButton())).toBe(true);
+    expect(deletions()).toHaveLength(0);
+  });
+});

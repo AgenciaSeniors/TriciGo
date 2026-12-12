@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Rehearsal of migration 00723 (afternoon per-km rate for triciclo and moto, TG-36), on the
+# template's contract. scaffold.sql holds production's tariff tables and recompute function as of
+# 2026-12-05; tests.sql checks the new rates and that nothing else moved. In GREEN mode it also
+# runs negative proofs of the migration's own assertions and applies a CRLF copy.
+#   supabase/tests/<number>/run.sh none                         -> scaffold + tests: must FAIL (exit 1)
+#   supabase/tests/<number>/run.sh supabase/migrations/<file>   -> scaffold + migration twice + tests: must PASS
+# Exit 0 pass, 1 a check failed or the migration failed, 2 the rehearsal could not run.
+# Connection: PGHOST (127.0.0.1), PGPORT (5433), PGUSER (pgtest, a superuser), PGBIN (folder of psql).
+set -u
+export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
+DIR="$(cd "$(dirname "$0")" && pwd)"
+MIG="${1:?usage: run.sh none|<migration file>}"
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
+CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
+DB="rehearsal_$(basename "$DIR")"
+db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+
+"$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+  -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
+db -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
+db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
+       GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
+
+if [ "$MIG" != none ]; then
+  # 1st pass in one transaction (as a migration runs), 2nd to prove it is idempotent. As postgres,
+  # the scaffold's owner, which is not a superuser (as in production).
+  for pass in 1 2; do
+    db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null || { echo "FAIL migration (pass $pass)"; exit 1; }
+  done
+fi
+
+db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
+
+# Negative proofs (GREEN only): each sabotage of the scaffold must make the migration abort with
+# its own message, so its assertions are known to bite. Plus a CRLF copy that must apply cleanly.
+if [ "$MIG" != none ]; then
+  NDB="${DB}_neg"
+  ndb() { "$BIN/psql" "${CONN[@]}" -d "$NDB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+  fresh() {
+    "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
+      -c "DROP DATABASE IF EXISTS \"$NDB\" WITH (FORCE)" -c "CREATE DATABASE \"$NDB\"" >/dev/null \
+      && ndb -f "$DIR/scaffold.sql" >/dev/null
+  }
+  neg() { # name, sabotage SQL, expected error fragment
+    if ! fresh; then echo "could not build $NDB"; exit 2; fi
+    ndb -c "$2" >/dev/null || { echo "could not sabotage for $1"; exit 2; }
+    local out
+    if out=$(ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" 2>&1); then
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'the migration applied')" >/dev/null
+    elif ! grep -q -- "$3" <<< "$out"; then
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', 'other error')" >/dev/null
+      echo "$out" | grep -m1 ERROR
+    fi
+  }
+  neg "N1 a duplicate afternoon band aborts" \
+    "INSERT INTO public.pricing_rules (service_type, time_window_start, time_window_end, base_fare_cup, per_km_rate_cup, per_minute_rate_cup, min_fare_cup, base_fare_usd, per_km_rate_usd, per_minute_rate_usd, min_fare_usd) VALUES ('triciclo_basico', '12:00', '18:00', 1, 1, 0, 1, 0.001, 0.001, 0, 0.001)" \
+    "expected one active 12:00 band"
+  neg "N2 a missing afternoon band aborts" \
+    "UPDATE public.pricing_rules SET is_active = false WHERE service_type = 'moto_deportiva' AND time_window_start = '12:00'" \
+    "expected one active 12:00 band"
+  neg "N3 a recompute that does nothing aborts" \
+    "CREATE OR REPLACE FUNCTION public.recompute_cup_from_usd_prices() RETURNS void LANGUAGE sql AS 'SELECT'" \
+    "CUP not recomputed"
+  neg "N4 an afternoon rate above every other band aborts" \
+    "UPDATE public.pricing_rules SET per_km_rate_usd = 0.2 WHERE service_type = 'moto_standard' AND time_window_start <> '12:00'" \
+    "above every other band"
+  neg "N5 a floor above a band minimum aborts" \
+    "UPDATE public.service_type_configs SET min_fare_usd = 100 WHERE slug = 'triciclo_basico'" \
+    "fare floor above a band minimum"
+  # CRLF copy (a migration pasted from Windows): it must apply and land the same rates.
+  if fresh; then
+    crlf="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$crlf"
+    if ! ndb -1 -c "SET SESSION AUTHORIZATION postgres" -f "$crlf" >/dev/null 2>&1; then
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy applies', NULL)" >/dev/null
+    elif [ "$(ndb -c "SELECT string_agg(per_km_rate_cup::text, ',' ORDER BY service_type) FROM public.pricing_rules WHERE time_window_start = '12:00' AND service_type IN ('triciclo_basico','moto_standard','moto_deportiva')")" != "275,275,295" ]; then
+      db -c "INSERT INTO rehearsal._t_fail VALUES ('N6 a CRLF copy lands the same rates', NULL)" >/dev/null
+    fi
+    rm -f "$crlf"
+  else
+    echo "could not build $NDB"; exit 2
+  fi
+  "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NDB\" WITH (FORCE)" >/dev/null 2>&1
+fi
+# No pipe here: a failed read must stop the script, never look like "no failures".
+fails=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
+fails=${fails//$'\r'/}
+"$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
+if [ -n "$fails" ]; then
+  while IFS= read -r line; do echo "FAIL $line"; done <<< "$fails"
+  exit 1
+fi
+echo "PASS"

@@ -9,7 +9,7 @@
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
+import { flush, getButton, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -283,6 +283,22 @@ describe('panel login: where it goes afterwards', () => {
     await press(getButton(a('login.sign_in_with_google')));
     expect(oauth.mock.calls[0]![0].options.redirectTo).toBe(`${window.location.origin}/auth/callback?redirect=%2F`);
   });
+
+  // They only leave the site after the browser resolves their dots.
+  it.each(['/a/..//evil.example', '/.//evil.example', '/%2e//evil.example?a=1#b'])(
+    'a redirect to another site goes to the panel home instead: %s, with a password or with Google',
+    async (redirect) => {
+      nav.params = new URLSearchParams({ redirect });
+      backend.onPath('/auth/v1/token', () => gotrueSession());
+      await renderScreen(AdminLoginPage);
+      await fillAndSubmit();
+      expect(nav.push.mock.calls).toEqual([['/']]);
+
+      await renderScreen(AdminLoginPage);
+      await press(queryAllButtons(a('login.sign_in_with_google')).at(-1)!);
+      expect(oauth.mock.calls[0]![0].options.redirectTo).toBe(`${window.location.origin}/auth/callback?redirect=%2F`);
+    },
+  );
 
   it('a password sign-in opens the page the person was going to', async () => {
     nav.params = new URLSearchParams('redirect=/rides');

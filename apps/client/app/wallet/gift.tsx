@@ -198,7 +198,7 @@ export default function GiftScreen() {
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           {/* Balance */}
           <Card variant="filled" padding="md" className="mb-4 bg-primary-50">
             <View className="flex-row items-center justify-between">
@@ -209,8 +209,15 @@ export default function GiftScreen() {
                 <ActivityIndicator color={colors.primary[500]} />
               ) : null}
             </View>
-            {balance === null && balanceFailed ? (
-              <GiftLoadError message={t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo. Inténtalo de nuevo.' })} onRetry={reload} />
+            {balanceFailed ? (
+              <GiftLoadError
+                message={
+                  balance === null
+                    ? t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo. Inténtalo de nuevo.' })
+                    : t('gift.balance_last_known', { defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
+                }
+                onRetry={reload}
+              />
             ) : null}
           </Card>
 

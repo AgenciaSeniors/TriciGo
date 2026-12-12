@@ -18,7 +18,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '@/app/providers';
 import { createQrDetector } from '@/lib/qrDetector';
 import { giftCodeFromQr } from '@/lib/giftQr';

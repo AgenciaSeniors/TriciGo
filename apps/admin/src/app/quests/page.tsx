@@ -416,7 +416,13 @@ export default function QuestsPage() {
         onPaginationChange={(next) => setPage(next.page)}
         rowActions={[
           {
-            label: t('quests.action_toggle', { defaultValue: 'Activar/Desactivar' }),
+            label: t('quests.action_activate', { defaultValue: 'Activar' }),
+            visible: (q) => !q.is_active,
+            onClick: (q) => void handleToggle(q),
+          },
+          {
+            label: t('quests.action_deactivate', { defaultValue: 'Desactivar' }),
+            visible: (q) => q.is_active,
             onClick: (q) => void handleToggle(q),
           },
         ]}

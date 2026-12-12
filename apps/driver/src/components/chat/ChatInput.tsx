@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from '@tricigo/i18n';
 
 interface QuickReply {
   id: string;
@@ -16,6 +17,7 @@ interface ChatInputProps {
 }
 
 export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder = 'Mensaje...', theme = 'dark' }: ChatInputProps) {
+  const { t } = useTranslation('driver');
   const [text, setText] = useState('');
   const sendScaleAnim = useRef(new Animated.Value(1)).current;
   const isDark = theme === 'dark';
@@ -56,15 +58,19 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
             <Pressable
               key={reply.id}
               onPress={() => handleQuickReply(reply)}
-              style={({ pressed }) => [
-                styles.quickReplyPill,
-                isDark ? styles.quickReplyPillDark : styles.quickReplyPillLight,
-                pressed && { opacity: 0.7 },
-              ]}
+              style={[styles.quickReplyPill, isDark ? styles.quickReplyPillDark : styles.quickReplyPillLight]}
             >
-              <Text style={[styles.quickReplyText, isDark ? styles.quickReplyTextDark : styles.quickReplyTextLight]}>
-                {reply.text}
-              </Text>
+              {({ pressed }) => (
+                <Text
+                  style={[
+                    styles.quickReplyText,
+                    isDark ? styles.quickReplyTextDark : styles.quickReplyTextLight,
+                    pressed && { opacity: 0.7 },
+                  ]}
+                >
+                  {reply.text}
+                </Text>
+              )}
             </Pressable>
           ))}
         </ScrollView>
@@ -73,7 +79,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
       {/* Input row */}
       <View style={styles.inputRow}>
         {/* Mic icon placeholder */}
-        <Pressable style={styles.micBtn} accessibilityLabel="Audio message">
+        <Pressable style={styles.micBtn} accessibilityLabel={t('chat.audio_message_a11y', { defaultValue: 'Mensaje de audio' })}>
           <Ionicons name="mic-outline" size={22} color={isDark ? '#6B7280' : '#9CA3AF'} />
         </Pressable>
 
@@ -103,7 +109,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
               text.trim() ? styles.sendBtnActive : styles.sendBtnInactive,
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Enviar mensaje"
+            accessibilityLabel={t('chat.send_message_a11y', { defaultValue: 'Enviar mensaje' })}
           >
             <Ionicons name="send" size={18} color={text.trim() ? '#fff' : '#6B7280'} />
           </Pressable>

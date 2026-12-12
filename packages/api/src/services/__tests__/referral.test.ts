@@ -24,6 +24,29 @@ describe('referralService', () => {
     vi.clearAllMocks();
   });
 
+  describe('getInvitedNames', () => {
+    it('asks for each person once, 50 ids per call', async () => {
+      const ids = Array.from({ length: 51 }, (_, i) => `u-${i}`);
+      mockRpc
+        .mockResolvedValueOnce({ data: [{ user_id: 'u-0', full_name: 'Ana Pérez' }, { user_id: 'u-1', full_name: null }], error: null })
+        .mockResolvedValueOnce({ data: [{ user_id: 'u-50', full_name: 'Luis' }], error: null });
+
+      await expect(referralService.getInvitedNames([...ids, 'u-0'])).resolves.toEqual({ 'u-0': 'Ana Pérez', 'u-50': 'Luis' });
+      expect(mockRpc).toHaveBeenNthCalledWith(1, 'get_public_display_names', { p_user_ids: ids.slice(0, 50) });
+      expect(mockRpc).toHaveBeenNthCalledWith(2, 'get_public_display_names', { p_user_ids: ['u-50'] });
+    });
+
+    it('answers without names instead of failing, and asks nothing for an empty list', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'missing' } });
+      await expect(referralService.getInvitedNames(['u-0'])).resolves.toEqual({});
+      mockRpc.mockRejectedValueOnce(new Error('offline'));
+      await expect(referralService.getInvitedNames(['u-0'])).resolves.toEqual({});
+      mockRpc.mockClear();
+      await expect(referralService.getInvitedNames([])).resolves.toEqual({});
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getOrCreateReferralCode (RPC path)', () => {
     it('returns RPC code when get_or_create_referral_code RPC succeeds', async () => {
       mockRpc.mockResolvedValueOnce({ data: 'ABCDEF1234', error: null });

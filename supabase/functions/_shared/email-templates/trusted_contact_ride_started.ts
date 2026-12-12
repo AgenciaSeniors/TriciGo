@@ -11,7 +11,7 @@
 // data: { contact_name, rider_name, share_url }
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, escapeHtml, greeting } from './_layout.ts';
 
 export interface TrustedContactRideStartedData {
   contact_name: string;
@@ -22,7 +22,6 @@ export interface TrustedContactRideStartedData {
 export const trustedContactRideStartedSubject = '🚗 Un viaje en curso — TriciGo';
 
 export function trustedContactRideStartedHtml(data: TrustedContactRideStartedData): string {
-  const contact = data.contact_name?.trim() || 'Hola';
   const rider = data.rider_name?.trim() || 'Alguien';
   const url = data.share_url?.trim() || '';
 
@@ -45,7 +44,7 @@ export function trustedContactRideStartedHtml(data: TrustedContactRideStartedDat
 
   const body = `
     <p style="margin: 0 0 16px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      Hola <strong>${escapeHtml(contact)}</strong>,
+      ${greeting(data.contact_name, ',')}
     </p>
     <p style="margin: 0 0 20px;">
       <strong style="color: ${COLORS.ink};">${escapeHtml(rider)}</strong> inició un viaje con TriciGo

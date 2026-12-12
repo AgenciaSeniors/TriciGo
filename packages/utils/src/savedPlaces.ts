@@ -45,3 +45,23 @@ export function resolveFixedPlaces<T extends { label: string; kind?: string | nu
   }
   return { home, work, others };
 }
+
+/**
+ * The label to show for a saved place (TG-105). A Casa / Trabajo slot whose
+ * stored label is empty or the English default ("Home", "Work") shows the
+ * slot's name in the app's language; any label the rider wrote ("Casa de
+ * mamá", "Oficina") shows as written.
+ */
+export function savedPlaceLabel(
+  place: { label: string; kind?: string | null },
+  names: { home: string; work: string },
+): string {
+  const label = (place.label ?? '').trim();
+  const norm = stripAccents(label.toLowerCase());
+  if (!label || norm === 'home' || norm === 'work') {
+    const kind = kindOf(place);
+    if (kind === 'home') return names.home;
+    if (kind === 'work') return names.work;
+  }
+  return label;
+}

@@ -55,6 +55,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { paymentService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { triggerHaptic } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n';
 import WebViewProxy from '../../modules/webview-proxy';
 
 type PresentArgs = {
@@ -108,6 +109,7 @@ function fmtUsd(n: number): string {
 }
 
 export function useNetopiaCheckout() {
+  const { t } = useTranslation('common');
   const [active, setActive] = useState<{
     url: string;
     username: string;
@@ -365,17 +367,21 @@ export function useNetopiaCheckout() {
   const requestClose = useCallback(() => {
     if (!loading && !error) {
       Alert.alert(
-        'Cancelar el pago',
-        'Si sales ahora, la recarga no se completará.',
+        t('checkout.cancel_title', { defaultValue: 'Cancelar el pago' }),
+        t('checkout.cancel_body', { defaultValue: 'Si sales ahora, la recarga no se completará.' }),
         [
-          { text: 'Seguir pagando', style: 'cancel' },
-          { text: 'Cancelar pago', style: 'destructive', onPress: () => settle('closed') },
+          { text: t('checkout.keep_paying', { defaultValue: 'Seguir pagando' }), style: 'cancel' },
+          {
+            text: t('checkout.cancel_confirm', { defaultValue: 'Cancelar pago' }),
+            style: 'destructive',
+            onPress: () => settle('closed'),
+          },
         ],
       );
     } else {
       settle('closed');
     }
-  }, [loading, error, settle]);
+  }, [loading, error, settle, t]);
 
   const checkoutElement = active ? (
     <Modal
@@ -392,17 +398,19 @@ export function useNetopiaCheckout() {
               <Ionicons name="shield-checkmark" size={20} color={PALETTE.orange} />
             </View>
             <View style={styles.headerText}>
-              <Text style={styles.title}>Pago seguro</Text>
+              <Text style={styles.title}>{t('checkout.secure_title', { defaultValue: 'Pago seguro' })}</Text>
               <View style={styles.subtitleRow}>
                 <Ionicons name="lock-closed" size={11} color={PALETTE.textSecondary} />
-                <Text style={styles.subtitle}>Protegido por NETOPIA · 3-D Secure</Text>
+                <Text style={styles.subtitle}>
+                  {t('checkout.protected_by', { defaultValue: 'Protegido por NETOPIA · 3-D Secure' })}
+                </Text>
               </View>
             </View>
             <TouchableOpacity
               onPress={requestClose}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               accessibilityRole="button"
-              accessibilityLabel="Cerrar pago"
+              accessibilityLabel={t('checkout.close_a11y', { defaultValue: 'Cerrar pago' })}
               style={styles.closeBtn}
             >
               <Ionicons name="close" size={22} color={PALETTE.textPrimary} />
@@ -411,12 +419,12 @@ export function useNetopiaCheckout() {
           <View style={styles.trustStrip}>
             <View style={styles.trustItem}>
               <Ionicons name="lock-closed" size={12} color={PALETTE.success} />
-              <Text style={styles.trustText}>Conexión cifrada</Text>
+              <Text style={styles.trustText}>{t('checkout.encrypted', { defaultValue: 'Conexión cifrada' })}</Text>
             </View>
             {typeof active.amountUsd === 'number' && active.amountUsd > 0 ? (
               <View style={styles.amountChip}>
                 <Ionicons name="card" size={12} color={PALETTE.orange} />
-                <Text style={styles.amountChipLabel}>Recarga</Text>
+                <Text style={styles.amountChipLabel}>{t('checkout.amount_label', { defaultValue: 'Recarga' })}</Text>
                 <Text style={styles.amountChipValue}>{fmtUsd(active.amountUsd)}</Text>
               </View>
             ) : null}
@@ -490,11 +498,13 @@ export function useNetopiaCheckout() {
             <View
               style={styles.overlay}
               accessible
-              accessibilityLabel="Conectando con el pago seguro"
+              accessibilityLabel={t('checkout.connecting_a11y', { defaultValue: 'Conectando con el pago seguro' })}
             >
               <PaymentLoadingCard
-                title="Conectando con el pago seguro…"
-                subtitle="Esto puede tardar unos segundos. No cierres esta pantalla."
+                title={t('checkout.connecting_title', { defaultValue: 'Conectando con el pago seguro…' })}
+                subtitle={t('checkout.connecting_hint', {
+                  defaultValue: 'Esto puede tardar unos segundos. No cierres esta pantalla.',
+                })}
               />
             </View>
           ) : null}
@@ -507,28 +517,32 @@ export function useNetopiaCheckout() {
                   <Ionicons name="cloud-offline-outline" size={30} color={PALETTE.error} />
                 </View>
                 <Text style={styles.overlayTitle}>
-                  {errorKind === 'offline' ? 'Sin conexión a internet' : 'No pudimos conectar con el pago'}
+                  {errorKind === 'offline'
+                    ? t('checkout.offline_title', { defaultValue: 'Sin conexión a internet' })
+                    : t('checkout.connect_failed_title', { defaultValue: 'No pudimos conectar con el pago' })}
                 </Text>
                 <Text style={styles.overlaySub}>
                   {errorKind === 'offline'
-                    ? 'Revisa tu conexión a internet e intenta de nuevo.'
-                    : 'El servicio de pago no respondió. Reintenta o abre en el navegador.'}
+                    ? t('checkout.offline_body', { defaultValue: 'Revisa tu conexión a internet e intenta de nuevo.' })
+                    : t('checkout.connect_failed_body', {
+                        defaultValue: 'El servicio de pago no respondió. Reintenta o abre en el navegador.',
+                      })}
                 </Text>
                 <TouchableOpacity
                   style={styles.primaryBtn}
                   onPress={retry}
                   accessibilityRole="button"
-                  accessibilityLabel="Reintentar el pago"
+                  accessibilityLabel={t('checkout.retry_a11y', { defaultValue: 'Reintentar el pago' })}
                 >
-                  <Text style={styles.primaryBtnText}>Reintentar</Text>
+                  <Text style={styles.primaryBtnText}>{t('retry', { defaultValue: 'Reintentar' })}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.secondaryBtn}
                   onPress={openInBrowser}
                   accessibilityRole="button"
-                  accessibilityLabel="Abrir el pago en el navegador"
+                  accessibilityLabel={t('checkout.open_browser_a11y', { defaultValue: 'Abrir el pago en el navegador' })}
                 >
-                  <Text style={styles.secondaryBtnText}>Abrir en el navegador</Text>
+                  <Text style={styles.secondaryBtnText}>{t('checkout.open_browser', { defaultValue: 'Abrir en el navegador' })}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -538,7 +552,9 @@ export function useNetopiaCheckout() {
         {/* Footer trust line */}
         <View style={[styles.footer, { paddingBottom: insets.bottom + 10 }]}>
           <Ionicons name="shield-checkmark-outline" size={12} color={PALETTE.textMuted} />
-          <Text style={styles.footerText}>Tus datos de tarjeta nunca pasan por TriciGo</Text>
+          <Text style={styles.footerText}>
+            {t('checkout.card_data_footer', { defaultValue: 'Tus datos de tarjeta nunca pasan por TriciGo' })}
+          </Text>
         </View>
       </View>
     </Modal>
@@ -575,13 +591,18 @@ function PaymentLoadingCard({ title, subtitle }: { title: string; subtitle: stri
  */
 export function PaymentLoadingOverlay({
   visible,
-  title = 'Conectando con el pago seguro…',
-  subtitle = 'Esto puede tardar unos segundos. No cierres esta pantalla.',
+  title: titleProp,
+  subtitle: subtitleProp,
 }: {
   visible: boolean;
   title?: string;
   subtitle?: string;
 }) {
+  const { t } = useTranslation('common');
+  const title = titleProp ?? t('checkout.connecting_title', { defaultValue: 'Conectando con el pago seguro…' });
+  const subtitle =
+    subtitleProp ??
+    t('checkout.connecting_hint', { defaultValue: 'Esto puede tardar unos segundos. No cierres esta pantalla.' });
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
       <View style={styles.overlay} accessible accessibilityLabel={title}>
