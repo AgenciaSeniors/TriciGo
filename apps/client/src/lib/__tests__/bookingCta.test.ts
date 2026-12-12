@@ -63,8 +63,22 @@ describe('bookingCtaState', () => {
     expect(bookingCtaState({ ...base, hasEstimate: false, estimating: true })).toEqual({ kind: 'calculating', disabled: true });
   });
 
-  it('does not ask for places that are already chosen when there is no price (QA R5-05)', () => {
-    expect(bookingCtaState({ ...base, hasEstimate: false })).toEqual({ kind: 'no_price', disabled: true });
+  // TG-106: a failed price is said above the button, and the button tries again.
+  it('does not ask for places that are already chosen when there is no price (QA R5-05): it retries', () => {
+    expect(bookingCtaState({ ...base, hasEstimate: false })).toEqual({ kind: 'no_price', disabled: false });
+  });
+
+  // TG-106: re-pricing the same trip keeps the price on the button, and the button usable.
+  it('says "calculating" only while there is no price yet', () => {
+    expect(bookingCtaState({ ...base, hasEstimate: true, estimating: true })).toEqual({ kind: 'request', disabled: false });
+  });
+
+  // TG-106: trying again cannot move a point into Cuba.
+  it('a point outside Cuba is not retried', () => {
+    expect(bookingCtaState({ ...base, hasEstimate: false, outOfArea: true })).toEqual({ kind: 'out_of_area', disabled: true });
+    expect(bookingCtaState({ ...base, hasEstimate: false, estimating: true, outOfArea: true })).toEqual({ kind: 'out_of_area', disabled: true });
+    // A trip that is too short says that first.
+    expect(bookingCtaState({ ...base, tooClose: true, outOfArea: true })).toEqual({ kind: 'too_close', disabled: true });
   });
 
   // TG-83: a trip shorter than the minimum says so, before "calculating" or "no price".
@@ -80,6 +94,16 @@ describe('bookingCtaState', () => {
   it('keeps a delivery disabled until its form is complete (QA R5-11)', () => {
     expect(bookingCtaState({ ...base, isDelivery: true, deliveryComplete: false })).toEqual({ kind: 'complete_delivery', disabled: true });
     expect(bookingCtaState({ ...base, isDelivery: true, deliveryComplete: true })).toEqual({ kind: 'request', disabled: false });
+  });
+
+  // TG-106: a delivery has no price until its vehicle is chosen.
+  it('asks for the delivery vehicle before any price', () => {
+    const delivery = { ...base, isDelivery: true, deliveryComplete: false, deliveryHasVehicle: false };
+    expect(bookingCtaState({ ...delivery, hasEstimate: false })).toEqual({ kind: 'choose_delivery_vehicle', disabled: true });
+    expect(bookingCtaState({ ...delivery, hasEstimate: false, estimating: true })).toEqual({ kind: 'choose_delivery_vehicle', disabled: true });
+    expect(bookingCtaState({ ...delivery, deliveryHasVehicle: true })).toEqual({ kind: 'complete_delivery', disabled: true });
+    // A passenger ride never asks for it.
+    expect(bookingCtaState({ ...base, deliveryHasVehicle: false })).toEqual({ kind: 'request', disabled: false });
   });
 });
 

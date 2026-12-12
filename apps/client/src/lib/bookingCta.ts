@@ -64,7 +64,15 @@ export function isTooCloseToRide(a: LatLng | null | undefined, b: LatLng | null 
   return haversineDistance(a, b) < MIN_RIDE_DISTANCE_M;
 }
 
-export type BookingCtaKind = 'request' | 'calculating' | 'select_locations' | 'too_close' | 'no_price' | 'complete_delivery';
+export type BookingCtaKind =
+  | 'request'
+  | 'calculating'
+  | 'select_locations'
+  | 'too_close'
+  | 'out_of_area'
+  | 'no_price'
+  | 'choose_delivery_vehicle'
+  | 'complete_delivery';
 
 export interface BookingCtaState {
   kind: BookingCtaKind;
@@ -76,15 +84,25 @@ export function bookingCtaState(input: {
   hasDropoff: boolean;
   /** TG-83: isTooCloseToRide(pickup, dropoff). No price comes for such a trip. */
   tooClose?: boolean;
+  /** TG-106: a point outside Cuba. No price comes, and trying again cannot change that. */
+  outOfArea?: boolean;
   hasEstimate: boolean;
   estimating: boolean;
   isDelivery: boolean;
   deliveryComplete: boolean;
+  /** TG-106: a delivery without its vehicle has no price (the flat mensajería one is never shown). */
+  deliveryHasVehicle?: boolean;
 }): BookingCtaState {
   if (!input.hasPickup || !input.hasDropoff) return { kind: 'select_locations', disabled: true };
   if (input.tooClose) return { kind: 'too_close', disabled: true };
-  if (input.estimating) return { kind: 'calculating', disabled: true };
-  if (!input.hasEstimate) return { kind: 'no_price', disabled: true };
+  if (input.outOfArea) return { kind: 'out_of_area', disabled: true };
+  if (input.isDelivery && input.deliveryHasVehicle === false) return { kind: 'choose_delivery_vehicle', disabled: true };
+  // TG-106: "calculating" only while there is no price. Re-pricing the same trip keeps the
+  // price on screen (it is younger than FARE_ESTIMATE_TTL_MS, which confirmRide checks).
+  if (!input.hasEstimate) {
+    // A price that could not be calculated: the button tries again, the reason goes above it.
+    return input.estimating ? { kind: 'calculating', disabled: true } : { kind: 'no_price', disabled: false };
+  }
   if (input.isDelivery && !input.deliveryComplete) return { kind: 'complete_delivery', disabled: true };
   return { kind: 'request', disabled: false };
 }
