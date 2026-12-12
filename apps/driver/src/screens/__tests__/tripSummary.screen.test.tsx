@@ -42,7 +42,7 @@ vi.mock('@tricigo/api', async (importOriginal) => {
 });
 
 import { TripCompleteView } from '@/components/trip/TripCompleteView';
-import { __forgetTripNotices, useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
+import { __forgetTripNotices, requestTripSync, useDriverRideActions, useDriverRideInit } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { __resetStatusTransitionBuffer } from '@/services/statusTransitionBuffer';
 import { __resetPendingTripStep } from '@/services/pendingTripStep';
@@ -670,5 +670,31 @@ describe('a charged trip stays pending until its summary is closed (cross-review
     await reopen(second);
     expect(Toast.show).not.toHaveBeenCalled();
     expect(summaries).toBe(1);
+  });
+});
+
+// TG-9: the package photo was refused because the ride already left that step. The sheet asks
+// for the trip right away (requestTripSync) instead of leaving the old step on screen until the
+// next 5 s tick.
+describe('requestTripSync', () => {
+  it('reads the trip now and shows the step the server has, without waiting for the poll', async () => {
+    await openTrip({ status: 'arrived_at_pickup' } as Partial<Ride>);
+    expect(useDriverRideStore.getState().activeTrip?.status).toBe('arrived_at_pickup');
+    server = ride({ status: 'in_progress', version: 6 });
+
+    await act(async () => { requestTripSync(); });
+    await settle();
+
+    expect(useDriverRideStore.getState().activeTrip?.status).toBe('in_progress');
+  });
+
+  it('a trip that ended while the sheet was open goes off the screen at once', async () => {
+    await openTrip({ status: 'arrived_at_pickup' } as Partial<Ride>);
+    server = ride({ status: 'canceled', canceled_at: new Date().toISOString(), version: 6 } as Partial<Ride>);
+
+    await act(async () => { requestTripSync(); });
+    await settle();
+
+    expect(notices()).toContain(PASSENGER_CANCELED);
   });
 });
