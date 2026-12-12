@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Pressable, Share, Animated, type GestureResponderEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import * as Print from 'expo-print';
@@ -11,6 +12,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, riderExpectedFareCup, riderExpectedFareTrc, completedSplitBreakdown, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
 import { rideService, notificationService, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
@@ -29,6 +31,7 @@ import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
+import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 import type { RideSplit } from '@tricigo/types';
 
 // Fallback tags in case DB fetch fails
@@ -86,6 +89,8 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
 
 export function RideCompleteView() {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
+  const insets = useSafeAreaInsets();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const activeRide = useRideStore((s) => s.activeRide);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
@@ -377,14 +382,14 @@ export function RideCompleteView() {
       stage = 'render';
       // Override the raw payment_method with a translated label when corporate.
       const dataWithPaymentLabel = activeRide.payment_method === 'corporate'
-        ? { ...data, paymentMethod: t('payment.paid_corporate', { defaultValue: 'Cuenta corporativa' }) }
+        ? { ...data, paymentMethod: t('payment.corporate_account', { defaultValue: 'Cuenta corporativa' }) }
         : data;
-      const html = generateReceiptHTML(dataWithPaymentLabel);
+      const html = generateReceiptHTML({ ...dataWithPaymentLabel, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
       stage = 'print';
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       stage = 'share';
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Recibo TriciGo' });
+        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: t('ride.receipt_dialog_title', { defaultValue: 'Recibo de TriciGo' }) });
       } else {
         // Print succeeded but Sharing is unavailable on this device.
         // BUG-291: tell the rider the PDF was generated so they don't
@@ -451,7 +456,13 @@ export function RideCompleteView() {
   }
 
   return (
-    <View className="flex-1 pt-8 items-center">
+    <View
+      className="flex-1 pt-8 items-center"
+      // The screen leaves the home indicator to its content (TG-71), so the
+      // list ends with that inset plus a margin and "Listo" is never cut.
+      style={{ paddingBottom: rideFlowContentEndPadding(insets.bottom) }}
+      testID="ride-complete-content"
+    >
       {showTipConfetti && <ConfettiOverlay />}
       {/* Success icon — U3.1: larger for first ride */}
       <View className={`${celebrate ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
@@ -528,7 +539,6 @@ export function RideCompleteView() {
               ? t('ride.paid_mixed', {
                   wallet: formatCUP(activeRide.wallet_amount_cup ?? 0),
                   cash: formatCUP(activeRide.cash_amount_cup ?? 0),
-                  defaultValue: `Pagado: ${formatCUP(activeRide.wallet_amount_cup ?? 0)} con TriciCoin + ${formatCUP(activeRide.cash_amount_cup ?? 0)} en efectivo`,
                 })
               : t('ride.paid_tricicoin', { defaultValue: 'Pagado con TriciCoin' })}
       </Text>
@@ -625,8 +635,8 @@ export function RideCompleteView() {
       {/* Route summary */}
       <Card variant="outlined" padding="md" className="w-full mb-6">
         <RouteSummary
-          pickupAddress={activeRide.pickup_address}
-          dropoffAddress={activeRide.dropoff_address}
+          pickupAddress={shownAddress(activeRide.pickup_address)}
+          dropoffAddress={shownAddress(activeRide.dropoff_address)}
           pickupLabel={t('ride.pickup')}
           dropoffLabel={t('ride.dropoff')}
           waypoints={stops}
@@ -728,7 +738,6 @@ export function RideCompleteView() {
             {rideWithDriver?.driver_name
               ? t(rideCopyKey('ride.rate_driver_named', isDelivery), {
                   name: rideWithDriver.driver_name.split(' ')[0],
-                  defaultValue: `¿Cómo fue tu experiencia con ${rideWithDriver.driver_name.split(' ')[0]}?`,
                 })
               : t(rideCopyKey('ride.rate_driver', isDelivery))}
           </Text>
@@ -744,16 +753,16 @@ export function RideCompleteView() {
               Toast.show({
                 type: 'info',
                 text1: t('ride.skip_confirm_title', { defaultValue: '¿Saltar calificación?' }),
-                text2: t('ride.skip_confirm_body', { defaultValue: 'Toca otra vez para descartar tu feedback.' }),
+                text2: t('ride.skip_confirm_body', { defaultValue: 'Toca este aviso para descartarla.' }),
                 visibilityTime: 3000,
                 onPress: () => { resetAll(); Toast.hide(); },
               });
             }}
             className="mb-4"
             accessibilityRole="button"
-            accessibilityLabel={t('ride.skip_rating', { defaultValue: 'Omitir por ahora' })}
+            accessibilityLabel={t('ride.skip_rating', { defaultValue: 'Omitir' })}
           >
-            <Text variant="bodySmall" color="tertiary" className="text-center mt-2">{t('ride.skip_rating', { defaultValue: 'Omitir por ahora' })}</Text>
+            <Text variant="bodySmall" color="tertiary" className="text-center mt-2">{t('ride.skip_rating', { defaultValue: 'Omitir' })}</Text>
           </Pressable>
 
           {/* Tip section (alongside rating). Percentage chips compute the
@@ -819,11 +828,11 @@ export function RideCompleteView() {
                   className="flex-row items-center justify-center gap-1 mt-2 py-2"
                   accessibilityRole="button"
                   accessibilityState={{ expanded: customTipOpen }}
-                  accessibilityLabel={t('ride.tip_custom', { defaultValue: 'Otro monto' })}
+                  accessibilityLabel={t('ride.tip_custom', { defaultValue: 'Otra cantidad' })}
                 >
                   <Ionicons name={customTipOpen ? 'chevron-up' : 'add'} size={14} color={isDark ? darkColors.text.secondary : '#888888'} />
                   <Text variant="bodySmall" color="secondary">
-                    {t('ride.tip_custom', { defaultValue: 'Otro monto' })}
+                    {t('ride.tip_custom', { defaultValue: 'Otra cantidad' })}
                   </Text>
                 </Pressable>
               )}
@@ -832,7 +841,7 @@ export function RideCompleteView() {
               {(customTipOpen || !showTipPctChips) && (
                 <View className={showTipPctChips ? 'mt-1' : 'mt-3'}>
                   <Input
-                    placeholder={t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TRC' })}
+                    placeholder={t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TriciCoin' })}
                     value={customTipValue}
                     onChangeText={(v) => setCustomTipValue(v.replace(/[^0-9]/g, ''))}
                     keyboardType="number-pad"
@@ -960,7 +969,11 @@ export function RideCompleteView() {
             }}
             loading={submitting}
             disabled={hasSubmitted || submitting}
-            accessibilityHint={selectedRating ? 'Enviar calificación al conductor' : undefined}
+            accessibilityHint={
+              selectedRating
+                ? t('ride.submit_review_hint', { defaultValue: 'Enviar calificación al conductor' })
+                : undefined
+            }
           />
         </>
       ) : (

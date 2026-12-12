@@ -101,7 +101,7 @@ export default function TripDetailScreen() {
       <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
         <View className="pt-4">
           <Pressable onPress={() => router.back()} className="mb-4" accessibilityRole="button" accessibilityLabel={t('common:back')}>
-            <Text variant="body" color="accent">← {t('trip.back_to_home', { defaultValue: 'Volver' })}</Text>
+            <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
           </Pressable>
           <Text variant="body" color="primary" className="opacity-50">{t('trip.not_found')}</Text>
         </View>
@@ -135,7 +135,7 @@ export default function TripDetailScreen() {
       <View className="pt-4 pb-8">
         {/* Header */}
         <Pressable onPress={() => router.back()} className="mb-4" accessibilityRole="button" accessibilityLabel={t('common:back')}>
-          <Text variant="body" color="accent">← {t('trip.back_to_home', { defaultValue: 'Volver' })}</Text>
+          <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
         </Pressable>
 
         <View className="flex-row items-center justify-between mb-4">
@@ -235,7 +235,7 @@ export default function TripDetailScreen() {
             </Text>
             <Text variant="bodySmall" className="text-red-400">
               {/* BUG-fare-driver-hero-gross: consistencia con TripCompleteView. */}
-              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TC)' })}
+              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}
             </Text>
           </View>
           {/* BUG-fare-driver-hero-gross: removido el bloque "Te llevas / Cobras
@@ -243,7 +243,7 @@ export default function TripDetailScreen() {
              el breakdown muestra la comisión; el net se entiende del cálculo. */}
           <Text variant="caption" color="primary" className="opacity-40 mt-1">
             {/* Caption siempre visible: la comisión SIEMPRE se descuenta del TC del driver. */}
-            {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TC)' })}
+            {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
           </Text>
         </Card>
 

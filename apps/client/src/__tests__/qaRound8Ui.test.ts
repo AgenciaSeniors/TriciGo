@@ -157,7 +157,8 @@ describe('R8-08: each chat passes the ride status to its quick replies', () => {
   it('the web chat reads the status again while the ride is open', () => {
     const web = parse('apps/web/src/app/chat/[rideId]/page.tsx').getText();
     expect(web).toContain('setInterval(');
-    expect(web).toContain('!shouldRefreshRideChatStatus(rideStatus)');
+    // While searching too: the chat opens when a driver accepts (TG-131).
+    expect(web).toContain("!(rideStatus === 'searching' || shouldRefreshRideChatStatus(rideStatus))");
     // Only the status column: getRideWithDriver also fetches the driver's phone.
     expect(web).toContain(".select('status')");
   });

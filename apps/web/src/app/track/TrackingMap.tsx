@@ -8,13 +8,14 @@ import {
   fetchMultiStopRoute,
   distanceToPolyline,
   haversineDistance,
-  MAP_STYLE_LIGHT,
   MAP_COLORS,
   MARKER,
   ROUTE,
 } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import { useTranslation } from '@tricigo/i18n/web';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { followPageAppearance, pageMapStyle, type MapAppearance } from '@/lib/mapAppearance';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
 
@@ -136,6 +137,7 @@ export default function TrackingMap({
   className,
   style: styleProp,
 }: TrackingMapProps) {
+  const { t } = useTranslation('web');
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const pickupMarkerRef = useRef<mapboxgl.Marker | null>(null);
@@ -144,6 +146,9 @@ export default function TrackingMap({
   const vehicleMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const waypointMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const [mapReady, setMapReady] = useState(false);
+  // The routes are drawn through it: a change of theme drops the sources for a
+  // moment, and a route that arrives or ends then must not be lost.
+  const appearanceRef = useRef<MapAppearance | null>(null);
 
   // BUG-279-web: cache the current polyline so the live-route effect can
   // measure how far the driver has deviated from it.
@@ -179,7 +184,7 @@ export default function TrackingMap({
     try {
       map = new mapboxgl.Map({
         container,
-        style: MAP_STYLE_LIGHT,
+        style: pageMapStyle(),
         center: [pickupLng, pickupLat],
         zoom: 13,
         attributionControl: false,
@@ -254,9 +259,13 @@ export default function TrackingMap({
       console.error('[TrackingMap] Mapbox runtime error:', e.error?.message ?? e);
     });
 
+    const appearance = followPageAppearance(map, { ownSources: ['route', 'approach-route'] });
+    appearanceRef.current = appearance;
     mapRef.current = map;
 
     return () => {
+      appearance.stop();
+      appearanceRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -399,17 +408,14 @@ export default function TrackingMap({
       }
 
       if (cancelled) return;
-      const map = mapRef.current;
-      if (!map) return;
-
-      const source = map.getSource('route') as mapboxgl.GeoJSONSource | undefined;
-      if (!source) return;
+      const appearance = appearanceRef.current;
+      if (!appearance) return;
 
       if (result && result.coordinates.length > 1) {
         // coordinates are [lat, lng] — convert to [lng, lat] for Mapbox GL
         const coords = result.coordinates.map(([lat, lng]) => [lng, lat] as [number, number]);
         currentRouteRef.current = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
-        source.setData({
+        appearance.setSourceData('route', {
           type: 'Feature',
           properties: {},
           geometry: { type: 'LineString', coordinates: coords },
@@ -422,7 +428,7 @@ export default function TrackingMap({
           [dropoffLng, dropoffLat],
         ];
         currentRouteRef.current = null;
-        source.setData({
+        appearance.setSourceData('route', {
           type: 'Feature',
           properties: {},
           geometry: { type: 'LineString', coordinates: fallback },
@@ -509,15 +515,13 @@ export default function TrackingMap({
       lastLiveFetchAtRef.current = Date.now();
       liveFetchInFlightRef.current = false;
 
-      const map = mapRef.current;
-      if (!map) return;
-      const source = map.getSource('route') as mapboxgl.GeoJSONSource | undefined;
-      if (!source) return;
+      const appearance = appearanceRef.current;
+      if (!appearance) return;
 
       if (result && result.coordinates.length > 1) {
         const coords = result.coordinates.map(([lat, lng]) => [lng, lat] as [number, number]);
         currentRouteRef.current = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
-        source.setData({
+        appearance.setSourceData('route', {
           type: 'Feature',
           properties: {},
           geometry: { type: 'LineString', coordinates: coords },
@@ -535,14 +539,13 @@ export default function TrackingMap({
      once the phase ends so it never lingers behind the trip route. */
   const isApproachPhase = rideStatus === 'accepted' || rideStatus === 'driver_en_route';
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    const source = map.getSource('approach-route') as mapboxgl.GeoJSONSource | undefined;
+    const appearance = appearanceRef.current;
+    if (!appearance || !mapReady) return;
 
     // Clear the approach line outside the approach phase or without coords.
     if (!isApproachPhase || typeof driverLat !== 'number' || typeof driverLng !== 'number'
       || !isValidCoord(pickupLat) || !isValidCoord(pickupLng)) {
-      if (source) source.setData({ type: 'FeatureCollection', features: [] });
+      appearance.setSourceData('approach-route', { type: 'FeatureCollection', features: [] });
       approachRouteRef.current = null;
       lastApproachFetchAtRef.current = 0;
       return;
@@ -554,7 +557,7 @@ export default function TrackingMap({
       { latitude: pickupLat, longitude: pickupLng },
     );
     if (distToPickup < 40) {
-      if (source) source.setData({ type: 'FeatureCollection', features: [] });
+      appearance.setSourceData('approach-route', { type: 'FeatureCollection', features: [] });
       return;
     }
 
@@ -588,15 +591,12 @@ export default function TrackingMap({
       lastApproachFetchAtRef.current = Date.now();
       approachFetchInFlightRef.current = false;
 
-      const m = mapRef.current;
-      if (!m) return;
-      const src = m.getSource('approach-route') as mapboxgl.GeoJSONSource | undefined;
-      if (!src) return;
+      if (!appearanceRef.current) return;
 
       if (result && result.coordinates.length > 1) {
         const coords = result.coordinates.map(([lat, lng]) => [lng, lat] as [number, number]);
         approachRouteRef.current = result.coordinates.map(([lat, lng]) => ({ latitude: lat, longitude: lng }));
-        src.setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
+        appearanceRef.current.setSourceData('approach-route', { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
       }
     })();
 
@@ -705,7 +705,7 @@ export default function TrackingMap({
         display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)',
         ...styleProp,
       }}>
-        Cargando mapa...
+        {t('web.loading_map', { defaultValue: 'Cargando mapa...' })}
       </div>
     );
   }

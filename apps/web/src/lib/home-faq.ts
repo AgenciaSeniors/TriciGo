@@ -1,6 +1,5 @@
-// Single source of truth for the home FAQ. Used by BOTH the FAQPage JSON-LD
-// (app/page.tsx) and the visible FAQ accordion (HomeClient) so the structured
-// data and the on-page text can never drift apart. Spanish (canonical locale).
+// The home FAQ, shown by the accordion in HomeClient. No FAQPage JSON-LD: Google
+// no longer shows it (TG-127). Spanish (canonical locale).
 // Answers describe only real, shipped features.
 
 export interface HomeFaq {
@@ -34,8 +33,8 @@ export const HOME_FAQS: HomeFaq[] = [
     a: 'Sí. La app incluye botón SOS, seguimiento en tiempo real, contactos de confianza que pueden ver tu recorrido y verificación de los conductores antes de manejar.',
   },
   {
-    q: '¿Puedo programar un viaje para más tarde?',
-    a: 'Sí. Puedes reservar un viaje para una hora posterior y hasta dejar programados tus viajes de siempre (por ejemplo, al trabajo o a la escuela) para que se repitan.',
+    q: '¿Puedo pedir un viaje desde la web?',
+    a: 'Sí. Entra a tricigo.com con tu cuenta, elige el origen y el destino, mira el precio estimado y pide el viaje. Después sigues el recorrido en el mapa, igual que en la app.',
   },
   {
     q: '¿Puedo enviar paquetes con TriciGo?',

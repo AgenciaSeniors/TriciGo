@@ -85,10 +85,10 @@ export default function ReferralDeepLinkScreen() {
           ) : (
             <>
               <Text variant="h3" className="mb-2">
-                {t('profile.referral_success_title', { defaultValue: '¡Código aplicado!' })}
+                {t('rider:deeplink.referral_applied_title', { defaultValue: '¡Código de referido aplicado!' })}
               </Text>
               <Text variant="body" color="secondary" className="text-center">
-                {t('profile.referral_success_message', { defaultValue: 'Tu bono de referido ha sido aplicado.' })}
+                {t('profile.referral_success_message', { defaultValue: 'Código aplicado exitosamente. Recibirás tu bono pronto.' })}
               </Text>
             </>
           )}
@@ -102,13 +102,13 @@ export default function ReferralDeepLinkScreen() {
       <Screen bg="cuban" padded>
         <View className="flex-1 items-center justify-center">
           <Text variant="h3" className="mb-2">
-            {t('error', { defaultValue: 'Error' })}
+            {t('errors.generic_title', { defaultValue: 'Error' })}
           </Text>
           <Text variant="body" color="secondary" className="mb-6 text-center">
             {error}
           </Text>
           <Button
-            title={t('profile.referral_have_code', { defaultValue: 'Ingresar código manualmente' })}
+            title={t('rider:deeplink.referral_enter_manually', { defaultValue: 'Ingresar código manualmente' })}
             onPress={() => router.replace('/profile/referral')}
             size="lg"
           />

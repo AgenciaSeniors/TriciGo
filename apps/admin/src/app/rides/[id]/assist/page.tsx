@@ -34,12 +34,17 @@ import { AssistServiceChange } from '@/components/support/AssistServiceChange';
 import { AssistFareRaise } from '@/components/support/AssistFareRaise';
 import { telLink, waitLabel } from '@/components/support/supportFormat';
 import { formatAdminDate } from '@/lib/formatDate';
+import { PAYMENT_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { getStatusLabel } from '@/lib/status-registry';
+import { notifySupportRidesChanged } from '@/lib/supportRides';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { useAdminUser } from '@/lib/useAdminUser';
 
 const CARD = 'rounded-xl border border-line bg-surface-elevated p-6 shadow-sm';
 // The statuses with a driver on the ride: the page shows the active view (00660) for them.
 const ACTIVE = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
+/** Nothing left to do on the ride. */
+const ENDED = ['completed', 'canceled', 'disputed'];
 const LINK_BTN =
   'inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-sunken';
 
@@ -130,6 +135,12 @@ export default function RideAssistPage() {
     };
   }, [load]);
 
+  // After an action: re-read the ride here, and the banner of waiting rides above the page.
+  const changed = useCallback(() => {
+    notifySupportRidesChanged();
+    return load();
+  }, [load]);
+
   // The owner as the page last read it (both views carry it; see load for which one wins).
   const owner = loadedOwner;
   const ownership = assistOwnership(owner?.id, userId || null);
@@ -157,7 +168,7 @@ export default function RideAssistPage() {
       .catch(() => setConfigs([]));
   }, []);
 
-  const typeName = useCallback((slug: string) => configs.find((c) => c.slug === slug)?.name_es ?? slug, [configs]);
+  const typeName = useCallback((slug: string) => configs.find((c) => c.slug === slug)?.name_es ?? labelFor(t, SERVICE_TYPE_LABEL, slug), [configs, t]);
   const typeOptions = useMemo(
     () => configs.filter((c) => c.is_active).map((c) => ({ slug: c.slug, name: c.name_es })),
     [configs],
@@ -240,13 +251,17 @@ export default function RideAssistPage() {
           ownership={ownership}
           now={now}
           canTake={canAssist}
-          onChanged={load}
+          onChanged={changed}
         />
       )}
 
       {!searching && !active && (
         <div className="mb-6 rounded-xl bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-400">
-          {activeError ? t(activeError) : t('ride_assist.not_searching', { status: ride.status })}{' '}
+          {activeError
+            ? t(activeError)
+            : t(ENDED.includes(ride.status) ? 'ride_assist.ride_ended' : 'ride_assist.not_searching', {
+                status: getStatusLabel('ride', ride.status, t),
+              })}{' '}
           <Link href={`/rides/${ride.id}`} className="font-semibold underline">
             {t('ride_assist.see_ride')}
           </Link>
@@ -254,7 +269,7 @@ export default function RideAssistPage() {
       )}
 
       {active && (
-        <AssistActiveRide ctx={active} now={now} onChanged={load} allowed={canAssist} disabled={ownership === 'other'} />
+        <AssistActiveRide ctx={active} now={now} onChanged={changed} allowed={canAssist} disabled={ownership === 'other'} />
       )}
 
       {!active && (
@@ -283,7 +298,7 @@ export default function RideAssistPage() {
                   <div>
                     <dt className="text-ink-muted">{t('ride_assist.payment')}</dt>
                     <dd className="font-medium text-ink">
-                      {t(`rides.payment_${ride.payment_method}`, { defaultValue: ride.payment_method })}
+                      {labelFor(t, PAYMENT_LABEL, ride.payment_method)}
                     </dd>
                   </div>
                 </div>
@@ -330,7 +345,9 @@ export default function RideAssistPage() {
                         {t(`ride_assist.offer_status_${shown}`)}
                       </span>
                       {live && <span className="text-ink-muted">{t('ride_assist.expires_in', { time: waitLabel(left) })}</span>}
-                      <span className="ml-auto text-xs text-ink-subtle">{formatAdminDate(o.offered_at)}</span>
+                      <span className="ml-auto text-xs text-ink-subtle">
+                        {t('ride_assist.offer_sent_at', { time: formatAdminDate(o.last_sent_at ?? o.offered_at) })}
+                      </span>
                     </li>
                   );
                 })}
@@ -344,8 +361,9 @@ export default function RideAssistPage() {
                 rideId={ride.id}
                 rideServiceType={ride.service_type}
                 pickupAddress={ride.pickup_address}
+                rideIsTest={ride.customer_is_test}
                 typeOptions={typeOptions}
-                onChanged={load}
+                onChanged={changed}
                 allowed={canAssist}
                 disabled={ownership === 'other'}
               />
@@ -354,7 +372,7 @@ export default function RideAssistPage() {
                   ride={ride}
                   configs={configs}
                   proposalLine={proposalLine}
-                  onChanged={load}
+                  onChanged={changed}
                   disabled={ownership === 'other'}
                 />
               )}

@@ -4,51 +4,58 @@ import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import type { NavigationStep } from '@tricigo/utils';
+import { formatDistance, legMinutes } from '@tricigo/utils';
+import type { LegProgress, NavigationStep, TripLeg } from '@tricigo/utils';
 import { getManeuverIcon, getManeuverLabel } from '@/hooks/useInAppNavigation';
 
 interface NavigationOverlayProps {
   currentStep: NavigationStep | null;
   nextStep: NavigationStep | null;
-  remainingDistance_m: number;
-  remainingDuration_s: number;
+  /**
+   * What is left of the leg, measured along the route from the driver's position
+   * (TG-78). The sheet's title shows this same measurement.
+   */
+  progress: LegProgress | null;
+  /** What is left to the next maneuver along the route; null when unknown. */
+  nextManeuverDistance_m: number | null;
+  /** The leg this navigation guides: names its final arrival. */
+  leg: TripLeg | null;
   isRerouting: boolean;
   onStop: () => void;
-  destinationLabel?: string;
   /** TTS voice-guidance toggle state (N1 from ride-flow review). */
   voiceEnabled?: boolean;
   onToggleVoice?: () => void;
 }
 
-function formatDistance(meters: number): string {
-  if (meters < 1000) {
-    return `${Math.round(meters)} m`;
-  }
-  return `${(meters / 1000).toFixed(1)} km`;
-}
-
-function formatDuration(seconds: number): string {
-  const mins = Math.round(seconds / 60);
-  if (mins < 60) return `${mins} min`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return `${h}h ${m}m`;
-}
+// Every text here sets its color inline. `Text` carries a default dark class, and
+// NativeWind applies a plugin's classes in alphabetical order, not in the order
+// written: `text-neutral-300` or `text-error` lose to it and render dark on this
+// dark strip (TG-78, TG-101). An inline style wins over any class.
+const TEXT = {
+  maneuver: colors.brand.white,
+  stepDistance: colors.neutral[300],
+  remaining: colors.primary[400],
+  next: colors.neutral[400],
+  rerouting: colors.warning.DEFAULT,
+  stop: colors.error.DEFAULT,
+} as const;
 
 function NavigationOverlayInner({
   currentStep,
   nextStep,
-  remainingDistance_m,
-  remainingDuration_s,
+  progress,
+  nextManeuverDistance_m,
+  leg,
   isRerouting,
   onStop,
-  destinationLabel,
   voiceEnabled,
   onToggleVoice,
 }: NavigationOverlayProps) {
   const { t } = useTranslation('driver');
 
   if (!currentStep) return null;
+
+  const tt = t as (key: string, opts?: Record<string, unknown>) => string;
 
   let icon: string;
   let label: string;
@@ -58,8 +65,9 @@ function NavigationOverlayInner({
       currentStep.maneuver_type,
       currentStep.maneuver_modifier,
       currentStep.name,
-      t as (key: string, opts?: Record<string, unknown>) => string,
+      tt,
       currentStep.maneuver_exit,
+      { leg, waypointIndex: currentStep.waypoint_index },
     ) ?? currentStep.name ?? '';
   } catch {
     icon = 'navigate-outline';
@@ -75,9 +83,23 @@ function NavigationOverlayInner({
         nextStep.maneuver_type,
         nextStep.maneuver_modifier,
         nextStep.name,
-        t as (key: string, opts?: Record<string, unknown>) => string,
+        tt,
         nextStep.maneuver_exit,
+        { leg, waypointIndex: nextStep.waypoint_index },
       )
+    : null;
+
+  // What is left of this step, live. On the last step the right side already
+  // says the same distance, so it is not repeated.
+  const stepDistance = nextStep && nextManeuverDistance_m != null && nextManeuverDistance_m > 0
+    ? formatDistance(nextManeuverDistance_m)
+    : null;
+  const remaining = progress
+    ? t('nav.remaining', {
+        minutes: legMinutes(progress.durationS),
+        distance: formatDistance(progress.distanceM),
+        defaultValue: '~{{minutes}} min · {{distance}}',
+      })
     : null;
 
   // BUG-238 fix: removed `absolute top-0` positioning. The overlay was
@@ -85,28 +107,30 @@ function NavigationOverlayInner({
   // ancestor) and stacking ON TOP of the action button. Now it renders
   // inline in normal flow — the parent decides where to place it.
   return (
-    <View className="mb-2">
+    <View className="mb-2" testID="nav-banner">
       <View className="bg-neutral-900/95 rounded-2xl overflow-hidden shadow-xl">
-        {/* Line 1: current maneuver + distance + remaining km/min */}
+        {/* Line 1: current maneuver + what is left of it + what is left of the leg */}
         <View className="flex-row items-center px-3 py-2.5 gap-3">
           <View className="w-9 h-9 rounded-lg bg-primary-500 items-center justify-center">
             <Ionicons name={icon as any} size={20} color="white" />
           </View>
           <View className="flex-1 flex-row items-baseline gap-2">
-            <Text className="text-white text-sm font-bold flex-shrink" numberOfLines={1}>
+            <Text className="text-sm font-bold flex-shrink" style={{ color: TEXT.maneuver }} numberOfLines={1}>
               {label}
             </Text>
-            {(currentStep.distance_m ?? 0) > 0 && (
-              <Text className="text-neutral-300 text-xs">
-                {formatDistance(currentStep.distance_m)}
+            {stepDistance && (
+              <Text className="text-xs" style={{ color: TEXT.stepDistance }} testID="nav-step-distance">
+                {stepDistance}
               </Text>
             )}
           </View>
-          <View className="flex-row items-center gap-2">
-            <Text className="text-primary-400 text-xs font-semibold">
-              {formatDistance(remainingDistance_m)} · {formatDuration(remainingDuration_s)}
-            </Text>
-          </View>
+          {remaining && (
+            <View className="flex-row items-center gap-2">
+              <Text className="text-xs font-semibold" style={{ color: TEXT.remaining }} testID="nav-remaining">
+                {remaining}
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Line 2: next step + voice + exit (only when next step exists) */}
@@ -119,13 +143,13 @@ function NavigationOverlayInner({
                   size={12}
                   color={colors.neutral[400]}
                 />
-                <Text className="text-neutral-400 text-xs flex-1" numberOfLines={1}>
+                <Text className="text-xs flex-1" style={{ color: TEXT.next }} numberOfLines={1}>
                   {t('nav.then', { defaultValue: 'Luego:' })} {nextStepLabel}
                 </Text>
               </>
             )}
             {isRerouting && (
-              <Text className="text-warning text-xs flex-1" numberOfLines={1}>
+              <Text className="text-xs flex-1" style={{ color: TEXT.rerouting }} numberOfLines={1}>
                 {t('nav.rerouting', { defaultValue: 'Recalculando...' })}
               </Text>
             )}
@@ -151,7 +175,7 @@ function NavigationOverlayInner({
               accessibilityLabel={t('nav.stop', { defaultValue: 'Detener navegación' })}
               hitSlop={4}
             >
-              <Text className="text-error text-xs font-bold">
+              <Text className="text-xs font-bold" style={{ color: TEXT.stop }}>
                 {t('nav.stop_short', { defaultValue: 'Salir' })}
               </Text>
             </Pressable>

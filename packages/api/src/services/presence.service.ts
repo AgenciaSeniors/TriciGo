@@ -15,6 +15,26 @@ import { realtimeStatusLogger } from './_realtime-status';
 /** Active channels keyed by rideId */
 const activeChannels = new Map<string, RealtimeChannel>();
 
+/** The latest presence each driver-side channel should carry once it has joined. */
+const presenceOf = new Map<RealtimeChannel, SearchingDriverPresence>();
+
+/**
+ * Presence and channel calls are best-effort: they reject when the socket drops or a push times
+ * out, and nobody waits on them. Before this, the rejection went unhandled (Sentry
+ * TRICIGO-MOBILE-16).
+ */
+function quiet(result: Promise<unknown>): void {
+  result.catch(() => { /* best-effort: presence is supplementary */ });
+}
+
+/**
+ * realtime-js rejects any presence push on a channel that never joined ("tried to push
+ * 'presence' to '…' before joining"), so track and untrack only go out once it has.
+ */
+function hasJoined(channel: RealtimeChannel): boolean {
+  return String(channel.state) === 'joined';
+}
+
 export const presenceService = {
   // ── Driver-side ──────────────────────────────────────────
 
@@ -29,10 +49,12 @@ export const presenceService = {
     const supabase = getSupabaseClient();
     const channelName = `ride-search:${rideId}`;
 
-    // Reuse existing channel if still open
-    let channel = activeChannels.get(rideId);
+    // Reuse existing channel if still open. The offer card joins again on every GPS fix, often
+    // before the channel has joined: then the latest presence waits for SUBSCRIBED.
+    const channel = activeChannels.get(rideId);
     if (channel) {
-      channel.track(presence);
+      presenceOf.set(channel, presence);
+      if (hasJoined(channel)) quiet(channel.track(presence));
       return channel;
     }
 
@@ -41,23 +63,27 @@ export const presenceService = {
     // leaked every reviewing driver's name, photo, rating, vehicle (incl. plate) and
     // location to anyone holding the rideId. Authorized by RLS on realtime.messages
     // (can_access_ride_search: the ride's customer + drivers with an active offer).
-    channel = supabase.channel(channelName, { config: { private: true } });
+    const joining = supabase.channel(channelName, { config: { private: true } });
+    presenceOf.set(joining, presence);
     // Attach the user JWT to the realtime socket before subscribing so the
     // realtime.messages policy can authorize this private topic.
-    supabase.realtime
-      .setAuth()
-      .then(() =>
-        channel!.subscribe((status, err) => {
+    quiet(
+      supabase.realtime.setAuth().then(() => {
+        // The card may have left (or left and joined again with a new channel) while the
+        // socket was being authorized: subscribing then would join a removed channel.
+        if (activeChannels.get(rideId) !== joining) return;
+        joining.subscribe((status, err) => {
           if (status === 'SUBSCRIBED') {
-            channel!.track(presence);
+            const latest = presenceOf.get(joining);
+            if (latest) quiet(joining.track(latest));
           }
           logStatus(status, err);
-        }),
-      )
-      .catch(() => { /* best-effort: presence is supplementary */ });
+        });
+      }),
+    );
 
-    activeChannels.set(rideId, channel);
-    return channel;
+    activeChannels.set(rideId, joining);
+    return joining;
   },
 
   /**
@@ -68,10 +94,10 @@ export const presenceService = {
     const channel = activeChannels.get(rideId);
     if (!channel) return;
 
-    channel.untrack();
-    const supabase = getSupabaseClient();
-    supabase.removeChannel(channel);
     activeChannels.delete(rideId);
+    presenceOf.delete(channel);
+    if (hasJoined(channel)) quiet(channel.untrack());
+    quiet(getSupabaseClient().removeChannel(channel));
   },
 
   // ── Client-side ──────────────────────────────────────────
@@ -116,11 +142,14 @@ export const presenceService = {
         onAccepted(payload.payload as DriverAcceptedBroadcast);
       });
 
-    // Attach the user JWT to the realtime socket, then subscribe.
-    supabase.realtime
-      .setAuth()
-      .then(() => channel.subscribe(realtimeStatusLogger('ride_search_drivers')))
-      .catch(() => { /* best-effort */ });
+    // Attach the user JWT to the realtime socket, then subscribe, unless the passenger left the
+    // search while the socket was being authorized.
+    quiet(
+      supabase.realtime.setAuth().then(() => {
+        if (activeChannels.get(rideId) !== channel) return;
+        channel.subscribe(realtimeStatusLogger('ride_search_drivers'));
+      }),
+    );
 
     activeChannels.set(rideId, channel);
     return channel;
@@ -139,11 +168,13 @@ export const presenceService = {
   ): void {
     const channel = activeChannels.get(rideId);
     if (channel) {
-      channel.send({
-        type: 'broadcast',
-        event: 'driver_accepted',
-        payload: data,
-      });
+      quiet(
+        channel.send({
+          type: 'broadcast',
+          event: 'driver_accepted',
+          payload: data,
+        }),
+      );
       return;
     }
 
@@ -155,7 +186,7 @@ export const presenceService = {
 
     // Safety: clean up temp channel regardless of subscription outcome
     const cleanupTimeout = setTimeout(() => {
-      supabase.removeChannel(tempChannel);
+      quiet(supabase.removeChannel(tempChannel));
     }, 5000);
 
     supabase.realtime
@@ -163,15 +194,17 @@ export const presenceService = {
       .then(() =>
         tempChannel.subscribe((status) => {
           if (status === 'SUBSCRIBED') {
-            tempChannel.send({
-              type: 'broadcast',
-              event: 'driver_accepted',
-              payload: data,
-            });
+            quiet(
+              tempChannel.send({
+                type: 'broadcast',
+                event: 'driver_accepted',
+                payload: data,
+              }),
+            );
             // Clean up after a short delay (cancel the safety timeout)
             clearTimeout(cleanupTimeout);
             setTimeout(() => {
-              supabase.removeChannel(tempChannel);
+              quiet(supabase.removeChannel(tempChannel));
             }, 2000);
           }
         }),
@@ -188,9 +221,9 @@ export const presenceService = {
     const channel = activeChannels.get(rideId);
     if (!channel) return;
 
-    const supabase = getSupabaseClient();
-    supabase.removeChannel(channel);
     activeChannels.delete(rideId);
+    presenceOf.delete(channel);
+    quiet(getSupabaseClient().removeChannel(channel));
   },
 
   /**
@@ -199,8 +232,9 @@ export const presenceService = {
   cleanupAll(): void {
     const supabase = getSupabaseClient();
     for (const [rideId, channel] of activeChannels) {
-      supabase.removeChannel(channel);
       activeChannels.delete(rideId);
+      quiet(supabase.removeChannel(channel));
     }
+    presenceOf.clear();
   },
 };

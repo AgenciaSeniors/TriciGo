@@ -41,6 +41,30 @@ export class AuthError extends AppError {
   }
 }
 
+/**
+ * The request never reached the server (no internet, or the session could not
+ * be renewed for lack of one). Status 0 is what getErrorMessage
+ * (@tricigo/utils) reads as "Sin conexión a internet" — never as an expired
+ * session, which is what a missing network looked like before TG-91.
+ */
+export class NetworkError extends AppError {
+  constructor(message = 'Network request failed') {
+    super(message, 'NETWORK_ERROR', 0);
+    this.name = 'NetworkError';
+  }
+}
+
+/**
+ * A PostgREST call that never reached the server. postgrest-js does not
+ * reject then: it resolves with `{ code: '', message: 'TypeError: Network
+ * request failed' }` (or `AbortError` for our timeout, `Failed to fetch` on
+ * the web).
+ */
+export function isPostgrestTransportError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error || error.code) return false;
+  return /Network request failed|Failed to fetch|Load failed|NetworkError|AbortError|FetchError/i.test(error.message ?? '');
+}
+
 export class ForbiddenError extends AppError {
   constructor(message = 'Access denied') {
     super(message, 'FORBIDDEN', 403);

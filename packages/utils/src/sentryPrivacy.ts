@@ -8,7 +8,9 @@
 //   - the path: the trip share token (/track/share/<token>, also /ride/share/<token> and the old
 //     /delivery/<token>). Whoever holds it watches the trip until 48 h after it ends;
 //   - the query: the single-use e-mail confirmation token (/auth/email-confirmed?token=…), valid 24 h
-//     until the page redeems it, and the PostgREST filter share_token=eq.<token>.
+//     until the page redeems it, the PostgREST filter share_token=eq.<token>, and the card recharge
+//     id (?intent=<id> of /wallet, /recargar, /app/client/wallet and /app/driver/wallet): with it
+//     anyone reads the result of that recharge and asks NETOPIA about it (TG-133).
 // The browser SDK copies the page URL into what it sends:
 //   - event.request.url: document.location.href, fragment included (httpContextIntegration on every
 //     event; for a pageload transaction, captured when the span starts, at SDK init, before GoTrue
@@ -27,8 +29,8 @@
 // header). The envelope's `trace` header is the event's sdkProcessingMetadata.dynamicSamplingContext,
 // whose `transaction` may be a raw path.
 // scrubUrlSecrets() cuts the fragment from every URL wherever it appears in an event, drops
-// 'http.fragment', blanks the value of every *token parameter and replaces the share token path
-// segment with [token]. A fragment has no diagnostic value, so it does not try to tell pages apart.
+// 'http.fragment', blanks the value of every *token parameter and of `intent`, and replaces the share
+// token path segment with [token]. A fragment has no diagnostic value, so it does not try to tell pages apart.
 // Two carriers never reach beforeSend/beforeSendTransaction, so apps/web cleans them with client hooks
 // and stripUrlSecrets: the INP span's `transaction` attribute (spanEnd; a beforeSendSpan would drop
 // every transaction's trace links) and the DSC where it is created (createDsc).
@@ -61,6 +63,12 @@ const URL_START_AFTER = '(=:,;[{';
 const TOKEN_PARAM_RE = /(token(?:%22|%5C|%3A|%2C|%3D|["\\:,=])+)[^&#%"\\:,=;\s'`<>]+/gi;
 
 /**
+ * The recharge id of `?intent=` / `&intent=`, plain or URL-encoded (the `return=` of the login page
+ * carries `/wallet%3Fintent%3D<id>`). Only a parameter named exactly `intent`.
+ */
+const INTENT_PARAM_RE = /((?:[?&]|%3F|%26)intent(?:=|%3D))[^&#%"\\:,=;\s'`<>]+/gi;
+
+/**
  * The trip share token in a path, plain or URL-encoded. The segment is limited to URL-unreserved
  * characters, so a name the SDK already parameterized (`:token`, `[token]`) stays as it is.
  */
@@ -89,12 +97,15 @@ function cutRun(run: string): string {
 }
 
 /**
- * Removes the fragment of every URL in `text`, the value of every *token parameter and the trip share
- * token of every share path. Text without any of them comes back unchanged.
+ * Removes the fragment of every URL in `text`, the value of every *token parameter and of `intent`, and
+ * the trip share token of every share path. Text without any of them comes back unchanged.
  */
 export function stripUrlSecrets(text: string): string {
   const cut = text.includes('#') ? text.replace(RUN_RE, (run) => (run.includes('#') ? cutRun(run) : run)) : text;
-  return cut.replace(TOKEN_PARAM_RE, '$1[Filtered]').replace(SHARE_PATH_RE, '$1[token]');
+  return cut
+    .replace(TOKEN_PARAM_RE, '$1[Filtered]')
+    .replace(INTENT_PARAM_RE, '$1[Filtered]')
+    .replace(SHARE_PATH_RE, '$1[token]');
 }
 
 function scrubNode(node: object, seen: WeakSet<object>): void {

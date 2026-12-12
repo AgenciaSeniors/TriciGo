@@ -18,9 +18,13 @@ process.env.EXPO_PUBLIC_DEMO_MODE = 'false';
 if (!i18n.isInitialized) initI18n('es');
 
 // Code that reads the project URL from the env instead of using the client
-// (reverse geocoding) talks to the fake backend too; see noNetwork.ts.
+// (reverse geocoding) talks to the fake backend too; see noNetwork.ts. Both
+// prefixes: @tricigo/utils/geo reads NEXT_PUBLIC_ first in some places and
+// EXPO_PUBLIC_ first in others. isolate-env.ts already cleared the shell's values.
 process.env.EXPO_PUBLIC_SUPABASE_URL = FAKE_SUPABASE_URL;
 process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = FAKE_SUPABASE_KEY;
+process.env.NEXT_PUBLIC_SUPABASE_URL = FAKE_SUPABASE_URL;
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = FAKE_SUPABASE_KEY;
 installNoNetwork();
 
 beforeEach(async () => {

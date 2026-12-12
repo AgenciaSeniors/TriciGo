@@ -82,7 +82,10 @@ Deno.serve(async (req) => {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return json({ error: 'invalid_email' }, 400);
     }
-    const redirectTo = REDIRECTS[app ?? ''] ?? null;
+    // Own keys only: REDIRECTS is a plain object, so REDIRECTS['__proto__'],
+    // ['constructor'] or ['toString'] are inherited values that would pass a
+    // truthiness check and reach GoTrue as a non-URL redirect.
+    const redirectTo = typeof app === 'string' && Object.hasOwn(REDIRECTS, app) ? REDIRECTS[app] : null;
     if (!redirectTo) return json({ error: 'invalid_app' }, 400);
 
     const normalized = email.trim().toLowerCase();

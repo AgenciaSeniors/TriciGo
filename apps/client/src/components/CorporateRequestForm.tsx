@@ -14,15 +14,17 @@ import { Input } from '@tricigo/ui/Input';
 import { useAuthStore } from '@/stores/auth.store';
 import { corporateService } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n';
 
+// The id is what goes to the server; the label is shown in the app's language.
 const SECTORS = [
-  { id: 'tourism', label: 'Turismo' },
-  { id: 'gastronomy', label: 'Gastronomía' },
-  { id: 'health', label: 'Salud' },
-  { id: 'education', label: 'Educación' },
-  { id: 'tech', label: 'Tecnología' },
-  { id: 'logistics', label: 'Logística' },
-  { id: 'other', label: 'Otro' },
+  { id: 'tourism', labelKey: 'corporate.sector_tourism', defaultLabel: 'Turismo' },
+  { id: 'gastronomy', labelKey: 'corporate.sector_gastronomy', defaultLabel: 'Gastronomía' },
+  { id: 'health', labelKey: 'corporate.sector_health', defaultLabel: 'Salud' },
+  { id: 'education', labelKey: 'corporate.sector_education', defaultLabel: 'Educación' },
+  { id: 'tech', labelKey: 'corporate.sector_tech', defaultLabel: 'Tecnología' },
+  { id: 'logistics', labelKey: 'corporate.sector_logistics', defaultLabel: 'Logística' },
+  { id: 'other', labelKey: 'corporate.sector_other', defaultLabel: 'Otro' },
 ];
 
 const SIZE_RANGES = [
@@ -32,11 +34,11 @@ const SIZE_RANGES = [
   { id: '200+', label: '200+' },
 ];
 
-const PAYMENT_OPTIONS: Array<{ id: 'cash' | 'tricicoin' | 'mixed' | 'card'; label: string }> = [
-  { id: 'cash', label: 'Efectivo' },
-  { id: 'tricicoin', label: 'TriciCoin' },
-  { id: 'mixed', label: 'Mixto' },
-  { id: 'card', label: 'Tarjeta' },
+const PAYMENT_OPTIONS: Array<{ id: 'cash' | 'tricicoin' | 'mixed' | 'card'; labelKey: string; defaultLabel: string }> = [
+  { id: 'cash', labelKey: 'payment.cash', defaultLabel: 'Efectivo' },
+  { id: 'tricicoin', labelKey: 'payment.tricicoin', defaultLabel: 'TriciCoin' },
+  { id: 'mixed', labelKey: 'payment.mixed', defaultLabel: 'Mixto' },
+  { id: 'card', labelKey: 'payment.stripe', defaultLabel: 'Tarjeta' },
 ];
 
 interface Props {
@@ -45,6 +47,7 @@ interface Props {
 }
 
 export default function CorporateRequestForm({ onSubmitted, initialError }: Props) {
+  const { t } = useTranslation('rider');
   const userId = useAuthStore((s) => s.user?.id);
 
   const [name, setName] = useState('');
@@ -85,7 +88,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
       });
       onSubmitted();
     } catch (err) {
-      Alert.alert('Error', getErrorMessage(err));
+      Alert.alert(t('common.error', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -118,24 +121,48 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
       )}
 
       <Text variant="bodySmall" color="secondary" className="mb-3">
-        Completa los datos de tu empresa para solicitar una cuenta corporativa. Te contactaremos en 1–2 días hábiles.
+        {t('corporate.form_intro', {
+          defaultValue:
+            'Completa los datos de tu empresa para solicitar una cuenta corporativa. Te contactaremos en 1–2 días hábiles.',
+        })}
       </Text>
 
       {/* Empresa */}
       <Card variant="outlined" padding="lg" className="mb-3">
-        <Text variant="h4" className="mb-3">Empresa</Text>
-        <Input label="Nombre comercial *" value={name} onChangeText={setName} placeholder="Ej: Hotel Palmares S.A." />
+        <Text variant="h4" className="mb-3">
+          {t('corporate.company_label', { defaultValue: 'Empresa' })}
+        </Text>
+        <Input
+          label={t('corporate.form_name_label', { defaultValue: 'Nombre comercial *' })}
+          value={name}
+          onChangeText={setName}
+          placeholder={t('corporate.form_name_placeholder', { defaultValue: 'Ej: Hotel Palmares S.A.' })}
+        />
         <View className="h-3" />
-        <Input label="RUC / Tax ID" value={taxId} onChangeText={setTaxId} placeholder="Opcional" />
+        <Input
+          label={t('corporate.form_tax_id_label', { defaultValue: 'RUC / Tax ID' })}
+          value={taxId}
+          onChangeText={setTaxId}
+          placeholder={t('corporate.form_optional', { defaultValue: 'Opcional' })}
+        />
 
-        <Text variant="caption" color="secondary" className="mt-3 mb-2">Sector *</Text>
+        <Text variant="caption" color="secondary" className="mt-3 mb-2">
+          {t('corporate.form_sector_label', { defaultValue: 'Sector *' })}
+        </Text>
         <View className="flex-row flex-wrap gap-2">
           {SECTORS.map((s) => (
-            <Chip key={s.id} selected={sector === s.id} onPress={() => setSector(s.id)} label={s.label} />
+            <Chip
+              key={s.id}
+              selected={sector === s.id}
+              onPress={() => setSector(s.id)}
+              label={t(s.labelKey, { defaultValue: s.defaultLabel })}
+            />
           ))}
         </View>
 
-        <Text variant="caption" color="secondary" className="mt-3 mb-2">Tamaño (empleados) *</Text>
+        <Text variant="caption" color="secondary" className="mt-3 mb-2">
+          {t('corporate.form_size_label', { defaultValue: 'Tamaño (empleados) *' })}
+        </Text>
         <View className="flex-row flex-wrap gap-2">
           {SIZE_RANGES.map((s) => (
             <Chip key={s.id} selected={size === s.id} onPress={() => setSize(s.id)} label={s.label} />
@@ -145,19 +172,25 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
 
       {/* Contacto */}
       <Card variant="outlined" padding="lg" className="mb-3">
-        <Text variant="h4" className="mb-3">Contacto</Text>
-        <Input label="Nombre del responsable" value={contactName} onChangeText={setContactName} />
-        <View className="h-3" />
+        <Text variant="h4" className="mb-3">
+          {t('corporate.contact', { defaultValue: 'Contacto' })}
+        </Text>
         <Input
-          label="Teléfono *"
-          value={contactPhone}
-          onChangeText={setContactPhone}
-          keyboardType="phone-pad"
-          placeholder="+53 5XXXXXXX o 6XXXXXXX"
+          label={t('corporate.form_contact_name_label', { defaultValue: 'Nombre del responsable' })}
+          value={contactName}
+          onChangeText={setContactName}
         />
         <View className="h-3" />
         <Input
-          label="Email"
+          label={t('corporate.form_phone_label', { defaultValue: 'Teléfono *' })}
+          value={contactPhone}
+          onChangeText={setContactPhone}
+          keyboardType="phone-pad"
+          placeholder={t('common:contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
+        />
+        <View className="h-3" />
+        <Input
+          label={t('corporate.form_email_label', { defaultValue: 'Email' })}
           value={contactEmail}
           onChangeText={setContactEmail}
           keyboardType="email-address"
@@ -167,15 +200,19 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
 
       {/* Operación */}
       <Card variant="outlined" padding="lg" className="mb-3">
-        <Text variant="h4" className="mb-3">Operación</Text>
+        <Text variant="h4" className="mb-3">
+          {t('corporate.form_operation_section', { defaultValue: 'Operación' })}
+        </Text>
         <Input
-          label="Viajes estimados por mes"
+          label={t('corporate.form_estimated_rides_label', { defaultValue: 'Viajes estimados por mes' })}
           value={estimatedRides}
           onChangeText={setEstimatedRides}
           keyboardType="numeric"
-          placeholder="Ej: 200"
+          placeholder={t('corporate.form_estimated_rides_placeholder', { defaultValue: 'Ej: 200' })}
         />
-        <Text variant="caption" color="secondary" className="mt-3 mb-1">Horarios habituales (HH:MM)</Text>
+        <Text variant="caption" color="secondary" className="mt-3 mb-1">
+          {t('corporate.form_hours_label', { defaultValue: 'Horarios habituales (HH:MM)' })}
+        </Text>
         <View className="flex-row items-center gap-2">
           <View className="flex-1">
             <Input value={hoursStart} onChangeText={setHoursStart} placeholder="08:00" />
@@ -189,11 +226,20 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
 
       {/* Pago */}
       <Card variant="outlined" padding="lg" className="mb-3">
-        <Text variant="h4" className="mb-3">Pago / Facturación</Text>
-        <Text variant="caption" color="secondary" className="mb-2">Método de pago preferido</Text>
+        <Text variant="h4" className="mb-3">
+          {t('corporate.form_payment_section', { defaultValue: 'Pago / Facturación' })}
+        </Text>
+        <Text variant="caption" color="secondary" className="mb-2">
+          {t('corporate.form_payment_label', { defaultValue: 'Método de pago preferido' })}
+        </Text>
         <View className="flex-row flex-wrap gap-2">
           {PAYMENT_OPTIONS.map((o) => (
-            <Chip key={o.id} selected={payment === o.id} onPress={() => setPayment(o.id)} label={o.label} />
+            <Chip
+              key={o.id}
+              selected={payment === o.id}
+              onPress={() => setPayment(o.id)}
+              label={t(o.labelKey, { defaultValue: o.defaultLabel })}
+            />
           ))}
         </View>
         <Pressable
@@ -211,24 +257,32 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
           >
             {requiresInvoice && <Text className="text-white text-xs">✓</Text>}
           </View>
-          <Text variant="bodySmall">Requiero factura mensual</Text>
+          <Text variant="bodySmall">
+            {t('corporate.form_requires_invoice', { defaultValue: 'Requiero factura mensual' })}
+          </Text>
         </Pressable>
       </Card>
 
       {/* Comentarios */}
       <Card variant="outlined" padding="lg" className="mb-4">
-        <Text variant="h4" className="mb-3">Comentarios</Text>
+        <Text variant="h4" className="mb-3">
+          {t('corporate.form_comments_section', { defaultValue: 'Comentarios' })}
+        </Text>
         <Input
           value={comments}
           onChangeText={setComments}
-          placeholder="Cualquier detalle adicional…"
+          placeholder={t('corporate.form_comments_placeholder', { defaultValue: 'Cualquier detalle adicional…' })}
           multiline
           numberOfLines={4}
         />
       </Card>
 
       <Button
-        title={submitting ? 'Enviando…' : 'Enviar solicitud'}
+        title={
+          submitting
+            ? t('corporate.form_submitting', { defaultValue: 'Enviando…' })
+            : t('corporate.form_submit', { defaultValue: 'Enviar solicitud' })
+        }
         variant="primary"
         size="lg"
         fullWidth

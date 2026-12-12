@@ -1,11 +1,10 @@
 import type { Metadata } from 'next';
 import HomeClient from './HomeClient';
 import { JsonLd } from '../components/JsonLd';
-import { HOME_FAQS } from '@/lib/home-faq';
 
 export const metadata: Metadata = {
   // `absolute` sets the exact <title> (bypasses the root "%s | TriciGo" template).
-  title: { absolute: 'TriciGo — App de transporte: triciclo, moto y auto' },
+  title: { absolute: 'TriciGo: app de transporte en triciclo, moto y auto' },
   description:
     'Pide un triciclo, moto o auto con TriciGo. Mira el precio antes de viajar, en las ciudades donde estamos. Descarga gratis.',
   alternates: {
@@ -14,18 +13,6 @@ export const metadata: Metadata = {
 };
 
 /* ── Structured data for SEO ── */
-
-// Built from the shared HOME_FAQS so the structured data and the visible FAQ
-// accordion in HomeClient always stay in sync.
-const faqJsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'FAQPage',
-  mainEntity: HOME_FAQS.map((f) => ({
-    '@type': 'Question',
-    name: f.q,
-    acceptedAnswer: { '@type': 'Answer', text: f.a },
-  })),
-};
 
 const serviceJsonLd = {
   '@context': 'https://schema.org',
@@ -37,7 +24,7 @@ const serviceJsonLd = {
     name: 'TriciGo',
     url: 'https://tricigo.com',
   },
-  description: 'Servicio de transporte bajo demanda. Triciclos, motos y autos disponibles 24/7.',
+  description: 'Servicio de transporte bajo demanda. Triciclos, motos y autos, con el precio antes de viajar.',
   offers: {
     '@type': 'Offer',
     availability: 'https://schema.org/InStock',
@@ -48,7 +35,6 @@ export default function HomePage() {
   return (
     <main>
       {/* Structured data */}
-      <JsonLd data={faqJsonLd} />
       <JsonLd data={serviceJsonLd} />
 
       {/* Interactive marketing content (server-rendered since the i18n provider

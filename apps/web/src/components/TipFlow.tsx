@@ -22,7 +22,7 @@
 import { useState } from 'react';
 import { rideService } from '@tricigo/api';
 import { formatTRC, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 // Mirror of `MAX_TIP_AMOUNT` in packages/utils/src/ride-config.ts (whole TRC).
 const MAX_TIP_AMOUNT = 100_000;
@@ -187,7 +187,7 @@ export function TipFlow({ rideId, userId, fareCup, onTipSubmitted }: TipFlowProp
             <input
               type="text"
               inputMode="numeric"
-              placeholder={t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TRC' })}
+              placeholder={t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TriciCoin' })}
               value={customValue}
               onChange={(e) => setCustomValue(e.target.value.replace(/[^0-9]/g, ''))}
               disabled={sending}

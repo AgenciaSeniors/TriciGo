@@ -50,7 +50,7 @@ describe('Profile screen copy', () => {
     const keys = usedKeys(nativeScreen, 'common').map(({ ns, key }) => `${ns}:${key}`);
     // Guards the extraction itself: an empty list would pass any check.
     expect(keys).toEqual(
-      expect.arrayContaining(['common:profile.dark_mode', 'common:profile.section_safety', 'rider:recurring.title']),
+      expect.arrayContaining(['common:profile.appearance', 'common:profile.section_safety', 'rider:recurring.title']),
     );
   });
 
@@ -60,6 +60,14 @@ describe('Profile screen copy', () => {
 
   it('has every key of the e-mail confirmation row in es, en and pt', () => {
     expect(missing(usedKeys(source('../../EmailConfirmRow.tsx'), 'common'))).toEqual([]);
+  });
+
+  it('has every appearance option in es, en and pt', () => {
+    // THEME_OPTIONS passes its keys through a variable, so the literal scan
+    // above does not see them.
+    const keys = [...screen.matchAll(/labelKey: '(profile\.theme_\w+)'/g)].map((m) => m[1]!);
+    expect(keys).toEqual(['profile.theme_auto', 'profile.theme_light', 'profile.theme_dark']);
+    expect(missing(keys.map((key) => ({ ns: 'common', key })))).toEqual([]);
   });
 
   it('has the tier badge of every level in es, en and pt', () => {

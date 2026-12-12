@@ -107,12 +107,12 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
           style={styles.backButton}
           hitSlop={12}
           accessibilityRole="button"
-          accessibilityLabel={t('common.back', { defaultValue: 'Back', ns: 'rider' })}
+          accessibilityLabel={t('common.back', { defaultValue: 'Volver', ns: 'rider' })}
         >
           <Ionicons name="arrow-back" size={24} color={tokens.ink.primary} />
         </Pressable>
         <Text style={styles.headerTitle}>
-          {t('ride.driver_profile_title', { defaultValue: 'Driver profile' })}
+          {t('ride.driver_profile_title', { defaultValue: 'Perfil del conductor' })}
         </Text>
         <View style={{ width: 40 }} />
       </View>
@@ -151,7 +151,6 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
                 <Text style={styles.reviewCountText}>
                   {t('ride.driver_profile_review_count', {
                     count: summary.total_reviews,
-                    defaultValue: `· ${summary.total_reviews} reseñas`,
                   })}
                 </Text>
               )}
@@ -171,7 +170,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
           <View style={styles.statItem}>
             <Ionicons name="shield-checkmark-outline" size={20} color="#16A34A" />
             <Text style={styles.statLabel}>
-              {t('ride.driver_profile_verified', { defaultValue: 'Verified' })}
+              {t('ride.driver_profile_verified', { defaultValue: 'Verificado' })}
             </Text>
           </View>
         </View>
@@ -180,7 +179,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
         {(vehicleMake || vehicleModel) && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
-              {t('ride.driver_profile_vehicle', { defaultValue: 'Vehicle' })}
+              {t('ride.driver_profile_vehicle', { defaultValue: 'Vehículo' })}
             </Text>
             <View style={styles.vehicleCard}>
               {vehiclePhotoUrl ? (
@@ -211,22 +210,22 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
             style={styles.contactButton}
             onPress={handleCall}
             accessibilityRole="button"
-            accessibilityLabel={t('common.call', { defaultValue: 'Call', ns: 'rider' })}
+            accessibilityLabel={t('common.call', { defaultValue: 'Llamar', ns: 'rider' })}
           >
             <Ionicons name="call-outline" size={20} color="#0EA5E9" />
             <Text style={styles.contactButtonText}>
-              {t('common.call', { defaultValue: 'Call', ns: 'rider' })}
+              {t('common.call', { defaultValue: 'Llamar', ns: 'rider' })}
             </Text>
           </Pressable>
           <Pressable
             style={styles.contactButton}
             onPress={handleChat}
             accessibilityRole="button"
-            accessibilityLabel={t('common.chat', { defaultValue: 'Chat', ns: 'rider' })}
+            accessibilityLabel={t('common.chat', { defaultValue: 'Mensaje' })}
           >
             <Ionicons name="chatbubble-outline" size={20} color="#0EA5E9" />
             <Text style={styles.contactButtonText}>
-              {t('common.chat', { defaultValue: 'Chat', ns: 'rider' })}
+              {t('common.chat', { defaultValue: 'Mensaje' })}
             </Text>
           </Pressable>
         </View>
@@ -243,7 +242,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
             style={styles.reportButton}
             onPress={handleReport}
             accessibilityRole="button"
-            accessibilityLabel={t('ride.report_driver', { defaultValue: 'Reportar un problema con el conductor' })}
+            accessibilityLabel={t('ride.report_driver_a11y', { defaultValue: 'Reportar un problema con el conductor' })}
           >
             <Ionicons name="flag-outline" size={16} color="#9CA3AF" />
             <Text style={styles.reportButtonText}>
@@ -255,14 +254,14 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
         {/* Reviews section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
-            {t('ride.driver_profile_reviews', { defaultValue: 'Recent reviews' })}
+            {t('ride.driver_profile_reviews', { defaultValue: 'Últimas reseñas' })}
           </Text>
 
           {loading ? (
             <ActivityIndicator style={{ marginTop: 16 }} color="#0EA5E9" />
           ) : reviews.length === 0 ? (
             <Text style={styles.noReviews}>
-              {t('ride.driver_profile_no_reviews', { defaultValue: 'No reviews yet' })}
+              {t('ride.driver_profile_no_reviews', { defaultValue: 'Sin reseñas aún' })}
             </Text>
           ) : (
             reviews.map((review) => (
@@ -357,11 +356,11 @@ function getRelativeDate(iso: string, t: (key: string, opts?: any) => string): s
   const days = Math.floor(diff / 86_400_000);
   if (days === 0) return t('common.today', { defaultValue: 'Hoy' });
   if (days === 1) return t('common.yesterday', { defaultValue: 'Ayer' });
-  if (days < 7) return t('common.days_ago', { count: days, defaultValue: `Hace ${days} días` });
+  if (days < 7) return t('common.days_ago', { count: days });
   const weeks = Math.floor(days / 7);
-  if (weeks < 5) return t('common.weeks_ago', { count: weeks, defaultValue: `Hace ${weeks} sem` });
+  if (weeks < 5) return t('common.weeks_ago', { count: weeks });
   const months = Math.floor(days / 30);
-  return t('common.months_ago', { count: months, defaultValue: `Hace ${months} mes${months > 1 ? 'es' : ''}` });
+  return t('common.months_ago', { count: months });
 }
 
 // ── Styles ──────────────────────────────────────────────────

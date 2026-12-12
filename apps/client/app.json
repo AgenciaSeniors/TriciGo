@@ -133,6 +133,14 @@
         {
           "cameraPermission": "TriciGo usa la cámara para tu foto de perfil y para escanear el código QR de un amigo cuando le envías un regalo."
         }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "organization": "agencia-senores",
+          "project": "tricigo-mobile",
+          "url": "https://sentry.io/"
+        }
       ]
     ],
     "extra": {
