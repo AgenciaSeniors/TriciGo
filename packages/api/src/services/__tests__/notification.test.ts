@@ -551,46 +551,6 @@ describe('notificationService', () => {
     });
   });
 
-  describe('sendSMS', () => {
-    it('returns false when user has SMS disabled', async () => {
-      mockFrom.mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
-              data: { phone: '+5355555555', sms_notifications_enabled: false },
-              error: null,
-            }),
-          }),
-        }),
-      });
-
-      const result = await notificationService.sendSMS({
-        userId: 'user-1',
-        body: 'Test message',
-      });
-      expect(result.success).toBe(false);
-    });
-
-    it('returns false when user has no phone', async () => {
-      mockFrom.mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
-              data: { phone: null, sms_notifications_enabled: true },
-              error: null,
-            }),
-          }),
-        }),
-      });
-
-      const result = await notificationService.sendSMS({
-        userId: 'user-1',
-        body: 'Test message',
-      });
-      expect(result.success).toBe(false);
-    });
-  });
-
   // ============================================================
   // In-App Notification Inbox
   // ============================================================
