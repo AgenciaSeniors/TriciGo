@@ -120,7 +120,7 @@
         "^apps/client/app/profile/corporate\\.tsx$",
         "^apps/admin/src/app/disputes/",
         "^apps/client/src/hooks/(useCorporateAccounts|useHomeBalance|useSignupPromotion)\\.ts$",
-        "^apps/driver/src/hooks/(useEarningsData|useDriverEarningsByZone|useFinishRide)\\.ts$",
+        "^apps/driver/src/hooks/(useEarningsData|useDriverEarningsByZone|useFinishRide|useWaitRules)\\.ts$",
         "^apps/client/src/stores/rideSplits\\.ts$",
         "^apps/admin/src/lib/approvalBonus\\.ts$",
         "^packages/api/src/services/(admin|driver)\\.service\\.ts$"
