@@ -246,7 +246,7 @@ export default function DisputeFormScreen() {
               >
                 <Ionicons name="camera-outline" size={24} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
                 <Text variant="caption" color="secondary" className="mt-1 text-[10px]">
-                  {t('dispute.add_photo', { defaultValue: 'Agregar' })}
+                  {t('dispute.add_photo', { defaultValue: 'Agregar foto' })}
                 </Text>
               </Pressable>
             )}

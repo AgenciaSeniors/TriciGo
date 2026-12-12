@@ -30,6 +30,7 @@ import type {
 import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
 import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -54,7 +55,6 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  MoreVertical,
   ExternalLink,
   Download,
   Shield,
@@ -163,14 +163,12 @@ function AdminDriverDetailPage() {
   const [rejectingDocId, setRejectingDocId] = useState<string | null>(null);
   const [selectedCodes, setSelectedCodes] = useState<Record<string, Set<string>>>({});
   const [topTags, setTopTags] = useState<ReviewTagSummaryItem[]>([]);
-  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletAdjusting, setWalletAdjusting] = useState(false);
   const [deleteAccountModalOpen, setDeleteAccountModalOpen] = useState(false);
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [contract, setContract] = useState<DriverContract | null>(null);
   const [generatingContract, setGeneratingContract] = useState(false);
-  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingUploadDocTypeRef = useRef<string | null>(null);
   const [uploadingDocType, setUploadingDocType] = useState<string | null>(null);
@@ -252,18 +250,6 @@ function AdminDriverDetailPage() {
       cancelled = true;
     };
   }, [driver?.documents]);
-
-  // Close actions menu on outside click
-  useEffect(() => {
-    if (!actionsMenuOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
-        setActionsMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [actionsMenuOpen]);
 
   // Close modal on ESC
   useEffect(() => {
@@ -433,14 +419,12 @@ function AdminDriverDetailPage() {
     // 00491: a driver cannot be approved without a registered active vehicle.
     // Block early with a clear message (the service + DB trigger enforce it too).
     if (!driver?.vehicle) {
-      setActionsMenuOpen(false);
       showToast('error', t('drivers.approve_needs_vehicle', {
         defaultValue: 'No se puede aprobar: el conductor no tiene un vehículo registrado. Debe completar el registro del vehículo primero.',
       }));
       return;
     }
     setActionLoading(true);
-    setActionsMenuOpen(false);
     try {
       // 00686: a first approval also pays the approval bonus; the toast says what happened to it.
       const { bonus } = await onboardingService.setDriverStatus(id, 'approved', driver.profile.status);
@@ -544,6 +528,7 @@ function AdminDriverDetailPage() {
   // Coming back from a suspension does not go through the document review again: a driver approved
   // before the five were required could never be reinstated. The server never asked for them.
   const reinstating = status === 'suspended';
+  const approvable = status === 'under_review' || status === 'pending_verification' || status === 'rejected' || status === 'suspended';
   const missingDocs = REQUIRED_DOC_TYPES.filter((type) => !documents.some((d) => d.document_type === type && d.is_verified));
   const blocked = profile.users.is_active === false;
   const blockedBy = lastDecision(history.entries, 'block_user');
@@ -601,83 +586,53 @@ function AdminDriverDetailPage() {
             </div>
           </div>
 
-          {/* Actions menu */}
+          {/* Header actions (TG-140): "Aprobar" is a primary button you can see, with the reason
+              it is disabled written next to it; money stays visible; what rejects, suspends or
+              deletes the account lives in its own menu. */}
           {(canReview || canMoney || canDeletePending) && (
-            <div className="relative" ref={actionsMenuRef}>
-              <button
-                onClick={() => setActionsMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-line bg-surface-elevated text-sm font-medium text-ink hover:bg-surface-sunken transition-colors"
-              >
-                {t('drivers.actions', { defaultValue: 'Acciones' })}
-                <MoreVertical size={14} />
-              </button>
-              {actionsMenuOpen && (
-                <div className="absolute left-0 sm:left-auto sm:right-0 mt-1 w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-surface-elevated shadow-lg overflow-hidden z-20">
-                  {canReview && (status === 'under_review' || status === 'pending_verification' || status === 'rejected' || status === 'suspended') && (
-                    <button
-                      onClick={reinstating ? () => { setReapproveOpen(true); setActionsMenuOpen(false); } : handleApprove}
-                      disabled={actionLoading || (!reinstating && !allDocsVerified)}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-green-700 hover:bg-green-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left"
-                      title={!reinstating && !allDocsVerified ? `Debe verificar los documentos requeridos (${requiredVerifiedCount}/${REQUIRED_DOC_TYPES.length})` : ''}
-                    >
-                      <CheckCircle2 size={14} />
-                      {t(reinstating ? 'drivers.action_reapprove' : 'drivers.action_approve')}
-                      {!reinstating && !allDocsVerified && <span className="ml-auto text-xs text-ink-subtle">{requiredVerifiedCount}/{REQUIRED_DOC_TYPES.length}</span>}
-                    </button>
-                  )}
-                  {canReview && (status === 'under_review' || status === 'pending_verification') && (
-                    <button
-                      onClick={() => { setShowReasonModal('reject'); setActionsMenuOpen(false); }}
-                      disabled={actionLoading}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-40 transition-colors text-left"
-                    >
-                      <XCircle size={14} />
-                      {t('drivers.action_reject', { defaultValue: 'Rechazar conductor' })}
-                    </button>
-                  )}
-                  {canReview && status === 'approved' && (
-                    <button
-                      onClick={() => { setShowReasonModal('suspend'); setActionsMenuOpen(false); }}
-                      disabled={actionLoading}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-orange-700 hover:bg-orange-50 disabled:opacity-40 transition-colors text-left"
-                    >
-                      <AlertTriangle size={14} />
-                      {t('drivers.action_suspend', { defaultValue: 'Suspender conductor' })}
-                    </button>
-                  )}
-
-                  {/* Wallet ops — money.act only */}
-                  {canMoney && (
-                    <>
-                      <div className="border-t border-line my-1" />
-                      <button
-                        onClick={() => { setWalletModalOpen(true); setActionsMenuOpen(false); }}
-                        disabled={actionLoading}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-primary-700 hover:bg-primary-50 disabled:opacity-40 transition-colors text-left"
-                      >
-                        <span className="text-base leading-none">±</span>
-                        {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
-                      </button>
-                    </>
-                  )}
-
-                  {/* Delete pending/empty account — frees the phone for re-registration.
-                      The EF re-checks a strict safety gate (refuses if balance/rides). */}
-                  {canDeletePending && (
-                    <>
-                      <div className="border-t border-line my-1" />
-                      <button
-                        onClick={() => { setDeleteAccountModalOpen(true); setActionsMenuOpen(false); }}
-                        disabled={actionLoading}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-40 transition-colors text-left"
-                      >
-                        <XCircle size={14} />
-                        {t('users.delete_account_btn', { defaultValue: 'Eliminar cuenta' })}
-                      </button>
-                    </>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {canReview && approvable && (
+                <div className="flex flex-col items-end gap-1">
+                  <button
+                    onClick={reinstating ? () => setReapproveOpen(true) : handleApprove}
+                    disabled={actionLoading || (!reinstating && !allDocsVerified)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-green-700 px-4 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+                  >
+                    <CheckCircle2 size={14} />
+                    {t(reinstating ? 'drivers.action_reapprove' : 'drivers.action_approve')}
+                  </button>
+                  {!reinstating && !allDocsVerified && (
+                    <span className="text-xs text-ink-muted">
+                      {t('drivers.approve_missing_docs', { done: requiredVerifiedCount, total: REQUIRED_DOC_TYPES.length })}
+                    </span>
                   )}
                 </div>
               )}
+              {canMoney && (
+                <button
+                  onClick={() => setWalletModalOpen(true)}
+                  disabled={actionLoading}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface-elevated px-3 text-sm font-medium text-ink hover:bg-surface-sunken disabled:opacity-40 transition-colors"
+                >
+                  <span className="text-base leading-none">±</span>
+                  {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
+                </button>
+              )}
+              <ActionsMenu
+                label={t('common.more_actions')}
+                items={[
+                  ...(canReview && (status === 'under_review' || status === 'pending_verification')
+                    ? [{ key: 'reject', label: t('drivers.action_reject', { defaultValue: 'Rechazar conductor' }), icon: <XCircle size={14} />, tone: 'danger' as const, disabled: actionLoading, onSelect: () => setShowReasonModal('reject') }]
+                    : []),
+                  ...(canReview && status === 'approved'
+                    ? [{ key: 'suspend', label: t('drivers.action_suspend', { defaultValue: 'Suspender conductor' }), icon: <AlertTriangle size={14} />, tone: 'warning' as const, disabled: actionLoading, onSelect: () => setShowReasonModal('suspend') }]
+                    : []),
+                  // Frees the phone for re-registration. The EF re-checks a strict safety gate (refuses if balance/rides).
+                  ...(canDeletePending
+                    ? [{ key: 'delete', label: t('users.delete_account_btn', { defaultValue: 'Eliminar cuenta' }), icon: <XCircle size={14} />, tone: 'danger' as const, disabled: actionLoading, onSelect: () => setDeleteAccountModalOpen(true) }]
+                    : []),
+                ]}
+              />
             </div>
           )}
         </div>

@@ -23,18 +23,19 @@ import type { VehicleType } from '@tricigo/types';
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
   ];
 }
 
-const VEHICLE_TYPE_LABELS: Record<string, string> = {
-  triciclo: 'Triciclo',
-  moto: 'Moto',
-  auto: 'Auto',
-  confort: 'Confort',
+// The vehicle's name, in the driver's language (the onboarding's own labels).
+const VEHICLE_TYPE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo: { labelKey: 'onboarding.triciclo', defaultLabel: 'Triciclo' },
+  moto: { labelKey: 'onboarding.moto', defaultLabel: 'Moto' },
+  auto: { labelKey: 'onboarding.auto', defaultLabel: 'Auto' },
+  confort: { labelKey: 'onboarding.vehicle_confort', defaultLabel: 'Confort' },
 };
 
 const VEHICLE_IMAGES: Record<string, any> = {
@@ -269,7 +270,10 @@ export default function ReviewScreen() {
             )}
             <View className="flex-1">
               <Text variant="body" color="inverse" className="font-bold">
-                {vehicle.service_type_slug === 'auto_confort' ? 'Confort' : VEHICLE_TYPE_LABELS[vehicle.type ?? ''] ?? ''}
+                {(() => {
+                  const label = VEHICLE_TYPE_LABELS[vehicle.service_type_slug === 'auto_confort' ? 'confort' : vehicle.type ?? ''];
+                  return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : '';
+                })()}
               </Text>
               <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
                 {vehicle.make} {vehicle.model} ({vehicle.year})
@@ -306,7 +310,10 @@ export default function ReviewScreen() {
             >
               <Ionicons name="cube" size={14} color={midnightEmber.accent[500]} />
               <Text variant="caption" color="accent" className="ml-2">
-                {t('onboarding.accepts_deliveries')} — Max {vehicle.max_cargo_weight_kg} kg
+                {t('onboarding.accepts_deliveries_max', {
+                  defaultValue: 'Acepta envíos — Máx. {{kg}} kg',
+                  kg: vehicle.max_cargo_weight_kg,
+                })}
               </Text>
             </View>
           )}

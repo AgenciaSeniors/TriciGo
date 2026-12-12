@@ -236,7 +236,7 @@ export default function EditVehicleScreen() {
             idx === i ? { ...p, uploading: false, error: tc('errors.generic') } : p,
           ));
           setSaving(false);
-          Alert.alert('Error', tc('errors.generic'));
+          Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), tc('errors.generic'));
           return;
         }
       }
@@ -269,7 +269,7 @@ export default function EditVehicleScreen() {
         [{ text: 'OK', onPress: () => router.back() }],
       );
     } catch (err) {
-      Alert.alert('Error', vehicleErrorText(err, t));
+      Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), vehicleErrorText(err, t));
     } finally {
       setSaving(false);
     }

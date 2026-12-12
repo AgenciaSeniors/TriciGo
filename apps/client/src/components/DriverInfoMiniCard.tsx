@@ -245,7 +245,7 @@ function TripSummary({
           {etaLabel ? (
             <View style={{ alignItems: 'flex-end' }}>
               <Text style={[styles.summaryFooterLabel, { color: mute }]}>
-                {t('ride.eta', { defaultValue: 'Llegada' })}
+                {t('ride.eta', { defaultValue: 'Tiempo estimado' })}
               </Text>
               <Text style={[styles.summaryFooterValue, { color: text }]}>{etaLabel}</Text>
             </View>
@@ -294,7 +294,7 @@ export function DriverInfoMiniCard({
     count === 0
       ? t('searching.looking_for_driver', { defaultValue: 'Buscando conductor cercano…' })
       : count === 1
-        ? t('searching.drivers_viewing', { count, defaultValue: '1 conductor evaluando tu viaje' })
+        ? t('searching.drivers_viewing', { count, defaultValue: '{{count}} conductor revisando tu solicitud' })
         : t('searching.drivers_viewing_plural', { count });
 
   return (

@@ -430,7 +430,7 @@ export default function ChatScreen() {
               onPress={handleSend}
               disabled={!text.trim()}
               className="ml-2"
-              label={t('chat.send', { defaultValue: 'Send' })}
+              label={t('chat.send', { defaultValue: 'Enviar' })}
             />
           </View>
           {/* UX: no counter by default avoids noise, but drivers writing

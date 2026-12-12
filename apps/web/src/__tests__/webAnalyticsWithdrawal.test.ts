@@ -122,6 +122,21 @@ describe('withdrawn in this tab', () => {
     expect(names()).toEqual([]);
   });
 
+  it('a request without an answer is ended after a minute, as posthog-js does, and sent again', async () => {
+    await accept();
+    network.answer = 'open';
+    trackEvent('ride_requested', { ride_id: 'r1' });
+    await pass(5000);
+    expect(network.open).toHaveLength(1);
+    await pass(50_000);
+    expect(network.open[0]!.signal?.aborted).toBe(false);
+    network.answer = 200;
+    await pass(10_000);
+    expect(network.open[0]!.signal?.aborted).toBe(true);
+    await pass(10_000);
+    expect(rides()).toEqual(['ride_requested', 'ride_requested']);
+  });
+
   it('accepting again sends only what happens after it', async () => {
     await accept();
     network.answer = 503;

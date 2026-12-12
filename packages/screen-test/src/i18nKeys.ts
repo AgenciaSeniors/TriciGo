@@ -71,6 +71,8 @@ export interface Use {
   values: string[] | null;
   /** Read from a *Key or dotted `key:` property, not from a call. */
   fromConstant?: boolean;
+  /** The defaultValue written as a plain string, when the call has one key. */
+  defaultValue?: string;
 }
 
 /** A dotted string that is not the key of a translate call or of a *Key property. */
@@ -286,6 +288,7 @@ export function scanSource(source: string, file: string, keyModuleNs?: string): 
     let values: string[] | null = [];
     let optionNs: string | null = null;
     let plural = false;
+    let defaultValue: string | undefined;
     if (options && ts.isObjectLiteralExpression(options)) {
       for (const prop of options.properties) {
         const name = ts.isSpreadAssignment(prop) ? null : propertyName(prop.name);
@@ -299,6 +302,13 @@ export function scanSource(source: string, file: string, keyModuleNs?: string): 
         if (name === 'defaultValue' && ts.isPropertyAssignment(prop) && ts.isTemplateExpression(prop.initializer)) {
           scan.templates.push(`${file}:${lineOf(prop)}: defaultValue is a \${} template`);
         }
+        if (
+          name === 'defaultValue' &&
+          ts.isPropertyAssignment(prop) &&
+          (ts.isStringLiteral(prop.initializer) || ts.isNoSubstitutionTemplateLiteral(prop.initializer))
+        ) {
+          defaultValue = prop.initializer.text;
+        }
       }
     } else if (options && !ts.isStringLiteral(options) && !ts.isNoSubstitutionTemplateLiteral(options)) {
       values = null; // options held in a variable
@@ -306,7 +316,8 @@ export function scanSource(source: string, file: string, keyModuleNs?: string): 
 
     if (!first) return;
     noteForwarding(call, first);
-    for (const literal of keyLiterals(first) ?? []) {
+    const literals = keyLiterals(first) ?? [];
+    for (const literal of literals) {
       // Anything else is built at runtime.
       consumed.add(literal);
       const split = splitKey(literal.text, optionNs ?? (bound === PARAMETER ? null : bound));
@@ -317,7 +328,10 @@ export function scanSource(source: string, file: string, keyModuleNs?: string): 
         );
         continue;
       }
-      scan.uses.push({ file, line: lineOf(call), ns, key: split.key, plural, values });
+      const use: Use = { file, line: lineOf(call), ns, key: split.key, plural, values };
+      // One default for one key; a ?: of keys shares it, and which key it belongs to is unclear.
+      if (defaultValue !== undefined && literals.length === 1) use.defaultValue = defaultValue;
+      scan.uses.push(use);
     }
   };
 
@@ -494,6 +508,26 @@ export function checkUses(uses: Use[], res: Resources): string[] {
     }
   }
   return problems;
+}
+
+/**
+ * Every plain-string defaultValue against the Spanish of its key. With the key
+ * in es the default never shows, but it is what a reader of the code takes for
+ * the text, and the two drift apart: #1410 changed 11 texts only in their
+ * defaults (CLAUDE.md, TG-92). A plural call's default stands for the _other
+ * form. Missing keys are left to checkUses.
+ */
+export function checkDefaults(uses: Use[], res: Resources): string[] {
+  const problems = new Set<string>();
+  for (const use of uses) {
+    if (use.defaultValue === undefined) continue;
+    const dict = res.es?.[use.ns];
+    const form = use.plural ? lookup(dict, `${use.key}_other`) : undefined;
+    const es = typeof form === 'string' ? form : lookup(dict, use.key);
+    if (typeof es !== 'string' || es === use.defaultValue) continue;
+    problems.add(`${use.file}:${use.line}: ${use.ns}:${use.key} defaults to "${use.defaultValue}" but es says "${es}"`);
+  }
+  return [...problems];
 }
 
 /** A key with or without a plural suffix: the call that shows it is elsewhere, so its count is not known. */

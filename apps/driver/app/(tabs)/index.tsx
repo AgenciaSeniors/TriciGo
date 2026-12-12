@@ -1635,7 +1635,7 @@ function FloatingHeader({ isOnline, unreadCount, notifEnabled, t }: FloatingHead
           resizeMode="contain"
         />
         <View style={styles.logoDivider} />
-        <RNText numberOfLines={1} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'conductor' })}</RNText>
+        <RNText numberOfLines={1} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'Conductor' })}</RNText>
       </View>
 
       {/* Right actions */}

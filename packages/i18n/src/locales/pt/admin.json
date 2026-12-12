@@ -115,7 +115,8 @@
     "export_csv": "Exportar CSV",
     "show_less": "Ver menos",
     "showing": "Mostrando",
-    "uploading": "Enviando…"
+    "uploading": "Enviando…",
+    "more_actions": "Mais ações"
   },
   "header": {
     "light_mode": "Modo claro",
@@ -144,9 +145,15 @@
     "sos": "SOS ativo",
     "sos_body": "Incidente crítico aberto.",
     "incidents": "Incidentes abertos",
-    "incidents_body": "Precisam de revisão",
-    "pending_drivers": "Motoristas a verificar",
+    "incidents_body": "Ninguém os assumiu ainda",
+    "pending_drivers": "Motoristas a aprovar",
     "pending_drivers_body": "Aguardando aprovação",
+    "tickets": "Tickets de suporte",
+    "tickets_body": "Abertos, sem resposta",
+    "businesses": "Empresas e frotas",
+    "businesses_body": "Aguardando aprovação",
+    "places": "Lugares sugeridos",
+    "places_body": "Aguardando revisão",
     "empty_title": "Sem novidades",
     "empty_body": "Tudo tranquilo. Quando algo precisar da sua atenção, aparecerá aqui."
   },
@@ -291,6 +298,33 @@
     "amount_referral_welcome_bonus_driver_cup": "Boas-vindas para o motorista indicado",
     "amount_referral_welcome_bonus_driver_cup_help": "O motorista indicado recebe na primeira viagem. 0 usa as boas-vindas do passageiro."
   },
+  "home": {
+    "active_rides": "Viagens ativas",
+    "active_rides_hint": "{{searching}} procurando motorista",
+    "online": "Motoristas on-line",
+    "online_hint": "Com sinal nos últimos 3 minutos",
+    "requested_today": "Pedidas hoje",
+    "requested_today_hint": "Viagens pedidas hoje, em qualquer estado",
+    "completed_today": "Concluídas hoje",
+    "canceled_today": "Canceladas hoje",
+    "of_requested_today": "Das pedidas hoje",
+    "commission_today": "Comissão hoje",
+    "commission_today_hint": "O que a TriciGo ganha com as viagens concluídas hoje",
+    "waiting_title": "O que está esperando",
+    "waiting_description": "Filas que precisam de alguém da equipe.",
+    "review_title": "Motoristas a aprovar",
+    "review_description": "Enviaram a solicitação e esperam uma resposta.",
+    "review_action": "Ver fila",
+    "review_error": "Não conseguimos carregar a fila.",
+    "review_empty_title": "Ninguém espera aprovação",
+    "review_empty_body": "Quando um motorista enviar a solicitação, aparecerá aqui.",
+    "unfinished": "Cadastros sem terminar: {{total}}"
+  },
+  "live_map": {
+    "driver_no_signal": "Sem sinal",
+    "layer_online": "Motoristas on-line",
+    "last_signal": "Último sinal"
+  },
   "dashboard": {
     "title": "Painel de controle",
     "active_rides": "Viagens ativas",
@@ -367,7 +401,7 @@
     "filter_approved": "Aprovados",
     "filter_rejected": "Rejeitados",
     "filter_suspended": "Suspensos",
-    "status_pending": "Pendente",
+    "status_pending": "Cadastro sem terminar",
     "status_in_review": "Em revisão",
     "status_approved": "Aprovado",
     "status_rejected": "Rejeitado",
@@ -473,7 +507,7 @@
     "no_work_wallet": "Ainda sem carteira de trabalho",
     "on_break": "Em pausa",
     "online_label": "online",
-    "pending_label": "pendentes",
+    "pending_label": "a aprovar",
     "reject_helper": "Explique ao motorista por que a solicitação dele foi rejeitada.",
     "rejected_success": "Motorista rejeitado",
     "relative_days": "há {{count}} dias",
@@ -511,7 +545,8 @@
     "selfie_col_date": "Data",
     "selfie_col_status": "Estado",
     "selfie_col_match": "Semelhança",
-    "selfie_col_liveness": "Pessoa real"
+    "selfie_col_liveness": "Pessoa real",
+    "approve_missing_docs": "Faltam documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -1055,20 +1090,20 @@
     "section_operations": "Operações",
     "section_finance": "Finanças / Créditos",
     "active_rides": "Viagens ativas",
-    "rides_today": "Viagens hoje",
+    "rides_today": "Pedidas hoje",
     "online_drivers": "Motoristas online",
-    "revenue_today": "Receita hoje",
-    "pending_verifications": "Verificações pendentes",
+    "revenue_today": "Comissão hoje",
+    "pending_verifications": "Motoristas a aprovar",
     "open_incidents": "Incidentes abertos",
     "circulation": "TC em circulação",
     "pending_redemptions": "Resgates pendentes",
     "pending_amount": "Montante pendente",
     "desc_active_rides": "Viagens em andamento neste momento",
-    "desc_rides_today": "Total de viagens criadas hoje",
-    "desc_online_drivers": "Motoristas atualmente disponíveis",
-    "desc_revenue_today": "Receita gerada hoje em CUP",
-    "desc_pending_verifications": "Motoristas aguardando verificação",
-    "desc_open_incidents": "Incidentes não resolvidos",
+    "desc_rides_today": "Viagens pedidas hoje, em qualquer estado",
+    "desc_online_drivers": "Com sinal nos últimos 3 minutos",
+    "desc_revenue_today": "O que a TriciGo ganha com as viagens concluídas hoje",
+    "desc_pending_verifications": "Enviaram a solicitação e esperam uma resposta",
+    "desc_open_incidents": "Ninguém os assumiu ainda",
     "desc_circulation": "Total de TriciCoin no sistema",
     "note": "Os dados são obtidos em tempo real do servidor. As métricas de receita são do dia atual. Para informações históricas detalhadas, consulte a seção de Créditos / Finanças ou a Auditoria.",
     "revenue_trend": "Tendência de receita",
@@ -1194,7 +1229,14 @@
     "policy_upper": "Uma letra maiúscula (A-Z)",
     "policy_lower": "Uma letra minúscula (a-z)",
     "policy_digit": "Um número (0-9)",
-    "policy_special": "Um símbolo, como ! @ # ou $"
+    "policy_special": "Um símbolo, como ! @ # ou $",
+    "needs_link_title": "Confirme que é você",
+    "needs_link": "Para trocar a senha de {{email}}, enviamos um link para esse e-mail. Abra-o neste navegador.",
+    "needs_link_no_email": "Esta conta não tem um e-mail para receber o link. Para trocar a senha, saia e toque em «Esqueceu sua senha?» na página de login.",
+    "send_link": "Enviar o link para mim",
+    "sending_link": "Enviando…",
+    "link_sent": "Enviamos o link para {{email}}. Abra-o neste navegador para escolher a nova senha. Se não o encontrar, confira a pasta de spam.",
+    "back_to_panel": "Voltar ao painel"
   },
   "promotions": {
     "title": "Promoções",
@@ -1629,6 +1671,7 @@
   "platform_config": {
     "fare_raise_enabled": "Aumentar a oferta",
     "fare_raise_enabled_help": "Permite que o passageiro aumente sua oferta quando ninguém aceitou a primeira rodada (TG-34).",
+    "zone_fare_floor_enforced_help": "Rejeita uma viagem de zona (aeroporto) cotada abaixo do mínimo. Ative quando quase ninguém usar uma versão do app anterior à que cota o mínimo (TG-36, com a 2.0.0).",
     "fare_raise_after_s": "Espera para aumentar a oferta (segundos)",
     "fare_raise_after_s_help": "Segundos de busca antes de mostrar a opção (padrão 45).",
     "fare_raise_steps_pct": "Passos do aumento (%)",
@@ -2479,7 +2522,7 @@
       "disputed": "Em disputa"
     },
     "driver": {
-      "pending_verification": "Verificacao pendente",
+      "pending_verification": "Cadastro sem terminar",
       "verified": "Verificado",
       "rejected": "Rejeitado",
       "suspended": "Suspenso",
@@ -3248,7 +3291,7 @@
   "team": {
     "title": "Equipe",
     "eyebrow": "Sistema · equipe",
-    "description": "Quem entra no painel e com qual função. O convite chega por e-mail e a pessoa entra com a conta do Google desse endereço.",
+    "description": "Quem entra no painel e com qual função. O convite chega por e-mail, e pelo link dele a pessoa entra com a conta do Google desse endereço ou com um código que enviamos a ele.",
     "role_super_admin": "Superadministrador",
     "role_admin": "Administrador",
     "role_marketing": "Marketing",
@@ -3333,24 +3376,27 @@
     "expired": "O convite venceu. Peça a quem convidou você que envie um novo.",
     "canceled": "O convite foi cancelado. Se acha que é um erro, peça um novo a quem convidou você.",
     "accepted": "Este convite já foi usado. Entre pela página de login.",
-    "not_found": "Não encontramos esse convite. Confira o link ou peça um novo."
+    "not_found": "Não encontramos esse convite. Confira o link ou peça um novo.",
+    "go_login": "Entrar",
+    "go_panel": "Ir para o painel"
   },
   "no_access": {
     "title": "Sem acesso ao painel",
-    "none": "Você entrou como {{account}}, e essa conta não tem acesso ao painel. Se você trabalha na TriciGo, peça a um superadministrador que convide você. Se já foi convidado, entre com a conta do Google que recebeu o convite.",
-    "wrong_account": "O convite é para {{invited}}, mas você entrou como {{account}}. Saia e entre com essa conta do Google.",
-    "needs_google": "O convite é para {{invited}}. Para aceitá-lo, entre com o Google usando esse endereço.",
+    "none": "Você entrou como {{account}}, e essa conta não tem acesso ao painel. Se você trabalha na TriciGo, peça a um superadministrador que convide você. Se já foi convidado, abra o link do convite e entre com a conta do Google desse endereço ou com um código que enviamos a ele.",
+    "wrong_account": "O convite é para {{invited}}, mas você entrou como {{account}}. Abra o link do convite e entre com a conta do Google desse endereço ou com um código que enviamos a ele.",
+    "needs_google": "O convite é para {{invited}}. Para aceitá-lo, abra o link do convite e entre com a conta do Google desse endereço ou com um código que enviamos a ele.",
     "expired": "O convite venceu. Peça a quem convidou você que envie um novo.",
     "canceled": "O convite foi cancelado. Se acha que é um erro, peça um novo a quem convidou você.",
     "used": "Esse convite já foi usado.",
     "blocked": "Sua conta está bloqueada. Escreva para soporte@tricigo.com.",
     "not_found": "Não encontramos esse convite. Confira o link ou peça um novo.",
     "sign_out": "Sair",
-    "none_unknown": "Esta conta não tem acesso ao painel. Se você trabalha na TriciGo, peça a um superadministrador que convide você. Se já foi convidado, entre com a conta do Google que recebeu o convite.",
-    "wrong_account_unknown": "O convite é para {{invited}}, mas você entrou com outra conta. Saia e entre com essa conta do Google.",
+    "none_unknown": "Esta conta não tem acesso ao painel. Se você trabalha na TriciGo, peça a um superadministrador que convide você. Se já foi convidado, abra o link do convite e entre com a conta do Google desse endereço ou com um código que enviamos a ele.",
+    "wrong_account_unknown": "O convite é para {{invited}}, mas você entrou com outra conta. Abra o link do convite e entre com a conta do Google desse endereço ou com um código que enviamos a ele.",
     "other_google": "Entrar com outra conta do Google",
-    "wrong_account_no_email": "O convite é para outra conta do Google. Entre com a conta para a qual o convite foi enviado.",
-    "needs_google_no_email": "Para aceitar o convite, entre com o Google usando o endereço para o qual ele foi enviado."
+    "wrong_account_no_email": "O convite é para outro endereço. Abra o link do convite e entre com a conta do Google desse endereço ou com um código que enviamos a ele.",
+    "needs_google_no_email": "Para aceitar o convite, abra o link dele e entre com a conta do Google do endereço que o recebeu ou com um código que enviamos a ele.",
+    "checking": "Verificando sua conta…"
   },
   "admin_ops": {
     "adjust_success": "Saldo ajustado. Novo saldo: {{balance}}",
@@ -3824,5 +3870,17 @@
     "disable_title": "Desativar a taxa por mau tempo",
     "enable_confirm": "As novas viagens em todo o país vão custar mais quando houver mau tempo. A taxa começa na próxima verificação do clima, em até 15 minutos.",
     "disable_confirm": "As novas viagens deixam de ter taxa em todo o país, mesmo com mau tempo. As viagens já pedidas mantêm o preço."
+  },
+  "pois": {
+    "deactivate": "Desativar"
+  },
+  "poi_submissions": {
+    "approve": "Aprovar",
+    "reject": "Rejeitar",
+    "approve_title": "Aprovar este lugar",
+    "approve_message": "“{{name}}” vai aparecer no mapa e nas buscas para todos.",
+    "reject_title": "Rejeitar este lugar",
+    "reject_message": "“{{name}}” não é adicionado ao mapa. Quem o sugeriu vai ver o motivo.",
+    "reject_reason": "Motivo da rejeição"
   }
 }

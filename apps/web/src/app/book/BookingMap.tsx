@@ -841,14 +841,14 @@ export default function BookingMap({
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.375rem',
         }}>
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />
-          {t('book.nearby_vehicles', { count: nearbyVehicles.length, defaultValue: '{{count}} veh\u00edculos disponibles cerca' })}
+          {t('book.nearby_vehicles', { count: nearbyVehicles.length, defaultValue: '{{count}} veh\u00edculos cerca' })}
         </p>
       )}
 
       {/* Location error */}
       {locationError && selectionStep !== 'done' && (
         <p style={{ fontSize: '0.8rem', color: '#ef4444', textAlign: 'center', margin: 0 }}>
-          {locationError === 'denied' ? t('book.map_location_denied', { defaultValue: 'Permiso de ubicaci\u00f3n denegado' }) : t('book.map_location_unavailable', { defaultValue: 'Ubicaci\u00f3n no disponible' })}
+          {locationError === 'denied' ? t('book.map_location_denied', { defaultValue: 'Acceso a ubicaci\u00f3n denegado. Selecciona un punto en el mapa.' }) : t('book.map_location_unavailable', { defaultValue: 'Ubicaci\u00f3n no disponible. Selecciona un punto en el mapa.' })}
         </p>
       )}
 

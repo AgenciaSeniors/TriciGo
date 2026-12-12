@@ -138,10 +138,10 @@ export default function ReceiptsPage() {
       <div className="page-container">
         <Link
           href="/wallet"
-          aria-label={t('receipts.back_credits_aria', { defaultValue: 'Volver a mis créditos' })}
+          aria-label={t('receipts.back_credits_aria', { defaultValue: 'Volver a TriciCoin' })}
           style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}
         >
-          {t('receipts.back_credits', { defaultValue: '← Mis créditos' })}
+          {t('receipts.back_credits', { defaultValue: '← TriciCoin' })}
         </Link>
 
         <h1

@@ -23,7 +23,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advance, getButton, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
+import { noteServerDate, resetServerClock, serverNowMs } from '@tricigo/api/serverClock';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -148,12 +148,17 @@ describe('the rider waits for a driver', () => {
     expect(screenText()).not.toMatch(/conductor(es)? evaluando/);
   }, 60_000);
 
-  it('counts the offer down with the server\'s clock on a phone set an hour ahead (R9-04)', async () => {
+  // R9-04, decided 2026-12-10: the countdown reads the phone's own clock, as every time the
+  // rider sees. The server's, guessed from the Date header of the answers, brought back the
+  // seconds of a round that had ended after a late answer. On a phone whose UTC is an hour
+  // ahead, the round's seconds do not show (it reads them as gone), as before #1319.
+  it("counts the offer down with the phone's clock, even when an answer said the server's is an hour behind (R9-04)", async () => {
     const serverNow = Date.now() - 60 * 60_000;
     noteServerDate(new Date(serverNow).toUTCString(), Date.now());
     try {
+      expect(serverNowMs()).toBeLessThan(Date.now() - 59 * 60_000);
       useRideStore.setState({ activeRide: { ...RIDE, created_at: new Date(serverNow).toISOString() } as never });
-      offerStats = { ...offerStats, pending_count: 1, earliest_expires_at: new Date(serverNow + 52_000).toISOString() };
+      offerStats = { ...offerStats, pending_count: 1, earliest_expires_at: new Date(Date.now() + 52_000).toISOString() };
       await renderScreen(HomeScreen);
       await waitSeconds(5);
       expect(screenText()).toMatch(/1 conductor evaluando · 4\d s para responder/);
