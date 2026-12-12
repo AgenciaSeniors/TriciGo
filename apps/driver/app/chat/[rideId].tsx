@@ -14,7 +14,7 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, blockService, incidentService, chatService } from '@tricigo/api';
-import { getQuickRepliesForRole, cubaTimeZone, getRelativeDay } from '@tricigo/utils';
+import { getQuickRepliesForRole, cubaTimeZone, havanaMidnightUtc } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useAuthStore } from '@/stores/auth.store';
 import { useChatStore } from '@/stores/chat.store';
@@ -26,17 +26,6 @@ import { chatDelivery } from '@/lib/chatDelivery';
 import { ChatInput } from '@/components/chat/ChatInput';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
-
-/**
- * The Cuba calendar day (YYYY-MM-DD) a message was sent on, for the date
- * separators. The bubble times are Cuba time, but the separators used the
- * phone's time zone: on a phone east of Cuba, a message sent at 11:50 p. m. the
- * day before in Cuba sat under "Hoy" (TG-113). getRelativeDay names the day in
- * Cuba time too.
- */
-function cubaDayKey(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-CA', { timeZone: cubaTimeZone(iso) });
-}
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
@@ -75,26 +64,33 @@ export default function ChatScreen() {
 
   /** Build a flat list of items that includes date separators interleaved with messages. */
   type ListItem =
-    | { type: 'date'; key: string; label: string }
+    | { type: 'date'; key: number; label: string }
     | { type: 'message'; data: ChatMessage };
 
+  const todayInCuba = havanaMidnightUtc().getTime();
   const listItems: ListItem[] = useMemo(() => {
     const items: ListItem[] = [];
-    let lastDateKey = '';
+    let lastDay: number | undefined;
     const today = t('notifications.today', { defaultValue: 'Hoy' });
     const yesterday = t('notifications.yesterday', { defaultValue: 'Ayer' });
+    // Twelve hours before Cuban midnight is inside the previous Cuban day,
+    // even when the phone or Cuba changes its UTC offset overnight.
+    const yesterdayInCuba = havanaMidnightUtc(new Date(todayInCuba - 12 * 60 * 60 * 1000)).getTime();
 
     for (const msg of messages) {
-      const key = cubaDayKey(msg.created_at);
-      if (key !== lastDateKey) {
-        items.push({ type: 'date', key, label: getRelativeDay(msg.created_at, today, yesterday, i18n.language) });
-        lastDateKey = key;
+      const sentAt = new Date(msg.created_at);
+      const day = havanaMidnightUtc(sentAt).getTime();
+      if (day !== lastDay) {
+        const label = day === todayInCuba ? today : day === yesterdayInCuba ? yesterday
+          : sentAt.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', timeZone: cubaTimeZone(sentAt) });
+        items.push({ type: 'date', key: day, label });
+        lastDay = day;
       }
       items.push({ type: 'message', data: msg });
     }
 
     return items;
-  }, [messages, t, i18n.language]);
+  }, [messages, t, i18n.language, todayInCuba]);
 
   const handleSend = async (text: string) => {
     if (!text.trim()) return;

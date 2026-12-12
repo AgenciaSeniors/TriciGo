@@ -1199,6 +1199,10 @@
     "email_placeholder": "ejemplo@correo.com"
   },
   "offline_banner": {
+    "reconnecting": "Sin conexión · reintentando",
+    "reconnecting_pending_one": "Sin conexión · reintentando · {{count}} pendiente",
+    "reconnecting_pending_many": "Sin conexión · reintentando · {{count}} pendientes",
+    "reconnecting_pending_other": "Sin conexión · reintentando · {{count}} pendientes",
     "syncing_action": "Sincronizando {{current}}/{{total}}: {{action}}...",
     "offline_pending_one": "Sin conexión · {{count}} pendiente",
     "offline_pending_many": "Sin conexión · {{count}} pendientes",

@@ -216,4 +216,21 @@ describe('driver chat: day separators follow Cuba\'s calendar', () => {
     expect(text).not.toContain('Ayer');
     expect(text).not.toContain('Hoy');
   });
+
+  it('keeps yesterday in Cuba when the phone falls back an hour', async () => {
+    process.env.TZ = 'Europe/Berlin';
+    try {
+      // Cuba: Sunday at 00:30. Going back one day on the phone's clock lands
+      // on Friday at 23:30 in Cuba because Berlin changed its offset overnight.
+      vi.setSystemTime(new Date('2026-10-25T04:30:00Z'));
+      serverMessages = [
+        serverRow('¿Ya viene?', { sender_id: RIDER_ID, created_at: '2026-10-25T03:50:00Z' }),
+        serverRow('Estoy en la puerta', { sender_id: RIDER_ID, created_at: '2026-10-25T04:20:00Z' }),
+      ];
+      const text = await thread();
+      expect(text).toMatch(/Ayer.*¿Ya viene\?.*Hoy.*Estoy en la puerta/);
+    } finally {
+      process.env.TZ = 'Asia/Tokyo';
+    }
+  });
 });
