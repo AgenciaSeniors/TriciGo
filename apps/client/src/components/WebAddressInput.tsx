@@ -2,6 +2,8 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { View, TextInput, Pressable, ScrollView, ActivityIndicator, Platform } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import {
+  categoryQueryCategories,
+  filterCategoryQueryResults,
   searchAddressUnified,
   newSessionToken,
   searchPoisSupabase,
@@ -278,7 +280,7 @@ export function WebAddressInput({
   const hasSavedOrRecent = (savedLocations?.length ?? 0) > 0 || (recentAddresses?.length ?? 0) > 0;
 
   // Show "no results" state
-  const showNoResults = query.length >= 8 && !loading && results.length === 0 && crossStreets.length === 0 && showDropdown;
+  const showNoResults = (query.length >= 8 || categoryQueryCategories(query) !== null) && !loading && results.length === 0 && crossStreets.length === 0 && showDropdown;
 
   const search = useCallback(
     (text: string) => {
@@ -312,7 +314,8 @@ export function WebAddressInput({
 
         try {
           // Check for Cuban address pattern
-          const cuban = parseCubanAddress(text);
+          const categorySearch = categoryQueryCategories(text) !== null;
+          const cuban = categorySearch ? null : parseCubanAddress(text);
 
           if (cuban && !cuban.partial && cuban.cross1 && cuban.cross2) {
             // PATH 1: Complete Cuban address → resolve intersection via Supabase (~5ms)
@@ -378,12 +381,12 @@ export function WebAddressInput({
           const cacheKey = searchQuery.toLowerCase().trim();
           let external: SearchBoxResult[];
           if (searchCacheRef.current.has(cacheKey)) {
-            external = searchCacheRef.current.get(cacheKey)!;
+            external = filterCategoryQueryResults(searchCacheRef.current.get(cacheKey)!, searchQuery);
           } else {
             const externalRes = await searchAddressUnified(searchQuery, getSupabaseClient(), proximity ?? null, controller.signal, 10, sessionTokenRef.current ?? undefined)
               .catch(() => [] as SearchBoxResult[]);
             if (searchIdRef.current !== thisId || controller.signal.aborted) { setLoading(false); return; }
-            external = externalRes;
+            external = filterCategoryQueryResults(externalRes, searchQuery);
             searchCacheRef.current.set(cacheKey, external);
           }
 
@@ -395,8 +398,8 @@ export function WebAddressInput({
 
           if (searchIdRef.current !== thisId || controller.signal.aborted) { setLoading(false); return; }
 
-          const supabase = supabaseRes.status === 'fulfilled' ? supabaseRes.value : [];
-          const nominatim = nominatimRes.status === 'fulfilled' ? nominatimRes.value : [];
+          const supabase = filterCategoryQueryResults(supabaseRes.status === 'fulfilled' ? supabaseRes.value : [], searchQuery);
+          const nominatim = filterCategoryQueryResults(nominatimRes.status === 'fulfilled' ? nominatimRes.value : [], searchQuery);
 
           // Merge, dedup, rank
           const merged = [...external, ...supabase, ...nominatim];
@@ -413,7 +416,7 @@ export function WebAddressInput({
           // PR 4 of POI parity — derive attribution from external sources
           // (Google/Mapbox). Local-only results clear the label.
           setAttribution(inferAttributionSource(scored));
-          setShowDropdown(scored.length > 0 || searchQuery.length >= 8);
+          setShowDropdown(scored.length > 0 || categorySearch || searchQuery.length >= 8);
           setLoading(false);
 
           // Background enrichment (fire-and-forget): the street line of the
@@ -445,6 +448,9 @@ export function WebAddressInput({
   );
 
   const handleChange = (text: string) => {
+    ++searchIdRef.current;
+    setResults((previous) => filterCategoryQueryResults(previous, text));
+    setAttribution(null);
     setQuery(text);
     setSelected(false);
     setShowSaved(false);
