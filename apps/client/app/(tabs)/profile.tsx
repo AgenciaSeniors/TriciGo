@@ -9,7 +9,7 @@ import { Avatar } from '@tricigo/ui/Avatar';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
-import { removePushTokenBeforeLogout } from '@/hooks/useNotifications';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { authService, useFeatureFlag } from '@tricigo/api';
 import { realEmail, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
@@ -70,7 +70,10 @@ function WebProfileScreen() {
         '@tricigo/prediction_cache',
       ]).catch(() => {});
       reset();
-    } catch { setLoggingOut(false); }
+    } catch {
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
+      setLoggingOut(false);
+    }
   };
 
   // Ask first, like the driver app (TG-74). RN's Alert is a no-op on web.
@@ -279,6 +282,7 @@ function NativeProfileScreen() {
       reset();
       // Auth guard handles redirect
     } catch {
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
       setLoggingOut(false);
     }
   };

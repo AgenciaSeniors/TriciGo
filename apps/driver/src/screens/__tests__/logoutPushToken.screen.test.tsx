@@ -74,6 +74,40 @@ beforeEach(async () => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('driver: logout removes only this phone push token', () => {
+  describe.each(['profile', 'devices', 'hook'] as const)('R1 failed logout from %s', (path) => {
+    it.each(['true', 'false'])('ends the local session or recovers push with preference %s', async (preference) => {
+      await AsyncStorage.setItem(PREF, preference);
+      await renderScreen(App, { screen: path === 'devices' ? Devices : path === 'hook' ? undefined : Profile });
+      await settle();
+      backend.onPath('/rest/v1/user_devices', (req) => {
+        const response = apply(req);
+        if (req.method === 'DELETE') {
+          // The token is deleted, then the network fails during logout and
+          // any immediate recovery. A later foreground must retry it.
+          vi.mocked(Notifications.getExpoPushTokenAsync).mockRejectedValue(new Error('offline'));
+        }
+        return response;
+      });
+      backend.onPath('/auth/v1/logout', () => json({ message: 'Logout unavailable' }, { status: 503 }));
+      if (path === 'hook') await act(async () => logout());
+      else await confirmLogout(tr(path === 'devices' ? 'devices.sign_out_all_button' : 'auth.logout'));
+      expect(backend.requests.some((r) => r.path.startsWith('/auth/v1/logout'))).toBe(true);
+      expect(writes().some((r) => r.method === 'DELETE')).toBe(true);
+      const { data: { session } } = await backend.client.auth.getSession();
+      if (!session) {
+        expect(useAuthStore.getState().user).toBeNull();
+      } else {
+        expect(useAuthStore.getState().user?.id).toBe(USER.id);
+        vi.mocked(Notifications.getExpoPushTokenAsync).mockResolvedValue({ data: TOKEN, type: 'expo' } as never);
+        await act(async () => listeners.forEach((listener) => listener('active')));
+        await settle();
+        expect(rows.has(key(USER.id, TOKEN))).toBe(preference === 'true');
+        expect(notificationService.pushRegistrationGeneration(USER.id)).not.toBeNull();
+      }
+      expect(await AsyncStorage.getItem(PREF)).toBe(preference);
+    });
+  });
+
   it('the shared logout deletes before local signOut and preserves the switch', async () => {
     await AsyncStorage.setItem(PREF, 'true');
     await renderScreen(App);

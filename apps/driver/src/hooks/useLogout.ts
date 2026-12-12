@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { removePushTokenBeforeLogout } from './useNotifications';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from './useNotifications';
 import { authService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -18,10 +18,9 @@ import { useOnboardingStore } from '@/stores/onboarding.store';
  * while the session still permits the delete. Notification preferences persist.
  *
  * Resets, in order:
- *   1. Supabase auth session via `authService.signOut()`. Best-effort:
- *      network failures are swallowed because the local reset MUST still
- *      happen — otherwise the user is "logged in" to a stale session and
- *      the RootNavigator keeps them inside the onboarding flow.
+ *   1. Supabase auth session via `authService.signOut()`. If it fails,
+ *      retain the session stores and restore push registration so a live
+ *      session is never left with notifications paused.
  *   2. `useAuthStore.reset()` — clears `user`, `isAuthenticated`.
  *   3. `useDriverStore.reset()` — clears `driverProfile`, profile-loaded flag.
  *   4. `useOnboardingStore.reset()` — clears any half-filled form data so
@@ -47,7 +46,9 @@ export function useLogout() {
     try {
       await authService.signOut();
     } catch {
-      // best-effort: local reset below MUST happen even if network fails
+      // Keep the stores consistent with the session Supabase retained.
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
+      return;
     }
     resetAuth();
     resetDriver();

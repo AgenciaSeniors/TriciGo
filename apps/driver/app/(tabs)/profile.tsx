@@ -33,7 +33,7 @@ import type { UserLevel } from '@tricigo/types';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { authService, driverService, walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { removePushTokenBeforeLogout } from '@/hooks/useNotifications';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import Toast from 'react-native-toast-message';
@@ -222,9 +222,7 @@ function NativeDriverProfileScreen() {
       resetDriver();
       resetNotifications();
     } catch {
-      reset();
-      resetDriver();
-      resetNotifications();
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
     } finally {
       setLoggingOut(false);
     }

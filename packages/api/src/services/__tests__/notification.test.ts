@@ -60,6 +60,33 @@ describe('notificationService', () => {
     });
   });
 
+  it('R2 concurrent logout removals share the known token when Expo is unavailable', async () => {
+    const userId = 'logout-reentrant';
+    const token = 'ExponentPushToken[reentrant]';
+    const rows = new Set<string>();
+    const upsert = vi.fn(async () => { rows.add(token); return { error: null }; });
+    const remove = vi.fn(async () => { rows.delete(token); return { error: null }; });
+    const resolveToken = vi.fn(async () => undefined);
+    mockFrom.mockReturnValue({
+      upsert: () => ({ abortSignal: upsert }),
+      delete: () => ({ eq: () => ({ eq: () => ({ abortSignal: remove }) }) }),
+    });
+    try {
+      await notificationService.registerPushToken(userId, token, 'android');
+      expect(rows.has(token)).toBe(true);
+      await Promise.all([
+        notificationService.removeDevicePushTokenForLogout(userId, resolveToken),
+        notificationService.removeDevicePushTokenForLogout(userId, resolveToken),
+      ]);
+      expect(rows.has(token)).toBe(false);
+      expect(remove).toHaveBeenCalledOnce();
+      expect(resolveToken).not.toHaveBeenCalled();
+      expect(upsert).toHaveBeenCalledOnce();
+    } finally {
+      mockFrom.mockReset();
+    }
+  });
+
   it('aborts outstanding registration and logout deletion at the shared deadline', async () => {
     vi.useFakeTimers();
     const userId = 'logout-deadline';

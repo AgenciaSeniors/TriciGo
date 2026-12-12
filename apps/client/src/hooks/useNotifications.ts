@@ -380,6 +380,19 @@ export async function removePushTokenBeforeLogout(userId: string | null | undefi
   await notificationService.removeDevicePushTokenForLogout(userId, resolveExpoPushToken);
 }
 
+/** A failed sign-out may retain the live session: allow push recovery for it. */
+export function restorePushRegistrationAfterLogoutFailure(userId: string | null | undefined): void {
+  if (!userId) return;
+  registeredFor = null;
+  notificationService.resumePushRegistration(userId);
+  const generation = notificationService.pushRegistrationGeneration(userId);
+  void notificationsSwitchedOff().then((switchedOff) => {
+    if (!switchedOff && notificationService.pushRegistrationGeneration(userId) === generation) {
+      return registerPushTokenForUser(userId);
+    }
+  }).catch(() => {});
+}
+
 /** Outcome of a push-token registration attempt. */
 export type PushRegistrationResult = 'registered' | 'denied' | 'error';
 

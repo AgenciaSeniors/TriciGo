@@ -39,6 +39,7 @@ interface PushSession {
   tokens: Set<string>;
   pending: Map<Promise<void>, AbortController>;
   logoutController?: AbortController;
+  logoutOperation?: Promise<void>;
 }
 const pushSessions = new Map<string, PushSession>();
 function pushSession(userId: string): PushSession {
@@ -109,6 +110,7 @@ export const notificationService = {
     resolveToken: () => Promise<string | undefined>,
   ): Promise<void> {
     const session = pushSession(userId);
+    if (session.logoutOperation) return session.logoutOperation;
     session.paused = true;
     const generation = ++session.generation;
     const controller = new AbortController();
@@ -128,18 +130,26 @@ export const notificationService = {
       if (expired || session.generation !== generation || !session.paused) return;
       await Promise.allSettled([...tokens].map((token) => notificationService.removePushToken(userId, token)));
     };
+    const operation = (async () => {
+      try {
+        await Promise.race([
+          cleanup().catch(() => {}),
+          new Promise<void>((resolve) => { timer = setTimeout(resolve, 3000); }),
+        ]);
+      } finally {
+        expired = true;
+        clearTimeout(timer);
+        // Cancel the transport too: racing a timer alone leaves an old DELETE
+        // alive to erase a fresh login, or an old upsert alive to restore the row.
+        controller.abort();
+        for (const [, operationController] of pending) operationController.abort();
+      }
+    })();
+    session.logoutOperation = operation;
     try {
-      await Promise.race([
-        cleanup().catch(() => {}),
-        new Promise<void>((resolve) => { timer = setTimeout(resolve, 3000); }),
-      ]);
+      await operation;
     } finally {
-      expired = true;
-      clearTimeout(timer);
-      // Cancel the transport too: racing a timer alone leaves an old DELETE
-      // alive to erase a fresh login, or an old upsert alive to restore the row.
-      controller.abort();
-      for (const [, operationController] of pending) operationController.abort();
+      if (session.logoutOperation === operation) session.logoutOperation = undefined;
     }
   },
 
