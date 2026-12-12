@@ -301,6 +301,7 @@
     "marketing_prompt_body": "Promoções, descontos e novidades da TriciGo por WhatsApp, SMS e e-mail. Você pode mudar isso quando quiser em Ajustes.",
     "marketing_prompt_yes": "Sim, quero",
     "marketing_prompt_no": "Não, obrigado",
+    "marketing_prompt_later": "Agora não",
     "marketing_settings_title": "Novidades por WhatsApp, SMS e e-mail",
     "marketing_settings_subtitle": "Promoções e avisos da TriciGo fora do app",
     "invite_code_label": "Código de convite (opcional)",
