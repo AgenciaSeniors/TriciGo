@@ -9,7 +9,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { logger, formatTimestamp, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -24,8 +24,10 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 // the legacy NotificationType enum — otherwise every real notification fell
 // back to the generic 'system' icon. Unknown types still fall back below.
 // Ride notifications use a neutral ride icon, not a car (TG-84): most rides
-// are a triciclo or a moto, and their data carries no vehicle type
-// (notify_ride_status_change writes type, ride_id and status only).
+// are a triciclo or a moto, and a status notification's data carries no
+// vehicle type (notify_ride_status_change writes type, ride_id and status
+// only). When the data names the service (an offer: notify_driver_new_offer,
+// 00356), rideVehicleIcon draws that vehicle instead, from the payload alone.
 function buildIconMap(isDark: boolean): Record<string, { name: keyof typeof Ionicons.glyphMap; color: string }> {
   return {
     ride: { name: 'map', color: colors.brand.orange },
@@ -50,6 +52,29 @@ function buildIconMap(isDark: boolean): Record<string, { name: keyof typeof Ioni
     campaign: { name: 'megaphone', color: isDark ? '#A78BFA' : '#7c3aed' },
     system: { name: 'information-circle', color: isDark ? '#9CA3AF' : '#6b7280' },
   };
+}
+
+type RowIcon =
+  | { family: 'ionicons'; name: keyof typeof Ionicons.glyphMap; color: string }
+  | { family: 'mci'; name: keyof typeof MaterialCommunityIcons.glyphMap; color: string };
+
+/** Categories whose icon can name the vehicle, when their data says which one. */
+const VEHICLE_ICON_CATEGORIES = new Set(['ride', 'ride_offer']);
+
+/**
+ * The vehicle a notification's own data names, or null to keep the neutral
+ * icon. Reads only `data.service_type`: no request per row. `mensajeria`
+ * goes to every vehicle type, so it names none.
+ */
+function rideVehicleIcon(item: AppNotification): RowIcon | null {
+  if (!VEHICLE_ICON_CATEGORIES.has(item.type)) return null;
+  const service = item.data?.service_type;
+  if (typeof service !== 'string') return null;
+  const color = colors.brand.orange;
+  if (service.startsWith('triciclo_')) return { family: 'mci', name: 'rickshaw', color };
+  if (service.startsWith('moto_')) return { family: 'mci', name: 'motorbike', color };
+  if (service === 'auto_standard' || service === 'auto_confort') return { family: 'ionicons', name: 'car', color };
+  return null;
 }
 
 // Defensive fallback for any category not in the map above (tsconfig has
@@ -207,7 +232,8 @@ export default function NotificationsScreen() {
   // date separators ship, wire them through a SectionList instead.
 
   const renderItem = ({ item }: { item: AppNotification }) => {
-    const icon = ICON_MAP[item.type] ?? FALLBACK_ICON;
+    const icon: RowIcon = rideVehicleIcon(item)
+      ?? { family: 'ionicons', ...(ICON_MAP[item.type] ?? FALLBACK_ICON) };
     return (
       <Pressable
         onPress={() => handleTap(item)}
@@ -216,7 +242,9 @@ export default function NotificationsScreen() {
         accessibilityLabel={`${item.title}: ${item.body}`}
       >
         <View className="w-10 h-10 rounded-full items-center justify-center mr-3" style={{ backgroundColor: icon.color ? `${icon.color}20` : 'transparent' }}>
-          <Ionicons name={icon.name} size={20} color={icon.color} />
+          {icon.family === 'mci'
+            ? <MaterialCommunityIcons name={icon.name} size={20} color={icon.color} />
+            : <Ionicons name={icon.name} size={20} color={icon.color} />}
         </View>
         <View className="flex-1 mr-2">
           <Text variant="bodySmall" className={`font-semibold ${!item.read ? 'text-neutral-900 dark:text-neutral-100' : 'text-neutral-600 dark:text-neutral-400'}`}>

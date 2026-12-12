@@ -5,6 +5,9 @@
 // triciclo or a moto. What the server writes for them carries no vehicle type
 // (notify_ride_status_change: type, ride_id and status), and the inbox must not
 // read each ride to learn it, so a ride notification gets a neutral ride icon.
+// An offer's data does name the service (notify_driver_new_offer, 00356): there
+// the row shows that vehicle, and keeps the neutral icon for mensajeria or an
+// unknown service.
 // ============================================================
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -42,6 +45,26 @@ const INBOX = [
     read: false,
     created_at: new Date().toISOString(),
   },
+  // notify_driver_new_offer (00356) puts the ride's service_type in data.
+  ...[
+    ['moto_standard', 'Moto'],
+    ['moto_deportiva', 'Moto deportiva'],
+    ['auto_standard', 'Auto'],
+    ['auto_confort', 'Confort'],
+    ['triciclo_basico', 'Triciclo'],
+    ['triciclo_cargo', 'Triciclo carga'],
+    ['mensajeria', 'Mensajeria'],
+    ['nave_espacial', 'Desconocido'],
+  ].map(([service, label], i) => ({
+    id: `n-offer-${i}`,
+    user_id: RIDER.id,
+    type: 'ride_offer',
+    title: `Oferta ${label}`,
+    body: 'Nuevo viaje cerca',
+    data: { type: 'ride_offer', ride_id: RIDE_ID, offer_id: `o-${i}`, service_type: service },
+    read: true,
+    created_at: new Date().toISOString(),
+  })),
   {
     id: 'n-chat',
     user_id: RIDER.id,
@@ -77,6 +100,27 @@ describe('notifications inbox icons (TG-84)', () => {
 
     expect(iconOf(row)).not.toBe('Ionicons:car');
     expect(iconOf(row)).toBe('Ionicons:map');
+  });
+
+  it('an offer whose data names the vehicle shows that vehicle', async () => {
+    await renderScreen(NotificationsScreen);
+    const icon = async (label: string) =>
+      iconOf(await waitFor(() => getButton(`Oferta ${label}: Nuevo viaje cerca`)));
+
+    expect(await icon('Moto')).toBe('MaterialCommunityIcons:motorbike');
+    expect(await icon('Moto deportiva')).toBe('MaterialCommunityIcons:motorbike');
+    expect(await icon('Auto')).toBe('Ionicons:car');
+    expect(await icon('Confort')).toBe('Ionicons:car');
+    expect(await icon('Triciclo')).toBe('MaterialCommunityIcons:rickshaw');
+    expect(await icon('Triciclo carga')).toBe('MaterialCommunityIcons:rickshaw');
+  });
+
+  it('keeps the neutral ride icon when the vehicle is ambiguous or unknown', async () => {
+    await renderScreen(NotificationsScreen);
+
+    // mensajeria goes to every vehicle type, so it names none.
+    expect(iconOf(await waitFor(() => getButton('Oferta Mensajeria: Nuevo viaje cerca')))).toBe('Ionicons:map');
+    expect(iconOf(await waitFor(() => getButton('Oferta Desconocido: Nuevo viaje cerca')))).toBe('Ionicons:map');
   });
 
   it('other categories keep their own icon', async () => {
