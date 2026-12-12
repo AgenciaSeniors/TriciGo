@@ -672,15 +672,14 @@ export const rideService = {
       }
     }
 
-    // 00725: the zone minimum (the airport) works like the band's minimum fare.
-    // It is reported only when it is what lifted the floor. A delivery keeps the
-    // band's minimum (the server leaves deliveries out of the zone).
+    // 00725: the zone minimum (the airport) works like the band's minimum fare,
+    // and a pricing experiment never takes the fare under it (buildEstimate). It
+    // is reported only when it is what set the fare. A delivery keeps the band's
+    // minimum (the server leaves deliveries out of the zone).
     const bandMinFare = minFare;
     const zoneMin = zoneMinimums.find((z) => z.service_type === params.service_type);
-    let zoneMinApplied: ZoneFareMinimum | undefined;
     if (zoneMin && Number(zoneMin.min_fare_cup) > minFare) {
       minFare = Number(zoneMin.min_fare_cup);
-      zoneMinApplied = zoneMin;
     }
 
     // BUG-221: separate two durations.
@@ -797,6 +796,7 @@ export const rideService = {
 
     // The quote for a fare (the passenger one, and the delivery one when a zone
     // minimum applies): surge, experiment, stops, range and insurance on top.
+    // `zone` is the zone minimum of this route and service, if any.
     const buildEstimate = (
       fare: { fare: number; minFareApplied: boolean },
       floorCup: number,
@@ -806,6 +806,19 @@ export const rideService = {
       if (experimentMultiplier !== 1.0) {
         surgedFare = Math.round(surgedFare * experimentMultiplier);
       }
+      // 00725: a pricing experiment may raise a zone fare, never take it under
+      // the zone minimum. The server's floor is the bare minimum, at booking
+      // (tg_rides_validate_estimated_fare) and on support's service change
+      // (_ride_service_change_error): a variant under 1 would quote less, and
+      // with zone_fare_floor_enforced on that quote is rejected. Support's quote
+      // goes through here too (for_user_id).
+      const zoneCup = zone ? Number(zone.min_fare_cup) : 0;
+      const zoneLifted = surgedFare < zoneCup;
+      if (zoneLifted) surgedFare = zoneCup;
+      // The zone minimum set this fare: it lifted the band formula, or the
+      // experiment would have taken the fare under it.
+      const zoneSetFare = zone !== undefined
+        && (zoneLifted || (fare.minFareApplied && zoneCup > bandMinFare));
       const totalFare = surgedFare + stopsSurchargeCup;
 
       // ─── Exchange Rate: convert CUP → TRC ───
@@ -856,7 +869,7 @@ export const rideService = {
         per_km_rate_cup: perKmRate,
         base_fare_cup: baseFare,
         per_minute_rate_cup: perMinRate,
-        min_fare_applied: fare.minFareApplied,
+        min_fare_applied: fare.minFareApplied || zoneLifted,
         // BUG-fare-audit-followup Cambio 3: exponer el min_fare efectivo
         // (puede venir de la pricing rule o del service default) para que
         // el client lo pase a createRide y el RPC lo use como floor.
@@ -870,16 +883,16 @@ export const rideService = {
         insurance_premium_trc: insurancePremiumTrc,
         insurance_available: insuranceAvailable,
         insurance_coverage_desc: insuranceCoverageDesc,
-        ...(zone && fare.minFareApplied
-          ? { zone_min_fare_cup: floorCup, pricing_zone_name: zone.zone_name }
+        ...(zone && zoneSetFare
+          ? { zone_min_fare_cup: zoneCup, pricing_zone_name: zone.zone_name }
           : {}),
       };
     };
 
-    const estimate = buildEstimate(fareResult, minFare, zoneMinApplied);
+    const estimate = buildEstimate(fareResult, minFare, zoneMin);
     // A delivery keeps its vehicle's price: when the zone minimum is what set
     // this fare, the delivery copy is the same quote with the band's minimum.
-    if (zoneMinApplied && fareResult.minFareApplied) {
+    if (estimate.zone_min_fare_cup !== undefined) {
       estimate.delivery_estimate = buildEstimate(fareWithMinimum(bandMinFare), bandMinFare, undefined);
     }
     return estimate;

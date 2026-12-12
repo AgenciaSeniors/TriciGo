@@ -433,6 +433,109 @@ describe('rideService.getLocalFareEstimate — zone minimum (00725)', () => {
   });
 });
 
+describe('rideService.getLocalFareEstimate — zone minimum and a pricing experiment (00725)', () => {
+  const AUTO_CONFIG = { ...TRICICLO_CONFIG, id: 'config-auto', slug: 'auto_standard', min_fare_cup: 1974 };
+  const AIRPORT = 'Aeropuerto José Martí';
+  const experiment = (a: number, b: number) =>
+    ({ id: 'exp-zone', status: 'active', service_type: 'auto_standard', variant_a_multiplier: a, variant_b_multiplier: b });
+
+  // pricing_experiments answers `active`; every other table the Auto config. The zone RPC answers
+  // `zoneMinCup` for Auto (none when null); every other RPC 1 (no weather surge). The signed-in
+  // rider is 'rider-b' (variant B) unless a quote names another one (support's for_user_id).
+  function setUp(zoneMinCup: number | null, active: unknown) {
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'rider-b' } }, error: null });
+    const chain = createMockQueryChain();
+    chain.single.mockResolvedValue({ data: AUTO_CONFIG, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    const experimentChain = createMockQueryChain({ data: active, error: null });
+    mockFrom.mockImplementation((...args: unknown[]) => (args[0] === 'pricing_experiments' ? experimentChain : chain));
+    mockRpc.mockImplementation((fn: string) =>
+      fn === 'get_zone_fare_minimums'
+        ? Promise.resolve({
+            data: zoneMinCup == null ? [] : [{ service_type: 'auto_standard', min_fare_cup: zoneMinCup, zone_name: AIRPORT }],
+            error: null,
+          })
+        : Promise.resolve({ data: 1, error: null }));
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRpc.mockReset();
+  });
+
+  // Each quote uses its own pickup: the zone answer is cached per route for 20 s.
+  const shortTrip = (lng: number) => ({ pickup_lat: 22.9972, pickup_lng: lng, dropoff_lat: 23.0017, dropoff_lng: lng });
+
+  it('a variant under 1 never quotes under the zone minimum (the server floor)', async () => {
+    setUp(24500, experiment(0.9, 0.9));
+    const estimate = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40801) });
+    expect(estimate.estimated_fare_cup).toBe(24500);
+    expect(estimate.estimated_fare_trc).toBe(24500);
+    expect(estimate.min_fare_applied).toBe(true);
+    expect(estimate.zone_min_fare_cup).toBe(24500);
+    expect(estimate.pricing_zone_name).toBe(AIRPORT);
+    // A delivery has no zone minimum: its copy keeps the experiment's discount on the vehicle price.
+    expect(estimate.delivery_estimate).toBeDefined();
+    expect(estimate.delivery_estimate!.estimated_fare_cup).toBeLessThan(24500);
+    expect(estimate.delivery_estimate!.zone_min_fare_cup).toBeUndefined();
+  });
+
+  it("support's quote for a rider in a variant under 1 is the zone minimum (what _ride_service_change_error accepts)", async () => {
+    setUp(24500, experiment(1, 0.9));
+    // The variant is the parity of the sum of the id's char codes: 'rider-b' (677) is B, 'rider-a' (676) is A.
+    const variantB = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', ...shortTrip(-82.40802), for_user_id: 'rider-b', time_zone: 'America/Havana',
+    });
+    const variantA = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', ...shortTrip(-82.40803), for_user_id: 'rider-a', time_zone: 'America/Havana',
+    });
+    expect(variantB.estimated_fare_cup).toBe(24500);
+    expect(variantB.zone_min_fare_cup).toBe(24500);
+    expect(variantA.estimated_fare_cup).toBe(24500);
+    expect(mockRpc).not.toHaveBeenCalledWith('increment_experiment_rides', expect.anything());
+  });
+
+  it('a variant under 1 that takes a fare above the minimum under it stops at the minimum, and names the zone', async () => {
+    setUp(null, null);
+    const plain = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 22.9972, pickup_lng: -82.40804, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+    });
+    // A minimum between the fare times 0.9 and the fare itself: the band formula is above it.
+    const zoneMinCup = Math.round(plain.estimated_fare_cup * 0.95);
+    expect(zoneMinCup).toBeLessThan(plain.estimated_fare_cup);
+    setUp(zoneMinCup, experiment(0.9, 0.9));
+    const estimate = await rideService.getLocalFareEstimate({
+      service_type: 'auto_standard', pickup_lat: 22.9972, pickup_lng: -82.40805, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+    });
+    expect(estimate.estimated_fare_cup).toBe(zoneMinCup);
+    expect(estimate.min_fare_applied).toBe(true);
+    expect(estimate.zone_min_fare_cup).toBe(zoneMinCup);
+    expect(estimate.pricing_zone_name).toBe(AIRPORT);
+    // The zone set this fare, so a delivery reads its own copy: the vehicle price with the discount.
+    expect(estimate.delivery_estimate).toBeDefined();
+    expect(estimate.delivery_estimate!.estimated_fare_cup).toBeLessThan(zoneMinCup);
+    expect(estimate.delivery_estimate!.estimated_fare_cup).toBeGreaterThan(Math.round(plain.estimated_fare_cup * 0.89));
+  });
+
+  it('a variant above 1 still raises the zone minimum', async () => {
+    setUp(24500, experiment(1.2, 1.2));
+    const estimate = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40806) });
+    expect(estimate.estimated_fare_cup).toBe(29400);
+    expect(estimate.zone_min_fare_cup).toBe(24500);
+    expect(estimate.pricing_zone_name).toBe(AIRPORT);
+  });
+
+  it('a route without a zone minimum keeps the discount of a variant under 1', async () => {
+    setUp(null, null);
+    const plain = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40807) });
+    setUp(null, experiment(0.9, 0.9));
+    const discounted = await rideService.getLocalFareEstimate({ service_type: 'auto_standard', ...shortTrip(-82.40807) });
+    expect(discounted.estimated_fare_cup).toBe(Math.round(plain.estimated_fare_cup * 0.9));
+    expect(discounted.zone_min_fare_cup).toBeUndefined();
+    expect(discounted.delivery_estimate).toBeUndefined();
+  });
+});
+
 describe('rideService.addWaypointToActiveRide', () => {
   beforeEach(() => {
     vi.clearAllMocks();

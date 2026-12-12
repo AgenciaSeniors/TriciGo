@@ -456,3 +456,42 @@ EXCEPTION WHEN OTHERS THEN
   PERFORM rehearsal.fail('Z20 the zone delete', SQLERRM);
 END
 $z20$;
+
+-- Z21: a pricing experiment never takes a zone fare under the minimum (the apps stop their quote
+-- there, support's re-quote too), so the server's floor is the bare minimum whatever the variant.
+-- With variants 1.0 / 0.9 and the switch on: booking and support's service change accept the
+-- minimum and reject what a 0.9 rider would have been quoted before (22,050) and one peso under.
+-- With both variants under 1 the zone term of the ceiling stays at the minimum (GREATEST(1, ...)),
+-- so the quote at the minimum still passes it, and one peso above does not.
+DO $z21$
+DECLARE r public.rides; v text;
+BEGIN
+  INSERT INTO public.pricing_experiments (status, variant_a_multiplier, variant_b_multiplier, service_type)
+  VALUES ('active', 1.00, 0.90, 'auto_standard');
+  PERFORM rehearsal.set_floor(true);
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.vedado(), 24500);
+  IF v <> 'ok' THEN PERFORM rehearsal.fail('Z21 experiment 0.9, switch on: booking at the minimum passes', v); END IF;
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.vedado(), 22050);
+  IF v <> 'error:zone_fare_minimum' THEN PERFORM rehearsal.fail('Z21 experiment 0.9, switch on: booking at 22050 is under the minimum', v); END IF;
+
+  INSERT INTO public.rides (customer_id, service_type, pickup_location, dropoff_location, estimated_fare_cup, estimated_fare_trc)
+  VALUES ('cccccccc-0000-4000-8000-000000000725', 'moto_standard', rehearsal.t3()::geography, rehearsal.vedado()::geography, 4000, 4000)
+  RETURNING * INTO r;
+  v := public._ride_service_change_error(r, 'auto_standard', 24500);
+  IF v IS NOT NULL THEN PERFORM rehearsal.fail('Z21 experiment 0.9, switch on: support changes to Auto at the minimum', v); END IF;
+  v := public._ride_service_change_error(r, 'auto_standard', 22050);
+  IF v IS DISTINCT FROM 'fare_below_minimum' THEN PERFORM rehearsal.fail('Z21 experiment 0.9, switch on: support at 22050 is fare_below_minimum', coalesce(v, 'NULL')); END IF;
+  v := public._ride_service_change_error(r, 'auto_standard', 24499);
+  IF v IS DISTINCT FROM 'fare_below_minimum' THEN PERFORM rehearsal.fail('Z21 experiment 0.9, switch on: support at 24499 is fare_below_minimum', coalesce(v, 'NULL')); END IF;
+  PERFORM rehearsal.set_floor(false);
+
+  UPDATE public.pricing_experiments SET variant_a_multiplier = 0.90 WHERE status = 'active';
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.near_t3(), 24500);
+  IF v <> 'ok' THEN PERFORM rehearsal.fail('Z21 both variants 0.9: short airport Auto at the minimum passes the ceiling', v); END IF;
+  v := rehearsal.client_insert(NULL, NULL, 'auto_standard', 'passenger', rehearsal.t3(), rehearsal.near_t3(), 24501);
+  IF v <> 'error:fare_above_ceiling' THEN PERFORM rehearsal.fail('Z21 both variants 0.9: short airport Auto at 24501 is above the ceiling', v); END IF;
+  UPDATE public.pricing_experiments SET status = 'completed' WHERE status = 'active';
+EXCEPTION WHEN OTHERS THEN
+  PERFORM rehearsal.fail('Z21 experiment under 1', SQLERRM);
+END
+$z21$;

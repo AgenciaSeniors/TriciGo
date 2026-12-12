@@ -106,7 +106,10 @@ How the app learns the minimum:
 - The zone minimum works like the band's minimum fare: `fare = max(base + km × per_km + min ×
   per_min, band minimum, zone minimum)`. The weather surge and a pricing experiment multiply it,
   the stops surcharge adds on top, and promotions discount from it, exactly as with the band
-  minimum today.
+  minimum today. An experiment may raise the zone fare but never take it under the zone minimum
+  (review of #1377): the quote stops at the minimum after the experiment, support's re-quote too,
+  because the server's floor is the bare minimum. The conservative choice until the owner decides
+  otherwise; no experiment exists today.
 
 ### Server
 

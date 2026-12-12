@@ -10,6 +10,9 @@
 --   CUP per dollar. A ride with both ends inside the zone keeps its normal fare;
 --   deliveries, triciclo and moto do not change. Playas del Este is created off and
 --   without minimums: turning it on does nothing until a migration adds them.
+--   A pricing experiment may raise a zone fare, never take it under the minimum:
+--   the apps and support's re-quote stop the quote there (getLocalFareEstimate),
+--   and the floor below is the bare minimum, whatever the rider's variant.
 --
 -- WHY NOT pricing_rules.zone_id
 --   The installed apps pick their band with matchPricingRule, which ignores
