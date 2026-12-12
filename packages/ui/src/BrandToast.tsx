@@ -11,10 +11,8 @@
 //
 // - Surface: Trici Black (#111111) in light and in dark. White title (18.9:1),
 //   neutral-400 message (7.5:1).
-// - Leading bar and icon: Go Orange for success and info, red only for errors.
-//   The bar gives the toast a visible edge on dark screens, where the black
-//   surface alone blends in (orange ≥ 5.4:1 and red ≥ 4.8:1 on the dark
-//   backgrounds of both apps).
+// - Leading bar and icon: Go Orange for success and info, neutral gray for
+//   general errors. The accent gives the toast a visible edge on dark screens.
 // - Icon: success and info share the orange, so they are told apart by shape
 //   (a check, an "i"), and an error has its own (an alert sign). The icon is
 //   decoration: it is hidden from screen readers, which read text1 and text2 as
@@ -55,7 +53,7 @@ export const BRAND_TOAST_COLORS = {
   accent: {
     success: colors.brand.orange,
     info: colors.brand.orange,
-    error: colors.error.DEFAULT,
+    error: colors.neutral[500],
   },
 } as const;
 

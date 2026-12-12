@@ -261,20 +261,14 @@ export default function DriverDevicesScreen() {
                             alignItems: 'center',
                             paddingVertical: 8,
                             paddingHorizontal: 12,
-                            borderRadius: midnightEmber.radius.input,
-                            backgroundColor: `${midnightEmber.state.danger}1F`,
-                            borderWidth: 1,
-                            borderColor: `${midnightEmber.state.danger}4D`,
                             opacity: pressed ? 0.7 : 1,
                           })}
-                          android_ripple={{ color: `${midnightEmber.state.danger}26` }}
                           accessibilityRole="button"
                           accessibilityLabel={t('devices.revoke', { defaultValue: 'Quitar' })}
                         >
-                          <Ionicons name="trash-outline" size={16} color={midnightEmber.state.danger} />
                           <Text
                             variant="caption"
-                            style={{ color: midnightEmber.state.danger, marginLeft: 6, fontWeight: '600' }}
+                            style={{ color: colors.neutral[600], fontWeight: '600' }}
                           >
                             {t('devices.revoke', { defaultValue: 'Quitar' })}
                           </Text>

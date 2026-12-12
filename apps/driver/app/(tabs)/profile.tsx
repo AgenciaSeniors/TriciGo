@@ -3,8 +3,8 @@
 //
 // Pattern: cubanLight/cubanDark palette, hero LinearGradient orange-glow,
 // 3-stat row Inter_800ExtraBold tabular-nums, custom Cuban menu rows
-// (no shared MenuRow for full visual control), red gradient logout
-// with GLOW_DANGER + spring scale, stagger entrance.
+// (no shared MenuRow for full visual control), text logout with spring scale,
+// stagger entrance.
 //
 // Lógica intacta: doLogout (signOut + driver setOffline + zustand resets),
 // menuSections (4 sections, 13 items), navigation routes a 21 subscreens.
@@ -144,13 +144,7 @@ function NativeDriverProfileScreen() {
     shadowRadius: 8,
     elevation: 2,
   };
-  const GLOW_DANGER = {
-    shadowColor: '#EF4444',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
-    shadowRadius: 18,
-    elevation: 10,
-  };
+  const logoutColor = isDark ? colors.error.DEFAULT : colors.error.dark;
 
   // ── Stagger entrance — 4 sections ──
   const fadeAnim = useRef([
@@ -629,7 +623,7 @@ function NativeDriverProfileScreen() {
             ))}
           </Animated.View>
 
-          {/* ── Logout — destructive CTA with red glow ── */}
+          {/* Logout */}
           <Animated.View
             style={{
               opacity: fadeAnim[3]!,
@@ -638,7 +632,6 @@ function NativeDriverProfileScreen() {
                 { scale: logoutScale },
               ],
               marginTop: 8,
-              ...GLOW_DANGER,
             }}
           >
             <Pressable
@@ -646,36 +639,28 @@ function NativeDriverProfileScreen() {
               onPressIn={handleLogoutPressIn}
               onPressOut={handleLogoutPressOut}
               disabled={loggingOut}
-              style={{ borderRadius: 20, overflow: 'hidden', opacity: loggingOut ? 0.7 : 1 }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingVertical: 16,
+                paddingHorizontal: 24,
+                minHeight: 56,
+                opacity: loggingOut ? 0.7 : 1,
+              }}
               accessibilityRole="button"
               accessibilityLabel={t('auth.logout')}
             >
-              <LinearGradient
-                colors={['#EF4444', '#F87171']}
-                start={{ x: 0, y: 0.5 }}
-                end={{ x: 1, y: 0.5 }}
+              <Text
                 style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  paddingVertical: 16,
-                  paddingHorizontal: 24,
-                  minHeight: 56,
+                  color: logoutColor,
+                  fontFamily: 'Inter_700Bold',
+                  fontSize: 16,
+                  letterSpacing: 0.3,
                 }}
               >
-                <Ionicons name="log-out-outline" size={22} color="#FFFFFF" />
-                <Text
-                  style={{
-                    color: '#FFFFFF',
-                    fontFamily: 'Inter_700Bold',
-                    fontSize: 16,
-                    marginLeft: 10,
-                    letterSpacing: 0.3,
-                  }}
-                >
-                  {loggingOut ? t('auth.logging_out') : t('auth.logout')}
-                </Text>
-              </LinearGradient>
+                {loggingOut ? t('auth.logging_out') : t('auth.logout')}
+              </Text>
             </Pressable>
           </Animated.View>
         </ScrollView>

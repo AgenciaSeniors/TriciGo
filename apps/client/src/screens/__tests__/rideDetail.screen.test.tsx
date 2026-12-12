@@ -14,9 +14,11 @@
 // ============================================================
 
 import { act } from 'react';
+import { Alert } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -144,6 +146,21 @@ async function openDetail() {
 }
 
 describe('detail of a completed ride', () => {
+  it('places the text-only block action after rating, help and sharing', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, share_token: 'screen-test-share' }]));
+    await openDetail();
+    const rating = await waitFor(() => getButton('Enviar calificación'));
+    const block = getButton(tr('block.block_driver'));
+    const safeActions = [rating, getButton('Reportar problema'), getButton('Objeto perdido'), getButton(tr('ride.share_ride', { ns: 'rider' }))];
+    for (const action of safeActions) {
+      expect(action.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(block.querySelector('[data-icon]')).toBeNull();
+    expect(window.getComputedStyle(block).minHeight).toBe('44px');
+    await press(block);
+    expect(Alert.alert).toHaveBeenCalledWith(tr('block.confirm_title'), expect.any(String), expect.any(Array));
+  }, 30000);
+
   it('offers the rating to a rider who has not rated, and the report and lost-item actions', async () => {
     await openDetail();
 

@@ -13,6 +13,12 @@ import { renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { contrast, DARK_BACKGROUNDS, LIGHT_BACKGROUNDS, OFF_BRAND, over, sameColour } from './colour';
 
+const theme = vi.hoisted(() => ({ colorScheme: 'light' as 'light' | 'dark' }));
+vi.mock('nativewind', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('nativewind')>()),
+  useColorScheme: () => ({ colorScheme: theme.colorScheme }),
+}));
+
 // The shared stub drops the icon colour; this one keeps it.
 vi.mock('@expo/vector-icons', () => ({
   Ionicons: ({ name, color }: { name: string; color: string }) =>
@@ -87,13 +93,22 @@ describe('arrival banner (TG-103)', () => {
 });
 
 describe('trip progress bar (TG-103)', () => {
-  it('fills in Go Orange', async () => {
-    const { container } = await renderScreen(() => (
-      <TripProgressBar progressPercent={40} distanceRemainingKm="3.2" etaMinutes={8} arrivalTime="3:45pm" />
-    ));
-    const painted = backgrounds(container).map((b) => b.color);
-    expect(painted.filter((c) => sameColour(c, colors.brand.orange))).toHaveLength(1);
-    expectNoOffBrand(painted);
+  it.each(['light', 'dark'] as const)('%s: the Go Orange fill contrasts with its track', async (scheme) => {
+    theme.colorScheme = scheme;
+    try {
+      const { container } = await renderScreen(() => (
+        <TripProgressBar progressPercent={40} distanceRemainingKm="3.2" etaMinutes={8} arrivalTime="3:45pm" />
+      ));
+      const painted = backgrounds(container);
+      const fills = painted.filter(({ color }) => sameColour(color, colors.brand.orange));
+      expect(fills).toHaveLength(1);
+      const fill = fills[0]!;
+      const track = window.getComputedStyle(fill.el.parentElement!).backgroundColor;
+      expect(contrast(fill.color, track)).toBeGreaterThanOrEqual(3);
+      expectNoOffBrand(painted.map(({ color }) => color));
+    } finally {
+      theme.colorScheme = 'light';
+    }
   });
 });
 

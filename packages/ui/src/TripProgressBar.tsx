@@ -25,11 +25,9 @@ export interface TripProgressBarProps {
   stopsLabel?: string;
 }
 
-// TG-103: the brand orange, not sky blue (#0EA5E9, off the palette). Against the
-// track it reads at 2.7:1 in light (the blue was 2.2:1) and 3.1:1 in dark; the
-// percentage next to the bar says the same in text.
+// The neutral tracks keep the Go Orange fill at 3:1 or more in both themes.
 const FILL_COLOR = colors.brand.orange;
-const TRACK_COLOR = '#E5E7EB';
+const TRACK_COLOR = colors.neutral[50];
 const TEXT_PRIMARY = '#1F2937';
 const TEXT_SECONDARY = '#6B7280';
 
@@ -50,7 +48,7 @@ export function TripProgressBar({
 }: TripProgressBarProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
-  const trackColor = isDark ? '#374151' : TRACK_COLOR;
+  const trackColor = isDark ? colors.neutral[700] : TRACK_COLOR;
   const textPrimary = isDark ? '#F9FAFB' : TEXT_PRIMARY;
   const textSecondary = isDark ? '#9CA3AF' : TEXT_SECONDARY;
 

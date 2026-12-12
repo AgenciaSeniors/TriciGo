@@ -10,6 +10,7 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
+import { colors, cubanDark } from '@tricigo/theme';
 import { deviceService, authService } from '@tricigo/api';
 import { getErrorMessage, triggerHaptic, cubaTimeZone, devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
@@ -248,7 +249,7 @@ export default function DevicesScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={t('devices.revoke', { defaultValue: 'Quitar' })}
                   >
-                    <Text style={{ color: '#EF4444', fontSize: 14, fontWeight: '600' }}>
+                    <Text style={{ color: tokens === cubanDark ? colors.neutral[400] : colors.neutral[600], fontSize: 14, fontWeight: '600' }}>
                       {t('devices.revoke', { defaultValue: 'Quitar' })}
                     </Text>
                   </Pressable>

@@ -69,7 +69,7 @@ describe('brand toasts (TG-103)', () => {
     expect(contrast(message!, style.backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('orange for success and info, red only for errors', async () => {
+  it('uses orange for success and info and gray for general errors', async () => {
     const accents: Record<string, string> = {};
     for (const kind of KINDS) {
       const { style, icon } = await renderToast(kind);
@@ -78,8 +78,7 @@ describe('brand toasts (TG-103)', () => {
     }
     expect(sameColour(accents.success!, colors.brand.orange)).toBe(true);
     expect(sameColour(accents.info!, colors.brand.orange)).toBe(true);
-    expect(sameColour(accents.error!, colors.error.DEFAULT)).toBe(true);
-    expect(sameColour(accents.error!, colors.brand.orange)).toBe(false);
+    expect(sameColour(accents.error!, colors.neutral[500])).toBe(true);
   });
 
   it('nothing drawn is off the brand palette', async () => {
