@@ -159,12 +159,15 @@ async function withUsdAnchors(updates: Record<string, unknown>): Promise<Record<
 
 /** driver_id → active vehicle (type + plate) for getOnlineFleet enrichment.
     Module-level so it survives the 30s poll + realtime refetch churn of the
-    live map; cleared only on page reload. A `null` type is a cached miss
-    (driver without an active vehicle row). */
+    live map. A `null` type is a cached miss (driver without an active vehicle
+    row). `at` is when it was read: an entry older than
+    ONLINE_FLEET_VEHICLE_TTL_MS counts as missing, because since 00745 a driver
+    can change the vehicle he works with (it used to stay until page reload). */
 const onlineFleetVehicleCache = new Map<
   string,
-  { type: OnlineFleetDriver['vehicle_type']; plate: string | null }
+  { type: OnlineFleetDriver['vehicle_type']; plate: string | null; at: number }
 >();
+const ONLINE_FLEET_VEHICLE_TTL_MS = 60_000;
 
 /**
  * The counts of the panel home, bell and /reports (get_admin_dashboard_metrics, 00737), each with
@@ -191,6 +194,15 @@ export interface DashboardMetrics {
   pending_businesses: number | null;
   open_tickets: number | null;
   pending_poi_submissions: number | null;
+  /** Vehicles waiting in /vehicle-review: in review, or approved with a plate to confirm (00745). */
+  vehicles_to_review: number | null;
+}
+
+/** A count from an RPC: PostgREST sends a bigint as a number; anything else is not known. */
+function countOrNull(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
+  if (typeof v === 'string' && /^\d+$/.test(v)) return Number(v);
+  return null;
 }
 
 export function parseDashboardMetrics(row: unknown): DashboardMetrics {
@@ -213,6 +225,7 @@ export function parseDashboardMetrics(row: unknown): DashboardMetrics {
     pending_businesses: n('pending_businesses'),
     open_tickets: n('open_tickets'),
     pending_poi_submissions: n('pending_poi_submissions'),
+    vehicles_to_review: n('vehicles_to_review'),
   };
 }
 
@@ -222,9 +235,18 @@ export const adminService = {
    */
   async getDashboardMetrics(): Promise<DashboardMetrics> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('get_admin_dashboard_metrics');
-    if (error) throw error;
-    return parseDashboardMetrics(Array.isArray(data) ? data[0] : data);
+    // The vehicle queue's number comes from 00745 (ops_vehicles_to_review), read at the same time.
+    // Before 00745 is applied (PGRST202), or when that read fails, it is not known and the rest of
+    // the metrics still show.
+    const [metrics, vehicles] = await Promise.all([
+      supabase.rpc('get_admin_dashboard_metrics'),
+      supabase.rpc('ops_vehicles_to_review'),
+    ]);
+    if (metrics.error) throw metrics.error;
+    return {
+      ...parseDashboardMetrics(Array.isArray(metrics.data) ? metrics.data[0] : metrics.data),
+      vehicles_to_review: vehicles?.error ? null : countOrNull(vehicles?.data),
+    };
   },
 
   /**
@@ -1958,34 +1980,40 @@ export const adminService = {
     // The RPC does not return vehicle info; admin RLS can read `vehicles`
     // directly (same embed the drivers list uses). Cached per driver_id
     // because fetchFleet re-runs on every realtime driver_profiles UPDATE
-    // (~1/s during active trips) and a vehicle swap is a rare event.
+    // (~1/s during active trips); an entry lasts a minute, so a driver who
+    // chose another vehicle (00745) shows it within a minute.
     // Non-fatal: on any failure the map falls back to plain dot markers.
+    const now = Date.now();
     const missing = fleet
       .map((d) => d.driver_id)
-      .filter((id) => !onlineFleetVehicleCache.has(id));
+      .filter((id) => {
+        const hit = onlineFleetVehicleCache.get(id);
+        return !hit || now - hit.at >= ONLINE_FLEET_VEHICLE_TTL_MS;
+      });
     if (missing.length > 0) {
       try {
-        const { data: vehicles } = await supabase
+        const { data: vehicles, error } = await supabase
           .from('vehicles')
           .select('driver_id, type, plate_number')
           .in('driver_id', missing)
           .eq('is_active', true);
+        const found = new Map<string, { type: OnlineFleetDriver['vehicle_type']; plate: string | null }>();
         for (const v of (vehicles ?? []) as {
           driver_id: string;
           type: OnlineFleetDriver['vehicle_type'];
           plate_number: string;
         }[]) {
-          onlineFleetVehicleCache.set(v.driver_id, {
-            type: v.type ?? null,
-            plate: v.plate_number ?? null,
-          });
+          found.set(v.driver_id, { type: v.type ?? null, plate: v.plate_number ?? null });
         }
-        // Drivers with no active vehicle row: cache the miss so we don't
-        // re-query them on every poll.
+        // Drivers with no active vehicle row are cached as a miss, so they are not
+        // read on every poll. A failed read keeps what was there (an older vehicle,
+        // or a miss) and is tried again a minute later, not on every refetch.
         for (const id of missing) {
-          if (!onlineFleetVehicleCache.has(id)) {
-            onlineFleetVehicleCache.set(id, { type: null, plate: null });
-          }
+          const previous = onlineFleetVehicleCache.get(id);
+          const next = error
+            ? { type: previous?.type ?? null, plate: previous?.plate ?? null }
+            : (found.get(id) ?? { type: null, plate: null });
+          onlineFleetVehicleCache.set(id, { ...next, at: now });
         }
       } catch {
         // Enrichment is cosmetic — never break the fleet layer over it.

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createMockQueryChain } from './helpers/mockSupabase';
 import { getErrorMessage } from '@tricigo/utils';
 
@@ -57,27 +57,71 @@ describe('adminService', () => {
 
   // ==================== Dashboard ====================
   describe('getDashboardMetrics', () => {
-    it('returns metrics from rpc when data is an array', async () => {
-      const metrics = {
-        active_rides: 5, searching_rides: 2, total_rides_today: 42, open_incidents: 1, completed_today: 20,
-        canceled_today: 15, online_with_signal: 9, commission_today: null, drivers_to_review: 5,
-        unfinished_signups: 824, pending_businesses: 14, open_tickets: 6, pending_poi_submissions: 0,
-      };
-      mockRpc.mockResolvedValueOnce({ data: [metrics], error: null });
+    // Two reads at once: the home's metrics (00737) and the vehicle queue's number (00745).
+    function rpcAnswers(answers: Record<string, { data: unknown; error: unknown }>) {
+      mockRpc.mockImplementation((name: string) =>
+        Promise.resolve(answers[name] ?? { data: null, error: { code: 'PGRST202', message: `no ${name}` } }));
+    }
+    const metrics = {
+      active_rides: 5, searching_rides: 2, total_rides_today: 42, open_incidents: 1, completed_today: 20,
+      canceled_today: 15, online_with_signal: 9, commission_today: null, drivers_to_review: 5,
+      unfinished_signups: 824, pending_businesses: 14, open_tickets: 6, pending_poi_submissions: 0,
+    };
+
+    it('returns metrics from rpc when data is an array, with the vehicle queue', async () => {
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: 3, error: null },
+      });
 
       const result = await adminService.getDashboardMetrics();
 
       expect(mockRpc).toHaveBeenCalledWith('get_admin_dashboard_metrics');
-      expect(result).toEqual(metrics);
+      expect(mockRpc).toHaveBeenCalledWith('ops_vehicles_to_review');
+      expect(result).toEqual({ ...metrics, vehicles_to_review: 3 });
+    });
+
+    it('before 00745, the vehicle queue is not known and the rest still shows', async () => {
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null } });
+
+      const result = await adminService.getDashboardMetrics();
+
+      expect(result).toEqual({ ...metrics, vehicles_to_review: null });
+    });
+
+    it('a marketing account gets no vehicle number (the server answers null)', async () => {
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: null, error: null },
+      });
+
+      expect((await adminService.getDashboardMetrics()).vehicles_to_review).toBeNull();
+    });
+
+    it('reads a count sent as text, and nothing else that is not a count', async () => {
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: '12', error: null },
+      });
+      expect((await adminService.getDashboardMetrics()).vehicles_to_review).toBe(12);
+
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: -1, error: null },
+      });
+      expect((await adminService.getDashboardMetrics()).vehicles_to_review).toBeNull();
     });
 
     it('before 00737, leaves as unknown what the old function counted wrong', async () => {
-      mockRpc.mockResolvedValueOnce({
-        data: [{
-          active_rides: 5, total_rides_today: 42, online_drivers: 14, total_revenue_today: 1565,
-          pending_verifications: 829, open_incidents: 1, searching_rides: 2,
-        }],
-        error: null,
+      rpcAnswers({
+        get_admin_dashboard_metrics: {
+          data: [{
+            active_rides: 5, total_rides_today: 42, online_drivers: 14, total_revenue_today: 1565,
+            pending_verifications: 829, open_incidents: 1, searching_rides: 2,
+          }],
+          error: null,
+        },
+        ops_vehicles_to_review: { data: 2, error: null },
       });
 
       const result = await adminService.getDashboardMetrics();
@@ -89,7 +133,10 @@ describe('adminService', () => {
 
     it('throws on rpc error', async () => {
       const err = { message: 'RPC failed', code: '500' };
-      mockRpc.mockResolvedValueOnce({ data: null, error: err });
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: null, error: err },
+        ops_vehicles_to_review: { data: 3, error: null },
+      });
 
       await expect(adminService.getDashboardMetrics()).rejects.toEqual(err);
     });
@@ -1399,6 +1446,120 @@ describe('adminService', () => {
       await expect(
         adminService.promoteUserRole('u-99', 'admin', 'no'),
       ).rejects.toEqual(err);
+    });
+  });
+
+  // ==================== Live fleet ====================
+  // The vehicle of each driver on the live map is cached (the map refetches on every realtime
+  // update). Since 00745 a driver can change the vehicle he works with, so an entry lasts a minute.
+  // The cache is module-level: each test uses its own driver ids.
+  describe('getOnlineFleet (vehicle cache)', () => {
+    const T0 = new Date('2026-12-09T12:00:00Z').getTime();
+
+    function fleetRow(driverId: string) {
+      return {
+        driver_id: driverId, user_id: `u-${driverId}`, full_name: 'Conductor', phone: '+5355550100',
+        status: 'approved', is_online: true, is_on_break: false, last_heartbeat_at: null,
+        lat: 23.13, lng: -82.36, current_heading: null, current_ride_id: null, current_ride_status: null,
+      };
+    }
+
+    function vehiclesRead(rows: { driver_id: string; type: string; plate_number: string }[], error: unknown = null) {
+      return createMockQueryChain({ data: error ? null : rows, error });
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(T0);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps a driver's vehicle for a minute, then reads it again and shows the new one", async () => {
+      const id = 'dp-fleet-ttl-1';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'moto', plate_number: 'M100100' }]));
+
+      const first = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledWith('vehicles');
+      expect(first[0]).toMatchObject({ driver_id: id, vehicle_type: 'moto', vehicle_plate: 'M100100' });
+
+      vi.setSystemTime(T0 + 59_000);
+      const second = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+      expect(second[0]).toMatchObject({ vehicle_type: 'moto', vehicle_plate: 'M100100' });
+
+      // He chose his auto meanwhile: a minute after the read, the map reads it again.
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'auto', plate_number: 'P123450' }]));
+      vi.setSystemTime(T0 + 60_000);
+      const third = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(2);
+      expect(third[0]).toMatchObject({ vehicle_type: 'auto', vehicle_plate: 'P123450' });
+    });
+
+    it('reads again, after a minute, a driver who had no vehicle to show', async () => {
+      const id = 'dp-fleet-ttl-2';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([]));
+
+      const first = await adminService.getOnlineFleet();
+      expect(first[0]).toMatchObject({ vehicle_type: null, vehicle_plate: null });
+
+      await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'triciclo', plate_number: 'Sin chapa' }]));
+      vi.setSystemTime(T0 + 61_000);
+      const third = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(2);
+      expect(third[0]).toMatchObject({ vehicle_type: 'triciclo', vehicle_plate: 'Sin chapa' });
+    });
+
+    it('reads only the drivers whose entry is missing or older than a minute', async () => {
+      const old = 'dp-fleet-ttl-3';
+      const fresh = 'dp-fleet-ttl-4';
+      mockRpc.mockResolvedValueOnce({ data: [fleetRow(old)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: old, type: 'moto', plate_number: 'M200200' }]));
+      await adminService.getOnlineFleet();
+
+      vi.setSystemTime(T0 + 30_000);
+      mockRpc.mockResolvedValueOnce({ data: [fleetRow(fresh)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: fresh, type: 'auto', plate_number: 'P300300' }]));
+      await adminService.getOnlineFleet();
+
+      vi.setSystemTime(T0 + 61_000);
+      mockRpc.mockResolvedValueOnce({ data: [fleetRow(old), fleetRow(fresh)], error: null });
+      const chain = vehiclesRead([{ driver_id: old, type: 'moto', plate_number: 'M200200' }]);
+      mockFrom.mockImplementationOnce(() => chain);
+      const result = await adminService.getOnlineFleet();
+
+      expect(chain.in).toHaveBeenCalledWith('driver_id', [old]);
+      expect(result.map((d) => d.vehicle_plate)).toEqual(['M200200', 'P300300']);
+    });
+
+    it('keeps showing the last vehicle it read when a refresh fails, and tries again a minute later', async () => {
+      const id = 'dp-fleet-ttl-5';
+      mockRpc.mockResolvedValue({ data: [fleetRow(id)], error: null });
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'moto', plate_number: 'M400400' }]));
+      await adminService.getOnlineFleet();
+
+      vi.setSystemTime(T0 + 60_000);
+      mockFrom.mockImplementationOnce(() => vehiclesRead([], { code: '57014', message: 'canceling statement' }));
+      const failed = await adminService.getOnlineFleet();
+      expect(failed[0]).toMatchObject({ vehicle_type: 'moto', vehicle_plate: 'M400400' });
+
+      // Not on every refetch: the failed read counts as a read for a minute.
+      vi.setSystemTime(T0 + 90_000);
+      await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(2);
+
+      vi.setSystemTime(T0 + 120_000);
+      mockFrom.mockImplementationOnce(() => vehiclesRead([{ driver_id: id, type: 'auto', plate_number: 'P500500' }]));
+      const recovered = await adminService.getOnlineFleet();
+      expect(mockFrom).toHaveBeenCalledTimes(3);
+      expect(recovered[0]).toMatchObject({ vehicle_type: 'auto', vehicle_plate: 'P500500' });
     });
   });
 

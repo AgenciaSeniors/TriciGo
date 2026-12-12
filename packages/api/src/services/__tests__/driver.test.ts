@@ -1751,3 +1751,309 @@ describe('driverService', () => {
     });
   });
 });
+
+// ==================== several vehicles (00745) ====================
+describe('driverService: several vehicles (00745)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  describe('getVehicles', () => {
+    it('reads the vehicles that are not deleted, the chosen one first', async () => {
+      const rows = [{ id: 'v-1', is_active: true }, { id: 'v-2', is_active: false }];
+      const chain = createMockQueryChain({ data: rows, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual(rows);
+      expect(mockFrom).toHaveBeenCalledWith('vehicles');
+      expect(chain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
+      expect(chain.is).toHaveBeenCalledWith('removed_at', null);
+      expect(chain.order).toHaveBeenNthCalledWith(1, 'is_active', { ascending: false });
+      expect(chain.order).toHaveBeenNthCalledWith(2, 'created_at', { ascending: true });
+    });
+
+    it('before 00745 is applied (no removed_at), falls back to the chosen vehicle', async () => {
+      const missing = createMockQueryChain({
+        data: null,
+        error: { code: '42703', message: 'column vehicles.removed_at does not exist' },
+      });
+      const chosen = createMockQueryChain();
+      chosen.maybeSingle.mockResolvedValue({ data: { id: 'v-1', is_active: true }, error: null });
+      mockFrom.mockReturnValueOnce(missing).mockReturnValueOnce(chosen);
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual([{ id: 'v-1', is_active: true }]);
+      expect(chosen.eq).toHaveBeenCalledWith('is_active', true);
+    });
+
+    it('and to no vehicle when there is no chosen one either', async () => {
+      const missing = createMockQueryChain({ data: null, error: { code: '42703', message: 'x' } });
+      const chosen = createMockQueryChain();
+      chosen.maybeSingle.mockResolvedValue({ data: null, error: null });
+      mockFrom.mockReturnValueOnce(missing).mockReturnValueOnce(chosen);
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual([]);
+    });
+
+    it('throws any other error', async () => {
+      const err = { code: '57014', message: 'canceling statement due to statement timeout' };
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: null, error: err }));
+
+      await expect(driverService.getVehicles('d-1')).rejects.toEqual(err);
+    });
+    it("adds the reviewer's note to a rejected vehicle, from vehicle_review_notes", async () => {
+      const rows = [
+        { id: 'v-1', is_active: true, review_status: 'approved' },
+        { id: 'v-2', is_active: false, review_status: 'rejected' },
+      ];
+      const notes = createMockQueryChain({
+        data: [{ vehicle_id: 'v-2', review_reason: 'La foto no deja ver la chapa' }],
+        error: null,
+      });
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: rows, error: null })).mockReturnValueOnce(notes);
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual([
+        rows[0],
+        { ...rows[1], review_reason: 'La foto no deja ver la chapa' },
+      ]);
+      expect(mockFrom).toHaveBeenNthCalledWith(2, 'vehicle_review_notes');
+      expect(notes.in).toHaveBeenCalledWith('vehicle_id', ['v-2']);
+    });
+
+    it('does not read notes when no vehicle is rejected', async () => {
+      const rows = [{ id: 'v-1', is_active: true, review_status: 'approved' }];
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: rows, error: null }));
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual(rows);
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+    });
+
+    it('still lists the vehicles when the notes cannot be read', async () => {
+      const rows = [{ id: 'v-2', is_active: false, review_status: 'rejected' }];
+      mockFrom
+        .mockReturnValueOnce(createMockQueryChain({ data: rows, error: null }))
+        .mockReturnValueOnce(createMockQueryChain({ data: null, error: { code: 'PGRST205', message: 'x' } }));
+
+      await expect(driverService.getVehicles('d-1')).resolves.toEqual(rows);
+    });
+  });
+
+  describe('setCurrentVehicle', () => {
+    it('calls set_current_vehicle and returns its result', async () => {
+      const result = { vehicle_id: 'v-2', changed: true, expired_offers: 1 };
+      mockRpc.mockResolvedValueOnce({ data: result, error: null });
+
+      await expect(driverService.setCurrentVehicle('v-2')).resolves.toEqual(result);
+      expect(mockRpc).toHaveBeenCalledWith('set_current_vehicle', { p_vehicle_id: 'v-2' });
+    });
+
+    it("surfaces the server's reason as an AppError", async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: 'P0001', message: 'Desconéctate para cambiar de vehículo.', details: 'driver_online' },
+      });
+
+      await expect(driverService.setCurrentVehicle('v-2')).rejects.toMatchObject({
+        name: 'AppError',
+        code: 'DRIVER_ONLINE',
+        message: 'Desconéctate para cambiar de vehículo.',
+      });
+    });
+
+    it('tells a Moto Deportiva pilot why he cannot work with an auto', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: 'P0001',
+          message: 'Como piloto de Moto Deportiva solo puedes trabajar con una moto.',
+          details: 'pilot_needs_moto',
+        },
+      });
+
+      await expect(driverService.setCurrentVehicle('v-2')).rejects.toMatchObject({
+        name: 'AppError',
+        code: 'PILOT_NEEDS_MOTO',
+        message: 'Como piloto de Moto Deportiva solo puedes trabajar con una moto.',
+      });
+    });
+
+    it('says the choice is not there yet when the function is missing', async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: 'PGRST202', message: 'Could not find the function public.set_current_vehicle(p_vehicle_id)' },
+      });
+
+      await expect(driverService.setCurrentVehicle('v-2')).rejects.toMatchObject({
+        name: 'AppError',
+        code: 'VEHICLES_UNAVAILABLE',
+      });
+    });
+  });
+
+  describe('removeVehicle', () => {
+    it('calls remove_my_vehicle', async () => {
+      const result = { vehicle_id: 'v-2', removed: true, was_chosen: false };
+      mockRpc.mockResolvedValueOnce({ data: result, error: null });
+
+      await expect(driverService.removeVehicle('v-2')).resolves.toEqual(result);
+      expect(mockRpc).toHaveBeenCalledWith('remove_my_vehicle', { p_vehicle_id: 'v-2' });
+    });
+
+    it("surfaces the server's reason as an AppError", async () => {
+      mockRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: 'P0001', message: 'Termina el viaje en curso para eliminar este vehículo.', details: 'driver_on_ride' },
+      });
+
+      await expect(driverService.removeVehicle('v-2')).rejects.toMatchObject({ code: 'DRIVER_ON_RIDE' });
+    });
+  });
+
+  describe('has_plate before 00745 is applied', () => {
+    const missingHasPlate = {
+      code: 'PGRST204',
+      message: "Could not find the 'has_plate' column of 'vehicles' in the schema cache",
+    };
+
+    it('registerVehicle retries without has_plate', async () => {
+      const first = createMockQueryChain();
+      first.single.mockResolvedValue({ data: null, error: missingHasPlate });
+      const second = createMockQueryChain();
+      second.single.mockResolvedValue({ data: { id: 'v-9' }, error: null });
+      mockFrom.mockReturnValueOnce(first).mockReturnValueOnce(second);
+      const input = { driver_id: 'd-1', type: 'moto', plate_number: 'M481516', has_plate: true };
+
+      await expect(driverService.registerVehicle(input as any)).resolves.toEqual({ id: 'v-9' });
+      expect(first.insert).toHaveBeenCalledWith(input);
+      expect(second.insert).toHaveBeenCalledWith({ driver_id: 'd-1', type: 'moto', plate_number: 'M481516' });
+    });
+
+    it('updateVehicle retries without has_plate', async () => {
+      const first = createMockQueryChain();
+      first.single.mockResolvedValue({ data: null, error: missingHasPlate });
+      const second = createMockQueryChain();
+      second.single.mockResolvedValue({ data: { id: 'v-1' }, error: null });
+      mockFrom.mockReturnValueOnce(first).mockReturnValueOnce(second);
+
+      await driverService.updateVehicle('v-1', { make: 'Nueva', has_plate: true });
+      expect(first.update).toHaveBeenCalledWith({ make: 'Nueva', has_plate: true });
+      expect(second.update).toHaveBeenCalledWith({ make: 'Nueva' });
+    });
+
+    it('does not retry when another column is missing', async () => {
+      const err = { code: 'PGRST204', message: "Could not find the 'color' column of 'vehicles' in the schema cache" };
+      const first = createMockQueryChain();
+      first.single.mockResolvedValue({ data: null, error: err });
+      mockFrom.mockReturnValueOnce(first);
+
+      await expect(driverService.registerVehicle({ driver_id: 'd-1', has_plate: true } as any)).rejects.toEqual(err);
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+    });
+
+    it("surfaces the 00745 guard's reasons (the limit)", async () => {
+      const first = createMockQueryChain();
+      first.single.mockResolvedValue({
+        data: null,
+        error: {
+          code: 'P0001',
+          message: 'Puedes tener hasta 3 vehículos. Elimina uno para agregar otro.',
+          details: 'vehicle_limit',
+        },
+      });
+      mockFrom.mockReturnValueOnce(first);
+
+      await expect(driverService.registerVehicle({} as any)).rejects.toMatchObject({
+        name: 'AppError',
+        code: 'VEHICLE_LIMIT',
+        message: 'Puedes tener hasta 3 vehículos. Elimina uno para agregar otro.',
+      });
+    });
+  });
+
+  describe('updateVehicleCargo', () => {
+    it("surfaces the server's reason when the vehicle was deleted meanwhile", async () => {
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({
+        data: null,
+        error: { code: 'P0001', message: 'Ese vehículo fue eliminado.', details: 'vehicle_removed' },
+      });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await expect(driverService.updateVehicleCargo('v-2', { accepts_cargo: true })).rejects.toMatchObject({
+        name: 'AppError',
+        code: 'VEHICLE_REMOVED',
+        message: 'Ese vehículo fue eliminado.',
+      });
+    });
+  });
+
+  describe('uploadDocument with a vehicle', () => {
+    const insertedRows = () => {
+      // the row inserted into driver_documents on each attempt
+      return (mockFrom.mock.results as { value: Record<string, ReturnType<typeof vi.fn>> }[])
+        .map((r) => r.value.insert?.mock.calls[0]?.[0] as Record<string, unknown> | undefined)
+        .filter(Boolean);
+    };
+
+    it('records the vehicle of the document', async () => {
+      mockFunctionsInvoke.mockResolvedValueOnce({ data: { path: 'p' }, error: null });
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({ data: { id: 'doc-1' }, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await driverService.uploadDocument('d-1', 'vehicle_photo', 'file:///p.jpg', 'p.jpg', 'image/jpeg', 'v-2');
+      expect(chain.insert).toHaveBeenCalledWith(expect.objectContaining({ vehicle_id: 'v-2' }));
+    });
+
+    it('retries without vehicle_id before 00745 is applied', async () => {
+      mockFunctionsInvoke.mockResolvedValueOnce({ data: { path: 'p' }, error: null });
+      const first = createMockQueryChain();
+      first.single.mockResolvedValue({
+        data: null,
+        error: { code: 'PGRST204', message: "Could not find the 'vehicle_id' column of 'driver_documents' in the schema cache" },
+      });
+      const second = createMockQueryChain();
+      second.single.mockResolvedValue({ data: { id: 'doc-1' }, error: null });
+      mockFrom.mockReturnValueOnce(first).mockReturnValueOnce(second);
+
+      await expect(
+        driverService.uploadDocument('d-1', 'vehicle_photo', 'file:///p.jpg', 'p.jpg', 'image/jpeg', 'v-2'),
+      ).resolves.toEqual({ id: 'doc-1' });
+      const rows = insertedRows();
+      expect(rows[0]).toEqual(expect.objectContaining({ vehicle_id: 'v-2' }));
+      expect(rows[1]).not.toHaveProperty('vehicle_id');
+      // The file is uploaded once.
+      expect(mockFunctionsInvoke).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends no vehicle_id without a vehicle (the onboarding and installed apps)', async () => {
+      mockFunctionsInvoke.mockResolvedValueOnce({ data: { path: 'p' }, error: null });
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({ data: { id: 'doc-1' }, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await driverService.uploadDocument('d-1', 'national_id', 'file:///p.jpg', 'p.jpg');
+      expect(chain.insert.mock.calls[0][0]).not.toHaveProperty('vehicle_id');
+    });
+  });
+
+  describe('setOnlineStatus', () => {
+    it("surfaces the server's reason when the plate is online in another account", async () => {
+      const vehicleChain = createMockQueryChain({ data: { id: 'v-1' }, error: null });
+      const chain = createMockQueryChain({
+        data: null,
+        error: {
+          code: 'P0001',
+          message: 'Ese vehículo ya está conectado en otra cuenta. Si es tuyo y no lo prestaste, escríbenos a soporte.',
+          details: 'vehicle_in_use_elsewhere',
+        },
+      });
+      mockFrom.mockReturnValueOnce(vehicleChain).mockReturnValueOnce(chain);
+
+      await expect(driverService.setOnlineStatus('d-1', true)).rejects.toMatchObject({
+        name: 'AppError',
+        code: 'VEHICLE_IN_USE_ELSEWHERE',
+      });
+    });
+  });
+});

@@ -26,6 +26,7 @@ import { logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
+import { isMissingRpc } from './_ops-rpc';
 import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
 import { notificationService } from './notification.service';
 import { exchangeRateService } from './exchange-rate.service';
@@ -139,8 +140,32 @@ async function skipWithoutSession(supabase: ReturnType<typeof getSupabaseClient>
 
 import { transformRideCoordinates } from './_ride-coordinates';
 
-// 00650: the vehicle and document guards refuse with a Spanish MESSAGE and a
-// code in DETAIL. Surface that reason instead of the generic error toast.
+/**
+ * 00745: why a reviewer rejected a vehicle is in vehicle_review_notes, which
+ * only its driver reads (a passenger reads the vehicle row of his rides, so the
+ * note is not on it). Fills `review_reason` of the rejected ones. Without the
+ * note (an error, the table not there yet) the card says "Rechazado" alone.
+ */
+async function withReviewNotes(vehicles: Vehicle[]): Promise<Vehicle[]> {
+  const rejected = vehicles.filter((v) => v.review_status === 'rejected').map((v) => v.id);
+  if (rejected.length === 0) return vehicles;
+  const { data, error } = await getSupabaseClient()
+    .from('vehicle_review_notes')
+    .select('vehicle_id, review_reason')
+    .in('vehicle_id', rejected);
+  if (error || !data) {
+    if (error) logger.warn('[driverService] vehicle review notes not read', { code: error.code });
+    return vehicles;
+  }
+  const notes = new Map(
+    (data as { vehicle_id: string; review_reason: string }[]).map((n) => [n.vehicle_id, n.review_reason]),
+  );
+  return vehicles.map((v) => (notes.has(v.id) ? { ...v, review_reason: notes.get(v.id) ?? null } : v));
+}
+
+// 00650 and 00745: the vehicle and document guards, and the vehicle choice,
+// refuse with a Spanish MESSAGE and a code in DETAIL. Surface that reason
+// instead of the generic error toast.
 const DRIVER_GUARD_CODES = new Set([
   'vehicle_add_after_approval',
   'vehicle_active_locked',
@@ -148,7 +173,48 @@ const DRIVER_GUARD_CODES = new Set([
   'vehicle_change_during_ride',
   'vehicle_change_while_suspended',
   'document_path_not_own',
+  // 00745
+  'vehicle_limit',
+  'vehicle_removed',
+  'vehicle_plate_placeholder',
+  'vehicle_plate_required',
+  'vehicle_add_while_suspended',
+  'vehicle_change_while_online',
+  'vehicle_not_approved',
+  'vehicle_in_use_elsewhere',
+  'document_vehicle_not_own',
+  'vehicle_not_found',
+  'driver_online',
+  'driver_on_ride',
+  'pilot_needs_moto',
 ]);
+
+/** PostgREST does not know this column yet (its migration is not applied). */
+function isMissingColumn(error: { code?: string; message?: string } | null | undefined, column: string): boolean {
+  return !!error && error.code === 'PGRST204' && (error.message ?? '').includes(`'${column}'`);
+}
+
+/** The vehicle choice and removal (00745): the server's reason, or "not deployed yet". */
+function vehicleRpcError(error: { code?: string; message?: string; details?: string | null }): Error {
+  if (isMissingRpc(error)) {
+    return new AppError('Choosing and removing vehicles is not deployed yet', 'VEHICLES_UNAVAILABLE', 503);
+  }
+  return driverGuardError(error) ?? (error as Error);
+}
+
+/** What set_current_vehicle answers. */
+export interface CurrentVehicleChange {
+  vehicle_id: string;
+  changed: boolean;
+  expired_offers: number;
+}
+
+/** What remove_my_vehicle answers. */
+export interface VehicleRemoval {
+  vehicle_id: string;
+  removed: boolean;
+  was_chosen?: boolean;
+}
 
 function driverGuardError(error: { message?: string; details?: string | null }): AppError | null {
   if (error.details && DRIVER_GUARD_CODES.has(error.details) && error.message) {
@@ -271,6 +337,8 @@ export const driverService = {
     filePath: string,
     fileName: string,
     mimeType: string = 'image/jpeg',
+    /** 00745: the vehicle of a registration, a vehicle photo or an operating license. */
+    vehicleId?: string,
   ): Promise<DriverDocument> {
     const supabase = getSupabaseClient();
 
@@ -289,17 +357,22 @@ export const driverService = {
     });
 
     // Create document record
-    const { data, error } = await supabase
+    const row = {
+      driver_id: driverId,
+      document_type: documentType,
+      storage_path: storagePath,
+      file_name: fileName,
+      mime_type: mimeType,
+    };
+    let { data, error } = await supabase
       .from('driver_documents')
-      .insert({
-        driver_id: driverId,
-        document_type: documentType,
-        storage_path: storagePath,
-        file_name: fileName,
-        mime_type: mimeType,
-      })
+      .insert(vehicleId ? { ...row, vehicle_id: vehicleId } : row)
       .select()
       .single();
+    if (error && vehicleId && isMissingColumn(error, 'vehicle_id')) {
+      // 00745 not applied yet: the server ties the document to the vehicle once it is.
+      ({ data, error } = await supabase.from('driver_documents').insert(row).select().single());
+    }
     if (error) throw driverGuardError(error) ?? error;
     return data as DriverDocument;
   },
@@ -319,7 +392,7 @@ export const driverService = {
   },
 
   /**
-   * Get the active vehicle for a driver.
+   * The vehicle the driver works with (his chosen vehicle, `is_active`).
    */
   async getVehicle(driverId: string): Promise<Vehicle | null> {
     const supabase = getSupabaseClient();
@@ -335,15 +408,67 @@ export const driverService = {
   },
 
   /**
-   * Register a vehicle for the driver.
+   * 00745: the driver's vehicles that are not deleted, the chosen one first,
+   * then the oldest first. Before 00745 is applied (no `removed_at`), the
+   * chosen vehicle alone.
+   */
+  async getVehicles(driverId: string): Promise<Vehicle[]> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('vehicles')
+      .select('*')
+      .eq('driver_id', driverId)
+      .is('removed_at', null)
+      .order('is_active', { ascending: false })
+      .order('created_at', { ascending: true });
+    if (error) {
+      if (error.code === '42703') {
+        const chosen = await driverService.getVehicle(driverId);
+        return chosen ? [chosen] : [];
+      }
+      throw error;
+    }
+    return withReviewNotes((data ?? []) as Vehicle[]);
+  },
+
+  /**
+   * 00745: work with this vehicle (his, approved, not deleted), only offline
+   * and without a ride in progress. The pending offers expire.
+   */
+  async setCurrentVehicle(vehicleId: string): Promise<CurrentVehicleChange> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('set_current_vehicle', { p_vehicle_id: vehicleId });
+    if (error) throw vehicleRpcError(error);
+    return data as CurrentVehicleChange;
+  },
+
+  /**
+   * 00745: delete a vehicle. The row stays for the rides that used it. The
+   * chosen one only offline and without a ride in progress.
+   */
+  async removeVehicle(vehicleId: string): Promise<VehicleRemoval> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('remove_my_vehicle', { p_vehicle_id: vehicleId });
+    if (error) throw vehicleRpcError(error);
+    return data as VehicleRemoval;
+  },
+
+  /**
+   * Register a vehicle for the driver. After approval it waits for its own
+   * review and is not chosen (00745).
    */
   async registerVehicle(vehicle: Omit<Vehicle, 'id' | 'created_at' | 'updated_at'>): Promise<Vehicle> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('vehicles')
       .insert(vehicle)
       .select()
       .single();
+    if (error && 'has_plate' in vehicle && isMissingColumn(error, 'has_plate')) {
+      // 00745 not applied yet: there is no "Sin chapa" without the column.
+      const { has_plate: _hasPlate, ...withoutHasPlate } = vehicle;
+      ({ data, error } = await supabase.from('vehicles').insert(withoutHasPlate).select().single());
+    }
     if (error) throw driverGuardError(error) ?? error;
     return data as Vehicle;
   },
@@ -366,7 +491,8 @@ export const driverService = {
       .eq('id', vehicleId)
       .select()
       .single();
-    if (error) throw error;
+    // 00745: a vehicle deleted meanwhile answers vehicle_removed.
+    if (error) throw driverGuardError(error) ?? error;
     return data as Vehicle;
   },
 
@@ -382,14 +508,21 @@ export const driverService = {
     plate_number?: string;
     capacity?: number;
     photo_url?: string | null;
+    /** 00745: false for a moto or triciclo without a plate. */
+    has_plate?: boolean;
   }): Promise<Vehicle> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('vehicles')
       .update(updates)
       .eq('id', vehicleId)
       .select()
       .single();
+    if (error && 'has_plate' in updates && isMissingColumn(error, 'has_plate')) {
+      // 00745 not applied yet: save the rest.
+      const { has_plate: _hasPlate, ...withoutHasPlate } = updates;
+      ({ data, error } = await supabase.from('vehicles').update(withoutHasPlate).eq('id', vehicleId).select().single());
+    }
     if (error) throw driverGuardError(error) ?? error;
     return data as Vehicle;
   },
@@ -554,7 +687,9 @@ export const driverService = {
         logger.warn('[setOnlineStatus] write rejected as anon', { driverId, isOnline, code: error.code });
         throw new Error('session_expired');
       }
-      throw error;
+      // 00745: the chosen vehicle is not approved, or its plate is online in
+      // another account: the server's Spanish reason.
+      throw driverGuardError(error) ?? error;
     }
     if (!updated || updated.length === 0) {
       logger.warn('[setOnlineStatus] update affected zero rows', { driverId, isOnline });

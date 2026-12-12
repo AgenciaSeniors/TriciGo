@@ -1,6 +1,6 @@
 # Drivers with more than one vehicle
 
-Jira: TG-6. Date: 2026-11-26, model changed on 2026-12-03. Status: decisions taken; delivery 1 implemented on `feat/multi-vehicle-drivers` and in review, deliveries 2 and 3 not started. Migration numbers: check master and every open PR before writing each migration (00707 was taken by master on 2026-11-28).
+Jira: TG-6. Date: 2026-11-26, model changed on 2026-12-03. Status: decisions taken; delivery 1 merged (#1311, `00713`), not applied in prod yet; deliveries 2 and 3 planned together in `docs/superpowers/plans/2026-12-09-multi-vehicle-2-choose-vehicle.md` (`00745`). Migration numbers: check master and every open PR before writing each migration (00707 was taken by master on 2026-11-28).
 
 ## Why
 
@@ -13,7 +13,8 @@ Taken by Eduardo in TG-6 (27/11) and confirmed by Luis Manuel on 2026-12-03, on 
 - **The driver chooses the vehicle he works with.** One chosen vehicle at a time; offers come only for it. He can change it only while offline and without a ride in progress.
 - **Up to 3 vehicles per driver**, counting the ones not deleted, of any types. The rule is enforced on the server, not only in the app.
 - **Sign-up stays as it is:** a driver registers with one vehicle and is reviewed as today. That vehicle is his chosen vehicle.
-- **"Agregar vehículo" after approval:** from the profile. Each new vehicle is reviewed on its own, with its own documents, because the same driver's license does not cover every vehicle type. A vehicle in review or rejected cannot be chosen. The driver keeps working with his chosen vehicle meanwhile.
+- **"Agregar vehículo" after approval:** from the profile. Each new vehicle is reviewed on its own, with its own documents, because the same driver's license does not cover every vehicle type. A vehicle in review or rejected cannot be chosen. The driver keeps working with his chosen vehicle meanwhile. Only an approved driver adds one: a suspended driver cannot (`vehicle_add_while_suspended`), because a suspension is a sanction and adding a vehicle waits until it ends; support can register one for him. Decided on 2026-12-11, after the second code review of PR 2 asked for it.
+- **A vehicle never changes account**, whoever writes (an admin and a write without a JWT included): its review, its documents, its rejection note and its plate's rule belong to the account that registered it. To pass a vehicle to another driver, it is removed from this account and the other one registers it, with its own documents and review. Decided on 2026-12-12 by Luis, after three code reviews of PR 1 found cases of a vehicle an admin moved by SQL (no screen does it).
 - **One account, one wallet:** the same balance and commission for every vehicle. The approval bonus (00691) is paid once per person, never per vehicle.
 - **The driver can delete a vehicle** (sold it, does not want to work with it any more), except the chosen one while he is online or on a ride.
 - **The same vehicle may be registered in several accounts** (a friend borrows the triciclo for a week). A vehicle with a real plate is never online in two accounts at the same time.
@@ -25,7 +26,7 @@ Taken by Eduardo in TG-6 (27/11) and confirmed by Luis Manuel on 2026-12-03, on 
 - **Deleting keeps the row:** old rides still show which vehicle did them.
 - **Changing the type or the plate of an approved vehicle sends only that vehicle back to review.** Today it sends the whole profile back and the driver stops working. If it is the chosen vehicle, the change is allowed only offline, and until the vehicle is approved again the driver goes online with another approved vehicle or not at all.
 - **Changing the chosen vehicle expires the driver's pending offers.**
-- **Moto Deportiva is unchanged:** a pilot only receives Moto Deportiva offers, whatever vehicle he chose.
+- **A Moto Deportiva pilot works only with a moto.** He only receives Moto Deportiva offers, and that service goes only to motos (00679), so with another vehicle chosen nobody could reach him while the passenger's card said a pilot was available. He cannot choose a vehicle that is not a moto, and approving one does not choose it for him (found by the dispatch and money reviewers of 00745).
 
 ## Current behaviour this builds on (verified in prod, 2026-11-26)
 
@@ -44,13 +45,13 @@ Taken by Eduardo in TG-6 (27/11) and confirmed by Luis Manuel on 2026-12-03, on 
 `vehicles.is_active` keeps its meaning for every reader: **the vehicle the driver works with**. That is why dispatch, the passenger map and the cargo capabilities do not change: they already read the active vehicle, and there is still one per driver. `vehicles` gains:
 
 - A partial unique index `(driver_id) WHERE is_active`: at most one chosen vehicle per driver. It makes TG-6's duplicate-dispatch risk impossible instead of handling it in `find_best_drivers`. Before creating it, the migration checks that no driver has two active vehicles (none on 2026-11-27).
-- `review_status text NOT NULL DEFAULT 'pending'`, `CHECK (review_status IN ('pending', 'approved', 'rejected'))`, plus `review_reason text`, `reviewed_by uuid`, `reviewed_at timestamptz`. Backfill: the active vehicle of every approved or suspended driver becomes `approved`; every other vehicle stays `pending`.
+- `review_status text NOT NULL DEFAULT 'pending'`, `CHECK (review_status IN ('pending', 'approved', 'rejected'))`, plus `reviewed_at timestamptz`. Why a vehicle was rejected, and who rejected it, go in `vehicle_review_notes` (one row per vehicle), which only its driver reads: a passenger reads the vehicle row of any of his rides (00713), and the reason is free text about the driver's papers (found by the access reviewer of 00745). Backfill: the active vehicle of every approved or suspended driver becomes `approved`; every other vehicle stays `pending`.
 - `removed_at timestamptz`: a deleted vehicle, or one replaced during onboarding. Backfill: the inactive rows left by a redone onboarding get `removed_at`. A removed vehicle is hidden from the driver app, never chosen, and does not count toward the limit.
 - `has_plate boolean NOT NULL DEFAULT true`, with `CHECK (has_plate OR type IN ('moto', 'triciclo'))`. When it is `false`, a trigger keeps `plate_number = 'Sin chapa'`: the column stays `NOT NULL`, and the installed apps, which show `plate_number`, show "Sin chapa" without an update.
 - `plate_key text`: the plate with only letters and digits, upper case (the same normalization as `plateKey` in `@tricigo/utils` and the 00650 guard). Set by trigger only for an approved vehicle with a plate that passes the checks, `NULL` otherwise (see Plates).
 - The limit: a trigger refuses a fourth vehicle not removed (`vehicle_limit`, "Puedes tener hasta 3 vehículos").
 
-`driver_documents.vehicle_id uuid REFERENCES vehicles ON DELETE SET NULL`, required for `vehicle_registration`, `vehicle_photo` and `operating_license`. Backfill: the driver's single active vehicle. A trigger fills it when an app that does not send it (every installed version) uploads during onboarding and the driver has exactly one vehicle, and rejects the upload otherwise. The storage path rule of 00650 (`driver-docs/<driver_id>/`) does not change.
+`driver_documents.vehicle_id uuid REFERENCES vehicles ON DELETE SET NULL`, required for `vehicle_registration`, `vehicle_photo` and `operating_license`. Backfill: the driver's single active vehicle. A trigger fills it when an app does not send it (every installed version): the chosen vehicle, else the newest one not removed, else none yet, because the onboarding uploads documents before the vehicle and the registration takes them. An installed app only shows the chosen vehicle, so that is the vehicle it means (changed from "reject otherwise" in the plan of deliveries 2 and 3). The storage path rule of 00650 (`driver-docs/<driver_id>/`) does not change.
 
 `ride_offers.vehicle_id` and `rides.vehicle_id` come from delivery 1.
 
@@ -66,7 +67,7 @@ All of this runs on the server, so it holds for every app version and for the sy
 
 ### Dispatch
 
-- `find_best_drivers`, `dispatch_ride`, `accept_ride_v2`, `_driver_can_serve_ride`, `find_nearby_vehicles` and `notify_offline_drivers_for_searching_rides` keep reading the active vehicle, which is now the chosen one. They gain `AND v.review_status = 'approved'` as a second guard where it is cheap. `notify_offline_drivers_for_searching_rides` targets offline drivers by their chosen vehicle.
+- `find_best_drivers`, `dispatch_ride`, `accept_ride_v2`, `_driver_can_serve_ride`, `find_nearby_vehicles` and `notify_offline_drivers_for_searching_rides` keep reading the active vehicle, which is now the chosen one. They are not patched: the chosen vehicle of an approved or suspended driver is always approved (a check after every write of `vehicles`, for every writer), which makes a second guard in each reader redundant (decided in the plan of deliveries 2 and 3; `find_best_drivers` is also patched by the open #1376). `notify_offline_drivers_for_searching_rides` targets offline drivers by their chosen vehicle.
 - Delivery 1's triggers record the chosen vehicle on each offer and ride.
 - Wallet, commission, priority weights, the approval bonus and Moto Deportiva do not change.
 
@@ -102,7 +103,7 @@ All of this runs on the server, so it holds for every app version and for the sy
 
 ## Deliveries
 
-Each one can be merged on its own:
+Delivery 1 was merged on its own (#1311). Deliveries 2 and 3 ship in one PR (2026-12-09: as few PRs as the rules allow; the server alone gives the driver nothing to use and the screens alone cannot save anything):
 
 1. **The offer and the ride record their vehicle, and the passenger sees that one.** `rides.vehicle_id`, `ride_offers.vehicle_id` (also recalculated when an offer is re-armed), the backfill, the readers, `v_select`, the passenger app and web, the receipt and the SOS message. Two triggers fill the columns with one helper (`_driver_vehicle_for_service`). Nobody notices a change. Plan: `docs/superpowers/plans/2026-11-26-multi-vehicle-1-vehicle-on-ride.md`.
 2. **Vehicles on the server.** The new `vehicles` columns and their backfill, the one-chosen index and the limit of 3, the filler plates turned into "Sin chapa", `plate_key`, `set_current_vehicle`, the going-online checks (chosen and approved, one account per real plate), the rewrite of `tg_vehicles_client_guard` for per-vehicle review, documents per vehicle, and the plate notices. The vehicle forms gain the "Mi vehículo no tiene chapa" checkbox and lose the copyable examples, and the passenger screens show "Sin chapa". Drivers with a single vehicle notice nothing.
@@ -120,7 +121,7 @@ The changes look JS only, so OTA should be enough. The plan confirms that with `
   - two accounts with the same real plate cannot both be online with it, including two sessions at the same instant; without a plate they can;
   - the passenger reads only the vehicles of their rides, and the installed apps' query returns the ride's vehicle during a ride;
   - an offer re-armed after its vehicle was replaced (by dispatch and by support) records the vehicle chosen now, and so does the ride that accepts it;
-  - a pilot still gets only Moto Deportiva;
+  - a pilot still gets only Moto Deportiva, and cannot work with a vehicle that is not a moto;
   - filler plates become `has_plate = false` with `plate_number = 'Sin chapa'`, and the real-looking shared plates keep their plate with `plate_key = NULL`;
   - an Auto or a Confort cannot be saved without a plate;
   - a placeholder plate is rejected on a new registration and on a plate change.
