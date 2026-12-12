@@ -9,7 +9,7 @@ Keep it current: a new email or SMS, or a change of text or trigger, updates its
 Common facts:
 
 - **send-email** (`supabase/functions/send-email/index.ts`) is service-key only (`isServiceKeyToken`, 401 for anyone else). It sends through Resend as `TriciGo <noreply@tricigo.com>` with `reply_to: soporte@tricigo.com`. A registered key goes through the registry (`_shared/email-templates/index.ts`); a caller-supplied `subject` overrides the template subject. Anything else is treated as raw HTML (the "legacy path"); bare slugs are rejected with 400 `unregistered_template`.
-- **All 21 registry templates and `bulk_campaign.ts` / `driver_contract.ts` / `team_daily_digest.ts` wrap their body with `wrapHtml`** (`_layout.ts`: white logo on the orange band, hero, footer, `asciiSafeHtml` turns every non-ASCII char into an HTML entity). Raw-HTML senders (login link, alerts) do not.
+- **All 21 registry templates and `bulk_campaign.ts` / `driver_contract.ts` / `team_daily_digest.ts` wrap their body with `wrapHtml`** (`_layout.ts`: white logo on the orange band, hero, footer, `asciiSafeHtml` turns every non-ASCII char into an HTML entity). Raw-HTML senders (login link, alerts) do not. Since TG-3 every email takes its orange from `_shared/brand.ts` (`#FF4D00`, the apps' orange); `_shared/brand.test.ts` fails if another orange literal appears in `supabase/functions`.
 - **Recipient gate for user emails:** almost all user-facing senders resolve the address with `_user_mailable_email()` (SQL) or `fetchMailableEmail(s)` (EF), i.e. only a proven address (00635). Exceptions are noted per row.
 - **Unsubscribe:** no email carries a `List-Unsubscribe` header. Only the team digest has a real unsubscribe link; `win_back` and campaigns say "reply and we unsubscribe you".
 
@@ -107,7 +107,7 @@ Part counts below are computed for UCS-2 (or GSM-7 where noted) with sample valu
 | 12 | Delivery rides `searching → accepted` (once, claim on `delivery_recipient_notified_at`) | SQL `notify_delivery_recipient_on_accept()` (trigger `trg_notify_delivery_recipient`) | Package recipient (`delivery_details.recipient_phone`) | `{Destinatario}, {Remitente} te envia un paquete via TriciGo. ETA ~{n} min. Sigue tu envio: https://tricigo.com/track/share/{token} Codigo para recibir: {otp}` (first names via `split_part`, fallbacks `Hola` / `un contacto`; ETA and code parts optional) | none (stripped); English "ETA" | UCS-2, ~156, 3 |
 | 13 | Fleet invitation (`tg_fleet_members_notify`, `tg_corporate_accounts_fleet_notify`, `resend_fleet_invite` → `_fleet_announce_member()`); approved drivers get a push instead; max 200 SMS/day | SQL `_fleet_invite_sms_text()` (00676), sent with `gsm7: true` via `cron_http_post('fleet-invite-sms')` | Invited driver's phone (Cuban mobile only) | Named: `TriciGo: {Nombre I.} te espera en su flota de conductores. Baja la app TriciGo Conductor y entra con este teléfono: https://tricigo.com/conductores` · Generic: `TriciGo: una flota te espera como conductor. Baja la app TriciGo Conductor y entra con este teléfono: https://tricigo.com/conductores` | é (in GSM-7); owner name stripped of accents | **GSM-7**, 144 / 133, 1 part each |
 | 14 | Admin bulk SMS | EF `send-bulk-sms` (admin JWT or service key), free text | Users by id with a `+` phone | Free text from the caller | caller's | UCS-2. **No caller found** in apps/packages; no `marketing_opt_in` filter |
-| 15 | (dead) `notificationService.sendSMS` | `packages/api/src/services/notification.service.ts:387-417` | — | caller text | — | Invokes `send-sms` with a user JWT → 401 (service key only). No callers. |
+| 15 | ~~`notificationService.sendSMS`~~ | removed (TG-3) | — | — | — | Was dead: invoked `send-sms` with a user JWT, which answers 401 (service key only), and nothing called it. |
 | 16 | GoTrue phone provider (`external.phone`, Twilio) | Supabase Dashboard | — | not inspected | — | Not used by the apps (login goes through `send-sms-otp`). |
 
 ---
@@ -133,7 +133,7 @@ Part counts below are computed for UCS-2 (or GSM-7 where noted) with sample valu
 17. **Odd copy:** "Esperamos que la pasada haya sido cómoda" (`first_ride_celebration.ts:34`); its CTA "Pedir otro viaje" goes to the homepage, not `/book`.
 18. **Unsubscribe:** `win_back` and campaigns only offer "reply and we unsubscribe you"; no link, no `List-Unsubscribe` header.
 19. **`driver_approved` repeats** on every transition to `approved` (re-approval after suspension or vehicle re-review, 00650): "¡Felicitaciones! … fue aprobada" again.
-20. **`send-bulk-sms` has no caller and no consent filter**; `notificationService.sendSMS` is dead (would 401).
+20. **`send-bulk-sms` has no caller and no consent filter**. `notificationService.sendSMS`, which was dead (it would 401), was removed in TG-3.
 21. **`notify-business-movement` passes `business_notification_email` as one `to` string** (`index.ts:111-120, 220`); other senders split the CSV. Not verified whether Resend accepts a comma-separated string.
 22. **Voseo:** none found in email or SMS texts.
 

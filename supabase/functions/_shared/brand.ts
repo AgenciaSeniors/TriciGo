@@ -9,13 +9,20 @@
 // Imported by:
 //   - _shared/email-templates/_layout.ts (HEX, FONT_STACK, LOGO_URL)
 //   - generate-recharge-receipt/index.ts (RGB tuples + LOGO_URL)
+//   - generate-driver-contract/index.ts (RGB tuples)
+//   - send-team-digest/index.ts
+//   - send-login-email-link/index.ts (BRAND_HEX.primary)
 // ============================================================
 
 // ── Hex strings (HTML / CSS) ─────────────────────────────────────
 export const BRAND_HEX = {
-  primary: '#F97316',       // Orange-500
-  primaryDark: '#EA580C',   // Orange-600 (button hover/border)
-  primaryLight: '#FFF7ED',  // Orange-50 (subtle highlight bg)
+  // The apps' "Go Orange" scale (packages/theme/tailwind-preset.js), so the
+  // emails, the PDFs and the apps show one orange (TG-3, decided 2026-11-27).
+  // Edge functions are Deno and cannot import @tricigo/theme: brand.test.ts
+  // compares these three values with the preset.
+  primary: '#FF4D00',       // primary-500
+  primaryDark: '#E64400',   // primary-600 (promo code text, accents)
+  primaryLight: '#FFF3ED',  // primary-50 (subtle highlight bg)
   ink: '#0F172A',           // Slate-900
   text: '#334155',          // Slate-700
   muted: '#64748B',         // Slate-500
