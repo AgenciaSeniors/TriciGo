@@ -1,17 +1,18 @@
 'use client';
 
-// The account's support tickets on /support: the list, the "new ticket" form
-// and the WhatsApp of the operator on shift. It needs the session, so it is a
-// client component; the help around it (H1, contact, questions) is the server
-// page.tsx, which is in the HTML without a session (TG-48).
+// The account's support tickets on /support: the list and the "new ticket"
+// form, which a link can open with a category and a ride (TG-18, point 8). It
+// needs the session, so it is a client component; the help around it (H1, the
+// contact with the support WhatsApp, the questions) is SupportHelp, which is in
+// the HTML without a session (TG-48).
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { getSupabaseClient, supportService, useSupportPhones } from '@tricigo/api';
+import { getSupabaseClient, supportService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { SupportTicket, TicketCategory } from '@tricigo/types';
-import { cubaTimeZone, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
-import { useSupportPhone } from '@/lib/useSupportPhone';
+import { cubaTimeZone } from '@tricigo/utils';
+import { readSupportReportRequest, SUPPORT_FORM_CATEGORIES, type SupportReportRequest } from '@/lib/supportReport';
 
 const STATUS_COLORS: Record<string, string> = {
   open: 'var(--info, #3B82F6)',
@@ -21,18 +22,10 @@ const STATUS_COLORS: Record<string, string> = {
   closed: 'var(--text-tertiary, #6B7280)',
 };
 
-const CATEGORY_VALUES: TicketCategory[] = [
-  'ride_issue',
-  'payment_issue',
-  'driver_complaint',
-  'account_issue',
-  'app_bug',
-  'other',
-];
+const CATEGORY_VALUES = SUPPORT_FORM_CATEGORIES;
 
 export default function SupportTickets() {
   const { t } = useTranslation('web');
-  const { phone: contactPhone } = useSupportPhone();
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -42,8 +35,10 @@ export default function SupportTickets() {
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<TicketCategory>('ride_issue');
   const [submitting, setSubmitting] = useState(false);
-  const configPhones = useSupportPhones();
-  const supportPhone = primarySupportPhone(orderSupportPhones(contactPhone, configPhones));
+  // What the URL asked for (/support?category=…&ride=…, TG-18 point 8), read once in the browser.
+  const [request, setRequest] = useState<SupportReportRequest | null>(null);
+  // The ride the ticket goes with: only once the server showed it is the rider's.
+  const [rideId, setRideId] = useState<string | null>(null);
 
   const STATUS_LABELS: Record<string, string> = {
     open: t('support.status_open', { defaultValue: 'Abierto' }),
@@ -99,6 +94,33 @@ export default function SupportTickets() {
     fetchTickets();
   }, [userId]);
 
+  useEffect(() => {
+    setRequest(readSupportReportRequest(window.location.search));
+  }, []);
+
+  // A link that asks for the form (the safety centre's "Reportar un problema")
+  // opens it with the category, and with the ride when the rider can read it as
+  // theirs. The server checks it again when the ticket is created (00653).
+  useEffect(() => {
+    if (!userId || !request) return;
+    setCategory(request.category);
+    setShowForm(true);
+    if (!request.rideId) return;
+    let cancelled = false;
+    getSupabaseClient()
+      .from('rides')
+      .select('id')
+      .eq('id', request.rideId)
+      .eq('customer_id', userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled && data?.id === request.rideId) setRideId(request.rideId);
+      }, () => { /* without the ride, the ticket still goes */ });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, request]);
+
   async function fetchTickets() {
     if (!userId) return;
     try {
@@ -118,12 +140,14 @@ export default function SupportTickets() {
     try {
       await supportService.createTicket({
         user_id: userId,
+        ...(rideId ? { ride_id: rideId } : {}),
         category,
         subject: subject.trim(),
         description: description.trim(),
       });
       setSubject('');
       setDescription('');
+      setRideId(null);
       setShowForm(false);
       fetchTickets();
     } catch {
@@ -171,7 +195,7 @@ export default function SupportTickets() {
             {t('support.login_prompt', { defaultValue: 'Inicia sesión para ver tus tickets' })}
           </p>
           <Link
-            href="/login?return=/support"
+            href={request ? `/login?return=${encodeURIComponent(`/support${window.location.search}`)}` : '/login?return=/support'}
             style={{
               display: 'inline-block',
               padding: '0.6rem 1.1rem',
@@ -212,23 +236,6 @@ export default function SupportTickets() {
         </button>
       </div>
 
-      {/* WhatsApp with the account's session, as the apps' one-tap button. The
-          e-mail and phone are in the page's contact block, for everyone. */}
-      <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.5rem' }}>
-        {/* Support WhatsApp: the operator on shift when the server names one (00683), else the
-            first number in platform_config (useSupportPhones, 00682), like the one-tap buttons
-            of the apps. */}
-        <a
-          href={supportWhatsAppUrl(supportPhone)}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, padding: '0.9rem 1rem', background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: '0.85rem', textDecoration: 'none', color: 'var(--text-primary)' }}
-        >
-          <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>WhatsApp</span>
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{t('support.contact_whatsapp_desc', { defaultValue: 'Chatea con nuestro equipo' })}</span>
-        </a>
-      </div>
-
       {/* New Ticket Form */}
       {showForm && (
         <form onSubmit={handleSubmit} style={{
@@ -238,6 +245,11 @@ export default function SupportTickets() {
           padding: '1.5rem',
           marginBottom: '2rem',
         }}>
+          {rideId && (
+            <p style={{ margin: '0 0 1rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+              {t('support.ride_attached')}
+            </p>
+          )}
           <div style={{ marginBottom: '1rem' }}>
             <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.25rem', color: 'var(--text-secondary)' }}>
               {t('support.category_label', { defaultValue: 'Categoría' })}
