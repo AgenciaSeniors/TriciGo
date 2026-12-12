@@ -14,12 +14,12 @@
 // ============================================================
 
 import { act, createElement } from 'react';
-import { Text } from 'react-native';
+import { Dimensions, Text } from 'react-native';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -74,6 +74,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 });
 
 import { haversineDistance } from '@tricigo/utils';
+import { tripSheetSnapPoints } from '@/utils/tripSheet';
 import Toast from 'react-native-toast-message';
 import { rideService } from '@tricigo/api';
 import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripView';
@@ -260,6 +261,13 @@ function stepAction(weight: 'primary' | 'secondary'): string | null {
   return document.querySelector(`[data-testid="trip-step-action-${weight}"]`)?.textContent ?? null;
 }
 
+/** The step button's own background: the phase's orange at full weight, none when outlined. */
+function stepActionBackground(weight: 'primary' | 'secondary'): string {
+  const el = document.querySelector(`[data-testid="trip-step-action-${weight}"]`) as HTMLElement | null;
+  if (!el) throw new Error(`No ${weight} step action on screen`);
+  return el.style.backgroundColor;
+}
+
 /** The wait box at the pickup: its rows, by name, so a test can see that none comes or goes. */
 function waitRows(): Record<string, string> {
   const rows: Record<string, string> = {};
@@ -409,6 +417,7 @@ describe('driver trip screen (TG-78)', () => {
     expect(screenText()).not.toContain(tr('trip.finish_button', D));
     expect(stepActions()).toHaveLength(1);
     expect(stepAction('primary')).toContain(tr('trip.action_arrived_destination', D));
+    expect(stepActionBackground('primary')).not.toBe('');
   });
 
   it('once the arrival at the destination is marked: «Llegaste al destino», no navigation and no way to start one', async () => {
@@ -751,6 +760,8 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     expect(stepActions()).toHaveLength(1);
     expect(stepAction('secondary')).toContain(tr('trip.action_en_route', D));
     expect(stepAction('primary')).toBeNull();
+    // Outlined: not a second orange button under the banner's.
+    expect(stepActionBackground('secondary')).toBe('');
   });
 
   it('during the ride with a stop still to make, at the destination: «Ya terminé el viaje» stays', async () => {
@@ -772,7 +783,12 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     await flush();
 
     // The stand-in safe area has no insets: the header is its 8 px top, 44 px buttons and 8 px below.
-    expect(document.querySelector('[data-testid="bottom-sheet"]')?.getAttribute('data-top-inset')).toBe('60');
+    const sheet = document.querySelector('[data-testid="bottom-sheet"]');
+    expect(sheet?.getAttribute('data-top-inset')).toBe('60');
+    // The heights are the ones for this screen: the lowest in pixels, never less than the handle
+    // and the pinned action (tripSheet.test.ts has the 3-button navigation case).
+    expect(JSON.parse(sheet?.getAttribute('data-snap-points') ?? '[]'))
+      .toEqual(tripSheetSnapPoints({ windowH: Dimensions.get('window').height, topInset: 60, bottomInset: 0 }));
   });
 
   it('«Llamar» stays when a later read of the phone fails (point 11)', async () => {
@@ -862,5 +878,31 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     await press(getButton(tr('trip.cancel_trip', D)));
     await waitFor(() => expect(screenText()).toContain(tr('trip.finish_confirm_title', D)), WAIT_MS);
     expect(getButton(tr('trip.finish_cancel_anyway', D))).toBeTruthy();
+  });
+
+  it('a passenger who says the ride did not end: the banner stays, the only way back to that answer', async () => {
+    // A wallet ride: driver_finish_ride asks the passenger, who says no (00697). On the phone that
+    // answer can also come by the hidden 30 s check, without a toast.
+    backend.onPath('/rest/v1/rpc/driver_finish_ride_versioned', () => json({ error: 'rider_rejected' }));
+    useLocationStore.setState({ ...westOf(DROPOFF, 30), heading: null });
+    useDriverRideStore.setState({
+      activeTrip: ride('in_progress', { payment_method: 'tricicoin', pickup_at: new Date().toISOString() }),
+    });
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(getButton(tr('trip.cancel_trip', D))).toBeTruthy(), WAIT_MS);
+    expect(screenText()).not.toContain(tr('trip.finish_banner_title', D));
+
+    await press(getButton(tr('trip.cancel_trip', D)));
+    await waitFor(() => expect(getButton(tr('trip.finish_confirm_yes', D))).toBeTruthy(), WAIT_MS);
+    await press(getButton(tr('trip.finish_confirm_yes', D)));
+    await waitFor(() => expect(screenText()).toContain(tr('trip.finish_rejected_title', D)), WAIT_MS);
+    await press(getButton(tr('trip.finish_back', D)));
+    await endModalAnimations();
+    await flush();
+
+    // Back on the trip: the banner leads, and «Llegué al destino» steps back.
+    expect(screenText()).toContain(tr('trip.finish_banner_title', D));
+    expect(stepAction('secondary')).toContain(tr('trip.action_arrived_destination', D));
+    expect(stepAction('primary')).toBeNull();
   });
 });

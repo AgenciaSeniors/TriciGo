@@ -8,13 +8,15 @@ import { ScrollView, View } from 'react-native';
 // The real footer moves with a Reanimated shared value; nothing moves here.
 export type BottomSheetFooterProps = { animatedFooterPosition: { value: number } };
 
-// Only children, the footer and the top inset matter here; the sheet's other props
-// (snapPoints, index...) are ignored. The top inset (where the sheet stops when pulled
-// up) shows as data-top-inset on the sheet, for a test to read.
+// Only children, the footer, the top inset and the snap points matter here; the sheet's
+// other props (index...) are ignored. The top inset (where the sheet stops when pulled up)
+// and the snap points show as data-top-inset and data-snap-points (JSON) on the sheet, for a
+// test to read.
 type Props = {
   children?: React.ReactNode;
   footerComponent?: React.ComponentType<BottomSheetFooterProps>;
   topInset?: number;
+  snapPoints?: (number | string)[];
 };
 
 const FOOTER_POSITION = { value: 0 };
@@ -22,7 +24,7 @@ const FOOTER_POSITION = { value: 0 };
 const noop = () => undefined;
 
 const BottomSheet = forwardRef<unknown, Props>(function BottomSheet(
-  { children, footerComponent: Footer, topInset },
+  { children, footerComponent: Footer, topInset, snapPoints },
   ref,
 ) {
   useImperativeHandle(ref, () => ({
@@ -34,7 +36,7 @@ const BottomSheet = forwardRef<unknown, Props>(function BottomSheet(
     forceClose: noop,
   }));
   return (
-    <View testID="bottom-sheet" {...({ dataSet: { topInset: String(topInset ?? 0) } } as object)}>
+    <View testID="bottom-sheet" {...({ dataSet: { topInset: String(topInset ?? 0), snapPoints: JSON.stringify(snapPoints ?? []) } } as object)}>
       {children}
       {Footer ? <Footer animatedFooterPosition={FOOTER_POSITION} /> : null}
     </View>

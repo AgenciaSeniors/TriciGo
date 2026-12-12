@@ -23,7 +23,7 @@
  * Microcopy unification + redundancy trim land in PR-C.
  */
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Pressable, Linking, Alert, Animated, Platform, Modal } from 'react-native';
+import { View, Pressable, Linking, Alert, Animated, Platform, Modal, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
@@ -101,7 +101,8 @@ import { TripActionToolbar } from './trip/TripActionToolbar';
 import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
-import { showFinishBanner, stepEmphasis } from '@/utils/tripStep';
+import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
+import { tripSheetSnapPoints } from '@/utils/tripSheet';
 import type { RideStatus } from '@tricigo/types';
 
 /**
@@ -736,9 +737,12 @@ export function DriverTripView() {
     }
   }, [farPinOpen, activeTripStatus, withinArrivalRadius]);
 
-  // The sheet stops under the floating header (TG-96 point 12).
+  // The sheet stops under the floating header (TG-96 point 12), and its lowest height still
+  // holds the handle and the pinned step action (tripSheetSnapPoints).
   const insets = useSafeAreaInsets();
+  const { height: windowH } = useWindowDimensions();
   const sheetTopInset = insets.top + FLOATING_HEADER_H;
+  const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom });
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
 
@@ -896,12 +900,15 @@ export function DriverTripView() {
   const farPinDistanceM = etaLeg === 'dropoff' && legProgress ? legProgress.distanceM : null;
 
   // One notice and one main button per step (TG-96 point 8, from TG-108). «Ya terminé el
-  // viaje» shows where the app is behind the ride; then it leads and the step's button steps
-  // back. During the ride without stops, the step's «Llegué al destino» is the one action.
+  // viaje» shows where the app is behind the ride, while the passenger has not answered, and near
+  // the destination once the finish came back with an answer to see (a «no» can come by the hidden
+  // check, with no toast); then it leads and the step's button steps back. During the ride without
+  // stops, «Llegué al destino» is the one action.
   const finishBannerShown = showFinishBanner({
     status: activeTrip.status,
     offerFinish,
     awaitingRider: finishRide.phase === 'awaiting_rider',
+    finishAnswered: finishHasAnswer(finishRide.phase),
     pendingStop: !!nextWaypoint,
   });
   const emphasis = stepEmphasis({ finishBannerShown });
@@ -920,12 +927,10 @@ export function DriverTripView() {
           title={actionLabel}
           size="lg"
           fullWidth
-          variant={emphasis === 'primary' ? 'primary' : 'outline'}
-          forceDark={emphasis === 'secondary'}
+          {...stepButtonLook(emphasis, actionButtonColor)}
           onPress={debouncedAdvanceStatus}
           loading={isAdvancing}
           disabled={isAdvancing || finishRide.busy}
-          style={emphasis === 'primary' ? { backgroundColor: actionButtonColor, minHeight: 56 } : { minHeight: 56 }}
         />
       </Animated.View>
     ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
@@ -947,8 +952,7 @@ export function DriverTripView() {
         title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order })}
         size="lg"
         fullWidth
-        variant={emphasis === 'primary' ? 'primary' : 'outline'}
-        forceDark={emphasis === 'secondary'}
+        {...stepButtonLook(emphasis)}
         onPress={handleDepartFromWaypoint}
         loading={waypointLoading === nextWaypoint.id}
       />
@@ -961,8 +965,10 @@ export function DriverTripView() {
       // gave only ~45% of the viewport to the map — too cramped on
       // mid-range Pixels. New: ['20%', '38%', '90%'] @ index 1 (38%)
       // recovers ~135px of map. The 90% snap is preserved for chat /
-      // detailed actions when the driver pulls up.
-      snapPoints={['20%', '38%', '90%']}
+      // detailed actions when the driver pulls up. The percentages are of
+      // the height under the header (topInset), and the lowest one never
+      // less than the handle and the pinned action (tripSheetSnapPoints).
+      snapPoints={sheetSnapPoints}
       initialIndex={1}
       theme="dark"
       scrollable
@@ -1153,8 +1159,8 @@ export function DriverTripView() {
       ) : null}
 
       {/* «Ya terminé el viaje»: at the destination on an earlier step, or during the ride with
-          a stop pending; while the passenger has not answered, a way back to the sheet even
-          away from the destination (showFinishBanner). */}
+          a stop pending, or once the finish came back with an answer to see; while the passenger
+          has not answered, a way back to the sheet even away from the destination (showFinishBanner). */}
       {finishBannerShown && (
         <FinishRideBanner onPress={() => openFinish(false)} disabled={isAdvancing || finishRide.busy} />
       )}
