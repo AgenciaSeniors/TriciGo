@@ -1,5 +1,7 @@
 # Security Remediation Tracking
 
+> **Revisado el 2026-12-12 contra `origin/master`.** Las secciones de mayo (Ola 1, Ola 2, pre-flight) quedan como historia: esas migraciones se aplicaron el 2026-05-23. El estado de hoy de cada pendiente está en «Estado al 2026-12-12», más abajo. Los IDs de hallazgo (DRV-, CLI-, ADM-, WEB-, CC-, ADV-) remiten a los reportes privados de auditoría, que no están en el repo; donde el estado depende de esos reportes, dice «sin verificar».
+
 Estado del programa de remediación de seguridad iniciado tras la auditoría completa de 2026-05-23. La auditoría identificó **65 findings + 11 advisors cross-cutting** distribuidos en las 4 apps (Client, Driver, Admin, Web) y trazó 3 kill chains críticos.
 
 Los reportes detallados de auditoría (`SECURITY_AUDIT_*.md`) están **gitignored** porque contienen mapas de superficie de ataque y PoCs conceptuales. Compartir solo por canal privado. Este documento es el público (commiteado) que trackea el estado de los fixes.
@@ -43,13 +45,13 @@ Los reportes detallados de auditoría (`SECURITY_AUDIT_*.md`) están **gitignore
 | 00296 | `storage_hardening.sql` | CLI-020 + DRV-005 — avatars policy + MIME trigger |
 | 00297 | `auth_revocations_and_audit_users.sql` | CC-01 + ADM-012 — auth_revocations infra + audit_users trigger |
 
-**Próxima migración libre: 00298.**
+La numeración de migraciones no se toma de acá: ver `CLAUDE.md`, § «Pre-flight para elegir número de migración».
 
 ---
 
-## Pre-flight queries antes de aplicar a producción
+## Pre-flight queries (historia, ya corridas el 2026-05-23)
 
-Correr **en orden** antes del `supabase db push` o pipeline equivalente:
+Se corrieron antes de aplicar las migraciones 00287 a 00298. No hace falta volver a correrlas. Quedan como ejemplo:
 
 ```sql
 -- 1) Pre-merge PR #170 (ADM-001/002): asegurar ≥1 super_admin
@@ -75,7 +77,9 @@ SELECT * FROM cron.job WHERE jobname = 'cleanup_auth_revocations';
 
 ---
 
-## Backlog — pendientes para sesiones futuras
+## Backlog de mayo (historia)
+
+La tabla original, tal como se escribió en mayo. El estado de cada fila está en «Estado al 2026-12-12».
 
 ### Ola 2 — diferidos del scope original (3 PRs)
 
@@ -113,7 +117,49 @@ SELECT * FROM cron.job WHERE jobname = 'cleanup_auth_revocations';
 
 ---
 
-## Métricas — postura de seguridad
+## Estado al 2026-12-12
+
+Estado de cada pendiente del backlog de mayo, comprobado contra el código y `CLAUDE.md`.
+
+| Pendiente | Estado | Dónde |
+|---|---|---|
+| PR-09: dinero desde el panel | **Hecho en buena parte.** El panel mueve dinero solo por funciones del servidor con rastro en `admin_actions` (00627); `admin_adjust_wallet` no deja ajustar la billetera propia; un operador propone un reembolso y solo un admin lo paga (00673). Sin verificar: el tope por monto y la idempotencia de `admin_adjust_wallet` que pedía el reporte | `CLAUDE.md`, § «Panel admin: middleware, dinero y notificaciones» y § «Rol `operator`» |
+| PR-10: encabezados de la web | **Hecho en la web:** CSP, HSTS y `Permissions-Policy` en `apps/web/next.config.ts`; HTML del blog saneado (`apps/web/src/lib/sanitize.ts`). El panel tiene HSTS y `Permissions-Policy` (`apps/admin/next.config.ts`). Pendiente: revisar el resto de los encabezados del panel en una tarea propia | |
+| PR-12: funciones SECURITY DEFINER que un cliente puede llamar | **Hecho, en varias tandas:** 00531 y 00591, 00608, 00610, 00630 y 00654. Las que quedan abiertas a propósito están listadas con su motivo | `CLAUDE.md`, § «Una función SECURITY DEFINER se salta la RLS de la tabla que lee» |
+| CC-02: límites del código de login | **Hecho:** topes por número cada 10 minutos y por día, comprobaciones fallidas por día compartidas entre login y vincular teléfono (2026-10-09), espera de 60 s e interruptor de pausa (00705) | `CLAUDE.md`, § «Códigos de login» y § «Freno de SMS de login» |
+| Limpieza de `auth_revocations` | **Arreglada** en 00594: el cron fallaba cada noche. Desde 00596 un vigilante avisa cuando un cron SQL falla seguido | `CLAUDE.md`, § «Trampa plpgsql: `DELETE/UPDATE … RETURNING … INTO`» |
+| Usar `is_session_revoked()` en las políticas de escritura | **Pendiente.** Ninguna política la usa (solo aparece en 00297). Bloquear una cuenta ya cierra sus sesiones por otro camino (00629) | |
+| Selfie KYC con un proveedor real (opción A) | **Pendiente.** La revisión del conductor sigue siendo manual en el panel | |
+| Pruebas reales de RLS y triggers (pgTAP) | **Resuelto de otra forma:** cada migración nueva trae un ensayo en `supabase/tests/<número>/` que corre en Postgres 17 con PostGIS, y la CI lo exige (`Migration rehearsal`) | `supabase/tests/README.md` |
+| Ola 3 (PR-13 a PR-16) y Ola 4 (PR-17, PR-18) | **Sin verificar** fila por fila: los IDs remiten a los reportes privados. Mucho de lo que cubrían se cerró en los barridos de la lista de abajo | |
+
+### Endurecimiento posterior a mayo
+
+Arreglos de seguridad que entraron después, cada uno con su migración, su ensayo y su sección en `CLAUDE.md`. No es una lista completa; para el detalle, busca el número de migración en `CLAUDE.md`.
+
+- Escrituras de clientes que decidían dinero, estado o una revisión: 00605, 00607, 00612, 00631, 00634, 00653, 00655, 00659.
+- Dinero y pagos solo por el servidor: 00591, 00627, 00639.
+- Bloquear cuentas y quién escribe el rol: 00629, 00661.
+- Teléfono confirmado como única prueba de quién es dueño de un número: 00598, 00599, 00658.
+- Lecturas de datos de otras personas (posiciones, reseñas, vehículos): 00644, 00645.
+- Correos solo a direcciones probadas y texto ajeno escapado en HTML: 00635, 00646.
+- Eliminar una cuenta en una sola transacción: 00657.
+- Archivos de conductores que no se pueden reemplazar después de la revisión: 00709.
+- Revisión de dependencias y fijado de la cadena de CI: `CLAUDE.md`, § «Dependencias con vulnerabilidades conocidas» y § «Cadena de suministro de CI».
+
+## Cómo se agrega hoy un arreglo de seguridad
+
+El patrón de mayo de abajo quedó reemplazado por el método general del repo (`CLAUDE.md`, § «Método de trabajo y revisión de PRs»):
+
+1. Rama y worktree propios desde `origin/master`, y plan en `docs/superpowers/plans/`. Un plan que toca dinero, despacho o acceso pasa por `cross-plan-tricigo`.
+2. La migración trae su ensayo, que tiene que fallar sin ella y pasar con ella (`supabase/tests/README.md`).
+3. `pnpm review:areas`, los revisores de cada zona y la revisión cruzada, que deja la línea `Cross-review:` en el PR.
+4. El PR no describe el ataque paso a paso ni trae PoCs: el repo fue público y su historia hay que darla por leída. Lo sensible va por canal privado.
+5. Merge y aplicación en producción, cada uno con el OK de Eduardo.
+
+---
+
+## Métricas de mayo (historia)
 
 ### Antes (auditoría 2026-05-23)
 
@@ -137,9 +183,9 @@ SELECT * FROM cron.job WHERE jobname = 'cleanup_auth_revocations';
 
 ---
 
-## Cómo agregar una nueva PR de seguridad
+## Cómo se agregaba una PR de seguridad en mayo (historia)
 
-Patrón establecido en Ola 1 y Ola 2 esta sesión:
+Patrón de Ola 1 y Ola 2, reemplazado por la sección «Cómo se agrega hoy un arreglo de seguridad»:
 
 1. **Branch desde `origin/master` fresh**: `git checkout -b claude/security/<descripción> origin/master`
 2. **Identificar tabla/RPC afectado** y leer la migración más reciente como base
@@ -179,14 +225,14 @@ Alternativa más limpia (no usada esta sesión): aplicar via Supabase Dashboard 
 
 ---
 
-## Última actualización
+## Cierre de la sesión de mayo (historia)
 
 **2026-05-23 sesión completa de auditoría + remediación + aplicación** — Programa cerrado al 100% de scope original (Ola 1 P0 + Ola 2 P1 parcial):
 
 ### Estado final
 
 - ✅ **11 PRs mergeados a master**: #167, #168, #170, #171, #172, #173, #174, #175, #176, #177, #178
-- ✅ **12 migraciones aplicadas en prod** (Supabase project `lqaufszburqvlslpcuac`):
+- ✅ **12 migraciones aplicadas en prod**:
   - 00287-00297 vía `mcp__apply_migration`
   - 00298 / CLI-020 vía `mcp__execute_sql` (storage.objects policy) + formalización repo en PR #178
 - ✅ **Pre-flight queries verificadas antes de aplicar**:
@@ -206,4 +252,4 @@ Alternativa más limpia (no usada esta sesión): aplicar via Supabase Dashboard 
 
 ### Próxima actualización
 
-Cuando la siguiente sesión agarre PR-09 (admin financial hardening), PR-10 (web CSP), PR-12 (142 SECDEF anon audit), o cualquier follow-up del backlog documentado arriba.
+Cuando cambie el estado de una fila de «Estado al 2026-12-12», actualízala en el mismo PR.
