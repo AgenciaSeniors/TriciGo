@@ -361,6 +361,22 @@ export const driverService = {
   },
 
   /**
+   * Whether the server takes bicycles: 00748, the last of the three TG-4 migrations, adds
+   * driver_profiles.cargo_only. Before it, a bicycle chosen in the app fails when the vehicle is
+   * saved, after the driver uploaded his documents. Any error answers false: the option stays off.
+   */
+  async isBicycleSupported(): Promise<boolean> {
+    try {
+      const { error } = await getSupabaseClient().from('driver_profiles').select('cargo_only').limit(0);
+      if (error) logger.info(`[driver.service] bicycles not available yet: ${error.code ?? ''} ${error.message}`);
+      return !error;
+    } catch (err) {
+      logger.info(`[driver.service] bicycle support check failed: ${String(err)}`);
+      return false;
+    }
+  },
+
+  /**
    * The vehicle chosen during sign-up, before the vehicle row exists: the follow-up of an unfinished
    * sign-up must not ask a cyclist for a license (00748). Best effort, it never blocks the form.
    */

@@ -10,7 +10,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { Animated } from 'react-native';
-import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { router } from 'expo-router';
+import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { HomeBottomSheet, type HomeBottomSheetProps } from '@/components/HomeBottomSheet';
 
@@ -78,5 +79,14 @@ describe('driver home: online without a position (TG-77)', () => {
   it('shows nothing while off shift', async () => {
     await renderScreen(Sheet, sheetProps({ isOnline: false, locationMissing: 'missing' }));
     expect(screenText()).not.toContain(tr('home.location_unavailable_title', { ns: 'driver' }));
+  });
+});
+
+// TG-4: a driver whose vehicle takes no cargo is pointed at the screen that turns deliveries on.
+describe('driver home: rides only', () => {
+  it('opens the cargo settings, where deliveries are turned on', async () => {
+    await renderScreen(Sheet, sheetProps({ isOnline: false, deliveryMode: 'rides' }));
+    await press(getByText(tr('home.delivery_mode_rides_only', { ns: 'driver' })));
+    expect(router.push).toHaveBeenCalledWith('/profile/cargo-settings');
   });
 });

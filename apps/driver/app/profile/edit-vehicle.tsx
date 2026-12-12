@@ -27,6 +27,7 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
+import { useBicycleSupported } from '@/hooks/useBicycleSupported';
 import type { VehicleType, DocumentType } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'edit-vehicle-photo';
@@ -118,6 +119,11 @@ export default function EditVehicleScreen() {
   // Vehicle fields
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [vehicleType, setVehicleType] = useState<VehicleType | null>(null);
+  // TG-4: the bicycle only once the server takes it (00748), or when it is already the vehicle.
+  const bicycleSupported = useBicycleSupported();
+  const vehicleChoices = VEHICLE_CONFIGS.filter(
+    (c) => c.vehicleType !== 'bicicleta' || bicycleSupported === true || savedRef.current?.type === 'bicicleta',
+  );
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
   const [year, setYear] = useState('');
@@ -423,7 +429,7 @@ export default function EditVehicleScreen() {
                 </Text>
               </View>
               <View className="flex-row flex-wrap gap-3">
-                {VEHICLE_CONFIGS.map((config) => {
+                {vehicleChoices.map((config) => {
                   const isSelected = vehicleType === config.vehicleType;
                   return (
                     <Pressable

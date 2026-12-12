@@ -398,6 +398,8 @@ export default function BookPage() {
   });
 
   /* ─── Fetch nearby vehicles when pickup changes ─── */
+  // TG-4: find_nearby_vehicles leaves bicycles out unless asked for them, so a bicycle delivery asks.
+  const mapBicycles = serviceType === 'mensajeria' && deliveryVehicle === 'bicicleta_envio';
   useEffect(() => {
     if (!pickup) {
       setNearbyVehicles([]);
@@ -413,7 +415,7 @@ export default function BookPage() {
         const vehicles = await nearbyService.findNearbyVehicles({
           lat: pickup!.latitude,
           lng: pickup!.longitude,
-          vehicleType: null,
+          vehicleType: mapBicycles ? 'bicicleta' : null,
           // Match the mobile client's useNearbyVehicles (5km / 30) for parity.
           radiusM: 5000,
           limit: 30,
@@ -430,7 +432,8 @@ export default function BookPage() {
           }
         }
 
-        const closestPerType = (['triciclo', 'moto', 'auto', 'confort'] as VehicleType[])
+        const etaTypes: VehicleType[] = mapBicycles ? ['bicicleta'] : ['triciclo', 'moto', 'auto', 'confort'];
+        const closestPerType = etaTypes
           .map((vt) => typeGroups[vt])
           .filter(Boolean) as NearbyVehicle[];
 
@@ -446,7 +449,7 @@ export default function BookPage() {
             };
             const newEtas: Record<VehicleType, number | null> = { triciclo: null, moto: null, auto: null, confort: null, bicicleta: null };
             let idx = 0;
-            for (const vt of ['triciclo', 'moto', 'auto', 'confort'] as VehicleType[]) {
+            for (const vt of etaTypes) {
               if (typeGroups[vt]) {
                 const etaResult = etas[idx];
                 if (etaResult) {
@@ -474,7 +477,7 @@ export default function BookPage() {
 
     fetchVehicles();
     return () => { cancelled = true; };
-  }, [pickup]);
+  }, [pickup, mapBicycles]);
 
   /* ─── Reverse geocode map center for center pin ─── */
   useEffect(() => {

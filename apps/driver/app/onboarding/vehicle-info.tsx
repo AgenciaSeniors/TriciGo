@@ -24,6 +24,7 @@ import { driverService } from '@tricigo/api';
 import { BICYCLE_MAX_WEIGHT_KG, isValidPlateNumber, isValidVehicleYear, sanitizeText, vehicleNeedsPlate, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
+import { useBicycleSupported } from '@/hooks/useBicycleSupported';
 
 function useSteps() {
   const { t } = useTranslation('driver');
@@ -136,6 +137,16 @@ export default function VehicleInfoScreen() {
       }
     })(),
   );
+  // TG-4: the bicycle only once the server takes it (00748). A draft that chose it before goes back
+  // to choosing, so the driver does not upload documents for a vehicle the server refuses.
+  const bicycleSupported = useBicycleSupported();
+  const vehicleChoices = VEHICLE_CONFIGS.filter((c) => c.vehicleType !== 'bicicleta' || bicycleSupported === true);
+  useEffect(() => {
+    if (bicycleSupported !== false || selectedSlug !== 'bicicleta_envio') return;
+    setSelectedSlug(null);
+    const draft = useOnboardingStore.getState().vehicle;
+    setVehicle({ ...draft, type: null, service_type_slug: undefined });
+  }, [bicycleSupported, selectedSlug, setVehicle]);
   const selectedConfig = VEHICLE_CONFIGS.find((c) => c.serviceSlug === selectedSlug) || null;
   const vehicleType = selectedConfig?.vehicleType || null;
 
@@ -296,7 +307,7 @@ export default function VehicleInfoScreen() {
             {/* Vehicle type cards — 2x2 grid */}
             <AnimatedCard delay={100} duration={400}>
               <View ref={fieldRef('type')} collapsable={false} className="flex-row flex-wrap gap-3 mb-5">
-                {VEHICLE_CONFIGS.map((config) => {
+                {vehicleChoices.map((config) => {
                   const isSelected = selectedSlug === config.serviceSlug;
                   return (
                     <Pressable

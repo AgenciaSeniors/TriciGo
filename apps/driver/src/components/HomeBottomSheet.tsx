@@ -554,7 +554,7 @@ function SheetContent({
       saving={!!deliveryModeSaving}
       palette={palette}
       onChange={(on) => onSetDeliveriesOnly?.(on)}
-      onOpenCargoSettings={() => router.push('/profile/vehicle')}
+      onOpenCargoSettings={() => router.push('/profile/cargo-settings')}
     />
   ) : null;
   const onlyDeliveries = deliveryMode === 'deliveries' || deliveryMode === 'bicycle';

@@ -120,6 +120,23 @@ describe('web /book, the bicycle', () => {
     await typeInto(getField('0.5'), '16');
     await waitFor(() => expect(isDisabled(vehicleButton('Bicicleta'))).toBe(true), WAIT_MS);
   });
+
+  it('asks the map for nearby bicycles once the bicycle is chosen', async () => {
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({
+      pickup: { label: 'El Capitolio', address: 'Paseo del Prado', latitude: 23.1352, longitude: -82.3597 },
+    }));
+    bicycleOpenTo('true', false);
+    await renderScreen(BookPage);
+    const nearbyTypes = () => backend.requests
+      .filter((r) => r.path.endsWith('/rpc/find_nearby_vehicles'))
+      .map((r) => (r.body as { p_vehicle_type?: string | null } | null)?.p_vehicle_type ?? null);
+    await waitFor(() => expect(nearbyTypes()).toContain(null), WAIT_MS);
+    await waitFor(() => vehicleButton('Bicicleta'), WAIT_MS);
+    await typeInto(getField('0.5'), '5');
+    await waitFor(() => expect(isDisabled(vehicleButton('Bicicleta'))).toBe(false), WAIT_MS);
+    await press(vehicleButton('Bicicleta'));
+    await waitFor(() => expect(nearbyTypes()).toContain('bicicleta'), WAIT_MS);
+  });
 });
 
 describe('web /book, delivery vehicles', () => {
