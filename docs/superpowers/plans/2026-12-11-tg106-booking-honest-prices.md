@@ -157,3 +157,34 @@ Work id `tg106-booking-plan` (Codex, `cross-plan-tricigo`).
   - P1-01: the share amount used a fixed 7 %, while 00559 reads `shared_ride_discount_per_seat_pct` and the triciclo's `max_passengers`. Fixed: `shareRideDiscount` mirrors 00559, `getShareRideTerms()` reads both, and terms that cannot be read show no amount and subtract nothing.
   - P1-02: the 60 % cap left part of the fitted box under a tall delivery sheet. Fixed: the padding comes from the sheet's real top (keyboard included), the camera holds when the band left is under 120 pt, and the delivery sheet leaves that band.
 - **Round 2: FIX_CONFIRMADO**, no reservations. Codex ran the current booking suites (65 tests) and the geometry and discount calculations for the reviewer's cases.
+
+## Code review
+
+**Zone reviewers** (access, dispatch, money; read-only, before the cross-review). Fixed in `2b2a869d`, each with a test that fails with the fix undone:
+
+- A carried code that was also the signup promotion's code looped `validate_promo_code` on a delivery or a company ride: the signup effect cleared the result and the carried one validated it again. The carried effect now leaves the signup code to its own effect and follows its rule (a passenger ride the rider pays). It only validates, never clears.
+- A carried code was applied without a tap to a delivery or a company ride. Now it stays in the field there.
+- "Cambiar a Moto" after a cold start restored the default draft, and the default vehicle replaced the Moto. Now the Moto is marked as the rider's choice.
+- The store's Triciclo could be requested before the default was decided, and the selection then moved. The default is now decided as soon as it can no longer change (`decideDefaultService`), once per trip and number of people (the 60 s refresh never moves it). Until then the button prices nothing.
+- A code was carried after `ride_already_closed` even when the ride had completed. Now only when it closed `canceled`.
+- The watcher could reset the draft after the rider's own cancel had carried the code. It checks the ride again after its second answer.
+- Both on master already:
+  - changing a delivery's vehicle kept a discount priced on the previous vehicle;
+  - "Aplicar" on a delivery without a vehicle priced the code on the flat mensajería fare.
+- Smaller fixes:
+  - a share setting of 0 or less, or a capacity under 2, gives no terms;
+  - the code and share lines use the payment currency;
+  - `getInsuranceConfig` gets its doc comment back;
+  - the api test now checks the key and slug it reads.
+
+Left on purpose: `ReviewingView` still has a 7 % default (nothing sets `flowStep: 'reviewing'`), and the web `/book` (out of scope).
+
+**Cross-review** (`cross-review-tricigo`, work id `tg106-booking`, Codex reviewing):
+
+- **Round 1: BLOQUEADO.** P1-01: the button checked only the trip, while the default was decided per trip and number of people. So a Moto chosen automatically for one person stayed requestable for two while the vehicles that fit were being priced again. And with no priced vehicle that fits, the Moto was kept and the decision recorded.
+- **Fix, in `94116915`:** `defaultSelectionState` returns `ready`, `wait` or `no_fit`.
+  - The rider's own choice is always `ready`.
+  - An automatic choice is `ready` only once it is decided for this trip and these people, and everyone fits.
+  - `wait` shows "Calculando...".
+  - `no_fit` offers "Reintentar", and is not recorded as a decision.
+- **Round 2: FIX_CONFIRMADO.**
