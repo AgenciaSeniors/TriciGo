@@ -9,6 +9,9 @@ export * from './geo';
 export * from './navigation';
 export * from './fareCalculator';
 export * from './farePresentation';
+export * from './discountCover';
+export * from './ridePayment';
+export * from './serverRounding';
 export * from './ledger';
 export * from './signupPromo';
 export { initAnalytics, trackEvent, identifyUser, resetAnalytics } from './analytics';
@@ -150,8 +153,8 @@ export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
 export { isVersionOutdated } from './version';
-export { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M } from './finishRide';
-export type { FinishRideOfferInput, FinishRideRequestState } from './finishRide';
+export { shouldOfferFinishRide, isFinishAwaitingRider, FINISH_RIDE_RADIUS_M, finishCashFallbackApplies, FINISH_CASH_FALLBACK_AFTER_S } from './finishRide';
+export type { FinishRideOfferInput, FinishRideRequestState, FinishCashFallbackInput } from './finishRide';
 export { shouldReportAppOpen, APP_OPEN_REPORT_INTERVAL_MS } from './appOpen';
 export type { AppOpenReport } from './appOpen';
 export { OVERLAY_PROMPT_COOLDOWN_MS, isXiaomiFamily, isPromptDue, nextOverlayStep } from './overlayPermission';
@@ -239,6 +242,7 @@ export {
   equalSplitSharePct,
   splitAmountTrc,
   requesterShareTrc,
+  isChargedSplit,
   canInviteToSplit,
   completedSplitBreakdown,
 } from './fareSplit';

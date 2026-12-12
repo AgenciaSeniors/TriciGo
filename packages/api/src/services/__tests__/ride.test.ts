@@ -3732,3 +3732,68 @@ describe('rideService.getReceiptData — plate of the ride vehicle (00713)', () 
     expect(await passengerPlate()).toBeNull();
   });
 });
+
+describe("rideService.getReceiptData — the driver's receipt counts the discount cover (TG-109)", () => {
+  // A 2,600 ride with a 650 promo: the rider pays 1,950, the commission is 293, and the server
+  // paid the driver 553 so the ride leaves 2,210, what it would have left without the discount.
+  const ride = {
+    id: UUID.RIDE_1, status: 'completed', customer_id: UUID.USER_1, driver_id: UUID.DRIVER_1, service_type: 'triciclo_basico',
+    payment_method: 'cash', pickup_address: 'A', dropoff_address: 'B', final_fare_cup: 1950,
+    estimated_fare_cup: 2600, final_fare_trc: 1950, estimated_fare_trc: 2600, discount_amount_cup: 650,
+    shared_ride_discount_cup: 0, promo_code_id: 'p0000000-0000-4000-8000-000000000001', partner_discount_cup: 0,
+    surge_multiplier: 1, tip_amount: 0, exchange_rate_usd_cup: null, actual_distance_m: 3000,
+    estimated_distance_m: 3000, actual_duration_s: 600, estimated_duration_s: 600,
+    completed_at: '2026-12-10T12:00:00Z', created_at: '2026-12-10T11:40:00Z',
+  };
+
+  function wire(rideRow: Record<string, unknown>, ledger: { data: unknown; error: unknown }) {
+    const rideChain = createMockQueryChain({ data: rideRow, error: null });
+    const snapChain = createMockQueryChain({ data: { commission_rate: 0.15, commission_amount: 293 }, error: null });
+    const ledgerChain = createMockQueryChain(ledger);
+    const emptyChain = createMockQueryChain({ data: null, error: null });
+    mockFrom.mockImplementation(((table: string) => {
+      if (table === 'rides') return rideChain;
+      if (table === 'ride_pricing_snapshots') return snapChain;
+      if (table === 'ledger_transactions') return ledgerChain;
+      return emptyChain;
+    }) as never);
+    return { ledgerChain };
+  }
+
+  afterEach(() => {
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  it("adds what the server paid, read from the ride's cover transaction", async () => {
+    const { ledgerChain } = wire(ride, {
+      data: [{ idempotency_key: `promo_subsidy:${UUID.RIDE_1}`, ledger_entries: [{ amount: 553 }] }],
+      error: null,
+    });
+
+    const data = await rideService.getReceiptData(UUID.RIDE_1, 'driver');
+
+    assert(data.variant === 'driver');
+    expect(data.discountCoverCup).toBe(553);
+    expect(data.netCup).toBe(1950 - 293 + 553);
+    expect(ledgerChain.in).toHaveBeenCalledWith('idempotency_key', [`promo_subsidy:${UUID.RIDE_1}`]);
+  });
+
+  it('a ride with no covered discount reads no ledger and adds nothing', async () => {
+    const { ledgerChain } = wire(
+      { ...ride, final_fare_cup: 2600, discount_amount_cup: 0, promo_code_id: null },
+      { data: [], error: null },
+    );
+
+    const data = await rideService.getReceiptData(UUID.RIDE_1, 'driver');
+
+    assert(data.variant === 'driver');
+    expect(data.discountCoverCup).toBe(0);
+    expect(data.netCup).toBe(2600 - 293);
+    expect(ledgerChain.in).not.toHaveBeenCalled();
+  });
+
+  it('fails rather than print a net without the cover when the ledger cannot be read', async () => {
+    wire(ride, { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    await expect(rideService.getReceiptData(UUID.RIDE_1, 'driver')).rejects.toMatchObject({ code: '57014' });
+  });
+});

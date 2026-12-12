@@ -28,6 +28,7 @@ export { serverNowMs, serverClockOffsetMs, installServerClock } from './serverCl
 export { completeAuthCallback } from './authCallback';
 export type { AuthCallbackHooks, AuthCallbackOutcome } from './authCallback';
 export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-upload';
+export { fetchDiscountCovers, attachDiscountCovers } from './services/_discount-cover';
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
 export { incidentService } from './services/incident.service';

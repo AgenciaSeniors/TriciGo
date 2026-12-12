@@ -336,7 +336,8 @@
     "finish_button": "Ya terminé el viaje",
     "finish_confirm_title": "¿Terminaste el viaje?",
     "finish_confirm_amount": "Precio acordado",
-    "finish_confirm_note": "Se cobra el precio acordado, sin espera. El pasajero recibe su recibo.",
+    "finish_confirm_note": "Se cobra el precio acordado; si marcaste tu llegada a la recogida y esperaste, también la espera. El pasajero recibe su recibo.",
+    "finish_confirm_rider_confirms": "Antes de cobrarse, el pasajero tiene que confirmar en su app que el viaje terminó.",
     "finish_confirm_yes": "Sí, terminar y cobrar",
     "finish_confirm_no": "Todavía no",
     "finish_cancel_anyway": "No, cancelar igual",
@@ -400,7 +401,8 @@
     "rider_confirmed_arrival_title": "Pasajero confirmó",
     "rider_confirmed_arrival_sub_pickup": "Toca \"Llegué al pasajero\" de nuevo para avanzar",
     "rider_confirmed_arrival_sub_destination": "Toca \"Llegué al destino\" para completar",
-    "low_gps_warning": "GPS limitado — la tarifa se ajustará automáticamente",
+    "low_gps_title": "GPS limitado",
+    "low_gps_fare": "La tarifa quedó en {{amount}}",
     "complete_queued_offline": "Sin conexión — el viaje se finalizará y cobrará al reconectar",
     "awaiting_rider_confirm": "Esperando al pasajero",
     "awaiting_rider_confirm_sub": "Estás a {{distance}}m. Le pedimos al pasajero que confirme.",
@@ -1391,5 +1393,20 @@
   },
   "requests": {
     "expired": "Oferta expirada"
+  },
+  "trip_payment": {
+    "cash": "Cobras en efectivo",
+    "commission": "Comisión",
+    "net": "Te quedan",
+    "approx_spoken": "unos {{amount}}",
+    "note_cash": "La comisión sale de tu crédito TriciCoin.",
+    "note_tricicoin": "Paga con su saldo TriciCoin: no le cobres. Si no le alcanza, al finalizar te decimos cuánto cobrar en efectivo.",
+    "note_tricicoin_closed": "Pagó con su saldo TriciCoin: no le cobres.",
+    "note_mixed": "El resto, {{amount}}, lo paga con su saldo.",
+    "note_mixed_closed": "El resto, {{amount}}, lo pagó con su saldo.",
+    "note_corporate": "Paga la empresa: no le cobres.",
+    "note_promo": "Incluye {{amount}} que TriciGo pone por el descuento del pasajero.",
+    "note_tip": "Incluye una propina de {{amount}}.",
+    "note_estimate": "Aproximado: el monto final sale al finalizar y puede sumar la espera."
   }
 }

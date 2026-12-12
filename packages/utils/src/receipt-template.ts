@@ -64,9 +64,14 @@ export interface DriverReceiptData extends BaseReceiptData {
   commissionRate: number;
   /** commissionRate * grossFareCup, rounded to whole CUP. */
   commissionCup: number;
+  /**
+   * What TriciGo paid the driver for the rider's promo or partner-place discount
+   * (00481, 00560): the ride leaves what it would have without the discount.
+   */
+  discountCoverCup?: number;
   /** Tip — passes through 100% to the driver. */
   tipCup: number;
-  /** gross - commission + tip. */
+  /** gross - commission + discount cover + tip. */
   netCup: number;
 }
 
@@ -109,6 +114,7 @@ interface Labels {
   grossFare: string;
   commission: string;
   netPay: string;
+  discountCover: string;
   payment: string;
   paymentLabel: string;
   exchangeRateInfo: string;
@@ -144,6 +150,7 @@ function getLabels(locale: Locale): Labels {
       grossFare: 'Gross fare',
       commission: 'Platform commission',
       netPay: 'Net pay',
+      discountCover: "TriciGo's cover for the rider's discount",
       payment: 'Payment method',
       paymentLabel: 'Payment',
       exchangeRateInfo: 'Exchange rate (informational)',
@@ -177,6 +184,7 @@ function getLabels(locale: Locale): Labels {
     grossFare: 'Tarifa bruta',
     commission: 'Comisión TriciGo',
     netPay: 'Pago neto',
+    discountCover: 'Aporte de TriciGo por el descuento del pasajero',
     payment: 'Método de pago',
     paymentLabel: 'Pago',
     exchangeRateInfo: 'Equivalencia (informativa)',
@@ -307,6 +315,7 @@ function driverHtml(data: DriverReceiptData, l: Labels, locale: Locale): string 
   const distKm = (data.distanceM / 1000).toFixed(1);
   const durStr = fmtDuration(data.durationS);
   const tipShown = data.tipCup > 0;
+  const coverCup = data.discountCoverCup ?? 0;
   const fxShown = data.exchangeRateUsdCup != null && data.exchangeRateUsdCup > 0;
   const usdEq = fxShown ? data.netCup / data.exchangeRateUsdCup! : null;
 
@@ -326,6 +335,7 @@ function driverHtml(data: DriverReceiptData, l: Labels, locale: Locale): string 
   <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px;">
     ${row(l.grossFare, fmtCup(data.grossFareCup))}
     ${row(`${l.commission} (${commissionPct}%)`, '-' + fmtCup(data.commissionCup), { negative: true })}
+    ${coverCup > 0 ? row(l.discountCover, '+' + fmtCup(coverCup)) : ''}
     ${tipShown ? row(`${l.tip} — ${l.tipDriverNote}`, '+' + fmtCup(data.tipCup)) : ''}
     ${totalRow(l.netPay, fmtCup(data.netCup))}
   </table>`;

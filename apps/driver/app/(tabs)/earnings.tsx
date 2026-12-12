@@ -165,6 +165,7 @@ function NativeEarningsScreen() {
   const periodStats = useMemo(() => {
     let totalEarnings = 0;
     let totalCommission = 0;
+    let netEarnings = 0;
     let completedCount = 0;
     let totalDurationSec = 0;
 
@@ -175,12 +176,14 @@ function NativeEarningsScreen() {
       totalCommission += serverCommission != null
         ? serverCommission
         : Math.round(fare * commissionRate);
+      // TG-109: the same net as the bars, "Hoy" and the previous period: the fare less the
+      // commission, plus the tip and the discount cover the server paid.
+      netEarnings += tripNetEarnings(trip, commissionRate);
       completedCount++;
       totalDurationSec += trip.actual_duration_s ?? trip.estimated_duration_s ?? 0;
     }
 
     const avgPerTrip = completedCount > 0 ? Math.round(totalEarnings / completedCount) : 0;
-    const netEarnings = totalEarnings - totalCommission;
     const totalHours = totalDurationSec / 3600;
     const ridesPerHour = totalHours > 0 ? completedCount / totalHours : 0;
     const earningsPerHour = totalHours > 0 ? Math.round(netEarnings / totalHours) : 0;

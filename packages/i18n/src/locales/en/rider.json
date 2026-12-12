@@ -347,9 +347,6 @@
     "promo_code_label": "Promo code",
     "searching_wait": "This may take up to 2 minutes",
     "canceled_by_passenger": "Canceled by passenger",
-    "paid_cash": "Paid in cash",
-    "paid_tricicoin": "Paid with TriciCoin",
-    "paid_mixed": "Paid: {{wallet}} with TriciCoin + {{cash}} in cash",
     "discount_applied": "Discount applied",
     "ride_detail": "Ride detail",
     "trip_stats": "Trip stats",
@@ -490,6 +487,7 @@
     "cancel_fee_driver_compensated": "The driver will receive compensation for their time",
     "split_fare": "Split fare",
     "split_your_share": "Your share",
+    "split_pending_note": "Any part not accepted before the trip ends is yours to pay.",
     "split_search_user": "Search by phone",
     "split_invite": "Invite",
     "split_remove": "Remove",
@@ -691,7 +689,8 @@
     "driver_profile_no_reviews": "No reviews yet",
     "driver_profile_vehicle": "Vehicle",
     "finish_title": "Did you reach your destination?",
-    "finish_body": "{{driverName}} says the trip is over. If you confirm, {{amount}} is charged.",
+    "finish_body": "{{driverName}} says the trip is over. If you confirm, about {{amount}} is charged.",
+    "finish_cash_fallback": "If you don't answer within a minute, your driver can close the trip and charge it in cash.",
     "finish_yes": "Yes, I'm here",
     "finish_no": "No, not yet",
     "finish_thanks_yes": "Done, your trip closes in a few seconds",
@@ -1184,5 +1183,25 @@
   "web": {
     "ride_load_error": "Error loading ride",
     "ride_not_found": "Ride not found"
+  },
+  "ride_payment": {
+    "before_cash": "Paying in cash: ~{{amount}}",
+    "before_tricicoin": "Paying from your balance: ~{{amount}}",
+    "before_mixed": "Split payment: ~{{wallet}} from your balance and ~{{cash}} in cash",
+    "before_corporate": "Your company pays: ~{{amount}}",
+    "arrived_cash": "Pay ~{{amount}} in cash",
+    "arrived_tricicoin": "~{{amount}} comes off your balance",
+    "arrived_mixed": "Pay ~{{cash}} in cash",
+    "arrived_corporate": "You pay nothing: your company pays (~{{amount}})",
+    "closed_cash": "Cash payment to your driver: {{amount}}",
+    "closed_tricicoin": "Charged to your balance: {{amount}}",
+    "closed_mixed": "Charged to your balance: {{wallet}} · In cash to your driver: {{cash}}",
+    "closed_corporate": "Charged to your company: {{amount}}",
+    "note_mixed_wallet": "~{{wallet}} also comes off your balance.",
+    "note_wallet_short": "If your balance is not enough, the difference is paid in cash.",
+    "note_estimate": "Estimated amount: waiting at the pickup or a new stop can raise it.",
+    "note_estimate_end": "Estimated amount: waiting at the pickup can add to it. The exact total shows when the trip is closed.",
+    "note_estimate_closed": "Estimated amount: the exact total has not reached the app yet.",
+    "note_tip_wallet": "The tip, {{amount}}, was charged to your balance."
   }
 }

@@ -31,8 +31,7 @@ import {
 } from '@tricigo/utils';
 import { systemDropNotice } from '@/lib/systemDropNotice';
 import { openNavigation } from '@/utils/navigation';
-import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
-import { homeEarnings } from '@/utils/tripNetEarnings';
+import { fetchHomeEarnings } from '@/services/homeEarnings';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -414,9 +413,10 @@ function NativeDriverHomeScreen() {
   // client app + admin.
   useEffect(() => {
     if (!profile?.id) return;
+    // A late answer of an earlier run (activeTrip changed) must not overwrite a newer figure.
+    let cancelled = false;
     const fetchEarnings = async () => {
       try {
-        const supabase = getSupabaseClient();
         // Fix 4 (display conductor): live commission rate (was hardcoded 0.15)
         // so the HOY net matches the earnings screen / receipt when the
         // platform rate ≠ 15%. Default 0.15 on failure keeps the math identical
@@ -428,20 +428,15 @@ function NativeDriverHomeScreen() {
           if (!isNaN(parsed) && parsed > 0 && parsed < 1) commissionRate = parsed;
         } catch { /* keep 0.15 */ }
         const sinceUtc = havanaMidnightUtc();
-        const { data, error } = await supabase
-          .from('rides')
-          .select('final_fare_cup, tip_amount, completed_at')
-          .eq('driver_id', profile.id)
-          // A disputed trip was paid when it completed (the refund, if any,
-          // comes out of platform_revenue): it stays in today's earnings.
-          .in('status', [...PAID_TRIP_STATUSES])
-          .gte('completed_at', sinceUtc.toISOString());
-        if (error) {
-          console.warn('[home/earnings] query error', error.message);
+        let earnings: { amount: number; trips: number; gross: number };
+        try {
+          // The tips and the discount covers go to the driver whole, on top of the net fares.
+          earnings = await fetchHomeEarnings(profile.id, sinceUtc.toISOString(), null, commissionRate);
+        } catch (error) {
+          console.warn('[home/earnings] query error', (error as { message?: string }).message);
           return;
         }
-        // The tips go to the driver whole, on top of the net fares.
-        const { amount, trips, gross } = homeEarnings(data ?? [], commissionRate);
+        const { amount, trips, gross } = earnings;
         console.log('[home/earnings] fetched', {
           driver_id: profile.id,
           since_utc: sinceUtc.toISOString(),
@@ -449,7 +444,7 @@ function NativeDriverHomeScreen() {
           gross,
           amount,
         });
-        setTodayEarnings({ amount, trips });
+        if (!cancelled) setTodayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings] exception', String(err));
       }
@@ -457,7 +452,7 @@ function NativeDriverHomeScreen() {
     fetchEarnings();
     // Refresh every 60s; cheap and keeps the badge fresh.
     const interval = setInterval(fetchEarnings, 60_000);
-    return () => clearInterval(interval);
+    return () => { cancelled = true; clearInterval(interval); };
   }, [profile?.id, activeTrip?.id]);
 
   // V2 — Fetch yesterday's earnings (Havana wall-clock day) so the
@@ -467,9 +462,10 @@ function NativeDriverHomeScreen() {
   // boundary re-computes after midnight.
   useEffect(() => {
     if (!profile?.id) return;
+    // A late answer of an earlier run must not overwrite a newer figure.
+    let cancelled = false;
     const fetchYesterday = async () => {
       try {
-        const supabase = getSupabaseClient();
         // Fix 4 (display conductor): live commission rate (was hardcoded 0.15);
         // keeps "Ayer" net consistent with HOY + the earnings screen.
         let commissionRate = 0.15;
@@ -499,19 +495,20 @@ function NativeDriverHomeScreen() {
         const todayStartUtc = new Date(
           havanaTodayMidnightWall.getTime() - havanaOffsetHrs * 3600_000,
         );
-        const { data, error } = await supabase
-          .from('rides')
-          .select('final_fare_cup, tip_amount, completed_at')
-          .eq('driver_id', profile.id)
-          .in('status', [...PAID_TRIP_STATUSES])
-          .gte('completed_at', yesterdayStartUtc.toISOString())
-          .lt('completed_at', todayStartUtc.toISOString());
-        if (error) {
-          console.warn('[home/earnings/yesterday] query error', error.message);
+        let earnings: { amount: number; trips: number };
+        try {
+          earnings = await fetchHomeEarnings(
+            profile.id,
+            yesterdayStartUtc.toISOString(),
+            todayStartUtc.toISOString(),
+            commissionRate,
+          );
+        } catch (error) {
+          console.warn('[home/earnings/yesterday] query error', (error as { message?: string }).message);
           return;
         }
-        const { amount, trips } = homeEarnings(data ?? [], commissionRate);
-        setYesterdayEarnings({ amount, trips });
+        const { amount, trips } = earnings;
+        if (!cancelled) setYesterdayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings/yesterday] exception', String(err));
       }
@@ -521,7 +518,7 @@ function NativeDriverHomeScreen() {
     // midnight; this is mostly to handle the app being left open
     // overnight.
     const interval = setInterval(fetchYesterday, 30 * 60_000);
-    return () => clearInterval(interval);
+    return () => { cancelled = true; clearInterval(interval); };
   }, [profile?.id]);
 
   // DT-2: Crossfade animation when activeTrip changes

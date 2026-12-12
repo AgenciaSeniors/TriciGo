@@ -6,7 +6,8 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, shouldOfferMotoFallback, rideCharge } from '@tricigo/utils';
+import { finishCashFallbackApplies, riderExpectedFareText } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -23,6 +24,8 @@ import { AddressAutocomplete } from '../../../components/AddressAutocomplete';
 import { TrackPanel } from '../TrackPanel';
 import { CancelRideDialog } from './CancelRideDialog';
 import { FareSplitCard } from './FareSplitCard';
+import { useRideSplits } from './useRideSplits';
+import { RidePaymentLine } from './RidePaymentLine';
 import { SupportHelpCard } from './SupportHelpCard';
 import { FareRaiseCard } from './FareRaiseCard';
 import { StopPickerMap } from './StopPickerMap';
@@ -599,6 +602,18 @@ export default function TrackRidePage() {
     return () => clearInterval(interval);
   }, [ride?.status, ride?.pickup_location]);
 
+  // The ride's fare splits, one list for the split card and the payment line (TG-109): only
+  // for the ride's rider, read on each status change and every 20 s while the ride is on (an
+  // invitee can answer at any step). null until a read answers.
+  const splitsTerminal = !ride || ['completed', 'canceled', 'disputed'].includes(ride.status);
+  const isRideRider = !!userId && !!ride && userId === ride.customer_id;
+  const { splits, reload: reloadSplits } = useRideSplits(rideId, {
+    enabled: isRideRider && (!!ride?.is_split
+      || (!splitsTerminal && ride?.status !== 'searching' && ride?.payment_method === 'tricicoin')),
+    poll: !splitsTerminal,
+    refreshKey: ride?.status,
+  });
+
   useEffect(() => {
     if (!ride || ride.ride_mode !== 'cargo') return;
     // Re-fetch on every status transition (not just once): the driver uploads
@@ -791,6 +806,9 @@ export default function TrackRidePage() {
   const isTerminal = isCanceled || isDisputed || ride.status === 'completed';
   // TG-123: "final" only for a ride that was charged.
   const charge = rideCharge(ride);
+  // The payment line is the rider's; on a split ride it waits for the splits, or it would
+  // show the whole fare as the rider's part.
+  const showPaymentLine = isRideRider && (!ride.is_split || splits !== null);
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -940,6 +958,9 @@ export default function TrackRidePage() {
             </div>
           )}
 
+          {/* What the rider pays and how, while the ride is on (TG-109). */}
+          {showPaymentLine && !isTerminal && <RidePaymentLine ride={ride} splits={splits ?? []} />}
+
           {/* Moto Deportiva fallback: cancel (free while searching) and go back to
               /book with the same trip and the regular moto preselected. */}
           {ride.status === 'searching' && userId === ride.customer_id && shouldOfferMotoFallback({
@@ -1060,13 +1081,19 @@ export default function TrackRidePage() {
                   {t('track.finish_title', { defaultValue: '¿Llegaste a tu destino?' })}
                 </span>
               </div>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
+              {/* TG-109: an estimate until the ride closes, in the ride's own unit. */}
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: finishCashFallbackApplies(ride) ? '0 0 0.4rem' : '0 0 0.75rem' }}>
                 {t('track.finish_body', {
                   driverName: ride.driver_name ?? 'Tu chofer',
-                  amount: formatCUP(riderChargedTotal(ride)),
-                  defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.',
+                  amount: riderExpectedFareText(ride),
+                  defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran unos {{amount}}.',
                 })}
               </p>
+              {finishCashFallbackApplies(ride) && (
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 600, margin: '0 0 0.75rem' }}>
+                  {t('track.finish_cash_fallback')}
+                </p>
+              )}
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button type="button" disabled={finishBusy} onClick={() => { void handleFinishResponse(true); }}
                   style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: '#fff', cursor: finishBusy ? 'not-allowed' : 'pointer', fontSize: '0.82rem', fontWeight: 700, opacity: finishBusy ? 0.7 : 1 }}>
@@ -1144,7 +1171,13 @@ export default function TrackRidePage() {
               activo (parity con FareSplitSheet). Sólo para el dueño del viaje, y
               cuando ya hay conductor (I25). */}
           {!isTerminal && ride.status !== 'searching' && ride.payment_method === 'tricicoin' && userId === ride.customer_id && (
-            <FareSplitCard rideId={ride.id} userId={userId} estimatedFareTrc={ride.estimated_fare_trc ?? 0} />
+            <FareSplitCard
+              rideId={ride.id}
+              userId={userId}
+              estimatedFareTrc={ride.estimated_fare_trc ?? 0}
+              splits={splits ?? []}
+              onSplitsChanged={reloadSplits}
+            />
           )}
 
           {/* Recordatorio de calificación — aparece 5 min después de completar
@@ -1451,22 +1484,9 @@ export default function TrackRidePage() {
                 </span>
               </div>
             )}
-            {/* Pago mixto: desglose billetera/efectivo (parity con RideCompleteView).
-                wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay,
-                así que antes del cobro no hay nada que repartir. */}
-            {charge.kind === 'charged' && ride.payment_method === 'mixed' && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  {t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
-                </span>
-                <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                  {t('track.paid_mixed_value', {
-                    wallet: formatCUP(ride.wallet_amount_cup ?? 0),
-                    cash: formatCUP(ride.cash_amount_cup ?? 0),
-                  })}
-                </span>
-              </div>
-            )}
+            {/* How it was paid, once closed (TG-109): what the server recorded, with the
+                mixed split that complete_ride_and_pay computes. */}
+            {showPaymentLine && isTerminal && <RidePaymentLine ride={ride} splits={splits ?? []} />}
             {/* Distancia · tiempo del viaje completado (parity con RideCompleteView).
                 Mismo clamp defensivo BUG-291: cap a estimado×1.3 (o 100km) para que
                 una muestra GPS corrupta nunca muestre "24.000 km". */}

@@ -29,6 +29,7 @@ import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
+import { RidePaymentLine } from '@/components/RidePaymentLine';
 import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
 import { loadDeliveryProof } from '@/lib/deliveryProof';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
@@ -260,7 +261,9 @@ export function RideCompleteView() {
   const fareTrc = riderChargedTotalTrc(activeRide);
   const fareCup = riderChargedTotal(activeRide);
   const showTrc = activeRide.payment_method === 'tricicoin';
-  const fareDisplay = showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup);
+  // TG-109: until the server writes final_fare_cup the figure is the estimate, and says so.
+  const fareDisplay = (activeRide.final_fare_cup == null ? '~' : '')
+    + (showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup));
   // Split card (QA R9-02): the rows as complete_ride_and_pay charged them. An
   // invitee whose wallet fell short is charged what it held, the rest goes to
   // cash and the split is still marked paid (00637), so "Tú" cannot be the fare
@@ -533,18 +536,8 @@ export function RideCompleteView() {
           </View>
         );
       })()}
-      <Text variant="caption" color="secondary" className="mb-2">
-        {activeRide.payment_method === 'cash'
-          ? t('ride.paid_cash', { defaultValue: 'Pagado en efectivo' })
-          : activeRide.payment_method === 'corporate'
-            ? t('payment.paid_corporate', { defaultValue: 'Cobrado a cuenta corporativa' })
-            : activeRide.payment_method === 'mixed'
-              ? t('ride.paid_mixed', {
-                  wallet: formatCUP(activeRide.wallet_amount_cup ?? 0),
-                  cash: formatCUP(activeRide.cash_amount_cup ?? 0),
-                })
-              : t('ride.paid_tricicoin', { defaultValue: 'Pagado con TriciCoin' })}
-      </Text>
+      {/* TG-109: what the server recorded, not that the cash changed hands. */}
+      <RidePaymentLine ride={activeRide} splits={splits} />
       {activeRide.discount_amount_cup > 0 && (
         <Text variant="caption" className="mb-4 text-green-600">
           {t('ride.discount_applied', { defaultValue: 'Descuento aplicado' })}: -{formatCUP(activeRide.discount_amount_cup)}

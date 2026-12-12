@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, walletService } from '@tricigo/api';
-import { formatTRC, equalSplitSharePct, requesterShareTrc } from '@tricigo/utils';
+import { formatTRC, equalSplitSharePct, isChargedSplit, requesterShareTrc } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { splitInviteErrorKind } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
@@ -35,7 +35,10 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
 
   // What the requester pays with the shares the server set (00613): the fare
   // minus every invitee's part, so the rounding and any withdrawn invite land here.
-  const myShare = requesterShareTrc(estimatedFareTrc, splits);
+  // TG-109: only the invites the server charges (accepted), as on the ride screen;
+  // a pending one is paid by the requester if nobody accepts it (00616).
+  const myShare = requesterShareTrc(estimatedFareTrc, splits.filter(isChargedSplit));
+  const somePending = splits.some((split) => !isChargedSplit(split));
 
   // Read the splits again each time the sheet opens: an invitee who declined
   // deleted their row, and the ride screen's realtime channel only hears
@@ -162,6 +165,11 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
             ~{formatTRC(myShare)}
           </Text>
         </View>
+        {somePending && (
+          <Text variant="caption" color="secondary" className="mt-1">
+            {t('ride.split_pending_note', { defaultValue: 'Lo que no se acepte antes de que termine el viaje lo pagas tú.' })}
+          </Text>
+        )}
       </Card>
 
       {/* Current participants */}

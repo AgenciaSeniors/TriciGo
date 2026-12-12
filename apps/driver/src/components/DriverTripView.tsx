@@ -30,8 +30,6 @@ import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import {
   cubaTimeZone,
-  formatCUP,
-  formatTRC,
   formatDistance,
   triggerHaptic,
   haversineDistance,
@@ -59,6 +57,7 @@ import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
+import { DriverPaymentLine } from './trip/DriverPaymentLine';
 import { CancelTripSheet } from './trip/CancelTripSheet';
 import { noShowButtonVisible } from '@/utils/cancelConsequence';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
@@ -1101,6 +1100,20 @@ export function DriverTripView() {
         />
       )}
 
+      {/* TG-109: the money, in every step, after all of the step's actions (the main button, a
+          stop's arrive and depart, the delivery photos), so it never pushes an action out of the
+          sheet's opening height: the cash to collect, the commission and what stays. At the
+          destination, where the money changes hands, the cash leads and the notes say where it
+          goes; on the way the figures alone (and the promo cover, without which they do not add
+          up). */}
+      <DriverPaymentLine
+        ride={activeTrip}
+        commissionRate={commissionRate}
+        lead={activeTrip.status === 'arrived_at_destination' ? 'auto' : undefined}
+        notes={activeTrip.status === 'arrived_at_destination'}
+        size="compact"
+      />
+
       {/* Cancel — lower visual hierarchy than the primary action */}
       {canCancel && (
         <Button
@@ -1254,45 +1267,6 @@ export function DriverTripView() {
         isMotoDeportiva={activeTrip.service_type === 'moto_deportiva'}
       />
 
-      {/* Fare — only visible during accepted (hidden while driving;
-          completed has its own view) */}
-      {activeTrip.status === 'accepted' && (
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 16,
-            paddingHorizontal: 8,
-          }}
-          accessible
-          accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate))) })}
-        >
-          <Text
-            variant="bodySmall"
-            style={{ color: midnightEmber.map.text.tertiary }}
-          >
-            {t('trip.earned', { defaultValue: 'Vas a ganar' })}
-          </Text>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text
-              variant="h4"
-              style={{ color: midnightEmber.accent[500] }}
-            >
-              {formatCUP(Math.round(activeTrip.estimated_fare_cup * (1 - commissionRate)))}
-            </Text>
-            {activeTrip.estimated_fare_trc != null && (
-              <Text
-                variant="caption"
-                style={{ color: midnightEmber.map.text.tertiary }}
-              >
-                ~{formatTRC(Math.round(activeTrip.estimated_fare_trc * (1 - commissionRate)))}
-              </Text>
-            )}
-          </View>
-        </View>
-      )}
-
       {/* PR-C: surge indicator removed from the active-trip view. The
           driver already saw the surge multiplier in the IncomingRideCard
           before accepting; repeating it during the drive adds noise.
@@ -1387,6 +1361,8 @@ export function DriverTripView() {
         pickupAddress={activeTrip.pickup_address}
         dropoffAddress={activeTrip.dropoff_address}
         fareCup={riderExpectedFareCup(activeTrip)}
+        ride={activeTrip}
+        commissionRate={commissionRate}
         rideShortCode={activeTrip.id.slice(0, 8)}
         onConfirm={finishRide.confirm}
         onCollectCash={finishRide.collectCash}

@@ -1,0 +1,236 @@
+// ============================================================
+// TG-109: the close says "Cobras en efectivo" with the amount the server
+// charged, the commission it charged and what stays, instead of the fare three
+// times ("Tarifa del viaje", the summary line, "Tarifa total").
+//
+// The real advanceStatus of useDriverRideActions finishes a ride at the
+// destination against the fake backend, and the real TripCompleteView shows
+// what complete_ride_and_pay answered.
+// ============================================================
+
+import { Pressable, Text } from 'react-native';
+import Toast from 'react-native-toast-message';
+import type { Ride } from '@tricigo/types';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import {
+  emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase,
+} from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { formatCUP, formatTRC } from '@tricigo/utils';
+
+vi.mock('@react-native-community/netinfo', () => ({
+  default: {
+    addEventListener: () => () => {},
+    fetch: async () => ({ isConnected: true, isInternetReachable: true }),
+  },
+}));
+vi.mock('@/services/locationBackgroundTask', () => ({
+  demoteBgLocationToOnline: vi.fn(async () => {}),
+  stopBgLocationTracking: vi.fn(async () => {}),
+}));
+vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
+vi.mock('@/components/RiderRatingSheet', () => ({ RiderRatingSheet: () => null }));
+vi.mock('@/components/ExcessDistanceSheet', () => ({ ExcessDistanceSheet: () => null }));
+
+import { TripCompleteView } from '@/components/trip/TripCompleteView';
+import { useDriverRideActions } from '@/hooks/useDriverRide';
+import { useDriverRideStore } from '@/stores/ride.store';
+import { useDriverStore } from '@/stores/driver.store';
+
+const RIDE_ID = '00000000-0000-4000-8000-00000000a109';
+const D = { ns: 'driver' };
+let backend: FakeSupabase;
+
+function Trip() {
+  const { advanceStatus } = useDriverRideActions();
+  const trip = useDriverRideStore((s) => s.activeTrip);
+  if (trip?.status === 'completed') return <TripCompleteView />;
+  return (
+    <Pressable accessibilityRole="button" onPress={() => { void advanceStatus(); }}>
+      <Text>Finalizar viaje</Text>
+    </Pressable>
+  );
+}
+
+function atDestination(payment_method: string, extra: Record<string, unknown> = {}): Ride {
+  return {
+    id: RIDE_ID,
+    customer_id: '00000000-0000-4000-8000-00000000c001',
+    driver_id: 'drv-1',
+    status: 'arrived_at_destination',
+    service_type: 'moto_standard',
+    estimated_fare_cup: 4071,
+    estimated_distance_m: 16000,
+    payment_method,
+    discount_amount_cup: 0,
+    promo_code_id: null,
+    pickup_at: new Date(Date.now() - 25 * 60_000).toISOString(),
+    tip_amount: 0,
+    wait_time_minutes: 0,
+    wait_time_charge_cup: 0,
+    ...extra,
+  } as unknown as Ride;
+}
+
+/** What complete_ride_and_pay answers. The commission is the server's, not the live 15 %. */
+function completed(over: Record<string, unknown> = {}) {
+  return {
+    final_fare_cup: 6271,
+    final_fare_trc: 6271,
+    final_fare_usd: 0,
+    exchange_rate_usd_cup: 1,
+    commission_amount: 627,
+    driver_earnings: 5644,
+    payment_method: 'cash',
+    share_token: '',
+    surge_multiplier: 1,
+    driver_custom_rate_cup: null,
+    payment_status: 'not_applicable',
+    quota_deduction_amount: 627,
+    quota_balance_after: 0,
+    wait_time_charge_cup: 2200,
+    wallet_amount_cup: 0,
+    cash_amount_cup: 0,
+    excess_distance_uncharged_m: 0,
+    actual_distance_m: 16400,
+    ...over,
+  };
+}
+
+const cell = (figure: 'cash' | 'commission' | 'net') =>
+  document.querySelector<HTMLElement>(`[data-testid="driver-payment-${figure}"]`)?.textContent ?? '';
+
+async function finish(payment_method: string, answer: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  useDriverRideStore.setState({ activeTrip: atDestination(payment_method, extra), isAdvancing: false });
+  backend.onPath('/rest/v1/rpc/complete_ride_and_pay', () => json(answer));
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+    ...atDestination(payment_method, extra),
+    status: 'completed',
+    final_fare_cup: answer.final_fare_cup ?? 6271,
+    wait_time_minutes: 45,
+    wait_time_charge_cup: answer.wait_time_charge_cup ?? 2200,
+  }]));
+  await renderScreen(Trip);
+  await press(getButton('Finalizar viaje'));
+  await waitFor(() => expect(document.querySelector('[data-testid="trip-complete-payment"]')).toBeTruthy());
+}
+
+beforeEach(() => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/calculate_ride_distance', () => json([{ distance_m: 16400, point_count: 60 }]));
+  useDriverStore.setState({ profile: { id: 'drv-1', user_id: 'usr-1' } as never });
+});
+
+describe('the close says what to collect and what stays', () => {
+  it('a cash ride: collect the charged fare, with the server commission, and the fare said once', async () => {
+    await finish('cash', completed());
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}${formatCUP(6271)}`);
+    expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}${formatCUP(627)}`);
+    expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(5644)}`);
+    expect(screenText()).toContain(tr('trip_payment.note_cash', D));
+    expect(screenText().split(formatCUP(6271)).length - 1).toBe(1);
+    expect(screenText()).not.toContain(tr('trip.total_fare', D));
+  });
+
+  it('a TriciCoin ride the balance could not cover: collect only the cash part', async () => {
+    await finish('tricicoin', completed({ payment_method: 'mixed', wallet_amount_cup: 2000, cash_amount_cup: 4271 }));
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}${formatCUP(4271)}`);
+    expect(screenText()).toContain(tr('trip_payment.note_mixed_closed', { ...D, amount: formatTRC(2000) }));
+  });
+
+  it('a TriciCoin ride: nothing to collect, what stays leads', async () => {
+    await finish('tricicoin', completed({ payment_method: 'tricicoin' }));
+    expect(cell('net')).toBe(`${tr('trip_payment.net', D).toUpperCase()}${formatTRC(5644)}`);
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D)}${formatCUP(0)}`);
+    expect(screenText()).toContain(tr('trip_payment.note_tricicoin_closed', D));
+  });
+});
+
+describe("a rider's discount: TriciGo's cover", () => {
+  it('reads what the server paid; until it arrives, what stays says "~"', async () => {
+    // A 4,071 ride with a 1,000 promo: the rider pays 3,071 and the commission is 461. The live
+    // rate would give a cover of 850; the server paid 900 (it used the rate of the ride's creation).
+    let release!: () => void;
+    const ledgerAnswered = new Promise<void>((resolve) => { release = resolve; });
+    backend.onPath('/rest/v1/ledger_transactions', async () => {
+      await ledgerAnswered;
+      return json([{ idempotency_key: `promo_subsidy:${RIDE_ID}`, ledger_entries: [{ amount: 900 }] }]);
+    });
+    await finish(
+      'cash',
+      completed({ final_fare_cup: 3071, final_fare_trc: 3071, commission_amount: 461, driver_earnings: 2610, wait_time_charge_cup: 0 }),
+      { discount_amount_cup: 1000, promo_code_id: '00000000-0000-4000-8000-0000000000a1' },
+    );
+
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}${formatCUP(3071)}`);
+    expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}${formatCUP(461)}`);
+    expect(cell('net')).toBe(`${tr('trip_payment.net', D)}~${formatCUP(2610 + 850)}`);
+
+    release();
+    await waitFor(() => expect(cell('net')).toBe(`${tr('trip_payment.net', D)}${formatCUP(2610 + 900)}`));
+    expect(screenText()).toContain(tr('trip_payment.note_promo', { ...D, amount: formatTRC(900) }));
+  }, 15000);
+});
+
+describe('an answer lost on the way', () => {
+  it('the commission the snapshot could not give is an estimate, never "Comisión 0"', async () => {
+    useDriverRideStore.setState({ activeTrip: atDestination('cash'), isAdvancing: false });
+    backend.onPath('/rest/v1/rpc/complete_ride_and_pay', () =>
+      json({ message: 'Ride cannot be completed (current: completed)', code: 'P0001' }, { status: 400 }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+      ...atDestination('cash'), status: 'completed', final_fare_cup: 6271, wait_time_minutes: 45, wait_time_charge_cup: 2200,
+    }]));
+    backend.onPath('/rest/v1/ride_pricing_snapshots', () => json({ message: 'unavailable' }, { status: 503 }));
+    await renderScreen(Trip);
+    await press(getButton('Finalizar viaje'));
+    await waitFor(() => expect(document.querySelector('[data-testid="trip-complete-payment"]')).toBeTruthy());
+    expect(cell('cash')).toBe(`${tr('trip_payment.cash', D).toUpperCase()}${formatCUP(6271)}`);
+    expect(cell('commission')).toBe(`${tr('trip_payment.commission', D)}~${formatCUP(941)}`);
+    expect(cell('net')).toBe(`${tr('trip_payment.net', D)}~${formatCUP(5330)}`);
+  });
+});
+
+describe('a tip', () => {
+  it('adds to what stays and says so', async () => {
+    useDriverRideStore.setState({
+      activeTrip: {
+        ...atDestination('cash'), status: 'completed', final_fare_cup: 4071, tip_amount: 200,
+      } as unknown as Ride,
+    });
+    await renderScreen(() => <TripCompleteView />);
+    // Closed by support or "Ya terminé": no commission from the server, so it and what stays are
+    // estimates, from the rate.
+    await waitFor(() => expect(cell('net')).toContain(`~${formatCUP(4071 - 611 + 200)}`));
+    expect(cell('commission')).toContain(`~${formatCUP(611)}`);
+    expect(cell('cash')).toContain(formatCUP(4071));
+    expect(cell('cash')).not.toContain('~');
+    expect(screenText()).toContain(tr('trip_payment.note_tip', { ...D, amount: formatTRC(200) }));
+  });
+});
+
+describe('"GPS limitado"', () => {
+  const lowGpsToasts = () => vi.mocked(Toast.show).mock.calls
+    .map(([options]) => options as { text1?: string; text2?: string })
+    .filter((o) => o.text1 === tr('trip.low_gps_title', D));
+
+  beforeEach(() => {
+    vi.mocked(Toast.show).mockClear();
+    // A sparse trail: 2 points over 1 km on a 16 km ride.
+    backend.onPath('/rest/v1/rpc/calculate_ride_distance', () => json([{ distance_m: 1000, point_count: 2 }]));
+  });
+
+  it('a ride with the agreed price: nothing about the GPS, the fare does not depend on it', async () => {
+    await finish('cash', completed({ strict_parity_applied: true }));
+    expect(lowGpsToasts()).toEqual([]);
+    expect(JSON.stringify(vi.mocked(Toast.show).mock.calls)).not.toContain('se ajustará');
+  });
+
+  it('a ride charged from the trail: the notice says the fare it came to, whole', async () => {
+    await finish('cash', completed({ strict_parity_applied: false }));
+    expect(lowGpsToasts()).toEqual([
+      expect.objectContaining({ text2: tr('trip.low_gps_fare', { ...D, amount: formatCUP(6271) }) }),
+    ]);
+  });
+});

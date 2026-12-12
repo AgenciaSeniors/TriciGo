@@ -48,6 +48,8 @@ import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
+import { RidePaymentLine } from '@/components/RidePaymentLine';
+import { finishCashFallbackApplies, isChargedSplit, riderExpectedFareText } from '@tricigo/utils';
 import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
@@ -1323,7 +1325,8 @@ export function RideActiveView() {
           key={finishRequestKey}
           rideId={activeRide.id}
           driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' })}
-          fareCup={riderExpectedFareCup(activeRide)}
+          fareText={riderExpectedFareText(activeRide)}
+          cashIfUnanswered={finishCashFallbackApplies(activeRide)}
           isDark={isDark}
           onAnswered={() => {
             // Hide this exact request before the fetch, even while the poll still has stale data.
@@ -1346,6 +1349,9 @@ export function RideActiveView() {
           }}
         />
       )}
+
+      {/* TG-109: how much and how the rider pays, at the top in every state. */}
+      <RidePaymentLine ride={activeRide} splits={splits} />
 
       {/* Live-tracking state — UX: three overlapping banners (stale,
            last-seen, not-moving) used to cluster vertically with mixed
@@ -1829,9 +1835,15 @@ export function RideActiveView() {
                     {t('ride.split_your_share', { defaultValue: 'Tu parte' })}
                   </Text>
                   <Text variant="bodySmall" className="font-bold">
-                    ~{formatTRC(requesterShareTrc(fareTrc, splits))}
+                    ~{formatTRC(requesterShareTrc(fareTrc, splits.filter(isChargedSplit)))}
                   </Text>
                 </View>
+                {/* TG-109: the server charges only accepted invites; a pending part stays the rider's. */}
+                {splits.some((split) => !isChargedSplit(split)) && (
+                  <Text variant="caption" color="secondary" className="mb-1">
+                    {t('ride.split_pending_note')}
+                  </Text>
+                )}
                 {splits.map((split) => (
                   <View
                     key={split.id}

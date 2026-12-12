@@ -1,8 +1,9 @@
 /**
  * TripCompleteView — Midnight Ember edition (PR-B).
  *
- * Post-trip experience: large earnings amount, trip summary, commission
- * breakdown, mixed-payment cobranza split, tip received banner, surge
+ * Post-trip experience: the money (TG-109: the cash to collect, the commission
+ * and what stays, as DriverPaymentLine shows them on every trip screen), the
+ * waiting the fare includes, trip summary, tip received banner, surge
  * indicator, optional receipt download (native only), excess-distance
  * justification (BUG-222), rider rating, and the "Listo" CTA.
  *
@@ -28,15 +29,16 @@ import * as Sharing from 'expo-sharing';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
-import { formatCUP, formatTRC, generateReceiptHTML, triggerHaptic } from '@tricigo/utils';
+import { formatCUP, formatTRC, generateReceiptHTML, hasCoveredDiscount, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, rideService } from '@tricigo/api';
+import { walletService, rideService, fetchDiscountCovers } from '@tricigo/api';
 import type { RideWithRider } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useDriverStore } from '@/stores/driver.store';
 import { midnightEmber } from '@tricigo/theme';
 import { RiderRatingSheet } from '../RiderRatingSheet';
+import { DriverPaymentLine } from './DriverPaymentLine';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
 
 export function TripCompleteView() {
@@ -56,6 +58,9 @@ export function TripCompleteView() {
   // so it sits ABOVE the `if (!activeTrip) return null` guard below —
   // calling useState after an early return violates rules-of-hooks.
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
+  // What the server paid for the rider's discount, read from the ledger (TG-109): until it
+  // arrives, or if it cannot be read, the line recomputes it and marks what stays with "~".
+  const [discountCover, setDiscountCover] = useState<{ rideId: string; cup: number } | null>(null);
 
   useEffect(() => {
     walletService.getConfigValue('commission_rate')
@@ -67,6 +72,17 @@ export function TripCompleteView() {
       })
       .catch(() => { /* best-effort: use default 0.15 */ });
   }, []);
+
+  useEffect(() => {
+    if (!activeTrip || !hasCoveredDiscount(activeTrip)) return;
+    if (activeTrip.status !== 'completed' && activeTrip.status !== 'disputed') return;
+    const rideId = activeTrip.id;
+    let cancelled = false;
+    fetchDiscountCovers([rideId])
+      .then((covers) => { if (!cancelled) setDiscountCover({ rideId, cup: covers.get(rideId) ?? 0 }); })
+      .catch(() => { /* the line recomputes it, marked "~" */ });
+    return () => { cancelled = true; };
+  }, [activeTrip?.id, activeTrip?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch rider info for rating
   useEffect(() => {
@@ -115,24 +131,8 @@ export function TripCompleteView() {
 
   if (!activeTrip) return null;
 
-  const fare = activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup;
   const waitCharge = activeTrip.wait_time_charge_cup ?? 0;
   const waitMinutes = activeTrip.wait_time_minutes ?? 0;
-  // BUG-fare-display-parity: usar `commission_amount` snapshoteado del
-  // RPC return (vía driver.completeRide → CompleteRideResult). Antes
-  // recalculaba `fare * commissionRate` LIVE, que driftaba con respecto
-  // al PDF (que usa snapshot). Si la commission_rate cambió post-completion,
-  // hero mostraba un número y PDF otro. Snapshot es la fuente de verdad.
-  const snapshotCommission = (activeTrip as { commission_amount?: number | null }).commission_amount;
-  const commissionAmount = snapshotCommission != null
-    ? snapshotCommission
-    : Math.round(fare * commissionRate);
-  // Tip: 100% para el driver, suma al neto. Antes se mostraba como banner
-  // separado pero la label "Ganancia neta" lo omitía → driver no sabía
-  // si "Ganaste $500" incluía o no la propina.
-  const tipAmount = activeTrip.tip_amount ?? 0;
-  const netEarnings = fare - commissionAmount + tipAmount;
-  const isCash = activeTrip.payment_method === 'cash' || activeTrip.payment_method === 'mixed';
   // Viajes en TriciCoin: mostrar los montos con etiqueta TRC (1 TRC = 1 CUP,
   // mismo número) — el conductor cobra en su saldo TriciCoin. Espeja
   // RideCompleteView (showTrc = payment_method === 'tricicoin').
@@ -226,27 +226,6 @@ export function TripCompleteView() {
       scrollable
     >
       <View style={{ paddingTop: 24, alignItems: 'center' }}>
-        {/* Earnings hero — large success amount at top */}
-        {activeTrip.final_fare_cup != null && (
-          <Text
-            style={{
-              ...midnightEmber.text.heroLg,
-              color: midnightEmber.state.success,
-              textAlign: 'center',
-              marginBottom: 8,
-            }}
-          >
-            {t('trip.earned_this_ride', {
-              /* BUG-fare-driver-hero-gross: el hero ahora muestra GROSS
-                 (tarifa cobrada al cliente), no el NET. El driver y el
-                 cliente ven el mismo número, y el breakdown abajo aclara
-                 la comisión. El i18n string también cambia: ahora dice
-                 "Tarifa del viaje: $X" en lugar de "+$X este viaje". */
-              amount: fmtMoney(fare),
-            })}
-          </Text>
-        )}
-
         {/* Checkmark circle */}
         <View
           style={{
@@ -282,7 +261,7 @@ export function TripCompleteView() {
             marginBottom: distanceWasCapped ? 4 : 12,
           }}
         >
-          {fmtMoney(activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup)} · {(displayDistanceM / 1000).toFixed(1)} km · {Math.ceil((activeTrip.actual_duration_s || 0) / 60)} min
+          {(displayDistanceM / 1000).toFixed(1)} km · {Math.ceil((activeTrip.actual_duration_s || 0) / 60)} min
         </Text>
         {distanceWasCapped && (
           <Text
@@ -299,20 +278,24 @@ export function TripCompleteView() {
           </Text>
         )}
 
-        {/* Commission breakdown */}
+        {/* TG-109: the money, with the names the offer and the trip screen use: the cash to collect
+            leads ("Cobras en efectivo"), then the commission and what stays. It used to show the
+            fare three times ("Tarifa del viaje", the summary line, "Tarifa total") and never say
+            "collect this in cash". */}
         <View style={surfaceCard}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-            <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
-              {t('trip.total_fare', { defaultValue: 'Tarifa total' })}
-            </Text>
-            <Text variant="bodySmall" style={{ color: midnightEmber.map.text.primary }}>
-              {fmtMoney(fare)}
-            </Text>
-          </View>
+          <DriverPaymentLine
+            ride={{
+              ...activeTrip,
+              discount_cover_cup: discountCover?.rideId === activeTrip.id ? discountCover.cup : null,
+            }}
+            commissionRate={commissionRate}
+            lead="auto"
+            testID="trip-complete-payment"
+          />
           {/* TG-36: the fare already includes the waiting at the pickup (calculate_wait_charge);
               this line says how much of it was waiting, so the driver knows it was paid. */}
           {waitCharge > 0 && (
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary }}>
                 {waitMinutes > 0
                   ? t('trip.wait_included', { minutes: waitMinutes, defaultValue: 'Incluye espera de {{minutes}} min' })
@@ -320,77 +303,6 @@ export function TripCompleteView() {
               </Text>
               <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary }}>
                 {fmtMoney(waitCharge)}
-              </Text>
-            </View>
-          )}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-            <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>
-              {/* BUG-fare-display-parity: % efectivo del snapshot, no
-                  hardcoded 15. Útil cuando ride es corporativo (rate ≠ 15) o
-                  cuando platform_config cambia globalmente. */}
-              {t('trip.platform_commission_pct', {
-                defaultValue: 'Comisión plataforma ({{pct}}%)',
-                pct: Math.round((commissionAmount / Math.max(fare, 1)) * 100),
-              })}
-            </Text>
-            <Text variant="bodySmall" style={{ color: midnightEmber.state.danger }}>
-              {/* BUG-fare-driver-hero-gross: agregar `(= X TC)` para aclarar
-                 que la comisión se descuenta del saldo TriciCoin del driver
-                 (peg 1:1 con CUP, mismo valor numérico). */}
-              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}
-            </Text>
-          </View>
-          {tipAmount > 0 && (
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-              <Text variant="bodySmall" style={{ color: midnightEmber.state.success }}>
-                {t('trip.tip', { defaultValue: 'Propina' })}
-              </Text>
-              <Text variant="bodySmall" style={{ color: midnightEmber.state.success }}>
-                +{fmtMoney(tipAmount)}
-              </Text>
-            </View>
-          )}
-          {/* BUG-fare-driver-hero-gross: removido el bloque "Te llevas / Cobras
-             en efectivo" + separator anterior. El hero arriba ya muestra el
-             GROSS (lo cobrado al cliente) y el breakdown muestra la comisión.
-             Mostrar también el NET aquí era redundante y confundía. */}
-          <Text
-            variant="caption"
-            style={{ color: midnightEmber.map.text.tertiary, marginTop: 4 }}
-          >
-            {/* Caption siempre visible (no solo en cash): la comisión SIEMPRE
-               se descuenta del saldo TC del driver, independientemente del
-               payment_method (confirmado con user 2026-05-24). */}
-            {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
-          </Text>
-          {activeTrip.payment_method === 'mixed' && (
-            <View
-              style={{
-                marginTop: 12,
-                padding: 12,
-                borderRadius: midnightEmber.radius.input,
-                backgroundColor: midnightEmber.map.bg.surface,
-              }}
-            >
-              <Text
-                variant="body"
-                style={{
-                  color: midnightEmber.map.text.primary,
-                  fontWeight: '700',
-                  marginBottom: 4,
-                }}
-              >
-                {t('trip.collect_cash_amount', {
-                  amount: formatCUP(activeTrip.cash_amount_cup ?? Math.round(fare * 0.5)),
-                })}
-              </Text>
-              <Text
-                variant="caption"
-                style={{ color: midnightEmber.map.text.tertiary }}
-              >
-                {t('trip.wallet_portion', {
-                  amount: formatCUP(activeTrip.wallet_amount_cup ?? Math.round(fare * 0.5)),
-                })}
               </Text>
             </View>
           )}
