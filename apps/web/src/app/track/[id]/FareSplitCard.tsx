@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { rideService, walletService } from '@tricigo/api';
 import { formatTRC, getErrorMessage, equalSplitSharePct, isChargedSplit, requesterShareTrc } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { RideSplit } from '@tricigo/types';
 
 interface Props {

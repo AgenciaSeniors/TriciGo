@@ -7,7 +7,7 @@
  * estimate and carries "~"; at the destination a passenger ride says what to
  * hand over; once closed it says only what the server recorded.
  */
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import {
   ridePaymentTexts,
   ridePaymentView,
