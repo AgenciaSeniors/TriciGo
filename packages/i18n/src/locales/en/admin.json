@@ -115,7 +115,8 @@
     "export_csv": "Export CSV",
     "show_less": "Show less",
     "showing": "Showing",
-    "uploading": "Uploading…"
+    "uploading": "Uploading…",
+    "more_actions": "More actions"
   },
   "header": {
     "light_mode": "Light mode",
@@ -543,7 +544,8 @@
     "selfie_col_date": "Date",
     "selfie_col_status": "Status",
     "selfie_col_match": "Match",
-    "selfie_col_liveness": "Real person"
+    "selfie_col_liveness": "Real person",
+    "approve_missing_docs": "Missing documents: {{done}} of {{total}} verified"
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -3794,5 +3796,17 @@
     "disable_title": "Turn off the bad weather surcharge",
     "enable_confirm": "New rides across the country will cost more in bad weather. The surcharge starts with the next weather check, within 15 minutes.",
     "disable_confirm": "New rides have no surcharge anywhere in the country, even in bad weather. Rides already requested keep their price."
+  },
+  "pois": {
+    "deactivate": "Deactivate"
+  },
+  "poi_submissions": {
+    "approve": "Approve",
+    "reject": "Reject",
+    "approve_title": "Approve this place",
+    "approve_message": "“{{name}}” will appear on the map and in searches for everyone.",
+    "reject_title": "Reject this place",
+    "reject_message": "“{{name}}” is not added to the map. Whoever suggested it will see the reason.",
+    "reject_reason": "Reason for rejecting"
   }
 }

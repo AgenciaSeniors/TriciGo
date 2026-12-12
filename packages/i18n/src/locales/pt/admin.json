@@ -115,7 +115,8 @@
     "export_csv": "Exportar CSV",
     "show_less": "Ver menos",
     "showing": "Mostrando",
-    "uploading": "Enviando…"
+    "uploading": "Enviando…",
+    "more_actions": "Mais ações"
   },
   "header": {
     "light_mode": "Modo claro",
@@ -543,7 +544,8 @@
     "selfie_col_date": "Data",
     "selfie_col_status": "Estado",
     "selfie_col_match": "Semelhança",
-    "selfie_col_liveness": "Pessoa real"
+    "selfie_col_liveness": "Pessoa real",
+    "approve_missing_docs": "Faltam documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
     "type_moto_deportiva": "Moto Deportiva",
@@ -3794,5 +3796,17 @@
     "disable_title": "Desativar a taxa por mau tempo",
     "enable_confirm": "As novas viagens em todo o país vão custar mais quando houver mau tempo. A taxa começa na próxima verificação do clima, em até 15 minutos.",
     "disable_confirm": "As novas viagens deixam de ter taxa em todo o país, mesmo com mau tempo. As viagens já pedidas mantêm o preço."
+  },
+  "pois": {
+    "deactivate": "Desativar"
+  },
+  "poi_submissions": {
+    "approve": "Aprovar",
+    "reject": "Rejeitar",
+    "approve_title": "Aprovar este lugar",
+    "approve_message": "“{{name}}” vai aparecer no mapa e nas buscas para todos.",
+    "reject_title": "Rejeitar este lugar",
+    "reject_message": "“{{name}}” não é adicionado ao mapa. Quem o sugeriu vai ver o motivo.",
+    "reject_reason": "Motivo da rejeição"
   }
 }
