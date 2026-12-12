@@ -149,7 +149,7 @@ export default function AddVehicleScreen() {
       Alert.alert(
         '',
         t('vehicles.submitted', { defaultValue: 'Tu vehículo quedó en revisión. Te avisaremos cuando lo aprobemos.' }),
-        [{ text: 'OK', onPress: () => router.back() }],
+        [{ text: t('common:ok', { defaultValue: 'Aceptar' }), onPress: () => router.back() }],
       );
     } catch (err) {
       Alert.alert('', vehicleErrorText(err, t));

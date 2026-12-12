@@ -112,7 +112,7 @@ export default function VehiclesScreen() {
   }, [act, t]);
 
   if (error && !vehicles) {
-    return <ErrorState title="Error" description={error} onRetry={load} />;
+    return <ErrorState title={t('common:errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={load} />;
   }
 
   const chosen = vehicles?.find((v) => v.is_active) ?? null;

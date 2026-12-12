@@ -47,18 +47,18 @@ export function validateVehicleFields(
   saved?: SavedPlate | null,
 ): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!value.type) e.type = t('onboarding.error_vehicle_type_required', { defaultValue: 'Selecciona un tipo' });
-  if (!value.make.trim()) e.make = t('onboarding.error_make_required', { defaultValue: 'Marca requerida' });
-  if (!value.model.trim()) e.model = t('onboarding.error_model_required', { defaultValue: 'Modelo requerido' });
+  if (!value.type) e.type = t('onboarding.error_vehicle_type_required', { defaultValue: 'Selecciona un tipo de vehículo' });
+  if (!value.make.trim()) e.make = t('onboarding.error_make_required', { defaultValue: 'La marca es obligatoria' });
+  if (!value.model.trim()) e.model = t('onboarding.error_model_required', { defaultValue: 'El modelo es obligatorio' });
   if (!isValidVehicleYear(value.year)) e.year = t('onboarding.error_year_invalid', { defaultValue: 'Año inválido' });
-  if (!value.color.trim()) e.color = t('onboarding.error_color_required', { defaultValue: 'Color requerido' });
+  if (!value.color.trim()) e.color = t('onboarding.error_color_required', { defaultValue: 'El color es obligatorio' });
   if (!keepsSavedPlate(value.plate, value.hasPlate, value.type, saved)
       && !isPlateAcceptable(value.plate, value.hasPlate, value.type)) {
     e.plate = plateErrorText(value.type, t);
   }
   const c = parseInt(value.capacity, 10);
   const maxCap = VEHICLE_CONFIGS.find((cfg) => cfg.vehicleType === value.type)?.maxCapacity ?? 16;
-  if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid', { defaultValue: 'Capacidad inválida' });
+  if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid', { defaultValue: 'La capacidad debe estar entre 1 y {{max}}.', max: maxCap });
   return e;
 }
 
@@ -148,7 +148,7 @@ export function VehicleFields({
         <View className="flex-row items-center mb-3">
           <Ionicons name="information-circle" size={20} color="#3B82F6" />
           <Text variant="body" color="primary" className="ml-2 font-semibold">
-            {t('onboarding.step_vehicle', { defaultValue: 'Detalles del vehículo' })}
+            {t('onboarding.vehicle_details_title', { defaultValue: 'Detalles del vehículo' })}
           </Text>
         </View>
         <Input
@@ -164,7 +164,7 @@ export function VehicleFields({
           label={t('onboarding.vehicle_model', { defaultValue: 'Modelo' })}
           value={value.model}
           onChangeText={(model) => onChange({ model })}
-          placeholder="Triciclo Eléctrico"
+          placeholder={t('profile.vehicle_model_placeholder', { defaultValue: 'Triciclo Eléctrico' })}
           variant="light"
         />
         <FieldError message={errors.model} />
@@ -186,7 +186,7 @@ export function VehicleFields({
               label={t('onboarding.vehicle_color', { defaultValue: 'Color' })}
               value={value.color}
               onChangeText={(color) => onChange({ color })}
-              placeholder="Azul"
+              placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })}
               variant="light"
             />
             <FieldError message={errors.color} />
@@ -204,7 +204,7 @@ export function VehicleFields({
         />
 
         <Input
-          label={t('onboarding.max_passengers', { defaultValue: 'Capacidad de pasajeros' })}
+          label={t('onboarding.max_passengers', { defaultValue: 'Máx. pasajeros' })}
           value={value.capacity}
           onChangeText={(capacity) => onChange({ capacity })}
           keyboardType="number-pad"

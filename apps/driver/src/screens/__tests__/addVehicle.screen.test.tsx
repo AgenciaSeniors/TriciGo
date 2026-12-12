@@ -160,7 +160,7 @@ describe('Agregar vehículo', () => {
     expect(ids[0]).not.toBe(ids[1]);
     const [, message, buttons] = vi.mocked(Alert.alert).mock.calls[0]!;
     expect(message).toBe(driver('vehicles.submitted'));
-    buttons!.find((b) => b.text === 'OK')!.onPress!();
+    buttons!.find((b) => b.text === tr('ok', { ns: 'common' }))!.onPress!();
     expect(router.back).toHaveBeenCalled();
   });
 });

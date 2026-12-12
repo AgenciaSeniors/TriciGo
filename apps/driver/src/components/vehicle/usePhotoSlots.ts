@@ -73,7 +73,7 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
       await applyPickedPhoto(index, result.assets[0]);
     } catch (err) {
       // A photo kept in iCloud that the phone could not download says what to do (TG-53).
-      Alert.alert('Error', isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.generic'));
+      Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.generic'));
     }
   }, [applyPickedPhoto, flow, tc]);
 
