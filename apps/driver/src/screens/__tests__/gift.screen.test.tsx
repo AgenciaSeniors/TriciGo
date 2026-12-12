@@ -12,6 +12,7 @@ import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { formatCUP } from '@tricigo/utils';
+import { router } from 'expo-router';
 
 // The camera and the QR drawing are native.
 vi.mock('@/components/GiftQrScanner', () => ({ GiftQrScanner: () => null }));
@@ -133,14 +134,20 @@ describe('driver Regalar', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(tr('gift.balance_load_error'));
   });
 
-  it('a real balance of 0 shows 0 and nothing can be sent', async () => {
+  it('a real balance of 0 explains why there is nothing to give and keeps the receiving code', async () => {
     await backend.signIn({ id: USER });
     answerAll(0);
     setSearchParams({ code: 'FRIEND01' });
     await renderScreen(GiftScreen);
     await waitFor(() => expect(screenText()).toContain(formatCUP(0)));
-    await pickFriend();
-    expect(isDisabled(getButton(tr('gift.send')))).toBe(true);
-    expect(screenText()).toContain(tr('gift.insufficient'));
+    expect(screenText()).toContain('No tienes saldo para regalar');
+    expect(screenText()).toContain(tr('gift.no_balance_desc'));
+    expect(screenText()).toContain('QAMOTO73');
+    expect(screenText()).not.toContain(tr('gift.find_recipient'));
+    expect(screenText()).not.toContain('Ana Friend');
+    expect(queryAllButtons(tr('gift.send'))).toHaveLength(0);
+    expect(queryAllButtons(tr('gift.share_my_code'))).toHaveLength(1);
+    await press(getButton(tr('wallet.recharge_cta')));
+    expect(router.push).toHaveBeenCalledWith('/wallet/recharge');
   });
 });

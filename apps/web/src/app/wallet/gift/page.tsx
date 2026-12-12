@@ -241,7 +241,7 @@ export default function GiftPage() {
         {/* Balance */}
         {balanceState === 'error' ? (
           <div role="alert" style={{ ...card, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '1rem' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo.' })}</span>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo. Inténtalo de nuevo.' })}</span>
             <button type="button" onClick={() => { void loadBalance(); }}
               style={{ flexShrink: 0, padding: '0.45rem 0.9rem', borderRadius: '0.6rem', border: '1px solid var(--primary)', background: 'var(--bg-page)', color: 'var(--primary)', fontWeight: 600, cursor: 'pointer' }}>
               {t('retry', { defaultValue: 'Reintentar' })}

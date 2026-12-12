@@ -235,6 +235,7 @@
     "opening_receipt": "Opening…",
     "download_receipt": "Receipt",
     "balance_label": "AVAILABLE BALANCE",
+    "gift_requires_balance": "Top up TriciCoin to send a gift.",
     "gift": "Gift",
     "no_results_title": "No results",
     "no_results_desc": "No transactions match this filter.",

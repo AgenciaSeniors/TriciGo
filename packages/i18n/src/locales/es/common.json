@@ -235,6 +235,7 @@
     "opening_receipt": "Abriendo…",
     "download_receipt": "Comprobante",
     "balance_label": "SALDO DISPONIBLE",
+    "gift_requires_balance": "Recarga TriciCoin para regalar.",
     "gift": "Regalar",
     "no_results_title": "Sin resultados",
     "no_results_desc": "No hay transacciones que coincidan con este filtro.",

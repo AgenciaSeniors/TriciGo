@@ -1,7 +1,7 @@
 // ============================================================
 // Web gift page (/wallet/gift) and the balance it gives from (TG-111).
 //
-// A failed balance request ended as 0: the page showed "0 TRC", and an amount
+// A failed balance request ended as 0: the page showed "0 TriciCoin", and an amount
 // typed after looking up a friend read "Saldo insuficiente". It also hid the
 // code to receive gifts, because the code loaded in the same request. Now the
 // page says the balance could not be loaded, with a retry, keeps the code on
@@ -96,7 +96,7 @@ describe('web gift page: the balance', () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [walletRow(1500)]));
     await renderScreen(GiftPage);
 
-    await waitFor(() => getByText('1,500 TRC'), WAIT);
+    await waitFor(() => getByText('1,500 TriciCoin'), WAIT);
     expect(screenText()).toContain(FIND());
     expect(screenText()).toContain(MY_CODE);
     expect(screenText()).not.toContain(LOAD_ERROR());
@@ -111,7 +111,7 @@ describe('web gift page: no balance to give', () => {
     await renderScreen(GiftPage);
 
     await waitFor(() => getByText(NO_BALANCE()), WAIT);
-    expect(screenText()).toContain('0 TRC');
+    expect(screenText()).toContain('0 TriciCoin');
     expect(screenText()).toContain(tr('gift.no_balance_desc'));
     expect(screenText()).not.toContain(FIND());
     expect(screenText()).not.toContain(LOAD_ERROR());
@@ -142,7 +142,7 @@ describe('web gift page: a balance that did not load', () => {
     await renderScreen(GiftPage);
 
     await waitFor(() => getByText(LOAD_ERROR()), WAIT);
-    expect(screenText()).not.toContain('0 TRC');
+    expect(screenText()).not.toContain('0 TriciCoin');
     expect(screenText()).not.toContain(FIND());
     expect(screenText()).not.toContain(NO_BALANCE());
     expect(rechargeLinks()).toHaveLength(0);
@@ -151,7 +151,7 @@ describe('web gift page: a balance that did not load', () => {
     fail = false;
     await press(getButton(RETRY()));
 
-    await waitFor(() => getByText('800 TRC'), WAIT);
+    await waitFor(() => getByText('800 TriciCoin'), WAIT);
     expect(screenText()).not.toContain(LOAD_ERROR());
     expect(screenText()).toContain(FIND());
     expect(queryAllButtons(RETRY())).toHaveLength(0);
@@ -167,7 +167,7 @@ describe('web gift page: a balance that did not load', () => {
 
     await waitFor(() => expect(balanceReads()).toHaveLength(2), WAIT);
     await waitFor(() => getByText(LOAD_ERROR()), WAIT);
-    expect(screenText()).not.toContain('0 TRC');
+    expect(screenText()).not.toContain('0 TriciCoin');
     expect(screenText()).not.toContain(FIND());
     expect(screenText()).not.toContain(NO_BALANCE());
   });

@@ -47,6 +47,7 @@ export default function DriverGiftScreen() {
     code: { value: myCode, failed: codeFailed },
     reload,
   } = useGiftWallet(userId, 'tricicoin');
+  const noBalance = balance !== null && balance <= 0;
 
   const [mode, setMode] = useState<LookupMode>('code');
   const [query, setQuery] = useState('');
@@ -223,8 +224,32 @@ export default function DriverGiftScreen() {
             ) : null}
           </Card>
 
+          {noBalance ? (
+            <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
+              <View className="flex-row items-center mb-2">
+                <Ionicons name="wallet-outline" size={20} color={colors.primary[500]} />
+                <Text variant="body" color="primary" className="ml-2 font-semibold flex-1">
+                  {t('gift.no_balance_title', { defaultValue: 'No tienes saldo para regalar' })}
+                </Text>
+              </View>
+              <Text variant="bodySmall" color="primary" className="opacity-60">
+                {t('gift.no_balance_desc', {
+                  defaultValue: 'Recarga TriciCoin para enviar un regalo. Puedes seguir recibiendo regalos con tu código.',
+                })}
+              </Text>
+              <Button
+                title={t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' })}
+                variant="primary"
+                size="md"
+                fullWidth
+                onPress={() => router.push('/wallet/recharge')}
+                className="mt-3"
+              />
+            </Card>
+          ) : null}
+
           {/* Recipient lookup */}
-          {!recipient ? (
+          {noBalance ? null : !recipient ? (
             <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
               <Text variant="body" color="primary" className="font-semibold mb-3">
                 {t('gift.find_recipient', { defaultValue: '¿A quién le regalas?' })}
@@ -292,7 +317,7 @@ export default function DriverGiftScreen() {
           )}
 
           {/* Amount + message */}
-          {recipient ? (
+          {!noBalance && recipient ? (
             <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
               <Text variant="body" color="primary" className="font-semibold mb-3">{t('gift.amount', { defaultValue: 'Monto del regalo' })}</Text>
               <Input

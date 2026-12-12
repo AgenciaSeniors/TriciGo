@@ -5,7 +5,7 @@
 //   only then read "Saldo insuficiente". The screen now says at the start that
 //   there is nothing to give and offers the wallet's recharge, and the code to
 //   receive gifts stays on screen.
-// - A failed balance request ended as 0 too ("0 TC"). Now it says the balance
+// - A failed balance request ended as 0 too ("0 TriciCoin"). Now it says the balance
 //   could not be loaded, with a retry, and never the no-balance message.
 // ============================================================
 
@@ -99,7 +99,7 @@ describe('rider gift: no balance to give', () => {
     await renderScreen(GiftScreen);
 
     await waitFor(() => getByText(FIND()));
-    expect(screenText()).toContain('1,500 TC');
+    expect(screenText()).toContain('1,500 TriciCoin');
     expect(screenText()).not.toContain(NO_BALANCE());
     expect(screenText()).not.toContain(LOAD_ERROR());
   });
@@ -113,7 +113,7 @@ describe('rider gift: the balance could not be loaded', () => {
 
     await waitFor(() => getByText(LOAD_ERROR()));
     expect(screenText()).not.toContain(NO_BALANCE());
-    expect(screenText()).not.toContain('0 TC');
+    expect(screenText()).not.toContain('0 TriciCoin');
     expect(screenText()).not.toContain(FIND());
     // Receiving does not depend on the balance.
     expect(screenText()).toContain(MY_CODE);
@@ -123,7 +123,7 @@ describe('rider gift: the balance could not be loaded', () => {
 
     await waitFor(() => getByText(FIND()));
     expect(balanceReads()).toHaveLength(2);
-    expect(screenText()).toContain('800 TC');
+    expect(screenText()).toContain('800 TriciCoin');
     expect(screenText()).not.toContain(LOAD_ERROR());
   });
 

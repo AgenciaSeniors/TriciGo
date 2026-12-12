@@ -235,6 +235,7 @@
     "opening_receipt": "Abrindo…",
     "download_receipt": "Comprovante",
     "balance_label": "SALDO DISPONÍVEL",
+    "gift_requires_balance": "Recarregue TriciCoin para presentear.",
     "gift": "Presentear",
     "no_results_title": "Sem resultados",
     "no_results_desc": "Nenhuma movimentação corresponde a este filtro.",
