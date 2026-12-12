@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { serverNowMs, walletService } from '@tricigo/api';
 import { rechargeRateMaxAgeHours, usableRechargeRate } from '@/lib/rechargeCredit';
@@ -6,7 +6,7 @@ import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export type RechargeRate =
   | { status: 'loading' }
-  | { status: 'ready'; rate: number }
+  | { status: 'ready'; rate: number; expiresAtMs: number }
   /** No current rate, a stale one, or the request failed: the server would refuse it too. */
   | { status: 'unavailable' };
 
@@ -36,8 +36,12 @@ export function useRechargeRate(): RechargeRate {
       // The server's time, not the phone's: a phone clock set days off would
       // otherwise call a fresh rate stale (serverClock.ts reads it from the
       // Date header of every Supabase response, this one included).
-      const rate = usableRechargeRate(row, rechargeRateMaxAgeHours(maxAge), serverNowMs());
-      setState(rate == null ? { status: 'unavailable' } : { status: 'ready', rate });
+      const maxAgeHours = rechargeRateMaxAgeHours(maxAge);
+      const rate = usableRechargeRate(row, maxAgeHours, serverNowMs());
+      const stamp = row?.fetched_at ?? row?.created_at;
+      setState(rate == null || !stamp
+        ? { status: 'unavailable' }
+        : { status: 'ready', rate, expiresAtMs: Date.parse(stamp) + maxAgeHours * 3_600_000 });
     } catch {
       if (attempt !== loadRef.current) return;
       setState({ status: 'unavailable' });
@@ -45,6 +49,16 @@ export function useRechargeRate(): RechargeRate {
   }, []);
 
   useRefreshOnFocus(load);
+
+  useEffect(() => {
+    if (state.status !== 'ready') return;
+    // Focus may stay on this screen beyond the rate's validity. Retire both
+    // preset and custom estimates when the server would refuse that rate.
+    const timer = setTimeout(() => {
+      setState((current) => current === state ? { status: 'unavailable' } : current);
+    }, Math.max(0, state.expiresAtMs - serverNowMs()) + 1);
+    return () => clearTimeout(timer);
+  }, [state]);
 
   return state;
 }

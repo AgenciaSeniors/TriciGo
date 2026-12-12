@@ -10,6 +10,7 @@
 // request fails, the screen shows no number at all: never a default rate.
 // ============================================================
 
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { getField, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -149,6 +150,21 @@ describe("driver recharge: the rate's age is measured on the server's clock", ()
 });
 
 describe('driver recharge: no CUP without a usable rate', () => {
+  it('R1 removes all estimates when the rate expires while the screen stays open', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-12T12:00:00Z') });
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695, hoursAgo(24 - 1 / 60))]));
+    await renderScreen(RechargeScreen);
+    await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
+    await typeInto(getField(AMOUNT_FIELD), '20');
+    expect(screenText()).toContain(estimate('13,900 CUP'));
+    expect(screenText()).toContain('1 USD =');
+
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+
+    showsNoCredit();
+    expect(rateReads()).toHaveLength(1);
+  });
+
   it('while the rate loads, nothing; then the CUP appear', async () => {
     let answer: (r: Response) => void = () => {};
     backend.onPath('/rest/v1/exchange_rates', () => new Promise<Response>((resolve) => { answer = resolve; }));

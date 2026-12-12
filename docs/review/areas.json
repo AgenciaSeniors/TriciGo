@@ -126,6 +126,7 @@
         "^apps/admin/src/app/disputes/",
         "^apps/client/src/hooks/(useCorporateAccounts|useHomeBalance|useSignupPromotion)\\.ts$",
         "^apps/driver/src/hooks/(useEarningsData|useDriverEarningsByZone|useFinishRide|useWaitRules|useRechargeRate)\\.ts$",
+        "^apps/driver/src/lib/rechargeCredit\\.ts$",
         "^apps/client/src/stores/rideSplits\\.ts$",
         "^apps/admin/src/lib/approvalBonus\\.ts$",
         "^packages/api/src/services/(admin|driver)\\.service\\.ts$"

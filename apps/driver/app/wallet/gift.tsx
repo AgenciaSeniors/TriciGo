@@ -17,6 +17,7 @@ import { walletService } from '@tricigo/api/services/wallet';
 import { formatCUP, getErrorMessage, triggerHaptic, newGiftIdempotencyKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { GiftQrScanner } from '@/components/GiftQrScanner';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 // QR generation is native-only (uses react-native-svg). On web we fall
 // back to the text code + copy/share.
@@ -47,6 +48,13 @@ export default function DriverGiftScreen() {
     code: { value: myCode, failed: codeFailed },
     reload,
   } = useGiftWallet(userId, 'tricicoin');
+  const firstFocus = useRef(true);
+  useRefreshOnFocus(useCallback(() => {
+    // useGiftWallet owns the initial read and account changes. Later returns
+    // must read again after a recharge, including one paid outside the app.
+    if (firstFocus.current) firstFocus.current = false;
+    else void reload();
+  }, [reload]));
   const noBalance = balance !== null && balance <= 0;
 
   const [mode, setMode] = useState<LookupMode>('code');
