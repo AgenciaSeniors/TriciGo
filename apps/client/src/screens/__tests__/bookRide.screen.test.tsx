@@ -114,7 +114,34 @@ async function reviewTripToHotelNacional(price: string | RegExp = 'Solicitar via
   await waitFor(() => getButton(price));
 }
 
-describe('rider books a ride from the home screen', () => {
+describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
+  it.each([true, false])('labels a 1.2 km minimum fare without a per-km quotient (flag %s)', async (minApplied) => {
+    await reviewTripToHotelNacional();
+    const estimate = useRideStore.getState().fareEstimate!;
+    await act(async () => {
+      useRideStore.getState().setFare('triciclo_basico', {
+        ...estimate, estimated_distance_m: 1200, estimated_fare_cup: 1250,
+        min_fare_cup: 1250, min_fare_applied: minApplied,
+      });
+    });
+    expect(screenText()).toContain('1.2 km');
+    expect(screenText()).toContain('Se aplicó tarifa mínima');
+    expect(screenText()).not.toContain('CUP por km');
+  });
+
+  it('keeps the per-km comparison above the minimum', async () => {
+    await reviewTripToHotelNacional();
+    const estimate = useRideStore.getState().fareEstimate!;
+    await act(async () => {
+      useRideStore.getState().setFare('triciclo_basico', {
+        ...estimate, estimated_distance_m: 3200, estimated_fare_cup: 1800,
+        min_fare_cup: 1250, min_fare_applied: false,
+      });
+    });
+    expect(screenText()).toContain('563 CUP por km');
+    expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+  });
+
   // The other tests leave the search before the first retry (600 ms) unless the
   // machine is loaded, so this one stays in it until both retries ran.
   it('asks for the keyboard again while the search field keeps the focus and no keyboard came up', async () => {
@@ -213,6 +240,7 @@ describe('rider books a ride from the home screen', () => {
 
     expect(screenText()).toContain('Tarifa mínima de zona: Aeropuerto José Martí');
     expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+    expect(screenText()).not.toContain('CUP por km');
     const zoneCalls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/get_zone_fare_minimums'));
     expect(zoneCalls.length).toBeGreaterThanOrEqual(1);
     expect(zoneCalls[0]!.body).toMatchObject({ p_pickup_lat: 22.9972, p_pickup_lng: -82.407 });

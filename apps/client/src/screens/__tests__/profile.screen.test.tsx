@@ -81,7 +81,7 @@ beforeEach(() => {
   themeStore.getState().setMode('light');
 });
 
-describe('rider profile header', () => {
+describe('rider profile header', { timeout: 30_000 }, () => {
   it('shows a foreign phone saved without "+" in international form', async () => {
     await showProfile({ phone: '12025550146' });
     expect(screenText()).toContain('+1 202 555 0146');
@@ -91,6 +91,11 @@ describe('rider profile header', () => {
   it('shows the phone hint when the saved phone is only spaces', async () => {
     await showProfile({ phone: '   ' });
     expect(screenText()).toContain('+53 5XXXXXXX o 6XXXXXXX');
+  });
+
+  it('shows the requested +1 phone in international form', async () => {
+    await showProfile({ phone: '+12025550146' });
+    expect(screenText()).toContain('+1 202 555 0146');
   });
 
   it('shows a Cuban phone grouped, with +53', async () => {

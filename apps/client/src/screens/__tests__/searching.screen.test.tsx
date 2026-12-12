@@ -112,6 +112,13 @@ function scrollingAncestor(el: HTMLElement): HTMLElement | null {
 const HELP = '¿No aparece conductor? Pide ayuda';
 
 describe('the rider waits for a driver', () => {
+  it('calls the cancel action Cancelar envío when searching for a delivery', async () => {
+    useRideStore.setState({ activeRide: { ...searchingRide(), ride_mode: 'cargo' } as never });
+    await renderScreen(HomeScreen);
+    expect(getButton('Cancelar envío')).toBeTruthy();
+    expect(queryAllButtons('Cancelar viaje')).toHaveLength(0);
+  }, 30000);
+
   it('never shows a number of drivers while no driver holds an offer', async () => {
     await renderScreen(HomeScreen);
     expect(screenText()).toContain('Buscando conductor cercano…');

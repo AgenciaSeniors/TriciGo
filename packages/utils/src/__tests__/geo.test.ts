@@ -1,3 +1,4 @@
+import { pinConfidence } from '../mapPicker';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   haversineDistance,
@@ -1268,6 +1269,35 @@ describe('search RPC proximity (Bug 1a — never fall back to Havana center)', (
 });
 
 describe('composeStructuredAddress (Bug 2 — layered reverse-geocode)', () => {
+  it.each([
+    ['cross', ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes']],
+    ['overpass', ['Avenida de los Presidentes (Calle G)', 'Avenida de los Presidentes']],
+    ['cross', ['Avenida de los Presidentes', 'Avenida de los Presidentes']],
+    ['overpass', ['Avenida de los Presidentes', 'Avenida de los Presidentes']],
+  ] as const)('deduplicates names and aliases from %s without claiming an exact pin', (layer, crossStreets) => {
+    const result = composeStructuredAddress({
+      cross: null, overpass: null, metadata: null, nearestStreet: null, poi: null,
+      [layer]: { mainStreet: 'Línea', crossStreets: [...crossStreets] },
+    });
+    expect(result?.street).toBe('Línea y ' + crossStreets[0]);
+    expect(result?.source).toBe('nearest_street');
+    expect(pinConfidence(result?.source)).toBe('near');
+  });
+
+  it.each([
+    ['Calle 12', ['12', 'Calle 14'], 'Calle 12 y Calle 14'],
+    ['Avenida de los Presidentes (Calle G)', ['Calle G', 'Línea'], 'Avenida de los Presidentes (Calle G) y Línea'],
+    ['Línea', ['Calle G', 'Avenida de los Presidentes (Calle G)'], 'Línea y Calle G'],
+    ['Línea', ['Línea', 'Calle Línea'], 'Línea'],
+  ] as const)('removes repeated segments of %s', (mainStreet, crossStreets, street) => {
+    const result = composeStructuredAddress({
+      cross: { mainStreet, crossStreets: [...crossStreets] },
+      overpass: null, metadata: null, nearestStreet: null, poi: null,
+    });
+    expect(result?.street).toBe(street);
+    expect(pinConfidence(result?.source)).toBe('near');
+  });
+
   const META = (over: Partial<{ road: string; municipality: string; province: string; poiName: string }> = {}) =>
     ({ road: '', municipality: '', province: '', poiName: '', ...over });
 

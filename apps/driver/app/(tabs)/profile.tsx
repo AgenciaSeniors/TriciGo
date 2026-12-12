@@ -42,15 +42,25 @@ import { EmailConfirmRow } from '@/components/EmailConfirmRow';
 
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
 
-// Loyalty tier pill colors (bronce -> diamante). Mirrors the existing status-pill
-// pattern (color + icon, `${color}22` bg) so it fits the bespoke Cuban header
-// without pulling in the shared StatusBadge. Drivers now earn tiers too.
-const TIER_PILL: Record<UserLevel, { color: string; icon: React.ComponentProps<typeof Ionicons>['name'] }> = {
-  bronce: { color: '#B07B4F', icon: 'medal-outline' },
-  plata: { color: '#9AA3AD', icon: 'medal-outline' },
-  oro: { color: '#E0A100', icon: 'medal' },
-  platino: { color: '#3FB6B6', icon: 'trophy' },
-  diamante: { color: '#7C5CFF', icon: 'diamond' },
+// Opaque tier backgrounds keep every label above WCAG AA in either theme (TG-88).
+const TIER_PILL = {
+  light: {
+    bronce: { bg: colors.primary[50], color: colors.primary[800] },
+    plata: { bg: colors.neutral[100], color: colors.neutral[600] },
+    oro: { bg: colors.warning.light, color: colors.warning.dark },
+    platino: { bg: colors.info.light, color: colors.info.dark },
+    diamante: { bg: colors.success.light, color: colors.success.dark },
+  },
+  dark: {
+    bronce: { bg: '#3A2216', color: colors.primary[300] },
+    plata: { bg: '#262D40', color: '#B7C4CF' },
+    oro: { bg: '#3A2E12', color: '#FCD34D' },
+    platino: { bg: '#1C2A4A', color: '#93C5FD' },
+    diamante: { bg: '#0F3B2E', color: '#6EE7B7' },
+  },
+};
+const TIER_ICON: Record<UserLevel, React.ComponentProps<typeof Ionicons>['name']> = {
+  bronce: 'medal-outline', plata: 'medal-outline', oro: 'medal', platino: 'trophy', diamante: 'diamond',
 };
 
 type MenuItem = {
@@ -128,6 +138,8 @@ function NativeDriverProfileScreen() {
   // Cuban palette
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const tierPalette = TIER_PILL[isDark ? 'dark' : 'light'];
+  const tier = tierPalette[user?.level ?? 'bronce'] ?? tierPalette.bronce;
   const palette = isDark ? cubanDark : cubanLight;
 
   const HERO_SHADOW = {
@@ -490,7 +502,7 @@ function NativeDriverProfileScreen() {
                       alignSelf: 'flex-start',
                       flexDirection: 'row',
                       alignItems: 'center',
-                      backgroundColor: `${(TIER_PILL[user.level] ?? TIER_PILL.bronce).color}22`,
+                      backgroundColor: tier.bg,
                       borderRadius: 9999,
                       paddingHorizontal: 10,
                       paddingVertical: 4,
@@ -500,14 +512,14 @@ function NativeDriverProfileScreen() {
                     accessibilityLabel={t(`profile.level_${user.level}`)}
                   >
                     <Ionicons
-                      name={(TIER_PILL[user.level] ?? TIER_PILL.bronce).icon}
+                      name={TIER_ICON[user.level] ?? TIER_ICON.bronce}
                       size={12}
-                      color={(TIER_PILL[user.level] ?? TIER_PILL.bronce).color}
+                      color={tier.color}
                       style={{ marginRight: 4 }}
                     />
                     <Text
                       style={{
-                        color: (TIER_PILL[user.level] ?? TIER_PILL.bronce).color,
+                        color: tier.color,
                         fontSize: 11,
                         fontWeight: '700',
                         textTransform: 'uppercase',

@@ -65,18 +65,18 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
   // The point the sheet describes: index.tsx passes its address from the same draft.
   const point = useRideStore((s) => s.draft[target]?.location ?? null);
   const currentKey = draftKeyFor(userId, target, point, address);
-  // Fixed while the sheet is open, so nothing that changes under it (a label
-  // that arrives late) wipes the note being typed.
+  // A late label keeps the coordinate key. A different account or point must
+  // switch drafts even when the sheet stays mounted.
   const [draftKey, setDraftKey] = useState(currentKey);
   const [text, setText] = useState(() => drafts.get(currentKey) ?? value ?? '');
   const wasVisible = useRef(visible);
   useEffect(() => {
-    if (visible && !wasVisible.current) {
+    if (visible && (!wasVisible.current || currentKey !== draftKey)) {
       setDraftKey(currentKey);
       setText(drafts.get(currentKey) ?? value ?? '');
     }
     wasVisible.current = visible;
-  }, [visible, value, currentKey]);
+  }, [visible, value, currentKey, draftKey]);
 
   // The keyboard already covers the tab bar: the gap is only needed without it.
   const [keyboardUp, setKeyboardUp] = useState(false);

@@ -49,6 +49,8 @@ import { usePickupFromGps } from '@/hooks/usePickupFromGps';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
+import { isDeliveryRide } from '@/lib/deliveryCopy';
+import { getHomeBadgeCount } from '@/lib/notificationBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
 import { Skeleton, SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -2434,12 +2436,12 @@ function IdleView() {
     let cancelled = false;
     (async () => {
       try {
-        const count = await notificationService.getUnreadCount(user.id);
+        const count = await getHomeBadgeCount(user.id);
         if (!cancelled) setUnreadCount(count);
       } catch (err) { logger.warn('Failed to load unread count', { error: String(err) }); }
     })();
-    const subscription = notificationService.subscribeToNotifications(user.id, () => {
-      if (!cancelled) incrementUnread();
+    const subscription = notificationService.subscribeToNotifications(user.id, (notification) => {
+      if (!cancelled) incrementUnread(notification);
     });
     return () => {
       cancelled = true;
@@ -4342,7 +4344,7 @@ function SelectingView({ openPicker }: {
       {/* Bottom panel — services, payment, request (hidden during search) */}
       {!searchingField && (draft.pickup && draft.dropoff) && (
         // On the keyboard it goes over the address card and the map's buttons, and needs no safe area.
-        <View testID="booking-sheet" style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, maxHeight: '50%' }}>
+        <View testID="booking-sheet" style={{ position: 'absolute', bottom: sheetBottom, zIndex: sheetBottom > 0 ? 40 : undefined, left: 0, right: 0, backgroundColor: tokens.bg.elev1, borderTopLeftRadius: 20, borderTopRightRadius: 20, elevation: 10, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: -3 }, paddingHorizontal: 16, paddingTop: 12, paddingBottom: (sheetBottom > 0 ? 0 : insets.bottom) + 8, ...(isDelivery ? { top: insets.top + 8 } : { maxHeight: '50%' }) }}>
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
           <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -4695,7 +4697,11 @@ function SelectingView({ openPicker }: {
                     <Text variant="caption" color="tertiary">~${(netCup / selectedEstimate.exchange_rate_usd_cup).toFixed(2)} USD</Text>
                   ) : null}
                 </View>
-                {selectedEstimate.estimated_distance_m > 0 && (
+                {selectedEstimate.pricing_zone_name ? null : selectedEstimate.min_fare_applied || (selectedEstimate.min_fare_cup != null && selectedEstimate.estimated_fare_cup <= selectedEstimate.min_fare_cup) ? (
+                  <Text variant="caption" color="tertiary" style={{ marginTop: 4 }}>
+                    {t('ride.min_fare_note')}
+                  </Text>
+                ) : selectedEstimate.estimated_distance_m > 0 && (
                   <Text variant="caption" color="tertiary" style={{ marginTop: 4 }}>
                     {t('ride.cup_per_km', { amount: Math.round(selectedEstimate.estimated_fare_cup / (selectedEstimate.estimated_distance_m / 1000)), defaultValue: '{{amount}} CUP por km' })}
                   </Text>
@@ -6214,7 +6220,7 @@ function SearchingView() {
       <Button
         /* TG-70: no clock here. "Cancelar viaje · 1:02" read as a countdown;
              the elapsed time has its own label under the progress bar. */
-        title={t('ride.cancel_ride')}
+        title={t(isDeliveryRide(activeRide) ? 'delivery_trip.cancel' : 'ride.cancel_ride')}
         variant="outline"
         size="lg"
         fullWidth

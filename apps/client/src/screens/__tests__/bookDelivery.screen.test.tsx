@@ -132,6 +132,17 @@ function requestButton(): HTMLElement {
 }
 
 describe('rider books a delivery from the home screen', () => {
+  it('uses the available sheet height for the package form', async () => {
+    await openDeliveryToHotelNacional();
+    const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
+    const style = getComputedStyle(sheet);
+    expect(style.top).toBe('8px');
+    expect(style.bottom).toBe('0px');
+    expect(style.maxHeight).toBe('');
+    expect(sheet.contains(getField('Descripción del paquete'))).toBe(true);
+    expect(sheet.contains(requestButton())).toBe(true);
+  }, 30000);
+
   it('a phone with a digit missing gets a line under it and the request stays off', async () => {
     await openDeliveryToHotelNacional();
     await fill({ description: 'Una caja', name: 'Ana Pérez', phone: '5222334' });

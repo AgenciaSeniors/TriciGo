@@ -202,6 +202,16 @@ describe('driver notes sheet', () => {
     expect(noteField().value).toBe('Llave debajo de la maceta');
   });
 
+  it('switching accounts while the sheet stays open never carries the unsaved note', async () => {
+    useRideStore.getState().setPickup('Prado 101, Centro Habana', PRADO);
+    await renderScreen(BookingHarness, {});
+    await typeInto(noteField(), 'Portón verde');
+    act(() => signIn(RIDER_B));
+    expect(noteField().value).toBe('');
+    act(() => signIn(RIDER_A));
+    expect(noteField().value).toBe('Portón verde');
+  });
+
   it('two points with the same label keep their own notes', async () => {
     // A dragged pin with no street nearby is labelled after the nearest landmark.
     useRideStore.getState().setPickup('Cerca de El Capitolio', PRADO);
