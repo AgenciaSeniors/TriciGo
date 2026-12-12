@@ -9,15 +9,18 @@ import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
+import { RechargePending } from '@/components/RechargePending';
+import { useRechargeResult } from '@/hooks/useRechargeResult';
 import { redirectToLogin } from '@/lib/loginReturn';
 
-const SERVICE_LABELS: Record<string, string> = {
-  triciclo_basico: 'Triciclo Básico',
-  triciclo_premium: 'Triciclo Premium',
-  moto_standard: 'Moto',
-  auto_standard: 'Auto',
-  auto_confort: 'Confort',
-  mensajeria: 'Mensajería',
+// Keys of the web namespace, translated where the services render (serviceLabel).
+const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo Básico' },
+  triciclo_premium: { labelKey: 'corporate.service_triciclo_premium', defaultLabel: 'Triciclo Premium' },
+  moto_standard: { labelKey: 'corporate.service_moto_standard', defaultLabel: 'Moto' },
+  auto_standard: { labelKey: 'corporate.service_auto_standard', defaultLabel: 'Auto' },
+  auto_confort: { labelKey: 'corporate.service_auto_confort', defaultLabel: 'Confort' },
+  mensajeria: { labelKey: 'corporate.service_mensajeria', defaultLabel: 'Mensajería' },
 };
 
 type AccountWithMeta = CorporateAccount & {
@@ -27,6 +30,10 @@ type AccountWithMeta = CorporateAccount & {
 export default function CorporatePage() {
   const router = useRouter();
   const { t } = useTranslation('web');
+  const serviceLabel = (svc: string) => {
+    const label = SERVICE_LABELS[svc];
+    return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : svc;
+  };
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [accounts, setAccounts] = useState<AccountWithMeta[]>([]);
@@ -319,33 +326,32 @@ export default function CorporatePage() {
     }
   };
 
-  // PR-CORP-2: handle NETOPIA return — when ?intent=<id> is present on
-  // mount, poll the intent status and refresh balances on completion.
+  // Back from the provider with ?intent=<id>: the same result, and the same wait
+  // after a decline, as the other recharge pages (TG-133).
   const searchParams = useSearchParams();
-  const returnIntentId = searchParams?.get('intent');
+  const returnIntentId = (userId && searchParams?.get('intent')) || '';
+  const recharge = useRechargeResult(returnIntentId);
+  const returnResult = recharge.result;
   useEffect(() => {
-    if (!returnIntentId || !userId) return;
+    if (!returnIntentId) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const final = await paymentService.pollIntentStatus(returnIntentId, 20, 2000);
+    if (returnResult === 'credited') {
+      setError(null);
+      (async () => {
+        const accountId = (await paymentService.getPaymentIntent(returnIntentId))?.corporate_account_id;
+        if (!accountId) return;
+        const newBalance = await corporateService.getCorporateBalance(accountId);
         if (cancelled) return;
-        if (final.status === 'completed' && final.corporate_account_id) {
-          // Refresh balance for the recharged account
-          const newBalance = await corporateService.getCorporateBalance(final.corporate_account_id);
-          setCorporateBalances((prev) => ({ ...prev, [final.corporate_account_id!]: newBalance }));
-          setRechargeSuccess(final.corporate_account_id);
-          setRechargeAmount('');
-        } else if (final.status === 'failed') {
-          setError(t('corporate_recharge_failed', { defaultValue: 'El pago no se procesó.' }));
-        }
-      } catch {
-        // silent on return-url poll failure
-      }
-    })();
+        setCorporateBalances((prev) => ({ ...prev, [accountId]: newBalance }));
+        setRechargeSuccess(accountId);
+        setRechargeAmount('');
+      })().catch(() => { /* the balance shows on the next load */ });
+    } else if (returnResult === 'canceled' || returnResult === 'declined' || returnResult === 'closed' || returnResult === 'refunded') {
+      setError(t(`recharge.${returnResult}`));
+    }
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [returnIntentId, userId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t is not a reason to ask again
+  }, [returnIntentId, returnResult]);
 
   const loadReports = async (accountId: string, monthStr: string) => {
     setLoadingReports(true);
@@ -503,6 +509,16 @@ export default function CorporatePage() {
         </div>
       )}
 
+      {/* No new link while the last payment can still be charged (TG-133). */}
+      {(recharge.pending || recharge.unprocessed) && (
+        <div role="status" style={{ border: '1px solid var(--border)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1.5rem' }}>
+          <p style={{ margin: '0 0 0.75rem', fontSize: '0.9rem' }}>
+            {t(recharge.unprocessed ? 'recharge_check.not_started' : `recharge.${returnResult}`)}
+          </p>
+          {recharge.pending && <RechargePending intentId={returnIntentId} recharge={recharge} />}
+        </div>
+      )}
+
       {loading ? (
         <WebSkeletonList count={2} />
       ) : accounts.length === 0 ? (
@@ -653,7 +669,7 @@ export default function CorporatePage() {
                         />
                         <button
                           onClick={() => handleRecharge(acc.id)}
-                          disabled={recharging || !rechargeAmount}
+                          disabled={recharging || !rechargeAmount || recharge.pending}
                           style={{
                             padding: '0.6rem 1rem', background: 'var(--primary)', color: '#fff',
                             border: 'none', borderRadius: '0.5rem', fontSize: '0.85rem',
@@ -764,7 +780,7 @@ export default function CorporatePage() {
                             <span key={svc} style={{
                               fontSize: '0.78rem', padding: '0.2rem 0.5rem', borderRadius: '0.35rem',
                               background: 'var(--border-light)', color: 'var(--text-secondary)',
-                            }}>{SERVICE_LABELS[svc] || svc}</span>
+                            }}>{serviceLabel(svc)}</span>
                           ))}
                         </div>
                       </div>
@@ -864,7 +880,7 @@ export default function CorporatePage() {
                                 cursor: 'pointer',
                               }}
                             >
-                              {SERVICE_LABELS[svc] || svc}
+                              {serviceLabel(svc)}
                             </button>
                           );
                         })}
@@ -1013,7 +1029,7 @@ export default function CorporatePage() {
                               type="tel"
                               value={newEmpPhone}
                               onChange={(e) => setNewEmpPhone(e.target.value)}
-                              placeholder="+53 5XXXXXXX o 6XXXXXXX"
+                              placeholder={t('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                               style={inputStyle}
                             />
                             <p style={{ ...labelStyle, marginTop: '0.6rem' }}>{t('corporate_employee_role', { defaultValue: 'Rol' })}</p>

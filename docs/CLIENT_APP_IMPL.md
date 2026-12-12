@@ -313,6 +313,8 @@ interface ChatState {
 // Values: 'light' | 'dark' | 'system'
 ```
 
+The theme is chosen with `setThemeMode`, which saves it: in Settings and from the home theme button (TG-93; the home button used to call `setMode`, which does not save, so the choice was lost when the app reopened). The home button switches to an explicit light or dark; "Automático" (`system`) is chosen only in Settings.
+
 ---
 
 ## 6. Authentication Flow

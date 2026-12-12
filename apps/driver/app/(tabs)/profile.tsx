@@ -243,7 +243,7 @@ function NativeDriverProfileScreen() {
   // Status pill config
   const statusInfo: { color: string; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] } | null =
     driverProfile?.status === 'approved'
-      ? { color: '#22C55E', label: td('common.status_approved', { defaultValue: 'Aprobado' }), icon: 'checkmark-circle' }
+      ? { color: '#22C55E', label: td('common.status_approved', { defaultValue: 'Activo' }), icon: 'checkmark-circle' }
       : driverProfile?.status === 'under_review'
         ? { color: '#F59E0B', label: td('common.status_under_review', { defaultValue: 'En revisión' }), icon: 'time-outline' }
         : driverProfile?.status === 'suspended'
@@ -302,7 +302,7 @@ function NativeDriverProfileScreen() {
             } as MenuItem]
           : []),
         { icon: 'newspaper-outline', label: t('profile.blog', { defaultValue: 'Blog' }), onPress: () => router.push('/profile/blog'), tint: '#3B82F6' },
-        { icon: 'information-circle-outline', label: t('profile.about_title', { defaultValue: 'Acerca de' }), onPress: () => router.push('/profile/about'), tint: palette.ink.secondary },
+        { icon: 'information-circle-outline', label: t('profile.about_title', { defaultValue: 'Acerca de TriciGo' }), onPress: () => router.push('/profile/about'), tint: palette.ink.secondary },
       ],
     },
   ];
@@ -419,7 +419,10 @@ function NativeDriverProfileScreen() {
                   marginRight: 16,
                 }}
                 accessible
-                accessibilityLabel={`Avatar de ${user?.full_name ?? td('common.driver_label')}`}
+                accessibilityLabel={t('ui.avatar.label_named', {
+                  defaultValue: 'Avatar de {{name}}',
+                  name: user?.full_name ?? td('common.driver_label'),
+                })}
               >
                 {/* Decorative initial in a fixed-size circle — lock font
                     scaling so max accessibility text size can't clip it. */}

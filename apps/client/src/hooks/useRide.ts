@@ -9,7 +9,7 @@ import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
 import { recentAddressService } from '@/services/recentAddresses';
 import { useAuthStore } from '@/stores/auth.store';
-import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
+import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
@@ -26,7 +26,7 @@ const SEARCH_TIMEOUT_MS = RIDE_CONFIG.SEARCH_TIMEOUT_MS;
  * keeps each slug's object when it copies `allFareEstimates` or picks a service.
  */
 function promoEstimateOf(state: ReturnType<typeof useRideStore.getState>) {
-  return state.allFareEstimates?.[selectedFareSlug(state.draft)] ?? state.fareEstimate;
+  return selectedFareOf(state) ?? state.fareEstimate;
 }
 
 /**
@@ -237,7 +237,9 @@ export function useRideActions() {
         });
         if (!isCurrent()) return;
         setFare(slug, est);
-        if (isSelected(slug)) previewPartnerDiscount(est);
+        // The price on screen, which for a delivery is not the passenger quote (00725).
+        const shown = useRideStore.getState().fareEstimate;
+        if (isSelected(slug) && shown) previewPartnerDiscount(shown);
         answered = true;
         if (failed.size > 0) dropFares([...failed]);
       } catch (err) {

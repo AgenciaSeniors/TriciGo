@@ -298,6 +298,75 @@ export async function resolveExpoPushToken(): Promise<string | undefined> {
   }
 }
 
+/**
+ * The user this phone's token is registered for, as far as this process knows,
+ * or null when it may be missing.
+ *
+ * Module state, not a ref of useNotificationSetup, because the settings switch
+ * deletes the token too and the foreground retry has to know. As a ref it stayed
+ * "registered" after the switch deleted the token: switching it on while the
+ * phone blocked notifications and then allowing them in system Settings left the
+ * switch on and the phone with no token (PR #1466).
+ *
+ * Set when a registration lands. Cleared by anything after which the row may be
+ * gone: the switch turned off, a refusal, a failure, the phone blocking
+ * notifications, a new device token (see useNotificationSetup).
+ */
+let registeredFor: string | null = null;
+
+/** This phone's token may be gone: the next foreground registers it again. */
+export function forgetPushRegistration(): void {
+  registeredFor = null;
+}
+
+/** The person turned the notifications switch off in this app's settings. */
+export async function notificationsSwitchedOff(): Promise<boolean> {
+  return (await AsyncStorage.getItem(NOTIF_PREF_KEY).catch(() => null)) === 'false';
+}
+
+/**
+ * The person asked for notifications outside the settings switch ("Activar" in
+ * NotificationPermissionSheet): the switch follows. Otherwise the token they
+ * get now, or once they allow them in system Settings, would be taken back out.
+ */
+export async function switchNotificationsOn(): Promise<void> {
+  await AsyncStorage.setItem(NOTIF_PREF_KEY, 'true').catch(() => {});
+}
+
+/**
+ * After a registration lands: if the switch was turned off meanwhile, its delete
+ * may have run before this write, so take the token back out. Never throws.
+ */
+async function settleRegistration(userId: string, token: string): Promise<void> {
+  if (!(await notificationsSwitchedOff())) {
+    registeredFor = userId;
+    return;
+  }
+  registeredFor = null;
+  try {
+    await notificationService.removePushToken(userId, token);
+  } catch {
+    // The row stays, as when the switch's own delete fails.
+  }
+}
+
+/**
+ * Delete this phone's token for `userId`: the settings switch was turned off.
+ *
+ * Throws if the token cannot be deleted. If the switch is back on by the time the
+ * delete lands, its registration may have landed first: this puts the token back.
+ */
+export async function unregisterPushTokenForUser(userId: string): Promise<void> {
+  registeredFor = null;
+  // Through the proxy when Expo will not answer this phone: otherwise the
+  // token cannot be resolved, the row is never deleted, and the person
+  // keeps receiving pushes after switching them off.
+  const token = await resolveExpoPushToken();
+  if (!token) return;
+  await notificationService.removePushToken(userId, token);
+  if (!(await notificationsSwitchedOff())) await registerPushTokenForUser(userId);
+}
+
 /** Outcome of a push-token registration attempt. */
 export type PushRegistrationResult = 'registered' | 'denied' | 'error';
 
@@ -357,6 +426,7 @@ export async function registerPushTokenForUser(
       // Android 13+ asks once per install and a denial is permanent. See
       // registerForPushNotifications in services/push.service.ts.
       if (!opts?.promptIfNeeded) {
+        registeredFor = null;
         report(state);
         return 'denied';
       }
@@ -364,6 +434,9 @@ export async function registerPushTokenForUser(
     }
 
     if (state !== 'granted') {
+      // The phone blocks them, and send-push drops a token Expo calls
+      // DeviceNotRegistered: once they are allowed again, register again.
+      registeredFor = null;
       report(state);
       return 'denied';
     }
@@ -403,9 +476,9 @@ export async function registerPushTokenForUser(
             }
           }
           // Rethrow to the outer catch, which reports 'error' — NOT 'denied'.
-          // The settings screen reads 'denied' as "the OS refused" and turns the
-          // switch off with a go-to-Settings alert, which cannot help someone
-          // whose network is the problem.
+          // The settings screen reads 'denied' as "the OS refused" and answers
+          // with a go-to-Settings alert, which cannot help someone whose
+          // network is the problem.
           throw err;
         }
         await new Promise((resolve) => setTimeout(resolve, pushTokenRetryDelayMs(attempt)));
@@ -421,8 +494,10 @@ export async function registerPushTokenForUser(
     // 'via=' rides in detail rather than becoming a new `outcome` value: the
     // column has a CHECK and the driver_push_reachability view reads it.
     report('registered', via);
+    await settleRegistration(userId, tokenData.data);
     return 'registered';
   } catch (err) {
+    registeredFor = null;
     report('error', describePushError(err));
     return 'error';
   }
@@ -430,13 +505,11 @@ export async function registerPushTokenForUser(
 
 export function useNotificationSetup(userId: string | null | undefined) {
   const responseListenerRef = useRef<Notifications.EventSubscription | null>(null);
-  const registeredRef = useRef(false);
 
   useEffect(() => {
     if (!userId) return;
 
     let cancelled = false;
-    registeredRef.current = false;
 
     async function register() {
       try {
@@ -454,15 +527,49 @@ export function useNotificationSetup(userId: string | null | undefined) {
         // granted, retries on foreground, and reports the permission state
         // (never_asked / denied / blocked) to push_registration_status, so the
         // measurement keeps working.
-        const result = await registerPushTokenForUser(userId!, { promptIfNeeded: false });
-        if (cancelled) return;
-        if (result === 'registered') registeredRef.current = true;
+        await registerPushTokenForUser(userId!, { promptIfNeeded: false });
       } catch {
         // Silent — notifications are best-effort
       }
     }
 
     register();
+
+    // Back to the front: register again unless this phone's token is known to be
+    // in place for this user. That covers coming back from system Settings with
+    // the permission (the only recovery after a denial), a registration that
+    // failed, and the settings switch turned off and on again in between
+    // (PR #1466). register() reads the switch first, so nothing registers while
+    // it is off; once the token is in place this only reads the permission.
+    const registerIfMissing = async () => {
+      if (registeredFor !== userId) {
+        register();
+        return;
+      }
+      // In place, but the phone may have blocked notifications while the app was
+      // away. Forget it, so it is registered again once they are allowed.
+      try {
+        const { granted } = await Notifications.getPermissionsAsync();
+        if (!granted && registeredFor === userId) registeredFor = null;
+      } catch {
+        // The next start registers it anyway.
+      }
+    };
+
+    // A new device token: FCM or APNs rotated it. Expo follows the change by
+    // itself only on the direct path; through our proxy it keeps the old one,
+    // send-push gets DeviceNotRegistered and drops the row. So register again.
+    // Every read of the token fires this too (getExpoPushTokenAsync reads it,
+    // PushTokenModule.kt), so only a token different from the last one counts.
+    let deviceToken: string | null = null;
+    const tokenSubscription = Notifications.addPushTokenListener(({ data }) => {
+      const next = String(data);
+      const changed = deviceToken !== null && deviceToken !== next;
+      deviceToken = next;
+      if (!changed) return;
+      registeredFor = null;
+      register();
+    });
 
     // Handle notification taps (app in background)
     responseListenerRef.current = Notifications.addNotificationResponseReceivedListener(
@@ -485,11 +592,7 @@ export function useNotificationSetup(userId: string | null | undefined) {
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void clearAppBadge();
-        // R-1: retry registration if the user just enabled notifications from
-        // system Settings (the only recovery after an initial OS denial).
-        // register() re-checks permission and is a silent no-op once we've
-        // registered this session, so this won't spam.
-        if (!registeredRef.current) register();
+        void registerIfMissing();
       }
     });
 
@@ -499,6 +602,7 @@ export function useNotificationSetup(userId: string | null | undefined) {
     return () => {
       cancelled = true;
       responseListenerRef.current?.remove();
+      tokenSubscription.remove();
       appStateSubscription.remove();
     };
   }, [userId]);

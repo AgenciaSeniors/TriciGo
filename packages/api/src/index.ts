@@ -24,7 +24,7 @@ export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
 export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
 export { setNetworkFailureListener } from './client';
-export { serverNowMs, serverClockOffsetMs, installServerClock } from './serverClock';
+export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
 export type { AuthCallbackHooks, AuthCallbackOutcome } from './authCallback';
 export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-upload';
@@ -173,7 +173,8 @@ export {
   type PromoCodePerformance,
   type ReferralCodePerformance,
 } from './services/marketing-stats.service';
-export { paymentService } from './services/payment.service';
+export { paymentService, isCardRegionRefusal } from './services/payment.service';
+export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export { corporateService } from './services/corporate.service';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';

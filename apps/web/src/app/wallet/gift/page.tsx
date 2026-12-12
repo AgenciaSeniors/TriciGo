@@ -98,15 +98,17 @@ export default function GiftPage() {
     }
   }
 
-  // Deep link: /gift/<code> redirects here with ?code=, auto-resolving.
+  // Deep link: /gift/<code> redirects here with ?code=, auto-resolving. Only
+  // with a session: the lookup refuses anyone else (401).
   useEffect(() => {
+    if (!isAuthenticated) return;
     const codeParam = searchParams.get('code');
     if (codeParam) {
       setMode('code');
       setQuery(codeParam);
       void resolveByCode(codeParam);
     }
-  }, [searchParams, resolveByCode]);
+  }, [isAuthenticated, searchParams, resolveByCode]);
 
   const numericAmount = parseInt(amount, 10);
   const amountValid = Number.isFinite(numericAmount) && numericAmount > 0 && numericAmount <= balance;
@@ -282,7 +284,7 @@ export default function GiftPage() {
               </p>
             )}
             <div style={{ fontSize: '0.95rem', fontWeight: 600, margin: '1rem 0 0.5rem' }}>{t('gift.message_optional', { defaultValue: 'Mensaje (opcional)' })}</div>
-            <input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="¡Feliz cumple!" aria-label={t('gift.message_optional', { defaultValue: 'Mensaje (opcional)' })} className="input-base" style={{ width: '100%' }} />
+            <input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={t('gift.message_placeholder', { defaultValue: '¡Feliz cumple!' })} aria-label={t('gift.message_optional', { defaultValue: 'Mensaje (opcional)' })} className="input-base" style={{ width: '100%' }} />
             <button type="button" onClick={handleSend} disabled={!amountValid || submitting}
               style={{ width: '100%', marginTop: '1rem', padding: '0.85rem', borderRadius: '0.7rem', border: 'none', color: !amountValid || submitting ? 'var(--text-tertiary)' : '#fff', fontWeight: 700, cursor: !amountValid || submitting ? 'not-allowed' : 'pointer', background: !amountValid || submitting ? 'var(--border)' : 'var(--primary)' }}>
               {submitting ? t('gift.sending', { defaultValue: 'Enviando…' }) : t('gift.send', { defaultValue: 'Enviar regalo' })}

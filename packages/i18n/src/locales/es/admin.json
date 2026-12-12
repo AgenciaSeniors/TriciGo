@@ -115,7 +115,8 @@
     "export_csv": "Exportar CSV",
     "show_less": "Ver menos",
     "showing": "Mostrando",
-    "uploading": "Subiendo…"
+    "uploading": "Subiendo…",
+    "more_actions": "Más acciones"
   },
   "header": {
     "light_mode": "Modo claro",
@@ -144,9 +145,15 @@
     "sos": "SOS activo",
     "sos_body": "Incidente crítico abierto.",
     "incidents": "Incidentes abiertos",
-    "incidents_body": "Requieren revisión",
-    "pending_drivers": "Conductores por verificar",
+    "incidents_body": "Nadie los tomó todavía",
+    "pending_drivers": "Conductores por aprobar",
     "pending_drivers_body": "Esperan aprobación",
+    "tickets": "Tickets de soporte",
+    "tickets_body": "Abiertos, sin respuesta",
+    "businesses": "Empresas y flotas",
+    "businesses_body": "Esperan aprobación",
+    "places": "Lugares sugeridos",
+    "places_body": "Esperan revisión",
     "empty_title": "Sin novedades",
     "empty_body": "Todo en calma. Cuando algo necesite tu atención, aparecerá aquí."
   },
@@ -290,6 +297,33 @@
     "amount_referral_welcome_bonus_driver_cup": "Bienvenida para el chofer invitado",
     "amount_referral_welcome_bonus_driver_cup_help": "Lo recibe el chofer invitado en su primer viaje. 0 usa la bienvenida del pasajero."
   },
+  "home": {
+    "active_rides": "Viajes activos",
+    "active_rides_hint": "{{searching}} buscando conductor",
+    "online": "Conductores en línea",
+    "online_hint": "Con señal en los últimos 3 minutos",
+    "requested_today": "Pedidos hoy",
+    "requested_today_hint": "Viajes pedidos hoy, en cualquier estado",
+    "completed_today": "Completados hoy",
+    "canceled_today": "Cancelados hoy",
+    "of_requested_today": "De los pedidos hoy",
+    "commission_today": "Comisión hoy",
+    "commission_today_hint": "Lo que gana TriciGo por los viajes completados hoy",
+    "waiting_title": "Lo que espera",
+    "waiting_description": "Colas que necesitan a alguien del equipo.",
+    "review_title": "Conductores por aprobar",
+    "review_description": "Enviaron la solicitud y esperan una respuesta.",
+    "review_action": "Ver cola",
+    "review_error": "No pudimos cargar la cola.",
+    "review_empty_title": "Nadie espera aprobación",
+    "review_empty_body": "Cuando un conductor envíe su solicitud, aparecerá aquí.",
+    "unfinished": "Registros sin terminar: {{total}}"
+  },
+  "live_map": {
+    "driver_no_signal": "Sin señal",
+    "layer_online": "Conductores en línea",
+    "last_signal": "Última señal"
+  },
   "dashboard": {
     "title": "Panel de control",
     "active_rides": "Viajes activos",
@@ -371,7 +405,7 @@
     "filter_approved": "Aprobados",
     "filter_rejected": "Rechazados",
     "filter_suspended": "Suspendidos",
-    "status_pending": "Pendiente",
+    "status_pending": "Registro sin terminar",
     "status_in_review": "En revisión",
     "status_approved": "Aprobado",
     "status_rejected": "Rechazado",
@@ -477,7 +511,7 @@
     "no_work_wallet": "Sin billetera de trabajo todavía",
     "on_break": "En descanso",
     "online_label": "en línea",
-    "pending_label": "pendientes",
+    "pending_label": "por aprobar",
     "reject_helper": "Explica al conductor por qué su solicitud fue rechazada.",
     "rejected_success": "Conductor rechazado",
     "relative_days": "hace {{count}} días",
@@ -515,7 +549,8 @@
     "selfie_col_date": "Fecha",
     "selfie_col_status": "Estado",
     "selfie_col_match": "Parecido",
-    "selfie_col_liveness": "Persona real"
+    "selfie_col_liveness": "Persona real",
+    "approve_missing_docs": "Faltan documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
     "type_bicicleta": "Bicicleta",
@@ -1060,20 +1095,20 @@
     "section_operations": "Operaciones",
     "section_finance": "Finanzas / Créditos",
     "active_rides": "Viajes activos",
-    "rides_today": "Viajes hoy",
+    "rides_today": "Pedidos hoy",
     "online_drivers": "Conductores en línea",
-    "revenue_today": "Ingresos hoy",
-    "pending_verifications": "Verificaciones pendientes",
+    "revenue_today": "Comisión hoy",
+    "pending_verifications": "Conductores por aprobar",
     "open_incidents": "Incidentes abiertos",
     "circulation": "TC en circulación",
     "pending_redemptions": "Canjes pendientes",
     "pending_amount": "Monto pendiente",
     "desc_active_rides": "Viajes en curso en este momento",
-    "desc_rides_today": "Total de viajes creados hoy",
-    "desc_online_drivers": "Conductores actualmente disponibles",
-    "desc_revenue_today": "Ingresos generados hoy en CUP",
-    "desc_pending_verifications": "Conductores esperando verificación",
-    "desc_open_incidents": "Incidentes sin resolver",
+    "desc_rides_today": "Viajes pedidos hoy, en cualquier estado",
+    "desc_online_drivers": "Con señal en los últimos 3 minutos",
+    "desc_revenue_today": "Lo que gana TriciGo por los viajes completados hoy",
+    "desc_pending_verifications": "Enviaron la solicitud y esperan una respuesta",
+    "desc_open_incidents": "Nadie los tomó todavía",
     "desc_circulation": "Total de TriciCoin en el sistema",
     "note": "Los datos se obtienen en tiempo real del servidor. Las métricas de ingresos son del día actual. Para información histórica detallada, consulte la sección de Créditos / Finanzas o la Auditoría.",
     "revenue_trend": "Tendencia de ingresos",
@@ -1199,7 +1234,14 @@
     "policy_upper": "Una mayúscula (A-Z)",
     "policy_lower": "Una minúscula (a-z)",
     "policy_digit": "Un número (0-9)",
-    "policy_special": "Un símbolo, como ! @ # o $"
+    "policy_special": "Un símbolo, como ! @ # o $",
+    "needs_link_title": "Confirma que eres tú",
+    "needs_link": "Para cambiar la contraseña de {{email}}, te mandamos un enlace a ese correo. Ábrelo en este navegador.",
+    "needs_link_no_email": "Esta cuenta no tiene un correo al que mandarle el enlace. Para cambiar la contraseña, cierra sesión y toca «¿Olvidaste tu contraseña?» en la página de inicio de sesión.",
+    "send_link": "Enviarme el enlace",
+    "sending_link": "Enviando…",
+    "link_sent": "Te mandamos el enlace a {{email}}. Ábrelo en este navegador para elegir la contraseña nueva. Si no lo ves, revisa la carpeta de spam.",
+    "back_to_panel": "Volver al panel"
   },
   "promotions": {
     "title": "Promociones",
@@ -1637,8 +1679,13 @@
     "bicicleta_public_help": "Con true, cualquier persona puede pedir un envío en bicicleta. Con false, solo las cuentas de prueba.",
     "bicicleta_discount_pct": "Descuento de la bicicleta (%)",
     "bicicleta_discount_pct_help": "Cuánto más barata es la bicicleta que la moto. Sus tarifas se recalculan solas cuando cambian las de la moto o la tasa de cambio.",
+    "netopia_close_enabled": "Cerrar en NETOPIA un pago rechazado",
+    "netopia_close_enabled_help": "true/false: cuando alguien quiere pagar de nuevo después de un rechazo, el servidor le pide a NETOPIA que cierre ese pago antes de ofrecerlo. Encender solo cuando NETOPIA confirme que podemos cerrar pagos.",
+    "netopia_retry_unprocessed": "Pagar de nuevo si no se procesó",
+    "netopia_retry_unprocessed_help": "true/false: si NETOPIA dice que un pago está creado y sin procesar, y no hubo rechazo, la página de resultado deja hacer otra recarga. Apagado, solo cuando el pago figura anulado o vencido.",
     "fare_raise_enabled": "Subir la oferta",
     "fare_raise_enabled_help": "Permite que el pasajero suba su oferta cuando nadie aceptó la primera ronda (TG-34).",
+    "zone_fare_floor_enforced_help": "Rechaza un viaje de zona (aeropuerto) cotizado por debajo de su mínimo. Enciéndelo cuando casi nadie use una versión de la app anterior a la que cotiza el mínimo (TG-36, con la 2.0.0).",
     "fare_raise_after_s": "Espera para subir la oferta (segundos)",
     "fare_raise_after_s_help": "Segundos de búsqueda antes de mostrar la opción (por defecto 45).",
     "fare_raise_steps_pct": "Pasos de la subida (%)",
@@ -2489,7 +2536,7 @@
       "disputed": "En disputa"
     },
     "driver": {
-      "pending_verification": "Verificación pendiente",
+      "pending_verification": "Registro sin terminar",
       "verified": "Verificado",
       "rejected": "Rechazado",
       "suspended": "Suspendido",
@@ -3259,7 +3306,7 @@
   "team": {
     "title": "Equipo",
     "eyebrow": "Sistema · equipo",
-    "description": "Quién entra al panel y con qué rol. La invitación llega por correo y la persona entra con la cuenta de Google de esa dirección.",
+    "description": "Quién entra al panel y con qué rol. La invitación llega por correo, y desde su enlace la persona entra con la cuenta de Google de esa dirección o con un código que le mandamos a ella.",
     "role_super_admin": "Superadministrador",
     "role_admin": "Administrador",
     "role_marketing": "Marketing",
@@ -3344,24 +3391,27 @@
     "expired": "La invitación venció. Pídele a quien te invitó que te mande una nueva.",
     "canceled": "La invitación fue cancelada. Si crees que es un error, pídele a quien te invitó una nueva.",
     "accepted": "Esta invitación ya se usó. Entra desde la página de inicio de sesión.",
-    "not_found": "No encontramos esa invitación. Revisa el enlace o pide uno nuevo."
+    "not_found": "No encontramos esa invitación. Revisa el enlace o pide uno nuevo.",
+    "go_login": "Iniciar sesión",
+    "go_panel": "Ir al panel"
   },
   "no_access": {
     "title": "Sin acceso al panel",
-    "none": "Entraste como {{account}}, y esa cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, entra con la cuenta de Google a la que llegó la invitación.",
-    "wrong_account": "La invitación es para {{invited}}, pero entraste como {{account}}. Cierra sesión y entra con esa cuenta de Google.",
-    "needs_google": "La invitación es para {{invited}}. Para aceptarla tienes que entrar con Google usando esa dirección.",
+    "none": "Entraste como {{account}}, y esa cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
+    "wrong_account": "La invitación es para {{invited}}, pero entraste como {{account}}. Abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
+    "needs_google": "La invitación es para {{invited}}. Para aceptarla, abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
     "expired": "La invitación venció. Pídele a quien te invitó que te mande una nueva.",
     "canceled": "La invitación fue cancelada. Si crees que es un error, pídele a quien te invitó una nueva.",
     "used": "Esa invitación ya se usó.",
     "blocked": "Tu cuenta está bloqueada. Escribe a soporte@tricigo.com.",
     "not_found": "No encontramos esa invitación. Revisa el enlace o pide uno nuevo.",
     "sign_out": "Cerrar sesión",
-    "none_unknown": "Esta cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, entra con la cuenta de Google a la que llegó la invitación.",
-    "wrong_account_unknown": "La invitación es para {{invited}}, pero entraste con otra cuenta. Cierra sesión y entra con esa cuenta de Google.",
+    "none_unknown": "Esta cuenta no tiene acceso al panel. Si trabajas en TriciGo, pídele a un superadministrador que te invite. Si ya te invitaron, abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
+    "wrong_account_unknown": "La invitación es para {{invited}}, pero entraste con otra cuenta. Abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
     "other_google": "Entrar con otra cuenta de Google",
-    "wrong_account_no_email": "La invitación es para otra cuenta de Google. Entra con la cuenta a la que llegó la invitación.",
-    "needs_google_no_email": "Para aceptar la invitación tienes que entrar con Google, con la dirección a la que llegó."
+    "wrong_account_no_email": "La invitación es para otra dirección. Abre el enlace de la invitación y entra con la cuenta de Google de esa dirección o con un código que te mandamos a ella.",
+    "needs_google_no_email": "Para aceptar la invitación, abre su enlace y entra con la cuenta de Google de la dirección a la que llegó o con un código que te mandamos a ella.",
+    "checking": "Revisando tu cuenta…"
   },
   "admin_ops": {
     "adjust_success": "Saldo ajustado. Nuevo balance: {{balance}}",
@@ -3762,5 +3812,17 @@
     "disable_title": "Desactivar el recargo por mal tiempo",
     "enable_confirm": "Los viajes nuevos de todo el país van a costar más cuando haya mal tiempo. El recargo empieza con el próximo chequeo del clima, en 15 minutos como máximo.",
     "disable_confirm": "Los viajes nuevos dejan de tener recargo en todo el país, aunque haya mal tiempo. Los viajes ya pedidos conservan su precio."
+  },
+  "pois": {
+    "deactivate": "Desactivar"
+  },
+  "poi_submissions": {
+    "approve": "Aprobar",
+    "reject": "Rechazar",
+    "approve_title": "Aprobar este lugar",
+    "approve_message": "«{{name}}» va a aparecer en el mapa y en las búsquedas para todos.",
+    "reject_title": "Rechazar este lugar",
+    "reject_message": "«{{name}}» no se agrega al mapa. Quien lo sugirió va a ver el motivo.",
+    "reject_reason": "Motivo del rechazo"
   }
 }

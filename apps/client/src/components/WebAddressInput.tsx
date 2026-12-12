@@ -28,6 +28,7 @@ import { getSupabaseClient } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { useTranslation } from '@tricigo/i18n';
 
 /* ─── Types ─── */
 
@@ -153,7 +154,7 @@ function formatSecondaryAddress(r: SearchBoxResult): string | null {
 /* ─── Component ─── */
 
 export function WebAddressInput({
-  placeholder = 'Buscar dirección...',
+  placeholder: placeholderProp,
   value,
   onSelect,
   onClear,
@@ -166,6 +167,8 @@ export function WebAddressInput({
   recentAddresses,
   onAddRecent,
 }: WebAddressInputProps) {
+  const { t } = useTranslation('rider');
+  const placeholder = placeholderProp ?? t('ride.search_address', { defaultValue: 'Buscar dirección...' });
   const { shownAddress, shownName } = useShownAddress();
   const [query, setQuery] = useState(value ?? '');
   const [results, setResults] = useState<SearchBoxResult[]>([]);
@@ -654,7 +657,10 @@ export function WebAddressInput({
         >
           <View style={{ paddingHorizontal: 14, paddingVertical: 8, backgroundColor: c.sectionBg }}>
             <Text style={{ fontSize: 11, fontWeight: '700', color: c.textSubtle, textTransform: 'uppercase' as any, letterSpacing: 0.5 }}>
-              Calles que cruzan {cubanContext?.main}
+              {t('ride.cross_streets_header', {
+                defaultValue: 'Calles que cruzan {{street}}',
+                street: cubanContext?.main ?? '',
+              })}
             </Text>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
@@ -752,7 +758,9 @@ export function WebAddressInput({
             }) : (
               <View style={{ paddingHorizontal: 14, paddingVertical: 20, alignItems: 'center' }}>
                 <Text style={{ fontSize: 13, color: c.textSubtle, textAlign: 'center' }}>
-                  No encontramos resultados. Intenta con otro término.
+                  {t('ride.no_results_try_other', {
+                    defaultValue: 'No encontramos resultados. Intenta con otro término.',
+                  })}
                 </Text>
               </View>
             )}
@@ -791,7 +799,7 @@ export function WebAddressInput({
               <>
                 <View style={{ paddingHorizontal: 14, paddingVertical: 8, backgroundColor: c.sectionBg }}>
                   <Text style={{ fontSize: 11, fontWeight: '700', color: c.textSubtle, textTransform: 'uppercase' as any, letterSpacing: 0.5 }}>
-                    Guardados
+                    {t('ride.saved_header', { defaultValue: 'Guardados' })}
                   </Text>
                 </View>
                 {savedLocations.map((loc, i) => (
@@ -827,7 +835,7 @@ export function WebAddressInput({
               <>
                 <View style={{ paddingHorizontal: 14, paddingVertical: 8, backgroundColor: c.sectionBg }}>
                   <Text style={{ fontSize: 11, fontWeight: '700', color: c.textSubtle, textTransform: 'uppercase' as any, letterSpacing: 0.5 }}>
-                    Recientes
+                    {t('ride.recent_addresses', { defaultValue: 'Recientes' })}
                   </Text>
                 </View>
                 {recentAddresses.map((addr, i) => (

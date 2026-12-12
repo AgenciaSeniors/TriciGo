@@ -197,6 +197,8 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },
   support_offer_ttl_s: { type: 'number', helpKey: 'platform_config.support_offer_ttl_s_help' },
   support_proposal_ttl_s: { type: 'number', helpKey: 'platform_config.support_proposal_ttl_s_help' },
+  netopia_close_enabled: { type: 'select', helpKey: 'platform_config.netopia_close_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  netopia_retry_unprocessed: { type: 'select', helpKey: 'platform_config.netopia_retry_unprocessed_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   // ── Envíos en bicicleta (00747) ──
   bicicleta_public: { type: 'select', helpKey: 'platform_config.bicicleta_public_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   bicicleta_discount_pct: { type: 'number', helpKey: 'platform_config.bicicleta_discount_pct_help' },
@@ -205,6 +207,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   fare_raise_steps_pct: { type: 'text', helpKey: 'platform_config.fare_raise_steps_pct_help' },
   fare_raise_max_pct: { type: 'number', helpKey: 'platform_config.fare_raise_max_pct_help' },
   fare_raise_min_interval_s: { type: 'number', helpKey: 'platform_config.fare_raise_min_interval_s_help' },
+  zone_fare_floor_enforced: { type: 'select', helpKey: 'platform_config.zone_fare_floor_enforced_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   support_alert_email: { type: 'text', helpKey: 'platform_config.support_alert_email_help' },
   support_help_keepalive_s: { type: 'number', helpKey: 'platform_config.support_help_keepalive_s_help' },
 

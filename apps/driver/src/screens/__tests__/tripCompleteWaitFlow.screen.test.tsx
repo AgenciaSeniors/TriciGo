@@ -146,3 +146,38 @@ describe('driver "Finalizar": the waiting reaches the summary', () => {
     expect(screenText()).not.toContain(tr('trip.wait_included_no_minutes', D));
   });
 });
+
+// TG-82: the summary shows the duration the server measured (00744), not the phone's. The ride was
+// picked up 25 minutes ago on this phone's clock; the server says it took 13.
+describe('driver "Finalizar": the duration on the summary is the server\'s (TG-82)', () => {
+  it('takes the duration complete_ride_and_pay answers', async () => {
+    backend.onPath('/rest/v1/rpc/complete_ride_and_pay', () => json({ ...COMPLETED, actual_duration_s: 780 }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ROW, actual_duration_s: 780 }]));
+    await renderScreen(Trip);
+    await press(getButton('Finalizar viaje'));
+
+    await waitFor(() => expect(screenText()).toMatch(/·\s*13 min/));
+    expect(screenText()).not.toMatch(/·\s*25 min/);
+    expect(useDriverRideStore.getState().activeTrip?.actual_duration_s).toBe(780);
+  });
+
+  it('after a lost answer, takes the duration from the completed ride', async () => {
+    backend.onPath('/rest/v1/rpc/complete_ride_and_pay', () =>
+      json({ message: 'Ride cannot be completed (current: completed)', code: 'P0001' }, { status: 400 }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ROW, actual_duration_s: 780 }]));
+    await renderScreen(Trip);
+    await press(getButton('Finalizar viaje'));
+
+    await waitFor(() => expect(screenText()).toMatch(/·\s*13 min/));
+    expect(useDriverRideStore.getState().activeTrip?.actual_duration_s).toBe(780);
+  });
+
+  it('a server without 00744 does not answer it: the phone\'s measure stays', async () => {
+    backend.onPath('/rest/v1/rpc/complete_ride_and_pay', () => json(COMPLETED));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ROW]));
+    await renderScreen(Trip);
+    await press(getButton('Finalizar viaje'));
+
+    await waitFor(() => expect(screenText()).toMatch(/·\s*25 min/));
+  });
+});

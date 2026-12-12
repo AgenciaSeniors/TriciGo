@@ -12,11 +12,17 @@ export interface GeoJSONPolygon {
   coordinates: number[][][];
 }
 
+export interface GeoJSONMultiPolygon {
+  type: 'MultiPolygon';
+  coordinates: number[][][][];
+}
+
 export interface Zone {
   id: string;
   name: string;
   type: ZoneType;
-  boundary: GeoJSONPolygon;
+  /** geography(MultiPolygon) since 00725 (the airport is three circles); older rows were Polygons. */
+  boundary: GeoJSONPolygon | GeoJSONMultiPolygon;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -148,6 +154,21 @@ export interface FareEstimate {
   insurance_available?: boolean;
   /** Insurance coverage description (localized) */
   insurance_coverage_desc?: string;
+  /** Zone minimum that applied to this route (00725: the airport), CUP/TRC whole units.
+   *  Absent when no zone minimum applies or the server does not have zones yet. */
+  zone_min_fare_cup?: number;
+  /** Name of that zone, for the note under the price ("Aeropuerto José Martí"). */
+  pricing_zone_name?: string;
+  /** The same quote for a delivery, which keeps its vehicle's price (00725). Present only
+   *  when a zone minimum lifted this passenger quote; read it with estimateForRideMode. */
+  delivery_estimate?: FareEstimate;
+}
+
+/** A row of get_zone_fare_minimums (00725): the zone minimum of one service for a route. */
+export interface ZoneFareMinimum {
+  service_type: string;
+  min_fare_cup: number;
+  zone_name: string;
 }
 
 export interface TripInsuranceConfig {

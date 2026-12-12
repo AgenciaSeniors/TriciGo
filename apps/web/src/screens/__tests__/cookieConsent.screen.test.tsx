@@ -33,7 +33,7 @@ vi.mock('@/lib/webAnalytics', () => ({
   setAnalyticsAccount: analytics.account,
 }));
 vi.mock('@tricigo/utils/analytics', () => shared);
-vi.mock('next/navigation', () => ({ usePathname: () => route.pathname }));
+vi.mock('next/navigation', () => ({ usePathname: () => route.pathname, useSearchParams: () => new URLSearchParams() }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>

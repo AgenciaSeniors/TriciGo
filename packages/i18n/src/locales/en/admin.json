@@ -115,7 +115,8 @@
     "export_csv": "Export CSV",
     "show_less": "Show less",
     "showing": "Showing",
-    "uploading": "Uploading…"
+    "uploading": "Uploading…",
+    "more_actions": "More actions"
   },
   "header": {
     "light_mode": "Light mode",
@@ -144,9 +145,15 @@
     "sos": "Active SOS",
     "sos_body": "Critical incident open.",
     "incidents": "Open incidents",
-    "incidents_body": "Need review",
-    "pending_drivers": "Drivers to verify",
+    "incidents_body": "Nobody has taken them yet",
+    "pending_drivers": "Drivers to approve",
     "pending_drivers_body": "Awaiting approval",
+    "tickets": "Support tickets",
+    "tickets_body": "Open, with no answer",
+    "businesses": "Businesses and fleets",
+    "businesses_body": "Awaiting approval",
+    "places": "Suggested places",
+    "places_body": "Awaiting review",
     "empty_title": "Nothing new",
     "empty_body": "All calm. When something needs your attention, it will show up here."
   },
@@ -290,6 +297,33 @@
     "amount_referral_welcome_bonus_driver_cup": "Welcome bonus for the invited driver",
     "amount_referral_welcome_bonus_driver_cup_help": "Goes to the invited driver on their first ride. 0 uses the rider welcome bonus."
   },
+  "home": {
+    "active_rides": "Active rides",
+    "active_rides_hint": "{{searching}} looking for a driver",
+    "online": "Online drivers",
+    "online_hint": "With a signal in the last 3 minutes",
+    "requested_today": "Requested today",
+    "requested_today_hint": "Rides requested today, in any state",
+    "completed_today": "Completed today",
+    "canceled_today": "Canceled today",
+    "of_requested_today": "Of those requested today",
+    "commission_today": "Commission today",
+    "commission_today_hint": "What TriciGo earns from the rides completed today",
+    "waiting_title": "What is waiting",
+    "waiting_description": "Queues that need someone from the team.",
+    "review_title": "Drivers to approve",
+    "review_description": "They sent their request and wait for an answer.",
+    "review_action": "See queue",
+    "review_error": "We could not load the queue.",
+    "review_empty_title": "Nobody is waiting for approval",
+    "review_empty_body": "When a driver sends a request, it will show up here.",
+    "unfinished": "Unfinished sign-ups: {{total}}"
+  },
+  "live_map": {
+    "driver_no_signal": "No signal",
+    "layer_online": "Online drivers",
+    "last_signal": "Last signal"
+  },
   "dashboard": {
     "title": "Dashboard",
     "active_rides": "Active rides",
@@ -371,7 +405,7 @@
     "filter_approved": "Approved",
     "filter_rejected": "Rejected",
     "filter_suspended": "Suspended",
-    "status_pending": "Pending",
+    "status_pending": "Sign-up not finished",
     "status_in_review": "Under review",
     "status_approved": "Approved",
     "status_rejected": "Rejected",
@@ -477,7 +511,7 @@
     "no_work_wallet": "No work wallet yet",
     "on_break": "On break",
     "online_label": "online",
-    "pending_label": "pending",
+    "pending_label": "to approve",
     "reject_helper": "Explain to the driver why their application was rejected.",
     "rejected_success": "Driver rejected",
     "relative_days": "{{count}} days ago",
@@ -515,7 +549,8 @@
     "selfie_col_date": "Date",
     "selfie_col_status": "Status",
     "selfie_col_match": "Match",
-    "selfie_col_liveness": "Real person"
+    "selfie_col_liveness": "Real person",
+    "approve_missing_docs": "Missing documents: {{done}} of {{total}} verified"
   },
   "rides": {
     "type_bicicleta": "Bicycle",
@@ -1060,20 +1095,20 @@
     "section_operations": "Operations",
     "section_finance": "Finance / Credits",
     "active_rides": "Active rides",
-    "rides_today": "Rides today",
+    "rides_today": "Requested today",
     "online_drivers": "Online drivers",
-    "revenue_today": "Revenue today",
-    "pending_verifications": "Pending verifications",
+    "revenue_today": "Commission today",
+    "pending_verifications": "Drivers to approve",
     "open_incidents": "Open incidents",
     "circulation": "TC in circulation",
     "pending_redemptions": "Pending redemptions",
     "pending_amount": "Pending amount",
     "desc_active_rides": "Rides currently in progress",
-    "desc_rides_today": "Total rides created today",
-    "desc_online_drivers": "Drivers currently available",
-    "desc_revenue_today": "Revenue generated today in CUP",
-    "desc_pending_verifications": "Drivers awaiting verification",
-    "desc_open_incidents": "Unresolved incidents",
+    "desc_rides_today": "Rides requested today, in any state",
+    "desc_online_drivers": "With a signal in the last 3 minutes",
+    "desc_revenue_today": "What TriciGo earns from the rides completed today",
+    "desc_pending_verifications": "They sent their request and wait for an answer",
+    "desc_open_incidents": "Nobody has taken them yet",
     "desc_circulation": "Total TriciCoin in the system",
     "note": "Data is obtained in real time from the server. Revenue metrics are for the current day. For detailed historical information, see the Credits / Finance section or the Audit section.",
     "revenue_trend": "Revenue trend",
@@ -1199,7 +1234,14 @@
     "policy_upper": "An uppercase letter (A-Z)",
     "policy_lower": "A lowercase letter (a-z)",
     "policy_digit": "A number (0-9)",
-    "policy_special": "A symbol, such as ! @ # or $"
+    "policy_special": "A symbol, such as ! @ # or $",
+    "needs_link_title": "Confirm it is you",
+    "needs_link": "To change the password of {{email}}, we send a link to that address. Open it in this browser.",
+    "needs_link_no_email": "This account has no e-mail address to send the link to. To change the password, sign out and tap \"Forgot your password?\" on the sign-in page.",
+    "send_link": "Send me the link",
+    "sending_link": "Sending…",
+    "link_sent": "We sent the link to {{email}}. Open it in this browser to choose the new password. If you do not see it, check your spam folder.",
+    "back_to_panel": "Back to the panel"
   },
   "promotions": {
     "title": "Promotions",
@@ -1637,8 +1679,13 @@
     "bicicleta_public_help": "With true, anyone can order a bicycle delivery. With false, only test accounts.",
     "bicicleta_discount_pct": "Bicycle discount (%)",
     "bicicleta_discount_pct_help": "How much cheaper the bicycle is than the moto. Its fares are recalculated when the moto fares or the exchange rate change.",
+    "netopia_close_enabled": "Close a declined payment at NETOPIA",
+    "netopia_close_enabled_help": "true/false: when someone wants to pay again after a decline, the server asks NETOPIA to close that payment before offering it. Turn on only after NETOPIA confirms that we can close payments.",
+    "netopia_retry_unprocessed": "Pay again if it was not processed",
+    "netopia_retry_unprocessed_help": "true/false: if NETOPIA says a payment was created and not processed, and there was no decline, the result page allows another top-up. Off, only when the payment shows as canceled or expired.",
     "fare_raise_enabled": "Raise the offer",
     "fare_raise_enabled_help": "Allows the rider to raise the offer when nobody accepted the first round (TG-34).",
+    "zone_fare_floor_enforced_help": "Rejects a zone ride (airport) quoted below its minimum. Turn it on when almost nobody uses an app version older than the one that quotes the minimum (TG-36, with 2.0.0).",
     "fare_raise_after_s": "Wait before raising the offer (seconds)",
     "fare_raise_after_s_help": "Seconds of searching before showing the option (default 45).",
     "fare_raise_steps_pct": "Raise steps (%)",
@@ -2489,7 +2536,7 @@
       "disputed": "Disputed"
     },
     "driver": {
-      "pending_verification": "Verification pending",
+      "pending_verification": "Sign-up not finished",
       "verified": "Verified",
       "rejected": "Rejected",
       "suspended": "Suspended",
@@ -3259,7 +3306,7 @@
   "team": {
     "title": "Team",
     "eyebrow": "System · team",
-    "description": "Who can open the panel and with which role. The invitation arrives by e-mail and the person signs in with the Google account of that address.",
+    "description": "Who can open the panel and with which role. The invitation arrives by e-mail, and from its link the person signs in with the Google account of that address or with a code we send to it.",
     "role_super_admin": "Super admin",
     "role_admin": "Admin",
     "role_marketing": "Marketing",
@@ -3344,24 +3391,27 @@
     "expired": "The invitation expired. Ask the person who invited you to send a new one.",
     "canceled": "The invitation was canceled. If you think this is a mistake, ask the person who invited you for a new one.",
     "accepted": "This invitation was already used. Sign in from the login page.",
-    "not_found": "We could not find that invitation. Check the link or ask for a new one."
+    "not_found": "We could not find that invitation. Check the link or ask for a new one.",
+    "go_login": "Sign in",
+    "go_panel": "Go to the panel"
   },
   "no_access": {
     "title": "No access to the panel",
-    "none": "You signed in as {{account}}, and that account has no access to the panel. If you work at TriciGo, ask a super admin to invite you. If you were already invited, sign in with the Google account the invitation was sent to.",
-    "wrong_account": "The invitation is for {{invited}}, but you signed in as {{account}}. Sign out and sign in with that Google account.",
-    "needs_google": "The invitation is for {{invited}}. To accept it, sign in with Google using that address.",
+    "none": "You signed in as {{account}}, and that account has no access to the panel. If you work at TriciGo, ask a super admin to invite you. If you were already invited, open the invitation link and sign in with the Google account of that address or with a code we send to it.",
+    "wrong_account": "The invitation is for {{invited}}, but you signed in as {{account}}. Open the invitation link and sign in with the Google account of that address or with a code we send to it.",
+    "needs_google": "The invitation is for {{invited}}. To accept it, open the invitation link and sign in with the Google account of that address or with a code we send to it.",
     "expired": "The invitation expired. Ask the person who invited you to send a new one.",
     "canceled": "The invitation was canceled. If you think this is a mistake, ask the person who invited you for a new one.",
     "used": "That invitation was already used.",
     "blocked": "Your account is blocked. Write to soporte@tricigo.com.",
     "not_found": "We could not find that invitation. Check the link or ask for a new one.",
     "sign_out": "Sign out",
-    "none_unknown": "This account has no access to the panel. If you work at TriciGo, ask a super admin to invite you. If you were already invited, sign in with the Google account the invitation was sent to.",
-    "wrong_account_unknown": "The invitation is for {{invited}}, but you signed in with another account. Sign out and sign in with that Google account.",
+    "none_unknown": "This account has no access to the panel. If you work at TriciGo, ask a super admin to invite you. If you were already invited, open the invitation link and sign in with the Google account of that address or with a code we send to it.",
+    "wrong_account_unknown": "The invitation is for {{invited}}, but you signed in with another account. Open the invitation link and sign in with the Google account of that address or with a code we send to it.",
     "other_google": "Sign in with another Google account",
-    "wrong_account_no_email": "The invitation is for another Google account. Sign in with the account it was sent to.",
-    "needs_google_no_email": "To accept the invitation, sign in with Google using the address it was sent to."
+    "wrong_account_no_email": "The invitation is for another address. Open the invitation link and sign in with the Google account of that address or with a code we send to it.",
+    "needs_google_no_email": "To accept the invitation, open its link and sign in with the Google account of the address it was sent to or with a code we send to it.",
+    "checking": "Checking your account…"
   },
   "admin_ops": {
     "adjust_success": "Balance adjusted. New balance: {{balance}}",
@@ -3762,5 +3812,17 @@
     "disable_title": "Turn off the bad weather surcharge",
     "enable_confirm": "New rides across the country will cost more in bad weather. The surcharge starts with the next weather check, within 15 minutes.",
     "disable_confirm": "New rides have no surcharge anywhere in the country, even in bad weather. Rides already requested keep their price."
+  },
+  "pois": {
+    "deactivate": "Deactivate"
+  },
+  "poi_submissions": {
+    "approve": "Approve",
+    "reject": "Reject",
+    "approve_title": "Approve this place",
+    "approve_message": "“{{name}}” will appear on the map and in searches for everyone.",
+    "reject_title": "Reject this place",
+    "reject_message": "“{{name}}” is not added to the map. Whoever suggested it will see the reason.",
+    "reject_reason": "Reason for rejecting"
   }
 }

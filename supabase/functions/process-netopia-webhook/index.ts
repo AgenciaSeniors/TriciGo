@@ -37,7 +37,7 @@ import { decodeProtectedHeader, importX509 } from 'https://esm.sh/jose@5.9.6';
 import { rateLimit, rateLimitResponse } from '../_shared/rate-limiter.ts';
 import { translateNetopiaError } from '../_shared/netopia-errors.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
-import { requeryOrderMismatch } from '../_shared/netopia-ipn.ts';
+import { requeryNetopiaStatus } from '../_shared/netopia-status.ts';
 import { claimFilter, unclaimedReply } from '../_shared/payment-intent-claim.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -211,99 +211,6 @@ async function verifyNetopiaIpnToken(args: {
     return { verified: true, reason: 'ok', alg };
   } catch (err) {
     return { verified: false, reason: `verify error: ${String((err as Error)?.message ?? err)}` };
-  }
-}
-
-/** Base URL for the NETOPIA v2 status re-query, per environment (env-overridable). */
-function netopiaStatusBase(env: 'sandbox' | 'live'): string {
-  // Match create-netopia-payment-intent's host per environment. LIVE routes
-  // through the VPS nginx proxy (tricigo.com/np-proxy/* → secure.mobilpay.ro/pay/*)
-  // because NETOPIA's live edge blocks Supabase's datacenter IPs with a 403; the
-  // VPS static IP is not blocked. Guarded by x-proxy-secret (see requeryNetopiaStatus).
-  // SANDBOX stays direct (secure.sandbox.netopia-payments.com, no proxy). Both
-  // overridable via env var.
-  if (env === 'live') {
-    return Deno.env.get('NETOPIA_LIVE_STATUS_BASE') ?? 'https://tricigo.com/np-proxy';
-  }
-  return Deno.env.get('NETOPIA_SANDBOX_STATUS_BASE') ?? 'https://secure.sandbox.netopia-payments.com';
-}
-
-/**
- * Server-to-server re-query of a payment's authoritative status (WPS-01 gate).
- *
- * POST {base}/operation/status with the RAW secret API key in the Authorization
- * header (no "Bearer") and body { posID, ntpID, orderID }. The trusted response's
- * payment.status is what we gate on (3=paid, 5=confirmed). This is forgery-proof:
- * an attacker cannot make NETOPIA report a paid transaction it never processed.
- * Never throws — any failure maps to confirmedPaid=false so the caller fails closed.
- *
- * Source: NETOPIA Go/PHP/Python SDKs (client.GetStatus / Status::getStatus).
- */
-async function requeryNetopiaStatus(args: {
-  env: 'sandbox' | 'live';
-  apiKey: string;
-  posSignature: string;
-  ntpId: string;
-  orderId: string;
-}): Promise<{ status: number | null; confirmedPaid: boolean; reason: string; httpStatus?: number }> {
-  try {
-    if (!args.apiKey) return { status: null, confirmedPaid: false, reason: 'api key not configured' };
-    if (!args.posSignature) return { status: null, confirmedPaid: false, reason: 'POS signature not configured' };
-    const url = `${netopiaStatusBase(args.env)}/operation/status`;
-
-    let resp: Response;
-    try {
-      resp = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': args.apiKey, // raw API key, no "Bearer" (v2.x scheme)
-          // LIVE routes through the VPS nginx proxy (see netopiaStatusBase); the
-          // proxy forwards only when this shared secret matches. No-op in sandbox.
-          ...(args.env === 'live' && Deno.env.get('NETOPIA_PROXY_SECRET')
-            ? { 'x-proxy-secret': Deno.env.get('NETOPIA_PROXY_SECRET')! }
-            : {}),
-        },
-        body: JSON.stringify({ posID: args.posSignature, ntpID: args.ntpId, orderID: args.orderId }),
-        signal: AbortSignal.timeout(15000),
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'TimeoutError') {
-        return { status: null, confirmedPaid: false, reason: 'status re-query timed out after 15s' };
-      }
-      throw err;
-    }
-
-    const text = await resp.text();
-    let parsed: { order?: { orderID?: unknown }; payment?: { status?: number }; error?: { code?: string; message?: string } } = {};
-    try {
-      parsed = text ? JSON.parse(text) : {};
-    } catch {
-      return {
-        status: null,
-        confirmedPaid: false,
-        reason: `non-JSON status response (HTTP ${resp.status}): ${text.slice(0, 200)}`,
-        httpStatus: resp.status,
-      };
-    }
-    // If NETOPIA names the order this transaction belongs to, it should be
-    // ours. LOG ONLY for now: no paid-path response has been captured, so the
-    // field's presence and format are unverified, and enforcing on a guess
-    // could refuse every real recharge. The binding that IS enforced is the
-    // one-ntpID-one-intent check in the handler. Make this refuse once the
-    // logs show NETOPIA echoing our orderID verbatim.
-    if (requeryOrderMismatch(parsed, args.orderId)) {
-      console.error(`[netopia] status re-query for ntp=${args.ntpId} names order ${String(parsed?.order?.orderID)}, not ${args.orderId}`);
-    }
-    const st = typeof parsed?.payment?.status === 'number' ? parsed.payment.status : null;
-    if (st === null) {
-      const errInfo = parsed?.error?.code ?? parsed?.error?.message ?? 'none';
-      return { status: null, confirmedPaid: false, reason: `no payment.status (HTTP ${resp.status}, error=${errInfo})`, httpStatus: resp.status };
-    }
-    return { status: st, confirmedPaid: st === 3 || st === 5, reason: 'ok', httpStatus: resp.status };
-  } catch (err) {
-    return { status: null, confirmedPaid: false, reason: `status re-query error: ${String((err as Error)?.message ?? err)}` };
   }
 }
 
@@ -631,14 +538,19 @@ Deno.serve(async (req) => {
         });
       }
 
-      // Persist NETOPIA's ntpID and card details before crediting.
+      // Persist NETOPIA's ntpID and card details before crediting. A notice without the card
+      // (check-netopia-payment's, when the status had none) leaves the stored card as it is.
+      const issuer = ipn.payment?.instrument?.issuer;
+      const panMasked = ipn.payment?.instrument?.panMasked;
+      const cardBrand = typeof issuer === 'string' && issuer ? issuer : null;
+      const cardLast4 = typeof panMasked === 'string' ? panMasked.slice(-4) || null : null;
       try {
         await supabase
           .from('payment_intents')
           .update({
             stripe_payment_intent_id: ntpId,
-            card_brand: ipn.payment?.instrument?.issuer ?? null,
-            card_last4: (ipn.payment?.instrument?.panMasked ?? '').slice(-4) || null,
+            ...(cardBrand ? { card_brand: cardBrand } : {}),
+            ...(cardLast4 ? { card_last4: cardLast4 } : {}),
             webhook_payload: ipnStored,
           })
           .eq('id', orderId);
@@ -693,6 +605,18 @@ Deno.serve(async (req) => {
       }
 
       console.log(`[netopia] Recharge processed: ${orderId} → txn ${txnId}`);
+
+      // TG-133: NETOPIA had said this payment ended without a charge, and the payer
+      // may have been offered to pay again. The credit stands, they paid; but 4 or
+      // 23 is then not final. Its own read: before 00736 the column does not exist.
+      const { data: closedRow } = await supabase
+        .from('payment_intents')
+        .select('provider_closed_at')
+        .eq('id', orderId)
+        .maybeSingle();
+      if (closedRow?.provider_closed_at) {
+        console.error(`[netopia] CRITICAL: intent ${orderId} was paid after NETOPIA said it was closed (ntpID=${ntpId})`);
+      }
 
       // Diaspora recharge: surface who paid in the push ("X te recargó …").
       // Ordinary in-app recharges have no payer_name → generic push.

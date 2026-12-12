@@ -26,6 +26,7 @@ import {
   RECHARGE_LIMITS,
   computeRechargeFeeUsd,
   computeRechargeChargeUsd,
+  checkRechargeAmount,
   walletUsdBreakdown,
 } from '../currency';
 
@@ -450,6 +451,23 @@ describe('computeRechargeFeeUsd (additive)', () => {
     expect(computeRechargeFeeUsd(-5)).toBe(0);
     expect(computeRechargeFeeUsd(Number.NaN)).toBe(0);
     expect(computeRechargeFeeUsd(Number.POSITIVE_INFINITY)).toBe(0);
+  });
+});
+
+describe('checkRechargeAmount (TG-133)', () => {
+  it.each([
+    ['20', 20], ['500', 500], ['25.5', 25.5], ['25,50', 25.5], [' 100 ', 100], ['30.', 30],
+  ])('takes %j', (raw, amountUsd) => {
+    expect(checkRechargeAmount(raw)).toEqual({ amountUsd, problem: null });
+  });
+
+  it.each([
+    ['', 'empty'], ['   ', 'empty'],
+    ['25.5.5', 'invalid'], ['1,000', 'invalid'], ['1.000', 'invalid'], ['1e2', 'invalid'], ['-50', 'invalid'], ['.', 'invalid'],
+    ['0', 'too_low'], ['19.99', 'too_low'],
+    ['500.01', 'too_high'], ['1000000', 'too_high'],
+  ])('refuses %j as %s, with no amount', (raw, problem) => {
+    expect(checkRechargeAmount(raw)).toEqual({ amountUsd: null, problem });
   });
 });
 

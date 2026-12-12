@@ -115,7 +115,7 @@ export function DeliveryPhotoSheet({
       triggerHaptic('light');
     } catch (err) {
       logger.error('[DeliveryPhoto] Camera error', { error: err instanceof Error ? err.message : 'unknown' });
-      Toast.show({ type: 'error', text1: t('trip.camera_error', { defaultValue: 'Error al abrir cámara' }) });
+      Toast.show({ type: 'error', text1: t('trip.camera_error', { defaultValue: 'Error al abrir la cámara' }) });
     }
   }, [t]);
 
@@ -274,7 +274,7 @@ export function DeliveryPhotoSheet({
             maxLength={4}
             error={otpError ?? undefined}
             className="mb-2"
-            accessibilityLabel="OTP de 4 dígitos"
+            accessibilityLabel={t('trip.otp_input_a11y', { defaultValue: 'OTP de 4 dígitos' })}
           />
           <Button
             title={
@@ -311,10 +311,14 @@ export function DeliveryPhotoSheet({
                 source={{ uri: photoUri }}
                 style={{ width: 240, height: 240, borderRadius: 12 }}
                 resizeMode="cover"
-                accessibilityLabel={phase === 'pickup' ? 'Pickup photo preview' : 'Delivery photo preview'}
+                accessibilityLabel={
+                  phase === 'pickup'
+                    ? t('trip.pickup_photo_preview', { defaultValue: 'Vista previa de la foto de recogida' })
+                    : t('trip.delivery_photo_preview', { defaultValue: 'Vista previa de la foto de entrega' })
+                }
               />
               <Button
-                title={t('trip.retake_photo', { defaultValue: 'Tomar otra foto' })}
+                title={t('trip.retake_photo', { defaultValue: 'Repetir foto' })}
                 variant="outline"
                 size="sm"
                 forceDark
@@ -338,8 +342,8 @@ export function DeliveryPhotoSheet({
                 uploading
                   ? t('trip.uploading', { defaultValue: 'Subiendo...' })
                   : phase === 'pickup'
-                    ? t('trip.confirm_pickup_photo', { defaultValue: 'Confirmar recogida' })
-                    : t('trip.confirm_delivery', { defaultValue: 'Confirmar entrega y completar' })
+                    ? t('trip.confirm_pickup_photo', { defaultValue: 'Confirmar foto' })
+                    : t('trip.confirm_delivery', { defaultValue: 'Confirmar entrega' })
               }
               size="lg"
               fullWidth

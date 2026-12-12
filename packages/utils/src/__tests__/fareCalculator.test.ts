@@ -8,6 +8,7 @@ import {
   calculateFareRange,
   pricingClock,
   discountBaseCup,
+  estimateForRideMode,
 } from '../fareCalculator';
 import type { FareParams, PricingRuleMatch } from '../fareCalculator';
 
@@ -418,5 +419,29 @@ describe('discountBaseCup (00633)', () => {
     expect(discountBaseCup(null)).toBe(0);
     expect(discountBaseCup(undefined)).toBe(0);
     expect(discountBaseCup({ estimated_fare_cup: 100, stops_surcharge_cup: 500 })).toBe(0);
+  });
+});
+
+describe('estimateForRideMode (00725)', () => {
+  interface Quote { estimated_fare_cup: number; delivery_estimate?: Quote }
+  const delivery: Quote = { estimated_fare_cup: 3500 };
+  const passenger: Quote = { estimated_fare_cup: 24500, delivery_estimate: delivery };
+
+  it('gives a delivery the copy without the zone minimum', () => {
+    expect(estimateForRideMode(passenger, true)).toBe(delivery);
+  });
+
+  it('gives a passenger ride the quote as it is', () => {
+    expect(estimateForRideMode(passenger, false)).toBe(passenger);
+  });
+
+  it('gives a delivery the quote as it is when no zone minimum applied', () => {
+    const plain: Quote = { estimated_fare_cup: 3500 };
+    expect(estimateForRideMode(plain, true)).toBe(plain);
+  });
+
+  it('passes a missing quote through', () => {
+    expect(estimateForRideMode(null, true)).toBeNull();
+    expect(estimateForRideMode(undefined, false)).toBeUndefined();
   });
 });

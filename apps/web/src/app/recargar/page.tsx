@@ -3,11 +3,23 @@
 import { useState, useRef, useCallback, useEffect, type CSSProperties } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, useFeatureFlagState } from '@tricigo/api';
-import { computeRechargeFeeUsd, computeRechargeChargeUsd } from '@tricigo/utils';
+import {
+  checkRechargeAmount,
+  computeRechargeFeeUsd,
+  computeRechargeChargeUsd,
+  RECHARGE_FEE_MIN_USD,
+  RECHARGE_FEE_PCT,
+  RECHARGE_LIMITS,
+} from '@tricigo/utils';
+import { RechargePending } from '@/components/RechargePending';
+import { useRechargeResult } from '@/hooks/useRechargeResult';
 
 type Recipient = { found: boolean; fullName?: string };
-type ResultStatus = 'ok' | 'cancel' | 'processing' | null;
+type ReturnStatus = 'ok' | 'cancel' | 'processing' | null;
+type Field = 'phone' | 'amount' | 'name' | 'email';
 type Provider = 'netopia' | 'stripe';
+
+const LIMITS = RECHARGE_LIMITS.customer;
 
 /** Rate age past which we warn. The Edge Functions hard-reject at 24h, so this
  *  leaves the user a real heads-up window rather than a surprise failure. */
@@ -42,6 +54,7 @@ export default function RechargePage() {
   const [phone, setPhone] = useState('');
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [resolving, setResolving] = useState(false);
+  const [lookupFailed, setLookupFailed] = useState(false);
   const [amount, setAmount] = useState('');
   const [payerName, setPayerName] = useState('');
   const [email, setEmail] = useState('');
@@ -49,9 +62,14 @@ export default function RechargePage() {
   const [rateAgeH, setRateAgeH] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [focused, setFocused] = useState<'phone' | 'amount' | 'name' | 'email' | null>(null);
+  const [focused, setFocused] = useState<Field | null>(null);
+  // Fields the person already left (or all, after trying to pay): only those show their error.
+  const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [btnHover, setBtnHover] = useState(false);
-  const [status, setStatus] = useState<ResultStatus>(null);
+  const [returnStatus, setReturnStatus] = useState<ReturnStatus>(null);
+  const [returnIntent, setReturnIntent] = useState('');
+  const recharge = useRechargeResult(returnIntent);
+  const { result } = recharge;
   const [provider, setProvider] = useState<Provider>('netopia');
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -90,12 +108,16 @@ export default function RechargePage() {
     })();
   }, []);
 
-  // Read the post-redirect return status (?status=ok|cancel|processing).
-  // Stripe redirects to a distinct ok/cancel URL; NETOPIA uses a single redirect
-  // with status=processing (the real result arrives async via the IPN webhook).
+  // Back from the provider: ?status=ok|cancel|processing&intent=<id>. The status
+  // only says which way the browser came back (NETOPIA always uses processing),
+  // so the banner shows the real result of the intent, read from the server.
   useEffect(() => {
-    const s = new URLSearchParams(window.location.search).get('status');
-    if (s === 'ok' || s === 'cancel' || s === 'processing') setStatus(s);
+    const params = new URLSearchParams(window.location.search);
+    const s = params.get('status');
+    if (s === 'ok' || s === 'cancel' || s === 'processing') {
+      setReturnStatus(s);
+      setReturnIntent(params.get('intent') ?? '');
+    }
   }, []);
 
   // Normalize the typed phone to +535XXXXXXX for the lookup.
@@ -106,31 +128,44 @@ export default function RechargePage() {
 
   const resolve = useCallback((value: string) => {
     if (abortRef.current) abortRef.current.abort();
+    setLookupFailed(false);
     if (value.replace(/\D/g, '').length < 8) { setRecipient(null); setResolving(false); return; }
     const controller = new AbortController();
     abortRef.current = controller;
     setResolving(true);
     getSupabaseClient().functions
       .invoke('resolve-recharge-recipient', { body: { phone: canonicalPhone(value) } })
-      .then(({ data }) => { if (!controller.signal.aborted) setRecipient(data as Recipient); })
-      .catch(() => { if (!controller.signal.aborted) setRecipient({ found: false }); })
+      .then(({ data, error: lookupError }) => {
+        if (controller.signal.aborted) return;
+        // A lookup that did not answer is not "this number is not a user".
+        if (lookupError || !data) setLookupFailed(true);
+        else setRecipient(data as Recipient);
+      })
+      .catch(() => { if (!controller.signal.aborted) setLookupFailed(true); })
       .finally(() => { if (!controller.signal.aborted) setResolving(false); });
   }, [canonicalPhone]);
 
   function onPhoneChange(v: string) {
     setPhone(v);
     setRecipient(null);
+    setLookupFailed(false);
+    // An answer for the number before this edit must not land on this one.
+    if (abortRef.current) abortRef.current.abort();
+    setResolving(v.replace(/\D/g, '').length >= 8);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => resolve(v), 400);
   }
 
-  const amt = Number(amount) || 0;
+  // null while the amount cannot be paid: the summary then shows no numbers. It
+  // used to quote a total for 1,000,000 USD that the server refused at the end.
+  const { amountUsd, problem: amountProblem } = checkRechargeAmount(amount, LIMITS);
   // Single source of truth for the recharge fee — the SAME helper the mobile app
   // uses (@tricigo/utils: 3% with a $0.50 floor, additive), so the displayed
   // commission is guaranteed identical to the in-app recharge.
-  const fee = computeRechargeFeeUsd(amt);
-  const total = computeRechargeChargeUsd(amt);
-  const willReceive = rate && amt > 0 ? Math.round(amt * rate) : 0;
+  const usd = (value: number) => `$${value.toFixed(2)}`;
+  const fee = amountUsd === null ? '—' : usd(computeRechargeFeeUsd(amountUsd));
+  const total = amountUsd === null ? '—' : usd(computeRechargeChargeUsd(amountUsd));
+  const willReceive = rate && amountUsd !== null ? `${Math.round(amountUsd * rate).toLocaleString('es-CU')} TriciCoin` : '—';
 
   // Human age of the quoted rate. Coarse on purpose — the useful signal is the
   // order of magnitude ("a few minutes" vs "3 days"), not the exact minute.
@@ -139,18 +174,38 @@ export default function RechargePage() {
     : rateAgeH < 24 ? t('recharge.rate_ago_hours', { count: Math.round(rateAgeH) })
     : t('recharge.rate_ago_days', { count: Math.round(rateAgeH / 24) });
   const rateStale = rateAgeH !== null && rateAgeH >= RATE_STALE_WARN_H;
-  const amountTooLow = amt > 0 && amt < 20;
-  const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
-  const payerNameValid = payerName.trim().length >= 2;
-  const canPay = !!recipient?.found && amt >= 20 && payerNameValid && emailValid;
+
+  const problems: Record<Field, string | null> = {
+    phone: phone.replace(/\D/g, '').length < 8 ? t('recharge.error_phone')
+      : lookupFailed ? t('recharge.error_phone_check')
+      : recipient && !recipient.found ? t('recharge.recipient_not_found')
+      : null,
+    amount: amountProblem ? t(`recharge.error_amount_${amountProblem}`, { ...LIMITS }) : null,
+    name: payerName.trim().length >= 2 ? null : t('recharge.error_name'),
+    email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? null : t('recharge.error_email'),
+  };
+  // Leaving an empty field says nothing; trying to pay says everything.
+  const leave = (field: Field, value: string) => {
+    setFocused(null);
+    if (value.trim()) setTouched((prev) => ({ ...prev, [field]: true }));
+  };
+  const shown = (field: Field) => (touched[field] ? problems[field] : null);
+  // The lookup's own answer does not wait for the field to lose focus.
+  const phoneError = lookupFailed || recipient?.found === false ? problems.phone : shown('phone');
 
   async function handlePay() {
     setError(null);
-    if (!canPay) { setError(t('recharge.error')); return; }
+    const firstWrong = (['phone', 'amount', 'name', 'email'] as const).find((f) => problems[f]);
+    if (firstWrong || amountUsd === null || !recipient?.found) {
+      setTouched({ phone: true, amount: true, name: true, email: true });
+      if (lookupFailed) resolve(phone);
+      if (firstWrong) document.getElementById(`rec-${firstWrong}`)?.focus();
+      return;
+    }
     setSubmitting(true);
     try {
       const { data, error: efErr } = await getSupabaseClient().functions.invoke(`create-${provider}-recharge-intent`, {
-        body: { phone: canonicalPhone(phone), amount_usd: amt, payer_email: email, payer_name: payerName.trim() },
+        body: { phone: canonicalPhone(phone), amount_usd: amountUsd, payer_email: email, payer_name: payerName.trim() },
       });
       // Prefer the server's own message. On a non-2xx it lives in the Response
       // body behind efErr.context; on a 200-with-ok:false it is already in data.
@@ -161,7 +216,9 @@ export default function RechargePage() {
         // rest through (they are already user-facing Spanish).
         const msg = body?.error === 'region_unsupported'
           ? t('recharge.error_region')
-          : (body?.detail ?? t('recharge.error'));
+          : body?.error === 'amount_too_low' || body?.error === 'amount_too_high'
+            ? t(`recharge.error_${body.error}`, { ...LIMITS })
+            : (body?.detail ?? t('recharge.error'));
         setError(msg);
         setSubmitting(false);
         return;
@@ -174,7 +231,7 @@ export default function RechargePage() {
   }
 
   // ── styles ──
-  const fieldWrap = (key: 'phone' | 'amount' | 'name' | 'email', invalid = false): CSSProperties => ({
+  const fieldWrap = (key: Field, invalid = false): CSSProperties => ({
     display: 'flex', alignItems: 'center',
     borderRadius: 12,
     border: `1.5px solid ${invalid ? 'var(--error, #d14343)' : focused === key ? 'var(--primary)' : 'var(--border)'}`,
@@ -213,8 +270,41 @@ export default function RechargePage() {
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: '0.5rem 0 0', lineHeight: 1.5 }}>
         {t('recharge.subtitle')}
       </p>
+      {/* First thing on the page: the server refuses a payment from Cuba, and
+          that was only said after filling in every field. */}
+      <p style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-primary)', margin: '0.85rem 0 0' }}>
+        {t('recharge.from_abroad')}
+      </p>
+      <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0.2rem 0 0', lineHeight: 1.45 }}>
+        {t('recharge.from_abroad_note')}
+      </p>
     </div>
   );
+
+  // Coming back from "cancel" with no answer yet, the payer did cancel.
+  const resultText = result === 'credited' ? t('recharge.success')
+    : result === 'processing' ? t(returnStatus === 'cancel' ? 'recharge.cancelled' : 'recharge.processing')
+    : t(`recharge.${result}`);
+  // NETOPIA always comes back with "processing": "cancel" is Stripe's, where the payer did cancel.
+  const pending = recharge.pending && !(returnStatus === 'cancel' && result === 'processing');
+  const resultBanner = returnStatus && (
+    <div role="status" style={{
+      display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.85rem 1rem', marginBottom: '1.25rem',
+      borderRadius: 12, fontSize: '0.9rem', fontWeight: 600, maxWidth: 460,
+      border: `1px solid ${result === 'credited' ? 'var(--success, #1a7f55)' : result === 'declined' ? 'var(--error, #d14343)' : 'var(--border)'}`,
+      background: result === 'credited' ? 'var(--success-alpha-10, rgba(26,127,85,0.1))' : 'var(--bg-card)',
+      color: 'var(--text-primary)',
+    }}>
+      <span style={{ flexShrink: 0, display: 'flex' }}>
+        {result === 'credited' ? <IconCheck color="var(--success, #1a7f55)" /> : result === 'declined' ? <IconX /> : <IconInfo />}
+      </span>
+      <span>
+        {resultText}
+        {recharge.unprocessed && <> {t('recharge_check.not_started')}</>}
+      </span>
+    </div>
+  );
+  const pendingBlock = pending && <RechargePending intentId={returnIntent} recharge={recharge} />;
 
   // While the flag is still resolving, show a spinner — NOT "no disponible".
   // (The flag's false default would otherwise flash the unavailable message for
@@ -225,7 +315,7 @@ export default function RechargePage() {
         {identity}
         <span
           className="tg-flag-spin"
-          aria-label="Cargando"
+          aria-label={t('recharge.loading', { defaultValue: 'Cargando' })}
           style={{ width: 30, height: 30, border: '3px solid var(--border)', borderTopColor: 'var(--primary)', borderRadius: '50%', display: 'inline-block' }}
         />
         <style>{'.tg-flag-spin{animation:tg-flag-spin 0.8s linear infinite}@keyframes tg-flag-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.tg-flag-spin{animation:none}}'}</style>
@@ -237,9 +327,36 @@ export default function RechargePage() {
     return (
       <main style={{ minHeight: '60vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
         {identity}
+        {resultBanner}
+        {pendingBlock}
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.95rem' }}>
           {t('recharge.unavailable', { defaultValue: 'No disponible por el momento.' })}
         </p>
+      </main>
+    );
+  }
+
+  // No form to pay again while the payment can still be charged. Credited, the form goes too:
+  // another recharge takes one more tap.
+  if (returnStatus && (pending || result === 'credited')) {
+    return (
+      <main style={{ maxWidth: 460, margin: '0 auto', padding: '2.5rem 1.25rem 3.5rem' }}>
+        {identity}
+        {resultBanner}
+        {pendingBlock}
+        {result === 'credited' && (
+          <button
+            type="button"
+            className="btn-base btn-secondary-outline"
+            style={{ width: '100%', minHeight: 48 }}
+            onClick={() => {
+              setReturnStatus(null);
+              setReturnIntent('');
+            }}
+          >
+            {t('recharge.another')}
+          </button>
+        )}
       </main>
     );
   }
@@ -248,23 +365,7 @@ export default function RechargePage() {
     <main style={{ maxWidth: 460, margin: '0 auto', padding: '2.5rem 1.25rem 3.5rem' }}>
       {identity}
 
-      {/* Result banner (post-Checkout return) */}
-      {status && (
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.85rem 1rem', marginBottom: '1.25rem',
-          borderRadius: 12, fontSize: '0.9rem', fontWeight: 600,
-          border: `1px solid ${status === 'ok' ? 'var(--success, #1a7f55)' : 'var(--border)'}`,
-          background: status === 'ok' ? 'var(--success-alpha-10, rgba(26,127,85,0.1))' : 'var(--bg-card)',
-          color: status === 'ok' ? 'var(--success, #1a7f55)' : 'var(--text-secondary)',
-        }}>
-          {status === 'ok' ? <IconCheck color="var(--success, #1a7f55)" /> : <IconInfo />}
-          {status === 'ok'
-            ? t('recharge.success')
-            : status === 'processing'
-              ? t('recharge.processing')
-              : t('recharge.cancelled')}
-        </div>
-      )}
+      {resultBanner}
 
       {/* Card */}
       <div style={{
@@ -274,44 +375,45 @@ export default function RechargePage() {
         {/* 1 — recipient phone */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label htmlFor="rec-phone" style={label}>{t('recharge.recipient_phone')}</label>
-          <div style={fieldWrap('phone')}>
+          <div style={fieldWrap('phone', !!phoneError)}>
             <span style={prefix}>+53</span>
             <input
               id="rec-phone" value={phone} onChange={(e) => onPhoneChange(e.target.value)}
-              onFocus={() => setFocused('phone')} onBlur={() => setFocused(null)}
-              inputMode="numeric" autoComplete="off" placeholder="5 1234567"
-              aria-label={t('recharge.recipient_phone')} style={inputBare}
+              onFocus={() => setFocused('phone')} onBlur={() => leave('phone', phone)}
+              inputMode="numeric" autoComplete="off" placeholder={t('recharge.phone_placeholder')}
+              aria-label={t('recharge.recipient_phone')} aria-invalid={!!phoneError} aria-describedby="rec-phone-error" style={inputBare}
             />
           </div>
           {resolving && <p style={helper}>{t('recharge.resolving', { defaultValue: 'Buscando…' })}</p>}
-          {!resolving && recipient && (
+          {!resolving && recipient?.found && (
             <p style={{
               display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.5rem',
-              fontSize: '0.86rem', fontWeight: 600,
-              color: recipient.found ? 'var(--success, #1a7f55)' : 'var(--error, #d14343)',
+              fontSize: '0.86rem', fontWeight: 600, color: 'var(--success, #1a7f55)',
             }}>
-              {recipient.found ? <IconCheck color="var(--success, #1a7f55)" /> : <IconX />}
-              {recipient.found ? t('recharge.recipient_found', { name: recipient.fullName }) : t('recharge.recipient_not_found')}
+              <IconCheck color="var(--success, #1a7f55)" />
+              {t('recharge.recipient_found', { name: recipient.fullName })}
             </p>
           )}
+          <FieldError id="rec-phone-error" text={resolving ? null : phoneError} />
         </div>
 
         {/* 2 — amount */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label htmlFor="rec-amount" style={label}>{t('recharge.amount')}</label>
-          <div style={fieldWrap('amount', amountTooLow)}>
+          <div style={fieldWrap('amount', !!shown('amount'))}>
             <span style={prefix}>$</span>
             <input
-              id="rec-amount" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
-              onFocus={() => setFocused('amount')} onBlur={() => setFocused(null)}
-              inputMode="decimal" autoComplete="off" placeholder="20"
-              aria-label={t('recharge.amount')} style={{ ...inputBare, fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}
+              id="rec-amount" value={amount} onChange={(e) => setAmount(e.target.value)}
+              onFocus={() => setFocused('amount')} onBlur={() => leave('amount', amount)}
+              inputMode="decimal" autoComplete="off" placeholder={t('recharge.amount_placeholder')}
+              aria-label={t('recharge.amount')} aria-invalid={!!shown('amount')} aria-describedby="rec-amount-range rec-amount-error" style={{ ...inputBare, fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}
             />
             <span style={{ ...prefix, borderRight: 'none', borderLeft: '1px solid var(--border-light)', fontSize: '0.85rem' }}>USD</span>
           </div>
-          <p style={{ ...helper, color: amountTooLow ? 'var(--error, #d14343)' : 'var(--text-tertiary)' }}>
-            {t('recharge.amount_min')}
+          <p id="rec-amount-range" style={{ ...helper, lineHeight: 1.45 }}>
+            {t('recharge.amount_range', { ...LIMITS, pct: RECHARGE_FEE_PCT * 100, feeMin: RECHARGE_FEE_MIN_USD.toFixed(2) })}
           </p>
+          <FieldError id="rec-amount-error" text={shown('amount')} />
         </div>
 
         {/* 3 — summary (the trust centerpiece: clear fees) */}
@@ -323,13 +425,13 @@ export default function RechargePage() {
             value={rate ? `${rate.toLocaleString('es-CU')} CUP / USD` : '—'}
             hint={rate && rateAge ? t('recharge.rate_updated', { ago: rateAge }) : undefined}
           />
-          <SummaryRow label={t('recharge.fee')} value={`$${fee.toFixed(2)}`} />
-          <SummaryRow label={t('recharge.total')} value={`$${total.toFixed(2)}`} bold />
+          <SummaryRow label={t('recharge.fee')} value={fee} />
+          <SummaryRow label={t('recharge.total')} value={total} bold />
           <div style={{ height: 1, background: 'var(--border-light)', margin: '0.65rem 0' }} />
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
             <span style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', fontWeight: 600 }}>{t('recharge.will_receive')}</span>
             <span style={{ color: 'var(--primary)', fontWeight: 800, fontSize: '1.15rem', fontVariantNumeric: 'tabular-nums' }}>
-              {willReceive.toLocaleString('es-CU')} TriciCoin
+              {willReceive}
             </span>
           </div>
 
@@ -363,27 +465,29 @@ export default function RechargePage() {
         {/* 4 — payer name */}
         <div style={{ marginBottom: '1.25rem' }}>
           <label htmlFor="rec-name" style={label}>{t('recharge.payer_name')}</label>
-          <div style={fieldWrap('name', payerName.length > 0 && !payerNameValid)}>
+          <div style={fieldWrap('name', !!shown('name'))}>
             <input
               id="rec-name" value={payerName} onChange={(e) => setPayerName(e.target.value)}
-              onFocus={() => setFocused('name')} onBlur={() => setFocused(null)}
-              type="text" autoComplete="name" maxLength={60} placeholder="Nombre y apellido"
-              aria-label={t('recharge.payer_name')} style={inputBare}
+              onFocus={() => setFocused('name')} onBlur={() => leave('name', payerName)}
+              type="text" autoComplete="name" maxLength={60} placeholder={t('recharge.name_placeholder')}
+              aria-label={t('recharge.payer_name')} aria-invalid={!!shown('name')} aria-describedby="rec-name-error" style={inputBare}
             />
           </div>
+          <FieldError id="rec-name-error" text={shown('name')} />
         </div>
 
         {/* 5 — payer email */}
         <div style={{ marginBottom: '1.4rem' }}>
           <label htmlFor="rec-email" style={label}>{t('recharge.payer_email')}</label>
-          <div style={fieldWrap('email', email.length > 3 && !emailValid)}>
+          <div style={fieldWrap('email', !!shown('email'))}>
             <input
               id="rec-email" value={email} onChange={(e) => setEmail(e.target.value)}
-              onFocus={() => setFocused('email')} onBlur={() => setFocused(null)}
-              type="email" inputMode="email" autoComplete="email" placeholder="correo@ejemplo.com"
-              aria-label={t('recharge.payer_email')} style={inputBare}
+              onFocus={() => setFocused('email')} onBlur={() => leave('email', email)}
+              type="email" inputMode="email" autoComplete="email" placeholder={t('recharge.payer_email_placeholder', { defaultValue: 'correo@ejemplo.com' })}
+              aria-label={t('recharge.payer_email')} aria-invalid={!!shown('email')} aria-describedby="rec-email-error" style={inputBare}
             />
           </div>
+          <FieldError id="rec-email-error" text={shown('email')} />
         </div>
 
         {error && (
@@ -394,29 +498,37 @@ export default function RechargePage() {
 
         {/* 5 — pay */}
         <button
-          onClick={handlePay} disabled={submitting || !canPay}
+          onClick={handlePay} disabled={submitting || resolving}
           onMouseEnter={() => setBtnHover(true)} onMouseLeave={() => setBtnHover(false)}
           style={{
             width: '100%', height: 52, borderRadius: 13, border: 'none',
             background: 'var(--primary)', color: '#fff', fontWeight: 800, fontSize: '1.02rem',
-            cursor: submitting || !canPay ? 'default' : 'pointer',
-            opacity: submitting || !canPay ? 0.55 : 1,
+            cursor: submitting || resolving ? 'default' : 'pointer',
+            opacity: submitting || resolving ? 0.55 : 1,
             display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
             transition: 'transform 160ms, filter 160ms, opacity 160ms',
-            transform: btnHover && canPay && !submitting ? 'translateY(-1px)' : 'none',
-            filter: btnHover && canPay && !submitting ? 'brightness(1.05)' : 'none',
+            transform: btnHover && !resolving && !submitting ? 'translateY(-1px)' : 'none',
+            filter: btnHover && !resolving && !submitting ? 'brightness(1.05)' : 'none',
           }}
         >
           {submitting && <Spinner />}
           {submitting ? `${t('recharge.pay')}…` : t('recharge.pay')}
         </button>
 
-        {/* 6 — secure-payment trust footer (provider-agnostic: NETOPIA or Stripe) */}
+        {/* 6 — who takes the payment and with which cards */}
         <p style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: 'var(--text-tertiary)', fontSize: '0.78rem', margin: '1rem 0 0' }}>
-          <IconLock /> {t('recharge.payment_secured')}
+          <span style={{ flexShrink: 0, display: 'flex' }}><IconLock /></span> {t(`recharge.paid_with_${provider}`)}
         </p>
       </div>
     </main>
+  );
+}
+
+function FieldError({ id, text }: { id: string; text: string | null }) {
+  return (
+    <p id={id} role="alert" style={{ margin: text ? '0.4rem 0 0' : 0, fontSize: '0.82rem', fontWeight: 600, color: 'var(--error, #d14343)' }}>
+      {text}
+    </p>
   );
 }
 

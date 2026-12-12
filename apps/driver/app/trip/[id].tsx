@@ -101,7 +101,7 @@ export default function TripDetailScreen() {
       <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
         <View className="pt-4">
           <Pressable onPress={() => router.back()} className="mb-4" accessibilityRole="button" accessibilityLabel={t('common:back')}>
-            <Text variant="body" color="accent">← {t('trip.back_to_home', { defaultValue: 'Volver' })}</Text>
+            <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
           </Pressable>
           <Text variant="body" color="primary" className="opacity-50">{t('trip.not_found')}</Text>
         </View>
@@ -135,7 +135,7 @@ export default function TripDetailScreen() {
       <View className="pt-4 pb-8">
         {/* Header */}
         <Pressable onPress={() => router.back()} className="mb-4" accessibilityRole="button" accessibilityLabel={t('common:back')}>
-          <Text variant="body" color="accent">← {t('trip.back_to_home', { defaultValue: 'Volver' })}</Text>
+          <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
         </Pressable>
 
         <View className="flex-row items-center justify-between mb-4">

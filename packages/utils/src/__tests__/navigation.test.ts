@@ -42,14 +42,34 @@ describe('buildSpokenInstruction — backward compatibility (existing behavior)'
       .toBe('Continúa recto por Malecón');
   });
 
+  // TG-78: an `arrive` is spoken 50 m before it and at the route's end, before the
+  // driver taps «Llegué»: it says the arrival is coming, never that it happened.
   it('arrive at destination', () => {
     expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive', maneuver_modifier: '' })))
-      .toBe('Llegaste a tu destino');
+      .toBe('Estás llegando al destino');
+    expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive' }), 'dropoff'))
+      .toBe('Estás llegando al destino');
+  });
+
+  it('arrive at the pickup names the pickup', () => {
+    expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive' }), 'pickup'))
+      .toBe('Estás llegando al punto de recogida');
   });
 
   it('arrive at a passenger stop', () => {
     expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive', waypoint_index: 0 })))
-      .toBe('Llegaste a la Parada 1');
+      .toBe('Estás llegando a la Parada 1');
+    expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive', waypoint_index: 1 }), 'dropoff'))
+      .toBe('Estás llegando a la Parada 2');
+  });
+
+  it('never says an arrival happened', () => {
+    for (const leg of [undefined, 'pickup', 'dropoff'] as const) {
+      for (const waypoint_index of [undefined, 0]) {
+        expect(buildSpokenInstruction(mk({ maneuver_type: 'arrive', waypoint_index }), leg)).not.toMatch(/llegaste/i);
+        expect(buildSpokenInstructionWithDistance(mk({ maneuver_type: 'arrive', waypoint_index }), 80, leg)).not.toMatch(/llegaste/i);
+      }
+    }
   });
 
   it('depart with street', () => {
@@ -118,7 +138,19 @@ describe('buildSpokenInstructionWithDistance', () => {
 
   it('arrive at destination with distance', () => {
     expect(buildSpokenInstructionWithDistance(mk({ maneuver_type: 'arrive' }), 150))
-      .toBe('En 150 metros llegarás a tu destino');
+      .toBe('En 150 metros llegarás al destino');
+    expect(buildSpokenInstructionWithDistance(mk({ maneuver_type: 'arrive' }), 150, 'dropoff'))
+      .toBe('En 150 metros llegarás al destino');
+  });
+
+  it('arrive at the pickup with distance', () => {
+    expect(buildSpokenInstructionWithDistance(mk({ maneuver_type: 'arrive' }), 150, 'pickup'))
+      .toBe('En 150 metros llegarás al punto de recogida');
+  });
+
+  it('arrive at a passenger stop with distance', () => {
+    expect(buildSpokenInstructionWithDistance(mk({ maneuver_type: 'arrive', waypoint_index: 0 }), 150, 'dropoff'))
+      .toBe('En 150 metros llegarás a la Parada 1');
   });
 
   it('roundabout with exit and distance', () => {
@@ -160,6 +192,73 @@ describe('computeManeuverAlongDistances', () => {
     ];
     const along = computeManeuverAlongDistances(routeCoords, steps);
     expect(along[1]).toBeGreaterThanOrEqual(along[0]!);
+  });
+
+  it('on a route that comes back the same way, the arrival is at the end, not at the way out', () => {
+    // Out to a turnaround and back to the start along the same street (TG-78 cross-review):
+    // the arrival projected onto the way out sat at the turnaround, and the navigation
+    // stopped there as if it had arrived.
+    const outAndBack: [number, number][] = [
+      [23.13, -82.380], [23.13, -82.379], [23.13, -82.378], [23.13, -82.379], [23.13, -82.380],
+    ];
+    const steps: NavigationStep[] = [
+      mk({ maneuver_type: 'depart', maneuver_location: [23.13, -82.380] }),
+      mk({ maneuver_type: 'turn', maneuver_modifier: 'uturn', maneuver_location: [23.13, -82.378] }),
+      mk({ maneuver_type: 'arrive', maneuver_location: [23.13, -82.380] }),
+    ];
+    const along = computeManeuverAlongDistances(outAndBack, steps);
+    expect(along[1]).toBeGreaterThan(200);
+    expect(along[1]).toBeLessThan(210);
+    expect(along[2]).toBeGreaterThan(405);
+  });
+
+  it('two maneuvers in a row at the same corner: the second is where the step length puts it', () => {
+    // A → corner B → along to C and back to B, with no maneuver at the turnaround (TG-78
+    // cross-review round 2): the arrival at B was placed at the first pass by B.
+    const loopBack: [number, number][] = [
+      [23.13, -82.380], [23.13, -82.379], [23.13, -82.378], [23.13, -82.377], [23.13, -82.378], [23.13, -82.379],
+    ];
+    const steps: NavigationStep[] = [
+      mk({ maneuver_type: 'depart', distance_m: 102.4, maneuver_location: [23.13, -82.380] }),
+      mk({ maneuver_type: 'turn', maneuver_modifier: 'straight', distance_m: 409.6, maneuver_location: [23.13, -82.379] }),
+      mk({ maneuver_type: 'arrive', distance_m: 0, maneuver_location: [23.13, -82.379] }),
+    ];
+    const along = computeManeuverAlongDistances(loopBack, steps);
+    expect(along[1]).toBeCloseTo(102.4, 0);
+    expect(along[2]).toBeGreaterThan(505);
+    expect(along[2]).toBeLessThan(520);
+  });
+
+  it('leaving a stop: the departure is at the stop, not on a later pass by it', () => {
+    // A stop ends with an arrival of 0 m and the next leg departs from the same point. The
+    // street comes back past it on a line 3.3 m north, nearer to the departure's point.
+    const pastAgain: [number, number][] = [
+      [23.13, -82.380], [23.13, -82.379], [23.13, -82.377], [23.13003, -82.377], [23.13003, -82.379], [23.13003, -82.380],
+    ];
+    const steps: NavigationStep[] = [
+      mk({ maneuver_type: 'depart', distance_m: 102.4, maneuver_location: [23.13, -82.380] }),
+      mk({ maneuver_type: 'arrive', distance_m: 0, maneuver_location: [23.13, -82.379] }),
+      mk({ maneuver_type: 'depart', distance_m: 515, maneuver_location: [23.13002, -82.379] }),
+      mk({ maneuver_type: 'arrive', distance_m: 0, maneuver_location: [23.13003, -82.380] }),
+    ];
+    const along = computeManeuverAlongDistances(pastAgain, steps);
+    expect(along[1]).toBeCloseTo(102.4, 0);
+    expect(along[2]).toBeCloseTo(102.4, 0);
+    expect(along[3]).toBeGreaterThan(610);
+  });
+
+  it('without step lengths, the next pass after the previous maneuver', () => {
+    const loopBack: [number, number][] = [
+      [23.13, -82.380], [23.13, -82.379], [23.13, -82.378], [23.13, -82.377], [23.13, -82.378], [23.13, -82.379],
+    ];
+    const steps: NavigationStep[] = [
+      mk({ maneuver_type: 'depart', distance_m: 0, maneuver_location: [23.13, -82.380] }),
+      mk({ maneuver_type: 'turn', distance_m: 0, maneuver_location: [23.13, -82.378] }),
+      mk({ maneuver_type: 'arrive', distance_m: 0, maneuver_location: [23.13, -82.379] }),
+    ];
+    const along = computeManeuverAlongDistances(loopBack, steps);
+    expect(along[1]).toBeCloseTo(204.8, 0);
+    expect(along[2]).toBeGreaterThan(505);
   });
 
   it('is safe on a degenerate (single-point) route', () => {

@@ -27,6 +27,7 @@ import { Button } from './Button';
 import { Input } from './Input';
 import { useSubmitPoi } from './useSubmitPoi';
 import { POI_VISUAL_GROUPS } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n';
 
 interface SupabaseLike {
   rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{
@@ -47,7 +48,7 @@ export interface SubmitPoiSheetProps {
   supabase: SupabaseLike;
   /** Called on successful submission (parent shows toast / clears state). */
   onSubmitted?: (result: { submissionId: string; nearbyExistingCount: number }) => void;
-  /** Optional override of localized strings (defaults to Spanish). */
+  /** Optional override of the strings (defaults to the app's language). */
   i18n?: {
     title?: string;
     nameLabel?: string;
@@ -84,28 +85,17 @@ const GROUP_TO_DEFAULT_CATEGORY: Record<string, string> = {
   other: 'other',
 };
 
-const DEFAULT_I18N: Required<Omit<SubmitPoiSheetProps['i18n'] & object, 'nearbyExistingHint'>> & {
-  nearbyExistingHint: (count: number) => string;
-} = {
-  title: 'Sugerir lugar',
-  nameLabel: 'Nombre del lugar',
-  namePlaceholder: 'Ej: Paladar La Guarida',
-  categoryLabel: 'Categoría',
-  submitButton: 'Enviar',
-  cancelButton: 'Cancelar',
-  locationLabel: 'Ubicación',
-  nearbyExistingHint: (count: number) =>
-    count > 0
-      ? `⚠ Hay ${count} lugar${count > 1 ? 'es' : ''} cercano${count > 1 ? 's' : ''} ya registrado${count > 1 ? 's' : ''}. ¿Es uno de ellos?`
-      : '',
-  error_unauthenticated: 'Necesitas iniciar sesión.',
-  error_invalid_name: 'El nombre es requerido.',
-  error_invalid_category: 'Elige una categoría.',
-  error_outside_cuba: 'Solo aceptamos lugares en Cuba.',
-  error_rate_limit_hour: 'Espera un rato — ya enviaste varios. Vuelve en una hora.',
-  error_rate_limit_day: 'Llegaste al máximo diario. Vuelve mañana.',
-  error_unknown: 'Algo salió mal. Prueba de nuevo.',
-  success: '¡Gracias! Tu sugerencia está siendo revisada.',
+// The name of each visual group in the category picker (POI_VISUAL_GROUPS keeps the Spanish one).
+const GROUP_LABEL_KEYS: Record<string, { labelKey: string }> = {
+  food: { labelKey: 'ui.submit_poi_sheet.group_food' },
+  lodging: { labelKey: 'ui.submit_poi_sheet.group_lodging' },
+  shopping: { labelKey: 'ui.submit_poi_sheet.group_shopping' },
+  health: { labelKey: 'ui.submit_poi_sheet.group_health' },
+  finance: { labelKey: 'ui.submit_poi_sheet.group_finance' },
+  civic: { labelKey: 'ui.submit_poi_sheet.group_civic' },
+  culture: { labelKey: 'ui.submit_poi_sheet.group_culture' },
+  transport: { labelKey: 'ui.submit_poi_sheet.group_transport' },
+  other: { labelKey: 'ui.submit_poi_sheet.group_other' },
 };
 
 export function SubmitPoiSheet({
@@ -122,8 +112,42 @@ export function SubmitPoiSheet({
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const { t } = useTranslation('common');
   const { submit, isSubmitting } = useSubmitPoi(supabase);
-  const labels = { ...DEFAULT_I18N, ...i18n };
+  const defaults: Required<Omit<SubmitPoiSheetProps['i18n'] & object, 'nearbyExistingHint'>> & {
+    nearbyExistingHint: (count: number) => string;
+  } = {
+    title: t('ui.submit_poi_sheet.title', { defaultValue: 'Sugerir lugar' }),
+    nameLabel: t('ui.submit_poi_sheet.name_label', { defaultValue: 'Nombre del lugar' }),
+    namePlaceholder: t('ui.submit_poi_sheet.name_placeholder', { defaultValue: 'Ej: Paladar La Guarida' }),
+    categoryLabel: t('ui.submit_poi_sheet.category_label', { defaultValue: 'Categoría' }),
+    submitButton: t('send', { defaultValue: 'Enviar' }),
+    cancelButton: t('cancel', { defaultValue: 'Cancelar' }),
+    locationLabel: t('ui.submit_poi_sheet.location_label', { defaultValue: 'Ubicación' }),
+    nearbyExistingHint: (count: number) =>
+      count > 0
+        ? t('ui.submit_poi_sheet.nearby_existing', {
+            defaultValue_one: '⚠ Hay {{count}} lugar cercano ya registrado. ¿Es uno de ellos?',
+            defaultValue: '⚠ Hay {{count}} lugares cercanos ya registrados. ¿Es uno de ellos?',
+            count,
+          })
+        : '',
+    error_unauthenticated: t('ui.submit_poi_sheet.error_unauthenticated', { defaultValue: 'Necesitas iniciar sesión.' }),
+    error_invalid_name: t('ui.submit_poi_sheet.error_invalid_name', { defaultValue: 'El nombre es requerido.' }),
+    error_invalid_category: t('ui.submit_poi_sheet.error_invalid_category', { defaultValue: 'Elige una categoría.' }),
+    error_outside_cuba: t('ui.submit_poi_sheet.error_outside_cuba', { defaultValue: 'Solo aceptamos lugares en Cuba.' }),
+    error_rate_limit_hour: t('ui.submit_poi_sheet.error_rate_limit_hour', {
+      defaultValue: 'Espera un rato — ya enviaste varios. Vuelve en una hora.',
+    }),
+    error_rate_limit_day: t('ui.submit_poi_sheet.error_rate_limit_day', { defaultValue: 'Llegaste al máximo diario. Vuelve mañana.' }),
+    error_unknown: t('ui.submit_poi_sheet.error_unknown', { defaultValue: 'Algo salió mal. Prueba de nuevo.' }),
+    success: t('ui.submit_poi_sheet.success', { defaultValue: '¡Gracias! Tu sugerencia está siendo revisada.' }),
+  };
+  const labels = { ...defaults, ...i18n };
+  const groupLabel = (group: (typeof POI_VISUAL_GROUPS)[number]) => {
+    const entry = GROUP_LABEL_KEYS[group.key];
+    return entry ? t(entry.labelKey, { defaultValue: group.label }) : group.label;
+  };
 
   const handleSubmit = async () => {
     setErrorMsg(null);
@@ -235,7 +259,7 @@ export function SubmitPoiSheet({
                     isSelected ? 'text-white' : 'text-neutral-700 dark:text-neutral-300'
                   }`}
                 >
-                  {group.label}
+                  {groupLabel(group)}
                 </Text>
               </Pressable>
             );

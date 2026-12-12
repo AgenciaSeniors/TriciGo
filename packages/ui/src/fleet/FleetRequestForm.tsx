@@ -198,7 +198,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
       <Text variant="bodySmall" color="secondary" className="mb-3">
         {t('fleet.request_intro', {
           defaultValue:
-            'Registra tu flota para que tus conductores se vinculen automáticamente cuando descarguen TriciGo Driver con su número de teléfono.',
+            'Registra tu flota para que tus conductores se vinculen automáticamente cuando descarguen TriciGo Conductor con su número de teléfono.',
         })}
       </Text>
 

@@ -25,6 +25,7 @@ const VEHICLE_IMAGES: Record<string, any> = {
 
 export default function VehicleScreen() {
   const { t } = useTranslation('common');
+  const { t: td } = useTranslation('driver');
   const driverProfile = useDriverStore((s) => s.profile);
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [loading, setLoading] = useState(true);
@@ -80,7 +81,7 @@ export default function VehicleScreen() {
       ]
     : [];
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchVehicle(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchVehicle(); }} />;
 
   return (
     <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
@@ -95,7 +96,7 @@ export default function VehicleScreen() {
           <ActivityIndicator color={colors.brand.orange} className="mt-8" />
         ) : !vehicle ? (
           <Text variant="body" color="secondary" className="text-center mt-8">
-            No hay vehículo registrado
+            {td('profile.no_vehicle', { defaultValue: 'No hay vehículo registrado' })}
           </Text>
         ) : (
           <>

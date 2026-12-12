@@ -23,10 +23,10 @@ export function codeFontSize(code: string): number {
 
 export function codeLinkImage(
   kind: CodeLinkKind,
-  rawCode: string | null | undefined,
+  param: string | null | undefined,
   size: { width: number; height: number },
 ): ImageResponse {
-  const { headline, codeLabel, code } = codeLinkImageText(kind, rawCode);
+  const { headline, codeLabel, code, tagline } = codeLinkImageText(kind, param);
   const logo = readFileSync(join(process.cwd(), 'public', 'logo-wordmark-white.png'));
   const logoSrc = `data:image/png;base64,${logo.toString('base64')}`;
 
@@ -78,7 +78,7 @@ export function codeLinkImage(
             </div>
           ) : (
             <div style={{ display: 'flex', fontSize: 29, fontWeight: 500, color: '#94a3b8', letterSpacing: 2 }}>
-              Triciclos · Motos · Autos
+              {tagline}
             </div>
           )}
         </div>

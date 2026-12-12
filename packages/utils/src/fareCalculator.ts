@@ -299,6 +299,20 @@ export function pricingClock(date: Date, timeZone?: string): { hhmm: string; day
 }
 
 /**
+ * The quote for the kind of ride being booked (00725). A delivery keeps its
+ * vehicle's price, so when a zone minimum (the airport) lifted the passenger
+ * quote, a delivery reads the copy without it. Every other quote is the same
+ * for both.
+ */
+export function estimateForRideMode<T extends { delivery_estimate?: T }>(
+  estimate: T | null | undefined,
+  isDelivery: boolean,
+): T | null | undefined {
+  if (!estimate || !isDelivery) return estimate;
+  return estimate.delivery_estimate ?? estimate;
+}
+
+/**
  * The fare the server applies promo, partner and shared-ride discounts to
  * (00633): the quote without the stops surcharge. A ride with stops is created
  * at the direct fare and the server adds the stops afterwards, so every
