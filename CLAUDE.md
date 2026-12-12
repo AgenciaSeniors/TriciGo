@@ -4462,6 +4462,12 @@ Julio→agosto es 24 %→7 % con n=302 y n=209: no es ruido. Los **dos roles cae
 
 **Límite honesto:** esto solo produce datos en los teléfonos que instalen un APK nuevo. La comprobación de 10 segundos que confirma la hipótesis sin código: Ajustes → Apps → TriciGo Conductor → Notificaciones.
 
+**El interruptor de notificaciones y el token (TG-73, #1466, 2026-12-11).** En Configuración de las dos apps:
+- **Con el permiso negado por el teléfono, el interruptor se ve apagado** y dice por qué, con «Activar notificaciones» si el sistema todavía puede preguntar o «Abrir Ajustes» si ya no (`useNotificationPermission`, `canAsk` sale de `classifyPushPermission`). La preferencia guardada (`@tricigo/notifications_enabled`) no se pisa con `false`: al volver de Ajustes con el permiso dado, el interruptor vuelve a lo que eligió la persona.
+- **Si el token está registrado lo dice `registeredFor`, una variable del módulo de `useNotifications`** que comparten la pantalla y el hook. Apagar el interruptor borra el token con `unregisterPushTokenForUser` y la limpia. Un `denied`, un `error`, el permiso bloqueado o un token nuevo también la limpian. Al volver al frente se registra de nuevo si falta. Antes, un `registeredRef` de la primera inscripción quedaba en `true` y el teléfono se quedaba sin token con el interruptor encendido (revisión `pr1466-tg73`).
+- **Con el interruptor apagado no se registra nada**, tampoco al arrancar: el `push.service` del pasajero volvía a poner el token borrado en cada arranque.
+- **Pendiente:** cerrar sesión no borra el token, así que la cuenta anterior sigue recibiendo sus pushes en ese teléfono.
+
 **Consultas canónicas:**
 ```sql
 -- ¿quién no puede recibir una oferta?  (funciona sin tocar las apps)
