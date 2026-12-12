@@ -1,7 +1,8 @@
 import { createBrowserClient as _createBrowserClient, createServerClient as _createServerClient } from '@supabase/ssr';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { type NextRequest, NextResponse } from 'next/server';
 import { makeTimeoutFetch } from '@tricigo/api/timeoutFetch';
-import { watchPasswordRecovery } from './passwordRecovery';
+import { recoveryAwareFetch, watchPasswordRecovery } from './passwordRecovery';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -13,11 +14,15 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
  * Every request is bounded by a timeout, as in @tricigo/api's own client.
  */
 export function createBrowserClient() {
+  // The client exchanges a reset link's code as soon as it is created. Its fetch marks
+  // the session that exchange opens, and /reset-password reads the mark
+  // (passwordRecovery.ts). The fetch gets the client through `ref`: auth-js only fetches
+  // after this call returned.
+  const ref: { client?: SupabaseClient } = {};
   const client = _createBrowserClient(supabaseUrl, supabaseAnonKey, {
-    global: { fetch: makeTimeoutFetch() },
+    global: { fetch: recoveryAwareFetch(makeTimeoutFetch(), () => ref.client) },
   });
-  // Before anything awaits: the client exchanges a reset link's code as soon as it is
-  // created, and /reset-password reads the mark this leaves (passwordRecovery.ts).
+  ref.client = client;
   watchPasswordRecovery(client);
   return client;
 }

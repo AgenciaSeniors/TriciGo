@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { panelHome } from '@tricigo/utils/adminPanelAccess';
-import { clearPasswordRecovery, watchPasswordRecovery } from '@/lib/passwordRecovery';
+import { clearPasswordRecovery, markPasswordRecovery } from '@/lib/passwordRecovery';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const nav = vi.hoisted(() => ({
@@ -149,15 +149,14 @@ describe('/reset-password', () => {
   }
 
   /**
-   * The session a reset link opened. auth-js fires PASSWORD_RECOVERY while the shared
-   * client starts, before the page exists: createBrowserClient's listener is what keeps it.
+   * A session already marked as the one a reset link opened: what the panel client's
+   * fetch does when it sees the link's PKCE exchange. The exchange itself, with the real
+   * client and no PASSWORD_RECOVERY event, is in resetPasswordPkce.screen.test.tsx.
    */
   async function signedInFromResetLink() {
-    watchPasswordRecovery(backend.client);
     await signedIn();
     const { data } = await backend.client.auth.getSession();
-    await (backend.client.auth as unknown as { _notifyAllSubscribers: (e: string, s: unknown) => Promise<void> })
-      ._notifyAllSubscribers('PASSWORD_RECOVERY', data.session);
+    markPasswordRecovery(data.session);
   }
 
   async function fill(password: string, repeat = password) {
