@@ -78,7 +78,8 @@ const RIDE = {
   estimated_distance_m: 3200,
   actual_distance_m: null,
   estimated_duration_s: 1920,
-  actual_duration_s: null,
+  // What the server stores since 00744 (TG-82): pickup to the arrival, 889 s on the reported ride.
+  actual_duration_s: 889,
   created_at: '2026-12-06T14:30:00Z',
   accepted_at: '2026-12-06T14:31:00Z',
   pickup_at: '2026-12-06T14:40:00Z',
@@ -249,6 +250,15 @@ describe('detail of a completed ride', () => {
     expect(screenText()).toContain('15 min');
     expect(screenText()).not.toContain('Tiempo estimado');
     expect(screenText()).not.toContain('32 min');
+  }, 30000);
+
+  it('when the server could not measure the duration, says it is the estimate', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, actual_duration_s: null }]));
+    await openDetail();
+
+    expect(screenText()).toContain('Tiempo estimado');
+    expect(screenText()).toContain('32 min');
+    expect(screenText()).not.toContain('Duración');
   }, 30000);
 
   it('hands the map the trip route, with finite points, from the pickup to the dropoff', async () => {

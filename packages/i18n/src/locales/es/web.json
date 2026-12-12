@@ -1274,6 +1274,23 @@
     "tip_send": "Enviar",
     "tip_preview": "= {{amount}}"
   },
+  "code_share": {
+    "refer_title": "¡Te invitaron a TriciGo!",
+    "refer_desc": "Crea tu cuenta con el código {{code}} y pide tu primer viaje.",
+    "refer_desc_no_code": "Crea tu cuenta con el código de quien te invitó y pide tu primer viaje.",
+    "refer_label": "Código de invitación",
+    "refer_alt": "Invitación a TriciGo",
+    "promo_title": "¡Tienes un descuento!",
+    "promo_desc": "Usa el código {{code}} en tu próximo viaje con TriciGo.",
+    "promo_desc_no_code": "Aplica este código promocional en tu próximo viaje con TriciGo.",
+    "promo_label": "Código promocional",
+    "promo_alt": "Descuento en TriciGo",
+    "gift_title": "Regálale saldo en TriciGo",
+    "gift_desc": "Abre el enlace para enviarle saldo de TriciGo a quien te lo compartió.",
+    "gift_label": "Código para regalar",
+    "gift_alt": "Regalo de saldo en TriciGo",
+    "image_tagline": "Triciclos · Motos · Autos"
+  },
   "corporate_request": {
     "phone_invalid": "Escribe un móvil cubano: 8 dígitos que empiezan por 5 o 6."
   },
