@@ -10,8 +10,9 @@
  * Same rules as the app:
  * - only when the profile says exactly null (undefined = a database without the
  *   column: never ask then);
+ * - only on /book, without a live ride, like the app's idle home screen;
  * - a few seconds after the page settles, never over another notice (the
- *   cookie banner) and never during a ride (/track, /chat);
+ *   cookie banner);
  * - at most once per account and browser session: "Ahora no" is not an answer
  *   and asks again in the next session, like closing the app's sheet;
  * - "Sí, quiero" and "No, gracias" save it with source 'prompt'.
@@ -19,16 +20,17 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { authService } from '@tricigo/api';
+import { authService, rideService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
+import { isLiveActiveRide } from '@tricigo/utils/activeRidePoller';
 import { useAuth } from '@/app/providers';
 import { onConsentChange, readConsent } from '@/lib/cookieConsent';
 
 /** Like the app: let the page settle first. */
 export const MARKETING_PROMPT_DELAY_MS = 4000;
 
-/** The pages where the question may appear: the rider's own pages, at rest. */
-const PROMPT_ROUTES = ['/book', '/rides', '/wallet', '/profile', '/notifications'];
+/** Only the rider's home page, at rest, like the app. */
+const PROMPT_ROUTES = ['/book'];
 
 const SESSION_KEY = 'tricigo_marketing_prompt_handled';
 // When the browser will not keep it, this page load still asks only once.
@@ -76,7 +78,7 @@ export function MarketingConsentPrompt() {
     return onConsentChange(apply);
   }, []);
 
-  const onPromptRoute = !!pathname && PROMPT_ROUTES.some((r) => pathname === r || pathname.startsWith(`${r}/`));
+  const onPromptRoute = !!pathname && PROMPT_ROUTES.includes(pathname);
 
   useEffect(() => {
     if (isLoading || !userId || !onPromptRoute || !cookiesAnswered || shownFor || wasHandled(userId)) return;
@@ -87,6 +89,11 @@ export function MarketingConsentPrompt() {
         if (cancelled || current.current !== userId || wasHandled(userId)) return;
         // Exactly null: never asked. Undefined (no column) or an answer: nothing to ask.
         if (profile?.marketing_opt_in !== null) return;
+        const ride = await rideService.getActiveRide(userId);
+        if (cancelled || current.current !== userId || wasHandled(userId)) return;
+        // Match the banner: a future scheduled ride is not in progress yet.
+        // A live ride or a failed lookup leaves the next visit free to ask.
+        if (ride && ride.customer_id === userId && isLiveActiveRide(ride, Date.now())) return;
         markHandled(userId);
         setShownFor(userId);
       } catch {

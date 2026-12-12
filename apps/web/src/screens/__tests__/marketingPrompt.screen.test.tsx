@@ -27,6 +27,23 @@ const TITLE = tr('profile.marketing_prompt_title');
 
 let backend: FakeSupabase;
 let optIn: boolean | null | undefined;
+let activeRide: Record<string, unknown> | null;
+let rideLookupFails: boolean;
+
+function rideRow(status: string, scheduledOffsetMs?: number): Record<string, unknown> {
+  return {
+    id: '33333333-3333-4333-8333-333333333333',
+    customer_id: USER,
+    status,
+    created_at: new Date().toISOString(),
+    is_scheduled: scheduledOffsetMs !== undefined,
+    scheduled_at: scheduledOffsetMs === undefined ? null : new Date(Date.now() + scheduledOffsetMs).toISOString(),
+    pickup_lat: 23.135,
+    pickup_lng: -82.359,
+    dropoff_lat: 23.14,
+    dropoff_lng: -82.36,
+  };
+}
 
 function cookiesAnswered() {
   localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ v: 1, choice: 'essential', at: '2026-12-12T00:00:00.000Z' }));
@@ -45,6 +62,8 @@ beforeEach(() => {
   auth.isLoading = false;
   route.pathname = '/book';
   optIn = null;
+  activeRide = null;
+  rideLookupFails = false;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/users', (req) => {
@@ -53,15 +72,20 @@ beforeEach(() => {
     if (req.method === 'PATCH') return json({ ...row, ...(req.body as object) });
     return restRowsResponse(req, [row]);
   });
+  backend.onPath('/rest/v1/rides', (req) => {
+    if (rideLookupFails) return json({ code: 'XX000', message: 'Ride lookup unavailable' }, { status: 500 });
+    return restRowsResponse(req, activeRide ? [activeRide] : []);
+  });
 });
 
 async function openAndWait() {
-  await renderScreen(MarketingConsentPrompt);
+  const screen = await renderScreen(MarketingConsentPrompt);
   await advance(MARKETING_PROMPT_DELAY_MS + 10);
   await advance(10);
+  return screen;
 }
 
-describe('web: the question about news', () => {
+describe('web: the question about news', { timeout: 30_000 }, () => {
   it('asks an account that was never asked, and saves the answer as prompt', async () => {
     await openAndWait();
     expect(screenText()).toContain(TITLE);
@@ -91,11 +115,11 @@ describe('web: the question about news', () => {
   });
 
   it('"Ahora no" saves nothing and does not ask again in this session', async () => {
-    await openAndWait();
+    const screen = await openAndWait();
     await press(getButton(tr('profile.marketing_prompt_later')));
     expect(screenText()).not.toContain(TITLE);
     expect(updates()).toHaveLength(0);
-    route.pathname = '/profile';
+    await screen.unmount();
     await openAndWait();
     expect(screenText()).not.toContain(TITLE);
   });
@@ -115,9 +139,76 @@ describe('web: the question about news', () => {
     expect(screenText()).not.toContain(TITLE);
   });
 
-  it.each(['/track/abc', '/chat/abc', '/login', '/'])('not on %s', async (path) => {
+  it.each(['/rides', '/wallet', '/profile', '/notifications', '/book/extra', '/track/abc', '/chat/abc', '/login', '/'])('not on %s', async (path) => {
     route.pathname = path;
     await openAndWait();
+    expect(screenText()).not.toContain(TITLE);
+  });
+
+  it.each([
+    ['searching', undefined],
+    ['in_progress', undefined],
+    ['searching', -2 * 60 * 60 * 1000],
+  ] as const)('does not ask with a live %s ride (schedule offset %s), but asks on the next visit without it', async (status, offset) => {
+    activeRide = rideRow(status, offset);
+    const screen = await openAndWait();
+    expect(screenText()).not.toContain(TITLE);
+    expect(updates()).toHaveLength(0);
+    await screen.unmount();
+    activeRide = null;
+    await openAndWait();
+    expect(screenText()).toContain(TITLE);
+  });
+
+  it('asks with a searching ride scheduled for two hours later', async () => {
+    activeRide = rideRow('searching', 2 * 60 * 60 * 1000);
+    await openAndWait();
+    expect(screenText()).toContain(TITLE);
+  });
+
+  it('does not suppress the question for a ride belonging to another account', async () => {
+    activeRide = { ...rideRow('in_progress'), customer_id: OTHER };
+    await openAndWait();
+    expect(screenText()).toContain(TITLE);
+  });
+
+  it('does not ask if the ride lookup fails, but asks on a later visit when it succeeds', async () => {
+    rideLookupFails = true;
+    const screen = await openAndWait();
+    expect(screenText()).not.toContain(TITLE);
+    expect(updates()).toHaveLength(0);
+    await screen.unmount();
+    rideLookupFails = false;
+    await openAndWait();
+    expect(screenText()).toContain(TITLE);
+  });
+
+  it('looks up the latest active ride through the real rides query', async () => {
+    await openAndWait();
+    const requests = backend.requests.filter((req) => req.path.startsWith('/rest/v1/rides'));
+    expect(requests).toHaveLength(1);
+    const query = new URL(requests[0]!.path, 'https://screen.test').searchParams;
+    expect(requests[0]!.method).toBe('GET');
+    expect(query.get('select')).toBe('*');
+    expect(query.get('customer_id')).toBe(`eq.${USER}`);
+    expect(query.get('status')).toBe('in.(searching,accepted,driver_en_route,arrived_at_pickup,in_progress,arrived_at_destination)');
+    expect(query.get('order')).toBe('created_at.desc');
+    expect(query.get('limit')).toBe('1');
+  });
+
+  it('closes an open question when navigating from /book to the ride', async () => {
+    let rerender: () => void = () => {};
+    function Host() {
+      const [, set] = useState(0);
+      rerender = () => set((n) => n + 1);
+      return <MarketingConsentPrompt />;
+    }
+    await renderScreen(Host);
+    await advance(MARKETING_PROMPT_DELAY_MS + 10);
+    await advance(10);
+    expect(screenText()).toContain(TITLE);
+    route.pathname = '/track/abc';
+    await act(async () => rerender());
     expect(screenText()).not.toContain(TITLE);
   });
 
