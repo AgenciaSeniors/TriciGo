@@ -59,7 +59,7 @@ describe('notificationService.sendRideReceipt', () => {
   it('calls send-ride-receipt with only the ride id and resolves when it was sent', async () => {
     respond(200, { sent: true });
     await expect(notificationService.sendRideReceipt(RIDE)).resolves.toBeUndefined();
-    const [url, init] = answer.mock.calls[0];
+    const [url, init] = answer.mock.calls[0]!;
     expect(url).toBe('https://example.supabase.co/functions/v1/send-ride-receipt');
     expect(JSON.parse(String(init.body))).toEqual({ ride_id: RIDE });
   });

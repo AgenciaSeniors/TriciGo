@@ -78,7 +78,7 @@ describe('rider: "Enviar recibo por email" (TG-3)', () => {
     await waitFor(() => expect(screenText()).toContain(SENT()));
     const calls = backend.calls('send-ride-receipt');
     expect(calls).toHaveLength(1);
-    expect(calls[0].body).toEqual({ ride_id: RIDE_ID });
+    expect(calls[0]!.body).toEqual({ ride_id: RIDE_ID });
     expect(backend.calls('send-email')).toHaveLength(0);
   }, 30000);
 
