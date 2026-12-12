@@ -70,6 +70,11 @@ export interface HomeBottomSheetProps {
   selfieLoading: boolean;
   /** OS notification permission is not granted — no ride offer can arrive. */
   notificationsBlocked: boolean;
+  /**
+   * TG-77: on shift but the server has no position for this driver, so
+   * dispatch cannot offer him anything. 'retrying' while a new attempt runs.
+   */
+  locationMissing?: 'missing' | 'retrying' | null;
 
   // ── Data ──
   todayEarnings: { amount: number; trips: number };
@@ -98,6 +103,8 @@ export interface HomeBottomSheetProps {
   // ── Taken offline by the system ──
   /** "HH:mm" of a drop by the system the driver has not closed (lib/systemDropNotice), or null. */
   systemDropTime?: string | null;
+  /** "HH:mm" when the pause of offers after cancelling a ride ends (00726), or null. */
+  offerPauseTime?: string | null;
 
   // ── Callbacks ──
   onToggleOnline: () => void;
@@ -107,6 +114,8 @@ export interface HomeBottomSheetProps {
   onGoToSuggestion: (lat: number, lng: number) => void;
   /** Deep-link to system Settings — the only way back after an OS denial. */
   onOpenNotificationSettings: () => void;
+  /** Ask for the position again (TG-77). */
+  onRetryLocation?: () => void;
   /** Open the drivers WhatsApp group invite link. */
   onJoinWhatsapp?: () => void;
   /** Dismiss the WhatsApp group banner (persisted by the parent). */
@@ -248,6 +257,7 @@ function SheetContent({
   isSelfieProcessing,
   selfieLoading,
   notificationsBlocked,
+  locationMissing,
   todayEarnings,
   yesterdayEarnings,
   userName,
@@ -259,12 +269,14 @@ function SheetContent({
   whatsappGroupUrl,
   emailNotice,
   systemDropTime,
+  offerPauseTime,
   onToggleOnline,
   onToggleBreak,
   onSubmitSelfie,
   onCancelAutoNav,
   onGoToSuggestion,
   onOpenNotificationSettings,
+  onRetryLocation,
   onJoinWhatsapp,
   onDismissWhatsapp,
   onDismissSystemDrop,
@@ -339,6 +351,29 @@ function SheetContent({
           palette={palette}
         />
       )}
+      {/* TG-77: "En línea" without a position on the server is a driver
+          dispatch cannot see. Never leave that silent. */}
+      {isOnline && !!locationMissing && (
+        <Banner
+          variant="danger"
+          icon="location-outline"
+          message={t('home.location_unavailable_title', {
+            defaultValue: 'No vas a recibir viajes',
+          })}
+          subtitle={t('home.location_unavailable_subtitle', {
+            defaultValue:
+              'Todavía no tenemos tu ubicación. Revisa que el GPS esté activado y que TriciGo tenga permiso de ubicación.',
+          })}
+          actionLabel={
+            locationMissing === 'retrying'
+              ? t('home.location_retrying', { defaultValue: 'Buscando tu ubicación…' })
+              : t('home.location_unavailable_action', { defaultValue: 'Reintentar' })
+          }
+          actionDisabled={locationMissing === 'retrying'}
+          onActionPress={onRetryLocation}
+          palette={palette}
+        />
+      )}
       {/* The system took the driver offline because his location stopped arriving
           (usually the phone stopped the app, sometimes the network). The
           "Conectarme" button right below is the way back, so no action here. */}
@@ -355,6 +390,22 @@ function SheetContent({
           })}
           onDismiss={onDismissSystemDrop}
           dismissLabel={t('home.system_drop_dismiss', { defaultValue: 'Ocultar' })}
+          palette={palette}
+        />
+      )}
+      {/* 00726 (TG-64): a counted cancellation stops offers for a while. Online or not, the
+          driver needs to know why nothing arrives. */}
+      {!!offerPauseTime && (
+        <Banner
+          variant="warning"
+          icon="pause-circle-outline"
+          message={t('home.offer_pause_title', {
+            time: offerPauseTime,
+            defaultValue: 'Sin ofertas hasta las {{time}}',
+          })}
+          subtitle={t('home.offer_pause_subtitle', {
+            defaultValue: 'Cancelaste un viaje. Puedes seguir conectado, pero no te llegarán viajes hasta esa hora.',
+          })}
           palette={palette}
         />
       )}
@@ -397,12 +448,12 @@ function SheetContent({
           icon="navigate"
           message={t('home.high_demand_zone', {
             seconds: navCountdown,
-            defaultValue: 'Navegando a zona en {{seconds}}s',
+            defaultValue: 'Navegando a zona con alta demanda en {{seconds}}s',
           })}
           subtitle={t('home.active_zone_nearby', {
             distance: nearestHotZone.distance,
           })}
-          actionLabel={t('home.stay_here', { defaultValue: 'Quedar' })}
+          actionLabel={t('home.stay_here', { defaultValue: 'Quedarme aquí' })}
           onActionPress={onCancelAutoNav}
           palette={palette}
         />
@@ -489,15 +540,12 @@ function SheetContent({
   // ── State 1: OFFLINE ──────────────────────────────────────────
   if (!isOnline) {
     const tod = getTimeOfDayKey();
-    const greetingKey = `home.greeting_${tod}`;
-    const greetingDefault =
-      tod === 'morning' ? 'Buen día' :
-      tod === 'afternoon' ? 'Buenas tardes' :
-      'Buenas noches';
+    const greeting =
+      tod === 'morning' ? t('home.greeting_morning', { defaultValue: 'Buen día' }) :
+      tod === 'afternoon' ? t('home.greeting_afternoon', { defaultValue: 'Buenas tardes' }) :
+      t('home.greeting_evening', { defaultValue: 'Buenas noches' });
     const firstName = userName ? (userName.split(' ')[0] ?? userName) : null;
-    const greetingFull = firstName
-      ? `${t(greetingKey, { defaultValue: greetingDefault })}, ${firstName}`
-      : t(greetingKey, { defaultValue: greetingDefault });
+    const greetingFull = firstName ? `${greeting}, ${firstName}` : greeting;
 
     return (
       <View style={styles.sheetContent}>
@@ -555,7 +603,7 @@ function SheetContent({
                 }}
               >
                 {toggling
-                  ? t('home.connecting', { defaultValue: 'Conectando…' })
+                  ? t('home.connecting', { defaultValue: 'Conectando...' })
                   : t('home.go_online', { defaultValue: 'Conectarme' })}
               </RNText>
             </LinearGradient>
@@ -634,7 +682,7 @@ function SheetContent({
               marginBottom: 6,
             }}
           >
-            {t('home.earnings_today_label', { defaultValue: 'Hoy' })}
+            {t('home.earnings_today_label', { defaultValue: 'HOY' })}
           </RNText>
           <RNText
             style={{
@@ -785,7 +833,7 @@ function SheetContent({
                   marginBottom: 4,
                 }}
               >
-                {t('home.suggestion_label', { defaultValue: 'Sugerencia' })}
+                {t('home.suggestion_label', { defaultValue: 'SUGERENCIA' })}
               </RNText>
               <RNText
                 style={{
@@ -874,7 +922,7 @@ function SheetContent({
                 }}
               >
                 {toggling
-                  ? t('home.disconnecting', { defaultValue: 'Desconectando…' })
+                  ? t('home.disconnecting', { defaultValue: 'Desconectando...' })
                   : t('home.disconnect', { defaultValue: 'Desconectar' })}
               </RNText>
             </Pressable>
@@ -913,6 +961,7 @@ function Banner({
   dismissLabel,
   palette,
 }: BannerProps) {
+  const { t } = useTranslation('driver');
   const accent =
     variant === 'danger' ? STATE_DANGER :
     variant === 'warning' ? STATE_WARNING :
@@ -971,7 +1020,7 @@ function Banner({
           onPress={onDismiss}
           hitSlop={14}
           accessibilityRole="button"
-          accessibilityLabel={dismissLabel ?? 'Cerrar'}
+          accessibilityLabel={dismissLabel ?? t('close', { ns: 'common', defaultValue: 'Cerrar' })}
           style={{ marginTop: 1 }}
         >
           <Ionicons name="close" size={16} color={palette.ink.secondary} />

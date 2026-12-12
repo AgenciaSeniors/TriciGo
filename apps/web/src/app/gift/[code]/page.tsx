@@ -7,13 +7,14 @@
  */
 import { useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
+import { codeFromParam } from '@/lib/codeParam';
 
 export default function GiftCodeLanding() {
   const params = useParams();
   const router = useRouter();
   const { t } = useTranslation('web');
-  const code = params.code as string;
+  const code = codeFromParam(params.code);
 
   useEffect(() => {
     router.replace(code ? `/wallet/gift?code=${encodeURIComponent(code)}` : '/wallet/gift');
@@ -25,7 +26,9 @@ export default function GiftCodeLanding() {
         <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
           Trici<span style={{ color: 'var(--primary)' }}>Go</span>
         </div>
-        <p style={{ fontSize: '0.875rem' }}>{t('gift.opening', { defaultValue: 'Abriendo regalo…' })}</p>
+        <h1 style={{ fontSize: '0.875rem', fontWeight: 400, margin: 0 }}>
+          {t('gift.opening', { defaultValue: 'Abriendo regalo…' })}
+        </h1>
       </div>
     </main>
   );

@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Text } from './Text';
 import { Button } from './Button';
 import { colors } from '@tricigo/theme'; // eslint-disable-line @typescript-eslint/no-unused-vars -- used in style
+import { useTranslation } from '@tricigo/i18n';
 
 export interface ErrorStateProps {
   title?: string;
@@ -18,19 +19,28 @@ export interface ErrorStateProps {
 }
 
 export function ErrorState({
-  title = 'Algo salió mal',
-  description = 'No se pudo cargar la información. Intenta de nuevo.',
+  title: titleProp,
+  description: descriptionProp,
   icon = 'alert-circle-outline',
   onRetry,
-  retryLabel = 'Reintentar',
+  retryLabel: retryLabelProp,
   className,
   forceDark = false,
 }: ErrorStateProps) {
+  const { t } = useTranslation('common');
+  const title = titleProp ?? t('ui.error_state.title', { defaultValue: 'Algo salió mal' });
+  const description =
+    descriptionProp ?? t('ui.error_state.description', { defaultValue: 'No se pudo cargar la información. Intenta de nuevo.' });
+  const retryLabel = retryLabelProp ?? t('retry', { defaultValue: 'Reintentar' });
   const { colorScheme } = useColorScheme();
   const isDark = forceDark || colorScheme === 'dark';
 
   return (
-    <View className={`flex-1 items-center justify-center p-8 ${className ?? ''}`}>
+    // Like flex-1, but the basis is the content. With flex-1 (basis 0) inside a
+    // parent with automatic height, Yoga gave the texts a height of 0 and the icon
+    // overflowed onto the header above. It still shrinks: in the chat, with the
+    // keyboard open on a small phone, the input bar below must stay on screen.
+    <View className={`items-center justify-center p-8 ${className ?? ''}`} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 'auto' }}>
       {/* Double-ring error icon with subtle red glow */}
       <View
         className="items-center justify-center mb-5"

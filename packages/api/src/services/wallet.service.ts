@@ -15,10 +15,13 @@ import type {
   DriverQuotaStatus,
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
-import { validate, rechargeSchema, sendGiftSchema, giftCodeSchema, cubanPhoneSchema } from '../schemas';
+import { validate, rechargeSchema, sendGiftSchema, giftCodeSchema, contactPhoneSchema } from '../schemas';
 import { logger } from '@tricigo/utils';
-import { NotFoundError } from '../errors';
+import { NotFoundError, NetworkError, isPostgrestTransportError } from '../errors';
 import { readCorporateBalance } from './_corporate-balance';
+
+/** getTransactions fell back to the direct read once already (logged once per process). */
+let warnedTxnsFallback = false;
 
 export const walletService = {
   /**
@@ -100,7 +103,13 @@ export const walletService = {
   },
 
   /**
-   * Get transaction history for a wallet account.
+   * Get transaction history for one of the caller's wallet accounts, newest first.
+   *
+   * Reads get_my_wallet_transactions (00729, TG-97): every transaction with an entry on that
+   * wallet, with only the caller's entries. The table's read policy (lt_select) hides what someone
+   * else created (the driver approval bonus, a gift received, an admin adjustment, the FX
+   * revaluation), so a direct read did not add up to get_wallet_summary's totals. Until 00729 is
+   * applied the function does not exist (PGRST202), and this reads the table as before.
    */
   async getTransactions(
     accountId: string,
@@ -110,6 +119,21 @@ export const walletService = {
     const supabase = getSupabaseClient();
     const from = page * pageSize;
     const to = from + pageSize - 1;
+
+    const { data: rows, error: rpcError } = await supabase.rpc('get_my_wallet_transactions', {
+      p_account_id: accountId,
+      p_limit: pageSize,
+      p_offset: from,
+    });
+    if (!rpcError) return (rows ?? []) as LedgerTransaction[];
+    if ((rpcError as { code?: string }).code !== 'PGRST202') throw rpcError;
+    // PGRST202 also means the arguments no longer match the function: leave a trace, once.
+    if (!warnedTxnsFallback) {
+      warnedTxnsFallback = true;
+      logger.warn('[wallet] get_my_wallet_transactions unavailable, reading ledger_transactions directly', {
+        message: (rpcError as { message?: string }).message,
+      });
+    }
 
     const { data, error } = await supabase
       .from('ledger_transactions')
@@ -149,17 +173,26 @@ export const walletService = {
     migrationRate: number | null;
     migrationBonusPct: number | null;
     anchorUsdCents: number | null;
+    /** The part of the balance with no USD anchor (00446): promos, bonuses, admin credits. */
+    unbackedCup: number | null;
   }> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('wallet_accounts')
-      .select('balance, held_balance, balance_usd_cents, held_balance_usd_cents, migration_rate, migration_bonus_pct, anchor_usd_cents')
+      .select('balance, held_balance, balance_usd_cents, held_balance_usd_cents, migration_rate, migration_bonus_pct, anchor_usd_cents, unbacked_cup')
       .eq('user_id', userId)
       .eq('account_type', accountType)
       .single();
-    if (error && error.code !== 'PGRST116') throw error;
+    if (error && error.code !== 'PGRST116') {
+      // TG-91: a read that never reached the server (no internet, or our
+      // 30 s timeout, which postgrest-js reports as "AbortError: ...") is a
+      // lost connection. This read passes no AbortSignal of its own, so an
+      // abort here is always the timeout, never a request someone cancelled.
+      if (isPostgrestTransportError(error)) throw new NetworkError();
+      throw error;
+    }
     if (!data) {
-      return { available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null };
+      return { available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null, unbackedCup: null };
     }
     const row = data as {
       balance: number;
@@ -171,6 +204,7 @@ export const walletService = {
       // anchor_usd_cents is NUMERIC (00446 full-precision anchor) → supabase-js returns it as a
       // string; coerce to a number like migration_rate.
       anchor_usd_cents: string | number | null;
+      unbacked_cup?: number | null;
     };
     return {
       available: row.balance,
@@ -180,6 +214,7 @@ export const walletService = {
       migrationRate: row.migration_rate != null ? Number(row.migration_rate) : null,
       migrationBonusPct: row.migration_bonus_pct != null ? Number(row.migration_bonus_pct) : null,
       anchorUsdCents: row.anchor_usd_cents != null ? Number(row.anchor_usd_cents) : null,
+      unbackedCup: row.unbacked_cup != null ? Number(row.unbacked_cup) : null,
     };
   },
 
@@ -305,14 +340,14 @@ export const walletService = {
   },
 
   /**
-   * Resolve a gift recipient by exact phone (+53XXXXXXXX). Server-side
+   * Resolve a gift recipient by exact phone (Cuban, or E.164 from abroad). Server-side
    * rate-limited (30/h, anti-enumeration). Returns null when no active
    * user matches.
    */
   async findUserByPhone(
     phone: string,
   ): Promise<{ id: string; full_name: string; phone: string } | null> {
-    const validPhone = validate(cubanPhoneSchema, phone);
+    const validPhone = validate(contactPhoneSchema, phone);
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('find_user_by_phone', { p_phone: validPhone });
     if (error) throw error;

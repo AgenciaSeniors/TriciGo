@@ -17,9 +17,11 @@ import { getErrorMessage } from '@tricigo/utils';
 import { havanaLocalToUtcIso } from '@tricigo/utils/date';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { formatAdminDate } from '@/lib/formatDate';
+import { PROMOTION_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { usePanelRole } from '@/lib/panelRole';
 import { useAdminUser } from '@/lib/useAdminUser';
 
@@ -72,15 +74,15 @@ export default function CampaignsPage() {
       all: 'Todos', by_city: 'Por ciudad',
       never_rode: 'Nunca pidieron', missed_ride: 'Sin chofer', lapsed: 'Viajaron, +30 días sin pedir',
     };
-    return t(`campaigns.segment_${v}`, { defaultValue: fallbacks[v] ?? v });
+    return t(`campaigns.segment_${v}`, { defaultValue: fallbacks[v] ?? otherLabel(t) });
   };
   const channelLabel = (v: string): string => {
     const fallbacks: Record<string, string> = { push: 'Push', email: 'Email', both: 'Ambos' };
-    return t(`campaigns.channel_${v}`, { defaultValue: fallbacks[v] ?? v });
+    return t(`campaigns.channel_${v}`, { defaultValue: fallbacks[v] ?? otherLabel(t) });
   };
   const audienceLabel = (v: string): string => {
     const fallbacks: Record<string, string> = { customer: 'Pasajeros', driver: 'Conductores' };
-    return t(`campaigns.audience_${v}`, { defaultValue: fallbacks[v] ?? v });
+    return t(`campaigns.audience_${v}`, { defaultValue: fallbacks[v] ?? otherLabel(t) });
   };
   // Who each segment reaches, under the select. Same text as the Segments page.
   const segmentHint = (v: string): string | null => {
@@ -106,6 +108,7 @@ export default function CampaignsPage() {
   const [page, setPage] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [sending, setSending] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
 
   const [formName, setFormName] = useState('');
@@ -274,8 +277,21 @@ export default function CampaignsPage() {
     return w;
   };
 
+  // Nothing is saved or sent until the dialog that says how many people it reaches is confirmed.
+  const handleSubmit = () => {
+    if (validateForm()) setConfirmOpen(true);
+  };
+
   const handleSend = async () => {
-    if (!validateForm()) return;
+    setConfirmOpen(false);
+    // Again: the dialog can stay open past the chosen time, and the server sends a campaign with a
+    // past time right away (00649).
+    if (!validateForm()) {
+      showToast('warning', t('campaigns.schedule_passed', {
+        defaultValue: 'La hora elegida pasó mientras confirmabas, así que no se programó nada. Elige otra.',
+      }), 8000);
+      return;
+    }
     setSending(true);
     try {
       // Throws on an unreadable value instead of falling back to "send now" (validateForm already
@@ -607,7 +623,7 @@ export default function CampaignsPage() {
                 {promotions.map((promo) => (
                   <option key={promo.id} value={promo.id}>
                     {promo.code}
-                    {promo.type ? ` · ${promo.type}` : ''}
+                    {promo.type ? ` · ${labelFor(t, PROMOTION_TYPE_LABEL, promo.type)}` : ''}
                   </option>
                 ))}
               </select>
@@ -641,7 +657,7 @@ export default function CampaignsPage() {
 
           <div className="mt-4 flex justify-end">
             <button
-              onClick={() => void handleSend()}
+              onClick={handleSubmit}
               disabled={
                 sending ||
                 !formName.trim() ||
@@ -678,6 +694,49 @@ export default function CampaignsPage() {
         onSortChange={setSort}
         pagination={{ page, pageSize: PAGE_SIZE, hasMore: campaigns.length === PAGE_SIZE }}
         onPaginationChange={(next) => setPage(next.page)}
+      />
+
+      <AudienceConfirmModal
+        open={confirmOpen}
+        title={
+          formSendNow
+            ? t('campaigns.confirm_send_title', { defaultValue: 'Enviar la campaña ahora' })
+            : t('campaigns.confirm_schedule_title', {
+                defaultValue: 'Programar la campaña para el {{when}} (hora de Cuba)',
+                when: formatAdminDate(scheduleToUtcIso(formSchedule)),
+              })
+        }
+        count={() =>
+          campaignService.audienceCount(
+            formSegment as CampaignSegment,
+            formAudience,
+            formSegment === 'by_city' ? formCityId : null,
+          )
+        }
+        describe={(people) =>
+          [
+            t('campaigns.confirm_reach', {
+              defaultValue: '{{audience}}, segmento «{{segment}}»: hoy son {{people}}.',
+              audience: audienceLabel(formAudience),
+              segment: segmentLabel(formSegment),
+              people,
+            }),
+            formChannel !== 'push'
+              ? t('campaigns.email_consent_note', { defaultValue: 'El correo solo llega a quienes aceptaron recibir novedades.' })
+              : null,
+            formSendNow
+              ? t('campaigns.confirm_no_undo', { defaultValue: 'Una vez enviada, no se puede deshacer.' })
+              : t('campaigns.confirm_recount', { defaultValue: 'La cantidad se vuelve a calcular al enviarla. Puedes cancelarla hasta esa hora.' }),
+          ]
+            .filter(Boolean)
+            .join(' ')
+        }
+        preview={{ title: formTitle, body: formBody }}
+        confirmLabel={formSendNow ? undefined : t('campaigns.schedule_btn', { defaultValue: 'Programar' })}
+        cancelLabel={t('campaigns.confirm_back', { defaultValue: 'Volver' })}
+        allowEmpty={!formSendNow}
+        onConfirm={handleSend}
+        onCancel={() => setConfirmOpen(false)}
       />
 
       <AdminConfirmModal

@@ -10,7 +10,7 @@ import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { disputeService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, isUnreadablePickedPhoto } from '@tricigo/utils';
 import { compressImage } from '@/lib/compressImage';
 import { uploadDisputeEvidence } from '@/lib/disputeEvidence';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
@@ -74,12 +74,24 @@ export default function DisputeFormScreen() {
       return;
     }
 
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsMultipleSelection: true,
-      selectionLimit: MAX_EVIDENCE_PHOTOS - evidenceUris.length,
-      quality: 0.7,
-    });
+    // The picker can reject (on iPhone, a photo in iCloud the phone cannot download:
+    // Sentry TRICIGO-MOBILE-14). The button runs this without awaiting it, so an uncaught
+    // rejection would close the picker and show nothing.
+    let result: ImagePicker.ImagePickerResult;
+    try {
+      result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsMultipleSelection: true,
+        selectionLimit: MAX_EVIDENCE_PHOTOS - evidenceUris.length,
+        quality: 0.7,
+      });
+    } catch (err) {
+      Alert.alert(
+        t('common:errors.generic_title', { defaultValue: 'Error' }),
+        isUnreadablePickedPhoto(err) ? t('common:errors.photo_unreadable') : t('common:errors.photo_picker_failed'),
+      );
+      return;
+    }
 
     if (!result.canceled && result.assets.length > 0) {
       // PASS #3 UPLOAD-DISPUTE: compress each image before keeping it. Gallery
@@ -234,7 +246,7 @@ export default function DisputeFormScreen() {
               >
                 <Ionicons name="camera-outline" size={24} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
                 <Text variant="caption" color="secondary" className="mt-1 text-[10px]">
-                  {t('dispute.add_photo', { defaultValue: 'Agregar' })}
+                  {t('dispute.add_photo', { defaultValue: 'Agregar foto' })}
                 </Text>
               </Pressable>
             )}

@@ -3,11 +3,15 @@
 import { useEffect, useRef, useCallback } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { HAVANA_CENTER, reverseGeocode } from '@tricigo/utils';
+import { followPageAppearance, pageMapStyle } from '@/lib/mapAppearance';
+import { HAVANA_CENTER, escapeHtml, reverseGeocode } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { MapUnavailable } from '@/components/MapUnavailable';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
+
+const LIGHT_STYLE = 'mapbox://styles/mapbox/streets-v12';
 
 interface SavedLocation {
   label: string;
@@ -50,7 +54,7 @@ function createMarkerEl(label: string, isSelected: boolean): HTMLDivElement {
         font-weight:700;
         font-size:${isSelected ? '14px' : '12px'};
         transition:all 0.2s ease;
-      ">${label[0]?.toUpperCase() || '?'}</div>
+      ">${escapeHtml(label[0]?.toUpperCase() || '?')}</div>
       <div style="
         width:0;height:0;
         border-left:6px solid transparent;
@@ -106,6 +110,7 @@ function createClickMarkerEl(): HTMLDivElement {
 }
 
 export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode }: SavedLocationsMapProps) {
+  const { shownAddress } = useShownAddress();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
@@ -118,16 +123,18 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
 
     const map = new mapboxgl.Map({
       container: mapContainerRef.current,
-      style: 'mapbox://styles/mapbox/streets-v12',
+      style: pageMapStyle(LIGHT_STYLE),
       center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
       zoom: 13,
       attributionControl: false,
     });
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+    const appearance = followPageAppearance(map, { light: LIGHT_STYLE });
     mapRef.current = map;
 
     return () => {
+      appearance.stop();
       map.remove();
       mapRef.current = null;
     };
@@ -189,8 +196,9 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
       if (!loc.latitude || !loc.longitude) return;
 
       const isSelected = selectedIndex === i;
+      // The address can carry the name of a place from OSM and other sources: escaped.
       const popup = new mapboxgl.Popup({ offset: 25, closeButton: false })
-        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${loc.label}</div><div style="font-size:0.75rem;color:#666;max-width:200px;">${loc.address}</div>`);
+        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${escapeHtml(loc.label)}</div><div style="font-size:0.75rem;color:var(--text-secondary);max-width:200px;">${escapeHtml(shownAddress(loc.address))}</div>`);
 
       const marker = new mapboxgl.Marker({
         element: createMarkerEl(loc.label, isSelected),
@@ -215,7 +223,7 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
     } else {
       map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 800 });
     }
-  }, [locations, selectedIndex]);
+  }, [locations, selectedIndex, shownAddress]);
 
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
 

@@ -7,7 +7,7 @@
  * real cargo ride with no recipient, no phone and no vehicle.
  */
 
-import { deliveryFormProblems, type DeliveryFormProblem } from '@tricigo/utils';
+import { deliveryFormProblems, haversineDistance, RIDE_CONFIG, type DeliveryFormProblem } from '@tricigo/utils';
 
 export interface DeliveryDraftFields {
   packageDescription: string;
@@ -40,7 +40,31 @@ export function isDeliveryDraftComplete(d: DeliveryDraftFields): boolean {
   return deliveryDraftProblems(d).length === 0 && !!d.deliveryVehicleType;
 }
 
-export type BookingCtaKind = 'request' | 'calculating' | 'select_locations' | 'no_price' | 'complete_delivery';
+interface LatLng {
+  latitude: number;
+  longitude: number;
+}
+
+/** The shortest ride TriciGo prices, in metres (straight line). */
+export const MIN_RIDE_DISTANCE_M = RIDE_CONFIG.MIN_DISTANCE_M;
+
+/**
+ * TG-83: pickup and destination closer than the shortest ride TriciGo prices.
+ *
+ * The threshold is RIDE_CONFIG.MIN_DISTANCE_M (200 m), the rule requestEstimate
+ * and confirmRide already apply in a straight line: below it the app refuses to
+ * price or request the ride. The booking sheet uses this same function, so it
+ * can say why there is no price instead of "No pudimos calcular la tarifa".
+ * A point that is missing or not a number is not "too close": that is another
+ * problem with its own message.
+ */
+export function isTooCloseToRide(a: LatLng | null | undefined, b: LatLng | null | undefined): boolean {
+  if (!a || !b) return false;
+  if (![a.latitude, a.longitude, b.latitude, b.longitude].every(Number.isFinite)) return false;
+  return haversineDistance(a, b) < MIN_RIDE_DISTANCE_M;
+}
+
+export type BookingCtaKind = 'request' | 'calculating' | 'select_locations' | 'too_close' | 'no_price' | 'complete_delivery';
 
 export interface BookingCtaState {
   kind: BookingCtaKind;
@@ -50,12 +74,15 @@ export interface BookingCtaState {
 export function bookingCtaState(input: {
   hasPickup: boolean;
   hasDropoff: boolean;
+  /** TG-83: isTooCloseToRide(pickup, dropoff). No price comes for such a trip. */
+  tooClose?: boolean;
   hasEstimate: boolean;
   estimating: boolean;
   isDelivery: boolean;
   deliveryComplete: boolean;
 }): BookingCtaState {
   if (!input.hasPickup || !input.hasDropoff) return { kind: 'select_locations', disabled: true };
+  if (input.tooClose) return { kind: 'too_close', disabled: true };
   if (input.estimating) return { kind: 'calculating', disabled: true };
   if (!input.hasEstimate) return { kind: 'no_price', disabled: true };
   if (input.isDelivery && !input.deliveryComplete) return { kind: 'complete_delivery', disabled: true };

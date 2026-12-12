@@ -236,6 +236,17 @@ export function setSupabaseClient(client: SupabaseClient): void {
   setClientInstance(client);
 }
 
+let networkFailureListener: (() => void) | null = null;
+
+/**
+ * Hear about requests of the shared client that got no answer (no network, a
+ * timeout). The rider app re-checks its connection on it, so the offline
+ * banner shows within seconds instead of at NetInfo's next check (TG-91).
+ */
+export function setNetworkFailureListener(listener: (() => void) | null): void {
+  networkFailureListener = listener;
+}
+
 /**
  * Get or create the shared Supabase client.
  * Uses singleton pattern for client-side usage.
@@ -272,7 +283,10 @@ export function getSupabaseClient(): SupabaseClient {
       // Bound every HTTP request with a timeout so a stalled connection
       // surfaces as an error instead of an infinite spinner (PASS #3).
       // A token PostgREST rejects starts a refresh (sessionRecovery.ts).
-      fetch: makeTimeoutFetch({ onUserTokenRejected: () => recoverSession?.() }),
+      fetch: makeTimeoutFetch({
+        onUserTokenRejected: () => recoverSession?.(),
+        onNetworkFailure: () => networkFailureListener?.(),
+      }),
     },
     realtime: {
       params: {

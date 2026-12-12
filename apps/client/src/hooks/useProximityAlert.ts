@@ -24,12 +24,24 @@ interface ProximityAlertState {
   dismissDropoffBanner: () => void;
 }
 
-/** Shared pickup copy selection for the notification and the in-app banner. */
+/** Pickup copy for the notification ("a ~2 minutos", the moment it fires). */
 export function getDriverApproachingMessage(driverName: string | null | undefined) {
   const name = driverName?.trim();
   return name
     ? { key: 'ride.driver_approaching_body' as const, options: { name } }
     : { key: 'ride.driver_approaching_body_no_name' as const, options: {} };
+}
+
+/**
+ * Pickup copy for the in-app banner. It has no minutes of its own: the banner's
+ * badge shows the live figure, and a fixed "~2 minutos" next to it was a second,
+ * different figure (TG-71).
+ */
+export function getDriverApproachingBannerMessage(driverName: string | null | undefined) {
+  const name = driverName?.trim();
+  return name
+    ? { key: 'ride.driver_approaching_banner_body' as const, options: { name } }
+    : { key: 'ride.driver_approaching_banner_body_no_name' as const, options: {} };
 }
 
 /**
@@ -40,8 +52,14 @@ export function getDestinationApproachingMessage(isDelivery: boolean) {
   return {
     title: rideCopyKey('ride.approaching_destination_title', isDelivery),
     body: rideCopyKey('ride.approaching_destination_body', isDelivery),
+    /** The banner's body has no minutes: its badge shows the live figure (TG-71). */
+    bannerBody: rideCopyKey('ride.approaching_destination_banner_body', isDelivery),
   };
 }
+
+/** The statuses each banner belongs to. Once the ride moves on, the banner goes (TG-71). */
+const PICKUP_BANNER_STATUSES = new Set(['accepted', 'driver_en_route']);
+const DROPOFF_BANNER_STATUSES = new Set(['in_progress']);
 
 const PROXIMITY_ETA_THRESHOLD = 2; // minutes
 const BANNER_AUTO_DISMISS_MS = 15_000;
@@ -87,6 +105,27 @@ export function useProximityAlert({
       if (dropoffTimerRef.current) clearTimeout(dropoffTimerRef.current);
     };
   }, []);
+
+  // A banner belongs to its leg. Moved on by SQL or by a fast driver, the ride
+  // used to keep "Conductor cerca" up next to "Tu conductor llegó" (TG-71).
+  const inPickupLeg = rideStatus != null && PICKUP_BANNER_STATUSES.has(rideStatus);
+  const inDropoffLeg = rideStatus != null && DROPOFF_BANNER_STATUSES.has(rideStatus);
+  useEffect(() => {
+    if (inPickupLeg) return;
+    setShowPickupBanner(false);
+    if (pickupTimerRef.current) {
+      clearTimeout(pickupTimerRef.current);
+      pickupTimerRef.current = null;
+    }
+  }, [inPickupLeg]);
+  useEffect(() => {
+    if (inDropoffLeg) return;
+    setShowDropoffBanner(false);
+    if (dropoffTimerRef.current) {
+      clearTimeout(dropoffTimerRef.current);
+      dropoffTimerRef.current = null;
+    }
+  }, [inDropoffLeg]);
 
   // Watch ETA for proximity triggers
   useEffect(() => {
@@ -153,8 +192,9 @@ export function useProximityAlert({
   }, []);
 
   return {
-    showPickupBanner,
-    showDropoffBanner,
+    // Gated here too, so the render where the status changes already hides it.
+    showPickupBanner: showPickupBanner && inPickupLeg,
+    showDropoffBanner: showDropoffBanner && inDropoffLeg,
     dismissPickupBanner,
     dismissDropoffBanner,
   };

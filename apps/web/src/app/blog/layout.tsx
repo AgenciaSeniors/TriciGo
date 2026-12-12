@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     canonical: 'https://tricigo.com/blog',
   },
   ...pageShareMetadata({
-    title: 'Blog — TriciGo',
+    title: 'Blog | TriciGo',
     description:
       'Noticias, consejos y actualizaciones sobre movilidad urbana.',
     url: 'https://tricigo.com/blog',

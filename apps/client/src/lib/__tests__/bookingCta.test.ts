@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete } from '../bookingCta';
+import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MIN_RIDE_DISTANCE_M } from '../bookingCta';
 
 const complete = {
   packageDescription: 'Una caja de zapatos',
@@ -67,8 +67,46 @@ describe('bookingCtaState', () => {
     expect(bookingCtaState({ ...base, hasEstimate: false })).toEqual({ kind: 'no_price', disabled: true });
   });
 
+  // TG-83: a trip shorter than the minimum says so, before "calculating" or "no price".
+  it('says the pickup and the destination are too close, whatever else is going on', () => {
+    expect(bookingCtaState({ ...base, tooClose: true })).toEqual({ kind: 'too_close', disabled: true });
+    expect(bookingCtaState({ ...base, tooClose: true, hasEstimate: false, estimating: true })).toEqual({ kind: 'too_close', disabled: true });
+    expect(bookingCtaState({ ...base, tooClose: true, hasEstimate: false })).toEqual({ kind: 'too_close', disabled: true });
+    // A missing place still comes first: there is no trip yet.
+    expect(bookingCtaState({ ...base, tooClose: true, hasDropoff: false })).toEqual({ kind: 'select_locations', disabled: true });
+    expect(bookingCtaState({ ...base, tooClose: false })).toEqual({ kind: 'request', disabled: false });
+  });
+
   it('keeps a delivery disabled until its form is complete (QA R5-11)', () => {
     expect(bookingCtaState({ ...base, isDelivery: true, deliveryComplete: false })).toEqual({ kind: 'complete_delivery', disabled: true });
     expect(bookingCtaState({ ...base, isDelivery: true, deliveryComplete: true })).toEqual({ kind: 'request', disabled: false });
+  });
+});
+
+// TG-83: the rule requestEstimate and confirmRide apply (RIDE_CONFIG.MIN_DISTANCE_M).
+describe('isTooCloseToRide', () => {
+  // Calle 23 y 12, Vedado. 0.001° of latitude is about 111 m.
+  const corner = { latitude: 23.1384, longitude: -82.3978 };
+
+  it('uses the 200 m minimum of the ride config', () => {
+    expect(MIN_RIDE_DISTANCE_M).toBe(200);
+  });
+
+  it('is true a few metres away and up to just under 200 m', () => {
+    expect(isTooCloseToRide(corner, corner)).toBe(true);
+    expect(isTooCloseToRide(corner, { latitude: 23.1385, longitude: -82.3978 })).toBe(true); // ~11 m
+    expect(isTooCloseToRide(corner, { latitude: 23.1401, longitude: -82.3978 })).toBe(true); // ~189 m
+  });
+
+  it('is false from 200 m on', () => {
+    expect(isTooCloseToRide(corner, { latitude: 23.1403, longitude: -82.3978 })).toBe(false); // ~211 m
+    expect(isTooCloseToRide(corner, { latitude: 23.1352, longitude: -82.3597 })).toBe(false); // El Capitolio
+  });
+
+  it('is false when a point is missing or not a number: that is another problem', () => {
+    expect(isTooCloseToRide(null, corner)).toBe(false);
+    expect(isTooCloseToRide(corner, undefined)).toBe(false);
+    expect(isTooCloseToRide(corner, { latitude: Number.NaN, longitude: -82.3978 })).toBe(false);
+    expect(isTooCloseToRide({ latitude: 23.1384, longitude: Number.POSITIVE_INFINITY }, corner)).toBe(false);
   });
 });
