@@ -62,6 +62,28 @@
     "login_prompt": "Entre para ver seus chamados",
     "login_link": "Entrar",
     "tickets_title": "Seus chamados",
+    "title": "Suporte",
+    "subtitle": "Estamos disponíveis para ajudar você com qualquer dúvida sobre o TriciGo.",
+    "contact_title": "Contato",
+    "contact_intro": "Nossa equipe de suporte lê cada mensagem e responderá o mais rápido possível.",
+    "contact_email_label": "E-mail de suporte",
+    "contact_phone_label": "Telefone",
+    "contact_page_link": "Ver a página de contato",
+    "faq_title": "Perguntas frequentes",
+    "faq_q1": "Como solicito uma viagem?",
+    "faq_a1": "Abra o app, insira seu destino, escolha o serviço e confirme. Um motorista próximo te buscará.",
+    "faq_q2": "Como funciona o preço?",
+    "faq_a2": "O preço é calculado com base na distância, tempo e tipo de serviço. Você verá uma tarifa estimada antes de confirmar.",
+    "faq_q3": "Como cancelo uma viagem?",
+    "faq_a3": "Você pode cancelar pela tela da viagem. Enquanto procuramos um motorista, e nos primeiros minutos depois que ele aceita, cancelar não baixa sua avaliação. Depois disso, o primeiro cancelamento a cada 24 horas também não; os seguintes sim. Antes de confirmar, o app avisa se este conta.",
+    "faq_q4": "Como pago minha viagem?",
+    "faq_a4": "Em dinheiro, com saldo TriciCoin ou de forma mista. Um TriciCoin equivale a um peso, então o que você carrega é o que vale.",
+    "faq_q5": "Preciso de cartão de crédito para viajar?",
+    "faq_a5": "Não. Você pode pagar suas viagens em dinheiro, sem cartão. Se preferir pagar sem dinheiro, você carrega saldo TriciCoin pelo app (essa recarga é feita com cartão) e a viagem é descontada automaticamente.",
+    "faq_q6": "Como reporto um problema de segurança?",
+    "faq_a6": "Durante uma viagem, toque em Segurança ou no botão SOS. Se a viagem já terminou, crie um ticket de suporte nesta tela e conte o que aconteceu.",
+    "faq_q7": "Como adiciono um código promocional?",
+    "faq_a7": "Ao solicitar uma viagem você verá a opção de inserir um código promocional. O desconto é aplicado automaticamente.",
     "contact_whatsapp_desc": "Converse com nossa equipe",
     "category_label": "Categoria",
     "subject_label": "Assunto",
@@ -95,7 +117,9 @@
     "logout": "Sair",
     "close_menu": "Fechar menu",
     "open_menu": "Abrir menu",
-    "notifications": "Notificações"
+    "notifications": "Notificações",
+    "services": "Serviços",
+    "business": "Empresas"
   },
   "footer": {
     "location": "Mobilidade urbana",
@@ -106,8 +130,10 @@
     "terms": "Termos",
     "blog": "Blog",
     "drivers": "Motoristas",
-    "follow_us": "Siga-nos",
     "quick_links": "Links",
+    "write_us": "Fale conosco",
+    "anpc_sal": "ANPC: resolução alternativa de litígios (SAL)",
+    "sol": "Resolução de litígios online (SOL)",
     "empresas": "Empresas",
     "services": "Serviços",
     "legal": "Legal",
@@ -283,6 +309,7 @@
     "estimating": "Calculando...",
     "get_estimate": "Ver estimativa",
     "estimated_fare": "Tarifa estimada",
+    "zone_min_fare_note": "Tarifa mínima da zona: {{zone}}",
     "payment_method": "Método de pagamento",
     "payment_cash": "Dinheiro",
     "payment_tricicoin": "TriciCoin",
@@ -616,6 +643,7 @@
     "package": "Pacote",
     "pickup_photo": "Coleta",
     "delivery_photo": "Entrega",
+    "delivery_photo_alt": "Foto da entrega",
     "estimated_time": "Tempo estimado",
     "copied": "Copiado",
     "share_link": "Copiar link",
@@ -703,6 +731,12 @@
     "not_found": "Publicação não encontrada",
     "back_to_blog": "Voltar ao blog",
     "loading": "Carregando..."
+  },
+  "not_found": {
+    "title": "Não encontramos esta página",
+    "body": "O link pode estar errado ou a página pode não existir mais.",
+    "home": "Ir para o início",
+    "blog": "Ver o blog"
   },
   "profile": {
     "loading": "Carregando...",
@@ -1119,5 +1153,12 @@
     "tip_custom_placeholder": "Digite um valor em TriciCoin",
     "tip_send": "Enviar",
     "tip_preview": "= {{amount}}"
+  },
+  "corporate_request": {
+    "phone_invalid": "Digite um celular cubano: 8 dígitos começando com 5 ou 6."
+  },
+  "driver_landing": {
+    "store_play": "TriciGo Conductor no Google Play",
+    "store_apple": "TriciGo Conductor na App Store"
   }
 }

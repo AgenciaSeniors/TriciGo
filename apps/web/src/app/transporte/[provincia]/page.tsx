@@ -21,6 +21,10 @@ const SERVICES: { emoji: string; title: string; desc: string }[] = [
   { emoji: '📦', title: 'Mensajería', desc: 'Envío de paquetes de un punto a otro, rápido y con seguimiento.' },
 ];
 
+// The list is complete: Next answers any other address with the whole 404 page.
+// notFound() alone would send its HTML empty (src/middleware.ts).
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return getAllProvinceSlugs().map((provincia) => ({ provincia }));
 }

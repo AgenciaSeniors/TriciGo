@@ -432,9 +432,28 @@ body {
   gap: 0.5rem;
 }
 
+/* The header is sticky, so scrolling the page never brought the end of a long
+   phone menu into view: «Blog» was out of reach on a 320×568 screen. The header
+   is at most as tall as the screen and the open menu scrolls on its own under
+   the bar, rows unchanged (review of #1406, R1). */
 .nav-mobile-menu {
   display: none;
   flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.header-glass {
+  display: flex;
+  flex-direction: column;
+  max-height: 100vh;
+  max-height: 100dvh;
+}
+
+.header-bar {
+  flex-shrink: 0;
+  width: 100%;
 }
 
 .nav-login {
@@ -452,6 +471,22 @@ body {
     display: flex !important;
   }
   .nav-mobile-menu {
+    display: flex !important;
+  }
+}
+
+/* With a session the bar has «Pedir viaje», five more links, the avatar and the
+   theme button. In Portuguese, with the «9+» bubble, they need 850 px to stay
+   inside the bar's padding (measured in Chrome), plus up to 17 px for a classic
+   scrollbar. Until then the phone menu stays (review of #1406, R2). */
+@media (max-width: 900px) {
+  .header-signed-in .nav-desktop {
+    display: none !important;
+  }
+  .header-signed-in .nav-mobile-toggle {
+    display: flex !important;
+  }
+  .header-signed-in .nav-mobile-menu {
     display: flex !important;
   }
 }
@@ -2119,7 +2154,7 @@ a.bento-tile:hover {
   color: var(--primary-text);
 }
 
-/* ── Footer social icons (Facebook / Instagram / email) ── */
+/* ── Footer contact icon (support e-mail; no social accounts, TG-135) ── */
 .footer-social-label {
   font-size: var(--text-xs);
   font-weight: 700;
@@ -2168,6 +2203,20 @@ a.bento-tile:hover {
   color: var(--text-tertiary);
 }
 
+/* Links inside the copyright line flow with its text: as blocks, «Google Play ·
+   App Store» took three lines (TG-135, V40). */
+.footer-copy .footer-link {
+  display: inline;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* The two stores stay together on one line. */
+.footer-stores {
+  display: inline-block;
+  white-space: nowrap;
+}
+
 @media (max-width: 768px) {
   .footer-grid {
     grid-template-columns: 1fr;
@@ -2178,6 +2227,22 @@ a.bento-tile:hover {
   .footer-brand-desc {
     max-width: 100%;
     margin: 0 auto;
+  }
+
+  /* Everything in the footer is centered on a phone, like the columns above
+     (TG-135, V40): the contact icon and the NETOPIA row were left-aligned. */
+  .footer-social {
+    justify-content: center;
+  }
+
+  .footer-compliance {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .footer-compliance-links {
+    align-items: center;
   }
 
   .footer-enhanced {

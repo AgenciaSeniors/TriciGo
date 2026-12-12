@@ -8,7 +8,8 @@
 
 import { useState } from 'react';
 import { corporateService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n/web';
+import { getErrorMessage, isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
 
 const SECTORS = [
   { id: 'tourism', label: 'Turismo' },
@@ -27,11 +28,14 @@ const SIZE_RANGES = [
   { id: '200+', label: '200+' },
 ];
 
-const PAYMENT_OPTIONS: Array<{ id: 'cash' | 'tricicoin' | 'mixed' | 'card'; label: string }> = [
+// No ride is paid by card (PaymentMethod has no card): a company ride is
+// charged to the company's prepaid wallet, and a card only recharges it.
+type PaymentOption = 'cash' | 'tricicoin' | 'mixed';
+
+const PAYMENT_OPTIONS: Array<{ id: PaymentOption; label: string }> = [
   { id: 'cash', label: 'Efectivo' },
   { id: 'tricicoin', label: 'TriciCoin' },
   { id: 'mixed', label: 'Mixto' },
-  { id: 'card', label: 'Tarjeta' },
 ];
 
 const inputStyle: React.CSSProperties = {
@@ -75,6 +79,7 @@ interface Props {
 }
 
 export default function CorporateRequestForm({ userId, onSubmitted, initialError }: Props) {
+  const { t } = useTranslation('web');
   const [name, setName] = useState('');
   const [taxId, setTaxId] = useState('');
   const [sector, setSector] = useState('');
@@ -85,21 +90,24 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
   const [estimatedRides, setEstimatedRides] = useState('');
   const [hoursStart, setHoursStart] = useState('');
   const [hoursEnd, setHoursEnd] = useState('');
-  const [payment, setPayment] = useState<'cash' | 'tricicoin' | 'mixed' | 'card' | ''>('');
+  const [payment, setPayment] = useState<PaymentOption | ''>('');
   const [requiresInvoice, setRequiresInvoice] = useState(false);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(initialError ?? null);
 
-  const canSubmit = !!name.trim() && !!contactPhone.trim() && !!sector && !!size && !submitting;
+  // A Cuban mobile, as the login and the fleet request ask for; sent in E.164.
+  const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
+  const canSubmit = !!name.trim() && !!contactPhone.trim() && !phoneInvalid && !!sector && !!size && !submitting;
 
   const handleSubmit = async () => {
+    if (!canSubmit) return;
     setSubmitting(true);
     setError(null);
     try {
       await corporateService.submitClientRequest({
         name: name.trim(),
-        contact_phone: contactPhone.trim(),
+        contact_phone: normalizeCubanPhone(contactPhone.trim()),
         contact_email: contactEmail.trim() || undefined,
         tax_id: taxId.trim() || undefined,
         created_by: userId,
@@ -182,7 +190,20 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         <input style={inputStyle} value={contactName} onChange={(e) => setContactName(e.target.value)} />
         <div style={{ height: '0.75rem' }} />
         <label style={labelStyle}>Teléfono *</label>
-        <input style={inputStyle} type="tel" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="+53 5XXXXXXX o 6XXXXXXX" />
+        <input
+          style={{ ...inputStyle, ...(phoneInvalid ? { borderColor: '#c53030' } : null) }}
+          type="tel"
+          value={contactPhone}
+          onChange={(e) => setContactPhone(e.target.value)}
+          placeholder="+53 5XXXXXXX o 6XXXXXXX"
+          aria-invalid={phoneInvalid}
+          aria-describedby={phoneInvalid ? 'corporate-phone-error' : undefined}
+        />
+        {phoneInvalid && (
+          <p id="corporate-phone-error" style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: '#c53030' }}>
+            {t('corporate_request.phone_invalid')}
+          </p>
+        )}
         <div style={{ height: '0.75rem' }} />
         <label style={labelStyle}>Email</label>
         <input style={inputStyle} type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
