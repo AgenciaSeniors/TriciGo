@@ -3129,6 +3129,12 @@ Un canal **público** de Realtime no pasa por ninguna regla: cualquiera con sesi
 - **Un conteo que no se pudo leer se muestra como una raya, nunca como 0.** Antes de aplicar la 00737, las columnas nuevas faltan y `parseDashboardMetrics` no usa las viejas.
 - **Una cola nueva** se suma a `waitingQueues` (`components/dashboard/waitingQueues.ts`), que usan el inicio y la campana y que esconde las páginas que el rol no abre. Su lista lee el filtro del enlace con `useUrlFilter`.
 
+### Acciones del panel: aprobar a la vista, lo destructivo en «Más acciones» (TG-140, #1465)
+
+- **Aprobar está a la vista** en `/drivers/[id]` (botón principal; si está apagado, dice debajo cuántos documentos faltan) y en `/pois/submissions`. Rechazar, suspender, bloquear, eliminar y desactivar van en el menú «Más acciones» (`apps/admin/src/components/ui/ActionsMenu.tsx`).
+- **Nada de `confirm()` ni `prompt()` del navegador:** se usa `AdminConfirmModal`. Un rechazo que pide motivo deja el botón apagado mientras el campo está vacío o solo tiene espacios, y manda el texto sin los espacios de las puntas.
+- **El menú se dibuja en un portal** en `<body>`, con `position: fixed`. Dentro de una tabla (`DataTable` tiene `overflow-hidden` y `overflow-x-auto`) un menú absoluto quedaba recortado: en `/pois` se veían 5 de los 36 px de «Desactivar» y el clic no llegaba (revisión `pr1465-tg140`). Abre hacia arriba si no entra abajo, se cierra al hacer scroll y con Escape o Tab, y devuelve el foco al botón. Un menú nuevo dentro de una tabla o una tarjeta con overflow usa este mismo componente.
+
 ### Velocidad del panel admin: idas y vueltas, no base de datos (medido 2026-10-12)
 
 El panel tardaba en cargar los datos, pero la base no era la causa. En 24 h, PostgREST más la base respondieron en 5 ms la mitad de las veces y en 68 ms el 95 % (`x_envoy_upstream_service_time` en `edge_logs`). Lo que tardaba eran las idas y vueltas encadenadas a Supabase, que está en us-west-2: cada una cuesta unos 0,1 s desde Cuba y entre 0,2 y 0,7 s desde Brasil. Reglas desde el arreglo:
