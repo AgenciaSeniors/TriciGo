@@ -34,7 +34,17 @@ const MIN_FARES = [0, 665, 1397, 1656, 2753, 9221];
 const SURGE_MULTIPLIERS = [0, 1.0, 1.2, 1.3, 1.5, 1.8, 2.0, 3.0];
 
 describe('fare-calculator mirror parity', () => {
-  it('calculateBaseFare is identical across a wide input grid', () => {
+  // 40,824 combinations. One expect() per combination took ~0.2 s alone but went past the 5 s test timeout
+  // on CI while every package's tests ran at once (2026-12-12, twice): the results are compared field by
+  // field with Object.is (like toEqual, it tells +0 from -0 and NaN equals NaN), the first mismatches are
+  // kept, and one expect() checks them. The timeout is a margin, not the budget.
+  it('calculateBaseFare is identical across a wide input grid', { timeout: 30_000 }, () => {
+    const same = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+      const keys = Object.keys(a);
+      return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && Object.is(a[k], b[k]));
+    };
+    const mismatches: unknown[] = [];
+    let checked = 0;
     for (const distanceKm of DISTANCES_KM) {
       for (const durationMin of DURATIONS_MIN) {
         for (const baseFare of BASE_FARES) {
@@ -42,13 +52,20 @@ describe('fare-calculator mirror parity', () => {
             for (const perMinRate of PER_MIN_RATES) {
               for (const minimumFare of MIN_FARES) {
                 const params = { distanceKm, durationMin, baseFare, perKmRate, perMinRate, minimumFare };
-                expect(mirror.calculateBaseFare(params)).toEqual(canonical.calculateBaseFare(params));
+                const got = mirror.calculateBaseFare(params);
+                const want = canonical.calculateBaseFare(params);
+                checked++;
+                if (!same({ ...got }, { ...want }) && mismatches.length < 5) mismatches.push({ params, got, want });
               }
             }
           }
         }
       }
     }
+    expect(mismatches).toEqual([]);
+    expect(checked).toBe(
+      DISTANCES_KM.length * DURATIONS_MIN.length * BASE_FARES.length * PER_KM_RATES.length * PER_MIN_RATES.length * MIN_FARES.length,
+    );
   });
 
   it('calculateCargoFare is identical', () => {
