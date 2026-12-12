@@ -208,7 +208,11 @@ function translatorNames(sf: ts.SourceFile): Set<string> {
 const isStringLike = (node: ts.Node): node is ts.StringLiteralLike | ts.TemplateExpression =>
   ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node);
 
-/** The expression a value stands in for, through (), casts, ?:, ?? and ||. */
+/**
+ * The expression a value stands in for, through (), casts, ?:, ?? and ||, and the
+ * string it is joined into with + ({'Origen' + name} shows 'Origen' where the
+ * whole expression goes).
+ */
 function valueHolder(node: ts.Node): ts.Node {
   let current = node;
   for (;;) {
@@ -223,7 +227,8 @@ function valueHolder(node: ts.Node): ts.Node {
       (ts.isBinaryExpression(parent) &&
         (parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
           parent.operatorToken.kind === ts.SyntaxKind.BarBarToken) &&
-        parent.right === current)
+        parent.right === current) ||
+      (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.PlusToken)
     ) {
       current = parent;
       continue;

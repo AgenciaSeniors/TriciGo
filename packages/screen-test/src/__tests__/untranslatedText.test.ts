@@ -29,6 +29,23 @@ describe('what the scanner reports', () => {
     expect(scan(`const A = ({ n }) => <Text className={n ? 'flex-1 text-sm' : 'p-2'}>{\`\${n} · \${n}\`}</Text>;`)).toEqual([]);
   });
 
+  it('reports a string joined with + where it is shown: a JSX child, a prop, an alert, a title', () => {
+    // A single word with no accent ('Origen') is reported only by where it goes, so the
+    // scanner has to follow it through the concatenation to its place (cross-review R1-01).
+    expect(scan(`const A = ({ name }) => <Text>{'Origen' + name}</Text>;`)).toEqual([{ kind: 'jsx', text: 'Origen' }]);
+    expect(scan(`const A = ({ x, n }) => <Text>{x ? 'Viaje ' + n + ' listo' : n + ' viajes'}</Text>;`)).toEqual([
+      { kind: 'jsx', text: 'Viaje' },
+      { kind: 'jsx', text: 'listo' },
+      { kind: 'jsx', text: 'viajes' },
+    ]);
+    expect(scan(`const A = ({ x, n }) => <Text>{x && (n + ' paradas')}</Text>;`)).toEqual([{ kind: 'jsx', text: 'paradas' }]);
+    expect(scan(`const A = ({ n }) => <TextInput placeholder={'Buscar ' + n} />;`)).toEqual([{ kind: 'prop', text: 'Buscar' }]);
+    expect(scan(`Alert.alert('Error: ' + msg);`)).toEqual([{ kind: 'call', text: 'Error:' }]);
+    expect(scan(`const options = { headerTitle: 'Recibo ' + id };`, 'lib.ts')).toEqual([{ kind: 'prop', text: 'Recibo' }]);
+    // A key built with +, a class list and a number stay quiet.
+    expect(scan(`const A = ({ k, c, n }) => <Text className={'p-2 ' + c}>{t('ride.' + k)}{n + 1}</Text>;`)).toEqual([]);
+  });
+
   it('reports a string given to a prop a person reads, also through ?: and ??', () => {
     expect(scan(`const A = () => <TextInput placeholder="Buscar dirección..." />;`)).toEqual([
       { kind: 'prop', text: 'Buscar dirección...' },
