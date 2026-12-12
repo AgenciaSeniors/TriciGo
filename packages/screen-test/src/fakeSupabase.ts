@@ -20,6 +20,9 @@ import { FAKE_SUPABASE_KEY, FAKE_SUPABASE_URL, setFakeBackendFetch } from './noN
 
 const URL_BASE = FAKE_SUPABASE_URL;
 
+/** Numbers the `session_id` of each fake sign-in, so two sign-ins are two sessions. */
+let sessionCounter = 0;
+
 export interface FakeRequest {
   method: string;
   path: string;
@@ -45,7 +48,8 @@ export interface FakeSupabase {
    * unsigned access token for `userId` (valid for an hour) and /auth/v1/user
    * answers with that user.
    */
-  signIn(user: { id: string; phone?: string | null; email?: string | null }): Promise<void>;
+  /** Signs in as this user. The token carries a `session_id` claim, like GoTrue's (a new one per call unless given). */
+  signIn(user: { id: string; phone?: string | null; email?: string | null; sessionId?: string }): Promise<void>;
 }
 
 function base64url(value: unknown): string {
@@ -178,7 +182,14 @@ export function installFakeSupabase(): FakeSupabase {
       paths.push(['/auth/v1/user', () => json(authUser)]);
       const accessToken = [
         base64url({ alg: 'none', typ: 'JWT' }),
-        base64url({ sub: user.id, role: 'authenticated', aud: 'authenticated', iat: now, exp: now + 3600 }),
+        base64url({
+          sub: user.id,
+          role: 'authenticated',
+          aud: 'authenticated',
+          session_id: user.sessionId ?? `screen-test-${(sessionCounter += 1)}`,
+          iat: now,
+          exp: now + 3600,
+        }),
         'screen-test',
       ].join('.');
       const { error } = await client.auth.setSession({ access_token: accessToken, refresh_token: 'screen-test-refresh' });

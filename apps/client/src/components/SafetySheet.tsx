@@ -140,7 +140,7 @@ export function SafetySheet({
       // Share.share rejects on iOS if user cancels — ignore that
       const message = err instanceof Error ? err.message : '';
       if (message !== 'User did not share') {
-        Toast.show({ type: 'error', text1: tr('ride.share_failed', { defaultValue: 'Error al compartir' }) });
+        Toast.show({ type: 'error', text1: tr('ride.share_failed', { defaultValue: 'No se pudo compartir el viaje' }) });
       }
     } finally {
       setSharing(false);

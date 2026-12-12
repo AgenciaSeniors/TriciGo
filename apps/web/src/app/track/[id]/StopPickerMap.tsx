@@ -11,6 +11,7 @@ import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { reverseGeocode } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { MapUnavailable } from '@/components/MapUnavailable';
 import { followPageAppearance, pageMapStyle } from '@/lib/mapAppearance';
@@ -27,6 +28,7 @@ interface StopPickerMapProps {
 }
 
 export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps) {
+  const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -82,15 +84,19 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
         style={{ background: 'var(--bg-card, #fff)', borderRadius: 16, overflow: 'hidden', maxWidth: 480, width: '100%', boxShadow: '0 10px 40px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column' }}
       >
         <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-light)' }}>
-          <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>Marcar parada en el mapa</h3>
-          <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>Toca el mapa para elegir el punto.</p>
+          <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('track.stop_picker_title', { defaultValue: 'Marcar parada en el mapa' })}</h3>
+          <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>{t('track.stop_picker_hint', { defaultValue: 'Toca el mapa para elegir el punto.' })}</p>
         </div>
         {HAS_MAPBOX_TOKEN
           ? <div ref={containerRef} style={{ width: '100%', height: 320 }} />
           : <div style={{ width: '100%', height: 320 }}><MapUnavailable /></div>}
         <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-light)' }}>
           <p style={{ margin: '0 0 10px', fontSize: '0.82rem', color: selected ? 'var(--text-primary)' : 'var(--text-tertiary)', minHeight: '1.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {resolving ? 'Buscando dirección…' : selected ? `📍 ${shownAddress(selected.address)}` : 'Sin punto seleccionado'}
+            {resolving
+              ? t('track.stop_picker_resolving', { defaultValue: 'Buscando dirección…' })
+              : selected
+                ? `📍 ${shownAddress(selected.address)}`
+                : t('track.stop_picker_none', { defaultValue: 'Sin punto seleccionado' })}
           </p>
           <div style={{ display: 'flex', gap: 10 }}>
             <button
@@ -98,7 +104,7 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
               onClick={onClose}
               style={{ flex: 1, padding: '0.7rem', borderRadius: '0.6rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}
             >
-              Cancelar
+              {t('common:cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
               type="button"
@@ -106,7 +112,7 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
               onClick={() => { if (selected) onConfirm(selected); }}
               style={{ flex: 1, padding: '0.7rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: '#fff', cursor: selected && !resolving ? 'pointer' : 'not-allowed', opacity: selected && !resolving ? 1 : 0.6, fontSize: '0.85rem', fontWeight: 700 }}
             >
-              Confirmar parada
+              {t('track.confirm_add_stop', { defaultValue: 'Confirmar parada' })}
             </button>
           </div>
         </div>

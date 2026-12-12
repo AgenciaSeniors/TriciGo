@@ -2,6 +2,7 @@ import { AppState } from 'react-native';
 import { offerReceivedProps, reportOfferReceived, type OfferSource } from '@/utils/offerEvents';
 import { create } from 'zustand';
 import * as Notifications from 'expo-notifications';
+import i18next from 'i18next';
 import type { Ride } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
 import { serverNowMs } from '@tricigo/api/serverClock';
@@ -210,7 +211,7 @@ export const useDriverRideStore = create<DriverRideState>((set, get) => ({
       Notifications.scheduleNotificationAsync({
         content: {
           title: 'TriciGo',
-          body: 'Nueva solicitud de viaje',
+          body: i18next.t('driver:notifications.new_ride_request_body', { defaultValue: 'Nueva solicitud de viaje' }),
         },
         trigger: null,
       }).catch(() => { /* best-effort: local notification */ });

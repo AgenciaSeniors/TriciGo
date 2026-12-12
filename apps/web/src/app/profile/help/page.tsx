@@ -28,7 +28,7 @@ export default function HelpPage() {
     },
     {
       question: t('help.q2_question', { defaultValue: '¿Cuáles son los métodos de pago?' }),
-      answer: t('help.q2_answer', { defaultValue: 'Aceptamos efectivo (CUP) y TriciCoin. Puedes comprar TriciCoin con tarjeta y elegir tu método preferido en tu perfil.' }),
+      answer: t('help.q2_answer', { defaultValue: 'Aceptamos efectivo y TriciCoin. Puedes comprar TriciCoin con tarjeta y elegir tu método preferido en tu perfil.' }),
     },
     {
       question: t('help.q3_question', { defaultValue: '¿Cómo cancelo un viaje?' }),
