@@ -18,7 +18,7 @@
     "required_body": "Você precisa permitir o acesso à sua localização para receber viagens. Ative a localização nas configurações do seu dispositivo.",
     "required_ok": "Entendi",
     "background_title": "Ficar online em segundo plano",
-    "background_body": "O TriciGo Motorista usa sua localização em segundo plano enquanto você está online, para que continue recebendo viagens e o passageiro possa ver você chegando em tempo real, mesmo com o app minimizado ou a tela apagada. Com a opção \"Sempre\" / \"Permitir o tempo todo\", sua conexão também pode se restabelecer sozinha se o sistema fechar o app.",
+    "background_body": "O TriciGo Motorista usa sua localização em segundo plano enquanto você está online, para que continue recebendo viagens e o passageiro possa ver você chegando em tempo real, mesmo com o app minimizado ou a tela apagada. Com a opção “Permitir o tempo todo”, sua conexão também pode se restabelecer sozinha se o sistema fechar o app.",
     "background_later": "Mais tarde",
     "background_allow": "Permitir"
   },
