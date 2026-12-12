@@ -11,7 +11,7 @@ const SLOW_MS = 15_000;
 const MAX_READS = FAST_READS + 72;
 
 /** The results after which another payment cannot be a second charge for the same recharge. */
-const SETTLED: readonly RechargeResult[] = ['credited', 'refunded', 'declined', 'closed'];
+const SETTLED: readonly RechargeResult[] = ['credited', 'refunded', 'canceled', 'declined', 'closed'];
 
 export interface RechargeStatus {
   result: RechargeResult;
@@ -34,7 +34,8 @@ export interface RechargeStatus {
  *
  * It stops on 'credited' and 'refunded', never on a decline: NETOPIA can send a
  * declined notice and the paid one later. After 20 minutes it asks again each
- * time the tab comes back to the front.
+ * time the tab comes back to the front, and a check() that does not end it
+ * starts the reads over.
  */
 export function useRechargeResult(intentId: string): RechargeStatus {
   const [result, setResult] = useState<RechargeResult>('processing');
@@ -43,6 +44,8 @@ export function useRechargeResult(intentId: string): RechargeStatus {
   const generation = useRef(0);
   const latestIntent = useRef(intentId);
   latestIntent.current = intentId;
+  // Starts the reads again; set by the effect of the intent on screen.
+  const resume = useRef<() => void>(() => {});
 
   useEffect(() => {
     setResult('processing');
@@ -71,10 +74,20 @@ export function useRechargeResult(intentId: string): RechargeStatus {
       if (!document.hidden) void read();
     };
 
+    // After check(): the webhook may still be crediting a paid payment, and the reads may have
+    // run out, so they start over.
+    resume.current = () => {
+      if (stopped) return;
+      reads = 0;
+      clearTimeout(timer);
+      timer = setTimeout(read, FAST_MS);
+    };
+
     void read();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       stopped = true;
+      resume.current = () => {};
       generation.current += 1;
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
@@ -91,6 +104,7 @@ export function useRechargeResult(intentId: string): RechargeStatus {
       setNotStarted(false);
       setResult(answer);
     }
+    if (answer !== 'credited' && answer !== 'refunded') resume.current();
     return answer;
   }, [intentId]);
 

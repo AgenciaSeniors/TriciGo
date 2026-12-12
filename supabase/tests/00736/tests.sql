@@ -17,12 +17,13 @@ INSERT INTO public.payment_intents (id, user_id, status, intent_type, created_at
   ('e0000000-0000-4000-8000-00000000000a', 'a0000000-0000-4000-8000-000000000001', 'failed', 'recharge', now() - interval '2 minutes', now() - interval '1 minute'),
   ('e0000000-0000-4000-8000-00000000000b', 'a0000000-0000-4000-8000-000000000001', 'failed', 'recharge', now() - interval '1 year', now() - interval '1 year');
 
--- Payments NETOPIA said had ended: 1 declined, 2 pending, 3 expired, 4 credited anyway, 5 refunded.
+-- Payments NETOPIA said had ended: 1 failed and canceled (4), 2 pending, 3 expired, 4 credited anyway,
+-- 5 refunded, 6 failed and expired (23).
 -- Dynamic, so that without the migration each one is a check that fails and not an error of this file.
 DO $t$
 DECLARE r record;
 BEGIN
-  FOR r IN SELECT * FROM (VALUES ('1', 'failed', 4), ('2', 'pending', 23), ('3', 'expired', 23), ('4', 'completed', 23), ('5', 'refunded', 4)) v(n, st, closed) LOOP
+  FOR r IN SELECT * FROM (VALUES ('1', 'failed', 4), ('2', 'pending', 23), ('3', 'expired', 23), ('4', 'completed', 23), ('5', 'refunded', 4), ('6', 'failed', 23)) v(n, st, closed) LOOP
     BEGIN
       EXECUTE format('INSERT INTO public.payment_intents (id, user_id, status, intent_type, provider_closed_at, provider_closed_status)
                       VALUES (%L, %L, %L, ''recharge'', now(), %s)',
@@ -73,7 +74,7 @@ FROM rehearsal.result_as('anon', '', 'e0000000-0000-4000-8000-00000000000b') g W
 -- T1c what NETOPIA said had ended. A credit or a refund that came later still wins.
 INSERT INTO rehearsal._t_fail
 SELECT format('T1c ended payment %s reads %s', t.n, t.want), 'got ' || coalesce(g.got, 'NULL')
-FROM (VALUES ('1', 'declined'), ('2', 'closed'), ('3', 'closed'), ('4', 'credited'), ('5', 'refunded')) t(n, want),
+FROM (VALUES ('1', 'canceled'), ('2', 'closed'), ('3', 'closed'), ('4', 'credited'), ('5', 'refunded'), ('6', 'declined')) t(n, want),
      LATERAL (SELECT rehearsal.result_as('anon', '', ('c0000000-0000-4000-8000-00000000000' || t.n)::uuid) AS got) g
 WHERE g.got IS DISTINCT FROM t.want;
 

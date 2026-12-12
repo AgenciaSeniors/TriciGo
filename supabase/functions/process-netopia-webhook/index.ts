@@ -538,14 +538,19 @@ Deno.serve(async (req) => {
         });
       }
 
-      // Persist NETOPIA's ntpID and card details before crediting.
+      // Persist NETOPIA's ntpID and card details before crediting. A notice without the card
+      // (check-netopia-payment's, when the status had none) leaves the stored card as it is.
+      const issuer = ipn.payment?.instrument?.issuer;
+      const panMasked = ipn.payment?.instrument?.panMasked;
+      const cardBrand = typeof issuer === 'string' && issuer ? issuer : null;
+      const cardLast4 = typeof panMasked === 'string' ? panMasked.slice(-4) || null : null;
       try {
         await supabase
           .from('payment_intents')
           .update({
             stripe_payment_intent_id: ntpId,
-            card_brand: ipn.payment?.instrument?.issuer ?? null,
-            card_last4: (ipn.payment?.instrument?.panMasked ?? '').slice(-4) || null,
+            ...(cardBrand ? { card_brand: cardBrand } : {}),
+            ...(cardLast4 ? { card_last4: cardLast4 } : {}),
             webhook_payload: ipnStored,
           })
           .eq('id', orderId);

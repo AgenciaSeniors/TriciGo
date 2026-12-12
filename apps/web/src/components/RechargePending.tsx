@@ -28,7 +28,7 @@ export function RechargePending({ intentId, recharge }: { intentId: string; rech
   const { phone } = useSupportPhone();
   const declined = recharge.result === 'confirming';
   const [canClose, setCanClose] = useState(false);
-  const [state, setState] = useState<'idle' | 'checking' | 'open' | 'unavailable'>('idle');
+  const [state, setState] = useState<'idle' | 'checking' | 'open' | 'unavailable' | 'unknown'>('idle');
   const [resting, setResting] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
@@ -53,7 +53,8 @@ export function RechargePending({ intentId, recharge }: { intentId: string; rech
     setResting(true);
     const answer = await recharge.check();
     if (!mounted.current) return;
-    setState(answer === 'unavailable' ? 'unavailable' : 'open');
+    // 'unknown': the server has no NETOPIA payment with this id (a Stripe one): NETOPIA cannot say it is open.
+    setState(answer === 'unavailable' || answer === 'unknown' ? answer : 'open');
     timer.current = setTimeout(() => setResting(false), AGAIN_MS);
   };
 
@@ -75,9 +76,9 @@ export function RechargePending({ intentId, recharge }: { intentId: string; rech
           {t(state === 'checking' ? 'recharge_check.checking' : declined ? 'recharge_check.retry' : 'recharge_check.left')}
         </button>
       )}
-      {(state === 'open' || state === 'unavailable') && (
+      {(state === 'open' || state === 'unavailable' || state === 'unknown') && (
         <p role="status" style={{ margin: 0, fontSize: '0.875rem', lineHeight: 1.5, color: 'var(--text-secondary)' }}>
-          {t(state === 'open' ? 'recharge_check.still_open' : 'recharge_check.unavailable')}
+          {t(state === 'open' ? 'recharge_check.still_open' : state === 'unknown' ? 'recharge_check.cannot_check' : 'recharge_check.unavailable')}
         </p>
       )}
       <p style={{ margin: 0, fontSize: '0.875rem', lineHeight: 1.5, color: 'var(--text-secondary)' }}>

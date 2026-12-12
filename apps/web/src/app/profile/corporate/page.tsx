@@ -341,7 +341,7 @@ export default function CorporatePage() {
         setRechargeSuccess(accountId);
         setRechargeAmount('');
       })().catch(() => { /* the balance shows on the next load */ });
-    } else if (returnResult === 'declined' || returnResult === 'closed' || returnResult === 'refunded') {
+    } else if (returnResult === 'canceled' || returnResult === 'declined' || returnResult === 'closed' || returnResult === 'refunded') {
       setError(t(`recharge.${returnResult}`));
     }
     return () => { cancelled = true; };

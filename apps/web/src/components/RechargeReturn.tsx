@@ -32,6 +32,7 @@ const ICONS = {
   processing: { color: '#d97706', paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'] },
   credited: { color: '#16a34a', paths: ['M20 6 9 17l-5-5'] },
   confirming: { color: '#d97706', paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'] },
+  canceled: { color: '#d97706', paths: ['M18 6 6 18', 'M6 6l12 12'] },
   declined: { color: '#dc2626', paths: ['M18 6 6 18', 'M6 6l12 12'] },
   closed: { color: '#d97706', paths: ['M18 6 6 18', 'M6 6l12 12'] },
   unconfirmed: { color: '#d97706', paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 8v5', 'M12 16h.01'] },

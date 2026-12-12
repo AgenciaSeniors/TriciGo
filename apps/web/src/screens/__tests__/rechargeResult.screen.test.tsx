@@ -97,6 +97,8 @@ describe.each([
     ['credited', 'Saldo acreditado', /el saldo ya está en tu cuenta/],
     ['confirming', 'Estamos confirmando el pago con el banco', /No pagues otra vez hasta ver el resultado/],
     ['declined', 'El banco no aprobó el pago', /Puedes intentarlo de nuevo desde la app/],
+    // A notice that failed it, and NETOPIA then said 4: the payer canceled, the bank declined nothing.
+    ['canceled', 'El pago se canceló', /No se cobró nada\. Puedes intentarlo de nuevo desde la app/],
     ['closed', 'Ese pago se cerró sin cobro', /Puedes hacer otra recarga desde la app/],
     ['unconfirmed', 'No llegó la confirmación del pago', /Si tu banco muestra el cargo/],
     ['refunded', 'El pago se devolvió', /Devolvimos esta recarga/],
@@ -185,6 +187,25 @@ describe('the result changes while the page is open', () => {
     await advance(0);
     expect(screenText()).toContain('Saldo acreditado');
   });
+
+  it('a check after the reads ran out starts them again, so a credit that takes a while still shows', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE_UA);
+    openAt(`/app/client/wallet?intent=${INTENT}`);
+    onResult(() => json('processing'));
+    await renderScreen(ClientReturn);
+    for (let i = 0; i < 25; i++) await advance(60_000);
+    const reads = () => backend.requests.filter((q) => q.path.includes('get_recharge_result')).length;
+    expect(reads()).toBe(112);
+    // NETOPIA says it was paid: the webhook credits in the background, the row is still in process.
+    onCheck('processing');
+    await press(getButton('Salí sin pagar'));
+    await advance(0);
+    expect(checks()).toHaveLength(1);
+    onResult(() => json('credited'));
+    await advance(3000);
+    expect(screenText()).toContain('Saldo acreditado');
+  });
 });
 
 describe('asking NETOPIA before paying again', () => {
@@ -221,7 +242,7 @@ describe('asking NETOPIA before paying again', () => {
     ['still open', 'confirming', 'El pago todavía no se cerró'],
     ['NETOPIA does not answer', 503, 'No pudimos consultar el pago ahora.'],
     ['asked too often', 429, 'No pudimos consultar el pago ahora.'],
-    ['a payment the server does not know', 'unknown', 'El pago todavía no se cerró'],
+    ['a payment the server does not know (Stripe)', 'unknown', 'Este pago no se puede consultar desde aquí.'],
   ])('a decline, %s: no form, and it says which of the two', async (_why, answer, text) => {
     allowClosing();
     onCheck(answer);
@@ -229,6 +250,8 @@ describe('asking NETOPIA before paying again', () => {
     const button = await waitFor(() => getButton('Quiero intentar de nuevo'));
     await press(button);
     await waitFor(() => expect(screenText()).toContain(text));
+    // NETOPIA was not asked about a payment it does not have: it cannot be said to be open.
+    if (answer === 'unknown') expect(screenText()).not.toContain('El pago todavía no se cerró');
     expect(form()).toBeNull();
     // The button itself aside, nothing says that it is fine to pay again.
     expect(screenText().replace('Quiero intentar de nuevo', '')).not.toMatch(PAY_AGAIN);

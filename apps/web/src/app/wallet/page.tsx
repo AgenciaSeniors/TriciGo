@@ -333,8 +333,8 @@ export default function WalletPage() {
       window.history.replaceState({}, '', '/wallet');
       setRechargeError(t('wallet.refunded_desc'));
       setRechargeStep('failed');
-    } else if (returnResult === 'closed') {
-      setRechargeError(t('recharge.closed'));
+    } else if (returnResult === 'closed' || returnResult === 'canceled') {
+      setRechargeError(t(`recharge.${returnResult}`));
       setRechargeStep('failed');
     } else if (returnResult === 'declined') {
       setRechargeError(t('wallet.failed_short', { defaultValue: 'El pago no pudo ser procesado' }));

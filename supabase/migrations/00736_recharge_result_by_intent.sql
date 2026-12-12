@@ -8,7 +8,8 @@
 -- get_recharge_result(p_intent_id) answers one word, and nothing else of the row:
 --   credited     the wallet was credited (completed)
 --   confirming   declined (failed), and NETOPIA has not said that it ended: the paid notice can still come
---   declined     declined, and NETOPIA said that it ended without a charge
+--   canceled     a notice that failed it, and NETOPIA said 4 (canceled): the payer canceled it
+--   declined     declined, and NETOPIA said that it ended without a charge (23)
 --   closed       no decline recorded, and NETOPIA said that it ended without a charge
 --   unconfirmed  no notice in 24 hours (expired by expire-stale-payment-intents)
 --   refunded     it was credited and then refunded
@@ -23,7 +24,7 @@
 -- A failed intent can still become completed: NETOPIA may send a declined notice and then the paid
 -- one, and process-netopia-webhook credits it however late it comes. It happened in production on
 -- 2026-05-23, 20 seconds apart, the only case on record. So time never turns a decline into a result:
--- a page that said "declined, try again" could invite a second charge. 'declined' and 'closed', the
+-- a page that said "declined, try again" could invite a second charge. 'canceled', 'declined' and 'closed', the
 -- answers after which a page offers to pay again, need NETOPIA to have said that the payment ended
 -- without a charge (status 4 or 23). check-netopia-payment asks it, and writes provider_closed_*.
 --
@@ -68,6 +69,7 @@ AS $fn$
   SELECT CASE
            WHEN pi.status = 'completed' THEN 'credited'
            WHEN pi.status = 'refunded' THEN 'refunded'
+           WHEN pi.status = 'failed' AND pi.provider_closed_status = 4 THEN 'canceled'
            WHEN pi.status = 'failed' AND pi.provider_closed_at IS NOT NULL THEN 'declined'
            WHEN pi.status = 'failed' THEN 'confirming'
            WHEN pi.status IN ('created', 'pending', 'expired') AND pi.provider_closed_at IS NOT NULL THEN 'closed'
@@ -80,7 +82,7 @@ AS $fn$
 $fn$;
 
 COMMENT ON FUNCTION public.get_recharge_result(uuid) IS
-  '00736 (TG-133): credited, refunded, confirming (declined, NETOPIA has not said it ended), declined (it ended), closed (no decline, it ended), unconfirmed (expired without a notice) or processing for one wallet recharge, by its random id. Open to anon on purpose (the provider sends the payer back without a session); returns nothing else of the row.';
+  '00736 (TG-133): credited, refunded, confirming (declined, NETOPIA has not said it ended), canceled (it ended in 4, canceled), declined (it ended), closed (no decline, it ended), unconfirmed (expired without a notice) or processing for one wallet recharge, by its random id. Open to anon on purpose (the provider sends the payer back without a session); returns nothing else of the row.';
 
 REVOKE ALL ON FUNCTION public.get_recharge_result(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_recharge_result(uuid) TO anon, authenticated, service_role;

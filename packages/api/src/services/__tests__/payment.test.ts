@@ -79,7 +79,7 @@ describe('paymentService', () => {
   describe('getRechargeResult', () => {
     const ID = 'e0000000-0000-4000-8000-000000000001';
 
-    it.each(['processing', 'credited', 'confirming', 'declined', 'closed', 'unconfirmed', 'refunded'])('passes on %s', async (result) => {
+    it.each(['processing', 'credited', 'confirming', 'canceled', 'declined', 'closed', 'unconfirmed', 'refunded'])('passes on %s', async (result) => {
       mockRpc.mockResolvedValue({ data: result, error: null });
       expect(await paymentService.getRechargeResult(ID)).toBe(result);
       expect(mockRpc).toHaveBeenCalledWith('get_recharge_result', { p_intent_id: ID });

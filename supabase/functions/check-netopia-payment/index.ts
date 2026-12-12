@@ -175,7 +175,13 @@ Deno.serve(async (req) => {
       const credit = fetch(`${supabaseUrl}/functions/v1/process-netopia-webhook`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ order: { orderID: intentId }, payment: { ntpID: ntpId, status: asked.status } }),
+        // The amount, currency and card as NETOPIA's status gave them: the credit compares the
+        // amount with the intent only when it has one, and the receipt shows the card. The real
+        // notice that arrives later finds the intent completed and is skipped.
+        body: JSON.stringify({
+          order: { orderID: intentId },
+          payment: { ...asked.details, ntpID: ntpId, status: asked.status },
+        }),
       })
         .then((r) => {
           if (!r.ok) console.error(`[check-netopia] the webhook answered ${r.status} for the paid intent ${intentId}`);

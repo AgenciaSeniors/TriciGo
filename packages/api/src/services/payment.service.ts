@@ -82,11 +82,12 @@ export function isCardRegionRefusal(err: unknown): err is CardRegionRefusal {
 }
 
 /**
- * The words of get_recharge_result (00736). 'declined' and 'closed' mean that NETOPIA said the
- * payment ended without a charge, and only after them may a page offer to pay again. After
+ * The words of get_recharge_result (00736). 'canceled' (the payer canceled), 'declined' and 'closed'
+ * mean that NETOPIA said the payment ended without a charge, and only after them may a page offer to
+ * pay again. After
  * 'confirming' (a decline), 'processing' and 'unconfirmed' the paid notice can still come.
  */
-const RECHARGE_RESULTS = ['processing', 'credited', 'confirming', 'declined', 'closed', 'unconfirmed', 'refunded'] as const;
+const RECHARGE_RESULTS = ['processing', 'credited', 'confirming', 'canceled', 'declined', 'closed', 'unconfirmed', 'refunded'] as const;
 export type RechargeResult = (typeof RECHARGE_RESULTS)[number];
 
 /**

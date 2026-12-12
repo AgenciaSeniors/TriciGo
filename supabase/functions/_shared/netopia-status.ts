@@ -18,6 +18,13 @@ export interface NetopiaStatusAnswer {
   httpStatus?: number;
   /** The answer names another order. */
   orderMismatch?: true;
+  /**
+   * payment.amount, payment.currency and payment.instrument as NETOPIA sent them, when it did.
+   * check-netopia-payment passes them on to the webhook: without the amount,
+   * process_recharge_payment skips its amount check, and without the instrument the receipt
+   * has no card.
+   */
+  details?: { amount?: unknown; currency?: unknown; instrument?: unknown };
 }
 
 /**
@@ -110,7 +117,11 @@ export async function requeryNetopiaStatus(args: {
     }
 
     const text = await resp.text();
-    let parsed: { order?: { orderID?: unknown }; payment?: { status?: number }; error?: { code?: string; message?: string } } = {};
+    let parsed: {
+      order?: { orderID?: unknown };
+      payment?: { status?: number; amount?: unknown; currency?: unknown; instrument?: unknown };
+      error?: { code?: string; message?: string };
+    } = {};
     try {
       parsed = text ? JSON.parse(text) : {};
     } catch {
@@ -136,7 +147,18 @@ export async function requeryNetopiaStatus(args: {
       const errInfo = parsed?.error?.code ?? parsed?.error?.message ?? 'none';
       return { status: null, confirmedPaid: false, reason: `no payment.status (HTTP ${resp.status}, error=${errInfo})`, httpStatus: resp.status };
     }
-    return { status: st, confirmedPaid: st === 3 || st === 5, reason: 'ok', httpStatus: resp.status, ...(orderMismatch ? { orderMismatch } : {}) };
+    const details: NonNullable<NetopiaStatusAnswer['details']> = {};
+    for (const key of ['amount', 'currency', 'instrument'] as const) {
+      if (parsed.payment?.[key] !== undefined) details[key] = parsed.payment[key];
+    }
+    return {
+      status: st,
+      confirmedPaid: st === 3 || st === 5,
+      reason: 'ok',
+      httpStatus: resp.status,
+      ...(orderMismatch ? { orderMismatch } : {}),
+      ...(Object.keys(details).length ? { details } : {}),
+    };
   } catch (err) {
     return { status: null, confirmedPaid: false, reason: `status re-query error: ${String((err as Error)?.message ?? err)}` };
   }

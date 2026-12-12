@@ -29,7 +29,7 @@ const db = vi.hoisted(() => ({
 function resultOf(r: Row): string {
   if (r.status === 'completed') return 'credited';
   if (r.status === 'refunded') return 'refunded';
-  if (r.status === 'failed') return r.provider_closed_at ? 'declined' : 'confirming';
+  if (r.status === 'failed') return r.provider_closed_status === 4 ? 'canceled' : r.provider_closed_at ? 'declined' : 'confirming';
   if (r.provider_closed_at && ['created', 'pending', 'expired'].includes(String(r.status))) return 'closed';
   return r.status === 'expired' ? 'unconfirmed' : 'processing';
 }
@@ -84,7 +84,7 @@ const env: Record<string, string> = {
 };
 
 /** NETOPIA's answers to the status call, in order; the last one repeats. */
-let statuses: (number | 'timeout' | 'html' | 'none' | { status: number; orderID: string })[];
+let statuses: (number | 'timeout' | 'html' | 'none' | { status: number; orderID: string } | { payment: Record<string, unknown> })[];
 /** What happens to our row while NETOPIA answers the first status call. */
 let meanwhile: (() => void) | null;
 let expire: () => Response | Promise<Response>;
@@ -102,6 +102,7 @@ const net = vi.fn(async (input: unknown, init?: RequestInit) => {
     if (next === 'timeout') throw new DOMException('timed out', 'TimeoutError');
     if (next === 'html') return new Response('<html>502</html>', { status: 502 });
     if (next === 'none') return new Response('{"error":{"code":"99"}}', { status: 200 });
+    if (typeof next === 'object' && 'payment' in next) return new Response(JSON.stringify({ payment: next.payment }));
     if (typeof next === 'object') return new Response(JSON.stringify({ order: { orderID: next.orderID }, payment: { status: next.status } }));
     return new Response(JSON.stringify({ payment: { status: next } }));
   }
@@ -159,7 +160,7 @@ describe('what each NETOPIA status allows', () => {
     statuses = [status];
     const { status: http, body } = await check();
     expect(http).toBe(200);
-    expect(body).toEqual({ result: ENDED.includes(status) ? 'declined' : CHARGED.includes(status) ? 'credited' : 'confirming' });
+    expect(body).toEqual({ result: status === 4 ? 'canceled' : ENDED.includes(status) ? 'declined' : CHARGED.includes(status) ? 'credited' : 'confirming' });
     expect(db.row!.provider_closed_status).toBe(ENDED.includes(status) ? status : null);
     expect(called('process-netopia-webhook')).toHaveLength(CHARGED.includes(status) ? 1 : 0);
     expect(called('/operation/expire')).toHaveLength(0);
@@ -194,6 +195,18 @@ describe('a charged payment', () => {
     expect(called('process-netopia-webhook')[0]!.body).toEqual({ order: { orderID: ID }, payment: { ntpID: NTP, status: 3 } });
     expect(db.rpcs).toEqual(['get_recharge_result']);
     expect(db.updates).toBe(0);
+  });
+
+  it('passes on the amount, currency and card of the status as they come', async () => {
+    // Without the amount, process_recharge_payment skips its amount check (CC-03), and the real
+    // notice that arrives later is skipped as a repeat: the receipt would have no card.
+    const instrument = { panMasked: '9****1234', issuer: 'VISA', panCategory: 'DEBIT' };
+    statuses = [{ payment: { status: 5, amount: 20.6, currency: 'USD', instrument, ntpID: 'not-ours' } }];
+    await check();
+    expect(called('process-netopia-webhook')[0]!.body).toEqual({
+      order: { orderID: ID },
+      payment: { ntpID: NTP, status: 5, amount: 20.6, currency: 'USD', instrument },
+    });
   });
 
   it('stays without a result when the webhook refuses it', async () => {
