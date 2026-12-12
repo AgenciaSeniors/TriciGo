@@ -5,20 +5,23 @@
 // send-email with the user's session; send-email takes only the service key, so every press
 // got a 401, the client swallowed it and the screen said "sent".
 //
-// Contract: POST { ride_id } with the user's session (verify_jwt = true).
+// Contract: POST { ride_id, role?: 'rider' | 'driver' } with the user's session (verify_jwt = true).
 //   - Only the rider (rides.customer_id) or the driver (driver_profiles.user_id of
 //     rides.driver_id) of the ride may ask, and only for a ride that was charged: completed, or
 //     disputed (a completed ride under review; its fare was charged when it completed).
 //   - The receipt goes to the CALLER's proven address (mailable_user_emails, 00635). Nothing in
 //     the request picks the recipient or the content: the data is built in the database by
-//     _ride_receipt_email_data (00751), the same data the automatic receipt trigger sends.
+//     _ride_receipt_email_data (rider) or _ride_driver_receipt_email_data (driver), in 00751.
+//   - Without role, prefer rider if the caller is customer_id; otherwise use driver. An explicit
+//     role must belong to the caller on this ride (404 ride_not_found otherwise). The driver
+//     gets ride_driver_receipt with the final snapshot commission, tip and net, matching the PDF.
 //   - Limits, counted after the session check and before any work: 5 an hour per user and 10 an
 //     hour per client IP. send-email does not count calls that carry the service key (#1097),
 //     so a relay like this one has to put its own brake.
 //   - { sent: true } only when send-email answered 2xx with success: true. Anything else is
 //     { sent: false, error } with a non-2xx status, so the screen never says "sent" by mistake.
 //
-// Error codes: unauthorized (401), invalid_ride_id (400), ride_not_found (404, also for a ride
+// Error codes: unauthorized (401), invalid_ride_id (400), invalid_role (400), ride_not_found (404, also for a ride
 // the caller is not part of, so the answer does not reveal that the ride exists),
 // ride_not_finished (409), no_proven_email (409), rate_limited (429), send_failed (502),
 // internal (500).
@@ -88,12 +91,19 @@ Deno.serve(async (req) => {
     }
 
     let rideId: unknown;
+    let requestedRole: unknown;
     try {
-      rideId = ((await req.json()) as { ride_id?: unknown })?.ride_id;
+      const body = (await req.json()) as { ride_id?: unknown; role?: unknown } | null;
+      rideId = body?.ride_id;
+      requestedRole = body?.role;
     } catch {
       rideId = undefined;
     }
     if (typeof rideId !== 'string' || !UUID_RE.test(rideId)) return fail(req, 'invalid_ride_id', 400);
+
+    if (requestedRole !== undefined && requestedRole !== 'rider' && requestedRole !== 'driver') {
+      return fail(req, 'invalid_role', 400);
+    }
 
     const admin = createClient(supabaseUrl, serviceKey);
 
@@ -108,8 +118,10 @@ Deno.serve(async (req) => {
     }
     if (!ride) return fail(req, 'ride_not_found', 404);
 
-    let isParty = ride.customer_id === user.id;
-    if (!isParty && ride.driver_id) {
+    const isRider = ride.customer_id === user.id;
+    const role = requestedRole ?? (isRider ? 'rider' : 'driver');
+    let isParty = role === 'rider' && isRider;
+    if (role === 'driver' && ride.driver_id) {
       const { data: driver, error: driverErr } = await admin
         .from('driver_profiles')
         .select('user_id')
@@ -129,7 +141,7 @@ Deno.serve(async (req) => {
     const email = await fetchMailableEmail(admin, user.id);
     if (!email) return fail(req, 'no_proven_email', 409);
 
-    const { data: receipt, error: dataErr } = await admin.rpc('_ride_receipt_email_data', {
+    const { data: receipt, error: dataErr } = await admin.rpc(role === 'driver' ? '_ride_driver_receipt_email_data' : '_ride_receipt_email_data', {
       p_ride_id: rideId,
     });
     if (dataErr || !receipt || typeof receipt !== 'object') {
@@ -147,9 +159,9 @@ Deno.serve(async (req) => {
           apikey: serviceKey,
         },
         body: JSON.stringify({
-          template: 'ride_receipt',
+          template: role === 'driver' ? 'ride_driver_receipt' : 'ride_receipt',
           recipient_email: email,
-          subject: 'Tu recibo de viaje TriciGo',
+          subject: role === 'driver' ? 'Tu comprobante de ingreso TriciGo' : 'Tu recibo de viaje TriciGo',
           locale: 'es',
           data: receipt,
         }),

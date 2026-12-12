@@ -64,6 +64,12 @@ describe('notificationService.sendRideReceipt', () => {
     expect(JSON.parse(String(init.body))).toEqual({ ride_id: RIDE });
   });
 
+  it.each(['driver', 'rider'] as const)('sends an explicit %s role', async (role) => {
+    respond(200, { sent: true });
+    await notificationService.sendRideReceipt(RIDE, role);
+    expect(JSON.parse(String(answer.mock.calls[0]![1].body))).toEqual({ ride_id: RIDE, role });
+  });
+
   it.each([
     [409, 'no_proven_email', 'no_proven_email'],
     [429, 'rate_limited', 'rate_limited'],

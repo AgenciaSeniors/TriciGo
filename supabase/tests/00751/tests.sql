@@ -102,3 +102,105 @@ BEGIN
   END IF;
 END
 $t$;
+
+-- Driver receipt: values match getReceiptData(ride, 'driver'), independently of rider data.
+UPDATE public.rides SET tip_amount = 100 WHERE id = 'b0000000-0000-4000-8000-000000000001';
+UPDATE public.ride_pricing_snapshots SET commission_rate = 0.15, commission_amount = 360
+WHERE snapshot_type = 'final';
+-- An estimate must never supply a driver commission.
+UPDATE public.ride_pricing_snapshots SET commission_rate = 0.9, commission_amount = 999
+WHERE snapshot_type = 'estimate';
+INSERT INTO public.ride_waypoints (ride_id, address, sort_order) VALUES
+  ('b0000000-0000-4000-8000-000000000001', 'Second stop', 2),
+  ('b0000000-0000-4000-8000-000000000001', 'First stop', 1),
+  ('b0000000-0000-4000-8000-000000000001', '   ', 3),
+  ('b0000000-0000-4000-8000-000000000001', NULL, 4);
+
+DO $t$
+DECLARE
+  v_built jsonb;
+BEGIN
+  IF to_regprocedure('public._ride_driver_receipt_email_data(uuid)') IS NULL THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D1 migration creates driver receipt function', NULL);
+    RETURN;
+  END IF;
+  v_built := public._ride_driver_receipt_email_data('b0000000-0000-4000-8000-000000000001');
+  IF v_built IS NULL OR NOT v_built @> '{"gross_fare":2400,"commission_rate":0.15,"commission_amount":360,"tip_amount":100,"net_earnings":2140,
+                      "stops":["First stop","Second stop"],"distance_km":5.123,"duration_minutes":18.5166666666666667,
+                      "pickup_address":"Calle 23 e/ L y M","dropoff_address":"Hotel Nacional",
+                      "service_type":"moto_standard","payment_method":"cash"}'::jsonb
+     OR v_built->'stops' <> '["First stop","Second stop"]'::jsonb
+     OR v_built ? 'passenger_name' OR v_built ? 'customer_name'
+     OR v_built->'completed_at' IS DISTINCT FROM
+        (SELECT to_jsonb(completed_at) FROM public.rides WHERE id = 'b0000000-0000-4000-8000-000000000001')
+     OR v_built->'created_at' IS DISTINCT FROM
+        (SELECT to_jsonb(created_at) FROM public.rides WHERE id = 'b0000000-0000-4000-8000-000000000001') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D2 final snapshot and ordered route match driver PDF', v_built::text);
+  END IF;
+  -- No final snapshot: zero commission even if an estimate has a commission.
+  UPDATE public.rides SET final_fare_cup = 2400, tip_amount = 100 WHERE id = 'b0000000-0000-4000-8000-000000000003';
+  v_built := public._ride_driver_receipt_email_data('b0000000-0000-4000-8000-000000000003');
+  IF v_built IS NULL OR NOT v_built @> '{"gross_fare":2400,"commission_rate":0,"commission_amount":0,"tip_amount":100,"net_earnings":2500,
+                      "stops":[],"distance_km":3}'::jsonb
+     OR (v_built->>'duration_minutes')::numeric IS DISTINCT FROM 640 / 60.0 THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D3 no final snapshot, estimate distance and actual duration', v_built::text);
+  END IF;
+  UPDATE public.rides SET final_fare_cup = 2405 WHERE id = 'b0000000-0000-4000-8000-000000000001';
+  UPDATE public.ride_pricing_snapshots SET commission_rate = 0.1, commission_amount = NULL WHERE snapshot_type = 'final';
+  v_built := public._ride_driver_receipt_email_data('b0000000-0000-4000-8000-000000000001');
+  IF v_built IS NULL OR NOT v_built @> '{"gross_fare":2405,"commission_amount":241,"net_earnings":2264}'::jsonb THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D4 null commission rounds halves up like Math.round', v_built::text);
+  END IF;
+  v_built := public._ride_driver_receipt_email_data('b0000000-0000-4000-8000-000000000002');
+  IF v_built IS NULL OR NOT v_built @> '{"distance_km":0,"duration_minutes":0,"tip_amount":0,"stops":[]}'::jsonb THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D5 missing measurements and tip default to zero', v_built::text);
+  END IF;
+  IF public._ride_driver_receipt_email_data('b0000000-0000-4000-8000-0000000000ff') IS NOT NULL THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D6 unknown ride returns NULL', NULL);
+  END IF;
+  IF has_function_privilege('anon', 'public._ride_driver_receipt_email_data(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._ride_driver_receipt_email_data(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public._ride_driver_receipt_email_data(uuid)', 'EXECUTE') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D7 only service_role can execute driver receipt', NULL);
+  END IF;
+  IF (SELECT prosecdef AND proconfig @> ARRAY['search_path=public, pg_catalog']
+      FROM pg_proc WHERE oid = 'public._ride_driver_receipt_email_data(uuid)'::regprocedure) IS DISTINCT FROM true THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D8 driver receipt is SECURITY DEFINER with fixed search_path', NULL);
+  END IF;
+END
+$t$;
+
+SET ROLE anon;
+DO $t$
+BEGIN
+  IF to_regprocedure('public._ride_driver_receipt_email_data(uuid)') IS NULL THEN RETURN; END IF;
+  BEGIN
+    PERFORM public._ride_driver_receipt_email_data('b0000000-0000-4000-8000-000000000001');
+    INSERT INTO rehearsal._t_fail VALUES ('D9 anon execution must be denied', NULL);
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END
+$t$;
+RESET ROLE;
+SET ROLE authenticated;
+DO $t$
+BEGIN
+  IF to_regprocedure('public._ride_driver_receipt_email_data(uuid)') IS NULL THEN RETURN; END IF;
+  BEGIN
+    PERFORM public._ride_driver_receipt_email_data('b0000000-0000-4000-8000-000000000001');
+    INSERT INTO rehearsal._t_fail VALUES ('D10 authenticated execution must be denied', NULL);
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END
+$t$;
+RESET ROLE;
+SET ROLE service_role;
+DO $t$
+BEGIN
+  IF to_regprocedure('public._ride_driver_receipt_email_data(uuid)') IS NULL THEN RETURN; END IF;
+  IF public._ride_driver_receipt_email_data('b0000000-0000-4000-8000-000000000001')->>'commission_amount' IS DISTINCT FROM '241' THEN
+    INSERT INTO rehearsal._t_fail VALUES ('D11 service_role can read the driver receipt', NULL);
+  END IF;
+END
+$t$;
+RESET ROLE;

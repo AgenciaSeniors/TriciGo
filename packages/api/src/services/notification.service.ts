@@ -518,7 +518,8 @@ export const notificationService = {
 
   /**
    * The "Email receipt" button (TG-3): asks the send-ride-receipt Edge Function to
-   * mail this ride's receipt to the signed-in user's proven address. The function
+   * mail this ride's receipt to the signed-in user's proven address. An optional
+   * role selects the rider receipt or driver income statement; the server checks it. The function
    * checks that the caller is the rider or the driver of a completed ride.
    *
    * Resolves only when the receipt went out. Otherwise throws an AppError whose
@@ -527,11 +528,13 @@ export const notificationService = {
    * `internal`), or `network` when the function could not be reached.
    * Use rideReceiptErrorReason() to pick the message.
    */
-  async sendRideReceipt(rideId: string): Promise<void> {
+  async sendRideReceipt(rideId: string, role?: 'driver' | 'rider'): Promise<void> {
     const supabase = getSupabaseClient();
     let result: Awaited<ReturnType<typeof supabase.functions.invoke>>;
     try {
-      result = await supabase.functions.invoke('send-ride-receipt', { body: { ride_id: rideId } });
+      result = await supabase.functions.invoke('send-ride-receipt', {
+        body: { ride_id: rideId, ...(role !== undefined ? { role } : {}) },
+      });
     } catch {
       // supabase-js can reject with the fetch error itself when nothing answered.
       throw new AppError('Ride receipt: the function could not be reached', 'network', 0);

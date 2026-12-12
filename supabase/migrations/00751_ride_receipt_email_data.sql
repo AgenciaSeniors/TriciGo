@@ -108,3 +108,75 @@ BEGIN
   END IF;
 END
 $check$;
+
+-- Driver income statement, requested explicitly from the driver app. Match the driver PDF's
+-- final snapshot, rounding and tip arithmetic; no passenger identity leaves the database.
+CREATE OR REPLACE FUNCTION public._ride_driver_receipt_email_data(p_ride_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  r public.rides%ROWTYPE;
+  v_rate numeric;
+  v_commission numeric;
+  v_tip numeric;
+  v_stops jsonb;
+BEGIN
+  SELECT * INTO r FROM rides WHERE id = p_ride_id;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT commission_rate, commission_amount INTO v_rate, v_commission
+  FROM ride_pricing_snapshots
+  WHERE ride_id = r.id AND snapshot_type = 'final';
+  v_rate := COALESCE(v_rate, 0);
+  v_commission := COALESCE(v_commission, ROUND(r.final_fare_cup * v_rate));
+  v_tip := COALESCE(r.tip_amount, 0);
+
+  SELECT COALESCE(jsonb_agg(address ORDER BY sort_order), '[]'::jsonb) INTO v_stops
+  FROM ride_waypoints
+  WHERE ride_id = r.id AND address IS NOT NULL AND btrim(address) <> '';
+
+  RETURN jsonb_build_object(
+    'completed_at', r.completed_at,
+    'created_at', r.created_at,
+    'pickup_address', r.pickup_address,
+    'dropoff_address', r.dropoff_address,
+    'stops', v_stops,
+    'service_type', r.service_type,
+    'payment_method', r.payment_method,
+    'distance_km', COALESCE(r.actual_distance_m, r.estimated_distance_m, 0) / 1000.0,
+    'duration_minutes', COALESCE(r.actual_duration_s, r.estimated_duration_s, 0) / 60.0,
+    'gross_fare', r.final_fare_cup,
+    'commission_rate', v_rate,
+    'commission_amount', v_commission,
+    'tip_amount', v_tip,
+    'net_earnings', r.final_fare_cup - v_commission + v_tip
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._ride_driver_receipt_email_data(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._ride_driver_receipt_email_data(uuid) TO service_role;
+
+COMMENT ON FUNCTION public._ride_driver_receipt_email_data(uuid) IS
+  '00751: driver income statement data, matching the driver PDF. Used only by send-ride-receipt; service_role only.';
+
+DO $check$
+BEGIN
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public._ride_driver_receipt_email_data(uuid)'::regprocedure) THEN
+    RAISE EXCEPTION '00751: _ride_driver_receipt_email_data is not SECURITY DEFINER';
+  END IF;
+  IF has_function_privilege('anon', 'public._ride_driver_receipt_email_data(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._ride_driver_receipt_email_data(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '00751: a client can run _ride_driver_receipt_email_data';
+  END IF;
+  IF NOT has_function_privilege('service_role', 'public._ride_driver_receipt_email_data(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '00751: service_role cannot run _ride_driver_receipt_email_data';
+  END IF;
+END
+$check$;

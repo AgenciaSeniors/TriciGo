@@ -45,6 +45,7 @@ CREATE TABLE public.rides (
   actual_duration_s integer,
   estimated_fare_cup integer,
   final_fare_cup integer,
+  tip_amount integer,
   created_at timestamptz NOT NULL DEFAULT now(),
   completed_at timestamptz
 );
@@ -55,7 +56,12 @@ CREATE TABLE public.ride_pricing_snapshots (
   base_fare numeric, per_km_rate numeric, per_minute_rate numeric,
   distance_m integer, duration_s integer, surge_multiplier numeric,
   subtotal numeric, total numeric,
+  commission_rate numeric, commission_amount numeric,
   created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE public.ride_waypoints (
+  ride_id uuid REFERENCES public.rides (id), address text, sort_order integer
 );
 
 CREATE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE sql AS $$ SELECT 'sb_secret_rehearsal' $$;

@@ -19,6 +19,7 @@ const db = vi.hoisted(() => ({
   drivers: [] as { id: string; user_id: string }[],
   mailable: new Map<string, string>(),
   receipt: { pickup_address: 'Capitolio', final_fare: 2400 } as Record<string, unknown> | null,
+  driverReceipt: { gross_fare: 2400, commission_rate: 0.15, commission_amount: 360, tip_amount: 100, net_earnings: 2140 },
   rpcCalls: [] as { fn: string; args: unknown }[],
 }));
 
@@ -58,6 +59,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
             error: null,
           };
         }
+        if (fn === '_ride_driver_receipt_email_data') return { data: db.driverReceipt, error: null };
         if (fn === '_ride_receipt_email_data') return { data: db.receipt, error: null };
         return { data: null, error: { message: `unknown rpc ${fn}` } };
       },
@@ -155,7 +157,37 @@ describe('send-ride-receipt', () => {
     db.user = { id: DRIVER_USER };
     const res = await handler(ask());
     expect(res.status).toBe(200);
-    expect(relayed().body.recipient_email).toBe('driver@example.com');
+    expect(relayed().body).toMatchObject({
+      template: 'ride_driver_receipt', recipient_email: 'driver@example.com',
+      subject: 'Tu comprobante de ingreso TriciGo', data: db.driverReceipt,
+    });
+    expect(db.rpcCalls).toContainEqual({ fn: '_ride_driver_receipt_email_data', args: { p_ride_id: RIDE } });
+    expect(db.rpcCalls.some((c) => c.fn === '_ride_receipt_email_data')).toBe(false);
+  });
+
+  it.each([
+    [undefined, 'ride_receipt'], ['driver', 'ride_driver_receipt'], ['rider', 'ride_receipt'],
+  ])('a caller with both roles requests %s and gets %s', async (role, template) => {
+    db.drivers[0].user_id = RIDER;
+    const res = await handler(ask({ ride_id: RIDE, ...(role ? { role } : {}) }));
+    expect(res.status).toBe(200);
+    expect(relayed().body).toMatchObject({ template, recipient_email: 'rider@example.com' });
+  });
+
+  it.each([['driver', RIDER], ['rider', DRIVER_USER]])('refuses role %s for the other party', async (role, id) => {
+    db.user = { id };
+    const res = await handler(ask({ ride_id: RIDE, role }));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ sent: false, error: 'ride_not_found' });
+    expect(relay).not.toHaveBeenCalled();
+    expect(db.rpcCalls).toEqual([]);
+  });
+
+  it.each(['x', null, 1, {}, []].map((role) => [role]))('refuses invalid role %j', async (role) => {
+    const res = await handler(ask({ ride_id: RIDE, role }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ sent: false, error: 'invalid_role' });
+    expect(relay).not.toHaveBeenCalled();
   });
 
   it('accepts a disputed ride (completed, under review)', async () => {
