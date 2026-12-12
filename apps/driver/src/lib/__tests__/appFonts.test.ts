@@ -116,6 +116,14 @@ describe('TG-104: the driver loads the fonts the shared components ask for', () 
 
     const fonts = read('apps/driver/src/lib/appFonts.ts');
     expect(fonts).toMatch(/const \[loaded, error\] = useFonts\(APP_FONTS\);/);
-    expect(fonts).toMatch(/return useFontGate\(loaded, error, /);
+    expect(fonts).toMatch(/return useFontGate\(loaded, error, FONT_GATE_HANDLERS\);/);
+  });
+
+  it('a slow load reaches Sentry: the gate hands its timeout to fontLoadReport', () => {
+    // Without these, the gate opened with the system font and nobody learned it.
+    const fonts = read('apps/driver/src/lib/appFonts.ts');
+    expect(fonts).toMatch(/onError: \(error\) => Sentry\.captureException\(error\)/);
+    expect(fonts).toMatch(/onTimeout: reportFontsTimedOut,/);
+    expect(fonts).toMatch(/onLateSettle: reportFontsSettledLate,/);
   });
 });

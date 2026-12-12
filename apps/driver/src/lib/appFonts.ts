@@ -15,7 +15,8 @@ import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono/400R
 import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono/500Medium';
 import { JetBrainsMono_600SemiBold } from '@expo-google-fonts/jetbrains-mono/600SemiBold';
 import { Sentry } from '@/lib/sentry';
-import { useFontGate } from '@/hooks/useFontGate';
+import { useFontGate, type FontGateHandlers } from '@/hooks/useFontGate';
+import { reportFontsSettledLate, reportFontsTimedOut } from '@/lib/fontLoadReport';
 
 /**
  * The fonts the driver app loads at start. Inter is the driver's text font.
@@ -42,10 +43,16 @@ export const APP_FONTS = {
   JetBrainsMono_600SemiBold,
 };
 
-const reportFontError = (error: Error) => Sentry.captureException(error);
+// A failed font goes to Sentry as an error; a slow load, as a warning with its
+// load time (fontLoadReport.ts: once per start, once per phone per day).
+const FONT_GATE_HANDLERS: FontGateHandlers = {
+  onError: (error) => Sentry.captureException(error),
+  onTimeout: reportFontsTimedOut,
+  onLateSettle: reportFontsSettledLate,
+};
 
 /** True once the fonts loaded, one failed, or they took too long (see useFontGate). */
 export function useAppFonts(): boolean {
   const [loaded, error] = useFonts(APP_FONTS);
-  return useFontGate(loaded, error, reportFontError);
+  return useFontGate(loaded, error, FONT_GATE_HANDLERS);
 }
