@@ -148,6 +148,8 @@
     "incidents_body": "Nobody has taken them yet",
     "pending_drivers": "Drivers to approve",
     "pending_drivers_body": "Awaiting approval",
+    "vehicles": "Vehicles to review",
+    "vehicles_body": "Waiting for a review or a plate check",
     "tickets": "Support tickets",
     "tickets_body": "Open, with no answer",
     "businesses": "Businesses and fleets",

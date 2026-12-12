@@ -148,6 +148,8 @@
     "incidents_body": "Ninguém os assumiu ainda",
     "pending_drivers": "Motoristas a aprovar",
     "pending_drivers_body": "Aguardando aprovação",
+    "vehicles": "Veículos para revisar",
+    "vehicles_body": "Aguardam revisão ou confirmação da placa",
     "tickets": "Tickets de suporte",
     "tickets_body": "Abertos, sem resposta",
     "businesses": "Empresas e frotas",

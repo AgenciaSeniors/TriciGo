@@ -64,7 +64,7 @@ beforeEach(() => {
   vi.spyOn(backend.client, 'removeChannel').mockImplementation(async () => 'ok');
   panel.role = 'admin';
   nav.path = '/';
-  rpcs = { get_admin_dashboard_metrics: [METRICS] };
+  rpcs = { get_admin_dashboard_metrics: [METRICS], ops_vehicles_to_review: 4 };
   rows = {};
   backend.onPath('/rest/v1/', (req) => {
     const name = req.path.replace(/^\/rest\/v1\//, '').split('?')[0]!;
@@ -115,6 +115,7 @@ describe('the panel home', () => {
     expect(linkText('/support')).toContain('6');
     expect(linkText('/businesses?status=pending')).toContain('14');
     expect(linkText('/pois/submissions')).toContain('7');
+    expect(linkText('/vehicle-review')).toContain('4');
   });
 
   it('lists who sent the request, and keeps the unfinished sign-ups apart', async () => {
@@ -174,9 +175,10 @@ describe('the bell', () => {
   it('adds up the queues and links each one', async () => {
     await show(NotificationBell);
     await press(getButton('Novedades'));
-    // 2 incidents + 5 drivers + 6 tickets + 14 businesses + 7 places.
-    await waitFor(() => expect(screenText()).toContain('34'), PATIENCE_MS);
+    // 2 incidents + 5 drivers + 4 vehicles + 6 tickets + 14 businesses + 7 places.
+    await waitFor(() => expect(screenText()).toContain('38'), PATIENCE_MS);
     expect(linkText('/drivers?status=under_review')).toBe('Conductores por aprobarEsperan aprobación5');
+    expect(linkText('/vehicle-review')).toBe('Vehículos por revisarEsperan revisión o confirmar la chapa4');
     expect(linkText('/support')).toContain('6');
     expect(linkText('/businesses?status=pending')).toContain('14');
     expect(linkText('/pois/submissions')).toContain('7');
@@ -187,16 +189,37 @@ describe('the bell', () => {
     panel.role = 'operator';
     await show(NotificationBell);
     await press(getButton('Novedades'));
-    await waitFor(() => expect(screenText()).toContain('27'), PATIENCE_MS);
+    // The operator reviews vehicles (00745), so they count for him.
+    await waitFor(() => expect(screenText()).toContain('31'), PATIENCE_MS);
     expect(link('/pois/submissions')).toBeNull();
+    expect(linkText('/vehicle-review')).toContain('4');
+  });
+
+  it('gives marketing no vehicle queue (the server answers null and the page is not theirs)', async () => {
+    panel.role = 'marketing';
+    rpcs.ops_vehicles_to_review = null;
+    await show(NotificationBell);
+    await press(getButton('Novedades'));
+    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('ops_vehicles_to_review'))).toBe(true), PATIENCE_MS);
+    expect(link('/vehicle-review')).toBeNull();
   });
 
   const EMPTY = Object.fromEntries(Object.keys(METRICS).map((key) => [key, 0]));
   it('says there is nothing new only when every queue was read', async () => {
     rpcs.get_admin_dashboard_metrics = [EMPTY];
+    rpcs.ops_vehicles_to_review = 0;
     await show(NotificationBell);
     await press(getButton('Novedades'));
     await waitFor(() => expect(screenText()).toContain('Sin novedades'), PATIENCE_MS);
+  });
+
+  it('does not say it while the vehicle queue cannot be read (00745 not applied)', async () => {
+    rpcs.get_admin_dashboard_metrics = [EMPTY];
+    delete rpcs.ops_vehicles_to_review;
+    await show(NotificationBell);
+    await press(getButton('Novedades'));
+    await waitFor(() => expect(backend.requests.some((r) => r.path.includes('ops_vehicles_to_review'))).toBe(true), PATIENCE_MS);
+    expect(screenText()).not.toContain('Sin novedades');
   });
 
   it('does not say it while 00737 is not applied', async () => {
