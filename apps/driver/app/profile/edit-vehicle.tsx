@@ -210,7 +210,7 @@ export default function EditVehicleScreen() {
       if (result.canceled || !result.assets?.[0]) return;
       await applyPickedPhoto(index, result.assets[0]);
     } catch (err) {
-      Alert.alert('Error', isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.generic'));
+      Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.generic'));
     }
   }, [tc, applyPickedPhoto]);
 
@@ -247,16 +247,16 @@ export default function EditVehicleScreen() {
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = (): boolean => {
     const e: Record<string, string> = {};
-    if (!vehicleType) e.type = t('onboarding.error_vehicle_type_required', { defaultValue: 'Selecciona un tipo' });
-    if (!make.trim()) e.make = t('onboarding.error_make_required', { defaultValue: 'Marca requerida' });
-    if (!model.trim()) e.model = t('onboarding.error_model_required', { defaultValue: 'Modelo requerido' });
+    if (!vehicleType) e.type = t('onboarding.error_vehicle_type_required', { defaultValue: 'Selecciona un tipo de vehículo' });
+    if (!make.trim()) e.make = t('onboarding.error_make_required', { defaultValue: 'La marca es obligatoria' });
+    if (!model.trim()) e.model = t('onboarding.error_model_required', { defaultValue: 'El modelo es obligatorio' });
     if (!isValidVehicleYear(year)) e.year = t('onboarding.error_year_invalid', { defaultValue: 'Año inválido' });
-    if (!color.trim()) e.color = t('onboarding.error_color_required', { defaultValue: 'Color requerido' });
-    if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid', { defaultValue: 'Placa inválida' });
+    if (!color.trim()) e.color = t('onboarding.error_color_required', { defaultValue: 'El color es obligatorio' });
+    if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid', { defaultValue: 'Placa inválida (formato: X12345 o X123456)' });
     const c = parseInt(capacity, 10);
     const config = VEHICLE_CONFIGS.find((cfg) => cfg.vehicleType === vehicleType);
     const maxCap = config?.maxCapacity ?? 16;
-    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid', { defaultValue: 'Capacidad inválida' });
+    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid', { defaultValue: 'La capacidad debe estar entre 1 y {{max}}.', max: maxCap });
 
     // Check all 3 photos
     const allPhotosSelected = photos.every((p) => p.uri);
@@ -330,7 +330,7 @@ export default function EditVehicleScreen() {
             idx === i ? { ...p, uploading: false, error: tc('errors.generic') } : p,
           ));
           setSaving(false);
-          Alert.alert('Error', tc('errors.generic'));
+          Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), tc('errors.generic'));
           return;
         }
       }
@@ -367,7 +367,7 @@ export default function EditVehicleScreen() {
         [{ text: 'OK', onPress: () => router.back() }],
       );
     } catch (err) {
-      Alert.alert('Error', err instanceof AppError ? err.message : tc('errors.generic'));
+      Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), err instanceof AppError ? err.message : tc('errors.generic'));
     } finally {
       setSaving(false);
     }
@@ -444,7 +444,7 @@ export default function EditVehicleScreen() {
               <View className="flex-row items-center mb-3">
                 <Ionicons name="information-circle" size={20} color="#3B82F6" />
                 <Text variant="body" color="primary" className="ml-2 font-semibold">
-                  {t('onboarding.step_vehicle', { defaultValue: 'Detalles del vehículo' })}
+                  {t('onboarding.vehicle_details_title', { defaultValue: 'Detalles del vehículo' })}
                 </Text>
               </View>
               <Input
@@ -460,7 +460,7 @@ export default function EditVehicleScreen() {
                 label={t('onboarding.vehicle_model', { defaultValue: 'Modelo' })}
                 value={model}
                 onChangeText={setModel}
-                placeholder="Triciclo Eléctrico"
+                placeholder={t('profile.vehicle_model_placeholder', { defaultValue: 'Triciclo Eléctrico' })}
                 variant="light"
               />
               {errors.model ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.model}</Text> : null}
@@ -482,7 +482,7 @@ export default function EditVehicleScreen() {
                     label={t('onboarding.vehicle_color', { defaultValue: 'Color' })}
                     value={color}
                     onChangeText={setColor}
-                    placeholder="Azul"
+                    placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })}
                     variant="light"
                   />
                   {errors.color ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.color}</Text> : null}
@@ -500,7 +500,7 @@ export default function EditVehicleScreen() {
               {errors.plate ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.plate}</Text> : null}
 
               <Input
-                label={t('onboarding.max_passengers', { defaultValue: 'Capacidad de pasajeros' })}
+                label={t('onboarding.max_passengers', { defaultValue: 'Máx. pasajeros' })}
                 value={capacity}
                 onChangeText={setCapacity}
                 keyboardType="number-pad"

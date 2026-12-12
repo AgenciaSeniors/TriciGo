@@ -14,7 +14,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { paymentService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { waMeLink } from '@tricigo/utils';
 import type { RechargeStatus } from '@/hooks/useRechargeResult';
 import { useSupportPhone } from '@/lib/useSupportPhone';

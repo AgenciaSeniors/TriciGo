@@ -722,7 +722,7 @@ export default function WalletPage() {
 
               {!providerConfig?.enabled && (
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0.5rem 0 0', textAlign: 'center' }}>
-                  {t('wallet.recharge_unavailable', { defaultValue: 'Compra de créditos con tarjeta no disponible temporalmente' })}
+                  {t('wallet.recharge_unavailable', { defaultValue: 'Compra de TriciCoin con tarjeta no disponible temporalmente' })}
                 </p>
               )}
             </>

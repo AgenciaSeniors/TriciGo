@@ -75,7 +75,6 @@ describe('driver page', () => {
   const open = async () => {
     await renderScreen(withToasts(DriverDetailPage));
     await waitFor(() => expect(screenText()).toContain('Pedro Chofer'));
-    await press(getButton('Acciones'));
   };
 
   it('approves a suspended driver again without the five documents, and says they are missing', async () => {
@@ -113,7 +112,7 @@ describe('driver page', () => {
     await waitFor(() => expect(screenText()).not.toContain('Conductor suspendido: no recibe viajes.'));
     hold = false;
 
-    await press(getButton('Acciones'));
+    await press(getButton('Más acciones'));
     await press(getButton(/^Suspender/));
     await typeInto(getField(/motivo/i), 'Otra queja');
     await press(queryAllButtons(/^Suspender/).at(-1)!);
@@ -123,7 +122,7 @@ describe('driver page', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(screenText()).toContain('Conductor suspendido: no recibe viajes.');
-    await press(getButton('Acciones'));
+    await press(getButton('Más acciones'));
     expect(queryAllButtons('Volver a aprobar')).toHaveLength(1);
   });
 
@@ -140,6 +139,7 @@ describe('driver page', () => {
         ? [{ id: 'r-9', status: 'in_progress', pickup_address: 'Capitolio', dropoff_address: 'Vedado' }] : []));
     rpc('ops_set_driver_status', () => ({ success: true, status: 'suspended' }));
     await open();
+    await press(getButton('Más acciones'));
     await press(getButton(/^Suspender/));
     await waitFor(() => expect(screenText()).toContain('Como conductor'));
     expect(screenText()).toContain('Capitolio → Vedado');
@@ -191,6 +191,11 @@ describe('user page', () => {
     await renderScreen(withToasts(UserDetailPage));
     await waitFor(() => expect(screenText()).toContain('Rita Pasajera'));
   };
+  /** Blocking lives in the menu of actions that stop the account, apart from the wallet button (TG-140). */
+  const openBlock = async () => {
+    await press(getButton('Más acciones'));
+    await press(getButton('Bloquear usuario'));
+  };
 
   it('shows a blocked account in those words, with who, why, and asks for a reason to unblock', async () => {
     serve(false);
@@ -215,7 +220,7 @@ describe('user page', () => {
     serveOpenRide();
     rpc('admin_cancel_ride', () => ({ success: true, previous_status: 'searching' }));
     await open();
-    await press(getButton('Bloquear usuario'));
+    await openBlock();
     await waitFor(() => expect(screenText()).toContain('Capitolio → Vedado'));
     await press(document.querySelector<HTMLElement>('[role=dialog] input[type=checkbox]')!);
     await typeInto(getField('Motivo del bloqueo'), 'Amenazas');
@@ -228,7 +233,7 @@ describe('user page', () => {
     serve(true);
     serveOpenRide();
     await open();
-    await press(getButton('Bloquear usuario'));
+    await openBlock();
     await waitFor(() => expect(screenText()).toContain('Capitolio → Vedado'));
     await typeInto(getField('Motivo del bloqueo'), 'Amenazas');
     await press(getButton('Confirmar'));
@@ -241,7 +246,7 @@ describe('user page', () => {
     serveOpenRide();
     rpc('admin_cancel_ride', () => ({ error: 'ride_owned_by_other' }));
     await open();
-    await press(getButton('Bloquear usuario'));
+    await openBlock();
     await waitFor(() => expect(screenText()).toContain('Capitolio → Vedado'));
     await press(document.querySelector<HTMLElement>('[role=dialog] input[type=checkbox]')!);
     await typeInto(getField('Motivo del bloqueo'), 'Amenazas');
@@ -255,7 +260,7 @@ describe('user page', () => {
     serveOpenRide();
     rpc('admin_cancel_ride', () => ({ error: 'ride_already_closed', status: 'canceled' }));
     await open();
-    await press(getButton('Bloquear usuario'));
+    await openBlock();
     await waitFor(() => expect(screenText()).toContain('Capitolio → Vedado'));
     await press(document.querySelector<HTMLElement>('[role=dialog] input[type=checkbox]')!);
     await typeInto(getField('Motivo del bloqueo'), 'Amenazas');
@@ -283,7 +288,7 @@ describe('user page', () => {
     await waitFor(() => expect(held.length).toBeGreaterThan(0));
     backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, row(false)));
 
-    await press(getButton('Bloquear usuario'));
+    await openBlock();
     await typeInto(getField('Motivo del bloqueo'), 'Amenazas');
     await press(getButton('Confirmar'));
     await waitFor(() => expect(screenText()).toContain('Cuenta bloqueada: no puede iniciar sesión.'));

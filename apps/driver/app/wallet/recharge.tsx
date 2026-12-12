@@ -544,7 +544,11 @@ export default function RechargeScreen() {
           return (
             <View style={{ backgroundColor: '#1a1a2e', borderRadius: 12, padding: 12, marginTop: 12 }}>
               <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
-                Pagarás ${charge} USD (incluye ${fee.toFixed(2)} de comisión de servicio)
+                {t('wallet.recharge_charge_note', {
+                  defaultValue: 'Pagarás ${{charge}} USD (incluye ${{fee}} de comisión de servicio)',
+                  charge,
+                  fee: fee.toFixed(2),
+                })}
               </Text>
             </View>
           );
@@ -567,7 +571,7 @@ export default function RechargeScreen() {
           <Ionicons name="information-circle-outline" size={18} color={colors.brand.orange} />
           <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary, flex: 1 }}>
             {t('wallet.recharge_non_refundable', {
-              defaultValue: 'Estos créditos son no reembolsables y solo sirven para pagar comisiones de plataforma.',
+              defaultValue: 'Estos TriciCoin no son reembolsables y solo sirven para pagar comisiones de la plataforma.',
             })}
           </Text>
         </View>

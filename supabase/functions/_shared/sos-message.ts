@@ -15,8 +15,9 @@
 export type SosLocale = 'es' | 'en' | 'pt';
 
 export interface SosFields {
-  latitude: number;
-  longitude: number;
+  /** Not a usable position (none, or 0,0: see validCoordinates): the SMS says it is not known. */
+  latitude: number | null;
+  longitude: number | null;
   riderName: string | null;
   driverName: string | null;
   vehiclePlate: string | null;
@@ -50,14 +51,25 @@ export function smsPersonName(fullName: unknown): string | null {
   return `${first} ${Array.from(words[1])[0].toUpperCase()}.`;
 }
 
+/**
+ * A position an SOS can point to. 0,0 is where a missing position falls when an app
+ * writes `?? 0`: an SOS sent without a GPS fix put a map link to the Gulf of Guinea in
+ * the SMS (2026-12-09). Nobody using TriciGo is there.
+ * Same rule as `usablePosition` in packages/utils/src/geo.ts (the apps): keep them in sync.
+ */
 export function validCoordinates(latitude: unknown, longitude: unknown): boolean {
   return typeof latitude === 'number' && typeof longitude === 'number'
     && Number.isFinite(latitude) && Number.isFinite(longitude)
-    && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+    && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
+    && !(latitude === 0 && longitude === 0);
 }
 
 export function buildSosSmsBody(f: SosFields, locale: SosLocale): string {
-  const mapsUrl = `https://maps.google.com/?q=${f.latitude.toFixed(6)},${f.longitude.toFixed(6)}`;
+  // Without a position the SMS still goes out (the contacts have to know), and says the
+  // position is not known instead of pointing at a place.
+  const mapsUrl = validCoordinates(f.latitude, f.longitude)
+    ? `https://maps.google.com/?q=${(f.latitude as number).toFixed(6)},${(f.longitude as number).toFixed(6)}`
+    : null;
   const riderName = f.riderName || 'Un usuario de TriciGo';
   const driverInfo = f.driverName || f.vehiclePlate
     ? ` Conductor: ${[f.driverName, f.vehiclePlate].filter(Boolean).join(' / ')}.`
@@ -67,10 +79,10 @@ export function buildSosSmsBody(f: SosFields, locale: SosLocale): string {
   // No leading emoji: carriers silently filter 🚨-led alert SMS even with a
   // 'delivered' DLR (A/B verified 2026-07-02; see migration 00475).
   if (locale === 'en') {
-    return `EMERGENCY: ${riderName} sent an SOS via TriciGo. Location: ${mapsUrl}${driverInfo}${rideRef}`;
+    return `EMERGENCY: ${riderName} sent an SOS via TriciGo. Location: ${mapsUrl ?? 'unavailable.'}${driverInfo}${rideRef}`;
   }
   if (locale === 'pt') {
-    return `EMERGÊNCIA: ${riderName} enviou um SOS pelo TriciGo. Local: ${mapsUrl}${driverInfo}${rideRef}`;
+    return `EMERGÊNCIA: ${riderName} enviou um SOS pelo TriciGo. Local: ${mapsUrl ?? 'indisponível.'}${driverInfo}${rideRef}`;
   }
-  return `EMERGENCIA: ${riderName} envió un SOS desde TriciGo. Ubicación: ${mapsUrl}${driverInfo}${rideRef}`;
+  return `EMERGENCIA: ${riderName} envió un SOS desde TriciGo. Ubicación: ${mapsUrl ?? 'no disponible.'}${driverInfo}${rideRef}`;
 }

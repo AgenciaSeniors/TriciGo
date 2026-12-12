@@ -7,13 +7,29 @@ import {
   type QueuedMutation,
   type ProcessingStatus,
 } from '@tricigo/api';
-import { getOfflineActionLabel, getOfflineActionIcon, formatTimeAgo } from '@tricigo/utils/offlineLabels';
+import { getOfflineActionIcon, getOfflineActionKey, timeAgoUnits } from '@tricigo/utils/offlineLabels';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from '@tricigo/i18n';
 
 /**
  * Enhanced offline banner (dark theme variant) with expandable pending actions queue.
  */
 export function OfflineBanner() {
+  const { t } = useTranslation('common');
+
+  // The queued action and how long ago it was queued, in the app's language:
+  // the helpers give a key and numbers (they used to return Spanish).
+  const actionLabel = (action: string) => {
+    const entry = getOfflineActionKey(action);
+    return entry ? t(entry.key, { defaultValue: entry.defaultLabel }) : action;
+  };
+  const queuedAgo = (timestampMs: number) => {
+    const ago = timeAgoUnits(timestampMs);
+    if (ago.unit === 'now') return t('offline_banner.queued_now', { defaultValue: 'ahora' });
+    return ago.unit === 'minutes'
+      ? t('offline_banner.queued_minutes_ago', { defaultValue: 'hace {{count}} min', count: ago.count })
+      : t('offline_banner.queued_hours_ago', { defaultValue: 'hace {{count}} h', count: ago.count });
+  };
   const [isOnline, setIsOnline] = useState(true);
   const [mutations, setMutations] = useState<QueuedMutation[]>([]);
   const [processing, setProcessing] = useState<ProcessingStatus>({
@@ -76,12 +92,25 @@ export function OfflineBanner() {
           />
           <Text variant="caption" className="font-semibold text-neutral-900 flex-1" numberOfLines={1}>
             {processing.isProcessing && processing.currentAction
-              ? `Sincronizando ${processing.currentIndex}/${processing.total}: ${getOfflineActionLabel(processing.currentAction)}...`
+              ? t('offline_banner.syncing_action', {
+                  defaultValue: 'Sincronizando {{current}}/{{total}}: {{action}}...',
+                  current: processing.currentIndex,
+                  total: processing.total,
+                  action: actionLabel(processing.currentAction),
+                })
               : !isOnline
-                ? `Sin conexión${pending > 0 ? ` · ${pending} pendiente${pending > 1 ? 's' : ''}` : ''}`
+                ? pending > 0
+                  ? t('offline_banner.offline_pending', {
+                      defaultValue: 'Sin conexión · {{count}} pendientes',
+                      count: pending,
+                    })
+                  : t('network.offline', { defaultValue: 'Sin conexión' })
                 : isReconnecting
-                  ? 'Reconectando...'
-                  : `Sincronizando ${pending} cambio${pending > 1 ? 's' : ''}...`}
+                  ? t('network.reconnecting', { defaultValue: 'Reconectando...' })
+                  : t('offline_banner.syncing_changes', {
+                      defaultValue: 'Sincronizando {{count}} cambios...',
+                      count: pending,
+                    })}
           </Text>
         </View>
         {pending > 0 && (
@@ -114,10 +143,10 @@ export function OfflineBanner() {
                 color="#44403c"
               />
               <Text variant="caption" className="text-neutral-800 flex-1">
-                {getOfflineActionLabel(m.action)}
+                {actionLabel(m.action)}
               </Text>
               <Text variant="caption" className="text-neutral-700 opacity-70">
-                {formatTimeAgo(m.timestamp)}
+                {queuedAgo(m.timestamp)}
               </Text>
               {m.retries > 0 && (
                 <Text variant="caption" className="text-red-800 font-medium">

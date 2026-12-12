@@ -203,7 +203,11 @@ export default function VerifyPhoneScreen() {
                 )}
                 <View className="flex-1">
                   <Input
-                    placeholder={DEMO_MODE ? '999999999' : '5XXXXXXX o 6XXXXXXX'}
+                    placeholder={
+                      DEMO_MODE
+                        ? '999999999'
+                        : t('rider:auth.phone_placeholder_local', { defaultValue: '5XXXXXXX o 6XXXXXXX' })
+                    }
                     keyboardType="phone-pad"
                     value={phone}
                     onChangeText={setPhone}
@@ -324,7 +328,14 @@ export default function VerifyPhoneScreen() {
               />
 
               <Button
-                title={resendTimer > 0 ? `${t('auth.resend_code')} (${resendTimer}s)` : t('auth.resend_code')}
+                title={
+                  resendTimer > 0
+                    ? t('rider:auth.resend_code_countdown', {
+                        defaultValue: 'Reenviar código ({{seconds}}s)',
+                        seconds: resendTimer,
+                      })
+                    : t('auth.resend_code')
+                }
                 variant="ghost"
                 onPress={handleResend}
                 disabled={resendTimer > 0}

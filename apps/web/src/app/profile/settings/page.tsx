@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { getSupabaseClient, notificationService, customerService, authService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -48,6 +48,12 @@ export default function SettingsPage() {
   const [categoryPrefs, setCategoryPrefs] = useState<Record<NotifCategory, boolean>>(ALL_ON);
   const [smsNotifications, setSmsNotifications] = useState(false);
   const [prefsLoading, setPrefsLoading] = useState(false);
+  // Switches with a save in flight, by key ('sms' or a category). A switch is
+  // disabled until its save answers, so a failure restores the value that was
+  // on screen when the save started and not a stale one (TG-18). `savingRef`
+  // closes the gap before the disabled state is painted.
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  const savingRef = useRef<Set<string>>(new Set());
   // The same state as the button of the header (lib/webTheme.ts).
   const darkMode = useThemePreference();
   const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
@@ -115,24 +121,38 @@ export default function SettingsPage() {
     }
   }
 
+  function beginSave(key: string): boolean {
+    if (savingRef.current.has(key)) return false;
+    savingRef.current.add(key);
+    setSaving(new Set(savingRef.current));
+    return true;
+  }
+
+  function endSave(key: string) {
+    savingRef.current.delete(key);
+    setSaving(new Set(savingRef.current));
+  }
+
   // Writes only the category that was touched, so a change made in the app to
   // another category is never overwritten from here.
   function handleToggleCategory(category: NotifCategory) {
+    if (!userId || !beginSave(category)) return;
     const newVal = !categoryPrefs[category];
     setCategoryPrefs((prev) => ({ ...prev, [category]: newVal }));
-    if (userId) {
-      notificationService
-        .updatePreferences(userId, { [category]: newVal })
-        .catch(() => setCategoryPrefs((prev) => ({ ...prev, [category]: !newVal })));
-    }
+    notificationService
+      .updatePreferences(userId, { [category]: newVal })
+      .catch(() => setCategoryPrefs((prev) => ({ ...prev, [category]: !newVal })))
+      .finally(() => endSave(category));
   }
 
-  async function handleToggleSms() {
+  function handleToggleSms() {
+    if (!userId || !beginSave('sms')) return;
     const newVal = !smsNotifications;
     setSmsNotifications(newVal);
-    if (userId) {
-      notificationService.updateSmsPreference(userId, newVal).catch(() => setSmsNotifications(!newVal));
-    }
+    notificationService
+      .updateSmsPreference(userId, newVal)
+      .catch(() => setSmsNotifications(!newVal))
+      .finally(() => endSave('sms'));
   }
 
   async function handleToggleMarketing() {
@@ -271,7 +291,7 @@ export default function SettingsPage() {
           vive en customer_profiles.default_payment_method, no en el auth user). */}
       <div style={{ marginBottom: '2rem' }}>
         <h2 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-          {t('profile.payment_method', { defaultValue: 'Método de pago' })}
+          {t('profile.payment_method', { defaultValue: 'Método de pago predeterminado' })}
         </h2>
         <div style={{ background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', overflow: 'hidden', display: 'flex' }}>
           {PAYMENT_METHODS.map((method) => {
@@ -375,7 +395,7 @@ export default function SettingsPage() {
                   aria-checked={categoryPrefs[key]}
                   aria-label={label}
                   onClick={() => handleToggleCategory(key)}
-                  disabled={prefsLoading}
+                  disabled={prefsLoading || saving.has(key)}
                   style={toggleStyle(categoryPrefs[key])}
                 >
                   <div style={toggleKnobStyle(categoryPrefs[key])} />
@@ -394,9 +414,9 @@ export default function SettingsPage() {
           }}>
             <div>
               <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('web.sms', { defaultValue: 'SMS' })}</p>
-              <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.sms_updates', { defaultValue: 'Actualizaciones por mensaje de texto' })}</p>
+              <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('web.sms_updates', { defaultValue: 'Avisos de tus viajes por mensaje de texto' })}</p>
             </div>
-            <button type="button" role="switch" aria-checked={smsNotifications} aria-label={t('web.sms')} onClick={handleToggleSms} disabled={prefsLoading} style={toggleStyle(smsNotifications)}>
+            <button type="button" role="switch" aria-checked={smsNotifications} aria-label={t('web.sms')} onClick={handleToggleSms} disabled={prefsLoading || saving.has('sms')} style={toggleStyle(smsNotifications)}>
               <div style={toggleKnobStyle(smsNotifications)} />
             </button>
           </div>
@@ -431,7 +451,7 @@ export default function SettingsPage() {
           href="/account/delete"
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1rem 1.25rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid rgba(239,68,68,0.3)', textDecoration: 'none', color: 'var(--error, #dc2626)', fontSize: '0.95rem', fontWeight: 600 }}
         >
-          {t('profile.delete_account', { defaultValue: 'Eliminar mi cuenta' })}
+          {t('profile.delete_account', { defaultValue: 'Eliminar cuenta' })}
           <span aria-hidden="true">›</span>
         </Link>
       </div>

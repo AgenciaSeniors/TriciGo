@@ -18,13 +18,14 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { RechargePending } from '@/components/RechargePending';
 import { useRechargeResult } from '@/hooks/useRechargeResult';
 
+/** The driver app's name is translated (TriciGo Driver, TriciGo Motorista); TriciGo is the brand. */
 const APPS = {
-  client: { scheme: 'tricigo', name: 'TriciGo' },
-  driver: { scheme: 'tricigo-driver', name: 'TriciGo Conductor' },
+  client: { scheme: 'tricigo', nameKey: null },
+  driver: { scheme: 'tricigo-driver', nameKey: 'profile.driver_app_name' },
 } as const;
 
 const ICONS = {
@@ -73,7 +74,8 @@ export function RechargeReturn({ app }: { app: keyof typeof APPS }) {
     );
   }
 
-  const { scheme, name } = APPS[app];
+  const { scheme, nameKey } = APPS[app];
+  const name = nameKey ? t(nameKey, { ns: 'common' }) : 'TriciGo';
   const state = intent ? recharge.result : 'none';
   const icon = ICONS[state];
 

@@ -315,7 +315,7 @@ export default function RechargePage() {
         {identity}
         <span
           className="tg-flag-spin"
-          aria-label="Cargando"
+          aria-label={t('recharge.loading', { defaultValue: 'Cargando' })}
           style={{ width: 30, height: 30, border: '3px solid var(--border)', borderTopColor: 'var(--primary)', borderRadius: '50%', display: 'inline-block' }}
         />
         <style>{'.tg-flag-spin{animation:tg-flag-spin 0.8s linear infinite}@keyframes tg-flag-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.tg-flag-spin{animation:none}}'}</style>
@@ -483,7 +483,7 @@ export default function RechargePage() {
             <input
               id="rec-email" value={email} onChange={(e) => setEmail(e.target.value)}
               onFocus={() => setFocused('email')} onBlur={() => leave('email', email)}
-              type="email" inputMode="email" autoComplete="email" placeholder="correo@ejemplo.com"
+              type="email" inputMode="email" autoComplete="email" placeholder={t('recharge.payer_email_placeholder', { defaultValue: 'correo@ejemplo.com' })}
               aria-label={t('recharge.payer_email')} aria-invalid={!!shown('email')} aria-describedby="rec-email-error" style={inputBare}
             />
           </div>

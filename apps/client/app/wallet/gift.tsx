@@ -209,8 +209,15 @@ export default function GiftScreen() {
                 <ActivityIndicator color={colors.primary[500]} />
               ) : null}
             </View>
-            {balance === null && balanceFailed ? (
-              <GiftLoadError message={t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo. Inténtalo de nuevo.' })} onRetry={reload} />
+            {balanceFailed ? (
+              <GiftLoadError
+                message={
+                  balance === null
+                    ? t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo. Inténtalo de nuevo.' })
+                    : t('gift.balance_last_known', { defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
+                }
+                onRetry={reload}
+              />
             ) : null}
           </Card>
 
