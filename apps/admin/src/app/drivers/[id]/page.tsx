@@ -7,7 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
 import { DeletePendingAccountModal } from '@/components/ui/DeletePendingAccountModal';
-import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, requiredDocumentTypes, verifiedRequiredDocuments } from '@tricigo/utils';
 import type {
   DriverProfile,
   DriverContract,
@@ -29,6 +29,7 @@ import {
   DOC_TYPE_LABEL, REVIEW_TAG_LABEL, RISK_LEVEL_LABEL, SCORE_EVENT_LABEL, SELFIE_STATUS_LABEL, VEHICLE_TYPE_LABEL,
   labelFor, municipalityLabel, provinceLabel,
 } from '@/lib/labels';
+import { CargoOnlyBadge } from '@/components/ui/CargoOnlyBadge';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
 import { approvalToast } from '@/lib/approvalBonus';
@@ -97,7 +98,7 @@ function getInitials(name?: string | null): string {
 function vehicleIcon(type?: string) {
   switch (type) {
     case 'auto': return Car;
-    case 'moto': case 'triciclo': return Bike;
+    case 'moto': case 'triciclo': case 'bicicleta': return Bike;
     default: return Package;
   }
 }
@@ -454,14 +455,13 @@ function AdminDriverDetailPage() {
   const statusStyle = STATUS_STYLES[status];
   const verifiedDocsCount = documents.filter((d) => d.is_verified).length;
   const totalDocsCount = documents.length;
-  // Approval gates on REQUIRED doc types only. Kept in sync with the driver
-  // onboarding `optional` flag (onboarding.store.ts) and the auto-admin EF
-  // REQUIRED_DOCS. Required set (2026-07-03): national_id, drivers_license,
-  // vehicle_registration, vehicle_photo, selfie. `operating_license` (licencia
+  // Approval gates on REQUIRED doc types only, which depend on the vehicle (a
+  // bicycle needs no license or registration, TG-4): requiredDocumentTypes in
+  // @tricigo/utils, shared with the driver onboarding. `operating_license` (licencia
   // operativa) is OPTIONAL — it renders and can be verified, but never blocks
   // approval. selfie is a manual-review photo (admin compares it to the ID);
   // no biometric gate — the removed face_match_score check is NOT restored.
-  const REQUIRED_DOC_TYPES = ['national_id', 'drivers_license', 'vehicle_registration', 'vehicle_photo', 'selfie'] as const;
+  const REQUIRED_DOC_TYPES = requiredDocumentTypes(vehicle?.type);
   // Build an ordered list of all doc types to render:
   // required types first (even if no doc yet), then any extras (e.g. operating_license).
   const docsByType = Object.fromEntries(documents.map((d) => [d.document_type, d]));
@@ -469,9 +469,7 @@ function AdminDriverDetailPage() {
     .map((d) => d.document_type)
     .filter((t) => !(REQUIRED_DOC_TYPES as readonly string[]).includes(t));
   const orderedDocTypes = [...REQUIRED_DOC_TYPES, ...extraDocTypes];
-  const requiredVerifiedCount = REQUIRED_DOC_TYPES.filter((type) =>
-    documents.some((d) => d.document_type === type && d.is_verified),
-  ).length;
+  const requiredVerifiedCount = verifiedRequiredDocuments(vehicle, documents).length;
   const allDocsVerified = requiredVerifiedCount === REQUIRED_DOC_TYPES.length;
   // Coming back from a suspension does not go through the document review again: a driver approved
   // before the five were required could never be reinstated. The server never asked for them.
@@ -1068,11 +1066,16 @@ function AdminDriverDetailPage() {
                 </div>
               </div>
               <dl className="space-y-2.5">
-                <Field label={t('drivers.label_year', { defaultValue: 'Año' })} value={String(vehicle.year)} />
+                {vehicle.type !== 'bicicleta' && <Field label={t('drivers.label_year', { defaultValue: 'Año' })} value={String(vehicle.year)} />}
                 <Field label={t('drivers.label_color', { defaultValue: 'Color' })} value={vehicle.color} />
-                <Field label={t('drivers.label_plate', { defaultValue: 'Placa' })} value={vehicle.plate_number} mono />
-                <Field label={t('drivers.label_capacity', { defaultValue: 'Capacidad' })} value={`${vehicle.capacity} ${t('drivers.passengers', { defaultValue: 'pasajeros' })}`} />
+                {vehicle.type !== 'bicicleta' && (
+                  <>
+                    <Field label={t('drivers.label_plate', { defaultValue: 'Placa' })} value={vehicle.plate_number} mono />
+                    <Field label={t('drivers.label_capacity', { defaultValue: 'Capacidad' })} value={`${vehicle.capacity} ${t('drivers.passengers', { defaultValue: 'pasajeros' })}`} />
+                  </>
+                )}
               </dl>
+              {driver.profile.cargo_only && <div className="mt-3"><CargoOnlyBadge /></div>}
               {vehicle.accepts_cargo && (
                 <div className="mt-3 inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-medium bg-green-50 text-green-700 border border-green-200">
                   <Package size={10} />

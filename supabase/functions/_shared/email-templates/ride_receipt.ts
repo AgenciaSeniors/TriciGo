@@ -157,6 +157,7 @@ const SERVICE_LABELS: Record<string, string> = {
   auto_standard: 'Auto',
   auto_confort: 'Confort',
   mensajeria: 'Mensajería',
+  bicicleta_envio: 'Bicicleta',
 };
 
 function humanizeService(slug: string): string {

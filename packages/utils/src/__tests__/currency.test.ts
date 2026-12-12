@@ -375,6 +375,10 @@ describe('validateDriverRate', () => {
 // serviceTypeToVehicleType
 // ============================================================
 describe('serviceTypeToVehicleType', () => {
+  it('maps the bicycle delivery slug to bicicleta', () => {
+    expect(serviceTypeToVehicleType('bicicleta_envio')).toBe('bicicleta');
+  });
+
   it('maps triciclo types', () => {
     expect(serviceTypeToVehicleType('triciclo_basico')).toBe('triciclo');
     expect(serviceTypeToVehicleType('triciclo_premium')).toBe('triciclo');

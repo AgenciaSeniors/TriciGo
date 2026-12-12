@@ -112,6 +112,8 @@ export interface PanelDriverRow {
   vehicle_model: string | null;
   vehicle_color: string | null;
   vehicle_year: number | null;
+  /** "Solo mensajería". Absent before 00748. */
+  cargo_only?: boolean;
 }
 
 /** A drivers-list row, shaped like the admin list it replaces. */
@@ -142,6 +144,8 @@ export interface PanelDriverFilters {
   connection?: DriverConnectionFilter;
   trips?: DriverTripsFilter;
   registered?: DriverRegisteredFilter;
+  /** Only the drivers on "Solo mensajería" (00748). */
+  cargoOnly?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -244,8 +248,9 @@ function toListItem(row: PanelDriverRow): PanelDriverListItem {
   return {
     ...row,
     users: { full_name: row.full_name, phone: row.phone ?? '', email: row.email },
-    vehicles: row.vehicle_type && row.plate_number
-      ? [{ type: row.vehicle_type, plate_number: row.plate_number }]
+    // A bicycle has no plate.
+    vehicles: row.vehicle_type
+      ? [{ type: row.vehicle_type, plate_number: row.plate_number ?? '' }]
       : [],
   };
 }
@@ -334,6 +339,7 @@ export const panelReadService = {
     if (filters.cityId) query = query.eq('city_id', filters.cityId);
     if (filters.province) query = query.eq('province', filters.province);
     if (filters.vehicleType) query = query.eq('vehicle_type', filters.vehicleType);
+    if (filters.cargoOnly) query = query.eq('cargo_only', true);
 
     const now = Date.now();
     const sevenDaysAgo = new Date(now - 7 * DAY_MS).toISOString();
@@ -357,6 +363,16 @@ export const panelReadService = {
     const { data, error } = await query;
     if (error) throw error;
     return (data as PanelDriverRow[]).map(toListItem);
+  },
+
+  /** How many approved drivers are on "Solo mensajería", or null when it cannot be read (before 00748). */
+  async countCargoOnlyDrivers(): Promise<number | null> {
+    const { count, error } = await getSupabaseClient()
+      .from('panel_driver_profiles')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'approved')
+      .eq('cargo_only', true);
+    return error ? null : count;
   },
 
   /**

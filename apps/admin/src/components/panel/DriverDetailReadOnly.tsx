@@ -91,7 +91,8 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
             <Field label={t('panel_view.driver_acceptance', { defaultValue: 'Tasa de aceptación' })}>{pct(p.acceptance_rate)}</Field>
             <Field label={t('panel_view.driver_area', { defaultValue: 'Municipio' })}>{[p.municipality && municipalityLabel(t, p.municipality), p.province && provinceLabel(t, p.province)].filter(Boolean).join(', ') || '—'}</Field>
             <Field label={t('panel_view.driver_vehicle', { defaultValue: 'Vehículo' })}>{vehicle || '—'}</Field>
-            <Field label={t('panel_view.driver_plate', { defaultValue: 'Chapa' })}>{p.plate_number ?? '—'}</Field>
+            <Field label={t('panel_view.driver_plate', { defaultValue: 'Chapa' })}>{p.plate_number || '—'}</Field>
+            {p.cargo_only && <Field label={t('drivers.filter_work_aria')}>{t('drivers.cargo_only')}</Field>}
             {p.suspended_at && (
               <Field label={t('panel_view.driver_suspended', { defaultValue: 'Suspendido' })}>
                 {formatAdminDate(p.suspended_at)}{p.suspended_reason ? ` · ${p.suspended_reason}` : ''}

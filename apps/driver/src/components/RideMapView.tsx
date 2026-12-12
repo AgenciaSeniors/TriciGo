@@ -145,6 +145,7 @@ const vehicleMarkerImages: Record<string, any> = {
   auto: require('../../assets/vehicles/markers/auto_clasico.png'),
   confort: require('../../assets/vehicles/markers/confort.png'),
   mensajeria: require('../../assets/vehicles/markers/mensajeria.png'),
+  bicicleta: require('../../assets/vehicles/markers/bicicleta.png'),
 };
 
 // Cargo box marker has no inherent "front" direction — keep rotation 0
@@ -1402,6 +1403,7 @@ function RideMapViewInner(
             'marker-auto': vehicleMarkerImages.auto,
             'marker-confort': vehicleMarkerImages.confort,
             'marker-mensajeria': vehicleMarkerImages.mensajeria,
+            'marker-bicicleta': vehicleMarkerImages.bicicleta,
           }}
         />
 

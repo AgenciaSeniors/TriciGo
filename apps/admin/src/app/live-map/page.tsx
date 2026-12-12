@@ -279,6 +279,7 @@ export default function LiveMapPage() {
     moto: t('drivers.type_moto', { defaultValue: 'Moto' }),
     auto: t('drivers.type_auto', { defaultValue: 'Auto' }),
     confort: t('drivers.type_confort', { defaultValue: 'Confort' }),
+    bicicleta: t('drivers.type_bicicleta'),
   };
 
   // Shared popup for both driver marker kinds (vehicle badge / fallback dot).
@@ -307,6 +308,7 @@ export default function LiveMapPage() {
             {d.vehicle_plate ? ` · ${d.vehicle_plate}` : ''}
           </div>
         )}
+        {d.cargo_only && <div style={{ marginTop: 4, fontWeight: 600, color: '#0369a1' }}>{t('drivers.cargo_only')}</div>}
         {d.current_ride_id && (
           <div style={{ marginTop: 6 }}>
             Ride: <code style={{ fontSize: '0.75rem' }}>{d.current_ride_id.slice(0, 8)}…</code>

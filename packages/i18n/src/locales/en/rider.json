@@ -870,6 +870,7 @@
     "mensajeria": "Packages"
   },
   "service_type": {
+    "bicicleta_envio": "Bicycle",
     "moto_deportiva": "Sport Motorbike",
     "triciclo_basico": "Tricycle",
     "triciclo_premium": "Premium Tricycle",

@@ -29,6 +29,7 @@ import { useNotificationStore } from '@/stores/notification.store';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
 import { useMotoDeportivaStatus, useMotoDeportivaStore, isMotoDeportivaRequestable } from '@/hooks/useMotoDeportivaStatus';
+import { useBicycleDelivery } from '@/hooks/useBicycleDelivery';
 import { useSignupPromotion } from '@/hooks/useSignupPromotion';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { WebMapView } from '@/components/WebMapView';
@@ -72,7 +73,7 @@ import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useDestinationPredictions } from '@/hooks/useDestinationPredictions';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 import { SplitInviteCard } from '@/components/SplitInviteCard';
-import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount } from '@tricigo/types';
+import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount, VehicleType } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
@@ -3370,6 +3371,7 @@ const SERVICE_META: Record<string, { defaultLabel: string; defaultDesc: string; 
   auto_standard: { defaultLabel: 'Auto', defaultDesc: 'Cómodo', maxPax: 4, slug: 'auto_standard' },
   auto_confort: { defaultLabel: 'Confort', defaultDesc: 'Premium', maxPax: 4, slug: 'auto_confort' },
   mensajeria: { defaultLabel: 'Envío', defaultDesc: 'Delivery', maxPax: 0, slug: 'mensajeria' },
+  bicicleta_envio: { defaultLabel: 'Bicicleta', defaultDesc: 'Delivery', maxPax: 0, slug: 'bicicleta_envio' },
 };
 
 // Vehicle selection icons (used in service cards)
@@ -3385,6 +3387,7 @@ const VEHICLE_ICONS: Record<string, any> = {
   auto_standard: require('../../assets/vehicles/selection/auto.png'),
   auto_confort: require('../../assets/vehicles/selection/confort.png'),
   mensajeria: require('../../assets/vehicles/selection/mensajeria.png'),
+  bicicleta_envio: require('../../assets/vehicles/selection/bicicleta.png'),
 };
 
 // ── Selecting View ─────────────────────────────────────────
@@ -3500,6 +3503,16 @@ function SelectingView({ openPicker }: {
     prevMotoRequestableRef.current = motoCard.requestable;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [motoCard.requestable]);
+  // TG-4: the same for the bicycle, which only the delivery form offers.
+  const bicycleAvailable = useBicycleDelivery();
+  const prevBicycleAvailableRef = useRef(bicycleAvailable);
+  useEffect(() => {
+    if (!prevBicycleAvailableRef.current && bicycleAvailable && draft.pickup?.location && draft.dropoff?.location) {
+      requestEstimate();
+    }
+    prevBicycleAvailableRef.current = bicycleAvailable;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bicycleAvailable]);
   useSignupPromotion();
   const signupPromo = useRideStore((s) => s.signupPromo);
   const setPromoResult = useRideStore((s) => s.setPromoResult);
@@ -3614,7 +3627,7 @@ function SelectingView({ openPicker }: {
   const deliveryProblems = useMemo(() => deliveryDraftProblems(draft.delivery), [draft.delivery]);
   const deliveryFieldInvalid = (field: 'description' | 'recipient_name' | 'recipient_phone' | 'weight' | 'measures') =>
     deliveryProblems.some((p) => p.field === field && p.code === 'invalid');
-  const { options: deliveryVehicleOptions } = useDeliveryVehicles(deliverySpecs);
+  const { options: deliveryVehicleOptions } = useDeliveryVehicles(deliverySpecs, bicycleAvailable === true);
   const deliveryReasonLang: 'es' | 'en' | 'pt' =
     i18n.language?.startsWith('en') ? 'en' : i18n.language?.startsWith('pt') ? 'pt' : 'es';
 
@@ -3629,14 +3642,20 @@ function SelectingView({ openPicker }: {
       setDeliveryField('deliveryVehicleType', null);
     }
   }, [selectedDeliveryOption, setDeliveryField]);
+  useEffect(() => {
+    if (bicycleAvailable === false && draft.delivery.deliveryVehicleType === 'bicicleta') {
+      setDeliveryField('deliveryVehicleType', null);
+    }
+  }, [bicycleAvailable, draft.delivery.deliveryVehicleType, setDeliveryField]);
 
   // The same names the service picker uses, so the vehicle chips and the
   // note under them follow the app language (QA R9-06).
-  const deliveryVehicleLabels = useMemo<Record<'moto' | 'triciclo' | 'auto' | 'confort', string>>(() => ({
+  const deliveryVehicleLabels = useMemo<Record<VehicleType, string>>(() => ({
     moto: t('service_type.moto_standard', { defaultValue: 'Moto' }),
     triciclo: t('service_type.triciclo_basico', { defaultValue: 'Triciclo' }),
     auto: t('service_type.auto_standard', { defaultValue: 'Auto' }),
     confort: t('service_type.auto_confort', { defaultValue: 'Confort' }),
+    bicicleta: t('service_type.bicicleta_envio'),
   }), [t]);
 
   const deliveryBlockedNote = useMemo(() => {
@@ -3778,6 +3797,7 @@ function SelectingView({ openPicker }: {
   const nearbyVehicles = useNearbyVehicles(
     draft.pickup?.location?.latitude,
     draft.pickup?.location?.longitude,
+    draft.serviceType === 'mensajeria' && draft.delivery.deliveryVehicleType === 'bicicleta' ? 'bicicleta' : null,
   );
 
   // Pre-launch map QA: toggle that injects synthetic moving vehicles so
@@ -4448,8 +4468,10 @@ function SelectingView({ openPicker }: {
                      selection actually sticks and `deliveryVehicleToSlug`
                      can do its job at submit time. */}
                 <Text variant="caption" color="tertiary" style={{ marginBottom: 4 }}>{t('delivery.vehicle', { defaultValue: 'Vehículo de envío' })}</Text>
-                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 4 }}>
-                  {(['moto', 'triciclo', 'auto', 'confort'] as const).map((vt) => {
+                {/* Five vehicles do not fit in one line of a small phone. */}
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
+                  {deliveryVehicleOptions.map((opt) => {
+                    const vt = opt.type;
                     const vLabel = deliveryVehicleLabels[vt];
                     const isSel = draft.delivery.deliveryVehicleType === vt;
                     // Dispatch enforces accepts_cargo, weight and category
@@ -4458,10 +4480,9 @@ function SelectingView({ openPicker }: {
                     // it produces ZERO offers and a ride that searches until
                     // the watchdog kills it, with nothing on screen explaining
                     // why. So the mismatch is surfaced here, before booking.
-                    const opt = deliveryVehicleOptions.find((o) => o.type === vt);
-                    const blocked = opt ? !opt.compatibility.compatible : false;
+                    const blocked = !opt.compatibility.compatible;
                     const reason = blocked
-                      ? INCOMPATIBILITY_REASON_LABELS[opt!.compatibility.reason ?? '']?.[deliveryReasonLang] ?? null
+                      ? INCOMPATIBILITY_REASON_LABELS[opt.compatibility.reason ?? '']?.[deliveryReasonLang] ?? null
                       : null;
                     return (
                       <Pressable
@@ -4471,7 +4492,7 @@ function SelectingView({ openPicker }: {
                         accessibilityRole="button"
                         accessibilityState={{ selected: isSel, disabled: blocked }}
                         accessibilityLabel={reason ? `${vLabel} — ${reason}` : vLabel}
-                        style={{ flex: 1, paddingVertical: 8, borderRadius: 8, opacity: blocked ? 0.45 : 1, borderWidth: isSel ? 2 : 1, borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
+                        style={{ flexGrow: 1, flexBasis: deliveryVehicleOptions.length > 4 ? '30%' : 0, paddingVertical: 8, borderRadius: 8, opacity: blocked ? 0.45 : 1, borderWidth: isSel ? 2 : 1, borderColor: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.line : colors.neutral[200]), backgroundColor: isSel ? (mode === 'dark' ? tokens.accent.orangeGlow : '#FFF5F0') : (mode === 'dark' ? tokens.bg.elev1 : '#fff'), alignItems: 'center' }}
                       >
                         <Text variant="caption" style={{ fontWeight: isSel ? '700' : '400', color: isSel ? colors.brand.orange : (mode === 'dark' ? tokens.ink.secondary : colors.neutral[600]), fontSize: 11 }}>{vLabel}</Text>
                       </Pressable>
@@ -5057,6 +5078,7 @@ function ReviewingView() {
   const nearbyVehicles = useNearbyVehicles(
     draft.pickup?.location?.latitude ?? null,
     draft.pickup?.location?.longitude ?? null,
+    draft.serviceType === 'mensajeria' && draft.delivery.deliveryVehicleType === 'bicicleta' ? 'bicicleta' : null,
   );
 
   if (!fareEstimate) {

@@ -64,6 +64,7 @@ const WEB_SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: strin
   auto_standard: { labelKey: 'rider:service_type.auto_standard', defaultLabel: 'Auto' },
   auto_confort: { labelKey: 'rider:service_type.auto_confort', defaultLabel: 'Confort' },
   mensajeria: { labelKey: 'rider:delivery_trip.list_label', defaultLabel: 'Envío' },
+    bicicleta_envio: { labelKey: 'rider:service_type.bicicleta_envio', defaultLabel: 'Bicicleta' },
 };
 
 const WEB_PAYMENT_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {

@@ -20,6 +20,7 @@ export const vehicleSelectionImages: Record<ServiceTypeSlug, ImageSourcePropType
   auto_standard: require('../../assets/vehicles/selection/auto.png'),
   auto_confort: require('../../assets/vehicles/selection/confort.png'),
   mensajeria: require('../../assets/vehicles/selection/mensajeria.png'),
+  bicicleta_envio: require('../../assets/vehicles/selection/bicicleta.png'),
 };
 
 /** Small images for map markers */
@@ -37,4 +38,5 @@ export const vehicleMarkerImages: Record<ServiceTypeSlug, ImageSourcePropType> =
   // falls back to moto.png. The box has no inherent "front" direction, so
   // map views must skip iconRotate-by-bearing for this slug.
   mensajeria: require('../../assets/vehicles/markers/mensajeria.png'),
+  bicicleta_envio: require('../../assets/vehicles/markers/bicicleta.png'),
 };

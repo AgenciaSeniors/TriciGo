@@ -16,7 +16,7 @@ import { driverService } from '@tricigo/api';
 import { getErrorMessage, isUnreadablePickedPhoto, pickErrorCode } from '@tricigo/utils';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { useAuthStore } from '@/stores/auth.store';
-import { useOnboardingStore } from '@/stores/onboarding.store';
+import { documentsForVehicle, useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
@@ -54,7 +54,8 @@ export default function DocumentsScreen() {
   const STEPS = useSteps();
   const user = useAuthStore((s) => s.user);
   const {
-    documents,
+    documents: allDocuments,
+    vehicle,
     driverProfileId,
     setDocumentUri,
     setDocumentUploaded,
@@ -62,6 +63,7 @@ export default function DocumentsScreen() {
     setDocumentError,
     hydrateUploadedDocuments,
   } = useOnboardingStore();
+  const documents = documentsForVehicle(allDocuments, vehicle.type);
 
   // Why the last pick of a tile failed, before any upload. Kept out of the draft on purpose:
   // hydration skips a draft that holds an error, so a failed pick while the documents on the

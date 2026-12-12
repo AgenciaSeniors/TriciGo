@@ -21,6 +21,11 @@ export interface DriverProfile {
    */
   auto_offline_at?: string | null;
   is_on_break: boolean;
+  /**
+   * "Solo mensajería" (00748): the driver only gets deliveries. Written by
+   * set_my_cargo_only, never directly. Optional: absent until the migration runs.
+   */
+  cargo_only?: boolean;
   current_location: GeoPoint | null;
   current_heading: number | null;
   rating_avg: number;

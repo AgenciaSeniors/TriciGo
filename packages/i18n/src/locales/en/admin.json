@@ -348,6 +348,11 @@
     "no_pending_drivers": "No pending verifications"
   },
   "drivers": {
+    "type_bicicleta": "Bicycle",
+    "cargo_only": "Deliveries only",
+    "cargo_only_total": "{{total}} on deliveries only",
+    "filter_work_aria": "Type of work",
+    "filter_any_work": "Rides and deliveries",
     "suspend_effect_offline": "They go offline and get no new rides.",
     "suspend_effect_ride": "If they have a ride in progress, it goes on: it is not canceled.",
     "suspend_effect_wallet": "Their wallet does not change.",
@@ -548,6 +553,7 @@
     "approve_missing_docs": "Missing documents: {{done}} of {{total}} verified"
   },
   "rides": {
+    "type_bicicleta": "Bicycle",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversation",
     "chat_empty": "Passenger and driver exchanged no messages on this ride.",
@@ -1299,6 +1305,7 @@
     "no_service_types": "No service types"
   },
   "pricing": {
+    "follows_moto": "Follows the moto price",
     "usd_anchor_note": "Prices are anchored in USD. You edit today's CUP value and its USD equivalent is stored; the CUP auto-recalculates with the ElToque rate so inflation doesn't erode our revenue.",
     "title": "Pricing rules",
     "filter_all": "All",
@@ -1668,6 +1675,10 @@
     "type_review_abuse": "Reported review"
   },
   "platform_config": {
+    "bicicleta_public": "Bicycle deliveries for everyone",
+    "bicicleta_public_help": "With true, anyone can order a bicycle delivery. With false, only test accounts.",
+    "bicicleta_discount_pct": "Bicycle discount (%)",
+    "bicicleta_discount_pct_help": "How much cheaper the bicycle is than the moto. Its fares are recalculated when the moto fares or the exchange rate change.",
     "netopia_close_enabled": "Close a declined payment at NETOPIA",
     "netopia_close_enabled_help": "true/false: when someone wants to pay again after a decline, the server asks NETOPIA to close that payment before offering it. Turn on only after NETOPIA confirms that we can close payments.",
     "netopia_retry_unprocessed": "Pay again if it was not processed",
@@ -3057,6 +3068,7 @@
     "as_driver": "As a driver ({{status}})"
   },
   "ride_assist": {
+    "error_driver_cargo_only": "This driver is on \"Deliveries only\" and does not get passenger rides.",
     "ride_ended": "This ride is over (status: {{status}}).",
     "offer_sent_at": "Last sent: {{time}}",
     "chip_real": "Real driver",

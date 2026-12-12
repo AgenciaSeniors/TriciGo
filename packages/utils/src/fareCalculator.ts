@@ -26,6 +26,8 @@ export interface FareResult {
 
 export interface PricingRuleMatch {
   id: string;
+  /** The band this one is a copy of (bicycle bands copy the moto's, 00747). */
+  derived_from?: string | null;
   time_window_start?: string | null;
   time_window_end?: string | null;
   day_of_week?: number[] | null;
@@ -176,7 +178,25 @@ export function calculateDiscount(fare: number, discount: DiscountParams): numbe
 }
 
 /**
+ * The order in which overlapping bands are tried: bands for certain days first,
+ * then bands with a time window, then the rest; ties by COALESCE(derived_from, id).
+ * The SQL readers use the same order (00747).
+ *
+ * The database returns the rows in no fixed order, so without this two services
+ * could use different bands at the same hour. A band and its copy (the bicycle's
+ * bands copy the moto's) have the same days, window and key, so both services
+ * always use the same pair.
+ */
+export function orderPricingRules<T extends PricingRuleMatch>(rules: readonly T[]): T[] {
+  const rank = (rule: T) =>
+    (rule.day_of_week && rule.day_of_week.length > 0 ? 0 : 2) + (rule.time_window_start && rule.time_window_end ? 0 : 1);
+  const key = (rule: T) => rule.derived_from ?? rule.id;
+  return [...rules].sort((a, b) => rank(a) - rank(b) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+}
+
+/**
  * Find the first matching pricing rule based on current time and day.
+ * Rows from the database go through orderPricingRules first.
  *
  * @param rules - Active pricing rules
  * @param currentHour - Current time as "HH:MM" (24h format)

@@ -27,6 +27,7 @@ const SPEED_BY_TYPE_MPS: Record<VehicleType, number> = {
   moto: 9, // ~32 km/h
   auto: 7, // ~25 km/h
   confort: 7,
+  bicicleta: 3, // ~11 km/h
 };
 
 /**

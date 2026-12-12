@@ -8,6 +8,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
+import { requiredDocumentTypes, verifiedRequiredDocuments } from '../_shared/vehicle-requirements.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const SYSTEM_USER = '00000000-0000-0000-0000-000000000001';
@@ -59,7 +60,9 @@ function getNumber(config: Record<string, string>, key: string, fallback: number
 // `auto_approve_drivers_enabled = false` in platform_config so every driver
 // requires explicit admin approval. This function is a NO-OP whenever that flag
 // is false (line below).
-const REQUIRED_DOCS = ['national_id', 'drivers_license', 'vehicle_registration', 'vehicle_photo', 'selfie'];
+//
+// Which documents are required depends on the vehicle (TG-4):
+// _shared/vehicle-requirements.ts.
 
 async function autoApproveDrivers(supabase: ReturnType<typeof getSupabase>, config: Record<string, string>) {
   if (!isEnabled(config, 'auto_approve_drivers_enabled')) return { count: 0, errors: [] };
@@ -68,15 +71,23 @@ async function autoApproveDrivers(supabase: ReturnType<typeof getSupabase>, conf
   if (!drivers?.length) return { count, errors };
   for (const driver of drivers) {
     try {
-      const { data: docs } = await supabase.from('driver_documents').select('document_type, is_verified').eq('driver_id', driver.id);
-      const verifiedTypes = new Set((docs ?? []).filter((d: { is_verified: boolean }) => d.is_verified).map((d: { document_type: string }) => d.document_type));
-      if (!REQUIRED_DOCS.every((t) => verifiedTypes.has(t))) continue;
+      const { data: docs } = await supabase.from('driver_documents').select('document_type, is_verified, uploaded_at, verified_at').eq('driver_id', driver.id)
+        // The newest first, ties by id: the order the server's approval check uses (00748).
+        .order('uploaded_at', { ascending: false }).order('id', { ascending: false });
+      // select('*'): photo_required_since does not exist until 00748 is applied.
+      const { data: vehicle } = await supabase.from('vehicles').select('*').eq('driver_id', driver.id).eq('is_active', true)
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
+      if (!vehicle) continue;
+      if (verifiedRequiredDocuments(vehicle, docs ?? []).length < requiredDocumentTypes(vehicle.type).length) continue;
       // CC-04: face_match_score gate removed (selfie verification not
       // performing real biometric matching). When this path runs (admin
       // explicitly enabled auto_approve_drivers_enabled), approval is
       // based on doc verification alone. Re-add the gate after provider
       // integration.
-      await supabase.from('driver_profiles').update({ status: 'approved', approved_at: new Date().toISOString() }).eq('id', driver.id);
+      const { error: approveError } = await supabase.from('driver_profiles').update({ status: 'approved', approved_at: new Date().toISOString() }).eq('id', driver.id);
+      // The server checks the photo again when it approves (00748). A refusal must not
+      // be recorded or announced as an approval.
+      if (approveError) throw new Error(approveError.message);
       await supabase.from('admin_actions').insert({ admin_id: SYSTEM_USER, action: 'auto_approve_driver', target_type: 'driver_profile', target_id: driver.id, new_values: { auto: true, selfie_gated: false } });
       if (driver.user_id) {
         const { data: devices } = await supabase.from('user_devices').select('push_token').eq('user_id', driver.user_id).not('push_token', 'is', null);

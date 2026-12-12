@@ -348,6 +348,11 @@
     "no_pending_drivers": "Sin verificaciones pendientes"
   },
   "drivers": {
+    "type_bicicleta": "Bicicleta",
+    "cargo_only": "Solo mensajería",
+    "cargo_only_total": "{{total}} en solo mensajería",
+    "filter_work_aria": "Tipo de trabajo",
+    "filter_any_work": "Viajes y mensajería",
     "suspend_effect_offline": "Queda fuera de línea y no recibe viajes nuevos.",
     "suspend_effect_ride": "Si tiene un viaje en curso, el viaje sigue: no se cancela.",
     "suspend_effect_wallet": "Su billetera no cambia.",
@@ -548,6 +553,7 @@
     "approve_missing_docs": "Faltan documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
+    "type_bicicleta": "Bicicleta",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversación",
     "chat_empty": "Pasajero y conductor no intercambiaron mensajes en este viaje.",
@@ -1299,6 +1305,7 @@
     "no_service_types": "Sin tipos de servicio"
   },
   "pricing": {
+    "follows_moto": "Sigue el precio de la moto",
     "usd_anchor_note": "Los precios están anclados en USD. Editas el valor en CUP de hoy y queda guardado su equivalente en dólares; el CUP se recalcula solo con la tasa de ElToque para que la inflación no afecte nuestro ingreso.",
     "title": "Reglas de precio",
     "filter_all": "Todos",
@@ -1668,6 +1675,10 @@
     "type_review_abuse": "Reseña denunciada"
   },
   "platform_config": {
+    "bicicleta_public": "Envíos en bicicleta para todos",
+    "bicicleta_public_help": "Con true, cualquier persona puede pedir un envío en bicicleta. Con false, solo las cuentas de prueba.",
+    "bicicleta_discount_pct": "Descuento de la bicicleta (%)",
+    "bicicleta_discount_pct_help": "Cuánto más barata es la bicicleta que la moto. Sus tarifas se recalculan solas cuando cambian las de la moto o la tasa de cambio.",
     "netopia_close_enabled": "Cerrar en NETOPIA un pago rechazado",
     "netopia_close_enabled_help": "true/false: cuando alguien quiere pagar de nuevo después de un rechazo, el servidor le pide a NETOPIA que cierre ese pago antes de ofrecerlo. Encender solo cuando NETOPIA confirme que podemos cerrar pagos.",
     "netopia_retry_unprocessed": "Pagar de nuevo si no se procesó",
@@ -3057,6 +3068,7 @@
     "as_driver": "Como conductor ({{status}})"
   },
   "ride_assist": {
+    "error_driver_cargo_only": "Este conductor está en «Solo mensajería» y no recibe viajes de pasajeros.",
     "ride_ended": "Este viaje ya terminó (estado: {{status}}).",
     "offer_sent_at": "Último envío: {{time}}",
     "chip_real": "Conductor real",

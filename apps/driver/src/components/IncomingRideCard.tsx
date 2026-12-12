@@ -392,6 +392,8 @@ function IncomingRideCardInner({
       ? ('bicycle-outline' as const)
       : ride.service_type === 'moto_standard' || ride.service_type === 'moto_deportiva'
         ? ('flash-outline' as const)
+        : ride.service_type === 'bicicleta_envio'
+        ? ('bicycle' as const)
         : ('car-outline' as const);
 
   const paymentLabel =

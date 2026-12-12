@@ -5,6 +5,7 @@ import {
   isPackageCompatible,
   deliveryVehicleOptions,
   DELIVERY_VEHICLE_TYPES,
+  BICYCLE_MAX_WEIGHT_KG,
   type VehicleCargoCapabilities,
 } from '../delivery';
 
@@ -52,10 +53,11 @@ describe('deliveryVehicleToSlug', () => {
     // confort prices at confort rates, and since 00650 dispatch offers it
     // only to confort drivers.
     expect(deliveryVehicleToSlug('confort')).toBe('auto_confort');
+    expect(deliveryVehicleToSlug('bicicleta')).toBe('bicicleta_envio');
   });
 
   it('never yields the mensajeria pseudo-slug, which no ride is stored with', () => {
-    for (const v of ['moto', 'triciclo', 'auto', 'confort'] as const) {
+    for (const v of ['moto', 'triciclo', 'auto', 'confort', 'bicicleta'] as const) {
       expect(deliveryVehicleToSlug(v)).not.toBe('mensajeria');
     }
   });
@@ -181,6 +183,38 @@ describe('deliveryVehicleOptions', () => {
   it('names the Confort limit when there is no auto vehicle and the Confort does not fit', () => {
     const options = deliveryVehicleOptions([caps('confort', { maxWeightKg: 20 })], { weightKg: 30 });
     expect(options.find((o) => o.type === 'auto')!.compatibility).toEqual({ compatible: false, reason: 'exceeds_weight' });
+  });
+
+  // TG-4: the bicycle opens to test accounts first (platform_config.bicicleta_public).
+  it('adds the bicycle only when asked to', () => {
+    expect(deliveryVehicleOptions(null, {}).some((o) => o.type === 'bicicleta')).toBe(false);
+    expect(deliveryVehicleOptions(null, {}, { includeBicycle: true }).map((o) => o.type)).toEqual([
+      'bicicleta',
+      ...DELIVERY_VEHICLE_TYPES,
+    ]);
+  });
+
+  it('holds a bicycle to 15 kg, also while the capabilities are unknown', () => {
+    expect(BICYCLE_MAX_WEIGHT_KG).toBe(15);
+    const bicycle = (weightKg: number, list: VehicleCargoCapabilities[] | null) =>
+      deliveryVehicleOptions(list, { weightKg }, { includeBicycle: true }).find((o) => o.type === 'bicicleta')!.compatibility;
+    const declared = [caps('bicicleta', { maxWeightKg: 40 })];
+    for (const list of [null, declared]) {
+      expect(bicycle(15, list)).toEqual({ compatible: true });
+      expect(bicycle(15.1, list)).toEqual({ compatible: false, reason: 'exceeds_weight' });
+    }
+  });
+
+  it('asks for the weight before it offers a bicycle', () => {
+    for (const list of [null, [caps('bicicleta', { maxWeightKg: 15 })]]) {
+      expect(deliveryVehicleOptions(list, {}, { includeBicycle: true })[0]!.compatibility)
+        .toEqual({ compatible: false, reason: 'weight_required' });
+    }
+  });
+
+  it('keeps a bicycle delivery to bicycles', () => {
+    const options = deliveryVehicleOptions([caps('moto')], { weightKg: 2 }, { includeBicycle: true });
+    expect(options.find((o) => o.type === 'bicicleta')!.compatibility).toEqual({ compatible: false, reason: 'no_vehicles_available' });
   });
 
   it('does not lend vehicles to moto or triciclo', () => {

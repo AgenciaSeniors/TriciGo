@@ -62,6 +62,8 @@ export default defineConfig({
       '../../supabase/functions/resolve-recharge-recipient/*.test.ts',
       // generate-recharge-receipt (TG-47): service-only receipt, proven email and idempotency; remote PDF mocked.
       '../../supabase/functions/generate-recharge-receipt/*.test.ts',
+      // auto-admin (TG-4): driver approval by vehicle type; supabase-js mocked and Deno stubbed.
+      '../../supabase/functions/auto-admin/*.test.ts',
       // mint-netopia-proxy-credential (TG-47): session, per-account limit and short-lived HMAC credential.
       '../../supabase/functions/mint-netopia-proxy-credential/*.test.ts',
       // send-sms-otp, verify-otp and link-phone: daily OTP budgets per number.

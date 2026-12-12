@@ -28,6 +28,7 @@ const vehicleMarkerImages: Record<string, any> = {
   'marker-auto': require('../../assets/vehicles/markers/auto_clasico.png'),
   'marker-confort': require('../../assets/vehicles/markers/confort.png'),
   'marker-mensajeria': require('../../assets/vehicles/markers/mensajeria.png'),
+  'marker-bicicleta': require('../../assets/vehicles/markers/bicicleta.png'),
 };
 
 // Service slugs whose marker has no inherent "front" direction — rotation

@@ -75,6 +75,7 @@ const SERVICE_LABELS: Record<string, Record<string, string>> = {
     moto_standard: 'Moto',
     moto_deportiva: 'Moto Deportiva',
     auto_standard: 'Auto',
+    bicicleta_envio: 'Bicicleta',
     mensajeria: 'Mensajería',
   },
   en: {
@@ -83,6 +84,7 @@ const SERVICE_LABELS: Record<string, Record<string, string>> = {
     moto_standard: 'Moto',
     moto_deportiva: 'Sport Motorbike',
     auto_standard: 'Auto',
+    bicicleta_envio: 'Bicycle',
     mensajeria: 'Delivery',
   },
 };

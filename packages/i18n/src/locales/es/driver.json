@@ -24,6 +24,14 @@
   },
 
   "home": {
+    "delivery_mode_both": "Viajes y mensajería",
+    "delivery_mode_only": "Solo mensajería",
+    "delivery_mode_active": "Solo recibes envíos",
+    "delivery_mode_rides_only": "Solo recibes viajes. Activa los envíos en tu vehículo.",
+    "delivery_mode_error": "No se pudo cambiar",
+    "delivery_mode_needs_cargo": "Activa primero los envíos en tu vehículo.",
+    "delivery_mode_busy": "Está llegando una oferta. Inténtalo de nuevo.",
+    "idle_status_deliveries": "En línea · Buscando envíos",
     "offer_raised_label": "+{{amount}} del pasajero",
     "go_online": "Conectarme",
     "system_drop_title": "Te desconectamos a las {{time}}",
@@ -687,6 +695,10 @@
   },
 
   "onboarding": {
+    "bicicleta": "Bicicleta",
+    "vehicle_bicicleta_desc": "Solo envíos · hasta 15 kg",
+    "bicycle_note": "La bicicleta hace solo envíos, de hasta {{max}} kg. Si la tuya tiene motor (bicimoto), elige Moto.",
+    "error_bicycle_weight": "Una bicicleta lleva hasta {{max}} kg",
     "title": "Registro de conductor",
     "step_personal": "Datos personales",
     "step_vehicle": "Vehículo",
@@ -1069,6 +1081,7 @@
   },
 
   "profile": {
+    "bicycle_photo_required": "Debes subir la foto de la bicicleta",
     "backup_email_sent_title": "Confirma tu correo",
     "backup_email_sent_body": "Te enviamos un enlace a {{email}}. Confírmalo y vas a poder entrar con tu correo cuando no te lleguen los códigos por SMS.",
     "backup_email_failed_title": "Correo no confirmado",

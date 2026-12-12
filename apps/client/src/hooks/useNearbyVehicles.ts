@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { nearbyService } from '@tricigo/api';
-import type { NearbyVehicle } from '@tricigo/types';
+import type { NearbyVehicle, VehicleType } from '@tricigo/types';
 
 export function useNearbyVehicles(
   lat: number | null | undefined,
   lng: number | null | undefined,
+  /** Only this type. Without it the server leaves bicycles out: they take no passengers (00748). */
+  vehicleType: VehicleType | null = null,
 ) {
   const [vehicles, setVehicles] = useState<NearbyVehicle[]>([]);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -16,14 +18,14 @@ export function useNearbyVehicles(
     }
     try {
       const result = await nearbyService.findNearbyVehicles({
-        lat, lng, radiusM: 5000, limit: 30,
+        lat, lng, vehicleType, radiusM: 5000, limit: 30,
       });
       if (__DEV__) console.log('[useNearbyVehicles] fetched', { count: result.length, first: result[0] });
       setVehicles(result);
     } catch (err) {
       console.warn('[useNearbyVehicles] failed', String(err));
     }
-  }, [lat, lng]);
+  }, [lat, lng, vehicleType]);
 
   useEffect(() => {
     if (lat == null || lng == null) {

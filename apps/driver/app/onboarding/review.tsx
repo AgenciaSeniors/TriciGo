@@ -11,10 +11,10 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { authService, driverService } from '@tricigo/api';
-import { realEmail } from '@tricigo/utils';
+import { realEmail, vehicleNeedsPlate } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
-import { useOnboardingStore } from '@/stores/onboarding.store';
+import { documentsForVehicle, useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import type { VehicleType } from '@tricigo/types';
 
@@ -34,6 +34,7 @@ const VEHICLE_TYPE_LABELS: Record<string, { labelKey: string; defaultLabel: stri
   moto: { labelKey: 'onboarding.moto', defaultLabel: 'Moto' },
   auto: { labelKey: 'onboarding.auto', defaultLabel: 'Auto' },
   confort: { labelKey: 'onboarding.vehicle_confort', defaultLabel: 'Confort' },
+    bicicleta: { labelKey: 'onboarding.bicicleta', defaultLabel: 'Bicicleta' },
 };
 
 const VEHICLE_IMAGES: Record<string, any> = {
@@ -44,6 +45,7 @@ const VEHICLE_IMAGES: Record<string, any> = {
   // almendrón marker stays on the live map only.
   auto_standard: require('../../assets/vehicles/selection/auto.png'),
   auto_confort: require('../../assets/vehicles/selection/confort.png'),
+  bicicleta_envio: require('../../assets/vehicles/selection/bicicleta.png'),
 };
 
 export default function ReviewScreen() {
@@ -51,7 +53,8 @@ export default function ReviewScreen() {
   const STEPS = useSteps();
   const user = useAuthStore((s) => s.user);
   const setProfile = useDriverStore((s) => s.setProfile);
-  const { personalInfo, vehicle, documents, driverProfileId, reset } = useOnboardingStore();
+  const { personalInfo, vehicle, documents: allDocuments, driverProfileId, reset } = useOnboardingStore();
+  const documents = documentsForVehicle(allDocuments, vehicle.type);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -158,10 +161,11 @@ export default function ReviewScreen() {
         type: vehicle.type as VehicleType,
         make: vehicle.make,
         model: vehicle.model,
-        year: parseInt(vehicle.year, 10),
+        // A bicycle has no year or seats: the columns are NOT NULL, so 0.
+        year: parseInt(vehicle.year, 10) || 0,
         color: vehicle.color,
         plate_number: vehicle.plate_number,
-        capacity: parseInt(vehicle.capacity, 10),
+        capacity: parseInt(vehicle.capacity, 10) || 0,
         accepts_cargo: vehicle.accepts_cargo,
         max_cargo_weight_kg: vehicle.accepts_cargo && vehicle.max_cargo_weight_kg ? parseFloat(vehicle.max_cargo_weight_kg) : null,
         max_cargo_length_cm: vehicle.accepts_cargo && vehicle.max_cargo_length_cm ? parseInt(vehicle.max_cargo_length_cm, 10) : null,
@@ -273,7 +277,7 @@ export default function ReviewScreen() {
                 })()}
               </Text>
               <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
-                {vehicle.make} {vehicle.model} ({vehicle.year})
+                {[vehicle.make, vehicle.model, vehicle.year && `(${vehicle.year})`].filter(Boolean).join(' ')}
               </Text>
             </View>
           </View>
@@ -284,6 +288,8 @@ export default function ReviewScreen() {
             >
               <Text variant="caption" color="inverse">{vehicle.color}</Text>
             </View>
+            {vehicleNeedsPlate(vehicle.type) && (
+              <>
             <View
               className="px-3 py-1.5 rounded-full"
               style={{ backgroundColor: midnightEmber.map.bg.elevated }}
@@ -297,6 +303,8 @@ export default function ReviewScreen() {
               <Ionicons name="people" size={12} color={midnightEmber.map.text.tertiary} />
               <Text variant="caption" color="inverse">{t('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
             </View>
+              </>
+            )}
           </View>
           {vehicle.accepts_cargo && (
             <View

@@ -34,6 +34,7 @@ import {
   Users,
 } from 'lucide-react';
 import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { CargoOnlyBadge } from '@/components/ui/CargoOnlyBadge';
 
 const PAGE_SIZE = 20;
 
@@ -72,7 +73,7 @@ function getInitials(name?: string | null): string {
 function vehicleIcon(type?: string) {
   switch (type) {
     case 'auto': return Car;
-    case 'moto': case 'triciclo': return Bike;
+    case 'moto': case 'triciclo': case 'bicicleta': return Bike;
     default: return Package;
   }
 }
@@ -112,9 +113,15 @@ export default function DriversPage() {
   useUrlFilter('connection', CONNECTION_IDS, setConnection);
   const [trips, setTrips] = useState<DriverTripsFilter | ''>('');
   const [registered, setRegistered] = useState<DriverRegisteredFilter | ''>('');
+  const [cargoOnly, setCargoOnly] = useState(false);
+  // Of all the approved drivers, not of this page. Null: not readable, so neither it nor the filter shows.
+  const [cargoOnlyTotal, setCargoOnlyTotal] = useState<number | null>(null);
+  useEffect(() => {
+    panelReadService.countCargoOnlyDrivers().then(setCargoOnlyTotal).catch(() => {});
+  }, []);
 
   const hasFilters = !!(
-    statusFilter !== 'all' || search.trim() || ratingMin || vehicleType || province || connection || trips || registered
+    statusFilter !== 'all' || search.trim() || ratingMin || vehicleType || province || connection || trips || registered || cargoOnly
   );
 
   // Debounce the free-text search so typing doesn't fire a fetch per keystroke.
@@ -136,6 +143,7 @@ export default function DriversPage() {
         if (connection) filters.connection = connection;
         if (trips) filters.trips = trips;
         if (registered) filters.registered = registered;
+        if (cargoOnly) filters.cargoOnly = true;
 
         const data = await panelReadService.getDrivers(page, PAGE_SIZE, filters);
         if (!cancelled) setDrivers(data);
@@ -150,7 +158,7 @@ export default function DriversPage() {
     })();
 
     return () => { cancelled = true; };
-  }, [page, statusFilter, debouncedSearch, ratingMin, vehicleType, province, connection, trips, registered]);
+  }, [page, statusFilter, debouncedSearch, ratingMin, vehicleType, province, connection, trips, registered, cargoOnly]);
 
   const { sortedData, toggleSort, sortKey, sortDirection } = useSortableTable(drivers, 'created_at');
 
@@ -171,6 +179,7 @@ export default function DriversPage() {
     setConnection('');
     setTrips('');
     setRegistered('');
+    setCargoOnly(false);
     setPage(0);
   }, []);
 
@@ -180,13 +189,15 @@ export default function DriversPage() {
         ...d,
         name: d.users?.full_name ?? '',
         phone: d.users?.phone ?? '',
-        vehicle: d.vehicles?.[0] ? `${labelFor(t, VEHICLE_TYPE_LABEL, d.vehicles[0].type)} · ${d.vehicles[0].plate_number}` : '',
+        vehicle: d.vehicles?.[0] ? `${labelFor(t, VEHICLE_TYPE_LABEL, d.vehicles[0].type)}${d.vehicles[0].plate_number ? ` · ${d.vehicles[0].plate_number}` : ''}` : '',
+        work: d.cargo_only ? t('drivers.cargo_only') : '',
         status: t(STATUS_LABEL_KEYS[d.status]),
       })) as unknown as Record<string, unknown>[],
       [
         { key: 'name', label: t('drivers.col_name') },
         { key: 'phone', label: t('drivers.col_phone') },
         { key: 'vehicle', label: t('drivers.col_vehicle') },
+        { key: 'work', label: t('drivers.cargo_only') },
         { key: 'status', label: t('drivers.col_status') },
         { key: 'rating_avg', label: t('drivers.col_rating') },
         { key: 'created_at', label: t('drivers.col_registered') },
@@ -217,6 +228,7 @@ export default function DriversPage() {
               {sortedData.length} {t('drivers.in_page', { defaultValue: 'en esta página' })}
               {pendingCount > 0 && <> · <span className="text-yellow-700">{pendingCount} {t('drivers.pending_label', { defaultValue: 'por aprobar' })}</span></>}
               {onlineCount > 0 && <> · <span className="text-green-700">{onlineCount} {t('drivers.online_label', { defaultValue: 'en línea' })}</span></>}
+              {cargoOnlyTotal !== null && <> · {t('drivers.cargo_only_total', { total: cargoOnlyTotal })}</>}
             </p>
           </div>
           <button
@@ -267,7 +279,20 @@ export default function DriversPage() {
           <option value="moto">{t('drivers.type_moto', { defaultValue: 'Moto' })}</option>
           <option value="auto">{t('drivers.type_auto', { defaultValue: 'Auto' })}</option>
           <option value="confort">{t('drivers.type_confort', { defaultValue: 'Confort' })}</option>
+          <option value="bicicleta">{t('drivers.type_bicicleta')}</option>
         </select>
+
+        {cargoOnlyTotal !== null && (
+          <select
+            value={cargoOnly ? 'cargo_only' : ''}
+            onChange={(e) => { setCargoOnly(e.target.value === 'cargo_only'); setPage(0); }}
+            aria-label={t('drivers.filter_work_aria')}
+            className="h-9 px-3 rounded-md border border-line bg-surface text-sm text-ink hover:border-line-strong focus:outline-none focus:ring-2 focus:ring-primary-500"
+          >
+            <option value="">{t('drivers.filter_any_work')}</option>
+            <option value="cargo_only">{t('drivers.cargo_only')}</option>
+          </select>
+        )}
 
         <select
           value={province}
@@ -425,6 +450,7 @@ export default function DriversPage() {
                             <div>
                               <div className="text-sm text-ink-muted">{labelFor(t, VEHICLE_TYPE_LABEL, vehicle.type)}</div>
                               <div className="text-xs text-ink-muted">{vehicle.plate_number}</div>
+                              {driver.cargo_only && <CargoOnlyBadge />}
                             </div>
                           </div>
                         ) : (
@@ -498,8 +524,9 @@ export default function DriversPage() {
                     {driver.users?.full_name || '—'}
                   </div>
                   <div className="text-xs text-ink-muted truncate mt-0.5">
-                    {driver.users?.phone || '—'} {vehicle && <>· {vehicle.plate_number}</>}
+                    {driver.users?.phone || '—'} {vehicle?.plate_number && <>· {vehicle.plate_number}</>}
                   </div>
+                  {driver.cargo_only && <CargoOnlyBadge />}
                   <div className="mt-1 inline-flex items-center gap-1.5">
                     <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
                     <span className={`text-xs ${status.text}`}>{t(STATUS_LABEL_KEYS[driver.status])}</span>

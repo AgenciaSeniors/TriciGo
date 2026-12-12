@@ -13,6 +13,7 @@ const CODES = new Set([
   'busy',
   'insufficient_balance',
   'wrong_vehicle_type',
+  'driver_cargo_only', // 00748
   'blocked',
   'not_in_fleet',
   'driver_not_approved',

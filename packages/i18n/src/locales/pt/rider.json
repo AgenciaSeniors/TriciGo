@@ -870,6 +870,7 @@
     "mensajeria": "Pacotes"
   },
   "service_type": {
+    "bicicleta_envio": "Bicicleta",
     "moto_deportiva": "Moto Esportiva",
     "triciclo_basico": "Triciclo",
     "triciclo_premium": "Triciclo Premium",

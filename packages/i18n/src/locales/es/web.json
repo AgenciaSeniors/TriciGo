@@ -446,6 +446,7 @@
     "no_vehicles_nearby": "No hay vehículos cerca",
     "vehicle_triciclo": "Triciclo",
     "vehicle_moto": "Moto",
+    "vehicle_bicicleta": "Bicicleta",
     "vehicle_auto": "Auto",
     "loading_map": "Cargando mapa...",
     "select_to_configure": "Seleccionar",
@@ -1036,6 +1037,7 @@
     "gift_subtitle": "Envía saldo a un amigo"
   },
   "rides": {
+    "service_bicicleta_envio": "Bicicleta",
     "loading": "Cargando...",
     "back_home": "Volver al inicio",
     "back_home_link": "← Inicio",

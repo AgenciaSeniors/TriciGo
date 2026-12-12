@@ -446,6 +446,7 @@
     "no_vehicles_nearby": "No vehicles nearby",
     "vehicle_triciclo": "Triciclo",
     "vehicle_moto": "Moto",
+    "vehicle_bicicleta": "Bicycle",
     "vehicle_auto": "Auto",
     "loading_map": "Loading map...",
     "select_to_configure": "Select",
@@ -1036,6 +1037,7 @@
     "gift_subtitle": "Send balance to a friend"
   },
   "rides": {
+    "service_bicicleta_envio": "Bicycle",
     "loading": "Loading...",
     "back_home": "Back to home",
     "back_home_link": "← Home",

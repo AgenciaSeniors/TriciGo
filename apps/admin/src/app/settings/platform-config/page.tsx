@@ -199,6 +199,9 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   support_proposal_ttl_s: { type: 'number', helpKey: 'platform_config.support_proposal_ttl_s_help' },
   netopia_close_enabled: { type: 'select', helpKey: 'platform_config.netopia_close_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   netopia_retry_unprocessed: { type: 'select', helpKey: 'platform_config.netopia_retry_unprocessed_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  // ── Envíos en bicicleta (00747) ──
+  bicicleta_public: { type: 'select', helpKey: 'platform_config.bicicleta_public_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  bicicleta_discount_pct: { type: 'number', helpKey: 'platform_config.bicicleta_discount_pct_help' },
   fare_raise_enabled: { type: 'select', helpKey: 'platform_config.fare_raise_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   fare_raise_after_s: { type: 'number', helpKey: 'platform_config.fare_raise_after_s_help' },
   fare_raise_steps_pct: { type: 'text', helpKey: 'platform_config.fare_raise_steps_pct_help' },

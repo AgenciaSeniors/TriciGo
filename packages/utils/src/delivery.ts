@@ -6,7 +6,8 @@
 import type { VehicleType, ServiceTypeSlug, PackageCategory } from '@tricigo/types';
 
 // ── Map vehicle type to its default service type slug ──
-// Mensajería offers all four vehicle types: moto / triciclo / auto / confort.
+// Mensajería offers moto / triciclo / auto / confort, and bicycles (TG-4), whose
+// slug only exists for deliveries and is priced 20 % below the moto.
 // 'confort' maps to the auto_confort service slug, so a confort delivery is
 // priced at confort rates. Since 00650 dispatch offers auto_confort only to
 // confort drivers (an auto_standard delivery still goes to auto and confort),
@@ -16,6 +17,7 @@ const VEHICLE_TO_SLUG: Record<VehicleType, ServiceTypeSlug> = {
   triciclo: 'triciclo_basico',
   auto: 'auto_standard',
   confort: 'auto_confort',
+  bicicleta: 'bicicleta_envio',
 };
 
 export function deliveryVehicleToSlug(type: VehicleType): ServiceTypeSlug {
@@ -104,7 +106,13 @@ export function isPackageCompatible(
 }
 
 // ── The delivery vehicle picker (rider app and web) ──
-/** The four vehicles mensajería offers, in the order both pickers show them. */
+/** The most a bicycle may carry (TG-4). The server refuses more (00747). */
+export const BICYCLE_MAX_WEIGHT_KG = 15;
+
+/**
+ * The vehicles mensajería always offers, in the order both pickers show them.
+ * The bicycle goes before them when deliveryVehicleOptions is asked for it.
+ */
 export const DELIVERY_VEHICLE_TYPES: readonly VehicleType[] = ['moto', 'triciclo', 'auto', 'confort'];
 
 /**
@@ -118,6 +126,7 @@ export const DELIVERY_DISPATCH_POOL: Readonly<Record<VehicleType, readonly Vehic
   triciclo: ['triciclo'],
   auto: ['auto', 'confort'],
   confort: ['confort'],
+  bicicleta: ['bicicleta'],
 };
 
 export interface DeliveryVehicleOption {
@@ -140,12 +149,25 @@ export interface DeliveryVehicleOption {
  * (DELIVERY_DISPATCH_POOL): an Auto delivery can be carried by a Confort, so it
  * is open when either fits. When none fits, the reason is the first vehicle's
  * of the pool that exists (the chosen type's own first).
+ *
+ * `includeBicycle`: whether this account can order a bicycle delivery yet
+ * (platform_config.bicicleta_public, or a test account). Its 15 kg limit is
+ * fixed, so it holds even with unknown caps.
  */
 export function deliveryVehicleOptions(
   caps: readonly VehicleCargoCapabilities[] | null,
   pkg: PackageSpecs,
+  { includeBicycle = false }: { includeBicycle?: boolean } = {},
 ): DeliveryVehicleOption[] {
-  return DELIVERY_VEHICLE_TYPES.map((type) => {
+  const types: readonly VehicleType[] = includeBicycle ? ['bicicleta', ...DELIVERY_VEHICLE_TYPES] : DELIVERY_VEHICLE_TYPES;
+  return types.map((type) => {
+    // The server refuses a bicycle delivery without a weight (00747): the limit needs one.
+    if (type === 'bicicleta' && !pkg.weightKg) {
+      return { type, compatibility: { compatible: false, reason: 'weight_required' } };
+    }
+    if (type === 'bicicleta' && exceeds(pkg.weightKg, BICYCLE_MAX_WEIGHT_KG)) {
+      return { type, compatibility: { compatible: false, reason: 'exceeds_weight' } };
+    }
     if (caps == null) return { type, compatibility: { compatible: true } };
     let refusal: CompatibilityResult | null = null;
     for (const poolType of DELIVERY_DISPATCH_POOL[type]) {
@@ -175,5 +197,6 @@ export const INCOMPATIBILITY_REASON_LABELS: Record<string, { es: string; en: str
   exceeds_length: { es: 'Excede largo máximo', en: 'Exceeds max length', pt: 'Excede comprimento máximo' },
   exceeds_width: { es: 'Excede ancho máximo', en: 'Exceeds max width', pt: 'Excede largura máxima' },
   exceeds_height: { es: 'Excede alto máximo', en: 'Exceeds max height', pt: 'Excede altura máxima' },
+  weight_required: { es: 'Indica el peso del paquete', en: 'Enter the package weight', pt: 'Informe o peso do pacote' },
   category_not_accepted: { es: 'Categoría no aceptada', en: 'Category not accepted', pt: 'Categoria não aceita' },
 };

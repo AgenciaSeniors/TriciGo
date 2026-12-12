@@ -51,6 +51,7 @@ function addVehicleImages(map: mapboxgl.Map) {
     ['vehicle-auto', '/images/vehicles/markers/auto@2x.png'],
     ['vehicle-confort', '/images/vehicles/markers/confort@2x.png'],
     ['vehicle-mensajeria', '/images/vehicles/markers/mensajeria@2x.png'],
+    ['vehicle-bicicleta', '/images/vehicles/markers/bicicleta@2x.png'],
   ];
   images.forEach(([name, url]) => {
     if (!map.hasImage(name)) {
@@ -141,6 +142,7 @@ const VEHICLE_IMAGES: Record<string, string> = {
   auto: '/images/vehicles/markers/auto@2x.png',
   confort: '/images/vehicles/markers/confort@2x.png',
   mensajeria: '/images/vehicles/markers/mensajeria@2x.png',
+  bicicleta: '/images/vehicles/markers/bicicleta@2x.png',
 };
 
 // Cargo box marker (mensajería) has no inherent "front" — keep it upright

@@ -354,10 +354,24 @@ export default function BookPage() {
       document.removeEventListener('visibilitychange', again);
     };
   }, [serviceType]);
+  // TG-4: whether this account can send by bicycle. Null until it is known.
+  const [bicycleAvailable, setBicycleAvailable] = useState<boolean | null>(null);
+  const bicycleUserId = user?.id;
+  useEffect(() => {
+    if (!bicycleUserId) { setBicycleAvailable(null); return; }
+    let alive = true;
+    deliveryService.canOrderBicycle(bicycleUserId)
+      .then((available) => { if (alive) setBicycleAvailable(available); })
+      .catch(() => { /* unknown: the bicycle is not shown; asked again on focus */ });
+    return () => { alive = false; };
+  }, [bicycleUserId, cargoCapsTick]);
   const deliveryOptions = useMemo(
-    () => deliveryVehicleOptions(cargoCaps, packageSpecsFromForm(deliveryDetails)),
-    [cargoCaps, deliveryDetails],
+    () => deliveryVehicleOptions(cargoCaps, packageSpecsFromForm(deliveryDetails), { includeBicycle: bicycleAvailable === true }),
+    [cargoCaps, deliveryDetails, bicycleAvailable],
   );
+  useEffect(() => {
+    if (bicycleAvailable === false && deliveryVehicle === 'bicicleta_envio') setDeliveryVehicle('moto_standard');
+  }, [bicycleAvailable, deliveryVehicle]);
   const deliveryLang = reasonLang(i18n.language);
 
   const [deliveryError, setDeliveryError] = useState<{ field: DeliveryErrorField; message: string } | null>(null);
@@ -380,13 +394,16 @@ export default function BookPage() {
     moto: null,
     auto: null,
     confort: null,
+    bicicleta: null,
   });
 
   /* ─── Fetch nearby vehicles when pickup changes ─── */
+  // TG-4: find_nearby_vehicles leaves bicycles out unless asked for them, so a bicycle delivery asks.
+  const mapBicycles = serviceType === 'mensajeria' && deliveryVehicle === 'bicicleta_envio';
   useEffect(() => {
     if (!pickup) {
       setNearbyVehicles([]);
-      setEtaByType({ triciclo: null, moto: null, auto: null, confort: null });
+      setEtaByType({ triciclo: null, moto: null, auto: null, confort: null, bicicleta: null });
       return;
     }
 
@@ -398,7 +415,7 @@ export default function BookPage() {
         const vehicles = await nearbyService.findNearbyVehicles({
           lat: pickup!.latitude,
           lng: pickup!.longitude,
-          vehicleType: null,
+          vehicleType: mapBicycles ? 'bicicleta' : null,
           // Match the mobile client's useNearbyVehicles (5km / 30) for parity.
           radiusM: 5000,
           limit: 30,
@@ -407,7 +424,7 @@ export default function BookPage() {
         setNearbyVehicles(vehicles);
 
         // Calculate ETA per vehicle type (closest driver of each type)
-        const typeGroups: Record<VehicleType, NearbyVehicle | null> = { triciclo: null, moto: null, auto: null, confort: null };
+        const typeGroups: Record<VehicleType, NearbyVehicle | null> = { triciclo: null, moto: null, auto: null, confort: null, bicicleta: null };
         for (const v of vehicles) {
           const vt = v.vehicle_type as VehicleType;
           if (vt && !typeGroups[vt]) {
@@ -415,7 +432,8 @@ export default function BookPage() {
           }
         }
 
-        const closestPerType = (['triciclo', 'moto', 'auto', 'confort'] as VehicleType[])
+        const etaTypes: VehicleType[] = mapBicycles ? ['bicicleta'] : ['triciclo', 'moto', 'auto', 'confort'];
+        const closestPerType = etaTypes
           .map((vt) => typeGroups[vt])
           .filter(Boolean) as NearbyVehicle[];
 
@@ -427,10 +445,11 @@ export default function BookPage() {
           if (!cancelled) {
             const VT_TO_SERVICE: Record<VehicleType, ServiceTypeSlug> = {
               triciclo: 'triciclo_basico', moto: 'moto_standard', auto: 'auto_standard', confort: 'auto_confort',
+              bicicleta: 'bicicleta_envio',
             };
-            const newEtas: Record<VehicleType, number | null> = { triciclo: null, moto: null, auto: null, confort: null };
+            const newEtas: Record<VehicleType, number | null> = { triciclo: null, moto: null, auto: null, confort: null, bicicleta: null };
             let idx = 0;
-            for (const vt of ['triciclo', 'moto', 'auto', 'confort'] as VehicleType[]) {
+            for (const vt of etaTypes) {
               if (typeGroups[vt]) {
                 const etaResult = etas[idx];
                 if (etaResult) {
@@ -443,13 +462,13 @@ export default function BookPage() {
             setEtaByType(newEtas);
           }
         } else if (!cancelled) {
-          setEtaByType({ triciclo: null, moto: null, auto: null, confort: null });
+          setEtaByType({ triciclo: null, moto: null, auto: null, confort: null, bicicleta: null });
         }
       } catch (err) {
         console.warn('Failed to fetch nearby vehicles:', err);
         if (!cancelled) {
           setNearbyVehicles([]);
-          setEtaByType({ triciclo: null, moto: null, auto: null, confort: null });
+          setEtaByType({ triciclo: null, moto: null, auto: null, confort: null, bicicleta: null });
         }
       } finally {
         if (!cancelled) setVehiclesLoading(false);
@@ -458,7 +477,7 @@ export default function BookPage() {
 
     fetchVehicles();
     return () => { cancelled = true; };
-  }, [pickup]);
+  }, [pickup, mapBicycles]);
 
   /* ─── Reverse geocode map center for center pin ─── */
   useEffect(() => {
@@ -762,6 +781,7 @@ export default function BookPage() {
     const serviceTypes: ServiceTypeSlug[] = ['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort'];
     // Moto Deportiva is priced only while it can be requested.
     if (isMotoDeportivaRequestable()) serviceTypes.splice(2, 0, 'moto_deportiva');
+    if (bicycleAvailable) serviceTypes.push('bicicleta_envio');
 
     try {
       const results = await Promise.allSettled(
@@ -789,7 +809,15 @@ export default function BookPage() {
     } finally {
       setEstimateLoading(false);
     }
-  }, [pickup, dropoff, estimateLoading, waypoints]);
+  }, [pickup, dropoff, estimateLoading, waypoints, bicycleAvailable]);
+
+  // The bicycle became available after the prices were read: read them again.
+  useEffect(() => {
+    if (bicycleAvailable && pickup && dropoff && !estimateLoading
+      && Object.keys(allEstimates).length > 0 && !('bicicleta_envio' in allEstimates)) {
+      void handleEstimateAll();
+    }
+  }, [bicycleAvailable, pickup, dropoff, estimateLoading, allEstimates, handleEstimateAll]);
 
   /* ─── Auto-fetch estimates when both locations set ─── */
   useEffect(() => {

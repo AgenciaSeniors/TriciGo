@@ -11,6 +11,7 @@ import { recentAddressService } from '@/services/recentAddresses';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
+import { isBicycleDeliveryAvailable } from '@/hooks/useBicycleDelivery';
 import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
 import { startRideWatcher } from '@/hooks/rideWatcher';
 import { isNetworkError, walletCoversFare } from '@tricigo/utils';
@@ -174,6 +175,7 @@ export function useRideActions() {
     const allSlugs: ServiceTypeSlug[] = ['moto_standard', 'triciclo_basico', 'auto_standard', 'auto_confort', 'mensajeria'];
     // Moto Deportiva is priced only while it can be requested (the server rejects it otherwise).
     if (isMotoDeportivaRequestable()) allSlugs.push('moto_deportiva');
+    if (isBicycleDeliveryAvailable()) allSlugs.push('bicicleta_envio');
     const otherSlugs = allSlugs.filter((s) => s !== primarySlug);
 
     // Any price still in the store is this trip's: another trip drops them

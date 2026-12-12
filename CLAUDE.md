@@ -2128,6 +2128,26 @@ El admin app (`apps/admin/`) usa **react-leaflet** para mapas (`live-map`, `flee
 - **Ensayo:** `supabase/tests/00679/run.sh` (RED: 52 fallos; GREEN 76/76, aplicada dos veces, copia CRLF y pruebas negativas de cada verja md5). En Windows se corrió con Postgres 16.14 + PostGIS 3.6.2 portables (binarios de EnterpriseDB y el bundle de OSGeo copiado encima de `pgsql/`); los zip se extraen con Python porque el `tar` de Windows no los abre.
 - **Límites conocidos, aceptados:** (1) `/settings/service-types` puede cambiar `is_active` de `moto_deportiva` sin pasar por `admin_set_moto_deportiva`, o sea sin fila en `admin_actions` ni aviso a los suscritos. (2) El mínimo de la Moto Deportiva se guarda en USD proporcional al de la moto; después de un cambio de tasa la diferencia de mínimos deja de ser exactamente 200 (el −200 del precio del viaje sí es fijo, porque lo aplica la app).
 
+### Bicicletas y "Solo mensajería" (00746, 00747 y 00748, TG-4)
+
+Plan: `docs/superpowers/plans/2026-12-10-delivery-only-bicycle-tg4.md`. Ensayos: `supabase/tests/00746`, `00747` y `00748`.
+
+- **Tres formas de trabajar:** solo viajes (`vehicles.accepts_cargo` apagado), viajes y mensajería, o solo mensajería (`driver_profiles.cargo_only`). La bicicleta (`vehicle_type` `bicicleta`) está siempre en la tercera. Una bicimoto se registra como moto.
+- **El modo se cambia solo con `set_my_cargo_only(p_on)`.** Un UPDATE directo del conductor falla con `cargo_only_via_rpc`. Al encenderlo se retiran sus ofertas de pasajeros vigentes, que quedan con `ride_offers.withdrawn_at` y no cuentan en su tasa de aceptación. Apagar la carga del vehículo apaga el modo.
+- **Orden de bloqueos: viaje, oferta, perfil**, el de `accept_ride_v2`. Una función nueva que toque una oferta y el perfil de su conductor sigue ese orden.
+- **El modo se vuelve a mirar al escribir.** El despacho lo lee y escribe la oferta después: `ride_offers_withdraw_check` retira una oferta de pasajero que llegó tarde, y `rides_driver_mode_check` rechaza darle un viaje de pasajero (`driver_cargo_only`), también desde soporte.
+- **La bicicleta existe solo para envíos** (`bicicleta_envio`): un viaje de pasajero con ese tipo se rechaza (`bicycle_delivery_only`), lleva hasta 15 kg (`bicycle_weight_limit`) y solo la reciben bicicletas. No aparece en el mapa del pasajero salvo que se pida ese tipo.
+- **Su precio sale del de la moto.** `_sync_bicycle_prices()` lo escribe en USD y en CUP cuando cambia la moto, una franja, la tasa o `bicicleta_discount_pct` (20). No se edita a mano: las filas de `pricing_rules` con `derived_from` son de solo lectura en el panel.
+- **`bicicleta_public`** (Settings → Platform config) la abre a todos. En `false` solo la piden las cuentas de prueba. Las apps lo leen con `deliveryService.canOrderBicycle`.
+- **Documentos:** la bicicleta pide carné, selfie y foto. La regla está en `packages/utils/src/vehicleRequirements.ts`, con una copia para Deno en `supabase/functions/_shared/vehicle-requirements.ts`. Un vehículo que pasa a bicicleta, o deja de serlo, se aprueba solo con una foto **revisada** después del cambio (`vehicles.photo_required_since`). Cuenta la revisión y no la subida, porque la app sube la foto justo antes de guardar el vehículo.
+- **Sin placa, año ni asientos:** se guardan `''`, 0 y 0. Una pantalla nueva que muestre un vehículo tiene que aguantar esos valores.
+- **Una bicicleta toma solo `bicicleta_envio`,** nunca el envío viejo `mensajeria`: ahí nada mira el peso. Lo cumplen `find_best_drivers`, `_driver_can_serve_ride` (oferta y asignación de soporte) y el aviso de "Conéctate". Lo encontró la revisión cruzada: soporte podía darle 25 kg a una bicicleta.
+- **El selector de envíos cuenta los choferes que el despacho le puede asignar a quien pregunta** (`get_cargo_vehicle_caps`, regla de 00685): un pasajero de prueba ve las bicicletas de prueba; uno real, lo mismo que antes. Sin eso, en la etapa de prueba la bicicleta salía siempre deshabilitada.
+- **La app del conductor ofrece la bicicleta solo si la base ya la acepta** (`driverService.isBicycleSupported`: existe `driver_profiles.cargo_only`). Antes de la 00748, un borrador que la había elegido vuelve a quedar sin tipo.
+- **00747 parte del cuerpo de `_write_ride_estimate_snapshot` que dejó la 00725** (mínimos por zona). La bicicleta no tiene mínimo por zona: `_sync_bicycle_prices` no copia `zone_fare_minimums`.
+- **00748 parchea 13 funciones con verja md5** (también `get_cargo_vehicle_caps`). Los cuerpos anteriores están en `supabase/tests/00748/live-bodies.sql` y los md5 nuevos, en la migración. Una migración que redefina una de ellas conserva sus líneas `-- 00748`.
+- **Orden de despliegue:** 00721, 00726 y 00733 antes que 00747 y 00748; después las Edge Functions (`auto-admin` y las que usan `ride_receipt.ts`), el merge y los OTA. Sin la 00748, las apps no muestran el selector ni el panel la marca.
+
 ### Ofertas al conductor y "Sube tu oferta" del pasajero (TG-34: #1302 y 00708, 2026-11-28)
 
 Diseño: `docs/superpowers/specs/2026-11-28-rider-offer-raise-design.md`. Plan: `docs/superpowers/plans/2026-11-28-rider-offer-raise.md`. Análisis con números: comentario del 28/11 en TG-34.
