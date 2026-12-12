@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Download, Inbox } from 'lucide-react';
 import { WalletV2BonusPushButton } from '@/components/wallet/WalletV2BonusPushButton';
 import { adminService } from '@tricigo/api/services/admin';
-import { formatTriciCoin, getErrorMessage } from '@tricigo/utils';
+import { formatTriciCoin, formatTriciCoinNumber, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useAdminUser } from '@/lib/useAdminUser';
 import { usePanelCan } from '@/lib/usePanelCan';
@@ -53,7 +53,7 @@ const LEDGER_TYPE_LABELS: Record<string, string> = {
   quota_recharge: 'Recarga de cuota',
 };
 function ledgerTypeLabel(type: string): string {
-  return LEDGER_TYPE_LABELS[type] ?? type.replace(/_/g, ' ');
+  return LEDGER_TYPE_LABELS[type] ?? 'Otro';
 }
 
 export default function WalletPage() {
@@ -345,7 +345,7 @@ export default function WalletPage() {
       <div className="grid grid-cols-1 gap-4">
         <KpiCard
           label={t('wallet_admin.kpi_circulation', { defaultValue: 'TriciCoin en circulación' })}
-          value={stats ? formatTriciCoin(stats.total_in_circulation).replace(' TC', '').trim() : '—'}
+          value={stats ? formatTriciCoinNumber(stats.total_in_circulation) : '—'}
           unit="TRC"
           tone="primary"
           loading={!stats}

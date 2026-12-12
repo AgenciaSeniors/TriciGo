@@ -30,6 +30,9 @@ const STATUS_TONE: Record<string, string> = {
  * Super admins only (middleware and every RPC). The RPCs may not exist yet: any failure shows a
  * "not available" state instead of crashing.
  */
+/** What _moto_deportiva_send_notice (00679) sends. riskyActions.screen.test.tsx compares the two. */
+const NOTICE = { title: '¡La Moto Deportiva está disponible!', body: 'Pídela ahora en TriciGo.' };
+
 export default function MotoDeportivaPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
@@ -104,6 +107,11 @@ export default function MotoDeportivaPage() {
   // Before migration 00680 the overview has no `visible`: the card is always shown.
   const cardVisible = overview?.visible ?? true;
   const cardSwitchAvailable = overview?.visible !== undefined;
+
+  const noticePreview = [
+    t('audience_confirm.preview_title', { defaultValue: 'Título: «{{title}}»', title: NOTICE.title }),
+    t('audience_confirm.preview_body', { defaultValue: 'Mensaje: «{{body}}»', body: NOTICE.body }),
+  ].join('\n');
 
   const confirmToggle = async () => {
     setToggleOpen(false);
@@ -485,10 +493,11 @@ export default function MotoDeportivaPage() {
             ? t('moto_deportiva.deactivate_message', {
                 defaultValue: 'Moto Deportiva dejará de aparecer disponible aunque el piloto esté conectado.',
               })
-            : t('moto_deportiva.activate_message', {
+            : `${t('moto_deportiva.activate_message', {
                 defaultValue:
-                  'Se podrá pedir mientras el piloto esté conectado. Si hay un piloto en línea, se avisará a las personas suscritas.',
-              })
+                  'Se podrá pedir mientras el piloto esté conectado. Si hay un piloto en línea, se avisará a las personas suscritas ({{n}}).',
+                n: subscribers?.length ?? 0,
+              })}\n\n${noticePreview}`
         }
         confirmLabel={active ? t('moto_deportiva.deactivate', { defaultValue: 'Desactivar' }) : t('moto_deportiva.activate', { defaultValue: 'Activar' })}
         cancelLabel={t('moto_deportiva.cancel', { defaultValue: 'Cancelar' })}
@@ -510,10 +519,11 @@ export default function MotoDeportivaPage() {
                 defaultValue:
                   'La Moto Deportiva dejará de aparecer en la app y en la web, aunque el piloto esté conectado. Nadie podrá pedirla y no saldrán avisos.',
               })
-            : t('moto_deportiva.show_card_message', {
+            : `${t('moto_deportiva.show_card_message', {
                 defaultValue:
-                  'La tarjeta vuelve a aparecer en la app y en la web. Si el piloto está disponible, se avisará a las personas suscritas.',
-              })
+                  'La tarjeta vuelve a aparecer en la app y en la web. Si el piloto está disponible, se avisará a las personas suscritas ({{n}}).',
+                n: subscribers?.length ?? 0,
+              })}\n\n${noticePreview}`
         }
         confirmLabel={
           cardVisible

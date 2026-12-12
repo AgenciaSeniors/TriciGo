@@ -1,11 +1,13 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { View, Pressable, FlatList, TextInput, KeyboardAvoidingView, Platform, useColorScheme } from 'react-native';
+import { View, Pressable, FlatList, TextInput, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 import { useTranslation } from '@tricigo/i18n';
-import { colors, midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { supportService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -22,6 +24,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 export default function DriverTicketDetailScreen() {
   const { t } = useTranslation('common');
+  const { t: td } = useTranslation('driver');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
@@ -78,12 +81,9 @@ export default function DriverTicketDetailScreen() {
 
   const renderMessage = ({ item }: { item: TicketMessage }) => {
     const isOwn = item.sender_id === userId;
-    const bubbleBg = isOwn
-      ? midnightEmber.accent[500]
-      : item.is_admin
-        ? `${midnightEmber.state.info}1F`
-        : midnightEmber.screen.bg.sunken;
-    const bodyColor = isOwn ? midnightEmber.screen.text.inverse : midnightEmber.screen.text.primary;
+    const theirs = ticketBubbleColors(item.is_admin ? 'support' : 'other', isDark);
+    const bubbleBg = isOwn ? midnightEmber.accent[500] : theirs.bubble;
+    const bodyColor = isOwn ? midnightEmber.screen.text.inverse : theirs.text;
     return (
       <View className={`mb-3 ${isOwn ? 'items-end' : 'items-start'}`}>
         <View
@@ -91,8 +91,8 @@ export default function DriverTicketDetailScreen() {
           style={{ backgroundColor: bubbleBg }}
         >
           {item.is_admin && (
-            <Text variant="caption" className="font-semibold mb-0.5" style={{ color: midnightEmber.state.info }}>
-              Soporte
+            <Text variant="caption" className="font-semibold mb-0.5" style={{ color: isOwn ? midnightEmber.screen.text.inverse : theirs.label }}>
+              {t('profile.support_label', { defaultValue: 'Soporte' })}
             </Text>
           )}
           <Text variant="bodySmall" style={{ color: bodyColor }}>
@@ -115,17 +115,13 @@ export default function DriverTicketDetailScreen() {
   return (
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
-        keyboardVerticalOffset={0}
-      >
+      <KeyboardAwareView>
         <View className="flex-1">
           {/* Header */}
           <View className="px-5 pt-4 pb-3 border-b border-[#E2E8F0]">
             <View className="flex-row items-center">
               <Pressable onPress={() => router.back()} className="mr-3">
-                <Ionicons name="arrow-back" size={24} color={colors.neutral[800]} />
+                <Ionicons name="arrow-back" size={24} color={palette.ink.primary} />
               </Pressable>
               <View className="flex-1">
                 <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
@@ -154,7 +150,7 @@ export default function DriverTicketDetailScreen() {
               !loading ? (
                 <View className="flex-1 items-center justify-center">
                   <Text variant="bodySmall" color="primary" className="opacity-50">
-                    No hay mensajes aún. Escribe el primero.
+                    {t('profile.ticket_no_messages', { defaultValue: 'No hay mensajes aún. Escribe el primero.' })}
                   </Text>
                 </View>
               ) : null
@@ -167,7 +163,7 @@ export default function DriverTicketDetailScreen() {
               <TextInput
                 className="flex-1 border rounded-2xl px-4 py-2.5 mr-2 max-h-24"
                 style={{ borderColor: midnightEmber.screen.line.default, color: midnightEmber.screen.text.primary }}
-                placeholder="Escribe un mensaje..."
+                placeholder={t('profile.ticket_message_placeholder', { defaultValue: 'Escribe un mensaje...' })}
                 placeholderTextColor={midnightEmber.screen.text.tertiary}
                 value={messageText}
                 onChangeText={setMessageText}
@@ -189,12 +185,14 @@ export default function DriverTicketDetailScreen() {
           ) : (
             <View className="px-4 py-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
               <Text variant="bodySmall" color="primary" className="text-center opacity-50">
-                Este ticket está {ticket?.status === 'resolved' ? 'resuelto' : 'cerrado'}
+                {ticket?.status === 'resolved'
+                  ? td('profile.ticket_resolved_notice', { defaultValue: 'Este ticket está resuelto' })
+                  : td('profile.ticket_closed_notice', { defaultValue: 'Este ticket está cerrado' })}
               </Text>
             </View>
           )}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareView>
       </View>
     </Screen>
   );

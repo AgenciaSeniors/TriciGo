@@ -17,13 +17,10 @@ import {
   parseBlogPage,
 } from '../lib/blogPagination';
 
-const posts = vi.hoisted(() => ({ list: vi.fn() }));
+// Page 1 reads its list; src/middleware.ts reads the others and hands them over.
+const posts = vi.hoisted(() => ({ list: vi.fn(), view: vi.fn() }));
 vi.mock('@/lib/blog-server', () => ({ getPublishedPostListServer: posts.list }));
-vi.mock('next/navigation', () => ({
-  notFound: () => {
-    throw new Error('NEXT_NOT_FOUND');
-  },
-}));
+vi.mock('@/lib/blogView', () => ({ readBlogView: posts.view }));
 vi.mock('next/image', () => ({
   default: ({ src, alt }: { src: string; alt: string }) => <img src={src} alt={alt} />,
 }));
@@ -59,6 +56,7 @@ function titles(html: string): number[] {
 
 beforeEach(() => {
   posts.list.mockReset();
+  posts.view.mockReset();
 });
 
 describe('parseBlogPage', () => {
@@ -120,7 +118,7 @@ describe('/blog', () => {
   });
 
   it('shows page 2 with a link back to /blog', async () => {
-    posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE + 5));
+    posts.view.mockResolvedValue(blogPageSlice(fakePosts(BLOG_PAGE_SIZE + 5), 2));
     const html = await render({ page: '2' });
     expect(titles(html)).toEqual(Array.from({ length: 5 }, (_, i) => BLOG_PAGE_SIZE + i + 1));
     expect(html).toContain('href="/blog"');
@@ -133,12 +131,6 @@ describe('/blog', () => {
     expect(titles(html)).toEqual([1, 2, 3]);
     expect(html).not.toContain('Página 1 de 1');
     expect(html).not.toContain('?page=');
-  });
-
-  it('answers 404 for a page that does not exist', async () => {
-    posts.list.mockResolvedValue(fakePosts(3));
-    await expect(render({ page: '2' })).rejects.toThrow('NEXT_NOT_FOUND');
-    await expect(render({ page: 'abc' })).rejects.toThrow('NEXT_NOT_FOUND');
   });
 
   it('searches every post, not only the first page', async () => {

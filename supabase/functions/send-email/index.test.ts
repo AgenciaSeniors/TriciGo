@@ -144,3 +144,53 @@ describe('send-email rate limit', () => {
     expect(resend).not.toHaveBeenCalled();
   });
 });
+
+// The driver's two e-mails (TG-3, 00724): the triggers send only the template key and the data.
+describe('send-email driver templates', () => {
+  function templateEmail(template: string, data: Record<string, unknown>): Request {
+    return new Request('https://example.supabase.co/functions/v1/send-email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SERVICE_KEY,
+        Authorization: `Bearer ${SERVICE_KEY}`,
+        'x-forwarded-for': PG_NET_IP,
+      },
+      body: JSON.stringify({ template, data, recipient_email: 'conductor@example.com' }),
+    });
+  }
+
+  /** What send-email posted to Resend. */
+  function sent(): { subject: string; html: string; to: string } {
+    const init = (resend.mock.calls[0] as unknown as [string, RequestInit])[1];
+    return JSON.parse(String(init.body));
+  }
+
+  /** The Subject header back to text (send-email encodes non-ASCII subjects as RFC 2047). */
+  function subject(raw: string): string {
+    const m = /^=\?UTF-8\?B\?(.+)\?=$/.exec(raw);
+    return m ? new TextDecoder().decode(Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0))) : raw;
+  }
+
+  it('sends the driver welcome with its own subject', async () => {
+    const res = await handler(templateEmail('driver_welcome', { full_name: 'Ana' }));
+
+    expect(res.status).toBe(200);
+    expect(resend).toHaveBeenCalledTimes(1);
+    const mail = sent();
+    expect(mail.to).toBe('conductor@example.com');
+    expect(subject(mail.subject)).toBe('Recibimos tu solicitud para conducir con TriciGo');
+    expect(mail.html).toContain('Recibimos tu solicitud');
+  });
+
+  it('sends a re-approval with the re-approval subject, and a first approval with the bonus', async () => {
+    await handler(templateEmail('driver_approved', { full_name: 'Ana', first_approval: false, bonus_cup: 0 }));
+    expect(subject(sent().subject)).toBe('Tu cuenta TriciGo Conductor está aprobada de nuevo');
+
+    resend.mockClear();
+    await handler(templateEmail('driver_approved', { full_name: 'Ana', first_approval: true, bonus_cup: 1000 }));
+    const mail = sent();
+    expect(subject(mail.subject)).toBe('¡Tu cuenta TriciGo Conductor fue aprobada!');
+    expect(mail.html).toContain('1,000 CUP');
+  });
+});

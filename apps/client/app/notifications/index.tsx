@@ -136,7 +136,7 @@ export default function NotificationsScreen() {
       });
     } catch (err) {
       logger.error('Error marking all as read', { error: String(err) });
-      Toast.show({ type: 'error', text1: t('errors.generic', { ns: 'common', defaultValue: 'Error' }) });
+      Toast.show({ type: 'error', text1: t('errors.generic', { ns: 'common', defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }) });
     }
   };
 

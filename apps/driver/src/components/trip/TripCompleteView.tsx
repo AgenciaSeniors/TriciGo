@@ -170,7 +170,7 @@ export function TripCompleteView() {
       const html = generateReceiptHTML({ ...data, paymentMethod: paymentLabel });
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Recibo TriciGo' });
+        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: t('trip.receipt_dialog_title', { defaultValue: 'Recibo de TriciGo' }) });
       } else {
         // Print succeeded but Share is unavailable on this device — let
         // the user know the PDF still exists. Previously this silently
@@ -337,7 +337,7 @@ export function TripCompleteView() {
               {/* BUG-fare-driver-hero-gross: agregar `(= X TC)` para aclarar
                  que la comisión se descuenta del saldo TriciCoin del driver
                  (peg 1:1 con CUP, mismo valor numérico). */}
-              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TC)' })}
+              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}
             </Text>
           </View>
           {tipAmount > 0 && (
@@ -361,7 +361,7 @@ export function TripCompleteView() {
             {/* Caption siempre visible (no solo en cash): la comisión SIEMPRE
                se descuenta del saldo TC del driver, independientemente del
                payment_method (confirmado con user 2026-05-24). */}
-            {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TC)' })}
+            {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
           </Text>
           {activeTrip.payment_method === 'mixed' && (
             <View
@@ -382,7 +382,6 @@ export function TripCompleteView() {
               >
                 {t('trip.collect_cash_amount', {
                   amount: formatCUP(activeTrip.cash_amount_cup ?? Math.round(fare * 0.5)),
-                  defaultValue: `Cobrar $${(activeTrip.cash_amount_cup ?? Math.round(fare * 0.5)).toLocaleString()} en efectivo`,
                 })}
               </Text>
               <Text
@@ -391,7 +390,6 @@ export function TripCompleteView() {
               >
                 {t('trip.wallet_portion', {
                   amount: formatCUP(activeTrip.wallet_amount_cup ?? Math.round(fare * 0.5)),
-                  defaultValue: `$${(activeTrip.wallet_amount_cup ?? Math.round(fare * 0.5)).toLocaleString()} del wallet del pasajero`,
                 })}
               </Text>
             </View>
@@ -419,7 +417,7 @@ export function TripCompleteView() {
                 <Text variant="body" style={{ color: midnightEmber.map.text.primary }}>
                   {t('trip.tip_received', {
                     amount: formatTRC(activeTrip.tip_amount!),
-                    defaultValue: '¡Recibiste una propina!',
+                    defaultValue: '¡Recibiste una propina de {{amount}}!',
                   })}
                 </Text>
               </View>
@@ -445,7 +443,6 @@ export function TripCompleteView() {
           >
             {t('trip.surge_active', {
               multiplier: activeTrip.surge_multiplier,
-              defaultValue: `Recargo por mal tiempo ${activeTrip.surge_multiplier}x`,
             })}
           </Text>
         )}

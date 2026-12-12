@@ -12,12 +12,12 @@ import { pageShareMetadata } from '@/lib/siteMetadata';
 const SITE = 'https://tricigo.com';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Transporte en Cuba con TriciGo — Cobertura por provincia' },
+  title: { absolute: 'Transporte en Cuba con TriciGo: cobertura por provincia' },
   description:
     'Pide triciclos, motos y autos con TriciGo en las 16 provincias de Cuba. Elige tu provincia y conoce el servicio de movilidad bajo demanda en tu zona.',
   alternates: { canonical: `${SITE}/transporte` },
   ...pageShareMetadata({
-    title: 'Transporte en Cuba con TriciGo — Cobertura por provincia',
+    title: 'Transporte en Cuba con TriciGo: cobertura por provincia',
     description:
       'Triciclos, motos y autos bajo demanda en las 16 provincias de Cuba. Elige tu provincia.',
     url: `${SITE}/transporte`,

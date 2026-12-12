@@ -55,8 +55,8 @@ export default function BlockedUsersScreen() {
     Alert.alert(
       t('block.unblock_title', { defaultValue: 'Desbloquear usuario' }),
       t('block.unblock_confirm', {
-        name: item.full_name || t('block.this_user', { defaultValue: 'este usuario' }),
-        defaultValue: 'Volverás a poder emparejarte con esta persona.',
+        name: item.full_name || t('rider:block.this_user_in_sentence', { defaultValue: 'este usuario' }),
+        defaultValue: 'Volverás a poder emparejarte con {{name}}.',
       }),
       [
         { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
@@ -77,7 +77,7 @@ export default function BlockedUsersScreen() {
   };
 
   if (error) {
-    return <ErrorState title="Error" description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />;
+    return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); setLoading(true); load(); }} />;
   }
 
   return (

@@ -21,6 +21,8 @@ export interface TripProgressBarProps {
   etaLabel?: string;
   /** Label for arrival time, e.g. "Llegas ~3:45pm" */
   arrivalLabel?: string;
+  /** Says that the figures count the stops still pending, e.g. "Con la parada incluida" */
+  stopsLabel?: string;
 }
 
 // TG-103: the brand orange, not sky blue (#0EA5E9, off the palette). Against the
@@ -44,6 +46,7 @@ export function TripProgressBar({
   distanceLabel: distanceLabelProp,
   etaLabel: etaLabelProp,
   arrivalLabel: arrivalLabelProp,
+  stopsLabel,
 }: TripProgressBarProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -143,10 +146,15 @@ export function TripProgressBar({
         )}
       </View>
 
-      {/* Row 3: arrival time, right-aligned */}
-      {arrivalLabel != null && (
+      {/* Row 3: the stops counted, and the arrival time, right-aligned */}
+      {(stopsLabel != null || arrivalLabel != null) && (
         <View style={styles.arrivalRow}>
-          <Text style={[styles.arrivalText, { color: textSecondary }]}>{arrivalLabel}</Text>
+          {stopsLabel != null && (
+            <Text style={[styles.arrivalText, styles.stopsText, { color: textSecondary }]}>{stopsLabel}</Text>
+          )}
+          {arrivalLabel != null && (
+            <Text style={[styles.arrivalText, { color: textSecondary }]}>{arrivalLabel}</Text>
+          )}
         </View>
       )}
     </View>
@@ -198,8 +206,14 @@ const styles = StyleSheet.create({
     color: TEXT_PRIMARY,
   },
   arrivalRow: {
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    columnGap: 12,
     marginTop: 2,
+  },
+  stopsText: {
+    marginRight: 'auto',
   },
   arrivalText: {
     fontSize: 12,

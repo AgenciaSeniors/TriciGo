@@ -5,14 +5,14 @@ import { fakeClient, type Query, type Row } from '../_shared/__tests__/fake-supa
 // are replaced. This checks delivery and idempotency, not PDF layout/rendering.
 vi.mock('https://esm.sh/pdf-lib@1.17.1?target=deno', () => ({
   PDFDocument: { create: async () => ({
-    addPage: () => ({ drawText() {}, drawRectangle() {}, drawLine() {}, drawImage() {} }),
+    addPage: () => ({ drawText(t: string) { db.drawn.push(t); }, drawRectangle() {}, drawLine() {}, drawImage() {} }),
     embedFont: async () => ({ widthOfTextAtSize: (text: string, size: number) => text.length * size / 2 }),
     save: async () => new Uint8Array([37, 80, 68, 70]),
   }) },
   rgb: (r: number, g: number, b: number) => ({ r, g, b }),
   StandardFonts: { Helvetica: 'Helvetica', HelveticaBold: 'HelveticaBold' },
 }));
-const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, queries: [] as Query[], rpc: vi.fn(), getUser: vi.fn(), upload: vi.fn() }));
+const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, queries: [] as Query[], rpc: vi.fn(), getUser: vi.fn(), upload: vi.fn(), drawn: [] as string[] }));
 const limiter = vi.hoisted(() => ({ rateLimit: vi.fn(), rateLimitResponse: () => Response.json({ error: 'Too many requests. Try again later.' }, { status: 429 }) }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({ createClient: () => fakeClient(db) }));
 vi.mock('../_shared/rate-limiter.ts', () => limiter);
@@ -39,6 +39,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(NOW);
   db.queries = [];
+  db.drawn = [];
   db.tables = {
     payment_intents: [{ id: 'intent-1', user_id: 'user-1', amount_usd: 25, fee_usd: 0.75, amount_cup: 10000, exchange_rate: 400,
       status: 'completed', payment_provider: 'netopia', stripe_payment_intent_id: 'ntp-test-1', paid_at: NOW.toISOString(), created_at: NOW.toISOString(), card_brand: 'visa', card_last4: '1234', metadata: null }],
@@ -112,6 +113,35 @@ describe('generate-recharge-receipt handler', () => {
       expect(email.html).toContain('Ana Test');
     }
     expect(db.tables.wallet_receipts[0]).toMatchObject({ email_sent_at_user: NOW.toISOString(), email_sent_at_admin: NOW.toISOString() });
+  });
+  // One PDF goes to whoever paid and, for a diaspora recharge, to the recipient too. The fee is
+  // 3 % with a $0.50 minimum (or the intent's fee_usd), so a fixed "(3%)" was wrong on small
+  // recharges, and "tu tarjeta" was wrong for the recipient.
+  it('the PDF names the fee without a fixed percentage and the card total for any reader', async () => {
+    await call();
+    expect(db.drawn).toContain('Comisión de servicio');
+    expect(db.drawn).not.toContain('Comisión de servicio (3%)');
+    expect(db.drawn).toContain('Cargo total a la tarjeta');
+    expect(db.drawn).not.toContain('Cargo total a tu tarjeta');
+  });
+  /** The text of an e-mail: no tags, numeric entities decoded (wrapHtml writes accents as &#NNN;). */
+  const plain = (html: string) =>
+    html.replace(/<[^>]+>/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/\s+/g, ' ');
+  // A diaspora recharge is told by metadata.source: the old Stripe ones have no payer_name.
+  it.each([['with the name of the payer', { payer_name: 'Luis' }], ['without it', {}]])('a diaspora recharge %s: only the payer reads "tu tarjeta"', async (_, name) => {
+    db.tables.payment_intents[0].metadata = { source: 'diaspora', payer_email: 'payer@example.com', ...name };
+    await call();
+    const body = (to: string) => plain(emails().find(email => email.to === to).html);
+    expect(body('proven@example.com')).toContain('Cargo total a la tarjeta');
+    expect(body('proven@example.com')).not.toMatch(/tu tarjeta|tu pago/);
+    expect(body('payer@example.com')).toContain('Cargo total a tu tarjeta');
+    expect(db.drawn).toContain('Cargo total a la tarjeta');
+  });
+  it('a recharge of their own wallet still says it was their card and their payment', async () => {
+    await call();
+    const body = plain(emails().find(email => email.to === 'proven@example.com').html);
+    expect(body).toContain('Recibimos tu pago.');
+    expect(body).toContain('Cargo total a tu tarjeta');
   });
   it.each(['no address', 'RPC error'])('does not mail an unproven address: %s', async mode => {
     db.rpc.mockImplementation(async (name: string) => {

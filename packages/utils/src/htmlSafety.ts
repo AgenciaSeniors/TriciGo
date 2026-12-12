@@ -28,21 +28,30 @@ export function serializeJsonLd(data: unknown): string {
 
 const PROBE_ORIGIN = 'https://internal.invalid';
 
+/** The URL a browser on PROBE_ORIGIN would open for this value, or null if it is another site. */
+function resolveOnSite(value: string): URL | null {
+  try {
+    const url = new URL(value, PROBE_ORIGIN);
+    return url.origin === PROBE_ORIGIN ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A path on this same site to send a user to after login, or null. Browsers read a
  * backslash in a URL as a slash and drop tabs and line breaks, so "/\evil.example"
  * means "//evil.example": a link to another site that a plain "starts with / but not
  * with //" check lets through.
+ *
+ * The browser reads the result again, so it has to stay on the site then too: resolving
+ * the dots of a path can leave it starting with "//".
  */
 export function safeInternalPath(raw: string | null | undefined): string | null {
   if (typeof raw !== 'string' || !raw.startsWith('/')) return null;
   if (/[\\\u0000-\u001f\u007f]/.test(raw)) return null;
-  let url: URL;
-  try {
-    url = new URL(raw, PROBE_ORIGIN);
-  } catch {
-    return null;
-  }
-  if (url.origin !== PROBE_ORIGIN) return null;
-  return url.pathname + url.search + url.hash;
+  const url = resolveOnSite(raw);
+  if (!url) return null;
+  const path = url.pathname + url.search + url.hash;
+  return path.startsWith('//') || !resolveOnSite(path) ? null : path;
 }

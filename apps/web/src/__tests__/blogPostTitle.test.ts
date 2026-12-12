@@ -8,11 +8,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const blog = vi.hoisted(() => ({ post: vi.fn() }));
-vi.mock('@/lib/blog-server', () => ({
-  getPostBySlugServer: blog.post,
-  getPublishedPostsServer: async () => [],
-}));
+const blog = vi.hoisted(() => ({ view: vi.fn() }));
+vi.mock('@/lib/blogView', () => ({ readBlogView: blog.view }));
 vi.mock('next/image', () => ({ default: () => null }));
 vi.mock('next/link', () => ({ default: () => null }));
 
@@ -31,11 +28,11 @@ function post(title: string) {
 }
 
 async function titleOf(title: string) {
-  blog.post.mockResolvedValue(post(title));
-  return (await generateMetadata({ params: Promise.resolve({ slug: 'un-post' }) })).title;
+  blog.view.mockResolvedValue({ post: post(title), related: [] });
+  return (await generateMetadata()).title;
 }
 
-beforeEach(() => blog.post.mockReset());
+beforeEach(() => blog.view.mockReset());
 
 describe('blog post title', () => {
   it('leaves the brand to the template', async () => {

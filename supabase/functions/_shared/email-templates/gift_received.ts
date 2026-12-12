@@ -19,7 +19,7 @@
 // data: { full_name, amount_cup, from_name, note, created_at, new_balance_cup }
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml, detailRow, totalRow } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, escapeHtml, detailRow, totalRow, greeting } from './_layout.ts';
 import { cubaTimeZone } from '../cuba-time.ts';
 
 export interface GiftReceivedData {
@@ -39,7 +39,6 @@ export interface GiftReceivedData {
 export const giftReceivedSubject = '🎁 Recibiste un regalo en TriciGo';
 
 export function giftReceivedHtml(data: GiftReceivedData): string {
-  const name = data.full_name?.trim() || 'Hola';
   const sender = data.from_name?.trim();
   const note = data.note?.trim();
   const dateLabel = formatGiftDate(data.created_at);
@@ -62,7 +61,7 @@ export function giftReceivedHtml(data: GiftReceivedData): string {
 
   const body = `
     <p style="margin: 0 0 8px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      ${escapeHtml(name)}, ${intro}
+      ${greeting(data.full_name)} ${intro}
     </p>
     <p style="margin: 0 0 24px;">
       Ya está disponible en tus créditos TriciCoin para tus próximos viajes.

@@ -26,6 +26,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
+import { otherLabel } from '@/lib/labels';
 
 type Filter = LostItemStatus | 'all';
 
@@ -54,7 +55,7 @@ const CATEGORY_FALLBACK_ES: Record<string, string> = {
 type TFunction = (key: string, options?: { defaultValue?: string }) => string;
 
 function categoryLabel(raw: string, t: TFunction): string {
-  return t(`lost_found.category_${raw}`, { defaultValue: CATEGORY_FALLBACK_ES[raw] ?? raw });
+  return t(`lost_found.category_${raw}`, { defaultValue: CATEGORY_FALLBACK_ES[raw] ?? otherLabel(t) });
 }
 
 export default function LostFoundPage() {

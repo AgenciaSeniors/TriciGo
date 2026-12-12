@@ -135,7 +135,7 @@ export function RecentActivitySection({
                 className="text-center py-4"
                 style={{ color: midnightEmber.screen.text.secondary }}
               >
-                {t('earnings.no_transactions', { defaultValue: 'No hay transacciones recientes' })}
+                {t('earnings.no_transactions', { defaultValue: 'Sin transacciones' })}
               </Text>
             )}
             {transactions.map((tx) => {

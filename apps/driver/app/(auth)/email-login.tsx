@@ -25,6 +25,7 @@ import { colors, midnightEmber } from '@tricigo/theme';
 
 export default function EmailLoginScreen() {
   const { t } = useTranslation('common');
+  const { t: td } = useTranslation('driver');
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -111,7 +112,7 @@ export default function EmailLoginScreen() {
               </Text>
 
               <Input
-                placeholder="tucorreo@ejemplo.com"
+                placeholder={td('auth.email_placeholder', { defaultValue: 'tucorreo@ejemplo.com' })}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}

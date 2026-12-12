@@ -23,7 +23,7 @@ import { useChatInit, useChatActions } from '@/hooks/useChat';
 import type { ChatMessage, RideWithRider } from '@tricigo/types';
 import { ChatBubble } from '@/components/chat/ChatBubble';
 import { ChatInput } from '@/components/chat/ChatInput';
-import { KeyboardAwareView } from '@/components/KeyboardAwareView';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 
 /** Group messages by calendar date for date separator rendering. */
@@ -121,7 +121,11 @@ export default function ChatScreen() {
               overflow: 'hidden',
             }}
           >
-            {item.isToday ? 'Hoy' : item.isYesterday ? 'Ayer' : item.dateString}
+            {item.isToday
+              ? t('common:today', { defaultValue: 'Hoy' })
+              : item.isYesterday
+                ? t('common:yesterday', { defaultValue: 'Ayer' })
+                : item.dateString}
           </Text>
         </View>
       );

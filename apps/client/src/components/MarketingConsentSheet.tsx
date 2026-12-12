@@ -11,6 +11,7 @@ import { authService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
+import { readMarketingAnswer } from '@/lib/marketingAnswer';
 
 // Let the home screen settle first; NotificationPermissionSheet surfaces at
 // 1500 ms and UpdateAvailableSheet at 2500 ms.
@@ -24,10 +25,11 @@ const PUSH_PROMPT_RESHOW_MS = 7 * 24 * 60 * 60 * 1000;
 // asked about marketing in the same breath.
 const PUSH_PROMPT_QUIET_MS = 10 * 60 * 1000;
 
-// At most one attempt per app session (process lifetime). The home screen's
-// idle branch mounts and unmounts as the ride flow changes, so this cannot
-// live in component state.
-let askedThisSession = false;
+// At most one attempt per account and app session (process lifetime). The home
+// screen's idle branch mounts and unmounts as the ride flow changes, so this
+// cannot live in component state. Per account: what happened with one must not
+// use up the question of the next person who signs in on this phone.
+const handledAccounts = new Set<string>();
 
 /**
  * True when the push-permission sheet owns this session: either it was
@@ -66,15 +68,37 @@ export function MarketingConsentSheet() {
   const [savingAnswer, setSavingAnswer] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (!userId || !neverAsked || askedThisSession) return;
+    if (!userId || !neverAsked || handledAccounts.has(userId)) return;
     let cancelled = false;
+    // Re-read after every wait: the sheet may be gone, or the profile answered.
+    const stillDue = () => {
+      const user = useAuthStore.getState().user;
+      return !cancelled && !handledAccounts.has(userId) && user?.id === userId && user.marketing_opt_in === null;
+    };
 
     const timer = setTimeout(async () => {
-      if (cancelled || askedThisSession) return;
+      if (!stillDue()) return;
+      // Already answered on this device (complete-profile's box): never ask
+      // again. If that answer did not reach the server, send it now. It only
+      // fills an empty consent: whatever the person answered later stays, and
+      // the profile here takes what the server has.
+      const stored = await readMarketingAnswer(userId);
+      if (!stillDue()) return;
+      if (stored !== null) {
+        handledAccounts.add(userId);
+        try {
+          const current = await authService.fillMarketingOptIn(userId, stored, 'signup');
+          // Only if nobody answered here while it was on its way.
+          const here = useAuthStore.getState().user;
+          if (current && here?.id === userId && here.marketing_opt_in === null) setUser(current);
+        } catch (err) {
+          logger.warn('[MarketingConsentSheet] Failed to re-send stored marketing answer', { error: String(err) });
+        }
+        return;
+      }
       const ownedByPushPrompt = await pushPromptOwnsThisSession();
-      // Re-read at fire time: the profile may have changed during the delay.
-      if (cancelled || askedThisSession || useAuthStore.getState().user?.marketing_opt_in !== null) return;
-      askedThisSession = true;
+      if (!stillDue()) return;
+      handledAccounts.add(userId);
       if (!ownedByPushPrompt) setVisible(true);
     }, SHOW_DELAY_MS);
 
@@ -82,7 +106,7 @@ export function MarketingConsentSheet() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [userId, neverAsked]);
+  }, [userId, neverAsked, setUser]);
 
   const handleAnswer = useCallback(async (optIn: boolean) => {
     // Read the id at tap time, not from the render closure.
@@ -94,7 +118,8 @@ export function MarketingConsentSheet() {
     setSavingAnswer(optIn);
     try {
       const updated = await authService.setMarketingOptIn(id, optIn, 'prompt');
-      if (updated) setUser(updated);
+      // Not if the session changed while saving: it would sign the old user back in.
+      if (updated && useAuthStore.getState().user?.id === id) setUser(updated);
     } catch (err) {
       logger.warn('[MarketingConsentSheet] Failed to save marketing consent', { error: String(err) });
     } finally {

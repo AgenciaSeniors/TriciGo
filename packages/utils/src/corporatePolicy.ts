@@ -1,0 +1,42 @@
+// ============================================================
+// TriciGo — which rides a company pays (TG-9 point 11)
+//
+// corporate_accounts.allowed_service_types lists the kinds of ride a company
+// pays: passenger service slugs ('moto_standard', 'auto_standard'...) and
+// 'mensajeria' for deliveries. A delivery is stored with the slug of the
+// vehicle that carries it, so comparing the slug made a company that allowed
+// only "Mensajería" refuse its own deliveries, and one that allowed "Moto" pay
+// deliveries by moto. The server applies the same rule
+// (tg_rides_validate_corporate, 00722).
+// ============================================================
+
+import { isCargoRide } from './delivery';
+
+/** The kinds a company can choose, in the order its policy form shows them. */
+export const CORPORATE_RIDE_KINDS = [
+  'triciclo_basico', 'triciclo_premium',
+  'moto_standard', 'auto_standard', 'auto_confort', 'mensajeria',
+] as const;
+
+/**
+ * A saved list with the names above. The forms up to 1.8.1 also offer "Triciclo Cargo"
+ * ('triciclo_cargo'), a service nobody can ask for: a company that ticked only that had every
+ * ride refused, its deliveries too. It means deliveries, so it counts as 'mensajeria'.
+ */
+export function corporateAllowedKinds(allowed: readonly string[] | null | undefined): string[] {
+  return [...new Set((allowed ?? []).map((kind) => (kind === 'triciclo_cargo' ? 'mensajeria' : kind)))];
+}
+
+/** The kind a company's allowed list names this ride by: 'mensajeria' for a delivery. */
+export function corporateRideKind(ride: { ride_mode?: string | null; service_type?: string | null }): string {
+  return isCargoRide(ride) ? 'mensajeria' : (ride.service_type ?? '');
+}
+
+/** True when the company pays this kind of ride. An empty list pays every kind. */
+export function corporateAllowsRide(
+  allowed: readonly string[] | null | undefined,
+  ride: { ride_mode?: string | null; service_type?: string | null },
+): boolean {
+  const kinds = corporateAllowedKinds(allowed);
+  return kinds.length === 0 || kinds.includes(corporateRideKind(ride));
+}
