@@ -12,6 +12,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act } from 'react';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
@@ -27,18 +28,28 @@ import HomeScreen from '../../../app/(tabs)/index';
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
 
-/** The router: a real-looking route from El Capitolio, and ~0 m back. */
+/**
+ * The router: a real-looking route from El Capitolio. Back, the map's request
+ * (useRoutePolyline) and the quote's (rideService) get different answers, as
+ * two independent requests can (cross-review TG106-01, round 2): the map 500 m
+ * and late, the quote ~0 m.
+ */
 const router = vi.hoisted(() => ({
-  answer: (from: { lat: number }) =>
-    from.lat < 23.136
-      ? { coordinates: [] as [number, number][], distance_m: 4300, duration_s: 600 }
-      : { coordinates: [] as [number, number][], distance_m: 3, duration_s: 1 },
+  mapReverse: null as null | (() => void),
+  answer: async (from: { lat: number }) => {
+    if (from.lat < 23.136) return { coordinates: [] as [number, number][], distance_m: 4300, duration_s: 600 };
+    if (new Error().stack?.includes('useRoutePolyline')) {
+      await new Promise<void>((resolve) => { router.mapReverse = resolve; });
+      return { coordinates: [] as [number, number][], distance_m: 500, duration_s: 120 };
+    }
+    return { coordinates: [] as [number, number][], distance_m: 3, duration_s: 1 };
+  },
 }));
 vi.mock('@tricigo/utils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tricigo/utils')>();
   return {
     ...actual,
-    fetchRoute: vi.fn(async (from: { lat: number }) => router.answer(from)),
+    fetchRoute: vi.fn((from: { lat: number }) => router.answer(from)),
   };
 });
 
@@ -98,15 +109,20 @@ describe('the distance pill with the points swapped', () => {
 
     await press(getButton('Intercambiar recogida y destino'));
 
-    // The router answered 3 m: the pill shows the straight-line estimate, the
-    // same distance as the quote (estimated_distance_m), never 0.0 km.
-    await waitFor(() => expect(pillKm()).not.toBe('4.3'));
-    expect(pillKm()).not.toBe('0.0');
+    // The quote got 3 m and lifted it (plausibleRoute). The pill shows the
+    // quote's distance as soon as it lands, while the map's request is still out.
     const quoteKm = await waitFor(() => {
       const d = useRideStore.getState().fareEstimate?.estimated_distance_m;
       expect(d).toBeGreaterThan(1000);
       return (d! / 1000).toFixed(1);
     });
+    await waitFor(() => expect(pillKm()).toBe(quoteKm));
+    expect(router.mapReverse).not.toBeNull();
+
+    // The map's late 500 m does not change it.
+    await act(async () => { router.mapReverse?.(); });
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
     expect(pillKm()).toBe(quoteKm);
+    expect(pillKm()).not.toBe('0.0');
   }, 30000);
 });
