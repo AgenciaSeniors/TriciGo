@@ -132,7 +132,15 @@ describe('TG-91: searching for a driver without internet', () => {
   }, 30000);
 });
 
-describe('TG-91: the home balance without internet', () => {
+describe('the home balance', { timeout: 30_000 }, () => {
+  it('explains what a zero TriciCoin balance is for', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) =>
+      restRowsResponse(req, [{ balance: 0, held_balance: 0, anchor_usd_cents: null }]),
+    );
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('El saldo en TriciCoin te sirve para pagar viajes en TriciGo.'));
+  });
+
   it('shows the last balance read on this phone, and says so', async () => {
     await AsyncStorage.setItem(
       `@tricigo/last_balance:${RIDER.id}`,

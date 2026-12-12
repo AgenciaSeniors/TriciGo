@@ -3,7 +3,6 @@ import { View, Pressable, Image, ScrollView, KeyboardAvoidingView, Platform } fr
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
@@ -18,7 +17,6 @@ import { useAuthStore } from '@/stores/auth.store';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
-import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
 import { OnboardingSwitch } from '@/components/onboarding/OnboardingSwitch';
 import { isValidPlateNumber, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
@@ -33,9 +31,6 @@ function useSteps() {
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
   ];
 }
-
-/** The form fields top to bottom, for TG-72's "go to the first error". */
-const FIELD_ORDER = ['type', 'make', 'model', 'year', 'color', 'plate', 'capacity', 'cargo_weight', 'cargo_categories'] as const;
 
 /** TG-72: the chosen vehicle is marked in the brand orange for every type
  * (each type used its own color before: the moto was blue). */
@@ -139,8 +134,6 @@ export default function VehicleInfoScreen() {
   const [maxCargoWidth, setMaxCargoWidth] = useState(vehicle.max_cargo_width_cm);
   const [maxCargoHeight, setMaxCargoHeight] = useState(vehicle.max_cargo_height_cm);
   const [acceptedCategories, setAcceptedCategories] = useState<PackageCategory[]>(vehicle.accepted_cargo_categories);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
 
   const handleTypeSelect = (config: typeof VEHICLE_CONFIGS[number]) => {
     setSelectedSlug(config.serviceSlug);
@@ -172,25 +165,14 @@ export default function VehicleInfoScreen() {
         e.cargo_categories = t('onboarding.error_cargo_categories_required', { defaultValue: 'Selecciona al menos una categoría' });
       }
     }
-    setErrors(e);
     return e;
   };
 
+  const errors = validate();
+  const firstError = Object.values(errors)[0];
+
   const handleNext = () => {
-    const found = validate();
-    if (Object.keys(found).length > 0) {
-      revealFirstError(found);
-      // Same pattern as personal-info.tsx — a global toast when the
-      // button appears to do nothing. Vehicle form is even longer,
-      // errors are easier to miss inline.
-      Toast.show({
-        type: 'error',
-        text1: t('onboarding.validation_summary_title', { defaultValue: 'Revisa los campos' }),
-        text2: t('onboarding.validation_summary_sub', { defaultValue: 'Faltan datos o hay errores marcados en rojo.' }),
-        visibilityTime: 3000,
-      });
-      return;
-    }
+    if (firstError) return;
     setVehicle({
       type: vehicleType,
       service_type_slug: selectedSlug || undefined,
@@ -211,18 +193,16 @@ export default function VehicleInfoScreen() {
   };
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" padded={false}>
+    <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content" padded={false}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
       >
         <ScrollView
-          ref={scrollRef}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View ref={contentRef} collapsable={false}>
           {/* Header gradient */}
           <LinearGradient
             colors={['#1A1A1A', '#111111']}
@@ -274,7 +254,7 @@ export default function VehicleInfoScreen() {
 
             {/* Vehicle type cards — 2x2 grid */}
             <AnimatedCard delay={100} duration={400}>
-              <View ref={fieldRef('type')} collapsable={false} className="flex-row flex-wrap gap-3 mb-5">
+              <View className="flex-row flex-wrap gap-3 mb-5">
                 {VEHICLE_CONFIGS.map((config) => {
                   const isSelected = selectedSlug === config.serviceSlug;
                   return (
@@ -352,34 +332,32 @@ export default function VehicleInfoScreen() {
                     className="mb-5"
                     style={{ backgroundColor: midnightEmber.map.bg.surface }}
                   >
-                    <View ref={fieldRef('make')} collapsable={false}>
-                      <Input ref={inputRef('make')} label={t('onboarding.vehicle_make')} placeholder={t('onboarding.vehicle_make_placeholder')} value={make} onChangeText={setMake} error={errors.make} variant="dark" />
+                    <View>
+                      <Input label={t('onboarding.vehicle_make')} placeholder={t('onboarding.vehicle_make_placeholder')} value={make} onChangeText={setMake} error={errors.make} variant="dark" />
                     </View>
-                    <View ref={fieldRef('model')} collapsable={false}>
-                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder={t('onboarding.vehicle_model_placeholder', { defaultValue: 'Ej: YBR 125, Piaggio, Geely...' })} value={model} onChangeText={setModel} error={errors.model} variant="dark" />
+                    <View>
+                      <Input label={t('onboarding.vehicle_model')} placeholder={t('onboarding.vehicle_model_placeholder', { defaultValue: 'Ej: YBR 125, Piaggio, Geely...' })} value={model} onChangeText={setModel} error={errors.model} variant="dark" />
                     </View>
                     <View className="flex-row gap-3">
                       <View className="flex-1">
-                        <View ref={fieldRef('year')} collapsable={false}>
-                          <Input ref={inputRef('year')} label={t('onboarding.vehicle_year')} placeholder="2024" keyboardType="number-pad" value={year} onChangeText={setYear} error={errors.year} variant="dark" />
+                        <View>
+                          <Input label={t('onboarding.vehicle_year')} placeholder="2024" keyboardType="number-pad" value={year} onChangeText={setYear} error={errors.year} variant="dark" />
                         </View>
                       </View>
                       <View className="flex-1">
-                        <View ref={fieldRef('color')} collapsable={false}>
-                          <Input ref={inputRef('color')} label={t('onboarding.vehicle_color')} placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })} value={color} onChangeText={setColor} error={errors.color} variant="dark" />
+                        <View>
+                          <Input label={t('onboarding.vehicle_color')} placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })} value={color} onChangeText={setColor} error={errors.color} variant="dark" />
                         </View>
                       </View>
                     </View>
-                    <View ref={fieldRef('plate')} collapsable={false}>
-                      <Input ref={inputRef('plate')} label={t('onboarding.plate_number')} placeholder="P123456" autoCapitalize="characters" value={plateNumber} onChangeText={setPlateNumber} error={errors.plate} variant="dark" />
+                    <View>
+                      <Input label={t('onboarding.plate_number')} placeholder="P123456" autoCapitalize="characters" value={plateNumber} onChangeText={setPlateNumber} error={errors.plate} variant="dark" />
                     </View>
 
                     {/* Capacity + Passengers */}
                     <View className="flex-row items-center gap-3">
                       <View className="flex-1">
-                        <View ref={fieldRef('capacity')} collapsable={false}>
                         <Input
-                          ref={inputRef('capacity')}
                           label={t('onboarding.max_passengers')}
                           placeholder={String(selectedConfig?.defaultCapacity || 4)}
                           keyboardType="number-pad"
@@ -389,7 +367,6 @@ export default function VehicleInfoScreen() {
                           editable={vehicleType !== 'moto'}
                           variant="dark"
                         />
-                        </View>
                       </View>
                       <View className="items-center pt-4">
                         <Ionicons name="people" size={24} color={midnightEmber.map.text.tertiary} />
@@ -431,9 +408,7 @@ export default function VehicleInfoScreen() {
 
                     {acceptsCargo && (
                       <View className="mt-2">
-                        <View ref={fieldRef('cargo_weight')} collapsable={false}>
                         <Input
-                          ref={inputRef('cargo_weight')}
                           label={t('onboarding.max_cargo_weight')}
                           placeholder="100"
                           keyboardType="numeric"
@@ -442,7 +417,6 @@ export default function VehicleInfoScreen() {
                           error={errors.cargo_weight}
                           variant="dark"
                         />
-                        </View>
 
                         <Text variant="bodySmall" color="secondary" className="mb-2 mt-1" style={{ color: midnightEmber.map.text.secondary }}>
                           {t('onboarding.cargo_dimensions')}
@@ -462,7 +436,7 @@ export default function VehicleInfoScreen() {
                         <Text variant="bodySmall" color="secondary" className="mb-2" style={{ color: midnightEmber.map.text.secondary }}>
                           {t('onboarding.cargo_categories')}
                         </Text>
-                        <View ref={fieldRef('cargo_categories')} collapsable={false} className="flex-row flex-wrap gap-2 mb-1">
+                        <View className="flex-row flex-wrap gap-2 mb-1">
                           {PACKAGE_CATEGORIES.map((cat) => {
                             const selected = acceptedCategories.includes(cat);
                             return (
@@ -509,14 +483,19 @@ export default function VehicleInfoScreen() {
                 size="lg"
                 fullWidth
                 onPress={handleNext}
-                className="mt-2 mb-8"
+                disabled={!!firstError}
+                className="mt-2"
               />
+              {firstError && (
+                <Text variant="caption" color="error" className="mt-2 text-center">
+                  {firstError}
+                </Text>
+              )}
             </AnimatedCard>
 
             {/* BUG-299: escape hatch — driver can switch accounts at any
                 onboarding step. Without this they're trapped after OTP. */}
             <SwitchAccountFooter />
-          </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

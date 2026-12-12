@@ -430,12 +430,12 @@ export default function SettingsScreen() {
               />
             }
           />
-          {/* Marketing consent (WhatsApp, SMS, email) */}
+          {/* Marketing consent (SMS and email) */}
           {showMarketingRow && (
             <ProfileRow
               icon="megaphone-outline"
               tint="#FF4D00"
-              label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}
+              label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por SMS y correo' })}
               subtitle={t('profile.marketing_settings_subtitle', {
                 defaultValue: 'Promociones y avisos de TriciGo fuera de la app',
               })}
@@ -444,7 +444,7 @@ export default function SettingsScreen() {
                 <Switch
                   value={marketingEnabled}
                   disabled={marketingPending !== null}
-                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}
+                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por SMS y correo' })}
                   onValueChange={handleMarketingToggle}
                   trackColor={{ false: tokens.line, true: tokens.accent.orange }}
                   thumbColor="#FFFFFF"

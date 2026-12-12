@@ -473,7 +473,7 @@ export default function PersonalInfoScreen() {
   };
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" padded={false}>
+    <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content" padded={false}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"

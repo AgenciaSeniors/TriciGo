@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { View, ScrollView } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { authService, deviceService, driverService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
@@ -186,53 +187,65 @@ export default function VerifyOTPScreen() {
   };
 
   return (
-    <Screen scroll bg="dark" statusBarStyle="light-content">
-      <View className="flex-1 justify-center px-2">
-        <Text variant="h3" color="inverse" className="mb-2">
-          {t('auth.otp_title')}
-        </Text>
-        <Text variant="body" color="inverse" className="mb-8 opacity-60">
-          {openedAfterRateLimit
-            ? t('auth.otp_subtitle_existing_code', { phone })
-            : t('auth.otp_subtitle', { phone })}
-        </Text>
+    <Screen bg="dark" statusBarStyle="light-content">
+      <KeyboardAwareView>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 16 }}>
+          <View className="px-2">
+            <Text variant="h3" color="inverse" className="mb-2">
+              {t('auth.otp_title')}
+            </Text>
+            <Text variant="body" color="inverse" className="mb-8 opacity-60">
+              {openedAfterRateLimit
+                ? t('auth.otp_subtitle_existing_code', { phone })
+                : t('auth.otp_subtitle', { phone })}
+            </Text>
 
-        <Input
-          label={t('auth.otp_placeholder')}
-          placeholder="000000"
-          keyboardType="number-pad"
-          maxLength={6}
-          value={code}
-          onChangeText={handleCodeChange}
-          autoFocus
-          variant="dark"
-        />
+            <Input
+              label={t('auth.otp_placeholder')}
+              placeholder="000000"
+              keyboardType="number-pad"
+              maxLength={6}
+              value={code}
+              onChangeText={handleCodeChange}
+              autoFocus
+              variant="dark"
+            />
 
-        {error ? (
-          <Text variant="bodySmall" color="error" className="mb-2">
-            {error}
-          </Text>
-        ) : null}
+            {error ? (
+              <Text variant="bodySmall" color="error" className="mb-2">
+                {error}
+              </Text>
+            ) : null}
 
-        <Button
-          title={t('auth.verify')}
-          onPress={handleVerify}
-          loading={loading}
-          disabled={code.length < 6 || loading}
-          fullWidth
-          size="lg"
-        />
+            <Button
+              title={t('auth.verify')}
+              onPress={handleVerify}
+              loading={loading}
+              disabled={code.length < 6 || loading}
+              fullWidth
+              size="lg"
+            />
 
-        <Button
-          title={counting ? `${t('auth.resend_code')} (${formatOtpCountdown(resendTimer)})` : t('auth.resend_code')}
-          variant="ghost"
-          onPress={handleResend}
-          disabled={counting || loading}
-          forceDark
-          className="mt-4"
-          fullWidth
-        />
-      </View>
+            <Button
+              title={counting ? `${t('auth.resend_code')} (${formatOtpCountdown(resendTimer)})` : t('auth.resend_code')}
+              variant="ghost"
+              onPress={handleResend}
+              disabled={counting || loading}
+              forceDark
+              className="mt-4"
+              fullWidth
+            />
+
+            <Button
+              title={t('auth.change_number')}
+              variant="ghost"
+              onPress={() => router.canGoBack() ? router.back() : router.replace('/(auth)/login')}
+              forceDark
+              fullWidth
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAwareView>
     </Screen>
   );
 }

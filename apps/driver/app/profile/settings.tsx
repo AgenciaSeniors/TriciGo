@@ -121,7 +121,7 @@ export default function DriverSettingsScreen() {
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const userId = useAuthStore((s) => s.user?.id);
-  // Marketing consent (WhatsApp, SMS, email). `undefined` = cached user or a
+  // Marketing consent (SMS and email). `undefined` = cached user or a
   // database without the column yet: the row stays hidden. `null` (never
   // asked) shows as off until the driver chooses.
   const marketingOptIn = useAuthStore((s) => s.user?.marketing_opt_in);
@@ -575,7 +575,7 @@ export default function DriverSettingsScreen() {
             )}
           </Card>
 
-          {/* Marketing consent (WhatsApp, SMS, email). Its own card, not a
+          {/* Marketing consent (SMS and email). Its own card, not a
               notification category: it is not push, and turning
               notifications off must not hide it. */}
           {!!userId && marketingOptIn !== undefined && (
@@ -583,7 +583,7 @@ export default function DriverSettingsScreen() {
               <SettingsRow
                 icon="megaphone-outline"
                 title={t('profile.marketing_settings_title', {
-                  defaultValue: 'Novedades por WhatsApp, SMS y correo',
+                  defaultValue: 'Novedades por SMS y correo',
                 })}
                 subtitle={t('profile.marketing_settings_subtitle', {
                   defaultValue: 'Promociones y avisos de TriciGo fuera de la app',
@@ -595,7 +595,7 @@ export default function DriverSettingsScreen() {
                     onValueChange={handleMarketingToggle}
                     trackColor={SWITCH_TRACK}
                     accessibilityLabel={t('profile.marketing_settings_title', {
-                      defaultValue: 'Novedades por WhatsApp, SMS y correo',
+                      defaultValue: 'Novedades por SMS y correo',
                     })}
                     accessibilityState={{
                       checked: marketingEnabled,

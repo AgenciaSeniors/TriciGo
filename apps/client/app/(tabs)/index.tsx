@@ -2686,7 +2686,9 @@ function IdleView() {
               ? t('home.balance_last_known', { defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
               : homeBalance.kind === 'unavailable'
                 ? t('home.balance_unavailable', { defaultValue: 'Sin datos de saldo. Revisa tu conexión.' })
-                : undefined
+                : walletBalance === 0
+                  ? t('home.balance_zero_explanation')
+                  : undefined
           }
           // '/wallet' does not exist — apps/client/app/wallet/ only holds
           // gift.tsx, so this landed on +not-found. The `as never` cast was

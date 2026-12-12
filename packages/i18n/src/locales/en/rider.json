@@ -85,6 +85,7 @@
     "toggle_theme": "Change theme",
     "location_denied_title": "Turn on your location to find rides",
     "balance_label": "Available balance",
+    "balance_zero_explanation": "You can use your TriciCoin balance to pay for rides on TriciGo.",
     "balance_last_known": "Last known balance. We couldn't update it.",
     "balance_unavailable": "No balance data. Check your connection.",
     "where_to_cuban": "Where are we going today?",

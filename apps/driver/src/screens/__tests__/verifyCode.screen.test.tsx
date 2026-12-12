@@ -62,6 +62,13 @@ describe('driver verify-otp: resend while SMS are paused', MOUNT_BUDGET, () => {
     setSearchParams({ phone: '+5350000001' });
   });
 
+  it('can return to the phone field during the resend countdown', async () => {
+    await renderScreen(VerifyOtpScreen);
+    await press(getButton(tr('auth.change_number')));
+    expect(router.back).toHaveBeenCalledOnce();
+    expect(backend.calls('send-sms-otp')).toHaveLength(0);
+  });
+
   it('says the resend is paused, inline and in a toast', async () => {
     backend.onFunction('send-sms-otp', () => smsPausedResponse());
     await renderScreen(VerifyOtpScreen);

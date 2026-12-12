@@ -1,7 +1,7 @@
 // ============================================================
 // Driver onboarding (TG-72): what the driver sees when the form is wrong,
 // the phone confirmed by SMS, the vehicle selection and the waiting screen.
-// - personal-info.tsx / vehicle-info.tsx: "Siguiente" with an error scrolls to
+// - personal-info.tsx: "Siguiente" with an error scrolls to
 //   the first field with the error and focuses it (it looked like a dead
 //   button when the error was above the fold).
 // - personal-info.tsx: the confirmed phone is fixed data; changing it is a
@@ -18,6 +18,7 @@ import { router } from 'expo-router';
 import {
   getButton,
   getField,
+  isDisabled,
   press,
   renderScreen,
   screenText,
@@ -246,7 +247,7 @@ describe('personal info: texts and the criminal-record switch', () => {
   });
 });
 
-describe('vehicle info', () => {
+describe('vehicle info', { timeout: 30_000 }, () => {
   beforeEach(() => {
     useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User);
   });
@@ -262,22 +263,54 @@ describe('vehicle info', () => {
     expect(() => getField(tr('onboarding.vehicle_make_placeholder', { ns: 'driver' }))).not.toThrow();
   });
 
-  it('"Siguiente" with an error focuses the first field with it', async () => {
+  it('explains what is missing and enables Next after the required fields are valid', async () => {
     await renderScreen(VehicleInfoScreen);
+    const next = getButton('Siguiente');
+    expect(isDisabled(next)).toBe(true);
+    expect(screenText()).toContain(tr('onboarding.error_vehicle_type_required', { ns: 'driver' }));
+
     await press(document.querySelector<HTMLElement>('[data-testid="vehicle-type-auto"]')!);
-    const make = getField(tr('onboarding.vehicle_make', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.error_make_required', { ns: 'driver' }));
 
-    await press(getButton('Siguiente'));
-
-    await waitFor(() => expect(document.activeElement).toBe(make));
-    expect(scrolls.length).toBeGreaterThan(0);
-    expect(router.push).not.toHaveBeenCalled();
+    const fields = [
+      ['vehicle_make', 'Marca Prueba'],
+      ['vehicle_model', 'M1'],
+      ['vehicle_year', '2020'],
+      ['vehicle_color', 'Rojo'],
+      ['plate_number', 'P123456'],
+    ] as const;
+    for (const [field, value] of fields) {
+      await typeInto(getField(tr('onboarding.' + field, { ns: 'driver' })), value);
+    }
+    expect(isDisabled(next)).toBe(false);
+    await press(next);
+    expect(router.push).toHaveBeenCalledWith('/onboarding/documents');
   });
 });
 
 const UNSENT = { id: 'dp-1', user_id: USER_ID, status: 'pending_verification' } as unknown as DriverProfile;
 
-describe('sending the application', () => {
+describe('reviewing the draft', { timeout: 30_000 }, () => {
+  it('shows missing sections and names the outstanding required documents', async () => {
+    useAuthStore.getState().setUser(GOOGLE_DRIVER);
+    const draft = useOnboardingStore.getState();
+    draft.setDriverProfileId('dp-1');
+    draft.setDocumentUploaded('national_id');
+    await renderScreen(ReviewScreen);
+
+    expect(screenText()).toContain(tr('onboarding.complete_personal_first', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.full_name', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.complete_vehicle_first', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.plate_number', { ns: 'driver' }));
+    expect(screenText()).toContain('1 de 5 subidos');
+    expect(screenText()).toContain(tr('onboarding.drivers_license', { ns: 'driver' }));
+    expect(screenText()).not.toContain(tr('onboarding.operating_license', { ns: 'driver' }));
+    expect(screenText()).not.toContain('()');
+    expect(isDisabled(getButton(tr('onboarding.submit', { ns: 'driver' })))).toBe(true);
+  });
+});
+
+describe('sending the application', { timeout: 30_000 }, () => {
   /** The whole form filled, and a server that takes it. Returns the reads of the driver profile. */
   async function readyToSend() {
     const user = { ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User;
@@ -307,6 +340,8 @@ describe('sending the application', () => {
 
   async function send() {
     await renderScreen(ReviewScreen);
+    expect(screenText()).toContain(useOnboardingStore.getState().personalInfo.full_name);
+    expect(screenText()).toContain('Minerva M1 (2020)');
     const terms = tr('onboarding.accept_terms', { ns: 'driver' });
     await press(document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${terms}"]`)!);
     await press(getButton(tr('onboarding.submit', { ns: 'driver' })));
@@ -322,6 +357,9 @@ describe('sending the application', () => {
 
     expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
     expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' }));
+    expect(screenText()).toContain('24 horas hábiles');
+    expect(screenText()).not.toContain('menos de 24 horas');
+    expect(() => getField('Ej.: TRICI123')).toThrow();
   });
 
   it('a user that cannot be read again is not a failed application', async () => {

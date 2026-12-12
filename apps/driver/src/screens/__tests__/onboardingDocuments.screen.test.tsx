@@ -51,21 +51,26 @@ beforeEach(() => {
   useAuthStore.getState().setUser({ id: 'user-1', full_name: 'Ana Pérez' } as never);
 });
 
-/**
- * Taps the national ID tile and picks an option of the upload-method dialog.
- * The dialog's texts are `defaultValue`s, with no key in the locale files.
- */
-async function pickNationalId(option: 'Foto / Galería' | 'Documento (PDF)') {
-  await press(getButton(tr('onboarding.national_id', { ns: 'driver' })));
+async function chooseUploadOption(label: string) {
   const dialog = vi.mocked(Alert.alert).mock.calls.at(-1);
-  expect(dialog?.[0]).toBe('Método de subida');
-  const button = dialog?.[2]?.find((b) => b.text === option);
+  const button = dialog?.[2]?.find((item) => item.text === label);
   expect(button?.onPress).toBeTypeOf('function');
   await act(async () => {
-    button!.onPress!();
+    // Dispatch the tap without waiting for a deferred upload to finish.
+    void button!.onPress!();
   });
 }
-const pickNationalIdFromGallery = () => pickNationalId('Foto / Galería');
+
+async function pickNationalId(source: 'gallery' | 'camera' | 'pdf') {
+  await press(getButton(tr('onboarding.national_id', { ns: 'driver' })));
+  if (source === 'pdf') {
+    await chooseUploadOption(tr('onboarding.upload_pdf', { ns: 'driver' }));
+    return;
+  }
+  await chooseUploadOption(tr('onboarding.upload_photo', { ns: 'driver' }));
+  await chooseUploadOption(tr(source === 'camera' ? 'onboarding.take_photo' : 'onboarding.pick_from_gallery', { ns: 'driver' }));
+}
+const pickNationalIdFromGallery = () => pickNationalId('gallery');
 
 /** Every required document is on the server, but the answer waits until the returned function runs. */
 function slowServerWithEveryDocument(): () => void {
@@ -88,6 +93,20 @@ function slowServerWithEveryDocument(): () => void {
   return answer;
 }
 const nationalId = () => useOnboardingStore.getState().documents.find((d) => d.document_type === 'national_id')!;
+
+describe('onboarding documents: required files and camera', { timeout: 30_000 }, () => {
+  it('explains why Next is disabled and offers the rear camera for identity documents', async () => {
+    await renderScreen(DocumentsScreen);
+    expect(isDisabled(getButton(tr('next')))).toBe(true);
+    expect(screenText()).toContain('Faltan 5 documentos por subir.');
+
+    await pickNationalId('camera');
+    await waitFor(() => expect(ImagePicker.launchCameraAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ cameraType: ImagePicker.CameraType.back }),
+    ), WAIT_MS);
+    expect(ImagePicker.launchImageLibraryAsync).not.toHaveBeenCalled();
+  });
+});
 
 describe('onboarding documents: the picker cannot use the photo', () => {
   it('says the photo could not be opened, and how to get it, for a photo in iCloud', async () => {
@@ -167,7 +186,7 @@ describe('onboarding documents: a failed pick while the uploaded ones are loadin
     const answer = slowServerWithEveryDocument();
     vi.mocked(DocumentPicker.getDocumentAsync).mockImplementationOnce(() => Promise.reject(new Error('No file app')));
     await renderScreen(DocumentsScreen);
-    await pickNationalId('Documento (PDF)');
+    await pickNationalId('pdf');
     await waitFor(() => expect(screenText()).toContain('No file app'), WAIT_MS);
 
     answer();
@@ -211,7 +230,7 @@ describe('onboarding documents: an upload that fails after a failed pick', () =>
     await renderScreen(DocumentsScreen);
     await pickNationalIdFromGallery();
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(1), WAIT_MS);
-    await pickNationalId('Documento (PDF)');
+    await pickNationalId('pdf');
     await waitFor(() => expect(screenText()).toContain('No file app'), WAIT_MS);
 
     await act(async () => failUpload(new Error('connection lost')));
@@ -229,8 +248,8 @@ describe('onboarding documents: what a failed pick writes to the console', () =>
     Object.assign(new Error("Failed to read a file 'file:///cache/carnet-ana.jpg"), { code: 'ERR_FAILED_TO_READ_FILE' });
 
   it.each([
-    ['Foto / Galería', () => vi.mocked(ImagePicker.launchImageLibraryAsync).mockImplementationOnce(() => Promise.reject(unreadableFile())), '[Documents] Photo pick failed:'],
-    ['Documento (PDF)', () => vi.mocked(DocumentPicker.getDocumentAsync).mockImplementationOnce(() => Promise.reject(unreadableFile())), '[Documents] Document pick failed:'],
+    ['gallery', () => vi.mocked(ImagePicker.launchImageLibraryAsync).mockImplementationOnce(() => Promise.reject(unreadableFile())), '[Documents] Photo pick failed:'],
+    ['pdf', () => vi.mocked(DocumentPicker.getDocumentAsync).mockImplementationOnce(() => Promise.reject(unreadableFile())), '[Documents] Document pick failed:'],
   ] as const)('%s: the code, not the path of the file', async (option, failPick, label) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     failPick();
