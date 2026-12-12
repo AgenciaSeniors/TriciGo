@@ -1906,6 +1906,7 @@
     "confirm_button": "Alterar a taxa"
   },
   "notifications": {
+    "partial_send_error": "O aviso chegou a {{sent}} de {{targeted}} pessoas e foi interrompido por um erro. Não o envie novamente: quem já o recebeu receberia outra vez.",
     "title": "Notificações",
     "compose": "Compor notificação",
     "audience": "Público",

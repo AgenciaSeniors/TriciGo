@@ -63,6 +63,14 @@ const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString()
 
 let backend: FakeSupabase;
 
+function expectActivePushBatches() {
+  const batches = backend.calls('send-push').map((call) =>
+    (call.body as { user_ids: string[] }).user_ids,
+  );
+  expect(batches.map((batch) => batch.length)).toEqual([300, 131]);
+  expect(batches.flat()).toEqual(ids(431));
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -102,9 +110,24 @@ describe('blog', () => {
     expect(backend.calls('send-push')).toHaveLength(0);
 
     await press(getButton('Enviar a 431 personas'));
-    expect(backend.calls('send-push')).toHaveLength(1);
-    expect((backend.calls('send-push')[0]!.body as { user_ids: string[] }).user_ids).toHaveLength(431);
+    expectActivePushBatches();
     expect(dialog()).toBeNull();
+  });
+
+  it('warns against repeating a partially delivered notice when the second batch fails', async () => {
+    backend.onPath('/rest/v1/rpc/get_active_push_user_ids', () => json(ids(701)));
+    let batches = 0;
+    backend.onFunction('send-push', () => ++batches === 1
+      ? json({ sent: 287, failed: 13 })
+      : json({ error: 'Unavailable' }, { status: 500 }));
+    serve(post({ is_published: true }));
+    await open(BlogPage);
+    await press(rowAction(NOTIFY));
+    await press(getButton('Enviar a 701 personas'));
+    expect(backend.calls('send-push')).toHaveLength(2);
+    expect(Array.from(document.querySelectorAll('[role="alert"]')).some((toast) =>
+      toast.textContent?.includes('El aviso llegó a 287 de 701 personas y se detuvo por un error. No lo repitas: quienes ya lo recibieron lo recibirían otra vez.'),
+    )).toBe(true);
   });
 
   it('publishing a post with "Notificar al publicar" asks instead of sending', async () => {
@@ -137,7 +160,7 @@ describe('blog', () => {
     await open(BlogPage);
     await press(rowAction(NOTIFY));
     await press(getButton('Enviar a 431 personas'));
-    expect(backend.calls('send-push')).toHaveLength(1);
+    expectActivePushBatches();
     expect(dialog()).toBeNull();
     warn.mockRestore();
   });
@@ -221,7 +244,7 @@ describe('announcements', () => {
     expect(dialog()!.textContent).toContain('431 personas');
     expect(backend.calls('send-push')).toHaveLength(0);
     await press(getButton('Enviar a 431 personas'));
-    expect(backend.calls('send-push')).toHaveLength(1);
+    expectActivePushBatches();
   });
 
   it.each([

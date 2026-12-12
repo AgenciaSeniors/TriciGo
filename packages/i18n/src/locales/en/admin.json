@@ -1906,6 +1906,7 @@
     "confirm_button": "Change the rate"
   },
   "notifications": {
+    "partial_send_error": "The notice reached {{sent}} of {{targeted}} people and stopped because of an error. Do not send it again: those who already received it would receive it twice.",
     "title": "Notifications",
     "compose": "Compose notification",
     "audience": "Audience",

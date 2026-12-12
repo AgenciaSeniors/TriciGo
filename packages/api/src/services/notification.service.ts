@@ -15,18 +15,67 @@ async function activePushUserIds(): Promise<string[]> {
 
 /** Who a manual notice to a group writes to: every account of the group with a push token. */
 async function adminPushUserIds(group: AdminPushGroup): Promise<string[]> {
-  let query = getSupabaseClient()
-    .from('user_devices')
-    .select('user_id, users!inner(role)')
-    .not('push_token', 'is', null);
-  if (group === 'customers') {
-    query = query.eq('users.role', 'customer');
-  } else if (group === 'drivers') {
-    query = query.eq('users.role', 'driver');
+  const supabase = getSupabaseClient();
+  const ids = new Set<string>();
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    let query = supabase
+      .from('user_devices')
+      .select('user_id, users!inner(role)')
+      .not('push_token', 'is', null);
+    if (group === 'customers') {
+      query = query.eq('users.role', 'customer');
+    } else if (group === 'drivers') {
+      query = query.eq('users.role', 'driver');
+    }
+    const { data, error } = await query.order('id').range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    for (const row of data ?? []) ids.add(row.user_id as string);
+    if ((data ?? []).length < pageSize) break;
   }
-  const { data, error } = await query;
-  if (error) throw error;
-  return [...new Set((data ?? []).map((d: Record<string, unknown>) => d.user_id as string))];
+  return [...ids];
+}
+
+/** A stopped send with results from earlier batches; repeating it can duplicate delivery. */
+export class PushBatchError extends Error {
+  constructor(
+    readonly sent: number,
+    readonly targeted: number,
+    readonly cause: unknown,
+  ) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(`Push send stopped after ${sent} confirmed deliveries to ${targeted} targets: ${reason}`);
+    this.name = 'PushBatchError';
+  }
+}
+
+/** Keep PostgREST's user_id IN filter below the URL limit, as send-campaign does. */
+async function sendPushInBatches(
+  userIds: string[],
+  payload: { title: string; body: string; category: string; data?: Record<string, unknown> },
+): Promise<{ sent: number; failed: number; logged: boolean }> {
+  const supabase = getSupabaseClient();
+  const batchSize = 300;
+  let sent = 0;
+  let failed = 0;
+  let logged = false;
+  for (let offset = 0; offset < userIds.length; offset += batchSize) {
+    try {
+      const { data, error } = await supabase.functions.invoke('send-push', {
+        body: { ...payload, user_ids: userIds.slice(offset, offset + batchSize) },
+      });
+      if (error) throw error;
+      const res = (data ?? {}) as { sent?: number; failed?: number; logged?: boolean };
+      sent += res.sent ?? 0;
+      failed += res.failed ?? 0;
+      logged ||= res.logged === true;
+    } catch (error) {
+      // Never retry: even the failed request may have delivered before losing its response.
+      if (offset === 0) throw error;
+      throw new PushBatchError(sent, userIds.length, error);
+    }
+  }
+  return { sent, failed, logged };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -669,30 +718,23 @@ export const notificationService = {
     contentId?: string;
     deepLink?: string;
   }): Promise<{ targeted: number }> {
-    const supabase = getSupabaseClient();
-
     // 1. Resolve eligible user_ids (admin-only RPC)
     const ids = await activePushUserIds();
     if (ids.length === 0) {
       return { targeted: 0 };
     }
 
-    // 2. Forward to the existing send-push edge function. It already
-    //    handles Expo formatting, retries, and notification_log inserts.
-    const { error: pushError } = await supabase.functions.invoke('send-push', {
-      body: {
-        user_ids: ids,
-        title: opts.title,
-        body: opts.body,
-        category: opts.contentType,
-        data: {
-          deep_link: opts.deepLink ?? 'tricigo://home',
-          content_type: opts.contentType,
-          ...(opts.contentId ? { content_id: opts.contentId } : {}),
-        },
+    // 2. Deliver sequentially through send-push, which also persists the inbox.
+    await sendPushInBatches(ids, {
+      title: opts.title,
+      body: opts.body,
+      category: opts.contentType,
+      data: {
+        deep_link: opts.deepLink ?? 'tricigo://home',
+        content_type: opts.contentType,
+        ...(opts.contentId ? { content_id: opts.contentId } : {}),
       },
     });
-    if (pushError) throw pushError;
 
     return { targeted: ids.length };
   },
@@ -726,24 +768,17 @@ export const notificationService = {
   ): Promise<{ sent: number; failed: number; targeted: number }> {
     if (userIds.length === 0) return { sent: 0, failed: 0, targeted: 0 };
 
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase.functions.invoke('send-push', {
-      body: {
-        user_ids: userIds,
-        title: opts.title,
-        body: opts.body,
-        category: 'campaign',
-        data: {
-          deep_link: opts.deepLink ?? 'tricigo://home',
-          content_type: 'campaign',
-          ...(opts.contentId ? { content_id: opts.contentId } : {}),
-        },
+    const { sent, failed } = await sendPushInBatches(userIds, {
+      title: opts.title,
+      body: opts.body,
+      category: 'campaign',
+      data: {
+        deep_link: opts.deepLink ?? 'tricigo://home',
+        content_type: 'campaign',
+        ...(opts.contentId ? { content_id: opts.contentId } : {}),
       },
     });
-    if (error) throw error;
-
-    const res = (data ?? {}) as { sent?: number; failed?: number };
-    return { sent: res.sent ?? 0, failed: res.failed ?? 0, targeted: userIds.length };
+    return { sent, failed, targeted: userIds.length };
   },
 
   /**
@@ -780,25 +815,13 @@ export const notificationService = {
       userIds = await adminPushUserIds(target);
     }
 
-    let sent = 0;
-    let failed = 0;
-    if (userIds.length > 0) {
-      const { data, error } = await supabase.functions.invoke('send-push', {
-        body: {
-          user_ids: userIds,
-          title: opts.title,
-          body: opts.body,
-          category: 'announcement',
-        },
-      });
-      if (error) throw error;
-      const res = (data ?? {}) as { sent?: number; failed?: number; logged?: boolean };
-      sent = res.sent ?? 0;
-      failed = res.failed ?? 0;
-      // 00673: for an operator send-push writes the history row itself (notification_log is
-      // admin-only to write).
-      if (res.logged) return { successCount: sent, errorCount: failed };
-    }
+    const { sent, failed, logged } = await sendPushInBatches(userIds, {
+      title: opts.title,
+      body: opts.body,
+      category: 'announcement',
+    });
+    // 00673: for an operator send-push writes the history row itself.
+    if (logged) return { successCount: sent, errorCount: failed };
 
     const { error: logError } = await supabase.from('notification_log').insert({
       title: opts.title,
