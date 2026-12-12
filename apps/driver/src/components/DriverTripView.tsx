@@ -102,15 +102,8 @@ import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
-import { tripSheetSnapPoints } from '@/utils/tripSheet';
+import { tripSheetSnapPoints, tripSheetTopInset } from '@/utils/tripSheet';
 import type { RideStatus } from '@tricigo/types';
-
-/**
- * The home screen's floating header over the map, below the status bar: 8 px of top padding,
- * the 44 px buttons and 8 px under them (apps/driver/app/(tabs)/index.tsx). The trip sheet
- * stops under it when pulled up (TG-96 point 12).
- */
-const FLOATING_HEADER_H = 60;
 
 // ─── Local helpers (kept here because they're tightly coupled to the
 // orchestrator's internal model of trip status) ─────────────────────
@@ -741,7 +734,7 @@ export function DriverTripView() {
   // holds the handle and the pinned step action (tripSheetSnapPoints).
   const insets = useSafeAreaInsets();
   const { height: windowH } = useWindowDimensions();
-  const sheetTopInset = insets.top + FLOATING_HEADER_H;
+  const sheetTopInset = tripSheetTopInset(insets.top);
   const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom });
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);

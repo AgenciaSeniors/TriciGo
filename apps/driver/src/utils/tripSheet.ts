@@ -8,6 +8,17 @@
  * action; the other two stay as they were.
  */
 
+/**
+ * The floating header over the map during a trip and on its summary, below the status bar: 8 px of
+ * top padding, the 44 px buttons and 8 px under them (apps/driver/app/(tabs)/index.tsx).
+ */
+export const TRIP_HEADER_H = 60;
+
+/** Where the trip sheets stop at the top: the safe-area top plus the floating header. */
+export function tripSheetTopInset(safeAreaTop: number): number {
+  return Math.max(0, safeAreaTop) + TRIP_HEADER_H;
+}
+
 /** gorhom's default handle height. */
 export const SHEET_HANDLE_H = 24;
 
