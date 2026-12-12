@@ -11,7 +11,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { getOnlineStatus } from '@tricigo/api';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { paymentService } from '@tricigo/api/services/payment';
+import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
 import {
   formatTriciCoin,
   formatTriciCoinNumber,
@@ -47,7 +47,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
 import { colors, darkColors } from '@tricigo/theme';
-import { Platform, useColorScheme, Linking, AppState } from 'react-native';
+import { Platform, useColorScheme, Linking, AppState, Alert } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
@@ -1162,7 +1162,13 @@ function NativeWalletScreen() {
       }
     } catch (err) {
       logger.error('netopia_recharge_failed', { error: String(err) });
-      Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      // A card paid from Cuba: the function's own text is English, and a toast shows one line,
+      // so the reason and where a relative can pay go in a dialog.
+      if (isCardRegionRefusal(err)) {
+        Alert.alert(t('wallet.recharge_failed'), t('wallet.recharge_error_region'));
+      } else {
+        Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      }
     } finally {
       setPreparingPayment(false);
       setRechargeSubmitting(false);
@@ -1888,6 +1894,21 @@ function NativeWalletScreen() {
                 defaultValue: 'Pagas con tarjeta de forma segura sin salir de la app.',
               })}
             </Text>
+            {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
+                "Pagar con tarjeta", not after it. */}
+            <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309', marginTop: 6 }}>
+              {t('wallet.recharge_cuba_notice')}
+            </Text>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => { void Linking.openURL('https://tricigo.com/recargar'); }}
+              hitSlop={8}
+              style={{ marginTop: 4, alignSelf: 'flex-start' }}
+            >
+              <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309', fontWeight: '700', textDecorationLine: 'underline' }}>
+                {t('wallet.recharge_cuba_link')}
+              </Text>
+            </Pressable>
           </View>
           {/* Apple Guideline 3.1.1 defense: explicit disclaimer that wallet
               credit redeems only for physical transportation services. This

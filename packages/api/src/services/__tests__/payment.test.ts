@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock the Supabase client
 const mockInvoke = vi.fn();
@@ -21,7 +21,7 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after mock
-import { paymentService } from '../payment.service';
+import { paymentService, isCardRegionRefusal } from '../payment.service';
 
 describe('paymentService', () => {
   beforeEach(() => {
@@ -29,7 +29,51 @@ describe('paymentService', () => {
   });
 
   // TODO: Add tests for createRechargeIntent (NETOPIA path) — currently only
-  // covered E2E via the sandbox dry-run, not via unit tests.
+  // covered E2E via the sandbox dry-run, not via unit tests. Below, only its refusals.
+
+  // ─── createRechargeIntent refused (TG-133) ───
+  describe('createRechargeIntent when the function refuses', () => {
+    /** The 451 of create-netopia-payment-intent for a card paid from Cuba, as it sends it. */
+    const FROM_CUBA = {
+      ok: false,
+      error: 'region_unsupported',
+      detail: 'Card payments are not available from this region. Ask a contact abroad to top-up the wallet on your behalf.',
+    };
+    const REQUEST = { provider: 'netopia', userId: 'u1', amountUsd: 50 } as const;
+
+    function answer(status: number, body: unknown) {
+      Object.assign(mockSupabase, {
+        supabaseUrl: 'https://project.example',
+        auth: { getSession: vi.fn(async () => ({ data: { session: { access_token: 'token' } } })) },
+      });
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }));
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    }
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('from Cuba: a refusal the screens recognise, in Spanish, never the English detail', async () => {
+      const fetchMock = answer(451, FROM_CUBA);
+      const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e);
+      expect(isCardRegionRefusal(err)).toBe(true);
+      expect((err as Error).message).toMatch(/^No se puede pagar con tarjeta desde tu país/);
+      expect((err as Error).message).not.toMatch(/not available|region/i);
+      expect(fetchMock).toHaveBeenCalledWith('https://project.example/functions/v1/create-netopia-payment-intent', expect.anything());
+    });
+
+    it('any other refusal keeps the server text and is not a region refusal', async () => {
+      answer(400, { ok: false, error: 'amount_too_high', detail: 'El monto máximo es 500 USD por recarga.' });
+      const err = await paymentService.createRechargeIntent(REQUEST).catch((e: unknown) => e);
+      expect(isCardRegionRefusal(err)).toBe(false);
+      expect((err as Error).message).toBe('El monto máximo es 500 USD por recarga.');
+    });
+
+    it('isCardRegionRefusal reads only that code', () => {
+      expect(isCardRegionRefusal(new Error('region_unsupported'))).toBe(false);
+      expect(isCardRegionRefusal({ code: 'region_unsupported' })).toBe(false);
+      expect(isCardRegionRefusal(null)).toBe(false);
+    });
+  });
 
   // ─── getRechargeResult (00736, TG-133) ───
   describe('getRechargeResult', () => {

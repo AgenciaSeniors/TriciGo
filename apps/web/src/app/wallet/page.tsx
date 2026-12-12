@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { walletService, exchangeRateService, paymentService, getSupabaseClient } from '@tricigo/api';
+import { walletService, exchangeRateService, paymentService, getSupabaseClient, isCardRegionRefusal } from '@tricigo/api';
 import {
   formatTriciCoin,
   DEFAULT_EXCHANGE_RATE,
@@ -454,7 +454,10 @@ export default function WalletPage() {
       // /wallet?intent=<id> and the useEffect above takes over.
       window.location.href = result.redirectUrl;
     } catch (err) {
-      setRechargeError(err instanceof Error ? err.message : t('wallet.recharge_error_generic', { defaultValue: 'Error al iniciar la recarga' }));
+      // A card paid from Cuba: the function's own text is English.
+      setRechargeError(isCardRegionRefusal(err)
+        ? t('wallet.recharge_error_region')
+        : err instanceof Error ? err.message : t('wallet.recharge_error_generic', { defaultValue: 'Error al iniciar la recarga' }));
       setRechargeLoading(false);
     }
   }
@@ -630,6 +633,17 @@ export default function WalletPage() {
             <>
               <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem' }}>
                 {t('wallet.recharge_desc', { defaultValue: 'Compra TriciCoin con tarjeta de crédito o débito. Te vamos a llevar al sitio seguro del procesador para que completes el pago.' })}
+              </p>
+
+              {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
+                  the amount, not after "Continuar al pago". */}
+              <p
+                style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', background: 'var(--bg-hover)', borderRadius: '0.6rem', padding: '0.6rem 0.75rem', margin: '0 0 0.75rem', lineHeight: 1.45 }}
+              >
+                {t('wallet.recharge_cuba_notice')}{' '}
+                <Link href="/recargar" style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                  {t('wallet.recharge_cuba_link')}
+                </Link>
               </p>
 
               {/* Quick amounts (USD) */}

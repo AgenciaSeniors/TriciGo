@@ -63,6 +63,25 @@ function withRechargeTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
+ * Thrown by createRechargeIntent when the payment function refuses a card paid from Cuba or
+ * another sanctioned country: HTTP 451 with `error: 'region_unsupported'`, from the
+ * `cf-ipcountry` check in create-netopia-payment-intent and create-stripe-payment-intent. Its
+ * `detail` is English, so the message here is Spanish, and the wallet screens show their own
+ * translated text (isCardRegionRefusal). If the functions rename the code, the screens fall back
+ * to the generic error.
+ */
+export interface CardRegionRefusal extends Error {
+  code: 'region_unsupported';
+}
+
+const CARD_REGION_MESSAGE =
+  'No se puede pagar con tarjeta desde tu país. Pídele a alguien fuera de Cuba que haga el pago.';
+
+export function isCardRegionRefusal(err: unknown): err is CardRegionRefusal {
+  return err instanceof Error && (err as CardRegionRefusal).code === 'region_unsupported';
+}
+
+/**
  * The words of get_recharge_result (00736). 'declined' and 'closed' mean that NETOPIA said the
  * payment ended without a charge, and only after them may a page offer to pay again. After
  * 'confirming' (a decline), 'processing' and 'unconfirmed' the paid notice can still come.
@@ -260,6 +279,11 @@ export const paymentService = {
         amountUsd: req.amountUsd,
         error: errorMsg,
       });
+      if (json.error === 'region_unsupported') {
+        const refusal = new Error(CARD_REGION_MESSAGE) as CardRegionRefusal;
+        refusal.code = 'region_unsupported';
+        throw refusal;
+      }
       throw new Error(errorMsg);
     }
 

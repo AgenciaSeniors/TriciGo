@@ -419,6 +419,35 @@ describe('/wallet', () => {
     expect(screenText()).not.toContain('El monto máximo');
   });
 
+  it('says before paying that a card is paid from outside Cuba, and the refusal from Cuba reads in Spanish', async () => {
+    await backend.signIn(USER);
+    // With a wallet, so the page reads the payment provider and "Continuar al pago" can be pressed.
+    const account = { id: '22222222-2222-4222-8222-222222222222', user_id: USER.id, account_type: 'customer_cash', balance: 0, held_balance: 0 };
+    backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(account.id));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [account]));
+    // create-netopia-payment-intent for a card paid from Cuba (cf-ipcountry CU), as it answers.
+    backend.onFunction('create-netopia-payment-intent', () => json({
+      ok: false,
+      error: 'region_unsupported',
+      detail: 'Card payments are not available from this region. Ask a contact abroad to top-up the wallet on your behalf.',
+    }, { status: 451 }));
+    await renderScreen(WalletPage);
+    const field = await waitFor(() => getField('Monto de recarga en USD'));
+    const notice = 'El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.';
+    expect(screenText()).toContain(notice);
+    expect(screenText().indexOf(notice)).toBeLessThan(screenText().indexOf('Continuar al pago'));
+    const relatives = [...document.querySelectorAll('a')].find((a) => a.textContent === 'Abrir la página para familiares');
+    expect(relatives?.getAttribute('href')).toBe('/recargar');
+
+    await typeInto(field, '50');
+    await waitFor(() => expect(isDisabled(getButton('Continuar al pago'))).toBe(false));
+    await press(getButton('Continuar al pago'));
+    await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      'No se puede pagar con tarjeta desde tu país. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.'));
+    expect(backend.calls('create-netopia-payment-intent')).toHaveLength(1);
+    expect(screenText()).not.toMatch(/not available|contact abroad/i);
+  });
+
   it('a payment it cannot read is in process, not failed or received', async () => {
     await backend.signIn(USER);
     openAt(`/wallet?intent=${INTENT}`);
