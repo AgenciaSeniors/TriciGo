@@ -204,7 +204,7 @@ const CASES: Case[] = [
   ['/notifications', NotificationsPage, ['Búsqueda de conductor', 'Otro'], ['ride_matching']],
   ['/validation', ValidationPage, ['Muy buena', 'Otro'], ['great', 'override']],
   ['/audit', AuditPage, ['Cambió ajuste de plataforma', 'Ajuste de plataforma', 'Otro'], ['update platform config', 'platform_config']],
-  ['/', HomePage, ['Cambió ajuste de plataforma', 'Otro', 'Completado'], ['update platform config']],
+  ['/', HomePage, ['Completado', 'Ana Prueba'], []],
   ['/fraud', FraudPage, ['Transferencias en la última hora: 7', 'Alta', 'Otro'], ['transfers_last_hour', '{']],
   ['/cancellations', CancellationsPage, ['Sancionado'], ['sanctioned']],
   ['/cancellations/[id]', CancellationCasePage, ['GPS: sin señal', 'Sancionado', 'Reputación bajada'], ['unavailable', 'sanctioned']],

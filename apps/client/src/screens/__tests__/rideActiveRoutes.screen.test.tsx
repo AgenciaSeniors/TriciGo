@@ -14,7 +14,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { AppState } from 'react-native';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { polylineLengthM, projectPointOnPolyline, type GeoPoint } from '@tricigo/utils';
 import { rideService } from '@tricigo/api';
@@ -53,8 +54,12 @@ vi.mock('@tricigo/utils', async (original) => {
 });
 
 vi.mock('@/components/RideMapView', () => ({
-  RideMapView: (props: { routeCoordinates?: GeoPoint[] | null }) =>
-    createElement('div', { 'data-testid': 'ride-map', 'data-route': JSON.stringify(props.routeCoordinates ?? null) }),
+  RideMapView: (props: { routeCoordinates?: GeoPoint[] | null; waypointStatuses?: string[] }) =>
+    createElement('div', {
+      'data-testid': 'ride-map',
+      'data-route': JSON.stringify(props.routeCoordinates ?? null),
+      'data-stops': props.waypointStatuses?.join(),
+    }),
 }));
 vi.mock('@/hooks/useDriverPosition', async () => {
   const React = await import('react');
@@ -67,10 +72,16 @@ vi.mock('@/hooks/useDriverPosition', async () => {
       position: React.useSyncExternalStore(subscribe, () => driver.current),
       isCached: false,
       cachedAt: null,
+      isStale: false,
     }),
     useDriverPosition: () => driver.current,
   };
 });
+// The search of "Agregar parada": one result, the stop of these tests.
+vi.mock('@/components/AddressSearchInput', () => ({
+  AddressSearchInput: (props: { onSelect: (address: string, location: GeoPoint) => void }) =>
+    createElement('button', { onClick: () => props.onSelect('Parada', { latitude: 23.1267, longitude: -82.3497 }) }, 'Elegir la parada'),
+}));
 // Not what is tested: the minutes, and the OSRM request behind them.
 vi.mock('@/services/mapbox.service', () => ({ getRouteETA: async () => null }));
 vi.mock('@/hooks/useETA', () => ({ useETA: () => ({ etaMinutes: null, etaPhase: null, isCalculating: false }) }));
@@ -144,7 +155,7 @@ const RIDE = {
 
 let backend: FakeSupabase;
 /** The ride's stops on the server, and the app's realtime refetch. */
-let stopRows: Array<{ id: string; location: GeoPoint; departed_at: string | null }>;
+let stopRows: Array<{ id: string; location: GeoPoint; arrived_at?: string | null; departed_at: string | null }>;
 let onStopsChanged: () => void;
 let clockMs: number;
 
@@ -164,7 +175,8 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () =>
-    json(stopRows.map((row, i) => ({ address: 'Parada', sort_order: i + 1, arrived_at: null, ...row }))),
+    // As the server answers: the coordinates on their own, not in a `location`.
+    json(stopRows.map(({ location, ...row }, i) => ({ address: 'Parada', sort_order: i + 1, arrived_at: null, ...location, ...row }))),
   );
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
@@ -300,6 +312,198 @@ describe('a stop taken out of the trip, or left', () => {
     await answer(await take([]), [STOP, DROPOFF]);
     await drive(between(STOP, DROPOFF, 0.5));
     await expectLeft(leftAtStop / 2, VIA_STOP_M);
+  }, 30_000);
+});
+
+describe('a stop is done only when the driver marks it', () => {
+  // The rider's phone cannot tell a visit from going by (#1435 reviews).
+  /** A point this many meters east of the stop. */
+  const east = (metres: number): GeoPoint => ({ latitude: STOP.latitude, longitude: STOP.longitude + metres / 102_250 });
+  const offRoad: GeoPoint = { latitude: STOP.latitude + 0.002, longitude: east(600).longitude };
+  const now = () => new Date().toISOString();
+  /** No answer for what was asked so far: the live route waits for one before asking again. */
+  async function failAll() {
+    while (requests.length > 0) await answer(requests.shift()!, null);
+  }
+
+  it('no mark: still to come, though the driver goes by it and on', async () => {
+    stopRows = [PENDING];
+    await open(east(-100));
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+    for (const metres of [0, 10, 200, 400]) {
+      await failAll();
+      await drive(east(metres));
+    }
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+    expect(screenText()).toContain('Con la parada incluida');
+    expect(screenText()).not.toMatch(/YA PASÓ|YA LLEGÓ/);
+
+    // Another street: the route is asked again, through the stop.
+    await failAll();
+    await drive(offRoad);
+    await take([STOP]);
+    expect(requests.some(asksFor([]))).toBe(false);
+  }, 30_000);
+
+  it('the arrival marked: nothing goes to it any more, wherever the driver is', async () => {
+    stopRows = [PENDING];
+    await open(east(-400));
+    await waitFor(() => expect(screenText()).toContain('Con la parada incluida'), 5000);
+    await failAll();
+
+    await setStops([{ ...PENDING, arrived_at: now() }]);
+    await answer(await take([]), [driver.current as GeoPoint, DROPOFF]);
+    await waitFor(() => expect(kmLeft()).toBeCloseTo(polylineLengthM([driver.current as GeoPoint, DROPOFF]) / 1000, 1), 5000);
+    // The driver may still be there: not "ya pasó" until going on.
+    expect(screenText()).toContain('PARADA 1 · YA LLEGÓ');
+    expect(screenText()).not.toMatch(/PRÓXIMA PARADA|YA PASÓ|incluida/);
+
+    await setStops([{ ...PENDING, arrived_at: now(), departed_at: now() }]);
+    await waitFor(() => expect(screenText()).toContain('PARADA 1 · YA PASÓ'), 5000);
+  }, 30_000);
+
+  describe('marked before getting to it, with no new route (#1435 review R1-01)', () => {
+    // VIA_STOP goes a long way around by the south to the stop.
+    const guessM = (...points: GeoPoint[]) => polylineLengthM(points) * 1.3;
+    async function openOnDetour(position: GeoPoint, rows: typeof stopRows, road: GeoPoint[]) {
+      stopRows = rows;
+      await open(position);
+      await waitFor(() => expect(screenText()).toMatch(/incluidas?/), 5000);
+      const stops = rows.map((row) => row.location);
+      await failAll();
+      await drive(between(position, road[1]!, 0.01));
+      await answer(await take(stops), rest(road, driver.current as GeoPoint));
+      await waitFor(() => expect(kmLeft()).toBeCloseTo(polylineLengthM(rest(road, driver.current as GeoPoint)) / 1000, 1), 5000);
+    }
+
+    it('from far: the distance and the bar leave it out at once, and go on without it', async () => {
+      await openOnDetour(PICKUP, [PENDING], VIA_STOP);
+      await setStops([{ ...PENDING, arrived_at: now() }]);
+      for (const t of [0.01, 0.2, 0.5]) {
+        if (t > 0.01) await drive(between(PICKUP, SOUTH, t));
+        const left = guessM(driver.current as GeoPoint, DROPOFF);
+        await waitFor(() => expect(kmLeft()).toBeCloseTo(left / 1000, 1), 5000);
+        await failAll();
+        expect(kmLeft()).toBeCloseTo(left / 1000, 1);
+      }
+      expect(screenText()).toContain('PARADA 1 · YA LLEGÓ');
+    }, 30_000);
+
+    it('from close: what is left of the route after it', async () => {
+      await openOnDetour(between(SOUTH, STOP, 0.5), [PENDING], [SOUTH, STOP, DROPOFF]);
+      await drive(east(-30));
+      await setStops([{ ...PENDING, arrived_at: now() }]);
+      await failAll();
+      await waitFor(() => expect(kmLeft()).toBeCloseTo(polylineLengthM([STOP, DROPOFF]) / 1000, 1), 5000);
+    }, 30_000);
+
+    it('two stops, the second one marked from far: only the first one counts', async () => {
+      const second: GeoPoint = { latitude: DROPOFF.latitude + 0.02, longitude: DROPOFF.longitude };
+      const rows = [PENDING, { id: 'wp-2', location: second, departed_at: null }];
+      await openOnDetour(PICKUP, rows, [PICKUP, SOUTH, STOP, second, DROPOFF]);
+      await setStops([rows[0]!, { ...rows[1]!, arrived_at: now() }]);
+      await failAll();
+      await waitFor(() => expect(kmLeft()).toBeCloseTo(guessM(driver.current as GeoPoint, STOP, DROPOFF) / 1000, 1), 5000);
+      expect(screenText()).toContain('Con la parada incluida');
+    }, 30_000);
+  });
+
+  it('two stops, the first one marked: only the second one counts', async () => {
+    const second = east(600);
+    stopRows = [PENDING, { id: 'wp-2', location: second, departed_at: null }];
+    await open(east(-100));
+    await waitFor(() => expect(screenText()).toContain('Con 2 paradas incluidas'), 5000);
+    const onMap = () => document.querySelector('[data-testid="ride-map"]')!.getAttribute('data-stops');
+    expect(onMap()).toBe('current,pending');
+    await failAll();
+
+    // By both of them, and only the first one marked.
+    await drive(second);
+    await drive(east(900));
+    await failAll();
+    await setStops([{ ...PENDING, arrived_at: now() }, stopRows[1]!]);
+    await waitFor(() => expect(screenText()).toContain('PARADA 1 · YA LLEGÓ'), 5000);
+    expect(screenText().match(/PRÓXIMA PARADA/g)).toHaveLength(1);
+    expect(screenText()).toContain('Con la parada incluida');
+    expect(onMap()).toBe('completed,current');
+    await take([second]);
+  }, 30_000);
+
+  it('the app opened after the mark: the server says so', async () => {
+    stopRows = [{ ...PENDING, arrived_at: now() }];
+    await open(east(400));
+    await waitFor(() => expect(screenText()).toContain('PARADA 1 · YA LLEGÓ'), 5000);
+    await failAll();
+    await drive(offRoad);
+    await take([]);
+    expect(requests.some(asksFor([STOP]))).toBe(false);
+  }, 30_000);
+});
+
+describe('the list of stops', () => {
+  it('is read again when the app comes back: the live channel may have missed a change', async () => {
+    const listeners: Array<(state: string) => void> = [];
+    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_event: string, listener: (state: string) => void) => {
+      listeners.push(listener);
+      return { remove: () => {} };
+    }) as never);
+    stopRows = [PENDING];
+    await open(PICKUP);
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+
+    stopRows = [{ ...PENDING, departed_at: new Date().toISOString() }];
+    await act(async () => { listeners.forEach((listener) => listener('active')); });
+    await waitFor(() => expect(screenText()).toContain('YA PASÓ'), 5000);
+  }, 30_000);
+
+  it('is asked for again when the first request is lost', async () => {
+    let asked = 0;
+    stopRows = [PENDING];
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => {
+      asked++;
+      if (asked === 1) throw new TypeError('Network request failed');
+      return json(stopRows.map(({ location, ...row }) => ({ address: 'Parada', sort_order: 1, arrived_at: null, ...location, ...row })));
+    });
+    await open(PICKUP);
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 9000);
+    expect(asked).toBe(2);
+  }, 30_000);
+
+  it('keeps a stop just added when an older answer, without it, comes late', async () => {
+    let answerOld!: (rows: unknown) => void;
+    vi.spyOn(rideService, 'estimateWaypointAddition').mockResolvedValue({ extraDistanceKm: 1, extraFareCup: 100 } as never);
+    vi.spyOn(rideService, 'addWaypointToActiveRide').mockResolvedValue({ id: PENDING.id, address: 'Parada', sort_order: 1 } as never);
+    vi.spyOn(rideService, 'getRideWaypoints')
+      .mockImplementationOnce(() => new Promise((resolve) => { answerOld = resolve as never; }))
+      .mockRejectedValue(new TypeError('Network request failed'));
+    await open(PICKUP);
+    await press(getButton('Agregar parada'));
+    await press(getButton('Elegir la parada'));
+    await waitFor(() => getButton('Confirmar parada'), 5000);
+    await press(getButton('Confirmar parada'));
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+
+    await act(async () => { answerOld([]); });
+    expect(screenText()).toContain('PRÓXIMA PARADA');
+  }, 30_000);
+
+  it('shows once a stop that the live channel brought before the answer to adding it', async () => {
+    let added!: (stop: unknown) => void;
+    vi.spyOn(rideService, 'estimateWaypointAddition').mockResolvedValue({ extraDistanceKm: 1, extraFareCup: 100 } as never);
+    vi.spyOn(rideService, 'addWaypointToActiveRide').mockImplementation(() => new Promise((resolve) => { added = resolve as never; }));
+    await open(PICKUP);
+    await press(getButton('Agregar parada'));
+    await press(getButton('Elegir la parada'));
+    await waitFor(() => getButton('Confirmar parada'), 5000);
+    await press(getButton('Confirmar parada'));
+    await setStops([PENDING]);
+    await waitFor(() => expect(screenText()).toContain('PRÓXIMA PARADA'), 5000);
+
+    // Nothing after this answers: the list on screen is what the app made of the two.
+    vi.spyOn(rideService, 'getRideWaypoints').mockRejectedValue(new TypeError('Network request failed'));
+    await act(async () => { added({ id: PENDING.id, address: 'Parada', sort_order: 1 }); });
+    await waitFor(() => expect(screenText()).not.toContain('Confirmar parada'), 5000);
+    expect(screenText().match(/PRÓXIMA PARADA|PARADA \d/g)).toEqual(['PRÓXIMA PARADA']);
   }, 30_000);
 });
 

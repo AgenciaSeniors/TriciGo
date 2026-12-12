@@ -209,7 +209,9 @@ async function ensureAndroidChannels() {
     });
   } catch {
     // Never block the token registration that runs after this: without the
-    // channel, an offer still shows, on expo-notifications' fallback channel.
+    // channel an offer still arrives, but on a fallback channel, and with the
+    // app in the background or closed it does not pop up. The next start tries
+    // again.
   }
 }
 
