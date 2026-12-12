@@ -19,7 +19,7 @@ export function FinishRideBanner({ onPress, disabled }: FinishRideBannerProps) {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Ionicons name="flag-outline" size={22} color={midnightEmber.accent[500]} />
         <Text variant="body" style={{ color: midnightEmber.map.text.primary, fontWeight: '700', flex: 1 }}>
-          {t('trip.finish_banner_title', { defaultValue: 'Parece que ya llegaste al destino' })}
+          {t('trip.finish_banner_title', { defaultValue: '¿Ya dejaste al pasajero en su destino?' })}
         </Text>
       </View>
       <Text variant="bodySmall" style={{ color: midnightEmber.map.text.secondary }}>

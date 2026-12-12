@@ -73,6 +73,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
 import { rideService } from '../ride.service';
 import { corporateService } from '../corporate.service';
 import { AppError } from '../../errors';
+import { noteServerDate, resetServerClock, serverClockOffsetMs } from '../../serverClock';
 
 const TRICICLO_CONFIG = {
   id: 'config-1',
@@ -3730,5 +3731,84 @@ describe('rideService.getReceiptData — plate of the ride vehicle (00713)', () 
   it('prints no plate on any other error, never the driver vehicle', async () => {
     wire({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
     expect(await passengerPlate()).toBeNull();
+  });
+});
+
+// QA R9-04: since 2026-11-01 many phones in Cuba have their clock set an hour ahead by hand.
+// Which scheduled rides are still due is decided by the database's own clock, never the phone's:
+// with the phone's time as the limit, a ride due in 30 minutes left VIAJES PROGRAMADOS.
+describe('rideService.getScheduledRides (R9-04: the database clock decides, not the phone)', () => {
+  const SERVER_NOW = Date.parse('2026-12-04T05:27:00Z');
+  const PHONE_NOW = SERVER_NOW + 60 * 60 * 1000; // the phone's UTC is an hour ahead
+  const soon = { id: 'next-ride', scheduled_at: '2026-12-04T05:57:00Z' };
+  const past = { id: 'past-ride', scheduled_at: '2026-12-04T05:10:00Z' };
+
+  // A Supabase answer: it applies the scheduled_at limit it was sent, reading 'now' with the
+  // database clock as Postgres does. The shared fetch learns the server's time from the answer
+  // only when its Date header can be read (a browser hides it).
+  function scheduledChain(rows: Array<{ id: string; scheduled_at: string }>, readableDate: boolean) {
+    const chain = createMockQueryChain();
+    let limit: string | null = null;
+    chain.gt.mockImplementation((column: string, value: string) => {
+      if (column === 'scheduled_at') limit = value;
+      return chain;
+    });
+    chain.then.mockImplementation((resolve: (v: unknown) => unknown) => {
+      noteServerDate(readableDate ? new Date(SERVER_NOW).toUTCString() : null, Date.now());
+      const limitMs = limit === 'now' ? SERVER_NOW : limit === null ? -Infinity : Date.parse(limit);
+      return resolve({ data: rows.filter((r) => Date.parse(r.scheduled_at) > limitMs), error: null });
+    });
+    return chain;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetServerClock();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(PHONE_NOW);
+  });
+  afterEach(() => {
+    resetServerClock();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['without a readable Date header, as in a browser', false],
+    ['with a readable Date header', true],
+  ])('lists a ride due in 30 minutes and not a past one, on the first load, %s', async (_case, readableDate) => {
+    expect(serverClockOffsetMs()).toBe(0);
+    mockFrom.mockImplementation(() => scheduledChain([soon, past], readableDate));
+
+    const rides = await rideService.getScheduledRides('user-1');
+
+    expect(rides.map((r) => r.id)).toEqual(['next-ride']);
+  });
+
+  it('lists it the same once an answer has said the server time', async () => {
+    noteServerDate(new Date(SERVER_NOW).toUTCString(), PHONE_NOW);
+    mockFrom.mockImplementation(() => scheduledChain([soon, past], true));
+
+    const rides = await rideService.getScheduledRides('user-1');
+
+    expect(rides.map((r) => r.id)).toEqual(['next-ride']);
+  });
+
+  it('does not depend on a phone that runs late either', async () => {
+    vi.setSystemTime(SERVER_NOW - 60 * 60 * 1000);
+    mockFrom.mockImplementation(() => scheduledChain([soon, past], false));
+
+    const rides = await rideService.getScheduledRides('user-1');
+
+    expect(rides.map((r) => r.id)).toEqual(['next-ride']);
+  });
+
+  it("sends Postgres's own 'now' as the limit, not a time worked out on the phone", async () => {
+    const chain = scheduledChain([], false);
+    mockFrom.mockImplementation(() => chain);
+
+    await rideService.getScheduledRides('user-1');
+
+    expect(chain.gt).toHaveBeenCalledTimes(1);
+    expect(chain.gt).toHaveBeenCalledWith('scheduled_at', 'now');
   });
 });

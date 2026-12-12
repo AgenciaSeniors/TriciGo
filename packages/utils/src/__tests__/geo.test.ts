@@ -28,6 +28,9 @@ import {
   POI_INCLUSION_THRESHOLD_M,
   parseCornerQuery,
   bareStreetName,
+  projectPointOnPolyline,
+  projectPointOnPolylineWithin,
+  usablePosition,
   type SearchBoxResult,
   type TricigoCategory,
   type StructuredAddress,
@@ -60,6 +63,108 @@ describe('haversineDistance', () => {
     );
     expect(distance).toBeGreaterThan(50);
     expect(distance).toBeLessThan(500);
+  });
+});
+
+describe('usablePosition', () => {
+  it('keeps a real position', () => {
+    expect(usablePosition(23.1357, -82.3666)).toEqual({ latitude: 23.1357, longitude: -82.3666 });
+    expect(usablePosition(0, -82.3666)).toEqual({ latitude: 0, longitude: -82.3666 });
+  });
+
+  it.each([
+    ['0,0, where `?? 0` puts a missing position', 0, 0],
+    ['nothing', undefined, undefined],
+    ['null', null, null],
+    ['one side missing', 23.13, undefined],
+    ['NaN', Number.NaN, -82.36],
+    ['out of range', 123, -82.36],
+    ['text', '23.13', '-82.36'],
+  ])('is null for %s', (_label, lat, lng) => {
+    expect(usablePosition(lat, lng)).toBeNull();
+  });
+});
+
+describe('projectPointOnPolylineWithin — a place passed twice (TG-78)', () => {
+  const pt = (latitude: number, longitude: number) => ({ latitude, longitude });
+  const lengthOf = (line: Array<{ latitude: number; longitude: number }>, upTo = line.length - 1) => {
+    let m = 0;
+    for (let i = 0; i < upTo; i++) m += haversineDistance(line[i]!, line[i + 1]!);
+    return m;
+  };
+  // Out from A to B and back to A along the same street, ≈ 409 m.
+  const A = pt(23.13, -82.38);
+  const outAndBack = [A, pt(23.13, -82.379), pt(23.13, -82.378), pt(23.13, -82.379), A];
+  const total = lengthOf(outAndBack);
+
+  it('the projection over the whole line puts a point on the way back on the way out', () => {
+    expect(projectPointOnPolyline(A, outAndBack).distanceAlongRouteM).toBeCloseTo(0, 0);
+  });
+
+  it('from the turnaround on, it is on the way back', () => {
+    const back = projectPointOnPolylineWithin(A, outAndBack, { fromM: total / 2 });
+    expect(back.distanceAlongRouteM).toBeCloseTo(total, 0);
+    const halfway = projectPointOnPolylineWithin(pt(23.13, -82.379), outAndBack, { fromM: total / 2 - 20 });
+    expect(halfway.distanceAlongRouteM).toBeCloseTo(total * 0.75, -1);
+    expect(halfway.segmentIndex).toBe(2);
+  });
+
+  it('without a window it is the whole line; past the end, the last point', () => {
+    const p = pt(23.13, -82.3785);
+    expect(projectPointOnPolylineWithin(p, outAndBack)).toEqual(projectPointOnPolyline(p, outAndBack));
+    const past = projectPointOnPolylineWithin(p, outAndBack, { fromM: total + 50 });
+    expect(past.distanceAlongRouteM).toBeCloseTo(total, 6);
+    expect(past.projectedPoint).toEqual(A);
+  });
+
+  // East along one street, north, west, then south across the first street at -82.378.
+  const loop = [pt(23.13, -82.38), pt(23.13, -82.376), pt(23.134, -82.376), pt(23.134, -82.378), pt(23.126, -82.378)];
+  // On the first street, 3 m from the crossing and 4.5 m off it: the later pass is closer.
+  const nearCrossing = pt(23.13004, -82.37803);
+
+  it('a later pass that is closer, beyond the window, does not count', () => {
+    const anywhere = projectPointOnPolyline(nearCrossing, loop);
+    expect(anywhere.distanceAlongRouteM).toBeGreaterThan(lengthOf(loop, 3));
+    const inWindow = projectPointOnPolylineWithin(nearCrossing, loop, { fromM: 0, toM: lengthOf(loop, 2), nearM: 35 });
+    expect(inWindow.segmentIndex).toBe(0);
+    expect(inWindow.distanceAlongRouteM).toBeCloseTo(haversineDistance(loop[0]!, pt(23.13, -82.37803)), 0);
+  });
+
+  it('around where the vehicle had got to, that pass wins over a nearer later one', () => {
+    // The way back is drawn 5.5 m north; the fix is 4.4 m north of the way out.
+    const twoLanes = [A, pt(23.13, -82.378), pt(23.13005, -82.378), pt(23.13005, -82.38)];
+    const fix = pt(23.13004, -82.3795);
+    const anyPass = projectPointOnPolylineWithin(fix, twoLanes, { fromM: 0 });
+    expect(anyPass.distanceAlongRouteM).toBeGreaterThan(350);
+    const samePass = projectPointOnPolylineWithin(fix, twoLanes, { fromM: 0, lastM: 45 });
+    expect(samePass.distanceAlongRouteM).toBeGreaterThan(45);
+    expect(samePass.distanceAlongRouteM).toBeLessThan(60);
+  });
+
+  it('a point on the stretch just behind went back: it is not on a later pass over the same street', () => {
+    // It had got 180 m along the way out and is now at 100 m: 50 m before the window.
+    const back = pt(23.13, -82.38 + 100 / 102400);
+    const laterPass = projectPointOnPolylineWithin(back, outAndBack, { fromM: 150, nearM: 35 });
+    expect(laterPass.distanceAlongRouteM).toBeGreaterThan(300);
+    const behind = projectPointOnPolylineWithin(back, outAndBack, { fromM: 150, nearM: 35, lastM: 180 });
+    expect(behind.distanceAlongRouteM).toBeCloseTo(150, 0);
+    expect(haversineDistance(back, behind.projectedPoint)).toBeGreaterThan(45);
+  });
+
+  it('a fix that is not around there is looked for in the window as before', () => {
+    const onWestStreet = pt(23.134, -82.377);
+    expect(projectPointOnPolylineWithin(onWestStreet, loop, { fromM: 0, nearM: 35, lastM: 50 }))
+      .toEqual(projectPointOnPolylineWithin(onWestStreet, loop, { fromM: 0, nearM: 35 }));
+  });
+
+  it('a fix far beyond the window (a GPS gap) is looked for further on', () => {
+    const onWestStreet = pt(23.134, -82.377);
+    const toM = lengthOf(loop, 1) + 50;
+    const clamped = projectPointOnPolylineWithin(onWestStreet, loop, { fromM: 0, toM });
+    expect(clamped.distanceAlongRouteM).toBeCloseTo(toM, 0);
+    const followed = projectPointOnPolylineWithin(onWestStreet, loop, { fromM: 0, toM, nearM: 35 });
+    expect(followed.segmentIndex).toBe(2);
+    expect(haversineDistance(onWestStreet, followed.projectedPoint)).toBeLessThan(1);
   });
 });
 

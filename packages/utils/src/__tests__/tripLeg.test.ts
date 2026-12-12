@@ -1,0 +1,246 @@
+// TG-78: one measurement of the leg the driver is on, read by the whole trip screen.
+import { describe, expect, it } from 'vitest';
+import {
+  LEG_ESTIMATE_SPEED_MPS,
+  estimateLeg,
+  isSamePoint,
+  legMinutes,
+  measureLegAlongRoute,
+  navigationLegFor,
+  tripLegFor,
+} from '../tripLeg';
+import { haversineDistance } from '../geo';
+
+// A straight east–west route at latitude 23.13: 0.001° of longitude is ≈ 102.4 m here.
+const ROUTE: [number, number][] = [
+  [23.13, -82.38],
+  [23.13, -82.379],
+  [23.13, -82.378],
+  [23.13, -82.377],
+  [23.13, -82.376],
+];
+const routeLength = (() => {
+  let m = 0;
+  for (let i = 0; i < ROUTE.length - 1; i++) {
+    m += haversineDistance(
+      { latitude: ROUTE[i]![0], longitude: ROUTE[i]![1] },
+      { latitude: ROUTE[i + 1]![0], longitude: ROUTE[i + 1]![1] },
+    );
+  }
+  return m;
+})();
+
+describe('tripLegFor — the point the distances are measured to', () => {
+  it('is the pickup until the arrival is marked there', () => {
+    expect(tripLegFor('accepted')).toBe('pickup');
+    expect(tripLegFor('driver_en_route')).toBe('pickup');
+  });
+
+  it('is the destination during the trip', () => {
+    expect(tripLegFor('in_progress')).toBe('dropoff');
+  });
+
+  it('is none once at a point, and on a closed or unknown ride', () => {
+    for (const status of ['arrived_at_pickup', 'arrived_at_destination', 'completed', 'canceled', 'searching', '', null, undefined]) {
+      expect(tripLegFor(status)).toBeNull();
+    }
+  });
+});
+
+describe('navigationLegFor — where the in-app navigation may go', () => {
+  it('goes to the pickup while heading there', () => {
+    expect(navigationLegFor('accepted')).toBe('pickup');
+    expect(navigationLegFor('driver_en_route')).toBe('pickup');
+  });
+
+  it('goes to the destination from the pickup on (a preview while waiting there)', () => {
+    expect(navigationLegFor('arrived_at_pickup')).toBe('dropoff');
+    expect(navigationLegFor('in_progress')).toBe('dropoff');
+  });
+
+  it('goes nowhere at the destination or after', () => {
+    for (const status of ['arrived_at_destination', 'completed', 'canceled', null, undefined]) {
+      expect(navigationLegFor(status)).toBeNull();
+    }
+  });
+});
+
+describe('measureLegAlongRoute — what is left along the navigation route', () => {
+  it('measures from the driver projected on the route, not in a straight line', () => {
+    // A quarter of the way along, on the line.
+    const m = measureLegAlongRoute({ latitude: 23.13, longitude: -82.379 }, ROUTE, 240)!;
+    expect(m.source).toBe('route');
+    expect(m.distanceM).toBeGreaterThan(routeLength * 0.74);
+    expect(m.distanceM).toBeLessThan(routeLength * 0.76);
+    expect(m.alongM).toBeGreaterThan(routeLength * 0.24);
+    // The route's time scaled to what is left.
+    expect(m.durationS).toBeGreaterThan(240 * 0.74);
+    expect(m.durationS).toBeLessThan(240 * 0.76);
+  });
+
+  it('beside the route, the way back to it counts too, like the estimate counts a straight line', () => {
+    // A quarter of the way along, 20 m north of the line.
+    const driver = { latitude: 23.13018, longitude: -82.379 };
+    const back = haversineDistance(driver, { latitude: 23.13, longitude: -82.379 });
+    const m = measureLegAlongRoute(driver, ROUTE, 240)!;
+    expect(back).toBeGreaterThan(19.9);
+    expect(back).toBeLessThan(20.1);
+    expect(m.distanceM).toBeCloseTo(routeLength * 0.75 + back * 1.3, -1);
+    expect(m.durationS).toBeCloseTo(240 * 0.75 + (back * 1.3) / LEG_ESTIMATE_SPEED_MPS, -1);
+  });
+
+  it('800 m beside the end (a misplaced pin, a reroute that failed): not «0 m»', () => {
+    const end = { latitude: 23.13, longitude: -82.376 };
+    const driver = { latitude: 23.13 + 800 / 111_195, longitude: -82.376 };
+    const back = haversineDistance(driver, end);
+    const m = measureLegAlongRoute(driver, ROUTE, 120)!;
+    expect(m.alongM).toBeCloseTo(routeLength, 0);
+    expect(m.distanceM).toBe(Math.round(back * 1.3));
+    expect(m.distanceM).toBeGreaterThan(1000);
+    expect(m.durationS).toBe(Math.round((back * 1.3) / LEG_ESTIMATE_SPEED_MPS));
+  });
+
+  it('is the whole route at its start and nothing at its end', () => {
+    const start = measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, ROUTE, 120)!;
+    expect(start.distanceM).toBe(Math.round(routeLength));
+    expect(start.durationS).toBe(120);
+    const end = measureLegAlongRoute({ latitude: 23.13, longitude: -82.376 }, ROUTE, 120)!;
+    expect(end.distanceM).toBe(0);
+    expect(end.durationS).toBe(0);
+  });
+
+  it('past the end, what is left is the way back to it, never negative', () => {
+    const driver = { latitude: 23.13, longitude: -82.37 };
+    const m = measureLegAlongRoute(driver, ROUTE, 120)!;
+    expect(m.alongM).toBeCloseTo(routeLength, 0);
+    expect(m.distanceM).toBe(Math.round(haversineDistance(driver, { latitude: 23.13, longitude: -82.376 }) * 1.3));
+  });
+
+  it('on a route that comes back the same way, measures on the pass the driver is on', () => {
+    // A → B → A along one street (TG-78 cross-review): back at A, what is left is 0, not
+    // the whole route.
+    const outAndBack: [number, number][] = [
+      [23.13, -82.38], [23.13, -82.379], [23.13, -82.378], [23.13, -82.379], [23.13, -82.38],
+    ];
+    const total = routeLength; // the same four 0.001° hops
+    const turnaround = total / 2;
+    // Ahead of the turnaround (where the navigation's current step starts).
+    const back = measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, outAndBack, 240, { fromM: turnaround - 20 })!;
+    expect(back.distanceM).toBe(0);
+    const halfwayBack = measureLegAlongRoute({ latitude: 23.13, longitude: -82.379 }, outAndBack, 240, { fromM: turnaround - 20 })!;
+    expect(halfwayBack.distanceM).toBeCloseTo(total / 4, -1);
+    // The way out is measured as before.
+    const halfwayOut = measureLegAlongRoute({ latitude: 23.13, longitude: -82.379 }, outAndBack, 240)!;
+    expect(halfwayOut.distanceM).toBeCloseTo(total * 0.75, -1);
+  });
+
+  it('on a route that crosses itself, the crossing is measured on the later pass once there', () => {
+    // East 0.004°, north, west 0.002°, then south across the first street at -82.378.
+    const loop: [number, number][] = [
+      [23.13, -82.38], [23.13, -82.376], [23.134, -82.376], [23.134, -82.378], [23.126, -82.378],
+    ];
+    const pts = loop.map(([latitude, longitude]) => ({ latitude, longitude }));
+    const along = (k: number) => {
+      let m = 0;
+      for (let i = 0; i < k; i++) m += haversineDistance(pts[i]!, pts[i + 1]!);
+      return m;
+    };
+    const crossing = { latitude: 23.13, longitude: -82.378 };
+    const toEnd = haversineDistance(crossing, pts[4]!);
+    const onLastStreet = measureLegAlongRoute(crossing, loop, 600, { fromM: along(3) - 20 })!;
+    expect(onLastStreet.distanceM).toBeCloseTo(toEnd, -1);
+    // Without knowing where the driver is, the first pass wins: the whole loop from there.
+    const global = measureLegAlongRoute(crossing, loop, 600)!;
+    expect(global.distanceM).toBeGreaterThan(along(4) - along(1));
+  });
+
+  it('without a route time, uses the urban speed', () => {
+    const m = measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, ROUTE, 0)!;
+    expect(m.durationS).toBe(Math.round(routeLength / LEG_ESTIMATE_SPEED_MPS));
+  });
+
+  it('has nothing to say without a usable position or route', () => {
+    expect(measureLegAlongRoute({ latitude: Number.NaN, longitude: -82.38 }, ROUTE, 60)).toBeNull();
+    // 0,0 is where a missing position lands, not a place on the route.
+    expect(measureLegAlongRoute({ latitude: 0, longitude: 0 }, ROUTE, 60)).toBeNull();
+    expect(measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, [ROUTE[0]!], 60)).toBeNull();
+    expect(measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, [ROUTE[0]!, ROUTE[0]!], 60)).toBeNull();
+    expect(measureLegAlongRoute({ latitude: 23.13, longitude: -82.38 }, [ROUTE[0]!, [Number.NaN, 0]], 60)).toBeNull();
+  });
+});
+
+describe('estimateLeg — without a route, from the same GPS fix', () => {
+  const driver = { latitude: 23.13, longitude: -82.38 };
+  const target = { latitude: 23.13, longitude: -82.37 };
+
+  it('is the straight line times the urban road factor, at 20 km/h', () => {
+    const straight = haversineDistance(driver, target);
+    const e = estimateLeg(driver, target)!;
+    expect(e.source).toBe('estimate');
+    expect(e.distanceM).toBe(Math.round(straight * 1.3));
+    expect(e.durationS).toBe(Math.round((straight * 1.3) / LEG_ESTIMATE_SPEED_MPS));
+  });
+
+  it('goes through the pending stops in order', () => {
+    const stop = { latitude: 23.14, longitude: -82.375 };
+    const viaStop = haversineDistance(driver, stop) + haversineDistance(stop, target);
+    expect(estimateLeg(driver, target, [stop])!.distanceM).toBe(Math.round(viaStop * 1.3));
+  });
+
+  it('skips a stop without coordinates instead of measuring to 0,0', () => {
+    const e = estimateLeg(driver, target, [{ latitude: Number.NaN, longitude: Number.NaN }])!;
+    expect(e.distanceM).toBe(estimateLeg(driver, target)!.distanceM);
+  });
+
+  it('skips a stop at 0,0: a missing position, not a place (it read «23992 km»)', () => {
+    const e = estimateLeg(driver, target, [{ latitude: 0, longitude: 0 }])!;
+    expect(e.distanceM).toBe(estimateLeg(driver, target)!.distanceM);
+  });
+
+  it('has nothing to say without a usable position or target', () => {
+    expect(estimateLeg(null, target)).toBeNull();
+    expect(estimateLeg(driver, null)).toBeNull();
+    expect(estimateLeg({ latitude: Number.NaN, longitude: 0 }, target)).toBeNull();
+    expect(estimateLeg({ latitude: 0, longitude: 0 }, target)).toBeNull();
+  });
+});
+
+describe('legMinutes — the minutes shown next to a distance', () => {
+  it('never says 0 min while there is road ahead', () => {
+    expect(legMinutes(0)).toBe(1);
+    expect(legMinutes(5)).toBe(1);
+    expect(legMinutes(29)).toBe(1);
+  });
+
+  it('rounds to whole minutes', () => {
+    expect(legMinutes(89)).toBe(1);
+    expect(legMinutes(91)).toBe(2);
+    expect(legMinutes(780)).toBe(13);
+    expect(legMinutes(3600)).toBe(60);
+  });
+
+  it('treats a broken value as under a minute', () => {
+    expect(legMinutes(Number.NaN)).toBe(1);
+    expect(legMinutes(-30)).toBe(1);
+  });
+});
+
+describe('isSamePoint — the navigation is going to this leg\'s point', () => {
+  const pickup = { latitude: 23.1352, longitude: -82.3597 };
+
+  it('matches the same coordinates and a few meters of rounding', () => {
+    expect(isSamePoint(pickup, { ...pickup })).toBe(true);
+    expect(isSamePoint(pickup, { latitude: 23.13522, longitude: -82.35972 })).toBe(true);
+  });
+
+  it('does not match another point of the ride', () => {
+    expect(isSamePoint(pickup, { latitude: 23.1386, longitude: -82.3906 })).toBe(false);
+  });
+
+  it('never matches a missing or broken point', () => {
+    expect(isSamePoint(pickup, null)).toBe(false);
+    expect(isSamePoint(null, pickup)).toBe(false);
+    expect(isSamePoint(pickup, { latitude: Number.NaN, longitude: Number.NaN })).toBe(false);
+    expect(isSamePoint({ latitude: 0, longitude: 0 }, { latitude: 0, longitude: 0 })).toBe(false);
+  });
+});

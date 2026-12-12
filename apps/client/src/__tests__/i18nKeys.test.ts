@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { resources } from '@tricigo/i18n/config';
-import { checkStrings, checkUses, scanApp, type Dict, type Resources } from '@tricigo/screen-test/i18n-keys';
+import { checkDefaults, checkStrings, checkUses, scanApp, type Dict, type Resources } from '@tricigo/screen-test/i18n-keys';
 
 /**
  * Modules that hold keys for a screen in another file, with the namespace that
@@ -46,6 +46,11 @@ describe('passenger app translation keys (TG-92)', () => {
 
   it('has every key in es, en and pt, with the same {{values}}, and every call passes them', () => {
     expect(checkUses(uses, resources as unknown as Resources)).toEqual([]);
+  });
+
+  it('passes as each defaultValue the Spanish of its key', () => {
+    // The default never shows once the key is in es; a different one misleads whoever reads the code.
+    expect(checkDefaults(uses, resources as unknown as Resources)).toEqual([]);
   });
 
   it('reports a sign-in link message that loses its translation', () => {

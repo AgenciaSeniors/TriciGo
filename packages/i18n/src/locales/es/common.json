@@ -192,7 +192,7 @@
     "coming_soon": "Próximamente",
     "no_account": "Todavía no tienes TriciCoin",
     "request_recharge": "Solicitar recarga",
-    "recharge_success": "Solicitud de recarga enviada correctamente",
+    "recharge_success": "¡Recarga exitosa!",
     "recharge_amount": "Monto a recargar",
     "pending_recharges": "Recargas pendientes",
     "recharge_card": "Recargar con tarjeta",
@@ -268,6 +268,7 @@
     "no_saved_locations_desc": "Guarda tus direcciones frecuentes para reservar más rápido.",
     "notif_permission_msg_rider": "Tu teléfono tiene las notificaciones de TriciGo desactivadas. Actívalas desde los ajustes del sistema para volver a recibirlas.",
     "notif_permission_title": "Notificaciones bloqueadas",
+    "notif_phone_off": "Tu teléfono tiene las notificaciones de TriciGo desactivadas.",
     "pick_from_map": "Elegir en el mapa",
     "privacy": "Política de privacidad",
     "safety": "Seguridad",
@@ -508,7 +509,9 @@
     "edit_location": "Editar ubicación",
     "help_subject_required": "Ingresa un asunto para tu ticket",
     "location_address_placeholder": "Buscar dirección...",
-    "location_saved": "Ubicación guardada"
+    "location_saved": "Ubicación guardada",
+    "name_missing": "Usuario",
+    "phone_missing_hint": "+53 5XXXXXXX o 6XXXXXXX"
   },
 
   "reviews": {
@@ -587,7 +590,7 @@
 
   "trusted_contacts": {
     "phone_abroad_hint": "Si es de otro país, escribe + y el código del país.",
-    "title": "Contactos de Confianza",
+    "title": "Contactos de confianza",
     "desc": "Agrega personas que recibirán automáticamente un link para seguir tus viajes en tiempo real",
     "add_contact": "Agregar Contacto",
     "edit_contact": "Editar Contacto",
@@ -1104,6 +1107,7 @@
     "title": "Enviar regalo",
     "your_balance": "Tu saldo",
     "balance_load_error": "No pudimos cargar tu saldo. Inténtalo de nuevo.",
+    "balance_last_known": "Último saldo conocido. No pudimos actualizarlo.",
     "code_load_error": "No pudimos cargar tu código. Inténtalo de nuevo.",
     "find_recipient": "¿A quién le regalas?",
     "by_code": "Código",
@@ -1183,5 +1187,123 @@
   "type_message": "Escribe un mensaje...",
   "send": "Enviar",
   "otp_code": "Código de verificación",
-  "copy_code": "Copiar mi código"
+  "copy_code": "Copiar mi código",
+  "splash": {
+    "loading_a11y": "TriciGo cargando"
+  },
+  "not_found": {
+    "title": "Página no encontrada"
+  },
+  "contact_sheet": {
+    "phone_placeholder": "+53 5XXXXXXX o 6XXXXXXX",
+    "email_placeholder": "ejemplo@correo.com"
+  },
+  "offline_banner": {
+    "syncing_action": "Sincronizando {{current}}/{{total}}: {{action}}...",
+    "offline_pending_one": "Sin conexión · {{count}} pendiente",
+    "offline_pending_many": "Sin conexión · {{count}} pendientes",
+    "offline_pending_other": "Sin conexión · {{count}} pendientes",
+    "syncing_changes_one": "Sincronizando {{count}} cambio...",
+    "syncing_changes_many": "Sincronizando {{count}} cambios...",
+    "syncing_changes_other": "Sincronizando {{count}} cambios...",
+    "action_ride_cancel": "Cancelar viaje",
+    "action_ride_complete": "Finalizar viaje",
+    "action_review_submit": "Enviar reseña",
+    "action_sos": "Reporte de emergencia",
+    "action_support_ticket": "Ticket de soporte",
+    "action_location_flush": "Sincronizar GPS",
+    "queued_now": "ahora",
+    "queued_minutes_ago_one": "hace {{count}} min",
+    "queued_minutes_ago_many": "hace {{count}} min",
+    "queued_minutes_ago_other": "hace {{count}} min",
+    "queued_hours_ago_one": "hace {{count}} h",
+    "queued_hours_ago_many": "hace {{count}} h",
+    "queued_hours_ago_other": "hace {{count}} h"
+  },
+  "checkout": {
+    "cancel_title": "Cancelar el pago",
+    "cancel_body": "Si sales ahora, la recarga no se completará.",
+    "keep_paying": "Seguir pagando",
+    "cancel_confirm": "Cancelar pago",
+    "secure_title": "Pago seguro",
+    "protected_by": "Protegido por NETOPIA · 3-D Secure",
+    "close_a11y": "Cerrar pago",
+    "encrypted": "Conexión cifrada",
+    "amount_label": "Recarga",
+    "connecting_a11y": "Conectando con el pago seguro",
+    "connecting_title": "Conectando con el pago seguro…",
+    "connecting_hint": "Esto puede tardar unos segundos. No cierres esta pantalla.",
+    "offline_title": "Sin conexión a internet",
+    "connect_failed_title": "No pudimos conectar con el pago",
+    "offline_body": "Revisa tu conexión a internet e intenta de nuevo.",
+    "connect_failed_body": "El servicio de pago no respondió. Reintenta o abre en el navegador.",
+    "retry_a11y": "Reintentar el pago",
+    "open_browser_a11y": "Abrir el pago en el navegador",
+    "open_browser": "Abrir en el navegador",
+    "card_data_footer": "Tus datos de tarjeta nunca pasan por TriciGo"
+  },
+  "ui": {
+    "avatar": {
+      "label_named": "Avatar de {{name}}",
+      "label": "Avatar del usuario"
+    },
+    "avatar_crop_modal": {
+      "title": "Ajustar foto",
+      "hint": "Arrastra la imagen para centrar tu cara en el círculo"
+    },
+    "balance_badge": {
+      "a11y": "TriciCoin: {{amount}}",
+      "held": "Retenido: {{amount}}",
+      "held_a11y": "retenido {{amount}}"
+    },
+    "error_boundary": {
+      "title": "Algo salió mal",
+      "message": "Ha ocurrido un error inesperado. Intenta de nuevo."
+    },
+    "error_state": {
+      "title": "Algo salió mal",
+      "description": "No se pudo cargar la información. Intenta de nuevo."
+    },
+    "submit_poi_sheet": {
+      "title": "Sugerir lugar",
+      "name_label": "Nombre del lugar",
+      "name_placeholder": "Ej: Paladar La Guarida",
+      "category_label": "Categoría",
+      "location_label": "Ubicación",
+      "nearby_existing_one": "⚠ Hay {{count}} lugar cercano ya registrado. ¿Es uno de ellos?",
+      "nearby_existing_many": "⚠ Hay {{count}} lugares cercanos ya registrados. ¿Es uno de ellos?",
+      "nearby_existing_other": "⚠ Hay {{count}} lugares cercanos ya registrados. ¿Es uno de ellos?",
+      "error_unauthenticated": "Necesitas iniciar sesión.",
+      "error_invalid_name": "El nombre es requerido.",
+      "error_invalid_category": "Elige una categoría.",
+      "error_outside_cuba": "Solo aceptamos lugares en Cuba.",
+      "error_rate_limit_hour": "Espera un rato — ya enviaste varios. Vuelve en una hora.",
+      "error_rate_limit_day": "Llegaste al máximo diario. Vuelve mañana.",
+      "error_unknown": "Algo salió mal. Prueba de nuevo.",
+      "success": "¡Gracias! Tu sugerencia está siendo revisada.",
+      "group_food": "Comida",
+      "group_lodging": "Hospedaje",
+      "group_shopping": "Compras",
+      "group_health": "Salud",
+      "group_finance": "Banca",
+      "group_civic": "Servicios",
+      "group_culture": "Cultura",
+      "group_transport": "Transporte",
+      "group_other": "Lugar"
+    },
+    "wallet_migration_banner": {
+      "notice_usd": "Tu saldo ahora guarda su valor en dólares: lo ves en USD y, debajo, cuánto es en CUP (1 TriciCoin = 1 CUP).",
+      "notice_tricicoin": "Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP).",
+      "bonus_gift": "Te regalamos ~${{usd}} ({{pct}}%) como bienvenida al nuevo modelo.",
+      "a11y_bonus": "TriciCoin actualizado. Te regalamos un bono del {{pct}} por ciento de bienvenida.",
+      "a11y": "TriciCoin actualizado. Tu saldo ahora guarda su valor en dólares.",
+      "title_bonus": "🎁 ¡Nuevo TriciCoin con bono!",
+      "title": "TriciCoin actualizado",
+      "dismiss": "Entendido"
+    },
+    "weather_chip": {
+      "a11y": "{{temp}} grados",
+      "a11y_city": "{{temp}} grados, {{city}}"
+    }
+  }
 }

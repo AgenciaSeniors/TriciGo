@@ -11,14 +11,15 @@ import { corporateService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import { getErrorMessage, isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
 
+// Labels are keys of the web namespace, translated where the chips render.
 const SECTORS = [
-  { id: 'tourism', label: 'Turismo' },
-  { id: 'gastronomy', label: 'Gastronomía' },
-  { id: 'health', label: 'Salud' },
-  { id: 'education', label: 'Educación' },
-  { id: 'tech', label: 'Tecnología' },
-  { id: 'logistics', label: 'Logística' },
-  { id: 'other', label: 'Otro' },
+  { id: 'tourism', labelKey: 'corporate_form.sector_tourism', defaultLabel: 'Turismo' },
+  { id: 'gastronomy', labelKey: 'corporate_form.sector_gastronomy', defaultLabel: 'Gastronomía' },
+  { id: 'health', labelKey: 'corporate_form.sector_health', defaultLabel: 'Salud' },
+  { id: 'education', labelKey: 'corporate_form.sector_education', defaultLabel: 'Educación' },
+  { id: 'tech', labelKey: 'corporate_form.sector_tech', defaultLabel: 'Tecnología' },
+  { id: 'logistics', labelKey: 'corporate_form.sector_logistics', defaultLabel: 'Logística' },
+  { id: 'other', labelKey: 'corporate_form.sector_other', defaultLabel: 'Otro' },
 ];
 
 const SIZE_RANGES = [
@@ -32,10 +33,10 @@ const SIZE_RANGES = [
 // charged to the company's prepaid wallet, and a card only recharges it.
 type PaymentOption = 'cash' | 'tricicoin' | 'mixed';
 
-const PAYMENT_OPTIONS: Array<{ id: PaymentOption; label: string }> = [
-  { id: 'cash', label: 'Efectivo' },
-  { id: 'tricicoin', label: 'TriciCoin' },
-  { id: 'mixed', label: 'Mixto' },
+const PAYMENT_OPTIONS: Array<{ id: PaymentOption; labelKey: string; defaultLabel: string }> = [
+  { id: 'cash', labelKey: 'corporate_form.payment_cash', defaultLabel: 'Efectivo' },
+  { id: 'tricicoin', labelKey: 'corporate_form.payment_tricicoin', defaultLabel: 'TriciCoin' },
+  { id: 'mixed', labelKey: 'corporate_form.payment_mixed', defaultLabel: 'Mixto' },
 ];
 
 const inputStyle: React.CSSProperties = {
@@ -156,26 +157,26 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
       )}
 
       <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-        Completa los datos de tu empresa para solicitar una cuenta corporativa. Te contactaremos en 1–2 días hábiles.
+        {t('corporate_form.intro', { defaultValue: 'Completa los datos de tu empresa para solicitar una cuenta corporativa. Te contactaremos en 1–2 días hábiles.' })}
       </p>
 
       {/* Empresa */}
       <div style={cardStyle}>
-        <h3 style={sectionTitle}>Empresa</h3>
-        <label style={labelStyle}>Nombre comercial *</label>
-        <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej: Hotel Palmares S.A." />
+        <h3 style={sectionTitle}>{t('corporate_form.section_company', { defaultValue: 'Empresa' })}</h3>
+        <label style={labelStyle}>{t('corporate_form.name_label', { defaultValue: 'Nombre comercial *' })}</label>
+        <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('corporate_form.name_placeholder', { defaultValue: 'Ej: Hotel Palmares S.A.' })} />
         <div style={{ height: '0.75rem' }} />
-        <label style={labelStyle}>RUC / Tax ID</label>
-        <input style={inputStyle} value={taxId} onChange={(e) => setTaxId(e.target.value)} placeholder="Opcional" />
+        <label style={labelStyle}>{t('corporate_form.tax_id_label', { defaultValue: 'RUC / Tax ID' })}</label>
+        <input style={inputStyle} value={taxId} onChange={(e) => setTaxId(e.target.value)} placeholder={t('corporate_form.optional', { defaultValue: 'Opcional' })} />
 
-        <p style={{ ...labelStyle, marginTop: '0.85rem' }}>Sector *</p>
+        <p style={{ ...labelStyle, marginTop: '0.85rem' }}>{t('corporate_form.sector_label', { defaultValue: 'Sector *' })}</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
           {SECTORS.map((s) => (
-            <Chip key={s.id} selected={sector === s.id} onClick={() => setSector(s.id)} label={s.label} />
+            <Chip key={s.id} selected={sector === s.id} onClick={() => setSector(s.id)} label={t(s.labelKey, { defaultValue: s.defaultLabel })} />
           ))}
         </div>
 
-        <p style={{ ...labelStyle, marginTop: '0.85rem' }}>Tamaño (empleados) *</p>
+        <p style={{ ...labelStyle, marginTop: '0.85rem' }}>{t('corporate_form.size_label', { defaultValue: 'Tamaño (empleados) *' })}</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
           {SIZE_RANGES.map((s) => (
             <Chip key={s.id} selected={size === s.id} onClick={() => setSize(s.id)} label={s.label} />
@@ -185,17 +186,17 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
 
       {/* Contacto */}
       <div style={cardStyle}>
-        <h3 style={sectionTitle}>Contacto</h3>
-        <label style={labelStyle}>Nombre del responsable</label>
+        <h3 style={sectionTitle}>{t('corporate_form.section_contact', { defaultValue: 'Contacto' })}</h3>
+        <label style={labelStyle}>{t('corporate_form.contact_name_label', { defaultValue: 'Nombre del responsable' })}</label>
         <input style={inputStyle} value={contactName} onChange={(e) => setContactName(e.target.value)} />
         <div style={{ height: '0.75rem' }} />
-        <label style={labelStyle}>Teléfono *</label>
+        <label style={labelStyle}>{t('corporate_form.phone_label', { defaultValue: 'Teléfono *' })}</label>
         <input
           style={{ ...inputStyle, ...(phoneInvalid ? { borderColor: '#c53030' } : null) }}
           type="tel"
           value={contactPhone}
           onChange={(e) => setContactPhone(e.target.value)}
-          placeholder="+53 5XXXXXXX o 6XXXXXXX"
+          placeholder={t('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
           aria-invalid={phoneInvalid}
           aria-describedby={phoneInvalid ? 'corporate-phone-error' : undefined}
         />
@@ -205,16 +206,16 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
           </p>
         )}
         <div style={{ height: '0.75rem' }} />
-        <label style={labelStyle}>Email</label>
+        <label style={labelStyle}>{t('corporate_form.email_label', { defaultValue: 'Email' })}</label>
         <input style={inputStyle} type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
       </div>
 
       {/* Operación */}
       <div style={cardStyle}>
-        <h3 style={sectionTitle}>Operación</h3>
-        <label style={labelStyle}>Viajes estimados por mes</label>
-        <input style={inputStyle} type="number" value={estimatedRides} onChange={(e) => setEstimatedRides(e.target.value)} placeholder="Ej: 200" />
-        <p style={{ ...labelStyle, marginTop: '0.85rem' }}>Horarios habituales (HH:MM)</p>
+        <h3 style={sectionTitle}>{t('corporate_form.section_operation', { defaultValue: 'Operación' })}</h3>
+        <label style={labelStyle}>{t('corporate_form.rides_label', { defaultValue: 'Viajes estimados por mes' })}</label>
+        <input style={inputStyle} type="number" value={estimatedRides} onChange={(e) => setEstimatedRides(e.target.value)} placeholder={t('corporate_form.rides_placeholder', { defaultValue: 'Ej: 200' })} />
+        <p style={{ ...labelStyle, marginTop: '0.85rem' }}>{t('corporate_form.hours_label', { defaultValue: 'Horarios habituales (HH:MM)' })}</p>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <input style={{ ...inputStyle, flex: 1 }} type="time" value={hoursStart} onChange={(e) => setHoursStart(e.target.value)} />
           <span style={{ color: 'var(--text-tertiary)' }}>—</span>
@@ -224,11 +225,11 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
 
       {/* Pago / Facturación */}
       <div style={cardStyle}>
-        <h3 style={sectionTitle}>Pago / Facturación</h3>
-        <p style={labelStyle}>Método de pago preferido</p>
+        <h3 style={sectionTitle}>{t('corporate_form.section_billing', { defaultValue: 'Pago / Facturación' })}</h3>
+        <p style={labelStyle}>{t('corporate_form.payment_label', { defaultValue: 'Método de pago preferido' })}</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
           {PAYMENT_OPTIONS.map((o) => (
-            <Chip key={o.id} selected={payment === o.id} onClick={() => setPayment(o.id)} label={o.label} />
+            <Chip key={o.id} selected={payment === o.id} onClick={() => setPayment(o.id)} label={t(o.labelKey, { defaultValue: o.defaultLabel })} />
           ))}
         </div>
         <button
@@ -241,18 +242,18 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
             border: requiresInvoice ? '2px solid var(--primary)' : '2px solid var(--border-light)',
             background: requiresInvoice ? 'var(--primary)' : 'transparent', color: '#fff', fontSize: '0.7rem',
           }}>{requiresInvoice ? '✓' : ''}</span>
-          <span style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Requiero factura mensual</span>
+          <span style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>{t('corporate_form.invoice_label', { defaultValue: 'Requiero factura mensual' })}</span>
         </button>
       </div>
 
       {/* Comentarios */}
       <div style={cardStyle}>
-        <h3 style={sectionTitle}>Comentarios</h3>
+        <h3 style={sectionTitle}>{t('corporate_form.section_comments', { defaultValue: 'Comentarios' })}</h3>
         <textarea
           style={{ ...inputStyle, resize: 'vertical', minHeight: 80 }}
           value={comments}
           onChange={(e) => setComments(e.target.value)}
-          placeholder="Cualquier detalle adicional…"
+          placeholder={t('corporate_form.comments_placeholder', { defaultValue: 'Cualquier detalle adicional…' })}
           rows={4}
         />
       </div>
@@ -266,7 +267,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
           cursor: canSubmit ? 'pointer' : 'not-allowed', opacity: canSubmit ? 1 : 0.55,
         }}
       >
-        {submitting ? 'Enviando…' : 'Enviar solicitud'}
+        {submitting ? t('corporate_form.submitting', { defaultValue: 'Enviando…' }) : t('corporate_form.submit', { defaultValue: 'Enviar solicitud' })}
       </button>
     </div>
   );

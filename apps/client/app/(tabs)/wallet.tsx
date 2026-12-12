@@ -402,7 +402,7 @@ function WebWalletScreen() {
           <View className="rounded-2xl p-5 mb-6" style={{ background: 'linear-gradient(135deg, #FF4D00, #FF8A5C)' } as any}>
             <View className="flex-row items-center gap-2.5 mb-3">
               <Image source={tricoinLogo} style={{ width: 40, height: 40 }} resizeMode="contain" />
-              <Text variant="h4" className="font-semibold" style={{ color: '#fff' }}>{t('wallet.title', { defaultValue: 'Créditos TriciGo' })}</Text>
+              <Text variant="h4" className="font-semibold" style={{ color: '#fff' }}>{t('wallet.title', { defaultValue: 'TriciCoin' })}</Text>
             </View>
             <Text variant="caption" className="mb-1" style={{ color: 'rgba(255,255,255,0.7)' }}>
               {t('wallet.available_balance', { defaultValue: 'Saldo disponible' })}
@@ -490,8 +490,8 @@ function WebWalletScreen() {
             ) : (
               <EmptyState
                 icon="receipt-outline"
-                title={t('wallet.no_transactions', { defaultValue: 'Sin transacciones' })}
-                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Pide un viaje para ver tus movimientos aquí.' })}
+                title={t('wallet.no_transactions', { defaultValue: 'No hay movimientos aún' })}
+                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Compra TriciCoin o pide un viaje para ver movimientos aquí.' })}
                 action={{
                   label: t('wallet.request_ride_cta', { defaultValue: 'Pide tu primer viaje' }),
                   onPress: () => router.push('/(tabs)'),
@@ -604,7 +604,7 @@ function WebWalletScreen() {
               {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
             </Text>
             <Text variant="caption" color="tertiary" className="mb-4">
-              {t('wallet.recharge_coming_soon', { defaultValue: 'Próximamente: recarga con tarjeta' })}
+              {t('wallet.recharge_coming_soon', { defaultValue: 'Próximamente' })}
             </Text>
             <Button
               title={t('wallet.recharge', { defaultValue: 'Recargar' })}
@@ -1430,7 +1430,7 @@ function NativeWalletScreen() {
           <View className="flex-row items-center gap-2">
             <Image source={tricoinLogo} style={{ width: 26, height: 26 }} resizeMode="contain" />
             <Text style={{ color: tokens.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
-              {t('wallet.title', { defaultValue: 'Créditos TriciGo' })}
+              {t('wallet.title', { defaultValue: 'TriciCoin' })}
             </Text>
           </View>
         </View>
@@ -1625,7 +1625,7 @@ function NativeWalletScreen() {
                     variant="captionMono"
                     style={{ color: tokens.ink.subtle, marginBottom: 8 }}
                   >
-                    {t('wallet.this_month', { defaultValue: 'ESTE MES' })}
+                    {t('wallet.this_month', { defaultValue: 'Este mes' })}
                   </Text>
                   <View className="flex-row gap-3">
                     {[

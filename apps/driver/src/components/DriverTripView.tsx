@@ -23,7 +23,8 @@
  * Microcopy unification + redundancy trim land in PR-C.
  */
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Pressable, Linking, Alert, Animated, Platform, Modal } from 'react-native';
+import { View, Pressable, Linking, Alert, Animated, Platform, Modal, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
@@ -36,9 +37,14 @@ import {
   triggerHaptic,
   haversineDistance,
   isCargoRide,
+  isSamePoint,
+  legMinutes,
+  navigationLegFor,
   shouldOfferFinishRide,
+  FINISH_RIDE_RADIUS_M,
   riderExpectedFareCup,
   logger,
+  usablePosition,
 } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
@@ -84,7 +90,7 @@ import { deliveryProofProgress } from '@/lib/deliveryProof';
 import { useTripAutoNavigation } from '@/hooks/useTripAutoNavigation';
 import { useNearDropoffPulse } from '@/hooks/useNearDropoffPulse';
 import { useWaypointProximity } from '@/hooks/useWaypointProximity';
-import { LiveDistanceHint } from './trip/LiveDistanceHint';
+import { useWaitRules } from '@/hooks/useWaitRules';
 import { GpsConsentBanner } from './trip/GpsConsentBanner';
 import { TripStepper } from './trip/TripStepper';
 import { RouteInfoCard } from './trip/RouteInfoCard';
@@ -95,10 +101,28 @@ import { TripActionToolbar } from './trip/TripActionToolbar';
 import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
+import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
+import { tripSheetSnapPoints } from '@/utils/tripSheet';
 import type { RideStatus } from '@tricigo/types';
+
+/**
+ * The home screen's floating header over the map, below the status bar: 8 px of top padding,
+ * the 44 px buttons and 8 px under them (apps/driver/app/(tabs)/index.tsx). The trip sheet
+ * stops under it when pulled up (TG-96 point 12).
+ */
+const FLOATING_HEADER_H = 60;
 
 // ─── Local helpers (kept here because they're tightly coupled to the
 // orchestrator's internal model of trip status) ─────────────────────
+
+/**
+ * The first finite number among the candidates, else NaN: a position nobody knows yet.
+ * Never 0,0, which used to stand in for a stop whose realtime event carried no numbers.
+ */
+function coordinateOf(...candidates: unknown[]): number {
+  for (const c of candidates) if (typeof c === 'number' && Number.isFinite(c)) return c;
+  return Number.NaN;
+}
 
 function useTripSteps() {
   const { t } = useTranslation('driver');
@@ -122,8 +146,8 @@ function useActionLabels(): Partial<Record<RideStatus, string>> {
     accepted: t('trip.action_en_route', { defaultValue: 'Voy en camino' }),
     driver_en_route: t('trip.action_arrived', { defaultValue: 'Llegué al pasajero' }),
     arrived_at_pickup: t('trip.action_start', { defaultValue: 'Iniciar viaje' }),
-    in_progress: t('trip.action_arrived_destination', { defaultValue: 'Llegué' }),
-    arrived_at_destination: t('trip.action_finish', { defaultValue: 'Finalizar' }),
+    in_progress: t('trip.action_arrived_destination', { defaultValue: 'Llegué al destino' }),
+    arrived_at_destination: t('trip.action_finish', { defaultValue: 'Finalizar viaje' }),
   };
 }
 
@@ -137,9 +161,8 @@ export function useActiveTripMapData() {
   const riderLocation = useRiderLocation(activeTrip?.id, isPickupPhase);
   const driverLatMap = useLocationStore((s) => s.latitude);
   const driverLngMap = useLocationStore((s) => s.longitude);
-  const driverLocationMap = driverLatMap != null && driverLngMap != null
-    ? { latitude: driverLatMap, longitude: driverLngMap }
-    : null;
+  // A position without numbers (or 0,0) is no position: haversineDistance answers 0 to it.
+  const driverLocationMap = usablePosition(driverLatMap, driverLngMap);
 
   // 00341: subscribe to passenger-added waypoints so the polyline +
   // StopMarkers update in real-time as the rider edits the route. Initial
@@ -157,6 +180,10 @@ export function useActiveTripMapData() {
       return;
     }
     let cancelled = false;
+    // Every event reads the list again, and the reads can answer out of order: only the
+    // newest one counts. An older read answering late showed a finished stop as the
+    // current one again (TG-78 cross-review).
+    let latestRead = 0;
     const refresh = (list: Array<{
       latitude: number;
       longitude: number;
@@ -179,10 +206,13 @@ export function useActiveTripMapData() {
     };
 
     const reload = () => {
+      const read = ++latestRead;
       rideService.getRideWaypoints(activeTrip.id).then((wps) => {
+        if (read !== latestRead) return;
+        // A stop without a readable position waits for one; it is never drawn at 0,0.
         const flat = (wps as any[]).map((w: any) => ({
-          latitude: w.latitude ?? w.location?.latitude ?? 0,
-          longitude: w.longitude ?? w.location?.longitude ?? 0,
+          latitude: coordinateOf(w.latitude, w.location?.latitude),
+          longitude: coordinateOf(w.longitude, w.location?.longitude),
           arrived_at: w.arrived_at ?? null,
           departed_at: w.departed_at ?? null,
           sort_order: w.sort_order ?? 0,
@@ -254,13 +284,11 @@ export function useActiveTripMapData() {
   // the auto icon already conveys "I'm at the pickup", and showing the
   // green pickup circle on top would just hide the auto.
   void isOnTripPhase;
+  const pickupAt = usablePosition(activeTrip?.pickup_location?.latitude, activeTrip?.pickup_location?.longitude);
   const driverNearPickup =
     !!driverLocationMap &&
-    !!activeTrip?.pickup_location &&
-    haversineDistance(
-      { latitude: driverLocationMap.latitude, longitude: driverLocationMap.longitude },
-      { latitude: activeTrip.pickup_location.latitude, longitude: activeTrip.pickup_location.longitude },
-    ) < 30; // meters
+    !!pickupAt &&
+    haversineDistance(driverLocationMap, pickupAt) < 30; // meters
 
   return {
     pickupLocation: driverNearPickup ? null : (activeTrip?.pickup_location ?? null),
@@ -349,9 +377,10 @@ export function DriverTripView() {
   // ── Driver location ──
   const driverLat = useLocationStore((s) => s.latitude);
   const driverLng = useLocationStore((s) => s.longitude);
-  const driverLocation = driverLat != null && driverLng != null
-    ? { latitude: driverLat, longitude: driverLng }
-    : null;
+  // A GPS fix without numbers (or 0,0) is no position. haversineDistance answers 0 to it:
+  // as a position it put the driver at the pin and closed the far-pin sheet (TG-78
+  // cross-review), and reached the stop's automatic arrival and the navigation.
+  const driverLocation = usablePosition(driverLat, driverLng);
 
   // ── In-app navigation (with TTS voice guidance toggle) ──
   const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useVoiceGuidancePref();
@@ -388,63 +417,68 @@ export function DriverTripView() {
   // ── Subscribe to waypoints first, then fetch (avoids race condition
   //    where a waypoint inserted between fetch and subscribe would be
   //    missed) ──
+  // A realtime event carries the stop's position as a PostGIS geography the app cannot
+  // read (00139): only the RPC behind getRideWaypoints returns numbers. A stop never gets
+  // made-up coordinates — 0,0 stood in, and reached the route and the leg's distance
+  // («23992 km», TG-78 dispatch review). An event takes what it carries, keeps the
+  // position the stop already had, and the list is read again for the positions.
+  //
+  // Every event reads the list again, and the reads can answer out of order: only the
+  // newest one counts. A stop's visit goes one way (arrived, then departed; 00655 lets
+  // each be marked once), so a read or an event that does not have a time this screen
+  // already knows is older than it and does not take it away. An older read answering
+  // late, or one that started before the driver's tap, brought a finished stop back to
+  // the route and to the pinned action (TG-78 cross-review).
   useEffect(() => {
     if (!activeTrip) return;
+    const rideId = activeTrip.id;
+    let cancelled = false;
+    let latestRead = 0;
+
+    const toLocalWaypoint = (w: any, previous?: LocalWaypoint): LocalWaypoint => ({
+      id: w.id,
+      address: w.address ?? previous?.address ?? '',
+      sort_order: w.sort_order ?? previous?.sort_order ?? 0,
+      latitude: coordinateOf(w.latitude, w.location?.latitude, previous?.latitude),
+      longitude: coordinateOf(w.longitude, w.location?.longitude, previous?.longitude),
+      arrived_at: w.arrived_at ?? previous?.arrived_at ?? null,
+      departed_at: w.departed_at ?? previous?.departed_at ?? null,
+    });
+
+    const reload = () => {
+      const read = ++latestRead;
+      rideService.getRideWaypoints(rideId)
+        .then((wps) => {
+          if (cancelled || read !== latestRead) return;
+          setWaypoints((prev) => {
+            const fetched = (wps as any[]).map((w: any) => toLocalWaypoint(w, prev.find((p) => p.id === w.id)));
+            const fetchedIds = new Set(fetched.map((w) => w.id));
+            const subscriptionOnly = prev.filter((w) => !fetchedIds.has(w.id));
+            return [...fetched, ...subscriptionOnly];
+          });
+        })
+        .catch(() => { /* keep what we have; the next event or ride reads again */ });
+    };
 
     const channel = rideService.subscribeToWaypoints(
-      activeTrip.id,
+      rideId,
       (newWp) => {
         const w = newWp as any;
-        const flat: LocalWaypoint = {
-          id: w.id,
-          address: w.address,
-          sort_order: w.sort_order,
-          latitude: w.latitude ?? w.location?.latitude ?? 0,
-          longitude: w.longitude ?? w.location?.longitude ?? 0,
-          arrived_at: w.arrived_at ?? null,
-          departed_at: w.departed_at ?? null,
-        };
-        setWaypoints((prev) => {
-          if (prev.some((p) => p.id === flat.id)) return prev;
-          return [...prev, flat];
-        });
+        setWaypoints((prev) => (prev.some((p) => p.id === w.id) ? prev : [...prev, toLocalWaypoint(w)]));
         Alert.alert('', t('trip.new_stop_added', { defaultValue: 'El pasajero agregó una parada' }));
+        reload();
       },
       (updatedWp) => {
         const w = updatedWp as any;
-        const flat: LocalWaypoint = {
-          id: w.id,
-          address: w.address,
-          sort_order: w.sort_order,
-          latitude: w.latitude ?? w.location?.latitude ?? 0,
-          longitude: w.longitude ?? w.location?.longitude ?? 0,
-          arrived_at: w.arrived_at ?? null,
-          departed_at: w.departed_at ?? null,
-        };
-        setWaypoints((prev) =>
-          prev.map((wp) => (wp.id === flat.id ? { ...wp, ...flat } : wp)),
-        );
+        setWaypoints((prev) => prev.map((wp) => (wp.id === w.id ? toLocalWaypoint(w, wp) : wp)));
+        reload();
       },
     );
 
-    rideService.getRideWaypoints(activeTrip.id)
-      .then((wps) => setWaypoints((prev) => {
-        const flatWps: LocalWaypoint[] = (wps as any[]).map((w: any) => ({
-          id: w.id,
-          address: w.address,
-          sort_order: w.sort_order,
-          latitude: w.latitude ?? w.location?.latitude ?? 0,
-          longitude: w.longitude ?? w.location?.longitude ?? 0,
-          arrived_at: w.arrived_at ?? null,
-          departed_at: w.departed_at ?? null,
-        }));
-        const fetchedIds = new Set(flatWps.map((w) => w.id));
-        const subscriptionOnly = prev.filter((w) => !fetchedIds.has(w.id));
-        return [...flatWps, ...subscriptionOnly];
-      }))
-      .catch(() => {});
+    reload();
 
     return () => {
+      cancelled = true;
       const supabase = getSupabaseClient();
       supabase.removeChannel(channel);
     };
@@ -455,9 +489,10 @@ export function DriverTripView() {
   const nextWaypoint = waypoints.find((wp) => !wp.departed_at);
   const isAtWaypoint = !!nextWaypoint?.arrived_at && !nextWaypoint?.departed_at;
   // Pending stops (not yet departed), in visit order — threaded into the
-  // continuous voice nav so it guides driver → stops → dropoff.
+  // continuous voice nav so it guides driver → stops → dropoff. A stop whose position
+  // is not known yet waits for it (the realtime event has none; the list is re-read).
   const pendingNavWaypoints = waypoints
-    .filter((wp) => !wp.departed_at)
+    .filter((wp) => !wp.departed_at && Number.isFinite(wp.latitude) && Number.isFinite(wp.longitude))
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((wp) => ({ latitude: wp.latitude, longitude: wp.longitude }));
 
@@ -472,7 +507,11 @@ export function DriverTripView() {
     inAppNav: {
       isNavigating: inAppNav.isNavigating,
       isLoading: inAppNav.isLoading,
+      requested: inAppNav.requested,
+      destination: inAppNav.destination,
+      leg: inAppNav.leg,
       startNavigation: inAppNav.startNavigation,
+      stopNavigation: inAppNav.stopNavigation,
       updateNavWaypoints: inAppNav.updateNavWaypoints,
     },
   });
@@ -544,10 +583,22 @@ export function DriverTripView() {
 
   const TRIP_STEPS = useTripSteps();
   const ACTION_LABELS = useActionLabels();
-  const { etaMinutes, distanceMeters, isCalculating } = useDriverETA({
+  // TG-78: one measurement of what is left of the current leg, shown the same in
+  // the title, the navigation banner and the far-pin sheet. Along the in-app
+  // navigation's route when it runs to this leg's point, else a straight-line
+  // estimate from the same position.
+  const { leg: etaLeg, progress: legProgress } = useDriverETA({
+    status: activeTrip?.status ?? null,
     pickupLocation: activeTrip?.pickup_location ?? null,
     dropoffLocation: activeTrip?.dropoff_location ?? null,
-    rideStatus: activeTrip?.status ?? null,
+    pendingStops: pendingNavWaypoints,
+    driverLocation,
+    navigation: {
+      isNavigating: inAppNav.isNavigating,
+      destination: inAppNav.destination,
+      leg: inAppNav.leg,
+      progress: inAppNav.progress,
+    },
   });
 
   // Passenger identity for the in-ride sheet (name / avatar / rating).
@@ -606,12 +657,16 @@ export function DriverTripView() {
       if (!data) return;
       // Discard a response whose trip is no longer on screen.
       if (riderInfoTripIdRef.current !== activeTripId) return;
-      setRiderInfo({
+      // The phone comes from its own request (get_ride_contact_info), which answers null when it
+      // fails. A null must not erase the phone of this trip already on screen: «Llamar» went away
+      // at «Llegué» and during the ride (TG-96 point 11). The riderInfo of another trip is
+      // cleared when the trip changes, above.
+      setRiderInfo((prev) => ({
         name: data.rider_name ?? 'Pasajero',
         avatarUrl: data.rider_avatar_url ?? null,
         rating: data.rider_rating ?? 5,
-        phone: data.rider_phone ?? null,
-      });
+        phone: data.rider_phone ?? prev?.phone ?? null,
+      }));
     } catch {
       /* keep whatever we already have; focus or the next status change retries */
     }
@@ -662,6 +717,35 @@ export function DriverTripView() {
   // The reason the sheet opens on: null for the list, 'no_show' from the no-show button.
   const [cancelInitialReason, setCancelInitialReason] = useState<CancellationReasonCode | null>(null);
 
+  // The far-pin sheet (00537) answers a «Llegué al destino» the server rejected
+  // far from the pin. It closes by itself once that no longer holds: the driver
+  // is within the server's arrival radius of the pin, so the next tap goes
+  // through, or the ride left in_progress. Closing it this way is not the driver
+  // canceling: it does not go through dismissFarPinPrompt, which logs
+  // far_pin_override_canceled.
+  const farPinOpen = !!farPinPrompt;
+  // Both ends have to be known: haversineDistance answers 0 to a missing number.
+  const farPinDropoff = usablePosition(activeTrip?.dropoff_location?.latitude, activeTrip?.dropoff_location?.longitude);
+  const withinArrivalRadius =
+    !!driverLocation &&
+    !!farPinDropoff &&
+    haversineDistance(driverLocation, farPinDropoff) <= FINISH_RIDE_RADIUS_M;
+  useEffect(() => {
+    if (!farPinOpen) return;
+    if (activeTripStatus !== 'in_progress' || withinArrivalRadius) {
+      useDriverRideStore.getState().setFarPinPrompt(null);
+    }
+  }, [farPinOpen, activeTripStatus, withinArrivalRadius]);
+
+  // The sheet stops under the floating header (TG-96 point 12), and its lowest height still
+  // holds the handle and the pinned step action (tripSheetSnapPoints).
+  const insets = useSafeAreaInsets();
+  const { height: windowH } = useWindowDimensions();
+  const sheetTopInset = insets.top + FLOATING_HEADER_H;
+  const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom });
+  // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
+  const waitRules = useWaitRules(activeTrip?.service_type);
+
   if (!activeTrip) return null;
 
   // Completed state
@@ -677,26 +761,19 @@ export function DriverTripView() {
 
   const actionLabel = ACTION_LABELS[activeTrip.status];
 
-  // Navigation target: pickup when heading to passenger, else the dropoff —
-  // the continuous trip nav threads through the pending stops on its own.
+  // Navigation target, by leg (TG-78): the pickup while heading to the passenger,
+  // the destination (through the pending stops) from the pickup on, nothing once
+  // the driver marked the arrival at the destination. useTripAutoNavigation stops
+  // a navigation toward any other point; until it does, its banner is hidden.
+  const navLeg = navigationLegFor(activeTrip.status);
   const navTarget =
-    activeTrip.status === 'accepted' || activeTrip.status === 'driver_en_route'
+    navLeg === 'pickup'
       ? activeTrip.pickup_location
-      : activeTrip.dropoff_location;
-  const isTripPhaseForNav =
-    activeTrip.status === 'in_progress' || activeTrip.status === 'arrived_at_destination';
-
-  // Live distance hint target type — pickup or dropoff
-  const liveHintTargetType: 'pickup' | 'dropoff' =
-    activeTrip.status === 'driver_en_route' || activeTrip.status === 'accepted'
-      ? 'pickup'
-      : 'dropoff';
-  const liveHintTarget =
-    liveHintTargetType === 'pickup'
-      ? activeTrip.pickup_location
-      : (activeTrip.status === 'in_progress' || activeTrip.status === 'arrived_at_destination')
+      : navLeg === 'dropoff'
         ? activeTrip.dropoff_location
         : null;
+  const showNavBanner =
+    inAppNav.isNavigating && inAppNav.leg === navLeg && isSamePoint(inAppNav.destination, navTarget ?? null);
 
   // The dialog promises "Se registrará un reporte de emergencia". It used to
   // fire `createSOSReport` without awaiting it, behind an empty catch — so an
@@ -730,10 +807,13 @@ export function DriverTripView() {
         });
       });
 
+      // Without a GPS fix there is no position to send, never 0,0 (the SMS used to link
+      // the contacts to the Gulf of Guinea); the SMS then says it is not known.
+      const here = usablePosition(driverLocation?.latitude, driverLocation?.longitude);
       trustedContactService.broadcastEmergency({
         rideId: activeTrip.id,
-        latitude: driverLocation?.latitude ?? 0,
-        longitude: driverLocation?.longitude ?? 0,
+        latitude: here?.latitude ?? null,
+        longitude: here?.longitude ?? null,
         riderName: null,
       }).catch((err) => {
         logger.error('SOS broadcast failed (driver, in-trip)', { error: String(err) });
@@ -815,6 +895,69 @@ export function DriverTripView() {
     setCancelReasonVisible(true);
   };
 
+  // The far-pin sheet shows the title's distance, live (TG-78). It is open only
+  // during in_progress, where the leg is the destination.
+  const farPinDistanceM = etaLeg === 'dropoff' && legProgress ? legProgress.distanceM : null;
+
+  // One notice and one main button per step (TG-96 point 8, from TG-108). «Ya terminé el
+  // viaje» shows where the app is behind the ride, while the passenger has not answered, and near
+  // the destination once the finish came back with an answer to see (a «no» can come by the hidden
+  // check, with no toast); then it leads and the step's button steps back. During the ride without
+  // stops, «Llegué al destino» is the one action.
+  const finishBannerShown = showFinishBanner({
+    status: activeTrip.status,
+    offerFinish,
+    awaitingRider: finishRide.phase === 'awaiting_rider',
+    finishAnswered: finishHasAnswer(finishRide.phase),
+    pendingStop: !!nextWaypoint,
+  });
+  const emphasis = stepEmphasis({ finishBannerShown });
+
+  // The step's action, pinned to the bottom of the sheet (TG-78): in view at every
+  // snap point, and nothing that appears above it (the wait timer, a banner) can
+  // move it under a finger. At most one: the main button, or the stop's
+  // arrive / depart. A cargo photo step keeps its own sheet in the content.
+  // The stop's two buttons have their own key: as one button that changes, a finger
+  // down on «Llegué» while the arrival landed by itself sent the departure on release.
+  const stepAction =
+    actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto ? (
+      <Animated.View style={{ transform: [{ scale: nearDropoff && emphasis === 'primary' ? pulseAnim : 1 }] }}>
+        <Button
+          testID={`trip-step-action-${emphasis}`}
+          title={actionLabel}
+          size="lg"
+          fullWidth
+          {...stepButtonLook(emphasis, actionButtonColor)}
+          onPress={debouncedAdvanceStatus}
+          loading={isAdvancing}
+          disabled={isAdvancing || finishRide.busy}
+        />
+      </Animated.View>
+    ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
+      <Button
+        key={`arrive-${nextWaypoint.id}`}
+        testID="trip-step-action-secondary"
+        title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order })}
+        variant="outline"
+        size="lg"
+        fullWidth
+        forceDark
+        onPress={handleArriveAtWaypoint}
+        loading={waypointLoading === nextWaypoint.id}
+      />
+    ) : activeTrip.status === 'in_progress' && isAtWaypoint && nextWaypoint ? (
+      <Button
+        key={`depart-${nextWaypoint.id}`}
+        testID={`trip-step-action-${emphasis}`}
+        title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order })}
+        size="lg"
+        fullWidth
+        {...stepButtonLook(emphasis)}
+        onPress={handleDepartFromWaypoint}
+        loading={waypointLoading === nextWaypoint.id}
+      />
+    ) : null;
+
   return (
     <DraggableSheet
       // Round 5: smaller default sheet so the map dominates the view
@@ -822,8 +965,10 @@ export function DriverTripView() {
       // gave only ~45% of the viewport to the map — too cramped on
       // mid-range Pixels. New: ['20%', '38%', '90%'] @ index 1 (38%)
       // recovers ~135px of map. The 90% snap is preserved for chat /
-      // detailed actions when the driver pulls up.
-      snapPoints={['20%', '38%', '90%']}
+      // detailed actions when the driver pulls up. The percentages are of
+      // the height under the header (topInset), and the lowest one never
+      // less than the handle and the pinned action (tripSheetSnapPoints).
+      snapPoints={sheetSnapPoints}
       initialIndex={1}
       theme="dark"
       scrollable
@@ -831,6 +976,8 @@ export function DriverTripView() {
       // reaches the physical bottom edge — pad the toolbar clear of the
       // home indicator / gesture bar.
       bottomSafeArea
+      topInset={sheetTopInset}
+      footer={stepAction}
       onChange={(_index: number) => {
         // Could track sheet position for analytics
       }}
@@ -840,26 +987,20 @@ export function DriverTripView() {
           with maxHeight 85%). Shift the sheet content down when nav is active
           so the primary action button stays tappable. On native, the sheet is
           a proper bottom drawer — no overlap, so padding only applies to web. */}
-      {Platform.OS === 'web' && inAppNav.isNavigating && (
+      {Platform.OS === 'web' && showNavBanner && (
         <View style={{ height: 180 }} aria-hidden />
       )}
 
-      {/* 0. Navigation overlay (when in-app nav active) */}
-      {inAppNav.isNavigating && (
+      {/* 0. Navigation overlay (when in-app nav runs for the current leg) */}
+      {showNavBanner && (
         <NavigationOverlay
           currentStep={inAppNav.currentStep}
           nextStep={inAppNav.nextStep}
-          remainingDistance_m={inAppNav.remainingDistance_m}
-          remainingDuration_s={inAppNav.remainingDuration_s}
+          progress={inAppNav.progress}
+          nextManeuverDistance_m={inAppNav.nextManeuverDistance_m}
+          leg={inAppNav.leg}
           isRerouting={inAppNav.isRerouting}
           onStop={inAppNav.stopNavigation}
-          destinationLabel={
-            activeTrip.status === 'driver_en_route' || activeTrip.status === 'accepted'
-              ? `Pickup: ${activeTrip.pickup_address}`
-              : nextWaypoint
-                ? `Próxima parada: Parada ${nextWaypoint.sort_order}`
-                : `Destino: ${activeTrip.dropoff_address}`
-          }
           voiceEnabled={voiceGuidanceEnabled}
           onToggleVoice={() => setVoiceGuidanceEnabled(!voiceGuidanceEnabled)}
         />
@@ -898,29 +1039,29 @@ export function DriverTripView() {
           const isAtPickup = status === 'arrived_at_pickup';
           const isOnTrip = status === 'in_progress';
           const isAtDest = status === 'arrived_at_destination';
-          // Primary line: status-specific summary
+          // Primary line: status-specific summary. The minutes and the distance
+          // are the leg's measurement (TG-78), the same the navigation banner
+          // shows; «Llegaste…» only once the driver marked the arrival.
+          const legMin = legProgress ? legMinutes(legProgress.durationS) : null;
           let primary: string;
           if (isToPickup) {
-            primary = etaMinutes !== null
-              ? t('trip.eta_driver_to_pickup', { minutes: etaMinutes })
+            primary = legMin !== null
+              ? t('trip.eta_driver_to_pickup', { minutes: legMin })
               : t('trip.heading_to_pickup', { defaultValue: 'En camino al punto de recogida' });
           } else if (isAtPickup) {
             primary = t('trip.eta_driver_arrived', { defaultValue: 'Llegaste al punto de recogida' });
           } else if (isOnTrip) {
-            primary = etaMinutes !== null
-              ? t('trip.eta_to_destination', { minutes: etaMinutes })
+            primary = legMin !== null
+              ? t('trip.eta_to_destination', { minutes: legMin })
               : t('trip.heading_to_destination', { defaultValue: 'En camino al destino' });
           } else if (isAtDest) {
             primary = t('trip.arrived_at_destination', { defaultValue: 'Llegaste al destino' });
           } else {
             primary = t('trip.in_progress', { defaultValue: 'Viaje activo' });
           }
-          // Append remaining road distance (locale-neutral "1.2 km" / "500 m")
-          // while navigating to a target. distanceMeters comes from the same
-          // throttled OSRM fetch the ETA uses — no extra network. Shown only
-          // when we actually have a positive distance (skips arrived phases).
-          if ((isToPickup || isOnTrip) && etaMinutes !== null && distanceMeters != null && distanceMeters > 0) {
-            primary = `${primary} · ${formatDistance(distanceMeters)}`;
+          // What is left of the leg (locale-neutral "1.2 km" / "500 m").
+          if ((isToPickup || isOnTrip) && legProgress) {
+            primary = `${primary} · ${formatDistance(legProgress.distanceM)}`;
           }
           // Secondary line: relevant address (pickup or dropoff)
           const secondaryAddress = (isToPickup || isAtPickup)
@@ -985,12 +1126,14 @@ export function DriverTripView() {
                   </View>
                 </View>
               ) : null}
-              {/* WaitTimer renders INSIDE the hero block now during
-                  arrived_at_pickup — it's the most prominent info while
-                  the rider is on the curb. */}
-              {isAtPickup && activeTrip.driver_arrived_at ? (
+              {/* WaitTimer renders INSIDE the hero block during arrived_at_pickup:
+                  it's the most prominent info while the rider is on the curb. It
+                  comes with the step, before driver_arrived_at (which arrives with
+                  the next read of the trip): appearing later, it pushed what is
+                  below it under the driver's finger (TG-96 point 13). */}
+              {isAtPickup ? (
                 <View style={{ marginTop: 8 }}>
-                  <WaitTimer arrivedAt={activeTrip.driver_arrived_at} freeMinutes={5} />
+                  <WaitTimer arrivedAt={activeTrip.driver_arrived_at} rules={waitRules} />
                 </View>
               ) : null}
             </>
@@ -1011,31 +1154,11 @@ export function DriverTripView() {
         />
       ) : null}
 
-      {/* BUG-244 polish: live distance hint + GPS health detection. */}
-      <LiveDistanceHint
-        driverLocation={driverLocation}
-        target={liveHintTarget ?? null}
-        targetType={liveHintTargetType}
-      />
-
-      {/* While the passenger has not answered, keep a way back to the sheet even away from the destination. */}
-      {(offerFinish || finishRide.phase === 'awaiting_rider') && (
+      {/* «Ya terminé el viaje»: at the destination on an earlier step, or during the ride with
+          a stop pending, or once the finish came back with an answer to see; while the passenger
+          has not answered, a way back to the sheet even away from the destination (showFinishBanner). */}
+      {finishBannerShown && (
         <FinishRideBanner onPress={() => openFinish(false)} disabled={isAdvancing || finishRide.busy} />
-      )}
-
-      {/* 1. Action button — color-coded by phase, always visible at top */}
-      {actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto && (
-        <Animated.View style={{ transform: [{ scale: nearDropoff ? pulseAnim : 1 }], marginBottom: 8 }}>
-          <Button
-            title={actionLabel}
-            size="lg"
-            fullWidth
-            onPress={debouncedAdvanceStatus}
-            loading={isAdvancing}
-            disabled={isAdvancing || finishRide.busy}
-            style={{ backgroundColor: actionButtonColor, minHeight: 56 }}
-          />
-        </Animated.View>
       )}
 
       {/* BUG-246: GPS unavailable + rider consent state */}
@@ -1045,30 +1168,6 @@ export function DriverTripView() {
         driverGpsStatus={activeTrip.driver_gps_status}
         rideStatus={activeTrip.status}
       />
-
-      {/* Waypoint action buttons (arrive / depart) */}
-      {activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint && (
-        <Button
-          title={t('trip.arrive_at_stop', { n: nextWaypoint.sort_order })}
-          variant="outline"
-          size="lg"
-          fullWidth
-          forceDark
-          onPress={handleArriveAtWaypoint}
-          loading={waypointLoading === nextWaypoint.id}
-          className="mb-2"
-        />
-      )}
-      {activeTrip.status === 'in_progress' && isAtWaypoint && nextWaypoint && (
-        <Button
-          title={t('trip.depart_from_stop', { n: nextWaypoint.sort_order })}
-          size="lg"
-          fullWidth
-          onPress={handleDepartFromWaypoint}
-          loading={waypointLoading === nextWaypoint.id}
-          className="mb-2"
-        />
-      )}
 
       {/* Pickup photo required when arriving at pickup for cargo ride */}
       {needsPickupPhoto && (
@@ -1118,7 +1217,9 @@ export function DriverTripView() {
       <TripActionToolbar
         navTarget={navTarget ?? null}
         inAppNavActive={inAppNav.isNavigating}
-        onStartInAppNav={(target) => inAppNav.startNavigation(target, isTripPhaseForNav ? pendingNavWaypoints : [])}
+        onStartInAppNav={(target) =>
+          inAppNav.startNavigation(target, navLeg === 'dropoff' ? pendingNavWaypoints : [], { leg: navLeg })
+        }
         onSOS={handleSOS}
         rideId={activeTrip.id}
         riderPhone={riderInfo?.phone ?? null}
@@ -1327,13 +1428,13 @@ export function DriverTripView() {
               {t('trip.far_pin_title', { defaultValue: 'Estás lejos del destino marcado' })}
             </Text>
             <Text variant="body" style={{ color: midnightEmber.map.text.secondary, marginBottom: 20 }}>
-              {farPinPrompt?.distanceM != null
+              {farPinDistanceM != null
                 ? t('trip.far_pin_body_distance', {
-                    defaultValue: 'Estás a {{distance}} m del pin. Si el pasajero ya llegó a su destino real, puedes finalizar aquí. El destino marcado estaba mal ubicado.',
-                    distance: farPinPrompt.distanceM,
+                    defaultValue: 'El destino marcado está a {{distance}}. Si el pasajero ya llegó a su destino real, puedes finalizar aquí.',
+                    distance: formatDistance(farPinDistanceM),
                   })
                 : t('trip.far_pin_body', {
-                    defaultValue: 'Si el pasajero ya llegó a su destino real, puedes finalizar aquí. El destino marcado estaba mal ubicado.',
+                    defaultValue: 'Si el pasajero ya llegó a su destino real, puedes finalizar aquí.',
                   })}
             </Text>
             <Pressable

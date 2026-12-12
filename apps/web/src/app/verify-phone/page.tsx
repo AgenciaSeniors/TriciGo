@@ -32,6 +32,7 @@ type Step = 'phone' | 'otp';
 export default function VerifyPhonePage() {
   const router = useRouter();
   const { t } = useTranslation('common');
+  const { t: tw } = useTranslation('web');
   const { user, isLoading, isAuthenticated, signOut } = useAuth();
 
   const [step, setStep] = useState<Step>('phone');
@@ -131,7 +132,7 @@ export default function VerifyPhonePage() {
         setOfferCode(true);
         setError(otpWaitText(t, err));
       } else {
-        setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+        setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic', { defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }));
       }
     } finally {
       setLoading(false);
@@ -164,8 +165,8 @@ export default function VerifyPhonePage() {
         c === 'PHONE_TAKEN'
           ? t('auth.phone_taken_existing_account', { defaultValue: 'Este número ya tiene una cuenta TriciGo. Cierra sesión e inicia con tu teléfono.' })
           : c === 'INVALID_CODE'
-            ? t('auth.invalid_otp', { defaultValue: 'Código inválido' })
-            : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }),
+            ? t('auth.invalid_otp', { defaultValue: 'Código incorrecto. Intenta de nuevo.' })
+            : t('errors.generic', { defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }),
       );
     } finally {
       setLoading(false);
@@ -189,7 +190,7 @@ export default function VerifyPhonePage() {
         setSendBlocked(true);
         setError(otpWaitText(t, err));
       } else {
-        setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+        setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic', { defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }));
       }
     }
   }
@@ -230,7 +231,7 @@ export default function VerifyPhonePage() {
           <h1 style={{ fontSize: '1.5rem', fontWeight: 800, margin: 0 }}>
             {step === 'phone'
               ? t('auth.verify_phone_title', { defaultValue: 'Verifica tu teléfono' })
-              : t('auth.otp_title', { defaultValue: 'Ingresa el código' })}
+              : t('auth.otp_title', { defaultValue: 'Verificación' })}
           </h1>
           <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', marginTop: '0.5rem' }}>
             {step === 'phone'
@@ -272,7 +273,7 @@ export default function VerifyPhonePage() {
                     type="tel"
                     value={phone}
                     onChange={(e) => changePhone(e.target.value)}
-                    placeholder="5XXXXXXX o 6XXXXXXX"
+                    placeholder={tw('phone_field.placeholder_local', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
                     aria-label={t('auth.phone_label')}
                     aria-describedby={hasOwnCountryCode(phone) ? 'verify-phone-hint' : undefined}
                     className="input-base"

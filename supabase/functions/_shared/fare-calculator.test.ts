@@ -33,8 +33,18 @@ const PER_MIN_RATES = [0, 5, 13];
 const MIN_FARES = [0, 665, 1397, 1656, 2753, 9221];
 const SURGE_MULTIPLIERS = [0, 1.0, 1.2, 1.3, 1.5, 1.8, 2.0, 3.0];
 
-describe('fare-calculator mirror parity', () => {
+// The base-fare grid is 40,824 cases: about 0.2 s alone with one toEqual per case, but 5.8 s with the whole
+// api suite running in parallel in CI (PR #1442), past vitest's default 5 s. The describe keeps a 30 s margin
+// (#1468), and the grid compares field by field with Object.is (like toEqual, it tells +0 from -0 and NaN
+// equals NaN), keeps the first mismatches and checks them with one expect() (~8 ms).
+describe('fare-calculator mirror parity', { timeout: 30_000 }, () => {
   it('calculateBaseFare is identical across a wide input grid', () => {
+    const same = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+      const keys = Object.keys(a);
+      return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && Object.is(a[k], b[k]));
+    };
+    const mismatches: unknown[] = [];
+    let checked = 0;
     for (const distanceKm of DISTANCES_KM) {
       for (const durationMin of DURATIONS_MIN) {
         for (const baseFare of BASE_FARES) {
@@ -42,13 +52,20 @@ describe('fare-calculator mirror parity', () => {
             for (const perMinRate of PER_MIN_RATES) {
               for (const minimumFare of MIN_FARES) {
                 const params = { distanceKm, durationMin, baseFare, perKmRate, perMinRate, minimumFare };
-                expect(mirror.calculateBaseFare(params)).toEqual(canonical.calculateBaseFare(params));
+                const got = mirror.calculateBaseFare(params);
+                const want = canonical.calculateBaseFare(params);
+                checked++;
+                if (!same({ ...got }, { ...want }) && mismatches.length < 5) mismatches.push({ params, got, want });
               }
             }
           }
         }
       }
     }
+    expect(mismatches).toEqual([]);
+    expect(checked).toBe(
+      DISTANCES_KM.length * DURATIONS_MIN.length * BASE_FARES.length * PER_KM_RATES.length * PER_MIN_RATES.length * MIN_FARES.length,
+    );
   });
 
   it('calculateCargoFare is identical', () => {

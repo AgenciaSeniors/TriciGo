@@ -1940,8 +1940,12 @@ export const rideService = {
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
-      // The server's clock: a phone an hour ahead (R9-04) lost the next hour's rides.
-      .gt('scheduled_at', new Date(serverNowMs()).toISOString())
+      // 'now' is read by Postgres with its own clock, on each request (PostgREST sends the
+      // value as a bound parameter, so it is not frozen in a prepared statement). A time
+      // worked out on the phone hid the next hour's rides on a phone set an hour ahead, and
+      // serverNowMs() is the phone's time until an answer brings a readable Date header,
+      // which browsers hide (R9-04).
+      .gt('scheduled_at', 'now')
       .order('scheduled_at', { ascending: true });
     if (error) throw error;
     return (data ?? []) as Ride[];

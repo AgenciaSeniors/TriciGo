@@ -55,6 +55,7 @@ export default function LoginPage() {
   // sign in from. Web.docx 2026-05-08: "que el mensaje de registro se
   // aplique en todos lados".
   const { t } = useTranslation('common');
+  const { t: tw } = useTranslation('web');
   const { isAuthenticated, isLoading } = useAuth();
   const [step, setStep] = useState<Step>('phone');
   // Demo mode: local number + dial-code picker (CU/BR). Prod: prefilled +53.
@@ -502,7 +503,7 @@ export default function LoginPage() {
                     type="tel"
                     value={phone}
                     onChange={(e) => changePhone(e.target.value)}
-                    placeholder="+53 5XXXXXXX o 6XXXXXXX"
+                    placeholder={tw('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                     className="input-base"
                     aria-describedby="login-phone-hint"
                     style={{ fontSize: '1.125rem', letterSpacing: '0.05em' }}
@@ -607,7 +608,7 @@ export default function LoginPage() {
             </button>
             {resendConfirm && (
               <p style={{ color: 'var(--success, #16a34a)', fontSize: '0.8rem', textAlign: 'center', margin: 0 }}>
-                {t('auth.resend_success_body', { defaultValue: 'Código reenviado. Revisa tus mensajes.' })}
+                {t('auth.resend_success_body', { defaultValue: 'Revisa los mensajes del teléfono.' })}
               </p>
             )}
             <button

@@ -23,7 +23,7 @@ export function WebFooter() {
           <div className="footer-social">
             <a
               href="mailto:soporte@tricigo.com"
-              aria-label="Escríbenos a soporte@tricigo.com"
+              aria-label={t('footer.email_aria', { defaultValue: 'Escríbenos a {{email}}', email: 'soporte@tricigo.com' })}
               className="footer-social-icon"
             >
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1.5 8.67v8.58a3 3 0 0 0 3 3h15a3 3 0 0 0 3-3V8.67l-8.928 5.493a3 3 0 0 1-3.144 0L1.5 8.67Z" /><path d="M22.5 6.908V6.75a3 3 0 0 0-3-3h-15a3 3 0 0 0-3 3v.158l9.714 5.978a1.5 1.5 0 0 0 1.572 0L22.5 6.908Z" /></svg>
@@ -41,10 +41,10 @@ export function WebFooter() {
 
         <div>
           <div className="footer-section-title">{t('footer.services', { defaultValue: 'Servicios' })}</div>
-          <a href="/triciclo" className="footer-link">Triciclo</a>
-          <a href="/moto" className="footer-link">Moto</a>
-          <a href="/auto" className="footer-link">Auto</a>
-          <a href="/mensajeria" className="footer-link">Mensajería</a>
+          <a href="/triciclo" className="footer-link">{t('home.service_triciclo', { defaultValue: 'Triciclo' })}</a>
+          <a href="/moto" className="footer-link">{t('home.service_moto', { defaultValue: 'Moto' })}</a>
+          <a href="/auto" className="footer-link">{t('home.service_auto', { defaultValue: 'Auto' })}</a>
+          <a href="/mensajeria" className="footer-link">{t('home.service_mensajeria', { defaultValue: 'Mensajería' })}</a>
         </div>
 
         <div>
@@ -138,7 +138,7 @@ export function WebFooter() {
       </div>
       {/* No opacity: on top of --text-tertiary it fell below 4.5:1 (TG-57). */}
       <div className="footer-copy" style={{ marginTop: '0.5rem', fontSize: '0.75rem' }}>
-        TriciGo es un servicio operado por MACH DIGITAL TECH S.R.L. &middot; CUI 54552055 &middot; Nr. Reg. Com. J2026027319006 &middot; Str. Lungă nr. 149, Ap. P3, Brașov, Rumanía
+        {t('profile.about_operator', { defaultValue: 'TriciGo es un servicio operado por MACH DIGITAL TECH S.R.L.' })} &middot; CUI 54552055 &middot; Nr. Reg. Com. J2026027319006 &middot; Str. Lungă nr. 149, Ap. P3, Brașov, {t('profile.about_country', { defaultValue: 'Rumanía' })}
       </div>
     </footer>
   );

@@ -1,0 +1,29 @@
+/**
+ * The heights the driver's trip sheet stops at (TG-96 point 12).
+ *
+ * With `topInset` (the sheet stops under the floating header), gorhom takes the percentage snap
+ * points of the height below the header, so the lowest one (20 %) got shorter. On an Android
+ * phone with 3-button navigation it no longer held the handle and the pinned step action: on a
+ * 360x720 screen, 127 px for 144. The lowest height is now at least the handle plus the pinned
+ * action; the other two stay as they were.
+ */
+
+/** gorhom's default handle height. */
+export const SHEET_HANDLE_H = 24;
+
+/** The pinned step action: 8 px above, the 56 px button (size lg), 8 px below (DraggableSheet). */
+export const STEP_FOOTER_H = 72;
+
+export interface TripSheetSizes {
+  windowH: number;
+  /** Where the sheet stops at the top: the safe-area top plus the floating header. */
+  topInset: number;
+  /** The safe-area bottom: the footer pads by it (bottomSafeArea). */
+  bottomInset: number;
+}
+
+export function tripSheetSnapPoints({ windowH, topInset, bottomInset }: TripSheetSizes): (number | string)[] {
+  const below = Math.max(0, windowH - topInset);
+  const lowest = Math.max(Math.round(below * 0.2), SHEET_HANDLE_H + STEP_FOOTER_H + Math.max(0, bottomInset));
+  return [lowest, '38%', '90%'];
+}
