@@ -199,4 +199,10 @@ Left on purpose: `ReviewingView` still has a 7 % default (nothing sets `flowStep
   - his "Compartir viaje" texts (the amount still from the server's terms);
   - his stop line, "+X CUP por la parada".
 - **Round 2: FIX_NAO_CONFIRMADO.** Codex confirmed the fix in the code, but the new test was wrong: it asked that "24,500" appear nowhere, and the passenger cards show it by design. In the whole file the test passed only because the quote shares its zone minimums per route for 20 s, so the minimum never applied there. `89b0586d` corrects the test without a new review: it moves the clock past that window, checks that the passenger cards show the minimum, and checks each delivery chip and the button. Without the fix it fails, alone and in the whole file.
-- How to close it (another round with `--rodada-extra`, or the emergency path) is Eduardo's decision.
+- Eduardo chose another Codex round over the emergency path.
+
+**Third cross-review** (work id `tg106-booking-v3`, after merging master with #1454 in `5beb06bf`):
+
+- **Round 1: BLOQUEADO.** P1-01: a code's result followed from a Moto ride to a delivery by Moto. This branch had made the stale-promo clear watch `selectedFareSlug` (the delivery's vehicle) instead of master's `serviceType`, and the two kinds of ride share `moto_standard`. Under a zone minimum, the ride's 10 % of 24,500 CUP stayed on a delivery of 580: the screen showed 0 CUP, and the server charges 522.
+- **Fix, in `cf4501bf`:** the clear watches `serviceType|selectedFareSlug(draft)`. Two screen tests cover the two directions, and they fail without the fix, alone and in the whole file.
+- **Round 2: FIX_CONFIRMADO**, with no reservations. Line: `Cross-review: FIX_CONFIRMED tg106-booking-v3 cf4501bf`.
