@@ -35,6 +35,7 @@ import type { PackageCategory, PaymentMethod, RideStatus, ServiceTypeSlug, Vehic
 import {
   cubaTimeZone,
   haversineDistance,
+  plausibleRoute,
   estimateRoadDistance,
   estimateDuration,
   adjustRouteDuration,
@@ -214,10 +215,6 @@ export interface CreateRideParams {
 // an issue for fare previews.
 const _dedupeCache = new Map<string, { at: number; promise: Promise<unknown> }>();
 const DEDUPE_TTL_MS = 20_000;
-
-/** TG-106: how much shorter than the straight line a road route may be before
- *  it is taken for a bad answer (points snapped onto the road off a building). */
-const ROUTE_SNAP_TOLERANCE_M = 100;
 
 function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   const existing = _dedupeCache.get(key);
@@ -653,25 +650,16 @@ export const rideService = {
     //     blows up the fare. Rates per service still differ (triciclo has
     //     lower per_km/per_min than auto), so the relative ordering is
     //     preserved without time penalising the slow option.
-    // TG-106: a road route shorter than the straight line is not a route. The
-    // router can snap both points onto the same street segment (a one-way
-    // street, swapped points) and answer ~0 m: "0.0 km · ~1 min" for a trip
-    // that read "0.5 km" the other way round. Such an answer is dropped and
-    // the straight-line estimate used, as when the router does not answer.
-    // The tolerance covers points that sit off the road.
-    const plausible = <R extends { distance_m: number }>(route: R | null, points: { lat: number; lng: number }[]): R | null => {
-      if (!route) return null;
-      let lineM = 0;
-      for (let i = 0; i < points.length - 1; i++) {
-        lineM += haversineDistance(
-          { latitude: points[i]!.lat, longitude: points[i]!.lng },
-          { latitude: points[i + 1]!.lat, longitude: points[i + 1]!.lng },
-        );
-      }
-      return route.distance_m + ROUTE_SNAP_TOLERANCE_M >= lineM ? route : null;
-    };
-    const route = plausible(routeResult, allRoutePoints);
-    const directRoute = plausible(directRouteResult, [allRoutePoints[0]!, allRoutePoints[allRoutePoints.length - 1]!]);
+    // TG-106: a road route shorter than the straight line through its points
+    // (~0 m when the router snaps both points onto one segment) is lifted to
+    // the straight-line estimate through the same points, stops included, and
+    // keeps the larger duration (plausibleRoute, @tricigo/utils). The fare only
+    // grows from such an answer, never shrinks. A plausible route is unchanged.
+    const toGeo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng });
+    const route = routeResult ? plausibleRoute(routeResult, allRoutePoints.map(toGeo)) : null;
+    const directRoute = directRouteResult
+      ? plausibleRoute(directRouteResult, [toGeo(allRoutePoints[0]!), toGeo(allRoutePoints[allRoutePoints.length - 1]!)])
+      : null;
 
     let roadDistance: number;
     let displayDuration: number;

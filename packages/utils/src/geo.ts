@@ -136,6 +136,34 @@ export function estimateRoadDistance(straightLineM: number): number {
   return straightLineM * 1.3;
 }
 
+/** TG-106: how much shorter than the straight line a road route may be
+ *  before it is taken for a bad answer (pins off the road, inside a block). */
+export const ROUTE_SNAP_TOLERANCE_M = 100;
+
+/**
+ * TG-106: a road route shorter than the straight line through its points is
+ * not a route. The router can snap both points onto the same street segment
+ * (a one-way street, swapped points) and answer ~0 m: "0.0 km · ~1 min" for a
+ * trip that read "0.5 km" the other way round.
+ *
+ * Such an answer is lifted, never dropped: its distance becomes the
+ * straight-line estimate through the same points (stops included), and its
+ * duration the larger of the router's and the estimate's. Both only grow, so
+ * a fare computed from the result is never lower than from the router's
+ * answer. A plausible route comes back unchanged.
+ */
+export function plausibleRoute<R extends { distance_m: number; duration_s: number }>(
+  route: R,
+  points: { latitude: number; longitude: number }[],
+): R & { lifted: boolean } {
+  let lineM = 0;
+  for (let i = 0; i < points.length - 1; i++) lineM += haversineDistance(points[i]!, points[i + 1]!);
+  if (route.distance_m + ROUTE_SNAP_TOLERANCE_M >= lineM) return { ...route, lifted: false };
+  const distance_m = Math.max(route.distance_m, estimateRoadDistance(lineM));
+  const duration_s = Math.max(route.duration_s, estimateDuration(distance_m, 'auto_standard'));
+  return { ...route, distance_m, duration_s, lifted: true };
+}
+
 /**
  * Perpendicular distance from a point to a polyline (meters).
  * Returns the shortest distance from the point to any segment of the line.
