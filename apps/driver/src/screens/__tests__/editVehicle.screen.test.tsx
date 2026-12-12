@@ -55,6 +55,9 @@ vi.mock('@/lib/cameraRecovery', () => ({
     recovery.pending = null;
     return { asset: { uri: p.uri, mimeType: 'image/jpeg', width: 100, height: 100 }, meta: p.meta };
   },
+  restoreRecoveredPickerAsset: (flow: string, rec: { asset: { uri: string }; meta: Record<string, string> }) => {
+    if (!recovery.pending) recovery.pending = { flow, meta: rec.meta, uri: rec.asset.uri };
+  },
 }));
 function holdRecovery(): () => void {
   let release!: () => void;
@@ -263,6 +266,26 @@ describe('Editar vehículo', () => {
     await renderScreen(EditVehicleScreen);
 
     await waitFor(() => expect(document.body.querySelector('img[src="file:///moto.jpg"], [style*="moto.jpg"]')).not.toBeNull());
+    expect(recovery.pending).toBeNull();
+  });
+
+  it('keeps the recovered photo when its screen goes away during the read, for the next screen of its vehicle', async () => {
+    recovery.pending = { flow: 'edit-vehicle-photo', meta: { index: '0', target: MOTO.id }, uri: 'file:///moto.jpg' };
+    const release = holdRecovery();
+    const photo = () => document.body.querySelector('img[src="file:///moto.jpg"], [style*="moto.jpg"]');
+    const first = await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.vehicle_color')).value).toBe('Rojo'));
+    await first.unmount();
+    setSearchParams({ vehicleId: AUTO.id });
+    const second = await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.plate_number')).value).toBe('P372819'));
+    await second.unmount();
+    setSearchParams({});
+    await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.vehicle_color')).value).toBe('Rojo'));
+
+    release();
+    await waitFor(() => expect(photo()).not.toBeNull());
     expect(recovery.pending).toBeNull();
   });
 

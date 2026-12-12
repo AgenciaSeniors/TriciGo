@@ -55,6 +55,9 @@ vi.mock('@/lib/cameraRecovery', () => ({
     recovery.pending = null;
     return { asset: { uri: p.uri, mimeType: 'image/jpeg', width: 100, height: 100 }, meta: p.meta };
   },
+  restoreRecoveredPickerAsset: (flow: string, rec: { asset: { uri: string }; meta: Record<string, string> }) => {
+    if (!recovery.pending) recovery.pending = { flow, meta: rec.meta, uri: rec.asset.uri };
+  },
 }));
 function holdRecovery(): () => void {
   let release!: () => void;

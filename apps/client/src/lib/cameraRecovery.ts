@@ -191,3 +191,13 @@ export async function consumeRecoveredPickerAsset(
   }
   return null;
 }
+
+/**
+ * Give back an asset that consumeRecoveredPickerAsset returned to a screen that went away before
+ * it could use it, so the next screen of the same flow (and match) gets it. Does nothing if another
+ * asset is waiting.
+ */
+export function restoreRecoveredPickerAsset(flow: string, rec: RecoveredPickerAsset): void {
+  if (recovered) return;
+  recovered = { marker: { flow, meta: rec.meta, ts: Date.now() }, asset: rec.asset };
+}

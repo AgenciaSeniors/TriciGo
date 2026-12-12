@@ -7,7 +7,7 @@ import { isUnreadablePickedPhoto } from '@tricigo/utils';
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { newUuid } from '@/lib/device';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
-import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset, restoreRecoveredPickerAsset } from '@/lib/cameraRecovery';
 
 /** A photo the driver attaches before saving: picked (uri), then uploaded. */
 export interface PhotoSlot {
@@ -104,12 +104,18 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[], t
   // the slots, put the photo back in its slot. consumeRecoveredPickerAsset is
   // one-shot, so a re-run of this effect does nothing.
   // The read counts as a photo being chosen, so a save started meanwhile waits for it.
+  // A screen that goes away while the read is pending does not take the photo (the match says no),
+  // and gives it back if it took it already: the next screen of its vehicle gets it.
   useEffect(() => {
     if (target === null) return;
     let cancelled = false;
-    const matches = target === undefined ? undefined : (meta: Record<string, string>) => meta.target === target;
+    const matches = (meta: Record<string, string>) => !cancelled && (target === undefined || meta.target === target);
     void track(consumeRecoveredPickerAsset(flow, matches).then((rec) => {
-      if (cancelled || !rec) return undefined;
+      if (!rec) return undefined;
+      if (cancelled) {
+        restoreRecoveredPickerAsset(flow, rec);
+        return undefined;
+      }
       const index = Number.parseInt(rec.meta.index ?? '', 10);
       if (!Number.isInteger(index) || index < 0 || index >= current.current.length) return undefined;
       return applyPickedPhoto(index, rec.asset);
