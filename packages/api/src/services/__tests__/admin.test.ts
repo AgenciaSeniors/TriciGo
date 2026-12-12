@@ -57,27 +57,71 @@ describe('adminService', () => {
 
   // ==================== Dashboard ====================
   describe('getDashboardMetrics', () => {
-    it('returns metrics from rpc when data is an array', async () => {
-      const metrics = {
-        active_rides: 5, searching_rides: 2, total_rides_today: 42, open_incidents: 1, completed_today: 20,
-        canceled_today: 15, online_with_signal: 9, commission_today: null, drivers_to_review: 5,
-        unfinished_signups: 824, pending_businesses: 14, open_tickets: 6, pending_poi_submissions: 0,
-      };
-      mockRpc.mockResolvedValueOnce({ data: [metrics], error: null });
+    // Two reads at once: the home's metrics (00737) and the vehicle queue's number (00745).
+    function rpcAnswers(answers: Record<string, { data: unknown; error: unknown }>) {
+      mockRpc.mockImplementation((name: string) =>
+        Promise.resolve(answers[name] ?? { data: null, error: { code: 'PGRST202', message: `no ${name}` } }));
+    }
+    const metrics = {
+      active_rides: 5, searching_rides: 2, total_rides_today: 42, open_incidents: 1, completed_today: 20,
+      canceled_today: 15, online_with_signal: 9, commission_today: null, drivers_to_review: 5,
+      unfinished_signups: 824, pending_businesses: 14, open_tickets: 6, pending_poi_submissions: 0,
+    };
+
+    it('returns metrics from rpc when data is an array, with the vehicle queue', async () => {
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: 3, error: null },
+      });
 
       const result = await adminService.getDashboardMetrics();
 
       expect(mockRpc).toHaveBeenCalledWith('get_admin_dashboard_metrics');
-      expect(result).toEqual(metrics);
+      expect(mockRpc).toHaveBeenCalledWith('ops_vehicles_to_review');
+      expect(result).toEqual({ ...metrics, vehicles_to_review: 3 });
+    });
+
+    it('before 00745, the vehicle queue is not known and the rest still shows', async () => {
+      rpcAnswers({ get_admin_dashboard_metrics: { data: [metrics], error: null } });
+
+      const result = await adminService.getDashboardMetrics();
+
+      expect(result).toEqual({ ...metrics, vehicles_to_review: null });
+    });
+
+    it('a marketing account gets no vehicle number (the server answers null)', async () => {
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: null, error: null },
+      });
+
+      expect((await adminService.getDashboardMetrics()).vehicles_to_review).toBeNull();
+    });
+
+    it('reads a count sent as text, and nothing else that is not a count', async () => {
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: '12', error: null },
+      });
+      expect((await adminService.getDashboardMetrics()).vehicles_to_review).toBe(12);
+
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: [metrics], error: null },
+        ops_vehicles_to_review: { data: -1, error: null },
+      });
+      expect((await adminService.getDashboardMetrics()).vehicles_to_review).toBeNull();
     });
 
     it('before 00737, leaves as unknown what the old function counted wrong', async () => {
-      mockRpc.mockResolvedValueOnce({
-        data: [{
-          active_rides: 5, total_rides_today: 42, online_drivers: 14, total_revenue_today: 1565,
-          pending_verifications: 829, open_incidents: 1, searching_rides: 2,
-        }],
-        error: null,
+      rpcAnswers({
+        get_admin_dashboard_metrics: {
+          data: [{
+            active_rides: 5, total_rides_today: 42, online_drivers: 14, total_revenue_today: 1565,
+            pending_verifications: 829, open_incidents: 1, searching_rides: 2,
+          }],
+          error: null,
+        },
+        ops_vehicles_to_review: { data: 2, error: null },
       });
 
       const result = await adminService.getDashboardMetrics();
@@ -89,7 +133,10 @@ describe('adminService', () => {
 
     it('throws on rpc error', async () => {
       const err = { message: 'RPC failed', code: '500' };
-      mockRpc.mockResolvedValueOnce({ data: null, error: err });
+      rpcAnswers({
+        get_admin_dashboard_metrics: { data: null, error: err },
+        ops_vehicles_to_review: { data: 3, error: null },
+      });
 
       await expect(adminService.getDashboardMetrics()).rejects.toEqual(err);
     });

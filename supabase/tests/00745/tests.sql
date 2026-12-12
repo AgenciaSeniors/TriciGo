@@ -761,9 +761,12 @@ DO $t$
 DECLARE v_fn text;
 BEGIN
   FOREACH v_fn IN ARRAY ARRAY['public.set_current_vehicle(uuid)', 'public.remove_my_vehicle(uuid)',
-                              'public.ops_review_vehicle(uuid,text,text,text)', 'public.ops_vehicles(uuid)'] LOOP
+                              'public.ops_review_vehicle(uuid,text,text,text)', 'public.ops_vehicles(uuid)',
+                              'public.ops_vehicles_to_review()'] LOOP
     IF to_regprocedure(v_fn) IS NULL OR has_function_privilege('anon', v_fn, 'EXECUTE') THEN
       PERFORM rehearsal.fail('T15 anon cannot run ' || v_fn);
+    ELSIF NOT has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
+      PERFORM rehearsal.fail('T15 authenticated can run ' || v_fn);
     END IF;
   END LOOP;
 END
@@ -1153,6 +1156,63 @@ BEGIN
     UPDATE public.vehicles SET removed_at = NULL WHERE id = 'c0000000-0000-4000-8000-000000000fa4'$q$);
   IF v <> 'ok' THEN
     PERFORM rehearsal.fail('T26d with 2 vehicles, the removal can be undone', v);
+  END IF;
+END
+$t$;
+
+-- T27 the number of the queue for the panel's home and bell is the length of the queue ----------
+DO $t$
+DECLARE v text; v_list integer; v_list2 integer; v_count bigint;
+BEGIN
+  IF NOT rehearsal.migrated() THEN PERFORM rehearsal.fail('T27 (no migration)'); RETURN; END IF;
+  -- As the operator, after every case above: the number and the queue agree.
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000002', $q$SELECT public.ops_vehicles(NULL)$q$);
+  v_list := jsonb_array_length(v::jsonb -> 'vehicles');
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000002', $q$SELECT to_jsonb(public.ops_vehicles_to_review())$q$);
+  IF v IS DISTINCT FROM v_list::text OR v_list = 0 THEN
+    PERFORM rehearsal.fail('T27a the number is the length of the queue (and the queue is not empty)', coalesce(v, 'NULL') || ' vs ' || v_list);
+  END IF;
+  -- Gema, approved, sends a new triciclo to review: the queue grows, and the number with it.
+  INSERT INTO public.users (id, role, full_name, phone)
+  VALUES ('a0000000-0000-4000-8000-000000000f29', 'driver', 'Gema Prueba', '+5350000129');
+  INSERT INTO public.driver_profiles (id, user_id) VALUES
+    ('b0000000-0000-4000-8000-000000000f29', 'a0000000-0000-4000-8000-000000000f29');
+  PERFORM set_config('app.vehicles_internal', '1', true);
+  INSERT INTO public.vehicles (id, driver_id, type, plate_number, is_active, review_status) VALUES
+    ('c0000000-0000-4000-8000-000000000fc1', 'b0000000-0000-4000-8000-000000000f29', 'moto', 'G290291', true, 'approved');
+  PERFORM set_config('app.vehicles_internal', '', true);
+  UPDATE public.driver_profiles SET status = 'approved', approved_at = now() WHERE id = 'b0000000-0000-4000-8000-000000000f29';
+  v := rehearsal.run_as('a0000000-0000-4000-8000-000000000f29', $q$
+    INSERT INTO public.vehicles (driver_id, type, plate_number) VALUES
+      ('b0000000-0000-4000-8000-000000000f29', 'triciclo', 'G290292')$q$);
+  IF v <> 'ok' THEN
+    PERFORM rehearsal.fail('T27 setup: Gema adds a triciclo', v);
+  END IF;
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000002', $q$SELECT public.ops_vehicles(NULL)$q$);
+  v_list2 := jsonb_array_length(v::jsonb -> 'vehicles');
+  IF v_list2 <= v_list THEN
+    PERFORM rehearsal.fail('T27 setup: the queue grows', v_list || ' -> ' || v_list2);
+  END IF;
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000002', $q$SELECT to_jsonb(public.ops_vehicles_to_review())$q$);
+  IF v IS DISTINCT FROM v_list2::text THEN
+    PERFORM rehearsal.fail('T27b a vehicle sent to review counts at once', coalesce(v, 'NULL') || ' vs ' || v_list2);
+  END IF;
+  -- Nobody but admins and operators gets a number (marketing's bell reads "not known").
+  SELECT public.ops_vehicles_to_review() INTO v_count;  -- as postgres: no JWT, not staff
+  IF v_count IS NOT NULL THEN
+    PERFORM rehearsal.fail('T27c without a JWT the number is NULL', v_count::text);
+  END IF;
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000004', $q$SELECT to_jsonb(public.ops_vehicles_to_review())$q$);
+  IF v IS NOT NULL THEN
+    PERFORM rehearsal.fail('T27d marketing gets NULL', v);
+  END IF;
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000003', $q$SELECT to_jsonb(public.ops_vehicles_to_review())$q$);
+  IF v IS NOT NULL THEN
+    PERFORM rehearsal.fail('T27e a passenger gets NULL', v);
+  END IF;
+  v := rehearsal.call_as('a0000000-0000-4000-8000-000000000001', $q$SELECT to_jsonb(public.ops_vehicles_to_review())$q$);
+  IF v IS DISTINCT FROM v_list2::text THEN
+    PERFORM rehearsal.fail('T27f an admin gets the number', coalesce(v, 'NULL'));
   END IF;
 END
 $t$;

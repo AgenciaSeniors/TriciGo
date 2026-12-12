@@ -53,8 +53,9 @@
 --    (moto_deportiva_pilots_need_moto). A pilot online with another vehicle refuses the migration.
 -- 9. _reclaim_released_ride (patch, md5 638c9028...): a released ride comes back only with a vehicle
 --    that serves it.
--- 10. RPCs: set_current_vehicle and remove_my_vehicle (the driver); ops_review_vehicle and
---    ops_vehicles (admins and operators). A review is bound to the card the reviewer saw
+-- 10. RPCs: set_current_vehicle and remove_my_vehicle (the driver); ops_review_vehicle,
+--    ops_vehicles and ops_vehicles_to_review, the number of the queue for the panel's home and bell
+--    (admins and operators). A review is bound to the card the reviewer saw
 --    (_vehicle_review_token: the whole card of _vehicle_review_card, so nothing it shows is left out).
 -- 11. Self-checks.
 --
@@ -1287,6 +1288,33 @@ $fn$;
 REVOKE ALL ON FUNCTION public.ops_vehicles(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.ops_vehicles(uuid) TO authenticated, service_role;
 
+-- The number of the queue, for the panel's home and bell (waitingQueues): the same vehicles
+-- ops_vehicles lists without a driver. NULL for anyone but admins and operators, so the bell of a
+-- marketing account reads "not known" instead of failing.
+CREATE OR REPLACE FUNCTION public.ops_vehicles_to_review()
+RETURNS bigint
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_catalog'
+AS $fn$
+BEGIN
+  -- 00745: keep this filter the one of ops_vehicles(NULL); the rehearsal compares them.
+  IF NOT public.is_ops_staff() THEN
+    RETURN NULL;
+  END IF;
+  RETURN (SELECT count(*)
+            FROM vehicles v
+            JOIN driver_profiles dp ON dp.id = v.driver_id
+           WHERE v.removed_at IS NULL AND dp.status::text IN ('approved', 'suspended')
+             AND (v.review_status = 'pending'
+                  OR (v.review_status = 'approved' AND v.has_plate AND v.plate_key IS NULL
+                      AND NOT public._plate_is_placeholder(public._plate_key(v.plate_number)))));
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.ops_vehicles_to_review() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.ops_vehicles_to_review() TO authenticated, service_role;
+
 -- 15. Triggers -------------------------------------------------------------------------------------
 -- trg_vehicles_client_guard stays (BEFORE INSERT OR UPDATE); vehicles_plate sorts after it, so the
 -- plate sees the guard's "Sin chapa" decision.
@@ -1318,7 +1346,7 @@ BEGIN
     'public.tg_vehicles_plate()', 'public._vehicle_plate_notice(uuid,uuid,text)', 'public.tg_vehicles_after_write()',
     'public.tg_driver_documents_vehicle()', 'public.tg_driver_profiles_approve_vehicle()',
     'public._vehicle_online_check(uuid)', 'public.set_current_vehicle(uuid)', 'public.remove_my_vehicle(uuid)',
-    'public.ops_review_vehicle(uuid,text,text,text)', 'public.ops_vehicles(uuid)',
+    'public.ops_review_vehicle(uuid,text,text,text)', 'public.ops_vehicles(uuid)', 'public.ops_vehicles_to_review()',
     'public._plate_online_elsewhere(text,uuid)', 'public._vehicle_plate_lock(text[])',
     'public._vehicle_review_card(uuid)', 'public._vehicle_review_token(uuid)',
     'public.tg_moto_deportiva_pilots_need_moto()'
@@ -1396,6 +1424,7 @@ BEGIN
   END LOOP;
   FOREACH v_fn IN ARRAY ARRAY['public.set_current_vehicle(uuid)', 'public.remove_my_vehicle(uuid)',
                               'public.ops_review_vehicle(uuid,text,text,text)', 'public.ops_vehicles(uuid)',
+                              'public.ops_vehicles_to_review()',
                               'public._plate_key(text)', 'public._plate_is_placeholder(text)'] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR NOT has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00745: wrong grants on %', v_fn;

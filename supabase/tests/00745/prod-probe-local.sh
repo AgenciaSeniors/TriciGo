@@ -3,7 +3,7 @@
 # and shows that nothing stayed. First build it:
 #   python supabase/tests/00745/make-prod-probe.py local /tmp/probe-local.sql
 #   PGBIN=/usr/lib/postgresql/18/bin bash supabase/tests/00745/prod-probe-local.sh /tmp/probe-local.sql
-# Expected: "PROBE 00745 OK: 0 of 32 checks failed" (the dispatch checks and the push recipient
+# Expected: "PROBE 00745 OK: 0 of 33 checks failed" (the dispatch checks and the push recipient
 # run only where find_best_drivers and pg_net exist), and the same guard md5 before and after.
 set -u
 export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
