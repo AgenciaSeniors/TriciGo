@@ -8,10 +8,22 @@
  */
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { authService, getSupabaseClient, isSmsPausedError } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
+import { authService, getSupabaseClient, isRateLimitError, isSmsPausedError } from '@tricigo/api';
+import {
+  createOtpSendGate,
+  formatOtpCountdown,
+  hasOwnCountryCode,
+  isValidContactPhone,
+  normalizeContactPhone,
+  otpCountdownLeft,
+  otpResendSeconds,
+  startOtpCountdown,
+  tickOtpCountdown,
+  withoutCubanCode,
+} from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '../providers';
+import { otpWaitText } from '@/lib/otpWaitText';
 import { loginHref, peekReturnTo, pendingProfileStep, popReturnTo } from '@/lib/loginReturn';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';
 
@@ -30,7 +42,26 @@ export default function VerifyPhonePage() {
   const [normalizedPhone, setNormalizedPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resendTimer, setResendTimer] = useState(0);
+  // The send and resend buttons count down to a deadline, not by ticks (as on /login): a
+  // background tab runs its timers late, and after a 429 the wait can be hours, so a counter
+  // that lost one second per tick came back still holding the send (Codex review of #1441, R3).
+  // Time that passed counts; a clock set back moves the deadline back with it.
+  const [countdown, setCountdown] = useState(() => startOtpCountdown(0, Date.now()));
+  const resendTimer = otpCountdownLeft(countdown);
+  const counting = resendTimer > 0;
+  const holdResend = (sec: number) => setCountdown(startOtpCountdown(sec, Date.now()));
+  // After a 429 the number gets no new code for a while, but one from an earlier
+  // send can still be valid: offer the code step, as the login does.
+  const [offerCode, setOfferCode] = useState(false);
+  // Ties each answer of the code send to the number on screen. The field stays editable while a
+  // send is out: a late answer for the old number must not show its message, its offer or its
+  // wait for the new one (same gate as the logins).
+  const [sendGate] = useState(createOtpSendGate);
+  // True after a 429 for the number on screen: "Enviar código" stays off until the server's
+  // wait ends, as "Reenviar código" does on the code step, and as in the login. Editing the
+  // number or its dial code turns it back on.
+  const [sendBlocked, setSendBlocked] = useState(false);
+  const sendHeld = sendBlocked && counting;
   // The form waits for the profile: an account that has its phone never sees it.
   const [needsPhone, setNeedsPhone] = useState(false);
 
@@ -51,28 +82,58 @@ export default function VerifyPhonePage() {
     return () => { cancelled = true; };
   }, [user?.id, router]);
 
+  // One tick a second while it runs; each tick reads the clock, so the first one after the tab
+  // wakes up already shows what is left.
   useEffect(() => {
-    if (resendTimer <= 0) return;
-    const id = setInterval(() => setResendTimer((p) => (p <= 1 ? 0 : p - 1)), 1000);
+    if (!counting) return;
+    const id = setInterval(() => setCountdown((c) => tickOtpCountdown(c, Date.now())), 1000);
     return () => clearInterval(id);
-  }, [resendTimer]);
+  }, [counting]);
+
+  function changePhone(value: string) {
+    // A pasted or autofilled number can bring its own +53.
+    setPhone(DEMO_MODE ? value : withoutCubanCode(value));
+    setOfferCode(false);
+    setError(null);
+    numberChanged();
+  }
+
+  // The number or its dial code changed: answers still out belong to the old number, and its
+  // block does not hold the new one.
+  function numberChanged() {
+    sendGate.edit();
+    setSendBlocked(false);
+  }
 
   async function handleSendCode() {
-    const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone);
+    if (sendHeld) return;
+    const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidContactPhone(phone);
     if (!valid) {
-      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'auth.cuban_mobile_invalid'));
+      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'errors.contact_phone_invalid'));
       return;
     }
-    const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeCubanPhone(phone);
+    const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeContactPhone(phone);
     setNormalizedPhone(normalized);
+    const ticket = sendGate.send();
     setLoading(true);
     setError(null);
     try {
       await authService.linkPhone(normalized);
+      // The number was edited while this send was out: stay on the number for the new one.
+      if (!sendGate.current(ticket)) return;
       setStep('otp');
-      setResendTimer(60);
+      setSendBlocked(false);
+      holdResend(60);
     } catch (err) {
-      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic', { defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }));
+      if (!sendGate.current(ticket)) return;
+      if (isRateLimitError(err)) {
+        holdResend(otpResendSeconds(err.retryAfterSec));
+        setSendBlocked(true);
+        setOfferCode(true);
+        setError(otpWaitText(t, err));
+      } else {
+        setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic', { defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }));
+      }
     } finally {
       setLoading(false);
     }
@@ -113,13 +174,24 @@ export default function VerifyPhonePage() {
   }
 
   async function handleResend() {
-    if (resendTimer > 0) return;
+    if (counting) return;
     setError(null);
+    const ticket = sendGate.send();
     try {
-      await authService.linkPhone(normalizedPhone || normalizeCubanPhone(phone));
-      setResendTimer(60);
+      await authService.linkPhone(normalizedPhone || normalizeContactPhone(phone));
+      // "Cambiar número" was tapped while this resend was out: it belongs to the old number.
+      if (!sendGate.current(ticket)) return;
+      setSendBlocked(false);
+      holdResend(60);
     } catch (err) {
-      setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic', { defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }));
+      if (!sendGate.current(ticket)) return;
+      if (isRateLimitError(err)) {
+        holdResend(otpResendSeconds(err.retryAfterSec));
+        setSendBlocked(true);
+        setError(otpWaitText(t, err));
+      } else {
+        setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic', { defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }));
+      }
     }
   }
 
@@ -174,7 +246,7 @@ export default function VerifyPhonePage() {
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <select
                   value={dialCode}
-                  onChange={(e) => setDialCode(e.target.value)}
+                  onChange={(e) => { setDialCode(e.target.value); numberChanged(); }}
                   className="input-base"
                   style={{ width: 'auto', fontSize: '1rem', fontWeight: 600 }}
                   aria-label={t('auth.dial_code', { defaultValue: 'Código de país' })}
@@ -186,7 +258,7 @@ export default function VerifyPhonePage() {
                 <input
                   type="tel"
                   value={phone}
-                  onChange={(e) => { setPhone(e.target.value); setError(null); }}
+                  onChange={(e) => changePhone(e.target.value)}
                   placeholder="999999999"
                   className="input-base"
                   autoFocus
@@ -196,29 +268,52 @@ export default function VerifyPhonePage() {
             ) : (
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '1.125rem', fontWeight: 600 }}>+53</span>
+                  {!hasOwnCountryCode(phone) && <span style={{ fontSize: '1.125rem', fontWeight: 600 }}>+53</span>}
                   <input
                     type="tel"
                     value={phone}
-                    // A pasted or autofilled number can bring its own +53.
-                    onChange={(e) => { setPhone(e.target.value.replace(/^\s*\+53\s*/, '')); setError(null); }}
+                    onChange={(e) => changePhone(e.target.value)}
                     placeholder={tw('phone_field.placeholder_local', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
                     aria-label={t('auth.phone_label')}
-                    aria-describedby="verify-phone-hint"
+                    aria-describedby={hasOwnCountryCode(phone) ? 'verify-phone-hint' : undefined}
                     className="input-base"
                     autoFocus
                     style={{ flex: 1, minWidth: 0, fontSize: '1.125rem', letterSpacing: '0.05em' }}
                   />
                 </div>
-                <p id="verify-phone-hint" style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0' }}>
-                  {t('auth.cuban_mobile_only_verify')}
-                </p>
+                {hasOwnCountryCode(phone) && (
+                  <p id="verify-phone-hint" style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0' }}>
+                    {t('auth.phone_abroad_hint')}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => changePhone(hasOwnCountryCode(phone) ? '' : '+')}
+                  style={{ background: 'none', border: 'none', padding: '0.5rem 0', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem', fontFamily: 'inherit' }}
+                >
+                  {t(hasOwnCountryCode(phone) ? 'auth.phone_use_cuban' : 'auth.phone_use_abroad')}
+                </button>
               </div>
             )}
             {error && <p role="alert" style={{ color: 'var(--error)', fontSize: '0.875rem', textAlign: 'center' }}>{error}</p>}
-            <button onClick={handleSendCode} disabled={loading} style={btnStyle(!loading)}>
-              {loading ? t('auth.sending', { defaultValue: 'Enviando...' }) : t('auth.send_code', { defaultValue: 'Enviar código' })}
+            {/* Off only while a 429 for this same number holds it. */}
+            <button onClick={handleSendCode} disabled={loading || sendHeld} style={btnStyle(!loading && !sendHeld)}>
+              {loading
+                ? t('auth.sending', { defaultValue: 'Enviando...' })
+                : sendHeld
+                  ? `${t('auth.send_code', { defaultValue: 'Enviar código' })} (${formatOtpCountdown(resendTimer)})`
+                  : t('auth.send_code', { defaultValue: 'Enviar código' })}
             </button>
+            {offerCode && (
+              <button
+                type="button"
+                onClick={() => { setStep('otp'); setError(null); }}
+                disabled={loading}
+                style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem', fontFamily: 'inherit' }}
+              >
+                {t('auth.have_code_enter_it')}
+              </button>
+            )}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -248,12 +343,12 @@ export default function VerifyPhonePage() {
               style={{ background: 'none', border: 'none', color: resendTimer > 0 ? 'var(--text-tertiary)' : 'var(--primary)', cursor: resendTimer > 0 ? 'default' : 'pointer', fontSize: '0.875rem' }}
             >
               {resendTimer > 0
-                ? `${t('auth.resend_code', { defaultValue: 'Reenviar código' })} (${resendTimer}s)`
+                ? `${t('auth.resend_code', { defaultValue: 'Reenviar código' })} (${formatOtpCountdown(resendTimer)})`
                 : t('auth.resend_code', { defaultValue: 'Reenviar código' })}
             </button>
             <button
               type="button"
-              onClick={() => { setStep('phone'); setOtp(''); setError(null); }}
+              onClick={() => { setStep('phone'); setOtp(''); setError(null); sendGate.edit(); }}
               style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem' }}
             >
               ← {t('auth.change_phone', { defaultValue: 'Cambiar número' })}

@@ -1294,8 +1294,7 @@
     "ride_not_found": "Ride not found"
   },
   "auth": {
-    "phone_placeholder_local": "5XXXXXXX or 6XXXXXXX",
-    "resend_code_countdown": "Resend code ({{seconds}}s)"
+    "phone_placeholder_local": "5XXXXXXX or 6XXXXXXX"
   },
   "block": {
     "this_user_in_sentence": "this user"

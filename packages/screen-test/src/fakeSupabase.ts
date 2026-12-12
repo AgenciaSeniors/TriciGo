@@ -68,10 +68,13 @@ export function smsPausedResponse(): Response {
   return json({ success: false, error: 'Login codes by SMS are paused', reason: 'sms_paused' }, { status: 503 });
 }
 
-/** A 429 as rateLimitResponse() builds it (supabase/functions/_shared/rate-limiter.ts). */
-export function rateLimitedResponse(retryAfterSec: number): Response {
+/**
+ * A 429 as rateLimitResponse() builds it (supabase/functions/_shared/rate-limiter.ts). With the
+ * reason 'foreign_daily_cap', the one of send-sms-otp when the day's codes for other countries ran out.
+ */
+export function rateLimitedResponse(retryAfterSec: number, reason?: string): Response {
   return json(
-    { error: 'Too many requests. Try again later.', retryAfterSec },
+    { error: 'Too many requests. Try again later.', reason, retryAfterSec },
     { status: 429, headers: { 'Retry-After': String(retryAfterSec), 'Access-Control-Expose-Headers': 'Retry-After' } },
   );
 }

@@ -287,11 +287,53 @@ describe('send-sms-otp per-number budget', () => {
     expect(limiter.counts.get(`otp-send-lock:${foreign}`) ?? 0).toBe(0);
   });
 
+  it('says it is the day cap for other countries, and only then', async () => {
+    fill('send-sms-otp:foreign:');
+    const capped = await send('+12025550199');
+    expect(capped.status).toBe(429);
+    expect(capped.headers.get('Retry-After')).toBe('3600');
+    expect(await capped.json()).toEqual({
+      error: 'Too many requests. Try again later.', reason: 'foreign_daily_cap', retryAfterSec: 3600,
+    });
+    expect(d7.sendSmsViaD7).not.toHaveBeenCalled();
+
+    // A Cuban number does not touch that budget, and its own limits carry no reason.
+    expect((await send()).status).toBe(200);
+    fill('send-sms-otp:phone:');
+    const own = await send('+12025550198');
+    expect(own.status).toBe(429);
+    expect(await own.json()).not.toHaveProperty('reason');
+  });
+
   it('gives back the cooldown lock when the 10-minute budget is used up', async () => {
     fill('send-sms-otp:phone:');
     const res = await send();
     expect(res.status).toBe(429);
     expect(limiter.counts.get(LOCK_KEY) ?? 0).toBe(0);
+  });
+});
+
+describe('send-sms-otp numbers from other countries (TG-130)', () => {
+  const texted = () => d7.sendSmsViaD7.mock.calls.map(([phone]) => phone);
+
+  it.each([
+    ['+34 612.345-678', '+34612345678'],
+    ['+1 (202) 555-0199', '+12025550199'],
+    ['+61 412 345 678', '+61412345678'],
+    // A Cuban number is the same one however it is written.
+    ['50000007', '+5350000007'],
+    ['53 5000 0007', '+5350000007'],
+    ['+53 5000 0007', '+5350000007'],
+  ])('%s is texted at %s, and the code is stored for that number', async (typed, e164) => {
+    expect((await send(typed)).status).toBe(200);
+    expect(texted()).toEqual([e164]);
+    expect(db.inserted).toEqual([expect.objectContaining({ phone: e164 })]);
+  });
+
+  it.each(['+500 51234', '+682 51234', '+51234567'])('never texts a Cuban mobile for %s: it gets no code', async (typed) => {
+    expect((await send(typed)).status).toBe(400);
+    expect(texted()).toEqual([]);
+    expect(db.inserted).toEqual([]);
   });
 });
 

@@ -35,7 +35,7 @@ describe('passenger app translation keys (TG-92)', () => {
     expect(uses).toContainEqual(expect.objectContaining({ file: 'app/support.tsx', ns: 'common', key: 'support.title' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'app/support.tsx', ns: 'common', key: 'support.faq_q1' }));
     // A key picked with ?:, a call outside a component and a @tricigo/ui screen.
-    expect(uses).toContainEqual(expect.objectContaining({ file: 'app/(auth)/login.tsx', key: 'auth.otp_rate_limited_wait_hours' }));
+    expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/otpWaitText.ts', ns: 'common', key: 'auth.otp_rate_limited_wait_hours' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/authLink.ts', ns: 'common', key: 'auth.link_signin_body' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'packages/ui/src/fleet/FleetDashboard.tsx', ns: 'driver' }));
   });
