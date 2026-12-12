@@ -289,6 +289,23 @@ describe('Editar vehículo', () => {
     expect(recovery.pending).toBeNull();
   });
 
+  it('keeps the recovered photo when its screen goes away while the photo is compressed', async () => {
+    recovery.pending = { flow: 'edit-vehicle-photo', meta: { index: '0', target: MOTO.id }, uri: 'file:///moto.jpg' };
+    const release = holdCompression('file:///moto.jpg');
+    const photo = () => document.body.querySelector('img[src="file:///moto.jpg"], [style*="moto.jpg"]');
+    const first = await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.vehicle_color')).value).toBe('Rojo'));
+    await waitFor(() => expect(recovery.pending).toBeNull());
+    await first.unmount();
+    expect(recovery.pending).toEqual({ flow: 'edit-vehicle-photo', meta: { index: '0', target: MOTO.id }, uri: 'file:///moto.jpg' });
+
+    await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.vehicle_color')).value).toBe('Rojo'));
+    release();
+    await waitFor(() => expect(photo()).not.toBeNull());
+    expect(recovery.pending).toBeNull();
+  });
+
   it('waits for a photo still being recovered: the vehicle is not saved before it is uploaded', async () => {
     recovery.pending = { flow: 'edit-vehicle-photo', meta: { index: '0', target: MOTO.id }, uri: 'file:///recovered.jpg' };
     const release = holdRecovery();

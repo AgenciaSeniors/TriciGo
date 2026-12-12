@@ -7,7 +7,12 @@ import { isUnreadablePickedPhoto } from '@tricigo/utils';
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { newUuid } from '@/lib/device';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
-import { launchPickerWithRecovery, consumeRecoveredPickerAsset, restoreRecoveredPickerAsset } from '@/lib/cameraRecovery';
+import {
+  launchPickerWithRecovery,
+  consumeRecoveredPickerAsset,
+  restoreRecoveredPickerAsset,
+  type RecoveredPickerAsset,
+} from '@/lib/cameraRecovery';
 
 /** A photo the driver attaches before saving: picked (uri), then uploaded. */
 export interface PhotoSlot {
@@ -104,23 +109,36 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[], t
   // the slots, put the photo back in its slot. consumeRecoveredPickerAsset is
   // one-shot, so a re-run of this effect does nothing.
   // The read counts as a photo being chosen, so a save started meanwhile waits for it.
-  // A screen that goes away while the read is pending does not take the photo (the match says no),
-  // and gives it back if it took it already: the next screen of its vehicle gets it.
+  // A screen that goes away before the photo is in its slot (while the read is pending, or while
+  // the photo is compressed) does not keep it: the match says no while the read is pending, and a
+  // photo already taken is given back, so the next screen of its vehicle gets it.
   useEffect(() => {
     if (target === null) return;
     let cancelled = false;
+    let holding: RecoveredPickerAsset | null = null;
     const matches = (meta: Record<string, string>) => !cancelled && (target === undefined || meta.target === target);
-    void track(consumeRecoveredPickerAsset(flow, matches).then((rec) => {
-      if (!rec) return undefined;
+    void track(consumeRecoveredPickerAsset(flow, matches).then(async (rec) => {
+      if (!rec) return;
       if (cancelled) {
         restoreRecoveredPickerAsset(flow, rec);
-        return undefined;
+        return;
       }
       const index = Number.parseInt(rec.meta.index ?? '', 10);
-      if (!Number.isInteger(index) || index < 0 || index >= current.current.length) return undefined;
-      return applyPickedPhoto(index, rec.asset);
+      if (!Number.isInteger(index) || index < 0 || index >= current.current.length) return;
+      holding = rec;
+      try {
+        await applyPickedPhoto(index, rec.asset);
+      } finally {
+        // In its slot (or the compression failed, as for any photo): this screen is done with it.
+        // Gone meanwhile: the cleanup already gave it back.
+        holding = null;
+      }
     }));
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (holding) restoreRecoveredPickerAsset(flow, holding);
+      holding = null;
+    };
   }, [applyPickedPhoto, flow, target, track]);
 
   // The camera instead of the gallery: on many Android phones the gallery is
