@@ -318,6 +318,7 @@
     "hide_preferences": "Hide preferences",
     "waiting_passenger": "Waiting",
     "wait_free": "Free",
+    "wait_starts_at": "The wait counts from {{time}}",
     "wait_charging": "Charging",
     "view_full_route": "View full route",
     "hide_route": "Hide route",

@@ -146,11 +146,13 @@ export function pricedStops(draft: Pick<RideRequestDraft, 'waypoints'>): GeoPoin
   return draft.waypoints.flatMap((w) => (w.location && w.address !== '' ? [w.location] : []));
 }
 
-/** The trip a price belongs to: pickup, stops and destination. Same text, same trip. */
-export function fareRouteOf(draft: Pick<RideRequestDraft, 'pickup' | 'dropoff' | 'waypoints'>): string {
-  return [draft.pickup?.location, ...pricedStops(draft), draft.dropoff?.location]
+/** The trip a price belongs to: pickup, stops, destination and, for a ride booked for later, its
+ *  hour (each time band has its price, TG-90). Same text, same trip. */
+export function fareRouteOf(draft: Pick<RideRequestDraft, 'pickup' | 'dropoff' | 'waypoints' | 'scheduledAt'>): string {
+  const route = [draft.pickup?.location, ...pricedStops(draft), draft.dropoff?.location]
     .map((p) => (p ? `${p.latitude},${p.longitude}` : ''))
     .join('|');
+  return draft.scheduledAt ? `${route}@${draft.scheduledAt.getTime()}` : route;
 }
 
 /** No price, neither shown nor on its way. */
@@ -164,7 +166,7 @@ const NO_FARES = {
 
 /**
  * A draft whose trip may have changed. A price never outlives the trip it was
- * computed for (TG-79): another pickup, stop or destination drops every
+ * computed for (TG-79): another pickup, stop, destination or hour drops every
  * vehicle's price in the same update, so none of them can be requested.
  */
 function withTrip(s: RideState, draft: RideRequestDraft): Partial<RideState> {
@@ -423,8 +425,7 @@ export const useRideStore = create<RideState>((set, get) => {
         : { defaultPaymentMethod, draft: { ...s.draft, paymentMethod: defaultPaymentMethod } };
     }),
 
-  setScheduledAt: (scheduledAt) =>
-    set((s) => ({ draft: { ...s.draft, scheduledAt } })),
+  setScheduledAt: (scheduledAt) => set((s) => withTrip(s, { ...s.draft, scheduledAt })),
 
   setActiveRide: (activeRide) => {
     if (get().activeRide?.id !== activeRide?.id) splitReader.invalidate();

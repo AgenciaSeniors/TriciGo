@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -15,6 +15,8 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { TipFlow } from '@/components/TipFlow';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { ScheduledRideCard } from '@/components/ScheduledRideCard';
+import { isWaitingForItsTime } from '@tricigo/utils';
 
 // Static route map for the historical detail — reuse TrackingMap with no driver
 // props (parity con el mapa del detalle de viaje móvil). ssr:false (Leaflet/Mapbox).
@@ -110,22 +112,26 @@ export default function RideDetailPage() {
   // ── Load ride (extracted as a memoized fn so the TipFlow can call
   // it after a tip is submitted to refresh the receipt with the new
   // tip_amount). ──
+  const lastRead = useRef(0);
   const loadRide = useCallback(async () => {
     if (!userId || !rideId) return;
+    const read = ++lastRead.current;
     setLoading(true);
     setError(null);
     try {
       const data = await rideService.getRideWithDriver(rideId);
+      if (read !== lastRead.current) return;
       if (!data) {
         setError('Viaje no encontrado');
       } else {
         setRide(data);
       }
     } catch (err) {
+      if (read !== lastRead.current) return;
       console.error('Failed to load ride:', err);
       setError('Error al cargar el viaje');
     } finally {
-      setLoading(false);
+      if (read === lastRead.current) setLoading(false);
     }
   }, [userId, rideId]);
 
@@ -133,17 +139,19 @@ export default function RideDetailPage() {
     loadRide();
   }, [loadRide]);
 
+  // Read again what is on screen, without emptying it: a failure keeps it, and
+  // only the last read counts (an older one would bring back a canceled ride).
+  const refreshRide = useCallback(() => {
+    if (!rideId) return;
+    const read = ++lastRead.current;
+    rideService.getRideWithDriver(rideId)
+      .then((data) => { if (data && read === lastRead.current) setRide(data); })
+      .catch(() => { /* the next read */ });
+  }, [rideId]);
+
   // Who drove is a read of its own. When it fails, the rating and the driver's
   // card are missing: read it again when the connection or the tab comes back.
-  const driverMissing = ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id;
-  useReadAgain(() => {
-    if (!rideId) return;
-    rideService.getRideWithDriver(rideId)
-      .then((data) => {
-        if (data?.driver_user_id) setRide((held) => (held?.driver_user_id ? held : data));
-      })
-      .catch(() => { /* the next time it comes back */ });
-  }, driverMissing);
+  useReadAgain(refreshRide, ride?.status === 'completed' && !!ride.driver_id && !ride.driver_user_id);
 
   // Fetch delivery details for cargo rides (parity con el bloque cargo del detalle móvil).
   useEffect(() => {
@@ -293,7 +301,9 @@ export default function RideDetailPage() {
 
         {/* Ride detail */}
         {!loading && ride && (() => {
-          const statusInfo = STATUS_CONFIG[ride.status] ?? { label: ride.status, bg: 'var(--bg-hover)', color: 'var(--text-secondary)' };
+          const statusInfo = isWaitingForItsTime(ride)
+            ? { ...STATUS_CONFIG.searching!, label: t('ride.scheduled_for', { defaultValue: 'Programado' }) }
+            : STATUS_CONFIG[ride.status] ?? { label: ride.status, bg: 'var(--bg-hover)', color: 'var(--text-secondary)' };
           const charge = rideCharge(ride);
           const isCharged = charge.kind === 'charged';
 
@@ -311,6 +321,8 @@ export default function RideDetailPage() {
                   {SERVICE_LABELS[ride.service_type] ?? ride.service_type}
                 </span>
               </div>
+
+              <ScheduledRideCard ride={ride} onRefresh={refreshRide} />
 
               {/* Addresses */}
               <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>

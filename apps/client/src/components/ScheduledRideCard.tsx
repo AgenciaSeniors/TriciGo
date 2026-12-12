@@ -1,0 +1,114 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
+import Toast from 'react-native-toast-message';
+import { Card } from '@tricigo/ui/Card';
+import { Text } from '@tricigo/ui/Text';
+import { Button } from '@tricigo/ui/Button';
+import { useTranslation } from '@tricigo/i18n';
+import { serverNowMs } from '@tricigo/api';
+import { rideService } from '@tricigo/api/services/ride';
+import {
+  formatScheduledAt, isScheduledRideLive, isWaitingForItsTime, logger, scheduledRideMayMove, trackEvent,
+  SCHEDULED_DETAIL_REFRESH_MS,
+} from '@tricigo/utils';
+import type { Ride } from '@tricigo/types';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+
+/**
+ * On the detail of a ride booked for later (TG-86): its hour and the way to cancel it for free, until
+ * its search opens. From then on it can have a driver, and canceling can cost stars: the home screen,
+ * which shows the active ride, says so and cancels it. `onRefresh` reads the ride again.
+ */
+export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: () => void }) {
+  const { t, i18n } = useTranslation('common');
+  const [canceling, setCanceling] = useState(false);
+  // The server found a driver on it: true even if the read that follows fails.
+  const [taken, setTaken] = useState(false);
+  const waiting = isWaitingForItsTime(ride);
+  const live = isScheduledRideLive(ride);
+
+  // Not on mount: the detail has just read it.
+  const mounted = useRef(false);
+  useRefreshOnFocus(useCallback(() => {
+    if (mounted.current && (waiting || live)) onRefresh();
+    mounted.current = true;
+  }, [waiting, live, onRefresh]));
+  useEffect(() => {
+    if (!waiting && !live) return;
+    const timer = setInterval(() => {
+      if (scheduledRideMayMove(ride, serverNowMs())) onRefresh();
+    }, SCHEDULED_DETAIL_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [ride, waiting, live, onRefresh]);
+
+  const cancel = async () => {
+    setCanceling(true);
+    try {
+      await rideService.cancelScheduledRide(ride.id);
+      trackEvent('ride_canceled', { ride_id: ride.id, reason: 'rider_canceled' });
+      Toast.show({ type: 'success', text1: t('schedule.canceled', { defaultValue: 'Viaje cancelado' }) });
+      onRefresh();
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      if (code === 'RIDE_CHANGED') setTaken(true);
+      // Closed already (support, or another phone): the detail says how it ended.
+      if (code === 'RIDE_CHANGED' || code === 'RIDE_ALREADY_CLOSED') {
+        onRefresh();
+        return;
+      }
+      logger.warn('Could not cancel a scheduled ride', { rideId: ride.id, error: String(err) });
+      Toast.show({
+        type: 'error',
+        text1: t('schedule.cancel_failed', { defaultValue: 'No pudimos cancelar el viaje. Revisa tu conexión e inténtalo de nuevo.' }),
+      });
+    } finally {
+      setCanceling(false);
+    }
+  };
+
+  if (live || (waiting && taken)) {
+    const searching = live && ride.status === 'searching';
+    return (
+      <Card variant="outlined" padding="md" className="mb-4">
+        <Text variant="bodySmall" className="mb-3">
+          {searching
+            ? t('schedule.live_searching', { defaultValue: 'Ya estamos buscando conductor para tu viaje.' })
+            : taken
+              ? t('schedule.cancel_refused', { defaultValue: 'No cancelamos nada: un conductor ya tomó tu viaje. Ábrelo para verlo o cancelarlo.' })
+              : t('schedule.live_taken', { defaultValue: 'Un conductor ya tomó tu viaje.' })}
+        </Text>
+        <Button title={t('schedule.open_live', { defaultValue: 'Ver viaje' })} fullWidth onPress={() => router.push('/(tabs)')} />
+      </Card>
+    );
+  }
+  if (!waiting || !ride.scheduled_at) return null;
+
+  return (
+    <Card variant="outlined" padding="md" className="mb-4">
+      <Text variant="label">{t('schedule.done_title', { defaultValue: 'Viaje programado' })}</Text>
+      <Text variant="bodySmall" color="secondary" className="mt-1 mb-3">
+        {t('schedule.detail_body', {
+          when: formatScheduledAt(ride.scheduled_at, i18n.language),
+          defaultValue: '{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.',
+        })}
+      </Text>
+      <Button
+        title={t('schedule.cancel', { defaultValue: 'Cancelar viaje' })}
+        variant="outline"
+        fullWidth
+        loading={canceling}
+        onPress={() =>
+          Alert.alert(
+            t('schedule.cancel', { defaultValue: 'Cancelar viaje' }),
+            t('schedule.cancel_ask', { defaultValue: '¿Cancelar este viaje programado? Es gratis.' }),
+            [
+              { text: t('schedule.cancel_keep', { defaultValue: 'No, dejarlo' }), style: 'cancel' },
+              { text: t('schedule.cancel', { defaultValue: 'Cancelar viaje' }), style: 'destructive', onPress: () => { void cancel(); } },
+            ],
+          )
+        }
+      />
+    </Card>
+  );
+}

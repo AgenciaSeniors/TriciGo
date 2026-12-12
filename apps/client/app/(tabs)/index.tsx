@@ -101,6 +101,8 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
+import { ScheduleRideRow } from '@/components/ScheduleRideRow';
+import { defaultScheduleAt, formatScheduledAt, scheduleFromField, scheduleLimits, scheduleProblem, scheduleToField, SCHEDULE_PROBLEM_TEXT } from '@tricigo/utils';
 import { getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
@@ -713,17 +715,35 @@ function WebHomeScreen() {
   const [promoCode, setPromoCode] = useState('');
   const [promoResult, setPromoResult] = useState<{ valid: boolean; discount: number; promoId?: string; error?: string } | null>(null);
   const [promoValidating, setPromoValidating] = useState(false);
+  // A discount is for the code, the hour and the price it was asked for. When one
+  // of them changes it goes, and so does the answer still on its way: it used to
+  // land afterwards and bring back the discount of the previous hour (TG-90).
+  const promoReqRef = useRef(0);
+  const dropPromo = useCallback(() => {
+    promoReqRef.current++;
+    setPromoResult(null);
+    setPromoValidating(false);
+  }, []);
 
   // PASS #3 PROMO-STALE (web): clear a validated promo when the service type
   // changes — the discount was validated against the previous service's fare,
   // so leaving it would show a stale (possibly free-looking) price.
   useEffect(() => {
-    setPromoResult(null);
-  }, [serviceType]);
+    dropPromo();
+  }, [serviceType, dropPromo]);
 
   // Schedule
   const [isScheduled, setIsScheduled] = useState(false);
   const [scheduleDate, setScheduleDate] = useState('');
+  // The field is Cuba's clock, not the browser's (TG-90).
+  const scheduledIso = isScheduled ? scheduleFromField(scheduleDate)?.toISOString() : undefined;
+  const scheduledIsoRef = useRef(scheduledIso);
+  scheduledIsoRef.current = scheduledIso;
+  // Another hour, another price: a discount computed on the previous one goes.
+  useEffect(() => {
+    dropPromo();
+  }, [scheduledIso, dropPromo]);
+  const scheduledRidesEnabled = useFeatureFlag('scheduled_rides_enabled');
 
   // Delivery details
   const [deliveryName, setDeliveryName] = useState('');
@@ -753,6 +773,16 @@ function WebHomeScreen() {
   // A delivery reads its own copy of the vehicle's quote, without the zone minimum (00725).
   const selectedEstimate = serviceType === 'mensajeria' ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[serviceType];
   const hasBothLocations = !!(pickup && dropoff);
+
+  // Another price for any other reason (the route, the delivery vehicle, a new
+  // tariff) drops it too. No price while it is asked again is not another price.
+  const promoFareCup: number | undefined = selectedEstimate?.estimated_fare_cup;
+  const promoFareRef = useRef(promoFareCup);
+  useEffect(() => {
+    if (promoFareCup == null || promoFareCup === promoFareRef.current) return;
+    promoFareRef.current = promoFareCup;
+    dropPromo();
+  }, [promoFareCup, dropPromo]);
 
   // Partner-place discount for this destination (00559). Display only: the
   // charged amount is recomputed server-side from the ride's dropoff, so
@@ -891,6 +921,7 @@ function WebHomeScreen() {
             dropoff_lat: dropoff.latitude,
             dropoff_lng: dropoff.longitude,
             service_type: st,
+            scheduled_at: scheduledIso,
           }),
         ),
       );
@@ -903,11 +934,13 @@ function WebHomeScreen() {
         if (!r) { estimates[st] = null; return; }
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
       });
-      setAllEstimates(estimates);
+      // Another hour was chosen meanwhile: these are the prices of the old one.
+      // An empty set asks again (the effect on allEstimates below).
+      setAllEstimates(scheduledIsoRef.current === scheduledIso ? estimates : {});
     } catch { /* silent */ } finally {
       setEstimateLoading(false);
     }
-  }, [pickup, dropoff, estimateLoading]);
+  }, [pickup, dropoff, estimateLoading, scheduledIso]);
 
   useEffect(() => {
     if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) {
@@ -941,6 +974,7 @@ function WebHomeScreen() {
   const handleApplyPromo = async () => {
     const code = promoCode.trim();
     if (!code || !selectedEstimate) return;
+    const req = ++promoReqRef.current;
     setPromoValidating(true);
     setPromoResult(null);
     try {
@@ -949,6 +983,7 @@ function WebHomeScreen() {
         userId: user?.id || '',
         fareAmount: selectedEstimate.estimated_fare_cup,
       });
+      if (req !== promoReqRef.current) return;
       if (result.valid && result.promotion) {
         setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount });
       } else {
@@ -963,9 +998,9 @@ function WebHomeScreen() {
         setPromoResult({ valid: false, discount: 0, error: msgs[result.error || 'invalid'] || t('ride.promo_error_invalid', { defaultValue: 'Código no válido' }) });
       }
     } catch {
-      setPromoResult({ valid: false, discount: 0, error: 'Error al validar código' });
+      if (req === promoReqRef.current) setPromoResult({ valid: false, discount: 0, error: 'Error al validar código' });
     } finally {
-      setPromoValidating(false);
+      if (req === promoReqRef.current) setPromoValidating(false);
     }
   };
 
@@ -992,6 +1027,10 @@ function WebHomeScreen() {
       if (!deliveryName.trim()) { setError('Ingresa el nombre del destinatario'); return; }
       if (!deliveryPhone.trim() || !/^\+?[\d\s-]{6,}$/.test(deliveryPhone.trim())) { setError('Ingresa un teléfono válido'); return; }
     }
+    if (isScheduled) {
+      const problem = scheduleProblem(scheduleFromField(scheduleDate), serverNowMs());
+      if (problem) { setError(t(`common:schedule.${problem}`, { defaultValue: SCHEDULE_PROBLEM_TEXT[problem] })); return; }
+    }
     setIsRequesting(true);
     setError(null);
     try {
@@ -1005,6 +1044,7 @@ function WebHomeScreen() {
           pickup_lng: pickup.longitude,
           dropoff_lat: dropoff.latitude,
           dropoff_lng: dropoff.longitude,
+          scheduled_at: scheduledIso,
         });
         setAllEstimates((prev) => ({ ...prev, [activeSlug]: reEstimated }));
         freshEstimate = estimateForRideMode(reEstimated, serviceType === 'mensajeria') ?? reEstimated;
@@ -1052,7 +1092,7 @@ function WebHomeScreen() {
         min_fare_cup: freshEstimate.min_fare_cup,
         surge_multiplier: freshEstimate.surge_multiplier,
         pricing_rule_id: freshEstimate.pricing_rule_id || undefined,
-        ...(isScheduled && scheduleDate && { scheduled_at: new Date(scheduleDate).toISOString() }),
+        ...(scheduledIso && { scheduled_at: scheduledIso }),
         ...(promoResult?.valid && promoResult.promoId && { promo_code_id: promoResult.promoId, discount_amount_cup: promoResult.discount }),
         ...(serviceType === 'mensajeria' && {
           ride_mode: 'cargo' as const,
@@ -1067,6 +1107,13 @@ function WebHomeScreen() {
           },
         }),
       });
+      // A ride for later is in "Viajes" until its search opens (TG-86).
+      if (scheduledIso) {
+        setIsScheduled(false);
+        setScheduleDate('');
+        router.push('/(tabs)/rides');
+        return;
+      }
       // Store the ride and subscribe to realtime updates so status changes propagate
       useRideStore.getState().setActiveRide(ride);
       useRideStore.getState().setFlowStep('searching');
@@ -1657,7 +1704,7 @@ function WebHomeScreen() {
                 <input
                   type="text"
                   value={promoCode}
-                  onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); setPromoResult(null); }}
+                  onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); dropPromo(); }}
                   placeholder="Ingresa un código"
                   disabled={promoResult?.valid === true}
                   style={{
@@ -1668,7 +1715,7 @@ function WebHomeScreen() {
                   }}
                 />
                 {promoResult?.valid ? (
-                  <button type="button" onClick={() => { setPromoCode(''); setPromoResult(null); }}
+                  <button type="button" onClick={() => { setPromoCode(''); dropPromo(); }}
                     style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${c.border}`, background: c.panel, fontSize: 13, cursor: 'pointer', color: c.textMuted }}>
                     Quitar
                   </button>
@@ -1709,21 +1756,23 @@ function WebHomeScreen() {
             </div>
 
             {/* ═══ Schedule toggle ═══ */}
-            <div style={{ marginBottom: 16 }}>
+            {scheduledRidesEnabled && <div style={{ marginBottom: 16 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                <input type="checkbox" checked={isScheduled} onChange={(e) => { setIsScheduled(e.target.checked); if (!e.target.checked) setScheduleDate(''); }} />
-                <span style={{ fontSize: 13, fontWeight: 600, color: c.text }}>Programar viaje</span>
+                <input type="checkbox" checked={isScheduled} onChange={(e) => { setAllEstimates({}); setIsScheduled(e.target.checked); setScheduleDate(e.target.checked ? scheduleToField(defaultScheduleAt(serverNowMs())) : ''); }} />
+                <span style={{ fontSize: 13, fontWeight: 600, color: c.text }}>{t('common:schedule.toggle', { defaultValue: 'Programar viaje' })}{isScheduled ? ` (${t('common:schedule.cuba_time', { defaultValue: 'Hora de Cuba' })})` : ''}</span>
               </label>
               {isScheduled && (
                 <input
                   type="datetime-local"
                   value={scheduleDate}
-                  onChange={(e) => setScheduleDate(e.target.value)}
-                  min={new Date().toISOString().slice(0, 16)}
+                  aria-label={t('common:schedule.toggle_hint', { defaultValue: 'Elige el día y la hora de la recogida' })}
+                  onChange={(e) => { setAllEstimates({}); setScheduleDate(e.target.value); }}
+                  min={scheduleToField(scheduleLimits(serverNowMs()).min)}
+                  max={scheduleToField(scheduleLimits(serverNowMs()).max)}
                   style={{ width: '100%', marginTop: 8, padding: '8px 10px', borderRadius: 8, border: `1px solid ${c.border}`, fontSize: 13, boxSizing: 'border-box', background: c.inputBg, color: c.text, colorScheme: isDark ? 'dark' : 'light' }}
                 />
               )}
-            </div>
+            </div>}
 
             {/* Error */}
             {error && (
@@ -3303,6 +3352,7 @@ function SelectingView({ openPicker }: {
     setShareRide,
     setCorporateAccount,
     setWalletRatio,
+    setScheduledAt,
     setFlowStep,
     resetDraft,
     addWaypoint,
@@ -3317,6 +3367,7 @@ function SelectingView({ openPicker }: {
     fareEstimate,
   } = useRideStore();
   const isFareEstimating = useRideStore(isSelectedFarePending);
+  const scheduledRidesEnabled = useFeatureFlag('scheduled_rides_enabled');
   const { requestEstimate, refreshEstimate, confirmRide, validatePromo, validatingPromo } = useRideActions();
   const { card: motoCard, setWaitlist: setMotoWaitlist } = useMotoDeportivaStatus(true);
   // "Avísame": ask for push permission only while it is still undetermined
@@ -3811,7 +3862,7 @@ function SelectingView({ openPicker }: {
       requestEstimate();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, waypointLocationKey]);
+  }, [draft.pickup?.location?.latitude, draft.pickup?.location?.longitude, draft.dropoff?.location?.latitude, draft.dropoff?.location?.longitude, waypointLocationKey, draft.scheduledAt?.getTime()]);
 
   // BUG-223: auto-refresh fare estimate every 60s while the user is still
   // selecting a service. Surge multiplier and time-of-day rules can change
@@ -4586,6 +4637,9 @@ function SelectingView({ openPicker }: {
               </View>
             )}
 
+            {/* TG-86: a ride for later. The hour changes the price (its time band). */}
+            {scheduledRidesEnabled && <ScheduleRideRow value={draft.scheduledAt} onChange={setScheduledAt} />}
+
             {/* Payment method selector */}
             <Text variant="caption" color="secondary" style={{ marginBottom: 8, fontWeight: '600' }}>{t('ride.payment_method', { defaultValue: 'Método de pago' })}</Text>
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
@@ -4755,7 +4809,7 @@ function SelectingView({ openPicker }: {
                   : ctaState.kind === 'no_price'
                     ? t('ride.no_price', { defaultValue: 'No pudimos calcular la tarifa' })
                     : selectedEstimate
-                      ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
+                      ? `${isDelivery ? t('ride.request_delivery', { defaultValue: 'Solicitar envío' }) : `${draft.scheduledAt ? t('common:schedule.confirm', { defaultValue: 'Programar' }) : t('ride.request', { defaultValue: 'Solicitar' })} ${t(`service_type.${draft.serviceType}` as const, { defaultValue: SERVICE_META[draft.serviceType]?.label ?? draft.serviceType })}`} · ${formatFare(netCup, netTrc)}`
                       : t('ride.select_locations', { defaultValue: 'Selecciona recogida y destino' })
             }
             size="lg"
@@ -4776,7 +4830,7 @@ function SelectingView({ openPicker }: {
 // ── Reviewing View (BottomSheet) ───────────────────────────
 
 function ReviewingView() {
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const { isTablet } = useResponsive();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
@@ -5174,7 +5228,7 @@ function ReviewingView() {
                 <Ionicons name="calendar-outline" size={16} color={colors.brand.orange} />
                 <Text variant="bodySmall" color="accent" className="ml-2">
                   {t('ride.scheduled_for', { defaultValue: 'Programado' })}:{' '}
-                  {draft.scheduledAt.toLocaleDateString('es-CU', { day: 'numeric', month: 'short' })} — {draft.scheduledAt.toLocaleTimeString('es-CU', { hour: '2-digit', minute: '2-digit' })}
+                  {formatScheduledAt(draft.scheduledAt, i18n.language)} ({t('common:schedule.cuba_time', { defaultValue: 'Hora de Cuba' })})
                 </Text>
               </View>
             )}

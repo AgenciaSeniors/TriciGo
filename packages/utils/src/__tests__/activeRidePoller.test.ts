@@ -241,6 +241,13 @@ describe('isLiveActiveRide', () => {
     )).toBe(false);
   });
 
+  it('a scheduled ride whose search the server opened before its hour is (00739)', () => {
+    expect(isLiveActiveRide(
+      ride({ status: 'searching', is_scheduled: true, scheduled_at: '2026-11-16T16:04:00Z', scheduled_notified: true }),
+      NOW,
+    )).toBe(true);
+  });
+
   it('a scheduled ride whose time has come, or that a driver took, is', () => {
     expect(isLiveActiveRide(
       ride({ status: 'searching', is_scheduled: true, scheduled_at: '2026-11-16T15:40:00Z' }),

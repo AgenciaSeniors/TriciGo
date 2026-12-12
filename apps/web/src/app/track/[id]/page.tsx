@@ -6,7 +6,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, rideCharge, riderChargedTotal, searchElapsedSeconds, searchStartedAtMs, shouldOfferMotoFallback } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -945,10 +945,7 @@ export default function TrackRidePage() {
           {ride.status === 'searching' && userId === ride.customer_id && shouldOfferMotoFallback({
             serviceType: ride.service_type,
             status: ride.status,
-            elapsedSeconds: Math.max(0, (nowMs - Math.max(
-              new Date(ride.created_at).getTime(),
-              ride.scheduled_at ? new Date(ride.scheduled_at).getTime() : 0,
-            )) / 1000),
+            elapsedSeconds: searchElapsedSeconds(ride, nowMs) ?? 0,
           }) && (
             <div className="track-card" style={{ border: '1px solid var(--border)' }}>
               <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
@@ -1001,10 +998,7 @@ export default function TrackRidePage() {
               rideId={ride.id}
               pickupAddress={ride.pickup_address ?? null}
               dropoffAddress={ride.dropoff_address ?? null}
-              startedAtMs={Math.max(
-                new Date(ride.created_at).getTime(),
-                ride.scheduled_at ? new Date(ride.scheduled_at).getTime() : 0,
-              )}
+              startedAtMs={searchStartedAtMs(ride) ?? Number.NaN}
               sharedRide={!!ride.shared_ride}
               onChanged={fetchRide}
             />

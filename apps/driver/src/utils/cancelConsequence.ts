@@ -78,13 +78,15 @@ export function cancelConsequence(
 export const NO_SHOW_WAIT_MINUTES = 5;
 
 /**
- * Whether the trip screen shows the no-show button. `serverNow` is the server's clock
- * (serverNowMs): the arrival time is the server's, and a phone that runs an hour ahead would show
- * the button at once, for a no-show the server does not take yet.
+ * Whether the trip screen shows the no-show button. `waitStartedAt` is when the wait starts as the
+ * server counts it (waitStartsAt, 00740): the arrival, or the agreed hour of a scheduled ride the
+ * driver reached early. `serverNow` is the server's clock (serverNowMs): the times are the server's,
+ * and a phone that runs an hour ahead would show the button at once, for a no-show the server does
+ * not take yet.
  */
-export function noShowButtonVisible(status: string, arrivedAt: string | null | undefined, serverNow: number): boolean {
-  if (status !== 'arrived_at_pickup' || !arrivedAt) return false;
-  const at = Date.parse(arrivedAt);
+export function noShowButtonVisible(status: string, waitStartedAt: string | null | undefined, serverNow: number): boolean {
+  if (status !== 'arrived_at_pickup' || !waitStartedAt) return false;
+  const at = Date.parse(waitStartedAt);
   return Number.isFinite(at) && serverNow - at >= NO_SHOW_WAIT_MINUTES * 60_000;
 }
 

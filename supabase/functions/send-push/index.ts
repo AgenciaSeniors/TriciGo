@@ -40,6 +40,8 @@ interface PushRequest {
   body: string;
   data?: Record<string, string>;
   category?: string;
+  /** Server calls only (00739): the caller already wrote the inbox row, so a retry never adds another. */
+  push_only?: boolean;
 }
 
 // Curated list of valid notification categories. Kept in sync with
@@ -296,8 +298,9 @@ Deno.serve(async (req) => {
       serviceRoleKey,
     );
 
-    const { user_id, user_ids, title, body, data: requestData, category } =
+    const { user_id, user_ids, title, body, data: requestData, category, push_only } =
       (await req.json()) as PushRequest;
+    const writeInbox = !(isInternalCall && push_only === true);
 
     // Support both single user_id and batch user_ids
     const targetIds: string[] = user_ids?.length
@@ -426,7 +429,7 @@ Deno.serve(async (req) => {
 
     if (tokens.length === 0) {
       // Still persist to inbox even if no push tokens (user can see in-app)
-      try {
+      if (writeInbox) try {
         const inboxData = {
           ...(data ?? {}),
           ...(category ? { type: category } : {}),
@@ -575,7 +578,7 @@ Deno.serve(async (req) => {
     }
 
     // Persist to in-app notification inbox for each delivered user
-    try {
+    if (writeInbox) try {
       const notifRows = deliverIds.map((uid: string) => ({
         user_id: uid,
         type: category ?? 'system',

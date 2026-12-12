@@ -54,21 +54,22 @@ describe('installServerClock (R9-04)', () => {
 });
 
 describe('getScheduledRides (R9-04)', () => {
-  it('asks for rides after the server time: a phone an hour ahead keeps the next hour', async () => {
+  it('asks whether the search opened, not what time it is: a phone an hour ahead keeps the next hour', async () => {
     const asked: Array<[string, unknown]> = [];
+    const byTime: string[] = [];
     const query: Record<string, unknown> = {
       select: () => query,
-      eq: () => query,
-      gt: (column: string, value: unknown) => { asked.push([column, value]); return query; },
+      eq: (column: string, value: unknown) => { asked.push([column, value]); return query; },
       order: () => Promise.resolve({ data: [], error: null }),
     };
+    for (const op of ['gt', 'gte', 'lt', 'lte']) query[op] = (column: string) => { byTime.push(column); return query; };
     setSupabaseClient({
       from: () => query,
       auth: { onAuthStateChange: () => undefined, getSession: async () => ({ data: { session: null }, error: null }) },
     } as never);
     noteServerDate(new Date(SERVER_MS).toUTCString(), PHONE_MS);
     await rideService.getScheduledRides('rider-1');
-    // The Date header has no milliseconds: the clock takes the middle of its second.
-    expect(asked).toEqual([['scheduled_at', new Date(SERVER_MS + 500).toISOString()]]);
+    expect(asked).toContainEqual(['scheduled_notified', false]);
+    expect(byTime).toEqual([]);
   });
 });

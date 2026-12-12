@@ -198,6 +198,32 @@ describe('send-push: internal calls', () => {
   });
 });
 
+// push_only (00739): the caller already wrote the inbox row, so a retry never adds another.
+const pushOnly = (headers: Record<string, string>) =>
+  handler(
+    new Request('https://example.supabase.co/functions/v1/send-push', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: TARGET, title: 'Hola', body: 'Cuerpo', category: 'ride', push_only: true }),
+    }),
+  );
+
+describe('send-push: push_only', () => {
+  it('from the server: the push goes out and the inbox is left alone, with and without a phone', async () => {
+    db.devices = [{ push_token: 'ExponentPushToken[a]', platform: 'ios' }];
+    expect((await pushOnly({ apikey: SERVICE_KEY })).status).toBe(200);
+    expect(fetchMock).toHaveBeenCalled();
+    db.devices = [];
+    expect((await pushOnly({ apikey: SERVICE_KEY })).status).toBe(200);
+    expect(db.inserts).toEqual([]);
+  });
+
+  it('from anyone else it is ignored: the push is saved to the inbox as always', async () => {
+    expect((await pushOnly({ Authorization: 'Bearer jwt-admin' })).status).toBe(200);
+    expect(db.inserts.map((x) => x.table)).toEqual(['notifications']);
+  });
+});
+
 // TG-40: a ride offer goes on its own Android channel, so a driver who mutes the other notices
 // does not mute the offers too. Only when the driver's app has that channel (2.0.0 on): in an older
 // one, with the app in the background or closed, the offer would stop popping up.

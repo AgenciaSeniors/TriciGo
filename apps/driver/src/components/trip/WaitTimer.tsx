@@ -3,8 +3,13 @@
  *
  * Renders the elapsed wait time once the driver has marked "arrived at
  * pickup". The first `freeMinutes` are shown as gratis; after that the
- * driver is "cobrando espera". 1-second tick, guard against invalid
- * `arrivedAt`.
+ * driver is "cobrando espera". 1-second tick on the server's clock, guard
+ * against an invalid `startsAt`.
+ *
+ * `startsAt` is when the wait starts as the server charges it (waitStartsAt,
+ * 00740): the arrival, or the agreed hour of a scheduled ride the driver
+ * reached early. Until then the timer stays at 00:00 and says from when it
+ * counts.
  *
  * v2 tokenization:
  *   - Container bg follows `state.success` / `state.danger` family
@@ -21,28 +26,35 @@ import { View } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
+import { serverNowMs } from '@tricigo/api';
+import { formatTime } from '@tricigo/utils';
 
 interface WaitTimerProps {
-  arrivedAt: string;
+  startsAt: string;
   freeMinutes: number;
 }
 
-export function WaitTimer({ arrivedAt, freeMinutes }: WaitTimerProps) {
+export function WaitTimer({ startsAt, freeMinutes }: WaitTimerProps) {
   const { t } = useTranslation('driver');
   const [elapsed, setElapsed] = useState(0);
+  const [started, setStarted] = useState(true);
 
   useEffect(() => {
-    const arrived = new Date(arrivedAt).getTime();
-    if (isNaN(arrived)) return;
-    const update = () => setElapsed(Math.floor((Date.now() - arrived) / 1000));
+    const start = new Date(startsAt).getTime();
+    if (isNaN(start)) return;
+    const update = () => {
+      const seconds = Math.floor((serverNowMs() - start) / 1000);
+      setStarted(seconds >= 0);
+      setElapsed(Math.max(0, seconds));
+    };
     update();
     const interval = setInterval(update, 1000);
     return () => clearInterval(interval);
-  }, [arrivedAt]);
+  }, [startsAt]);
 
-  // HF-3: Guard against invalid arrivedAt date
-  const arrivedTime = new Date(arrivedAt).getTime();
-  if (isNaN(arrivedTime)) return null;
+  // HF-3: Guard against an invalid date
+  const startTime = new Date(startsAt).getTime();
+  if (isNaN(startTime)) return null;
 
   const elapsedMin = Math.floor(elapsed / 60);
   const elapsedSec = elapsed % 60;
@@ -78,7 +90,11 @@ export function WaitTimer({ arrivedAt, freeMinutes }: WaitTimerProps) {
       >
         {String(elapsedMin).padStart(2, '0')}:{String(elapsedSec).padStart(2, '0')}
       </Text>
-      {isFree ? (
+      {!started ? (
+        <Text variant="caption" style={{ color: midnightEmber.state.success, marginTop: 4 }}>
+          {t('trip.wait_starts_at', { time: formatTime(startsAt), defaultValue: 'La espera cuenta desde las {{time}}' })}
+        </Text>
+      ) : isFree ? (
         <Text variant="caption" style={{ color: midnightEmber.state.success, marginTop: 4 }}>
           {t('trip.wait_free', { defaultValue: 'Gratis' })} ({freeMinutes - elapsedMin} min)
         </Text>

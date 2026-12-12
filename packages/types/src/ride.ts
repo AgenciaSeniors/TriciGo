@@ -117,6 +117,10 @@ export interface Ride {
   // Scheduling
   scheduled_at: string | null;
   is_scheduled: boolean;
+  /** The search of a scheduled ride is open: the server looks for a driver. */
+  scheduled_notified?: boolean | null;
+  /** 00739: when that search opened. Null for a ride asked for now, and before its time. */
+  search_started_at?: string | null;
 
   // Timestamps
   accepted_at: string | null;

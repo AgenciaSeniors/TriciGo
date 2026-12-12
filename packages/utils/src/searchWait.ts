@@ -153,13 +153,27 @@ export function searchHelpAvailable(elapsedSeconds: number): boolean {
 /** The ride times the searching screen counts from. */
 export interface SearchStartRide {
   created_at?: string | null;
-  /** A scheduled ride starts searching when it activates, at this time. */
   scheduled_at?: string | null;
+  /** 00739: when the server opened the search of a scheduled ride. */
+  search_started_at?: string | null;
 }
 
 /**
- * Seconds the search has been running, counted from the request (the later of `created_at`
- * and `scheduled_at`), never negative. Null when the ride carries no readable time, so the
+ * When the search started, in ms: the moment the server opened it for a scheduled ride
+ * (before its time), else the later of `created_at` and `scheduled_at`. Null without a
+ * readable `created_at`.
+ */
+export function searchStartedAtMs(ride: SearchStartRide): number | null {
+  const created = Date.parse(ride.created_at ?? '');
+  if (!Number.isFinite(created)) return null;
+  const opened = Date.parse(ride.search_started_at ?? '');
+  if (Number.isFinite(opened)) return opened;
+  const scheduled = Date.parse(ride.scheduled_at ?? '');
+  return Number.isFinite(scheduled) ? Math.max(created, scheduled) : created;
+}
+
+/**
+ * Seconds the search has been running, counted from its start (searchStartedAtMs), never negative. Null when the ride carries no readable time, so the
  * caller can fall back to when its screen mounted.
  *
  * Counted from the ride and not from the screen (TG-70): the rider who taps "Pide ayuda",
@@ -169,10 +183,8 @@ export interface SearchStartRide {
  * server's clock (serverNowMs), the one `created_at` was written with.
  */
 export function searchElapsedSeconds(ride: SearchStartRide, nowMs: number): number | null {
-  const created = Date.parse(ride.created_at ?? '');
-  if (!Number.isFinite(created) || !Number.isFinite(nowMs)) return null;
-  const scheduled = Date.parse(ride.scheduled_at ?? '');
-  const startedAt = Number.isFinite(scheduled) ? Math.max(created, scheduled) : created;
+  const startedAt = searchStartedAtMs(ride);
+  if (startedAt === null || !Number.isFinite(nowMs)) return null;
   return Math.max(0, Math.floor((nowMs - startedAt) / 1000));
 }
 

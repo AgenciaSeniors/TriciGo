@@ -33,6 +33,8 @@ import { colors } from '@tricigo/theme';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { useAuth } from '@/lib/useAuth';
 import { RateDriverCard } from '@/components/RateDriverCard';
+import { ScheduledRideCard } from '@/components/ScheduledRideCard';
+import { isWaitingForItsTime } from '@tricigo/utils';
 import { buildRideDetailRoute, rideDetailDuration, durationMinutes } from '@/lib/rideDetail';
 
 export default function RideDetailScreen() {
@@ -141,6 +143,17 @@ export default function RideDetailScreen() {
     return () => { cancelled = true; };
   }, [id]);
 
+  // Read again what is on screen. A failure keeps it, and only the last read
+  // counts: an older one would bring back a canceled ride.
+  const lastRead = useRef(0);
+  const refreshRide = useCallback(() => {
+    if (!id) return;
+    const read = ++lastRead.current;
+    rideService.getRideWithDriver(id)
+      .then((fresh) => { if (fresh && read === lastRead.current) setRide(fresh); })
+      .catch(() => { /* the next read */ });
+  }, [id]);
+
   // TG-82: a rider who had the app closed when the ride ended never saw the
   // end-of-ride screen, so the detail offers the rating. The server rule
   // (rev_insert / can_review_ride) only asks for a completed ride rated once
@@ -156,13 +169,8 @@ export default function RideDetailScreen() {
   const driverMissing = rideStatus === 'completed' && !!ride?.driver_id && !driverUserId;
   const readAgain = useCallback(() => {
     checkReviewAgain();
-    if (!id || !driverMissing) return;
-    rideService.getRideWithDriver(id)
-      .then((data) => {
-        if (data?.driver_user_id) setRide((held) => (held?.driver_user_id ? held : data));
-      })
-      .catch(() => { /* the next time it comes back */ });
-  }, [checkReviewAgain, id, driverMissing]);
+    if (driverMissing) refreshRide();
+  }, [checkReviewAgain, driverMissing, refreshRide]);
   useRefreshOnFocus(readAgain);
   const { isConnected } = useConnectivity();
   const wasConnected = useRef(isConnected);
@@ -266,8 +274,8 @@ export default function RideDetailScreen() {
           onBack={() => router.back()}
           rightAction={
             <StatusBadge
-              label={STATUS_LABEL[ride.status] ?? ride.status}
-              variant={isCompleted ? 'success' : 'error'}
+              label={isWaitingForItsTime(ride) ? t('ride.scheduled_for', { defaultValue: 'Programado' }) : STATUS_LABEL[ride.status] ?? ride.status}
+              variant={isCompleted ? 'success' : isWaitingForItsTime(ride) ? 'warning' : 'error'}
             />
           }
         />
@@ -288,6 +296,11 @@ export default function RideDetailScreen() {
           height={isTablet ? 300 : 180}
         />
         <View className="h-4" />
+
+        <ScheduledRideCard
+          ride={ride}
+          onRefresh={refreshRide}
+        />
 
         {/* Route */}
         <Card variant="outlined" padding="md" className="mb-4">
