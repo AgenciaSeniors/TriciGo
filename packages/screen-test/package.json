@@ -12,6 +12,10 @@
     "./i18n": "./src/i18n.ts",
     "./i18n-keys": "./src/i18nKeys.ts",
     "./network": "./src/noNetwork.ts",
+    "./timeZone": {
+      "types": "./src/timeZone.d.mts",
+      "default": "./src/timeZone.mjs"
+    },
     "./native": {
       "types": "./src/config.d.mts",
       "default": "./src/config.mjs"

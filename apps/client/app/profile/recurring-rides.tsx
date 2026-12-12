@@ -11,7 +11,7 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { recurringRideService, useFeatureFlag } from '@tricigo/api';
-import { getErrorMessage, logger } from '@tricigo/utils';
+import { cubaTimeZone, getErrorMessage, logger } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { RecurringRide } from '@tricigo/types';
@@ -23,10 +23,14 @@ import { EditRecurringRideSheet } from '@/components/EditRecurringRideSheet';
 
 const DAY_KEYS = ['day_mon', 'day_tue', 'day_wed', 'day_thu', 'day_fri', 'day_sat', 'day_sun'] as const;
 
+// Cuba's clock, not the phone's: the ride leaves in Cuba (TG-102).
 function formatNextOccurrence(dateStr: string | null): string {
   if (!dateStr) return '—';
   const d = new Date(dateStr);
-  return d.toLocaleDateString('es-CU', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString('es-CU', {
+    weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    timeZone: cubaTimeZone(d),
+  });
 }
 
 export default function RecurringRidesScreen() {
