@@ -1118,5 +1118,7 @@
     "tip_custom_placeholder": "Enter an amount in TriciCoin",
     "tip_send": "Send",
     "tip_preview": "= {{amount}}"
-  }
+  },
+  "corporate_hours_from": "From",
+  "corporate_hours_to": "To"
 }

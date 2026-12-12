@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, corporateService } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
+import { FormButton, TIME_INPUT_STYLE } from '@/components/FormField';
 
 const SECTORS = [
   { id: 'tourism', label: 'Turismo' },
@@ -130,12 +131,17 @@ export default function EmpresasRegistroPage() {
       });
   }, [router]);
 
-  const canSubmit =
-    !!name.trim() &&
-    !!contactPhone.trim() &&
-    !!sector &&
-    !!size &&
-    !submitting;
+  // Said below the disabled button (TG-135). This page is in Spanish only, like the rest of it.
+  const missing = !name.trim()
+    ? 'Escribe el nombre de la empresa para enviar.'
+    : !sector
+      ? 'Elige el sector para enviar.'
+      : !size
+        ? 'Elige la cantidad de empleados para enviar.'
+        : !contactPhone.trim()
+          ? 'Escribe el teléfono de contacto para enviar.'
+          : null;
+  const canSubmit = missing === null && !submitting;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -384,7 +390,7 @@ export default function EmpresasRegistroPage() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
+            gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
             gap: '0.85rem',
             marginBottom: '1.25rem',
           }}
@@ -398,7 +404,9 @@ export default function EmpresasRegistroPage() {
               type="time"
               value={hoursStart}
               onChange={(e) => setHoursStart(e.target.value)}
-              style={inputStyle}
+              // Fits its column and uses the page font (V13): with padding and
+              // width 100% but no border-box it spilled out of the card.
+              style={{ ...inputStyle, ...TIME_INPUT_STYLE }}
             />
           </div>
           <div>
@@ -410,7 +418,7 @@ export default function EmpresasRegistroPage() {
               type="time"
               value={hoursEnd}
               onChange={(e) => setHoursEnd(e.target.value)}
-              style={inputStyle}
+              style={{ ...inputStyle, ...TIME_INPUT_STYLE }}
             />
           </div>
         </div>
@@ -448,6 +456,8 @@ export default function EmpresasRegistroPage() {
               type="checkbox"
               checked={requiresInvoice}
               onChange={(e) => setRequiresInvoice(e.target.checked)}
+              // 20 px instead of the browser's 13 px (V13).
+              style={{ width: 20, height: 20, margin: 0, flexShrink: 0, cursor: 'pointer' }}
             />
             Necesito factura mensual con razón social
           </label>
@@ -483,24 +493,18 @@ export default function EmpresasRegistroPage() {
           </div>
         )}
 
-        <button
+        {/* Readable while disabled (V08: the faded button was 1.10:1), and it
+            says what is missing. */}
+        <FormButton
+          id="empresas-submit"
           type="submit"
           disabled={!canSubmit}
-          style={{
-            width: '100%',
-            padding: '0.95rem',
-            background: canSubmit ? 'var(--primary)' : 'var(--border-light)',
-            color: '#fff',
-            border: 'none',
-            borderRadius: '0.75rem',
-            fontSize: '0.95rem',
-            fontWeight: 700,
-            cursor: canSubmit ? 'pointer' : 'not-allowed',
-            opacity: canSubmit ? 1 : 0.7,
-          }}
+          busy={submitting}
+          missing={submitting ? null : missing}
+          style={{ padding: '0.95rem', fontWeight: 700 }}
         >
           {submitting ? 'Enviando solicitud...' : 'Enviar solicitud'}
-        </button>
+        </FormButton>
 
         <p
           style={{

@@ -1118,5 +1118,7 @@
     "tip_custom_placeholder": "Digite um valor em TriciCoin",
     "tip_send": "Enviar",
     "tip_preview": "= {{amount}}"
-  }
+  },
+  "corporate_hours_from": "De",
+  "corporate_hours_to": "Até"
 }

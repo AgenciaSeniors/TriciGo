@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { getSupabaseClient, customerService } from '@tricigo/api';
@@ -8,6 +8,8 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { savedPlaceLabel } from '@tricigo/utils';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
+import { FormButton, FormMessage } from '@/components/FormField';
 
 function MapLoading() {
   const { t } = useTranslation();
@@ -59,6 +61,22 @@ export default function SavedLocationsPage() {
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  // Errors and confirmations on the page, not in alert() / confirm() (TG-135, F65).
+  const { confirm, dialog } = useConfirmDialog();
+  const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
+  const [scrollTo, setScrollTo] = useState<'list' | 'form' | null>(null);
+
+  // After saving, the view went to the list: it stayed at the bottom of the page,
+  // where the form had been. Opening the form scrolls to it the same way.
+  useEffect(() => {
+    if (!scrollTo) return;
+    const target = scrollTo === 'list' ? messageRef.current ?? listRef.current : formRef.current;
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    setScrollTo(null);
+  }, [scrollTo]);
 
   useEffect(() => {
     getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
@@ -116,23 +134,34 @@ export default function SavedLocationsPage() {
       setFormDetails('');
       setFormLat(0);
       setFormLng(0);
+      setMessage({ tone: 'success', text: t('web.location_saved', { defaultValue: 'Ubicación guardada.' }) });
+      setScrollTo('list');
     } catch (err) {
       console.error('Error saving location:', err);
-      alert(t('web.save_location_error', { defaultValue: 'Error al guardar ubicación. Intenta de nuevo.' }));
+      setMessage({ tone: 'error', text: t('web.save_location_error', { defaultValue: 'Error al guardar ubicación. Intenta de nuevo.' }) });
     }
   }
 
   async function handleDelete(index: number) {
     if (!profileId) return;
-    if (!confirm(t('web.delete_location_confirm', { defaultValue: '¿Eliminar ubicación?' }))) return;
+    const loc = locations[index];
+    if (!loc) return;
+    const ok = await confirm({
+      title: t('web.delete_location_confirm', { defaultValue: '¿Eliminar ubicación?' }),
+      message: savedPlaceLabel(loc, placeNames),
+      confirmLabel: t('delete', { defaultValue: 'Eliminar' }),
+      destructive: true,
+    });
+    if (!ok) return;
     const updated = locations.filter((_, i) => i !== index);
     try {
       await customerService.updateProfile(profileId, { saved_locations: updated });
       setLocations(updated);
       if (selectedIndex === index) setSelectedIndex(null);
+      setMessage({ tone: 'success', text: t('web.location_deleted', { defaultValue: 'Ubicación eliminada.' }) });
     } catch (err) {
       console.error('Error deleting location:', err);
-      alert(t('web.delete_location_error', { defaultValue: 'Error al eliminar ubicación.' }));
+      setMessage({ tone: 'error', text: t('web.delete_location_error', { defaultValue: 'Error al eliminar ubicación.' }) });
     }
   }
 
@@ -147,6 +176,8 @@ export default function SavedLocationsPage() {
     setFormLng(loc.longitude);
     setShowForm(true);
     setSelectMode(false);
+    setMessage(null);
+    setScrollTo('form');
   }
 
   function handleAddNew() {
@@ -157,6 +188,8 @@ export default function SavedLocationsPage() {
     setFormLng(0);
     setShowForm(true);
     setSelectMode(false);
+    setMessage(null);
+    setScrollTo('form');
   }
 
   function handleMapClick(lat: number, lng: number, address: string) {
@@ -189,14 +222,14 @@ export default function SavedLocationsPage() {
   }
 
   const EditIcon = () => (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
       <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
     </svg>
   );
 
   const DeleteIcon = () => (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <polyline points="3 6 5 6 21 6" />
       <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
     </svg>
@@ -239,6 +272,7 @@ export default function SavedLocationsPage() {
         </Link>
         <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('web.saved_locations', { defaultValue: 'Ubicaciones guardadas' })}</h1>
       </div>
+      {dialog}
 
       {/* Map */}
       {!loading && (
@@ -257,6 +291,7 @@ export default function SavedLocationsPage() {
         </div>
       )}
 
+      {message && <div ref={messageRef} style={{ marginBottom: '1rem', scrollMarginTop: '1rem' }}><FormMessage tone={message.tone}>{message.text}</FormMessage></div>}
       {loading ? (
         <p style={{ color: 'var(--text-tertiary)', textAlign: 'center', padding: '2rem 0' }}>{t('web.loading_locations', { defaultValue: 'Cargando ubicaciones...' })}</p>
       ) : locations.length === 0 && !showForm ? (
@@ -273,12 +308,13 @@ export default function SavedLocationsPage() {
           </p>
         </div>
       ) : (
-        <div style={{
+        <div ref={listRef} style={{
           background: 'var(--bg-card)',
           borderRadius: '1rem',
           border: '1px solid var(--border-light)',
           overflow: 'hidden',
           marginBottom: '1.5rem',
+          scrollMarginTop: '1rem',
         }}>
           {locations.map((loc, index) => (
             <div
@@ -315,10 +351,20 @@ export default function SavedLocationsPage() {
                   {shownAddress(loc.address) || t('web.no_address', { defaultValue: 'Sin dirección' })}
                 </p>
               </div>
-              <button onClick={(e) => { e.stopPropagation(); handleEdit(index); }} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem' }}>
+              <button
+                type="button"
+                aria-label={t('web.edit_location_named', { defaultValue: 'Editar {{name}}', name: savedPlaceLabel(loc, placeNames) })}
+                onClick={(e) => { e.stopPropagation(); handleEdit(index); }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', minWidth: 44, minHeight: 44 }}
+              >
                 <EditIcon />
               </button>
-              <button onClick={(e) => { e.stopPropagation(); handleDelete(index); }} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem' }}>
+              <button
+                type="button"
+                aria-label={t('web.delete_location_named', { defaultValue: 'Eliminar {{name}}', name: savedPlaceLabel(loc, placeNames) })}
+                onClick={(e) => { e.stopPropagation(); void handleDelete(index); }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', minWidth: 44, minHeight: 44 }}
+              >
                 <DeleteIcon />
               </button>
             </div>
@@ -328,20 +374,22 @@ export default function SavedLocationsPage() {
 
       {/* Add / Edit Form */}
       {showForm && (
-        <div style={{
+        <div ref={formRef} style={{
           background: 'var(--bg-card)',
           borderRadius: '1rem',
           border: '1px solid var(--border-light)',
           padding: '1.5rem',
           marginBottom: '1.5rem',
+          scrollMarginTop: '1rem',
         }}>
           <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem' }}>
             {editingIndex !== null ? t('web.edit_location', { defaultValue: 'Editar ubicación' }) : t('web.new_location', { defaultValue: 'Nueva ubicación' })}
           </h3>
 
           <div style={{ marginBottom: '1rem' }}>
-            <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.name', { defaultValue: 'Nombre' })}</label>
+            <label htmlFor="saved-location-name" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.name', { defaultValue: 'Nombre' })}</label>
             <input
+              id="saved-location-name"
               type="text" value={formLabel} onChange={(e) => setFormLabel(e.target.value)}
               placeholder={t('web.location_placeholder', { defaultValue: 'Casa, Trabajo, Gym...' })}
               style={{
@@ -466,28 +514,32 @@ export default function SavedLocationsPage() {
             </div>
           )}
 
-          <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
             <button
+              type="button"
               onClick={() => { setShowForm(false); setSelectMode(false); setEditingIndex(null); setFormLabel(''); setFormAddress(''); setFormLat(0); setFormLng(0); }}
               style={{
-                flex: 1, padding: '0.75rem', background: 'transparent', color: 'var(--text-secondary)',
+                flex: 1, minHeight: 44, padding: '0.75rem', background: 'transparent', color: 'var(--text-secondary)',
                 border: '1px solid var(--border)', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer',
               }}
             >
               {t('cancel', { defaultValue: 'Cancelar' })}
             </button>
-            <button
-              onClick={handleSave}
-              disabled={!formLabel.trim() || !formAddress.trim()}
-              style={{
-                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: '#fff',
-                border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
-                cursor: !formLabel.trim() || !formAddress.trim() ? 'not-allowed' : 'pointer',
-                opacity: !formLabel.trim() || !formAddress.trim() ? 0.6 : 1,
-              }}
-            >
-              {t('save', { defaultValue: 'Guardar' })}
-            </button>
+            <div style={{ flex: 1 }}>
+              <FormButton
+                id="saved-location-save"
+                onClick={() => { void handleSave(); }}
+                disabled={!formLabel.trim() || !formAddress.trim()}
+                missing={!formLabel.trim()
+                  ? t('web.location_missing_name', { defaultValue: 'Escribe un nombre para guardar.' })
+                  : !formAddress.trim()
+                    ? t('web.location_missing_address', { defaultValue: 'Elige una dirección para guardar.' })
+                    : null}
+                style={{ borderRadius: '0.5rem', fontSize: '0.9rem', padding: '0.75rem' }}
+              >
+                {t('save', { defaultValue: 'Guardar' })}
+              </FormButton>
+            </div>
           </div>
         </div>
       )}

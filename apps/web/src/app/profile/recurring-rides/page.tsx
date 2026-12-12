@@ -12,6 +12,8 @@ import { WebEmptyState } from '@/components/WebEmptyState';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { formatProfileDate } from '@/lib/profileDate';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
+import { FormButton, FormMessage } from '@/components/FormField';
 
 // Mirrors the mobile CreateRecurringRideSheet: the recurring booking only
 // offers the 3 base ride services (no confort/mensajería) and the 2
@@ -84,6 +86,10 @@ export default function RecurringRidesPage() {
   const [formTarget, setFormTarget] = useState<'new' | RecurringRide | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  // Errors on the page, and the delete question, not alert() / confirm() (TG-135).
+  const [formError, setFormError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
   const editing = formTarget !== null && formTarget !== 'new';
 
   useEffect(() => {
@@ -112,6 +118,7 @@ export default function RecurringRidesPage() {
 
   const openCreate = () => {
     setForm(EMPTY_FORM);
+    setFormError(null);
     setFormTarget('new');
   };
 
@@ -123,6 +130,7 @@ export default function RecurringRidesPage() {
       time: ride.time_of_day.slice(0, 5),
       serviceType: ride.service_type, paymentMethod: ride.payment_method,
     });
+    setFormError(null);
     setFormTarget(ride);
   };
 
@@ -133,13 +141,22 @@ export default function RecurringRidesPage() {
     }));
   };
 
-  const canSave = editing
-    ? form.days.length > 0 && !!form.time
-    : form.pickupLat != null && form.dropoffLat != null && form.days.length > 0 && !!form.time;
+  // What the form still needs, said below the disabled button (TG-135).
+  const missing = !editing && form.pickupLat == null
+    ? t('web.recurring_missing_pickup', { defaultValue: 'Elige el origen para guardar.' })
+    : !editing && form.dropoffLat == null
+      ? t('web.recurring_missing_dropoff', { defaultValue: 'Elige el destino para guardar.' })
+      : form.days.length === 0
+        ? t('web.recurring_missing_days', { defaultValue: 'Elige al menos un día para guardar.' })
+        : !form.time
+          ? t('web.recurring_missing_time', { defaultValue: 'Elige la hora de salida para guardar.' })
+          : null;
+  const canSave = missing === null;
 
   const handleSave = async () => {
     if (!userId || !canSave || !formTarget) return;
     setSaving(true);
+    setFormError(null);
     try {
       if (formTarget === 'new') {
         await recurringRideService.createRecurringRide({
@@ -169,11 +186,9 @@ export default function RecurringRidesPage() {
       await loadRides();
     } catch (err: unknown) {
       const errObj = err as Record<string, unknown> | null;
-      if (errObj?.code === 'MAX_RECURRING') {
-        alert(t('web.recurring_max_reached', { defaultValue: 'Alcanzaste el máximo de viajes recurrentes (10).' }));
-      } else {
-        alert(t('web.recurring_save_error', { defaultValue: 'No se pudo guardar el viaje recurrente. Intenta de nuevo.' }));
-      }
+      setFormError(errObj?.code === 'MAX_RECURRING'
+        ? t('web.recurring_max_reached', { defaultValue: 'Alcanzaste el máximo de viajes recurrentes (10).' })
+        : t('web.recurring_save_error', { defaultValue: 'No se pudo guardar el viaje recurrente. Intenta de nuevo.' }));
     } finally {
       setSaving(false);
     }
@@ -181,25 +196,33 @@ export default function RecurringRidesPage() {
 
   const handlePauseResume = async (ride: RecurringRide) => {
     setActionLoading(ride.id);
+    setListError(null);
     try {
       if (ride.status === 'active') await recurringRideService.pauseRecurringRide(ride.id);
       else await recurringRideService.resumeRecurringRide(ride.id);
       await loadRides();
     } catch {
-      alert(t('web.recurring_action_error', { defaultValue: 'No se pudo completar la acción. Intenta de nuevo.' }));
+      setListError(t('web.recurring_action_error', { defaultValue: 'No se pudo completar la acción. Intenta de nuevo.' }));
     } finally {
       setActionLoading(null);
     }
   };
 
   const handleDelete = async (ride: RecurringRide) => {
-    if (!confirm(t('web.recurring_delete_confirm', { defaultValue: '¿Eliminar este viaje recurrente?' }))) return;
+    const ok = await confirm({
+      title: t('web.recurring_delete_confirm', { defaultValue: '¿Eliminar este viaje recurrente?' }),
+      message: `${shownAddress(ride.pickup_address)} → ${shownAddress(ride.dropoff_address)}`,
+      confirmLabel: t('delete', { defaultValue: 'Eliminar' }),
+      destructive: true,
+    });
+    if (!ok) return;
     setActionLoading(ride.id);
+    setListError(null);
     try {
       await recurringRideService.deleteRecurringRide(ride.id);
       await loadRides();
     } catch {
-      alert(t('web.recurring_action_error', { defaultValue: 'No se pudo completar la acción. Intenta de nuevo.' }));
+      setListError(t('web.recurring_action_error', { defaultValue: 'No se pudo completar la acción. Intenta de nuevo.' }));
     } finally {
       setActionLoading(null);
     }
@@ -236,6 +259,9 @@ export default function RecurringRidesPage() {
           {t('web.recurring_desc', { defaultValue: 'Programa tus viajes habituales y pediremos el vehículo por ti los días y a la hora que elijas.' })}
         </p>
       )}
+
+      {dialog}
+      {listError && <div style={{ marginBottom: '1rem' }}><FormMessage tone="error">{listError}</FormMessage></div>}
 
       {!enabled ? (
         <WebEmptyState
@@ -452,8 +478,9 @@ export default function RecurringRidesPage() {
 
               {/* Time */}
               <div style={{ marginBottom: '1rem' }}>
-                <label style={fieldLabelStyle}>{t('web.recurring_time', { defaultValue: 'Hora de salida' })}</label>
+                <label htmlFor="recurring-time" style={fieldLabelStyle}>{t('web.recurring_time', { defaultValue: 'Hora de salida' })}</label>
                 <input
+                  id="recurring-time"
                   type="time"
                   value={form.time}
                   onChange={(e) => setForm((prev) => ({ ...prev, time: e.target.value }))}
@@ -514,31 +541,34 @@ export default function RecurringRidesPage() {
               </div>
 
               {/* Actions */}
-              <div style={{ display: 'flex', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
                 <button
+                  type="button"
                   onClick={() => setFormTarget(null)}
                   disabled={saving}
                   style={{
-                    flex: 1, padding: '0.75rem', background: 'transparent', color: 'var(--text-secondary)',
+                    flex: 1, minHeight: 44, padding: '0.75rem', background: 'transparent', color: 'var(--text-secondary)',
                     border: '1px solid var(--border)', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer',
                   }}
                 >
                   {t('cancel', { defaultValue: 'Cancelar' })}
                 </button>
-                <button
-                  onClick={handleSave}
-                  disabled={saving || !canSave}
-                  style={{
-                    flex: 1, padding: '0.75rem', background: 'var(--primary)', color: '#fff',
-                    border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
-                    cursor: saving ? 'not-allowed' : 'pointer', opacity: saving || !canSave ? 0.6 : 1,
-                  }}
-                >
-                  {saving
-                    ? t('web.recurring_saving', { defaultValue: 'Guardando...' })
-                    : t('web.recurring_save', { defaultValue: 'Guardar' })}
-                </button>
+                <div style={{ flex: 1 }}>
+                  <FormButton
+                    id="recurring-save"
+                    onClick={() => { void handleSave(); }}
+                    disabled={saving || !canSave}
+                    busy={saving}
+                    missing={saving ? null : missing}
+                    style={{ borderRadius: '0.5rem', fontSize: '0.9rem', padding: '0.75rem' }}
+                  >
+                    {saving
+                      ? t('web.recurring_saving', { defaultValue: 'Guardando...' })
+                      : t('web.recurring_save', { defaultValue: 'Guardar' })}
+                  </FormButton>
+                </div>
               </div>
+              {formError && <FormMessage tone="error">{formError}</FormMessage>}
             </div>
           )}
         </>

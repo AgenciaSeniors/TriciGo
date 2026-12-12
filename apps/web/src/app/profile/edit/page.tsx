@@ -9,6 +9,8 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { AvatarCropModal } from '@/components/AvatarCropModal';
 import { EmailConfirmNotice } from '@/components/EmailConfirmNotice';
 import { accountPhone } from '@/lib/accountPhone';
+import { FormButton, FormField } from '@/components/FormField';
+import { ProfileAvatar } from '@/components/ProfileAvatar';
 
 export default function EditProfilePage() {
   const { t } = useTranslation();
@@ -30,6 +32,9 @@ export default function EditProfilePage() {
     });
   }, []);
   const [saving, setSaving] = useState(false);
+  // Errors shown under their field (TG-135): before, an alert() said it.
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [toastIsSuccess, setToastIsSuccess] = useState(false);
 
@@ -164,12 +169,14 @@ export default function EditProfilePage() {
 
   const handleSave = async () => {
     if (!userId) return;
-    if (!fullName.trim()) {
-      alert(t('web.name_required', { defaultValue: 'El nombre no puede estar vacío' }));
-      return;
-    }
-    if (email.trim() && !email.includes('@')) {
-      alert(t('web.email_invalid', { defaultValue: 'Ingresa un correo electrónico válido' }));
+    const nameProblem = fullName.trim() ? null : t('web.name_required', { defaultValue: 'El nombre no puede estar vacío' });
+    const emailProblem = email.trim() && !email.includes('@')
+      ? t('web.email_invalid', { defaultValue: 'Ingresa un correo electrónico válido' })
+      : null;
+    setNameError(nameProblem);
+    setEmailError(emailProblem);
+    if (nameProblem || emailProblem) {
+      document.getElementById(nameProblem ? 'pe-name' : 'pe-email')?.focus();
       return;
     }
     // users.email is written directly only to clear it; a new address goes through
@@ -188,6 +195,7 @@ export default function EditProfilePage() {
         data: { full_name: fullName.trim() },
       });
       if (metadataError) throw metadataError;
+      setUser((prev: any) => prev ? { ...prev, user_metadata: { ...(prev.user_metadata ?? {}), full_name: fullName.trim() } } : prev);
 
       // Same path as the apps: the address is confirmed by a link to it before
       // it reaches the auth account. auth.updateUser({ email }) applied it
@@ -218,6 +226,11 @@ export default function EditProfilePage() {
     } catch (err) {
       setToastIsSuccess(false);
       const code = (err as { code?: string })?.code;
+      if (code === 'email_already_taken' || code === 'invalid_email') {
+        setEmailError(code === 'email_already_taken'
+          ? t('web.email_taken', { defaultValue: 'Ese correo ya pertenece a otra cuenta de TriciGo.' })
+          : t('web.email_invalid', { defaultValue: 'Ingresa un correo electrónico válido.' }));
+      }
       setToast(
         code === 'email_already_taken'
           ? t('web.email_taken', { defaultValue: 'Ese correo ya pertenece a otra cuenta de TriciGo.' })
@@ -258,6 +271,8 @@ export default function EditProfilePage() {
   }
 
   const avatarUrl = avatarUrlState ?? user?.user_metadata?.avatar_url ?? null;
+  // The saved name, as /profile shows it, not the one being typed.
+  const avatarName = user?.user_metadata?.full_name || user?.user_metadata?.name || 'Usuario';
 
   return (
     <main style={{ maxWidth: 480, margin: '0 auto', padding: '2rem 1rem', background: 'var(--bg-card)', minHeight: '100vh' }}>
@@ -304,26 +319,16 @@ export default function EditProfilePage() {
           aria-label={t('profile.change_photo', { defaultValue: 'Cambiar foto de perfil' })}
           style={{
             position: 'relative',
-            width: 96,
-            height: 96,
-            borderRadius: '50%',
-            overflow: 'hidden',
-            background: 'var(--border-light)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            border: '3px solid var(--primary)',
+            background: 'transparent',
+            border: 0,
             padding: 0,
             cursor: uploadingAvatar ? 'wait' : 'pointer',
           }}
         >
-          {avatarUrl ? (
-            <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          ) : (
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="#ccc" stroke="none" aria-hidden="true">
-              <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z" />
-            </svg>
-          )}
+          {/* The same avatar as /profile (V39): before, this page drew a gray
+              silhouette with a flat orange ring, and the profile the initial in
+              the gradient ring. */}
+          <ProfileAvatar url={avatarUrl} name={avatarName} />
           {/* Camera badge overlay — visual cue that the avatar is editable */}
           <div
             aria-hidden="true"
@@ -343,6 +348,8 @@ export default function EditProfilePage() {
           onClick={() => fileInputRef.current?.click()}
           disabled={uploadingAvatar}
           style={{
+            // 44 px tall: the text alone made a 15 px target (V39).
+            minHeight: 44, padding: '0.5rem 1rem',
             background: 'transparent', border: 0,
             color: uploadingAvatar ? 'var(--text-tertiary)' : 'var(--primary)',
             fontSize: '0.85rem', fontWeight: 600,
@@ -375,34 +382,36 @@ export default function EditProfilePage() {
 
       {/* Form */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-        <div>
-          <label htmlFor="pe-name" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
-            {t('web.full_name', { defaultValue: 'Nombre completo' })}
-          </label>
-          <input
-            id="pe-name"
-            type="text"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            className="input-base"
-            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
-          />
-        </div>
+        <FormField id="pe-name" label={t('web.full_name', { defaultValue: 'Nombre completo' })} error={nameError}>
+          {(control) => (
+            <input
+              {...control}
+              type="text"
+              value={fullName}
+              autoComplete="name"
+              onChange={(e) => { setFullName(e.target.value); setNameError(null); }}
+              className="input-base"
+              style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
+            />
+          )}
+        </FormField>
 
-        <div>
-          <label htmlFor="pe-email" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
-            {t('web.email', { defaultValue: 'Correo electrónico' })}
-          </label>
-          <input
-            id="pe-email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            aria-describedby={pendingEmail ? 'pe-email-notice' : undefined}
-            className="input-base"
-            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
-          />
-          {pendingEmail && (
+        <FormField id="pe-email" label={t('web.email', { defaultValue: 'Correo electrónico' })} error={emailError}>
+          {(control) => (
+            <input
+              {...control}
+              type="email"
+              value={email}
+              autoComplete="email"
+              onChange={(e) => { setEmail(e.target.value); setEmailError(null); }}
+              aria-describedby={[control['aria-describedby'], pendingEmail ? 'pe-email-notice' : null].filter(Boolean).join(' ') || undefined}
+              className="input-base"
+              style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
+            />
+          )}
+        </FormField>
+        {pendingEmail && (
+          <div style={{ marginTop: '-0.75rem' }}>
             <EmailConfirmNotice
               id="pe-email-notice"
               variant="field"
@@ -410,8 +419,8 @@ export default function EditProfilePage() {
               linkSentAt={emailStatus?.linkSentAt ?? null}
               onLinkSent={loadEmailStatus}
             />
-          )}
-        </div>
+          </div>
+        )}
 
         <div>
           <label htmlFor="pe-phone" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
@@ -436,24 +445,16 @@ export default function EditProfilePage() {
           </p>
         </div>
 
-        <button
+        <FormButton
+          id="pe-save"
           onClick={handleSave}
           disabled={saving || !fullName.trim()}
-          style={{
-            marginTop: '0.5rem',
-            padding: '0.875rem',
-            background: 'var(--primary)',
-            color: '#fff',
-            border: 'none',
-            borderRadius: '0.75rem',
-            fontSize: '0.95rem',
-            fontWeight: 600,
-            cursor: saving ? 'not-allowed' : 'pointer',
-            opacity: saving ? 0.7 : 1,
-          }}
+          busy={saving}
+          missing={!saving && !fullName.trim() ? t('web.save_missing_name', { defaultValue: 'Escribe tu nombre para guardar.' }) : null}
+          style={{ marginTop: '0.5rem' }}
         >
           {saving ? t('web.saving', { defaultValue: 'Guardando...' }) : t('web.save_changes', { defaultValue: 'Guardar cambios' })}
-        </button>
+        </FormButton>
       </div>
     </main>
   );

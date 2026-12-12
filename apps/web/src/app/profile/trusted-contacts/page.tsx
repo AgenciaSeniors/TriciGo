@@ -10,6 +10,8 @@ import type { TrustedContact } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { useConfirmDialog } from '@/components/ConfirmDialog';
+import { FieldError, FormButton, FormMessage } from '@/components/FormField';
 
 const MAX_CONTACTS = 5;
 
@@ -30,6 +32,12 @@ export default function TrustedContactsPage() {
   const [newRelationship, setNewRelationship] = useState('');
   const [newIsEmergency, setNewIsEmergency] = useState(false);
   const [adding, setAdding] = useState(false);
+  // Errors next to what failed, and the delete question, not alert() / confirm() (TG-135).
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
 
   useEffect(() => {
     getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
@@ -59,34 +67,42 @@ export default function TrustedContactsPage() {
   }, [userId, loadContacts]);
 
   const handleToggleAutoShare = async (contact: TrustedContact) => {
+    setActionError(null);
     try {
       const updated = await trustedContactService.updateContact(contact.id, {
         auto_share: !contact.auto_share,
       });
       setContacts((prev) => prev.map((c) => (c.id === contact.id ? updated : c)));
     } catch {
-      alert(t('web.update_contact_error', { defaultValue: 'No se pudo actualizar el contacto' }));
+      setActionError(t('web.update_contact_error', { defaultValue: 'No se pudo actualizar el contacto' }));
     }
   };
 
   const handleToggleEmergency = async (contact: TrustedContact) => {
+    setActionError(null);
     try {
       const updated = await trustedContactService.updateContact(contact.id, {
         is_emergency: !contact.is_emergency,
       });
       setContacts((prev) => prev.map((c) => (c.id === contact.id ? updated : c)));
     } catch {
-      alert(t('web.update_contact_error', { defaultValue: 'No se pudo actualizar el contacto' }));
+      setActionError(t('web.update_contact_error', { defaultValue: 'No se pudo actualizar el contacto' }));
     }
   };
 
   const handleDelete = async (contact: TrustedContact) => {
-    if (!confirm(t('web.delete_contact_confirm', { defaultValue: '¿Eliminar a {{name}}?', name: contact.name }))) return;
+    const ok = await confirm({
+      title: t('web.delete_contact_confirm', { defaultValue: '¿Eliminar a {{name}}?', name: contact.name }),
+      confirmLabel: t('delete', { defaultValue: 'Eliminar' }),
+      destructive: true,
+    });
+    if (!ok) return;
+    setActionError(null);
     try {
       await trustedContactService.deleteContact(contact.id);
       setContacts((prev) => prev.filter((c) => c.id !== contact.id));
     } catch {
-      alert(t('web.delete_contact_error', { defaultValue: 'No se pudo eliminar el contacto' }));
+      setActionError(t('web.delete_contact_error', { defaultValue: 'No se pudo eliminar el contacto' }));
     }
   };
 
@@ -95,18 +111,22 @@ export default function TrustedContactsPage() {
     // A trusted contact must be SMS-reachable for SOS; validate the phone
     // before insert (without it the web let you save an unreachable contact the
     // SOS broadcast can't text).
-    if (!isValidContactPhone(newPhone)) {
-      setError(t('errors.contact_phone_invalid'));
-      return;
-    }
+    // The error goes under its field: before, it showed at the top of the page,
+    // in the box that offers to reload the list.
+    const phoneProblem = isValidContactPhone(newPhone) ? null : t('errors.contact_phone_invalid');
     // Email is optional; when provided it must be valid (trip updates go to
     // email instead of SMS). Empty = SMS fallback.
-    if (newEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim())) {
-      setError(t('web.invalid_email', { defaultValue: 'Ingresa un correo válido.' }));
+    const emailProblem = newEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim())
+      ? t('web.invalid_email', { defaultValue: 'Ingresa un correo válido.' })
+      : null;
+    setPhoneError(phoneProblem);
+    setEmailError(emailProblem);
+    if (phoneProblem || emailProblem) {
+      document.getElementById(phoneProblem ? 'tc-phone' : 'tc-email')?.focus();
       return;
     }
     setAdding(true);
-    setError(null); // Clear any previous error
+    setFormError(null);
     try {
       await trustedContactService.addContact({
         user_id: userId,
@@ -128,11 +148,11 @@ export default function TrustedContactsPage() {
     } catch (err: any) {
       console.error('Error adding trusted contact:', err);
       if (err?.message === 'Maximum contacts reached') {
-        alert(t('web.max_contacts_reached', { defaultValue: 'Máximo de contactos alcanzado ({{max}}).', max: MAX_CONTACTS }));
+        setFormError(t('web.max_contacts_reached', { defaultValue: 'Máximo de contactos alcanzado ({{max}}).', max: MAX_CONTACTS }));
       } else if (err?.message?.includes('duplicate')) {
-        alert(t('web.duplicate_contact', { defaultValue: 'Este contacto ya existe. Verifica el número de teléfono.' }));
+        setPhoneError(t('web.duplicate_contact', { defaultValue: 'Este contacto ya existe. Verifica el número de teléfono.' }));
       } else {
-        alert(t('web.add_contact_error', { defaultValue: 'Error al agregar contacto: {{error}}', error: err?.message || t('web.unknown_error', { defaultValue: 'Error desconocido. Intenta de nuevo.' }) }));
+        setFormError(t('web.add_contact_error', { defaultValue: 'Error al agregar contacto: {{error}}', error: err?.message || t('web.unknown_error', { defaultValue: 'Error desconocido. Intenta de nuevo.' }) }));
       }
     } finally {
       setAdding(false);
@@ -167,6 +187,9 @@ export default function TrustedContactsPage() {
       <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', lineHeight: 1.5 }}>
         {t('web.trusted_contacts_desc')}
       </p>
+
+      {dialog}
+      {actionError && <div style={{ marginBottom: '1rem' }}><FormMessage tone="error">{actionError}</FormMessage></div>}
 
       {error && (
         <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1rem' }}>
@@ -210,8 +233,8 @@ export default function TrustedContactsPage() {
                     <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{contact.relationship}</p>
                   )}
                 </div>
-                <button onClick={() => handleDelete(contact)} aria-label={t('web.delete_contact_label', { name: contact.name })} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: 'var(--text-tertiary)' }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <button type="button" onClick={() => { void handleDelete(contact); }} aria-label={t('web.delete_contact_label', { name: contact.name })} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', minWidth: 44, minHeight: 44, color: 'var(--text-tertiary)' }}>
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <polyline points="3 6 5 6 21 6" />
                     <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
                   </svg>
@@ -224,7 +247,7 @@ export default function TrustedContactsPage() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('web.auto_share_trip', { defaultValue: 'Compartir viaje automáticamente' })}</span>
                   <label style={{ position: 'relative', display: 'inline-block', width: 44, height: 24 }}>
-                    <input type="checkbox" checked={contact.auto_share} onChange={() => handleToggleAutoShare(contact)} aria-label={t('web.auto_share_trip', { defaultValue: 'Compartir viaje automáticamente' })} style={{ opacity: 0, width: 0, height: 0 }} />
+                    <input type="checkbox" role="switch" checked={contact.auto_share} onChange={() => handleToggleAutoShare(contact)} aria-label={t('web.auto_share_trip', { defaultValue: 'Compartir viaje automáticamente' })} style={{ opacity: 0, width: 0, height: 0 }} />
                     <span style={{ position: 'absolute', cursor: 'pointer', inset: 0, borderRadius: 24, background: contact.auto_share ? 'var(--primary)' : 'var(--switch-off)', transition: 'background 0.2s' }}>
                       <span style={{ position: 'absolute', height: 18, width: 18, left: contact.auto_share ? 22 : 3, bottom: 3, background: '#fff', borderRadius: '50%', transition: 'left 0.2s' }} />
                     </span>
@@ -234,7 +257,7 @@ export default function TrustedContactsPage() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('web.mark_emergency', { defaultValue: 'Contacto de emergencia' })}</span>
                   <label style={{ position: 'relative', display: 'inline-block', width: 44, height: 24 }}>
-                    <input type="checkbox" checked={contact.is_emergency} onChange={() => handleToggleEmergency(contact)} aria-label={t('web.mark_emergency', { defaultValue: 'Contacto de emergencia' })} style={{ opacity: 0, width: 0, height: 0 }} />
+                    <input type="checkbox" role="switch" checked={contact.is_emergency} onChange={() => handleToggleEmergency(contact)} aria-label={t('web.mark_emergency', { defaultValue: 'Contacto de emergencia' })} style={{ opacity: 0, width: 0, height: 0 }} />
                     <span style={{ position: 'absolute', cursor: 'pointer', inset: 0, borderRadius: 24, background: contact.is_emergency ? '#e53e3e' : 'var(--switch-off)', transition: 'background 0.2s' }}>
                       <span style={{ position: 'absolute', height: 18, width: 18, left: contact.is_emergency ? 22 : 3, bottom: 3, background: '#fff', borderRadius: '50%', transition: 'left 0.2s' }} />
                     </span>
@@ -289,8 +312,9 @@ export default function TrustedContactsPage() {
           <div style={{ marginBottom: '1rem' }}>
             <label htmlFor="tc-phone" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.phone', { defaultValue: 'Teléfono' })}</label>
             <input
-              id="tc-phone" aria-describedby="tc-phone-hint"
-              type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)}
+              id="tc-phone" aria-describedby={phoneError ? 'tc-phone-hint tc-phone-error' : 'tc-phone-hint'}
+              aria-invalid={phoneError ? true : undefined}
+              type="tel" value={newPhone} onChange={(e) => { setNewPhone(e.target.value); setPhoneError(null); }}
               placeholder="+53 5XXXXXXX o 6XXXXXXX"
               style={{
                 width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border)',
@@ -300,13 +324,16 @@ export default function TrustedContactsPage() {
             <p id="tc-phone-hint" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0.35rem 0 0', lineHeight: 1.4 }}>
               {t('trusted_contacts.phone_abroad_hint')}
             </p>
+            {phoneError && <FieldError id="tc-phone-error">{phoneError}</FieldError>}
           </div>
 
           <div style={{ marginBottom: '1rem' }}>
             <label htmlFor="tc-email" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.email_optional', { defaultValue: 'Email (opcional)' })}</label>
             <input
               id="tc-email"
-              type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)}
+              aria-describedby={emailError ? 'tc-email-error' : undefined}
+              aria-invalid={emailError ? true : undefined}
+              type="email" value={newEmail} onChange={(e) => { setNewEmail(e.target.value); setEmailError(null); }}
               placeholder="ejemplo@correo.com"
               autoCapitalize="none"
               style={{
@@ -314,6 +341,7 @@ export default function TrustedContactsPage() {
                 fontSize: '0.95rem', background: 'var(--bg-page)', color: 'var(--text-primary)', boxSizing: 'border-box',
               }}
             />
+            {emailError && <FieldError id="tc-email-error">{emailError}</FieldError>}
           </div>
 
           <div style={{ marginBottom: '1.25rem' }}>
@@ -339,27 +367,35 @@ export default function TrustedContactsPage() {
             <span style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>{t('web.mark_emergency', { defaultValue: 'Contacto de emergencia' })}</span>
           </label>
 
-          <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
             <button
-              onClick={() => { setShowForm(false); setNewName(''); setNewPhone(''); setNewEmail(''); setNewRelationship(''); setNewIsEmergency(false); }}
+              type="button"
+              onClick={() => { setShowForm(false); setNewName(''); setNewPhone(''); setNewEmail(''); setNewRelationship(''); setNewIsEmergency(false); setPhoneError(null); setEmailError(null); setFormError(null); }}
               style={{
-                flex: 1, padding: '0.75rem', background: 'transparent', color: 'var(--text-secondary)',
+                flex: 1, minHeight: 44, padding: '0.75rem', background: 'transparent', color: 'var(--text-secondary)',
                 border: '1px solid var(--border)', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer',
               }}
             >
               {t('cancel', { defaultValue: 'Cancelar' })}
             </button>
-            <button
-              onClick={handleAdd} disabled={adding || !newName.trim() || !newPhone.trim()}
-              style={{
-                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: '#fff',
-                border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
-                cursor: adding ? 'not-allowed' : 'pointer', opacity: adding || !newName.trim() || !newPhone.trim() ? 0.6 : 1,
-              }}
-            >
-              {adding ? t('web.adding', { defaultValue: 'Agregando...' }) : t('web.add', { defaultValue: 'Agregar' })}
-            </button>
+            <div style={{ flex: 1 }}>
+              <FormButton
+                id="tc-add"
+                onClick={() => { void handleAdd(); }}
+                disabled={adding || !newName.trim() || !newPhone.trim()}
+                busy={adding}
+                missing={adding ? null : !newName.trim()
+                  ? t('web.contact_missing_name', { defaultValue: 'Escribe el nombre para agregar.' })
+                  : !newPhone.trim()
+                    ? t('web.contact_missing_phone', { defaultValue: 'Escribe el teléfono para agregar.' })
+                    : null}
+                style={{ borderRadius: '0.5rem', fontSize: '0.9rem', padding: '0.75rem' }}
+              >
+                {adding ? t('web.adding', { defaultValue: 'Agregando...' }) : t('web.add', { defaultValue: 'Agregar' })}
+              </FormButton>
+            </div>
           </div>
+          {formError && <FormMessage tone="error">{formError}</FormMessage>}
         </div>
       )}
     </main>

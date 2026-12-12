@@ -192,8 +192,17 @@ describe('web /profile/devices', () => {
     backend.onPath('/auth/v1/logout', () => json({ message: 'boom' }, { status: 500 }));
     await renderScreen(DevicesPage);
     await press(await waitFor(() => getButton(tr('devices.sign_out_all_button'))));
-    expect(confirm).toHaveBeenCalledWith(tr('web.sign_out_all_confirm'));
-    await waitFor(() => expect(alert).toHaveBeenCalledWith(tr('web.sign_out_all_error')));
+    // The page's own dialog asks, and the error shows on the page (TG-135).
+    const asked = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[role="alertdialog"]');
+      if (!el) throw new Error('no dialog');
+      return el;
+    });
+    expect(asked.textContent).toContain(tr('web.sign_out_all_confirm'));
+    await press(asked.querySelectorAll<HTMLElement>('button')[1]!);
+    await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toBe(tr('web.sign_out_all_error')));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
     expect(getButton(tr('devices.sign_out_all_button'))).toBeTruthy();
   });
 });

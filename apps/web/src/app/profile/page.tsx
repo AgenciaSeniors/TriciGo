@@ -8,6 +8,7 @@ import type { EmailConfirmationStatus } from '@tricigo/types';
 import { realEmail } from '@tricigo/utils';
 import { EmailConfirmNotice } from '@/components/EmailConfirmNotice';
 import { accountPhone } from '@/lib/accountPhone';
+import { ProfileAvatar } from '@/components/ProfileAvatar';
 
 /* ── SVG Icons ── */
 function IconEdit() { return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>; }
@@ -184,26 +185,12 @@ export default function ProfilePage() {
   const unconfirmedEmail = emailStatus?.status === 'unconfirmed' ? emailStatus.email : null;
   const email = unconfirmedEmail ?? realEmail(user?.email) ?? '';
   const phone = accountPhone(profilePhone, user?.phone);
-  const initial = fullName[0]?.toUpperCase() || '?';
 
   return (
     <main className="profile-main">
       {/* Avatar Section */}
       <div className="profile-avatar-section">
-        <div className="profile-avatar-ring">
-          {avatarUrl ? (
-            <img src={avatarUrl} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
-          ) : (
-            <div style={{
-              width: '100%', height: '100%', borderRadius: '50%',
-              background: 'var(--bg-light)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--primary)',
-            }}>
-              {initial}
-            </div>
-          )}
-        </div>
+        <ProfileAvatar url={avatarUrl} name={fullName} style={{ marginBottom: 'var(--space-md)' }} />
         <h1 className="profile-name">{fullName}</h1>
         {/* The app shows the phone; an account without an email showed nothing here. */}
         {phone && <p className="profile-email">{phone}</p>}

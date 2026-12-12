@@ -1118,5 +1118,7 @@
     "tip_custom_placeholder": "Escribe un monto en TriciCoin",
     "tip_send": "Enviar",
     "tip_preview": "= {{amount}}"
-  }
+  },
+  "corporate_hours_from": "Desde",
+  "corporate_hours_to": "Hasta"
 }

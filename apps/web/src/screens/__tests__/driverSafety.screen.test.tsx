@@ -13,7 +13,7 @@
 // chat's message hook is replaced (realtime channels need a socket).
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -138,6 +138,18 @@ afterEach(() => {
   confirmSpy.mockRestore();
 });
 
+// Block and report ask in the page's own dialog, not window.confirm() (TG-135).
+// The dialog's buttons are Cancel, then the action.
+function askDialog(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('[role="alertdialog"]');
+  if (!el) throw new Error('no dialog');
+  return el;
+}
+async function answer(yes: boolean) {
+  const buttons = (await waitFor(askDialog)).querySelectorAll<HTMLElement>('button');
+  await press(buttons[yes ? 1 : 0]!);
+}
+
 async function openRideDetail() {
   await renderScreen(RideDetailPage);
   return waitFor(() => getButton(BLOCK));
@@ -149,7 +161,12 @@ describe('web ride detail: block or report the driver', () => {
     const block = await openRideDetail();
     await press(block);
 
-    expect(confirmSpy).toHaveBeenCalledWith(`${tr('block.confirm_title')}\n\n${tr('block.confirm_msg')}`);
+    const asked = await waitFor(askDialog);
+    expect(asked.textContent).toContain(tr('block.confirm_title'));
+    expect(asked.textContent).toContain(tr('block.confirm_msg'));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    await answer(true);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     await waitFor(() => {
       if (posts('/rest/v1/rpc/block_user').length !== 1) throw new Error('no block yet');
     });
@@ -163,16 +180,18 @@ describe('web ride detail: block or report the driver', () => {
     expect(isDisabled(done)).toBe(true);
     // A second tap does not ask again or send a second block.
     await press(done);
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(posts('/rest/v1/rpc/block_user')).toHaveLength(1);
   });
 
   it('does nothing when the rider says no', async () => {
     serveRide(rideRow('completed'));
-    confirmSpy.mockReturnValue(false);
     const block = await openRideDetail();
     await press(block);
+    await answer(false);
     await press(getButton(REPORT));
+    await answer(false);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(posts('/rest/v1/rpc/block_user')).toHaveLength(0);
     expect(posts('/rest/v1/incident_reports')).toHaveLength(0);
   });
@@ -182,9 +201,10 @@ describe('web ride detail: block or report the driver', () => {
     await openRideDetail();
     await press(getButton(REPORT));
 
-    expect(confirmSpy).toHaveBeenCalledWith(
-      `${tr('driver_safety.report_confirm_title', { ns: 'web' })}\n\n${tr('driver_safety.report_confirm_msg', { ns: 'web' })}`,
-    );
+    const asked = await waitFor(askDialog);
+    expect(asked.textContent).toContain(tr('driver_safety.report_confirm_title', { ns: 'web' }));
+    expect(asked.textContent).toContain(tr('driver_safety.report_confirm_msg', { ns: 'web' }));
+    await answer(true);
     await waitFor(() => {
       if (posts('/rest/v1/incident_reports').length !== 1) throw new Error('no report yet');
     });
@@ -208,6 +228,7 @@ describe('web ride detail: block or report the driver', () => {
     blockAnswer = () => json({ code: 'P0001', message: 'Cannot block this user' }, { status: 400 });
     const block = await openRideDetail();
     await press(block);
+    await answer(true);
     const alert = await waitFor(() => {
       const el = document.querySelector('[role="alert"]');
       if (!el) throw new Error('no alert yet');
@@ -270,7 +291,7 @@ describe('web chat: the safety menu', () => {
   it('blocks the driver of this ride', async () => {
     await openMenu();
     await press(getButton(BLOCK));
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    await answer(true);
     await waitFor(() => {
       if (posts('/rest/v1/rpc/block_user').length !== 1) throw new Error('no block yet');
     });
@@ -283,6 +304,7 @@ describe('web chat: the safety menu', () => {
   it('reports the driver as the app does from the chat', async () => {
     await openMenu();
     await press(getButton(REPORT));
+    await answer(true);
     await waitFor(() => {
       if (posts('/rest/v1/incident_reports').length !== 1) throw new Error('no report yet');
     });
@@ -299,6 +321,7 @@ describe('web chat: the safety menu', () => {
     reportAnswer = () => json({ message: 'boom' }, { status: 500 });
     await openMenu();
     await press(getButton(REPORT));
+    await answer(true);
     await waitFor(() => {
       if (!screenText().includes(FAILED)) throw new Error('no error yet');
     });
@@ -314,6 +337,18 @@ describe('web chat: the safety menu', () => {
     });
     expect(queryAllButtons(BLOCK)).toHaveLength(0);
     expect(document.activeElement).toBe(toggle);
+  });
+
+  it('Escape with the question open closes only the question', async () => {
+    const toggle = await openMenu();
+    await press(getButton(BLOCK));
+    await waitFor(askDialog);
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(posts('/rest/v1/rpc/block_user')).toHaveLength(0);
   });
 
   // The web chat also opens for a driver (from a notification): the menu is
