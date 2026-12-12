@@ -78,14 +78,14 @@ export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss,
   };
 
   const title = type === 'pickup_arrival'
-    ? t('ride.pickup_arrival_title', { defaultValue: 'Your driver is here' })
+    ? t('ride.pickup_arrival_title', { defaultValue: 'Tu conductor ha llegado' })
     : t(rideCopyKey('ride.arrived_at_destination_title', isDelivery), { defaultValue: "You've arrived" });
 
   const body = type === 'pickup_arrival'
     ? t('ride.pickup_arrival_body', {
         name: driverName ?? '',
         vehicle: vehicleDescription ?? '',
-        defaultValue: '{{name}} is waiting in {{vehicle}}',
+        defaultValue: '{{name}} te espera en {{vehicle}}',
       })
     : '';
 

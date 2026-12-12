@@ -199,7 +199,7 @@ export default function PendingScreen() {
           <ActivityIndicator
             size="large"
             color={midnightEmber.accent[500]}
-            accessibilityLabel={t('common:loading', { defaultValue: 'Cargando…' })}
+            accessibilityLabel={t('common:loading', { defaultValue: 'Cargando...' })}
           />
         </View>
       </Screen>
@@ -396,7 +396,7 @@ export default function PendingScreen() {
           />
           <Pressable onPress={doLogout} hitSlop={10} className="py-2">
             <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary, textAlign: 'center' }}>
-              {t('onboarding.switch_account', { defaultValue: 'Cambiar de cuenta' })}
+              {t('onboarding.switch_account', { defaultValue: 'Cerrar sesión' })}
             </Text>
           </Pressable>
         </View>

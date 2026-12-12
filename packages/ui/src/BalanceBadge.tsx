@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, Image, ImageSourcePropType } from 'react-native';
 import { formatTriciCoin, formatTriciCoinUsd, formatCupApprox } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n';
 
 export interface BalanceBadgeProps {
   /** Balance amount in CUP whole units (legacy, pre-Wallet v2). */
@@ -50,6 +51,7 @@ export function BalanceBadge({
   heldUsdCents,
   exchangeRate,
 }: BalanceBadgeProps) {
+  const { t } = useTranslation('common');
   const sizeConfig = {
     sm: { label: 'text-xs', amount: 'text-lg', container: 'px-3 py-2', iconSize: 24 },
     md: { label: 'text-sm', amount: 'text-2xl', container: 'px-4 py-3', iconSize: 28 },
@@ -81,6 +83,14 @@ export function BalanceBadge({
   const cupApprox = isUsdMode && exchangeRate != null
     ? formatCupApprox(balanceUsdCents ?? 0, exchangeRate)
     : null;
+  const showsHeld = showHeld && (isUsdMode ? (heldUsdCents ?? 0) > 0 : held > 0);
+  const a11yLabel = [
+    t('ui.balance_badge.a11y', { defaultValue: 'TriciCoin: {{amount}}', amount: primaryText }),
+    cupApprox,
+    showsHeld ? t('ui.balance_badge.held_a11y', { defaultValue: 'retenido {{amount}}', amount: heldText }) : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   const content = (
     <>
@@ -110,7 +120,7 @@ export function BalanceBadge({
       )}
       {showHeld && (isUsdMode ? (heldUsdCents ?? 0) > 0 : held > 0) && (
         <Text className="text-xs text-white/50 mt-1" style={{ fontVariant: ['tabular-nums'] }}>
-          Retenido: {heldText}
+          {t('ui.balance_badge.held', { defaultValue: 'Retenido: {{amount}}', amount: heldText })}
         </Text>
       )}
     </>
@@ -128,7 +138,7 @@ export function BalanceBadge({
         className={containerClass}
         accessible
         accessibilityRole="text"
-        accessibilityLabel={`TriciCoin: ${primaryText}${cupApprox ? `, ${cupApprox}` : ''}${showHeld && (isUsdMode ? (heldUsdCents ?? 0) > 0 : held > 0) ? `, retenido ${heldText}` : ''}`}
+        accessibilityLabel={a11yLabel}
       >
         {content}
       </GradientComponent>
@@ -139,7 +149,7 @@ export function BalanceBadge({
     <View
       accessible
       accessibilityRole="text"
-      accessibilityLabel={`TriciCoin: ${primaryText}${cupApprox ? `, ${cupApprox}` : ''}${showHeld && (isUsdMode ? (heldUsdCents ?? 0) > 0 : held > 0) ? `, retenido ${heldText}` : ''}`}
+      accessibilityLabel={a11yLabel}
       className={`bg-neutral-950 ${containerClass}`}
     >
       {content}

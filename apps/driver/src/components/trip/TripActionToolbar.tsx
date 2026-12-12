@@ -157,7 +157,7 @@ export function TripActionToolbar({
             AsyncStorage.setItem('preferred_nav', 'inapp');
             onStartInAppNav(navTarget);
           }}
-          accessibilityLabel={t('trip.restart_nav', { defaultValue: 'Restart navigation' })}
+          accessibilityLabel={t('trip.restart_nav', { defaultValue: 'Reiniciar navegación' })}
         />
       )}
       {riderPhone && onCallPassenger && (

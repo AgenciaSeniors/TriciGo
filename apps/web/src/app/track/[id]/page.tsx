@@ -6,7 +6,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition } from '@tricigo/utils';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -48,13 +48,18 @@ function formatTimeAgo(timestampMs: number, t: (key: string, options?: Record<st
 /** The server takes a rider's cancel in these (and the app offers it in the same ones). */
 const CANCELABLE_STATUSES: readonly string[] = ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup'];
 
+function MapLoadingFallback() {
+  const { t } = useTranslation('web');
+  return (
+    <div style={{ width: '100%', height: '300px', background: 'var(--bg-light)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <span style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>{t('web.loading_map', { defaultValue: 'Cargando mapa...' })}</span>
+    </div>
+  );
+}
+
 const TrackingMap = dynamic(() => import('../TrackingMap'), {
   ssr: false,
-  loading: () => (
-    <div style={{ width: '100%', height: '300px', background: 'var(--bg-light)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <span style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>Cargando mapa...</span>
-    </div>
-  ),
+  loading: () => <MapLoadingFallback />,
 });
 
 /* ── SVG Icons ── */
@@ -105,7 +110,7 @@ const IconMail = () => (
 function useStatusSteps() {
   const { t } = useTranslation('web');
   return useMemo(() => [
-    { key: 'searching' as RideStatus, label: t('track.step_searching', { defaultValue: 'Buscando el mejor conductor para ti...' }), stepNumber: 1 },
+    { key: 'searching' as RideStatus, label: t('track.step_searching', { defaultValue: 'Buscando conductor' }), stepNumber: 1 },
     { key: 'accepted' as RideStatus, label: t('track.step_accepted', { defaultValue: 'Conductor asignado' }), stepNumber: 2 },
     { key: 'driver_en_route' as RideStatus, label: t('track.step_en_route', { defaultValue: 'En camino a recogerte' }), stepNumber: 3 },
     { key: 'arrived_at_pickup' as RideStatus, label: t('track.step_arrived', { defaultValue: 'Llegó al punto' }), stepNumber: 4 },
@@ -315,11 +320,11 @@ export default function TrackRidePage() {
         setError(null);
       } else if (!rideStatusRef.current) {
         notFoundStreakRef.current += 1;
-        setError(t('track.not_found', { defaultValue: 'Viaje no encontrado' }));
+        setError(t('track.not_found', { defaultValue: 'Viaje no encontrado.' }));
       }
     } catch {
       if (!rideStatusRef.current) {
-        setError(t('track.error_loading', { defaultValue: 'Error al cargar el viaje' }));
+        setError(t('track.error_loading', { defaultValue: 'Error al cargar el viaje.' }));
       }
     } finally {
       setLoading(false);
@@ -751,7 +756,7 @@ export default function TrackRidePage() {
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
             Trici<span style={{ color: 'var(--primary)' }}>Go</span>
           </div>
-          <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
+          <p style={{ fontSize: '0.875rem' }}>{t('common:loading', { defaultValue: 'Cargando...' })}</p>
         </div>
       </div>
     );
@@ -764,7 +769,7 @@ export default function TrackRidePage() {
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
             Trici<span style={{ color: '#00C853' }}>Go</span>
           </div>
-          <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>Cargando datos del viaje...</p>
+          <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>{t('track.loading_trip_data', { defaultValue: 'Cargando datos del viaje...' })}</p>
         </div>
       </div>
     );
@@ -777,8 +782,8 @@ export default function TrackRidePage() {
         <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(239,68,68,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <IconX />
         </div>
-        <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error ?? t('track.not_found', { defaultValue: 'Viaje no encontrado' })}</p>
-        <Link href="/" className="track-back-link"><IconArrowLeft /> {t('track.back_home', { defaultValue: 'Volver al inicio' })}</Link>
+        <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-base)' }}>{error ?? t('track.not_found', { defaultValue: 'Viaje no encontrado.' })}</p>
+        <Link href="/" className="track-back-link"><IconArrowLeft /> {t('rides.back_home', { defaultValue: 'Volver al inicio' })}</Link>
       </div>
     );
   }
@@ -811,9 +816,9 @@ export default function TrackRidePage() {
     : ride.status === 'searching' ? 'track-status-badge--searching'
     : 'track-status-badge--active';
 
-  const statusLabel = ride.status === 'completed' ? t('track.step_completed', { defaultValue: 'Completado' })
-    : ride.status === 'searching' ? t('track.step_searching', { defaultValue: 'Buscando' })
-    : t('track.step_in_progress', { defaultValue: 'En curso' });
+  const statusLabel = ride.status === 'completed' ? t('track.step_completed', { defaultValue: 'Viaje completado' })
+    : ride.status === 'searching' ? t('track.step_searching', { defaultValue: 'Buscando conductor' })
+    : t('track.step_in_progress', { defaultValue: 'Viaje en curso' });
 
   return (
     <div className="track-page">
@@ -870,8 +875,8 @@ export default function TrackRidePage() {
                 : searchRound > 0
                   ? t('track.search_expanding', { defaultValue: 'Ampliando la búsqueda…' })
                   : nearbyVehicles.length > 0
-                    ? `${nearbyVehicles.length} conductor${nearbyVehicles.length > 1 ? 'es' : ''} cerca`
-                    : 'Buscando conductores cercanos...'}
+                    ? t('track.drivers_nearby', { defaultValue: '{{count}} conductores cerca', count: nearbyVehicles.length })
+                    : t('rider:searching.no_drivers_yet', { defaultValue: 'Buscando conductores cercanos...' })}
             </div>
           )}
 
@@ -902,13 +907,15 @@ export default function TrackRidePage() {
         <TrackPanel>
           {/* Header */}
           <div>
-            <Link href="/" className="track-back-link"><IconArrowLeft /> {t('track.back_home', { defaultValue: 'Volver al inicio' })}</Link>
+            <Link href="/" className="track-back-link"><IconArrowLeft /> {t('rides.back_home', { defaultValue: 'Volver al inicio' })}</Link>
           </div>
 
           <div className="track-panel-header">
             <div>
               <h1 className="track-panel-title">
-                {ride.ride_mode === 'cargo' ? 'Seguimiento de envío' : t('track.title', { defaultValue: 'Seguimiento de viaje' })}
+                {ride.ride_mode === 'cargo'
+                  ? t('track.title_delivery', { defaultValue: 'Seguimiento de envío' })
+                  : t('track.title', { defaultValue: 'Seguimiento de viaje' })}
               </h1>
               <span className="track-panel-id">ID: {ride.id.slice(0, 8)}</span>
             </div>
@@ -1062,7 +1069,7 @@ export default function TrackRidePage() {
               </div>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
                 {t('track.finish_body', {
-                  driverName: ride.driver_name ?? 'Tu chofer',
+                  driverName: ride.driver_name ?? t('track.finish_driver_fallback', { defaultValue: 'Tu chofer' }),
                   amount: formatCUP(riderChargedTotal(ride)),
                   defaultValue: '{{driverName}} dice que el viaje terminó. Si confirmas, se cobran {{amount}}.',
                 })}
@@ -1347,9 +1354,9 @@ export default function TrackRidePage() {
             <div className="track-card track-delivery-card">
               <div className="track-delivery-header">
                 <IconPackage />
-                <span>Detalles del envío</span>
+                <span>{t('book.delivery_title', { defaultValue: 'Detalles del envío' })}</span>
                 {deliveryDetails.client_accompanies && (
-                  <span className="track-delivery-badge">Acompañando</span>
+                  <span className="track-delivery-badge">{t('track.delivery_accompanying', { defaultValue: 'Acompañando' })}</span>
                 )}
               </div>
               {/* Delivery OTP — visible while the cargo ride is active so the
@@ -1359,7 +1366,7 @@ export default function TrackRidePage() {
                 <button
                   type="button"
                   onClick={() => { try { navigator.clipboard?.writeText(deliveryDetails.delivery_otp || ''); } catch { /* clipboard unavailable */ } }}
-                  title="Toca para copiar"
+                  title={t('rider:delivery.tap_to_copy', { defaultValue: 'Toca para copiar' })}
                   style={{
                     width: '100%', margin: '0 0 12px', padding: '12px',
                     background: 'rgba(255,77,0,0.06)', border: '1px solid var(--primary)',
@@ -1367,13 +1374,13 @@ export default function TrackRidePage() {
                   }}
                 >
                   <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginBottom: 2 }}>
-                    Código para el destinatario
+                    {t('track.delivery_code_for_recipient', { defaultValue: 'Código para el destinatario' })}
                   </div>
                   <div style={{ fontSize: '1.7rem', fontWeight: 800, letterSpacing: 8, color: 'var(--primary)' }}>
                     {deliveryDetails.delivery_otp}
                   </div>
                   <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                    El conductor lo pedirá al entregar · toca para copiar
+                    {t('track.delivery_code_hint', { defaultValue: 'El conductor lo pedirá al entregar · toca para copiar' })}
                   </div>
                 </button>
               )}
@@ -1387,18 +1394,18 @@ export default function TrackRidePage() {
               )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 'var(--text-sm)' }}>
                 {deliveryDetails.recipient_name && (
-                  <div className="track-delivery-row"><span>Destinatario: </span><strong>{deliveryDetails.recipient_name}</strong></div>
+                  <div className="track-delivery-row"><span>{t('track.recipient', { defaultValue: 'Destinatario' })}: </span><strong>{deliveryDetails.recipient_name}</strong></div>
                 )}
                 {deliveryDetails.recipient_phone && (
-                  <div className="track-delivery-row"><span>Teléfono: </span>{deliveryDetails.recipient_phone}</div>
+                  <div className="track-delivery-row"><span>{t('rider:delivery.recipient_phone', { defaultValue: 'Teléfono' })}: </span>{deliveryDetails.recipient_phone}</div>
                 )}
                 {deliveryDetails.package_description && (
-                  <div className="track-delivery-row"><span>Paquete: </span>{deliveryDetails.package_description}</div>
+                  <div className="track-delivery-row"><span>{t('track.package', { defaultValue: 'Paquete' })}: </span>{deliveryDetails.package_description}</div>
                 )}
                 <div style={{ display: 'flex', gap: 12, marginTop: 4 }}>
                   {deliveryDetails.package_category && (
                     <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, background: 'rgba(255,77,0,0.1)', color: 'var(--primary)', padding: '3px 10px', borderRadius: 'var(--radius-full)' }}>
-                      {deliveryDetails.package_category.replace(/_/g, ' ')}
+                      {t(`book.category_${deliveryDetails.package_category}`, { defaultValue: deliveryDetails.package_category.replace(/_/g, ' ') })}
                     </span>
                   )}
                   {deliveryDetails.estimated_weight_kg && (
@@ -1410,14 +1417,14 @@ export default function TrackRidePage() {
                 <div style={{ display: 'flex', gap: 12, marginTop: 12 }}>
                   {deliveryDetails.pickup_photo_url && (
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginBottom: 4 }}>Foto recogida</div>
-                      <img src={deliveryDetails.pickup_photo_url} alt="Pickup" style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }} />
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginBottom: 4 }}>{t('track.photo_pickup', { defaultValue: 'Foto recogida' })}</div>
+                      <img src={deliveryDetails.pickup_photo_url} alt={t('track.photo_pickup', { defaultValue: 'Foto recogida' })} style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }} />
                     </div>
                   )}
                   {deliveryDetails.delivery_photo_url && (
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginBottom: 4 }}>Foto entrega</div>
-                      <img src={deliveryDetails.delivery_photo_url} alt="Delivery" style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }} />
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', marginBottom: 4 }}>{t('track.photo_delivery', { defaultValue: 'Foto entrega' })}</div>
+                      <img src={deliveryDetails.delivery_photo_url} alt={t('track.photo_delivery', { defaultValue: 'Foto entrega' })} style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }} />
                     </div>
                   )}
                 </div>
@@ -1556,7 +1563,7 @@ export default function TrackRidePage() {
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <IconWhatsApp /> Contactar
+                  <IconWhatsApp /> {t('track.contact_driver', { defaultValue: 'Contactar' })}
                 </a>
               )}
               {/* arrived_at_pickup incluido: el backend acepta cancelar en ese
@@ -1600,13 +1607,13 @@ export default function TrackRidePage() {
                     // ignore failures, ALWAYS open tel:106 last so the
                     // dialer launches even if the API calls hang.
                     // Coords priority: live driver location (from realtime
-                    // channel) → pickup_location (always present on the
-                    // ride) → 0,0 fallback. Trusted contacts get the
-                    // most accurate coord we have at the moment of SOS.
-                    const pickupLatLive = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
-                    const pickupLngLive = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
-                    const lat = driverLocation?.lat ?? pickupLatLive;
-                    const lng = driverLocation?.lng ?? pickupLngLive;
+                    // channel) → pickup_location → none, never 0,0 (the SMS
+                    // then says the position is not known). Trusted contacts
+                    // get the most accurate coord we have at the moment of SOS.
+                    const pickupPosition = typeof ride.pickup_location === 'object'
+                      ? usablePosition(ride.pickup_location?.latitude, ride.pickup_location?.longitude)
+                      : null;
+                    const at = usablePosition(driverLocation?.lat, driverLocation?.lng) ?? pickupPosition;
                     Promise.allSettled([
                       incidentService.createSOSReport({
                         ride_id: ride.id,
@@ -1619,8 +1626,8 @@ export default function TrackRidePage() {
                       }),
                       trustedContactService.broadcastEmergency({
                         rideId: ride.id,
-                        latitude: lat,
-                        longitude: lng,
+                        latitude: at?.latitude ?? null,
+                        longitude: at?.longitude ?? null,
                         driverName: ride.driver_name ?? null,
                         vehiclePlate: ride.vehicle_plate ?? null,
                         riderName: null,

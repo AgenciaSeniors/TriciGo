@@ -10,7 +10,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { registerForPushNotifications } from '@/services/push.service';
-import { registerPushTokenForUser } from '@/hooks/useNotifications';
+import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNotifications';
 
 // Timestamp (ms) of the last time we surfaced the soft-ask. We re-surface at
 // most once per RESHOW_INTERVAL_MS while notifications are NOT granted, so a
@@ -109,6 +109,9 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
     // re-asking tomorrow would be nagging.
     let retryAfterMs = RESHOW_INTERVAL_MS;
     try {
+      // "Activar" turns the app's switch on too, in case the rider had turned
+      // it off: with it off, the token is not kept.
+      await switchNotificationsOn();
       // Re-read status fresh: if the OS already denied us, requestPermissions
       // is a silent no-op, so the only way back is system Settings.
       const { status } = await Notifications.getPermissionsAsync();
@@ -187,7 +190,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
         </View>
 
         <Text variant="h4" className="text-center mb-2">
-          {t('notifications.permission_title', { defaultValue: 'Activa las notificaciones' })}
+          {t('notifications.permission_title', { defaultValue: 'Notificaciones' })}
         </Text>
 
         <Text variant="body" color="secondary" className="text-center mb-6 leading-6">

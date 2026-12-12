@@ -17,7 +17,7 @@ import { useRouter } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { clockNowMs, getInitials, logger, triggerHaptic } from '@tricigo/utils';
+import { getInitials, logger, triggerHaptic } from '@tricigo/utils';
 import { reviewService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
@@ -112,7 +112,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
           <Ionicons name="arrow-back" size={24} color={tokens.ink.primary} />
         </Pressable>
         <Text style={styles.headerTitle}>
-          {t('ride.driver_profile_title', { defaultValue: 'Driver profile' })}
+          {t('ride.driver_profile_title', { defaultValue: 'Perfil del conductor' })}
         </Text>
         <View style={{ width: 40 }} />
       </View>
@@ -170,7 +170,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
           <View style={styles.statItem}>
             <Ionicons name="shield-checkmark-outline" size={20} color="#16A34A" />
             <Text style={styles.statLabel}>
-              {t('ride.driver_profile_verified', { defaultValue: 'Verified' })}
+              {t('ride.driver_profile_verified', { defaultValue: 'Verificado' })}
             </Text>
           </View>
         </View>
@@ -179,7 +179,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
         {(vehicleMake || vehicleModel) && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
-              {t('ride.driver_profile_vehicle', { defaultValue: 'Vehicle' })}
+              {t('ride.driver_profile_vehicle', { defaultValue: 'Vehículo' })}
             </Text>
             <View style={styles.vehicleCard}>
               {vehiclePhotoUrl ? (
@@ -254,14 +254,14 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
         {/* Reviews section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
-            {t('ride.driver_profile_reviews', { defaultValue: 'Recent reviews' })}
+            {t('ride.driver_profile_reviews', { defaultValue: 'Últimas reseñas' })}
           </Text>
 
           {loading ? (
             <ActivityIndicator style={{ marginTop: 16 }} color="#0EA5E9" />
           ) : reviews.length === 0 ? (
             <Text style={styles.noReviews}>
-              {t('ride.driver_profile_no_reviews', { defaultValue: 'No reviews yet' })}
+              {t('ride.driver_profile_no_reviews', { defaultValue: 'Sin reseñas aún' })}
             </Text>
           ) : (
             reviews.map((review) => (
@@ -352,7 +352,7 @@ function ReviewCard({ review }: { review: ReviewWithReviewer }) {
 // so the labels follow the user's selected locale. Defaults keep the
 // previous Spanish copy so nothing regresses on existing setups.
 function getRelativeDate(iso: string, t: (key: string, opts?: any) => string): string {
-  const diff = clockNowMs() - new Date(iso).getTime();
+  const diff = Date.now() - new Date(iso).getTime();
   const days = Math.floor(diff / 86_400_000);
   if (days === 0) return t('common.today', { defaultValue: 'Hoy' });
   if (days === 1) return t('common.yesterday', { defaultValue: 'Ayer' });

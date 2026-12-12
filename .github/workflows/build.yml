@@ -4,16 +4,18 @@ name: Build
 # PR and not at deploy or OTA time.
 #
 # - web and admin: the same `next build` as deploy-web.yml and deploy-admin.yml (same actions and
-#   Node), then the standalone server is started and asked for a few routes.
+#   Node), then the standalone server is started and asked for a few routes. Pages of the web and
+#   of the panel are also opened in Chromium (scripts/ci/smoke-web-browser.mjs): a 'use client'
+#   page that crashes in the browser still answers 200.
 # - client and driver: the same `expo export` as eas-update.yml (same actions and Node). Without the
 #   EXPO_PUBLIC_* values: this checks that the apps bundle, and eas-update.yml still checks the
 #   values before it publishes an OTA.
 #
 # Only public values (the Supabase URL and publishable key, also in eas.json); no secret, no Sentry
-# token, so a PR build uploads nothing. The smoke script is taken from master right before it runs,
-# after the PR's install and build. That guards against mistakes, not against a PR set on cheating:
-# this file and the code the job runs come from the PR. A change here needs a "Workflow edit:" line
-# in the PR description, which the PR gate checks from master.
+# token, so a PR build uploads nothing. The smoke scripts are taken from master right before they
+# run, after the PR's install and build. That guards against mistakes, not against a PR set on
+# cheating: this file and the code the job runs come from the PR. A change here needs a
+# "Workflow edit:" line in the PR description, which the PR gate checks from master.
 
 on:
   pull_request:
@@ -52,16 +54,18 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://lqaufszburqvlslpcuac.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_hSzDS_2ivar8CGqUm-yd3w_-65h1Zsc
 
-      - name: Take the smoke script from master
+      - name: Take the smoke scripts from master
         run: |
           mkdir -p "$RUNNER_TEMP/rules"
           git fetch --no-tags --depth=1 origin master
-          if git cat-file -e FETCH_HEAD:scripts/ci/smoke-next.sh 2>/dev/null; then
-            git show FETCH_HEAD:scripts/ci/smoke-next.sh > "$RUNNER_TEMP/rules/smoke-next.sh"
-          else
-            echo "::warning::scripts/ci/smoke-next.sh is not on master yet: this PR is judged by its own copy."
-            cp scripts/ci/smoke-next.sh "$RUNNER_TEMP/rules/smoke-next.sh"
-          fi
+          for script in smoke-next.sh smoke-web-browser.mjs; do
+            if git cat-file -e "FETCH_HEAD:scripts/ci/$script" 2>/dev/null; then
+              git show "FETCH_HEAD:scripts/ci/$script" > "$RUNNER_TEMP/rules/$script"
+            else
+              echo "::warning::scripts/ci/$script is not on master yet: this PR is judged by its own copy."
+              cp "scripts/ci/$script" "$RUNNER_TEMP/rules/$script"
+            fi
+          done
 
       # The first route expected to answer 200 must be an HTML page: the script also requests
       # a /_next/static/ script that page links to.
@@ -74,6 +78,38 @@ jobs:
       # A visitor without a session is sent to /login with 307 by the middleware.
       - name: Serve admin and request its routes
         run: bash "$RUNNER_TEMP/rules/smoke-next.sh" admin 3102 /login=200 /=307
+
+      # The headless shell of the Chromium that the pinned @playwright/test (root package.json)
+      # drives. pnpm exec runs the installed Playwright; npx would download another one if it
+      # were missing.
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      # Opens nine pages at 360 px and fails on an error boundary, a console error or uncaught
+      # exception, a streamed Suspense boundary left hidden, sideways scrolling, or missing content.
+      # The browser reads production Supabase with the public key, as tricigo.com does.
+      - name: Open web pages in Chromium
+        run: node "$RUNNER_TEMP/rules/smoke-web-browser.mjs" web 3103
+
+      # The same checks on six pages of the panel, without a session (CI has no panel account):
+      # /login, /forgot-password, an unknown invitation, /sin-acceso, and two protected pages the
+      # middleware must send to /login with the page in `redirect`.
+      - name: Open admin pages in Chromium
+        run: node "$RUNNER_TEMP/rules/smoke-web-browser.mjs" admin 3104
+
+      # The PR's own copy of the browser smoke is never run above. Its tests run here, last, so a
+      # broken check is caught before it reaches master, where it would judge every PR.
+      - name: Test the browser smoke's checks
+        run: node --test scripts/ci/smoke-web-browser.test.mjs
+
+      - name: Keep the browser smoke screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-browser-smoke
+          path: ${{ runner.temp }}/web-browser-smoke/
+          if-no-files-found: ignore
+          retention-days: 7
 
   bundle:
     name: Bundle ${{ matrix.app }}

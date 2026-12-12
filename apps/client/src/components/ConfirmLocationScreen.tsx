@@ -571,7 +571,7 @@ export function ConfirmLocationScreen({
                   ? t('ride.confirm_pickup_pin_prompt', { defaultValue: '¿Te recogemos aquí? Ajústalo si no' })
                   : t('ride.confirm_pin_prompt', { defaultValue: '¿El destino es aquí? Ajústalo si no' })
                 : isPickup
-                  ? t('ride.pickup', { defaultValue: 'Punto de recogida' })
+                  ? t('ride.pickup', { defaultValue: 'Recogida' })
                   : t('ride.dropoff', { defaultValue: 'Destino' })}
           </Text>
           {isGeocoding ? (

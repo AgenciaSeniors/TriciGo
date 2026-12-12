@@ -117,7 +117,7 @@ export default function SafetyCenterScreen() {
     return t(key, { defaultValue: status });
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); loadSafetyData(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadSafetyData(); }} />;
 
   return (
     <Screen scroll bg="cuban" padded>

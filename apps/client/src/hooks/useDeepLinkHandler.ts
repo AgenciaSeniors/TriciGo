@@ -55,8 +55,8 @@ export function useDeepLinkHandler() {
             } else {
               Toast.show({
                 type: 'success',
-                text1: '¡Código de referido aplicado!',
-                text2: 'Tu bono ha sido acreditado.',
+                text1: t('rider:deeplink.referral_applied_title', { defaultValue: '¡Código de referido aplicado!' }),
+                text2: t('profile.referral_success_message', { defaultValue: 'Código aplicado exitosamente. Recibirás tu bono pronto.' }),
               });
             }
           } catch (err) {
@@ -76,8 +76,8 @@ export function useDeepLinkHandler() {
           setPromoCode(pendingPromo);
           Toast.show({
             type: 'success',
-            text1: 'Código promocional guardado',
-            text2: 'Se aplicará en tu próximo viaje.',
+            text1: t('rider:deeplink.promo_saved_title', { defaultValue: 'Código promocional guardado' }),
+            text2: t('rider:deeplink.promo_saved_body', { defaultValue: 'Se aplicará en tu próximo viaje.' }),
           });
         }
       } catch {

@@ -3,6 +3,7 @@ import { View, Pressable, ActivityIndicator } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from './Text';
+import { useTranslation } from '@tricigo/i18n';
 
 const AVATAR_BLURHASH = 'LKO2?U%2Tw=w]~RBVZRi};RPxuwH';
 
@@ -57,6 +58,10 @@ export function Avatar({
   showEditBadge = false,
   loading = false,
 }: AvatarProps) {
+  const { t } = useTranslation('common');
+  const label = name
+    ? t('ui.avatar.label_named', { defaultValue: 'Avatar de {{name}}', name })
+    : t('ui.avatar.label', { defaultValue: 'Avatar del usuario' });
   const badgeSize = Math.max(20, Math.round(size * 0.35));
   const fontSize = Math.round(size * 0.38);
 
@@ -112,16 +117,16 @@ export function Avatar({
           onPress={onPress}
           disabled={loading}
           accessibilityRole="imagebutton"
-          accessibilityLabel={name ? `${name} avatar` : 'User avatar'}
+          accessibilityLabel={label}
           accessibilityState={{ disabled: loading }}
-          accessibilityHint={showEditBadge ? 'Change profile photo' : undefined}
+          accessibilityHint={showEditBadge ? t('a11y.change_profile_photo', { defaultValue: 'Cambiar foto de perfil' }) : undefined}
         >
           {content}
         </Pressable>
       ) : (
         <View
           accessibilityRole="image"
-          accessibilityLabel={name ? `${name} avatar` : 'User avatar'}
+          accessibilityLabel={label}
         >
           {content}
         </View>
