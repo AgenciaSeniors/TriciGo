@@ -1,4 +1,7 @@
 import type { Metadata } from 'next';
+import en from '@tricigo/i18n/locales/en/web.json';
+import es from '@tricigo/i18n/locales/es/web.json';
+import pt from '@tricigo/i18n/locales/pt/web.json';
 import { NO_INDEX, pageShareMetadata } from './siteMetadata';
 
 /**
@@ -11,63 +14,60 @@ import { NO_INDEX, pageShareMetadata } from './siteMetadata';
 export type CodeLinkKind = 'refer' | 'promo' | 'gift';
 
 /**
- * The code a share card may show, in capitals, or null.
+ * The card texts in each language. They come straight from the files: the cards
+ * run on the server, where @tricigo/i18n fails as soon as it is imported
+ * (react-i18next calls createContext, src/__tests__/codeLinkShareServer.test.ts).
+ */
+const TEXTS: Record<'es' | 'en' | 'pt', Record<string, string>> = { es: es.code_share, en: en.code_share, pt: pt.code_share };
+
+/** The languages the card texts exist in. The public link is shared in Spanish. */
+export type CodeLinkLocale = keyof typeof TEXTS;
+const DEFAULT_LOCALE: CodeLinkLocale = 'es';
+
+/**
+ * The shapes of code a share card may show.
  *
  * It comes from the URL, so anyone can put any text there. Only letters and
  * digits are shown, or tricigo.com/promo/<text> would put that text in a
- * TriciGo preview. Referral, gift and promo codes are all letters and digits.
+ * TriciGo preview. Two kinds of link take more:
+ * - /refer, the acquisition codes of sign-up (BOLSAS-VEDADO), which may have
+ *   hyphens: the shape of acquisition_codes.code in migration 00619.
+ * - /promo, what support typed in the panel (VERANO-20, VERANO_20). The panel
+ *   has no rule for it; any other sign leaves the card without the code.
  */
-export function shareCode(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  let value: string;
-  try {
-    value = decodeURIComponent(raw);
-  } catch {
-    return null;
-  }
-  value = value.trim();
-  return /^[A-Za-z0-9]{3,24}$/.test(value) ? value.toUpperCase() : null;
-}
-
-interface CodeLinkCopy {
-  /** Share title. Tab title too: the root template adds "| TriciGo" unless it already names TriciGo. */
-  title: string;
-  description: (code: string | null) => string;
-  /** The line above the code in the image. */
-  codeLabel: string;
-  /** Alt text of the image. */
-  alt: string;
-}
-
-const COPY: Record<CodeLinkKind, CodeLinkCopy> = {
-  refer: {
-    title: '¡Te invitaron a TriciGo!',
-    description: (code) =>
-      code
-        ? `Crea tu cuenta con el código ${code} y pide tu primer viaje.`
-        : 'Crea tu cuenta con el código de quien te invitó y pide tu primer viaje.',
-    codeLabel: 'Código de invitación',
-    alt: 'Invitación a TriciGo',
-  },
-  promo: {
-    title: '¡Tienes un descuento!',
-    description: (code) =>
-      code
-        ? `Usa el código ${code} en tu próximo viaje con TriciGo.`
-        : 'Aplica este código promocional en tu próximo viaje con TriciGo.',
-    codeLabel: 'Código promocional',
-    alt: 'Descuento en TriciGo',
-  },
-  gift: {
-    title: 'Regálale saldo en TriciGo',
-    description: () => 'Abre el enlace para enviarle saldo de TriciGo a quien te lo compartió.',
-    codeLabel: 'Código para regalar',
-    alt: 'Regalo de saldo en TriciGo',
-  },
+const CODE_SHAPE: Record<CodeLinkKind, RegExp> = {
+  refer: /^[A-Z0-9-]{3,24}$/i,
+  promo: /^[A-Z0-9_-]{3,24}$/i,
+  gift: /^[A-Z0-9]{3,24}$/i,
 };
 
-export function codeLinkAlt(kind: CodeLinkKind): string {
-  return COPY[kind].alt;
+/**
+ * The code a share card may show, in capitals, or null.
+ *
+ * It takes the [code] of the route as Next gives it, and must not decode it: the
+ * layout and the image that it names get the same text, the code of the link after
+ * encodeURIComponent, which leaves letters, digits, "-" and "_" as they are. So the
+ * two agree. The pages ignore the spaces around a code (codeFromParam), and so
+ * does this.
+ */
+export function shareCode(param: string | null | undefined, kind: CodeLinkKind): string | null {
+  const code = param?.replace(/^(?:\s|%20)+|(?:\s|%20)+$/g, '') ?? '';
+  return CODE_SHAPE[kind].test(code) ? code.toUpperCase() : null;
+}
+
+/** A card text from the `code_share` group of the web catalogue (es, en, pt). */
+function cardText(locale: CodeLinkLocale, key: string, code?: string): string {
+  const text = TEXTS[locale][key] ?? TEXTS[DEFAULT_LOCALE][key] ?? key;
+  return code === undefined ? text : text.replace('{{code}}', code);
+}
+
+function description(kind: CodeLinkKind, code: string | null, locale: CodeLinkLocale): string {
+  if (kind === 'gift') return cardText(locale, 'gift_desc');
+  return code ? cardText(locale, `${kind}_desc`, code) : cardText(locale, `${kind}_desc_no_code`);
+}
+
+export function codeLinkAlt(kind: CodeLinkKind, locale: CodeLinkLocale = DEFAULT_LOCALE): string {
+  return cardText(locale, `${kind}_alt`);
 }
 
 /**
@@ -75,22 +75,31 @@ export function codeLinkAlt(kind: CodeLinkKind): string {
  * keeps the address that was shared. The image comes from the folder's
  * opengraph-image.tsx, which Next puts before the site image.
  */
-export function codeLinkMetadata(kind: CodeLinkKind, rawCode: string | null | undefined): Metadata {
-  const copy = COPY[kind];
-  const description = copy.description(shareCode(rawCode));
+export function codeLinkMetadata(
+  kind: CodeLinkKind,
+  param: string | null | undefined,
+  locale: CodeLinkLocale = DEFAULT_LOCALE,
+): Metadata {
+  const title = cardText(locale, `${kind}_title`);
+  const text = description(kind, shareCode(param, kind), locale);
   return {
-    title: /tricigo/i.test(copy.title) ? { absolute: copy.title } : copy.title,
-    description,
+    title: /tricigo/i.test(title) ? { absolute: title } : title,
+    description: text,
     robots: NO_INDEX,
-    ...pageShareMetadata({ title: copy.title, description }),
+    ...pageShareMetadata({ title, description: text }),
   };
 }
 
 /** What the share image of a code link says. */
 export function codeLinkImageText(
   kind: CodeLinkKind,
-  rawCode: string | null | undefined,
-): { headline: string; codeLabel: string; code: string | null } {
-  const copy = COPY[kind];
-  return { headline: copy.title, codeLabel: copy.codeLabel, code: shareCode(rawCode) };
+  param: string | null | undefined,
+  locale: CodeLinkLocale = DEFAULT_LOCALE,
+): { headline: string; codeLabel: string; code: string | null; tagline: string } {
+  return {
+    headline: cardText(locale, `${kind}_title`),
+    codeLabel: cardText(locale, `${kind}_label`),
+    code: shareCode(param, kind),
+    tagline: cardText(locale, 'image_tagline'),
+  };
 }

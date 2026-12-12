@@ -117,7 +117,7 @@ const IGNORED_FILES: IgnoredFile[] = [
   ...['src/app/cookies/page.tsx', 'src/app/refunds/page.tsx', 'src/app/aml/page.tsx', 'src/app/delivery-policy/page.tsx'].map(
     (file) => ({ file, reason: LEGAL }),
   ),
-  ...['src/app/opengraph-image.tsx', 'src/app/blog/[slug]/opengraph-image.tsx', 'src/lib/codeLinkImage.tsx', 'src/lib/codeLinkShare.ts'].map(
+  ...['src/app/opengraph-image.tsx', 'src/app/blog/[slug]/opengraph-image.tsx', 'src/lib/codeLinkImage.tsx'].map(
     (file) => ({ file, reason: 'preview of a shared link (WhatsApp, Facebook), rendered on the server in Spanish' }),
   ),
   { file: 'src/app/resumen-diario/baja/page.tsx', reason: 'only the team receives the daily digest, in Spanish' },
