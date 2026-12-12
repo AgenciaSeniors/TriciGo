@@ -409,6 +409,69 @@ describe('scrubUrlSecrets: e-mail confirmation link', () => {
   });
 });
 
+// TG-154: qpSafeUrl (supabase/functions/_shared) writes the first character after every `=` of our e-mail
+// links as a percent escape, so a confirmation link reaches the browser as ?token=%34<the rest>.
+describe('stripUrlSecrets: a token value with percent escapes', () => {
+  // Synthetic 64-hex values, built at run time. TOKEN starts with '4', the character the escape %34 stands for.
+  const TOKEN = ['4a1c', '9e07', 'b35d', '8f26'].join('').repeat(4);
+  const OTHER = ['c7e2', '05a9', 'd1f4', '6b38'].join('').repeat(4);
+  const ESCAPED = `%34${TOKEN.slice(1)}`;
+
+  it('redacts the whole token of a confirmation link as our e-mails write it', () => {
+    expect(stripUrlSecrets(`https://tricigo.com/auth/email-confirmed?token=${ESCAPED}`)).toBe(
+      'https://tricigo.com/auth/email-confirmed?token=[Filtered]',
+    );
+    const page = scrubUrlSecrets(pageloadTransaction(`https://tricigo.com/auth/email-confirmed?token=${ESCAPED}`, ''));
+    expect(serialized(page)).not.toContain(TOKEN.slice(1));
+  });
+
+  it('redacts a value with an escape in the middle, and keeps what follows it', () => {
+    expect(stripUrlSecrets(`/auth/email-confirmed?token=${TOKEN.slice(0, 20)}%2D${TOKEN.slice(20)}&utm_source=correo`)).toBe(
+      '/auth/email-confirmed?token=[Filtered]&utm_source=correo',
+    );
+  });
+
+  it('still ends the value at an encoded separator, also inside an encoded return link', () => {
+    expect(stripUrlSecrets(`/login?return=%2Fauth%2Femail-confirmed%3Ftoken%3D%2534${TOKEN.slice(1)}%26x%3D1`)).toBe(
+      '/login?return=%2Fauth%2Femail-confirmed%3Ftoken%3D[Filtered]%26x%3D1',
+    );
+    expect(stripUrlSecrets(`?token=${ESCAPED}%23top`)).toBe('?token=[Filtered]%23top');
+    expect(stripUrlSecrets(`"token":"${ESCAPED}","d"`)).toBe('"token":"[Filtered]","d"');
+  });
+
+  it.each(['%C2%A0', '%c2%a0', '%0B', '%0C', '%09', '%0A', '%0D', '%20', '%E1%9A%80', '%E2%80%80', '%E2%80%8A', '%E2%80%A8', '%E2%80%A9', '%E2%80%AF', '%E2%81%9F', '%E3%80%80', '%EF%BB%BF'])(
+    'ends a value at the encoded whitespace %s, as at its literal form, and finds the next token',
+    (space) => {
+      expect(stripUrlSecrets(`token%3D${ESCAPED}${space}token%3D${OTHER}`)).toBe(
+        `token%3D[Filtered]${space}token%3D[Filtered]`,
+      );
+      expect(
+        stripUrlSecrets(`%2Fauth%2Femail-confirmed%3Ftoken%3D%2534${TOKEN.slice(1)}${space}%2Fauth%2Femail-confirmed%3Ftoken%3D${OTHER}`),
+      ).toBe(`%2Fauth%2Femail-confirmed%3Ftoken%3D[Filtered]${space}%2Fauth%2Femail-confirmed%3Ftoken%3D[Filtered]`);
+    },
+  );
+
+  it('keeps redacting escapes of characters that are not whitespace', () => {
+    for (const escape of ['%C2%A9', '%E2%80%8B', '%C2', '%E2%80', '%0E', '%1F']) {
+      expect(stripUrlSecrets(`?token=${TOKEN.slice(0, 10)}${escape}${TOKEN.slice(10)}&x=1`)).toBe('?token=[Filtered]&x=1');
+    }
+  });
+
+  it('takes linear time on a crafted run of escapes and separators', () => {
+    for (const crafted of [
+      `token${'%3D'.repeat(100_000)}${'%'.repeat(100_000)}`,
+      `token%3D${'%C2'.repeat(100_000)}`,
+      `token%3D${'%E2%80'.repeat(50_000)}`,
+      `token%3Da${'%C2%A0token%3D'.repeat(20_000)}`,
+      `token%3D${'%E2%80%A'.repeat(30_000)}`,
+    ]) {
+      const t0 = performance.now();
+      stripUrlSecrets(crafted);
+      expect(performance.now() - t0).toBeLessThan(250);
+    }
+  });
+});
+
 describe('stripUrlSecrets: what it leaves alone', () => {
   it('keeps other paths and ordinary uses of the word token', () => {
     for (const text of [
