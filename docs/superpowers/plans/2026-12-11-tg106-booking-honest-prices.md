@@ -43,8 +43,8 @@ Jira: TG-106 (epic TG-1, version 2.0.0: no OTA before it). It completes TG-79, T
   - **When the terms cannot be read** (a failed request, a value that is not a positive number), nothing is guessed: the toggle says "…y pagas menos" with no amount, the fare card has no share line, and the price on the card and the button does not subtract a share discount. The rider then sees at most what the server charges. The terms are read again when the sheet comes back into focus.
   - The seats stepper goes up to capacity − 1 (today a fixed 3).
 - **The button is one line:** the label on the left, the price on the right, each in one line (the label shrinks before it wraps). Its accessible name does not change ("Solicitar viaje Triciclo · 1,250 CUP").
-- **"Calculando…" only when there is no price yet.** Re-pricing the same trip (the 60-second refresh, a change of payment method) keeps the price on the button and the button usable: that price is the one on screen and it is younger than `FARE_ESTIMATE_TTL_MS`, which `confirmRide` checks.
-- **A fare that could not be calculated is said above the button, with the reason, and the button becomes "Reintentar"** (enabled; it prices the trip again). The reason is the estimate's error ("Sin conexión…") or, without one, "No pudimos calcular el precio de este viaje.". A point outside Cuba keeps its reason and a disabled "Fuera del área de servicio": trying again cannot fix it.
+- **"Calculando…" only when there is no price yet.** *(Changed on 12/12 to follow #1461, see "Code review".)* While the price on screen is priced again (the 60-second refresh, a change of payment method), the button says "Actualizando tarifa…" and stays off until the new answer (TG-79: no request at a price about to change).
+- **A fare that could not be calculated is said above the button, with the reason, and the button becomes "Reintentar"** (enabled; it prices the trip again). The reason is the estimate's error ("Sin conexión…") or, without one, "No pudimos calcular la tarifa" (`ride.no_price`, as in #1461), in a red line. A point outside Cuba keeps its reason and a disabled "Fuera del área de servicio": trying again cannot fix it.
 - **The payment chips say what they are:** a second line under each name: Efectivo "Al conductor", TriciCoin "Saldo: 1,250" (the balance already read for TG-81; nothing until it is read), Mixto "TriciCoin + efectivo".
 
 ### Sheet and map
@@ -92,7 +92,7 @@ Checked in the code: `cancelRide` calls `resetAll()`, which empties the code fie
 
 ## Risks
 
-- **The button stays usable while the same trip is re-priced.** The ride then carries the price on screen, which is at most `FARE_ESTIMATE_TTL_MS` old and which `confirmRide` checks; it is what happens today when the rider taps one second before the 60-second refresh starts. A change of payment method also clears the code's result (existing behaviour); the button then shows the fare without the code, and the server still applies a signup code on its own (00665).
+- *(Replaced on 12/12 by #1461's rule: the button waits with "Actualizando tarifa…".)* **The button stays usable while the same trip is re-priced.** The ride then carries the price on screen, which is at most `FARE_ESTIMATE_TTL_MS` old and which `confirmRide` checks; it is what happens today when the rider taps one second before the 60-second refresh starts. A change of payment method also clears the code's result (existing behaviour); the button then shows the fare without the code, and the server still applies a signup code on its own (00665).
 - **The vehicle changes without a tap** when the prices land. The rider sees the selected card and the price on the button before asking. It never changes after a tap, and never to Moto Deportiva or Envío.
 - **The code kept after a cancel is validated without a tap** (`validate_promo_code`, a read the server logs, 00684). It is sent with the ride only if valid, and the server checks it again at insert.
 - **A fit padding larger than the map** makes Mapbox zoom out to nothing: the helper never returns one that leaves less than 120 pt; it holds the camera instead.
@@ -188,3 +188,15 @@ Left on purpose: `ReviewingView` still has a 7 % default (nothing sets `flowStep
   - `wait` shows "Calculando...".
   - `no_fit` offers "Reintentar", and is not recorded as a decision.
 - **Round 2: FIX_CONFIRMADO.**
+
+**Second cross-review** (work id `tg106-booking-v2`, after two merges of master made the line stale; Eduardo's OK relayed by Luis):
+
+- **Round 1: BLOQUEADO.** P1-01: the delivery vehicle chips (added here) read the passenger quote. With a zone minimum (TG-36) the passenger quote is raised and the delivery keeps its own copy in `delivery_estimate`, so a chip said 24,500 CUP while the button said 580 CUP. Fixed in `aa97369b` with `estimateForRideMode(..., true)`.
+- `278a2489`: the review map lists `apps/client/src/services/lastService.ts` as not sensitive (the CI's map test asked for it).
+- `c4154c33`: Eduardo's #1461 covers five of these points and decided some differently. Luis asked to keep his decisions where the two differ:
+  - the button waits with "Actualizando tarifa…" while the price on screen is redone;
+  - the reason with no price is a red line, "No pudimos calcular la tarifa" when there is no other;
+  - his "Compartir viaje" texts (the amount still from the server's terms);
+  - his stop line, "+X CUP por la parada".
+- **Round 2: FIX_NAO_CONFIRMADO.** Codex confirmed the fix in the code, but the new test was wrong: it asked that "24,500" appear nowhere, and the passenger cards show it by design. In the whole file the test passed only because the quote shares its zone minimums per route for 20 s, so the minimum never applied there. `89b0586d` corrects the test without a new review: it moves the clock past that window, checks that the passenger cards show the minimum, and checks each delivery chip and the button. Without the fix it fails, alone and in the whole file.
+- How to close it (another round with `--rodada-extra`, or the emergency path) is Eduardo's decision.
