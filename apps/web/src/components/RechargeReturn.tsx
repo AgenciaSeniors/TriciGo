@@ -25,7 +25,7 @@ import { useRechargeResult } from '@/hooks/useRechargeResult';
 /** The driver app's name is translated (TriciGo Driver, TriciGo Motorista); TriciGo is the brand. */
 const APPS = {
   client: { scheme: 'tricigo', nameKey: null },
-  driver: { scheme: 'tricigo-driver', nameKey: 'profile.driver_app_name' },
+  driver: { scheme: 'tricigo-driver', nameKey: 'common:profile.driver_app_name' },
 } as const;
 
 const ICONS = {
@@ -75,7 +75,7 @@ export function RechargeReturn({ app }: { app: keyof typeof APPS }) {
   }
 
   const { scheme, nameKey } = APPS[app];
-  const name = nameKey ? t(nameKey, { ns: 'common' }) : 'TriciGo';
+  const name = nameKey ? t(nameKey) : 'TriciGo';
   const state = intent ? recharge.result : 'none';
   const icon = ICONS[state];
 
