@@ -313,6 +313,8 @@ interface ChatState {
 // Values: 'light' | 'dark' | 'system'
 ```
 
+El tema se elige con `setThemeMode`, que lo guarda: en Configuración y en el botón del inicio (TG-93; antes el botón del inicio llamaba a `setMode`, que no guarda, y la elección se perdía al reabrir la app). El botón del inicio pasa a claro u oscuro explícito; «Automático» (`system`) se elige solo en Configuración.
+
 ---
 
 ## 6. Authentication Flow
