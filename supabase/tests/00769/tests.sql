@@ -135,8 +135,11 @@ INSERT INTO rides (id, customer_id, scheduled_at) VALUES
 INSERT INTO rides (id, customer_id, requester_rides_along, passenger_name, passenger_phone)
 VALUES ('30000000-0000-0000-0000-000000000005', '10000000-0000-0000-0000-000000000003',
   false, 'Guest Two', '+12025550125');
-DO $$ BEGIN
-  IF activate_scheduled_rides() <> 1
+DO $$ DECLARE v_activated integer; BEGIN
+  -- Separate statement: an EXISTS in the same expression would read the
+  -- snapshot taken before activate_scheduled_rides() wrote dispatch_calls.
+  v_activated := activate_scheduled_rides();
+  IF v_activated <> 1
      OR EXISTS (SELECT 1 FROM dispatch_calls WHERE id = '30000000-0000-0000-0000-000000000003')
      OR NOT EXISTS (SELECT 1 FROM dispatch_calls WHERE id = '30000000-0000-0000-0000-000000000004') THEN
     RAISE EXCEPTION 'Scheduled activation did not respect the standard slot';
