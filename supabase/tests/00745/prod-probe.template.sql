@@ -7,9 +7,9 @@
 -- the results, and that error rolls everything back (the migration, the test vehicle and its
 -- documents, the queued pushes). Nothing stays.
 --
--- Run on 2026-12-12 from the SQL Editor: "PROBE 00745 OK: 0 of 37 checks failed", the migration took
--- 4.6 s inside it, and afterwards prod had the guard of before (e73b942b...) and no review_status
--- column.
+-- Run on 2026-12-12 from the SQL Editor, on the migration before ops_vehicles_to_review (md5
+-- 6295fc4c...): "PROBE 00745 OK: 0 of 37 checks failed", the migration took 4.6 s inside it, and
+-- afterwards prod had the guard of before (e73b942b...) and no review_status column.
 -- "PROBE 00745 OK" = every check held. "PROBE 00745 FAILED" = the list says which did not.
 -- "PROBE 00745 STOP" = it did not get to the checks (the reason is in the message).
 DO $probe$
@@ -254,6 +254,10 @@ BEGIN
   SELECT c ->> 'review_token' INTO v_tok FROM jsonb_array_elements(coalesce(j -> 'vehicles', '[]'::jsonb)) c
    WHERE c ->> 'id' = v_new::text;
   PERFORM pg_temp.p745_ok('V1 the review queue lists the new vehicle', v_tok IS NOT NULL, left(v, 200));
+  v_n := jsonb_array_length(coalesce(j -> 'vehicles', '[]'::jsonb));
+  v := pg_temp.p745_call(v_admin, 'SELECT to_jsonb(public.ops_vehicles_to_review())');
+  PERFORM pg_temp.p745_ok('V1b the number of the panel''s home is the length of the queue', v = v_n::text, coalesce(v, 'NULL') || ' vs ' || v_n);
+  v_res := v_res || jsonb_build_object('queue_with_the_probe_vehicle', v_n);
   v := pg_temp.p745_call(v_admin, format($q$SELECT public.ops_review_vehicle(%L, 'approve', %L)$q$, v_new, v_tok));
   PERFORM pg_temp.p745_ok('V2 without photo and circulación it is vehicle_documents_missing', v LIKE '%vehicle_documents_missing%', v);
   v := pg_temp.p745_as(c_moto_user, format(
@@ -346,15 +350,17 @@ BEGIN
   PERFORM pg_temp.p745_ok('M6 QA Moto deletes the auto', v LIKE '%"removed": true%', v);
 
   -- 12. Grants as production gives them -----------------------------------------------------------
-  PERFORM pg_temp.p745_ok('G1 anon cannot run the four RPCs', NOT (
+  PERFORM pg_temp.p745_ok('G1 anon cannot run the five RPCs', NOT (
        has_function_privilege('anon', 'public.set_current_vehicle(uuid)', 'EXECUTE')
     OR has_function_privilege('anon', 'public.remove_my_vehicle(uuid)', 'EXECUTE')
     OR has_function_privilege('anon', 'public.ops_review_vehicle(uuid,text,text,text)', 'EXECUTE')
-    OR has_function_privilege('anon', 'public.ops_vehicles(uuid)', 'EXECUTE')));
+    OR has_function_privilege('anon', 'public.ops_vehicles(uuid)', 'EXECUTE')
+    OR has_function_privilege('anon', 'public.ops_vehicles_to_review()', 'EXECUTE')));
   PERFORM pg_temp.p745_ok('G2 authenticated can', has_function_privilege('authenticated', 'public.set_current_vehicle(uuid)', 'EXECUTE')
     AND has_function_privilege('authenticated', 'public.remove_my_vehicle(uuid)', 'EXECUTE')
     AND has_function_privilege('authenticated', 'public.ops_review_vehicle(uuid,text,text,text)', 'EXECUTE')
-    AND has_function_privilege('authenticated', 'public.ops_vehicles(uuid)', 'EXECUTE'));
+    AND has_function_privilege('authenticated', 'public.ops_vehicles(uuid)', 'EXECUTE')
+    AND has_function_privilege('authenticated', 'public.ops_vehicles_to_review()', 'EXECUTE'));
   PERFORM pg_temp.p745_ok('G3 nobody but the server reads or writes the review notes directly', NOT (
        has_table_privilege('anon', 'public.vehicle_review_notes', 'SELECT')
     OR has_table_privilege('anon', 'public.vehicle_review_notes', 'INSERT')

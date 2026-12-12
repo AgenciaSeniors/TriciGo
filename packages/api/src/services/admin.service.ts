@@ -194,6 +194,15 @@ export interface DashboardMetrics {
   pending_businesses: number | null;
   open_tickets: number | null;
   pending_poi_submissions: number | null;
+  /** Vehicles waiting in /vehicle-review: in review, or approved with a plate to confirm (00745). */
+  vehicles_to_review: number | null;
+}
+
+/** A count from an RPC: PostgREST sends a bigint as a number; anything else is not known. */
+function countOrNull(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
+  if (typeof v === 'string' && /^\d+$/.test(v)) return Number(v);
+  return null;
 }
 
 export function parseDashboardMetrics(row: unknown): DashboardMetrics {
@@ -216,6 +225,7 @@ export function parseDashboardMetrics(row: unknown): DashboardMetrics {
     pending_businesses: n('pending_businesses'),
     open_tickets: n('open_tickets'),
     pending_poi_submissions: n('pending_poi_submissions'),
+    vehicles_to_review: n('vehicles_to_review'),
   };
 }
 
@@ -225,9 +235,18 @@ export const adminService = {
    */
   async getDashboardMetrics(): Promise<DashboardMetrics> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('get_admin_dashboard_metrics');
-    if (error) throw error;
-    return parseDashboardMetrics(Array.isArray(data) ? data[0] : data);
+    // The vehicle queue's number comes from 00745 (ops_vehicles_to_review), read at the same time.
+    // Before 00745 is applied (PGRST202), or when that read fails, it is not known and the rest of
+    // the metrics still show.
+    const [metrics, vehicles] = await Promise.all([
+      supabase.rpc('get_admin_dashboard_metrics'),
+      supabase.rpc('ops_vehicles_to_review'),
+    ]);
+    if (metrics.error) throw metrics.error;
+    return {
+      ...parseDashboardMetrics(Array.isArray(metrics.data) ? metrics.data[0] : metrics.data),
+      vehicles_to_review: vehicles?.error ? null : countOrNull(vehicles?.data),
+    };
   },
 
   /**
