@@ -133,7 +133,7 @@ describe('TG-81: one name for the currency on the rider screens', () => {
       restRowsResponse(req, [{ corporate_account_id: account.id, role: 'admin', corporate_accounts: account }]),
     );
     await renderScreen(CorporateProfileScreen);
-    await press(await waitFor(() => getButton(/Pol[ií]ticas/)));
+    await press(await waitFor(() => getButton(/pol[ií]ticas/i)));
 
     await waitFor(() => expect(screenText()).toContain('Presupuesto mensual (TriciCoin)'));
     expect(screenText()).toContain('Tope por viaje (TriciCoin)');

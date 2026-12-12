@@ -7,7 +7,7 @@
  */
 import { useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 export default function GiftCodeLanding() {
   const params = useParams();

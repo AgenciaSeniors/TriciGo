@@ -210,4 +210,18 @@ describe('web /profile/ride-preferences', () => {
     await press(getButton(new RegExp(quiet)));
     expect([isOn(quiet), isOn(talk)]).toEqual([true, false]);
   });
+
+  it('opens with quiet mode only when the app saved both, and saves it that way', async () => {
+    const saved: unknown[] = [];
+    backend.onPath('/rest/v1/customer_profiles', (req: FakeRequest) => {
+      if (req.method === 'PATCH') saved.push((req.body as { ride_preferences: unknown }).ride_preferences);
+      return restRowsResponse(req, [{ id: 'cp1', user_id: USER, ride_preferences: { quiet_mode: true, conversation_ok: true } }]);
+    });
+    await renderScreen(RidePreferencesPage);
+    await waitFor(() => expect(isOn(tr('preferences.quiet_mode'))).toBe(true));
+    expect(isOn(tr('preferences.conversation_ok'))).toBe(false);
+
+    await press(getButton(new RegExp(tr('preferences.luggage_trunk'))));
+    await waitFor(() => expect(saved).toEqual([{ quiet_mode: true, conversation_ok: false, luggage_trunk: true }]));
+  });
 });

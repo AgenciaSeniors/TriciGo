@@ -4,8 +4,10 @@ import { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { getSupabaseClient, customerService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
+import { savedPlaceLabel } from '@tricigo/utils';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 function MapLoading() {
   const { t } = useTranslation();
@@ -34,6 +36,11 @@ interface SavedLocation {
 
 export default function SavedLocationsPage() {
   const { t } = useTranslation();
+  const { shownAddress } = useShownAddress();
+  const placeNames = {
+    home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
+    work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),
+  };
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -303,9 +310,9 @@ export default function SavedLocationsPage() {
                 {getIcon(loc)}
               </div>
               <div style={{ flex: 1 }}>
-                <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)' }}>{loc.label}</p>
+                <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)' }}>{savedPlaceLabel(loc, placeNames)}</p>
                 <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>
-                  {loc.address || t('web.no_address', { defaultValue: 'Sin dirección' })}
+                  {shownAddress(loc.address) || t('web.no_address', { defaultValue: 'Sin dirección' })}
                 </p>
               </div>
               <button onClick={(e) => { e.stopPropagation(); handleEdit(index); }} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem' }}>
@@ -379,7 +386,7 @@ export default function SavedLocationsPage() {
             <AddressAutocomplete
               label={t('web.address', { defaultValue: 'Dirección' })}
               placeholder={t('web.address_placeholder')}
-              value={formAddress}
+              value={shownAddress(formAddress)}
               mapboxToken={process.env.NEXT_PUBLIC_MAPBOX_TOKEN || ''}
               onSelect={(r) => {
                 setFormAddress(r.address);
@@ -455,7 +462,7 @@ export default function SavedLocationsPage() {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#38a169" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
-              {formAddress}
+              {shownAddress(formAddress)}
             </div>
           )}
 

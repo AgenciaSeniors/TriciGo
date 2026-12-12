@@ -33,7 +33,11 @@ const PER_MIN_RATES = [0, 5, 13];
 const MIN_FARES = [0, 665, 1397, 1656, 2753, 9221];
 const SURGE_MULTIPLIERS = [0, 1.0, 1.2, 1.3, 1.5, 1.8, 2.0, 3.0];
 
-describe('fare-calculator mirror parity', () => {
+// The base-fare grid is 40,824 cases, two calls and one toEqual each: about
+// 0.2 s alone, but 5.8 s with the whole api suite running in parallel in CI
+// (PR #1442), past vitest's default 5 s. Nothing is loaded per test: both
+// calculators are static imports, so the cost is the assertions themselves.
+describe('fare-calculator mirror parity', { timeout: 30_000 }, () => {
   it('calculateBaseFare is identical across a wide input grid', () => {
     for (const distanceKm of DISTANCES_KM) {
       for (const durationMin of DURATIONS_MIN) {

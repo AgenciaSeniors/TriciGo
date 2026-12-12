@@ -95,6 +95,21 @@ describe('web headers: search index', () => {
   });
 });
 
+// A header from next.config.ts goes out with any status, and Next keeps it
+// instead of its own. On a post it made the browser hold on to a 404 or a 500
+// for an hour after the post was back (TG-16). Without it Next sends no-store.
+describe('web headers: how long the browser keeps the blog', () => {
+  const HOUR = 'public, max-age=3600, stale-while-revalidate=86400';
+
+  it.each(['/blog', '/blog/como-pedir-un-triciclo/opengraph-image-1abc'])('%s: an hour', async (path) => {
+    expect((await headersFor(path))['cache-control']).toBe(HOUR);
+  });
+
+  it('a post: what Next says', async () => {
+    expect((await headersFor('/blog/como-pedir-un-triciclo'))['cache-control']).toBeUndefined();
+  });
+});
+
 describe('web headers: Referer', () => {
   it.each([
     '/track/share/abc123def456abc123def456',
@@ -117,5 +132,12 @@ describe('web headers: Referer', () => {
       expect(h['x-frame-options'], path).toBe('DENY');
       expect(h['content-security-policy'], path).toBeTruthy();
     }
+  });
+});
+
+describe('web redirects: a shared trip has one page (TG-131)', () => {
+  it.each(['/ride/share/:token', '/delivery/:token'])('%s goes to /track/share', async (source) => {
+    const rule = (await nextConfig.redirects!() as { source: string; destination: string }[]).find((x) => x.source === source);
+    expect(rule?.destination).toBe('/track/share/:token');
   });
 });

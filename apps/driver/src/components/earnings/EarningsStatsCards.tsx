@@ -223,7 +223,7 @@ export function EarningsStatsCards({
               variant="badge"
               style={{ color: midnightEmber.accent[500], marginTop: 4 }}
             >
-              {t('earnings.see_reviews', { defaultValue: 'Ver reseñas →' })}
+              {t('earnings.see_reviews', { defaultValue: 'Ver reseñas' })} →
             </Text>
           </Card>
         </Pressable>

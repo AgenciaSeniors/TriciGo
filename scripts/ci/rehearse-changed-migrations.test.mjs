@@ -4,7 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -92,3 +92,72 @@ test('--head must be the checked-out commit, because the runners run from the wo
   assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.match(r.stderr, /not the checked-out commit/);
 });
+
+// The real runners with a stand-in psql (PGBIN), so their exit codes are checked without a server.
+// A call that runs tests.sql exits with FAKE_RC, after letting the first FAKE_PASS_FIRST such calls
+// through. Every other call succeeds and prints nothing.
+const fake = mkdtempSync(join(tmpdir(), 'fake-psql-'));
+after(() => rmSync(fake, { recursive: true, force: true }));
+writeFileSync(
+  join(fake, 'psql'),
+  `#!/usr/bin/env bash
+for a in "$@"; do
+  case "$a" in */tests.sql)
+    echo x >> "$FAKE_CALLS"
+    [ "$(wc -l < "$FAKE_CALLS")" -le "$FAKE_PASS_FIRST" ] || exit "$FAKE_RC" ;;
+  esac
+done
+`,
+  { mode: 0o755 },
+);
+const realRunner = (folder, target, { rc, passFirst = 0 }) => {
+  const calls = join(fake, 'calls');
+  writeFileSync(calls, '');
+  const r = spawnSync('bash', [join(ROOT, 'supabase/tests', folder, 'run.sh'), target], {
+    encoding: 'utf8',
+    env: { ...process.env, PGBIN: fake, TMPDIR: fake, FAKE_CALLS: calls, FAKE_RC: String(rc), FAKE_PASS_FIRST: String(passFirst) },
+  });
+  return { ...r, calls: readFileSync(calls, 'utf8').split('\n').length - 1 };
+};
+// The template and the runners copied from it that tell a lost connection from a failed check.
+const RUNNERS = ['_template', '00693', '00694', '00695', '00696', '00698', '00699', '00702', '00725'];
+
+for (const folder of RUNNERS) {
+  test(`${folder}/run.sh: only an error raised by tests.sql is a FAIL`, () => {
+    const passed = realRunner(folder, 'none', { rc: 0 });
+    assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+    assert.equal(passed.stdout, 'PASS\n');
+
+    // psql exits 3 when a statement raised an error (ON_ERROR_STOP).
+    const raised = realRunner(folder, 'none', { rc: 3 });
+    assert.equal(raised.status, 1, raised.stdout + raised.stderr);
+    assert.equal(raised.stdout, 'FAIL tests.sql raised an error\n');
+
+    // 2: the connection was lost. 1: psql could not run the file. 137: psql was killed.
+    for (const rc of [1, 2, 137]) {
+      const broken = realRunner(folder, 'none', { rc });
+      assert.equal(broken.status, 2, `psql ${rc}: ${broken.stdout}${broken.stderr}`);
+      assert.equal(broken.stdout, '', `psql ${rc}`);
+      assert.match(broken.stderr, new RegExp(`could not run tests\\.sql \\(psql exited ${rc}\\)`));
+    }
+  });
+}
+
+// The CRLF copy is N1 of these runners, N6 of 00725's.
+for (const folder of ['00698', '00699', '00702', '00725']) {
+  test(`${folder}/run.sh: the same rule on the second run of tests.sql, after the CRLF copy`, () => {
+    const file = readdirSync(join(ROOT, 'supabase/migrations')).find((f) => f.startsWith(`${folder}_`));
+    const migration = join(ROOT, 'supabase/migrations', file);
+
+    const lost = realRunner(folder, migration, { rc: 2, passFirst: 1 });
+    assert.equal(lost.calls, 2);
+    assert.equal(lost.status, 2, lost.stdout + lost.stderr);
+    assert.equal(lost.stdout, '');
+    assert.match(lost.stderr, /could not run tests\.sql \(psql exited 2\)/);
+
+    const raised = realRunner(folder, migration, { rc: 3, passFirst: 1 });
+    assert.equal(raised.calls, 2);
+    assert.equal(raised.status, 1, raised.stdout + raised.stderr);
+    assert.match(raised.stdout, /^FAIL N\d+ tests\.sql raised an error after a CRLF copy$/m);
+  });
+}

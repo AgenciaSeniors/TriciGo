@@ -20,12 +20,13 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams } from 'next/navigation';
 import { getSupabaseClient, rideService, disputeService, useFeatureFlag } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getErrorMessage } from '@tricigo/utils';
 import type { RideWithDriver, RideDispute, DisputeReason } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { useRideHelpUrl } from '@/lib/useRideHelpUrl';
 
 const REASONS: DisputeReason[] = [
   'wrong_fare',
@@ -120,6 +121,7 @@ export default function RideDisputePage() {
   const router = useRouter();
   const params = useParams();
   const rideId = params?.id as string | undefined;
+  const helpUrl = useRideHelpUrl(rideId);
 
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
 
@@ -299,7 +301,9 @@ export default function RideDisputePage() {
           icon="🚧"
           title={t('dispute.feature_unavailable', { defaultValue: 'Función no disponible' })}
           description={t('dispute.feature_unavailable_desc', { defaultValue: 'Las disputas no están disponibles por ahora.' })}
-          action={{ label: t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' }), href: backHref }}
+          action={helpUrl
+            ? { label: t('dispute.whatsapp_cta'), href: helpUrl }
+            : { label: t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' }), href: backHref }}
         />
       </main>
     );

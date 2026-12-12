@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useCallback, useEffect, type CSSProperties } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, useFeatureFlagState } from '@tricigo/api';
 import {
   checkRechargeAmount,

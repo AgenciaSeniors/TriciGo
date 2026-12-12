@@ -166,30 +166,65 @@ const onlineFleetVehicleCache = new Map<
   { type: OnlineFleetDriver['vehicle_type']; plate: string | null }
 >();
 
+/**
+ * The counts of the panel home, bell and /reports (get_admin_dashboard_metrics, 00737), each with
+ * the filter of the list it links to. null: not known. Before 00737 the function only had the
+ * first four, and its "online", "revenue" and "to verify" counted something else: those are never
+ * read, so the panel shows a dash instead of a wrong number.
+ */
+export interface DashboardMetrics {
+  active_rides: number | null;
+  searching_rides: number | null;
+  /** Rides requested today (Cuba), in any state. */
+  total_rides_today: number | null;
+  open_incidents: number | null;
+  completed_today: number | null;
+  canceled_today: number | null;
+  /** Online drivers with a heartbeat in the last 3 minutes. */
+  online_with_signal: number | null;
+  /** The platform's commission of today, as in /earnings. Always null for the operator and marketing. */
+  commission_today: number | null;
+  /** Drivers who sent their request (under_review). */
+  drivers_to_review: number | null;
+  /** Drivers who started the sign-up and never sent it (pending_verification). */
+  unfinished_signups: number | null;
+  pending_businesses: number | null;
+  open_tickets: number | null;
+  pending_poi_submissions: number | null;
+}
+
+export function parseDashboardMetrics(row: unknown): DashboardMetrics {
+  const r = (typeof row === 'object' && row !== null ? row : {}) as Record<string, unknown>;
+  const n = (key: string): number | null => {
+    const v = r[key];
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  };
+  return {
+    active_rides: n('active_rides'),
+    searching_rides: n('searching_rides'),
+    total_rides_today: n('total_rides_today'),
+    open_incidents: n('open_incidents'),
+    completed_today: n('completed_today'),
+    canceled_today: n('canceled_today'),
+    online_with_signal: n('online_with_signal'),
+    commission_today: n('commission_today'),
+    drivers_to_review: n('drivers_to_review'),
+    unfinished_signups: n('unfinished_signups'),
+    pending_businesses: n('pending_businesses'),
+    open_tickets: n('open_tickets'),
+    pending_poi_submissions: n('pending_poi_submissions'),
+  };
+}
+
 export const adminService = {
   /**
    * Get dashboard metrics.
    */
-  async getDashboardMetrics() {
+  async getDashboardMetrics(): Promise<DashboardMetrics> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('get_admin_dashboard_metrics');
     if (error) throw error;
-    const row = Array.isArray(data) ? data[0] : data;
-    return (row ?? {
-      active_rides: 0,
-      total_rides_today: 0,
-      online_drivers: 0,
-      total_revenue_today: 0,
-      pending_verifications: 0,
-      open_incidents: 0,
-    }) as {
-      active_rides: number;
-      total_rides_today: number;
-      online_drivers: number;
-      total_revenue_today: number;
-      pending_verifications: number;
-      open_incidents: number;
-    };
+    return parseDashboardMetrics(Array.isArray(data) ? data[0] : data);
   },
 
   /**
@@ -234,8 +269,7 @@ export const adminService = {
 
   /**
    * Get all drivers awaiting admin review.
-   * Matches the same criteria as the pending_verifications count in
-   * get_admin_dashboard_metrics (status IN pending_verification, under_review).
+   * Includes sign-ups nobody finished (pending_verification); the approval queue is under_review.
    */
   async getPendingDrivers(
     page = 0,
@@ -321,7 +355,7 @@ export const adminService = {
       supabase
         .from('driver_profiles')
         .select(
-          '*, users!inner(full_name, phone, email, wallet_accounts!wallet_accounts_user_id_fkey(account_type, balance, held_balance, is_active, is_frozen, frozen_reason))',
+          '*, users!inner(full_name, phone, email, is_active, wallet_accounts!wallet_accounts_user_id_fkey(account_type, balance, held_balance, is_active, is_frozen, frozen_reason))',
         )
         .eq('id', driverId)
         // Only the work wallet comes back; the embed filter does not drop the profile.
@@ -361,12 +395,13 @@ export const adminService = {
         full_name: string;
         phone: string;
         email: string | null;
+        is_active?: boolean;
         wallet_accounts?: (DriverWallet & { account_type: string })[] | null;
       };
     };
     const { wallet_accounts: wallets, ...userFields } = raw.users ?? ({} as typeof raw.users);
     const profile = { ...raw, users: userFields } as DriverProfile & {
-      users: { full_name: string; phone: string; email: string | null };
+      users: { full_name: string; phone: string; email: string | null; is_active?: boolean };
     };
 
     // Driver's LIVE work wallet (single-wallet model: 'tricicoin' — the
@@ -849,21 +884,6 @@ export const adminService = {
   },
 
   // ==================== AUTO-ADMIN ====================
-
-  /**
-   * Get recent automated actions (system user).
-   */
-  async getRecentAutoActions(limit = 10): Promise<AdminAction[]> {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('admin_actions')
-      .select('*')
-      .eq('admin_id', '00000000-0000-0000-0000-000000000001')
-      .order('created_at', { ascending: false })
-      .limit(limit);
-    if (error) throw error;
-    return (data ?? []) as AdminAction[];
-  },
 
   async getLiveMetrics(): Promise<{
     searching_rides: number;

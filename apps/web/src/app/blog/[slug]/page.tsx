@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
-import { getPostBySlugServer, getPublishedPostsServer } from '@/lib/blog-server';
+import { readBlogView, type BlogPostView } from '@/lib/blogView';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { cubaTimeZone } from '@tricigo/utils/date';
 import { articleImages, articlePublisher } from '@/lib/siteJsonLd';
@@ -11,9 +10,23 @@ import { articleImages, articlePublisher } from '@/lib/siteJsonLd';
 // Server-rendered article: crawlers receive the title, body and structured data
 // in the initial HTML (previously this was a 'use client' page that fetched in
 // useEffect → empty for bots). Spanish is the canonical locale.
-export const revalidate = 3600;
+//
+// src/middleware.ts reads the post and keeps it for an hour. A slug with no post
+// does not get here, and a post that could not be read is an error (TG-16).
 
 const SITE = 'https://tricigo.com';
+
+// DOMPurify runs on jsdom here, takes several ms and gets slower with each call,
+// and this page renders on every visit: each version of a post is cleaned once.
+const cleanBodies = new Map<string, { dirty: string; clean: string }>();
+
+function cleanBody({ slug, body_es: dirty }: BlogPostView['post']): string {
+  const known = cleanBodies.get(slug);
+  if (known?.dirty === dirty) return known.clean;
+  const clean = sanitizeHtml(dirty);
+  cleanBodies.set(slug, { dirty, clean });
+  return clean;
+}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('es-CU', {
@@ -24,21 +37,8 @@ function formatDate(iso: string): string {
   });
 }
 
-export async function generateStaticParams() {
-  const posts = await getPublishedPostsServer(100);
-  return posts.map((post) => ({ slug: post.slug }));
-}
-
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}): Promise<Metadata> {
-  const { slug } = await params;
-  const post = await getPostBySlugServer(slug);
-  if (!post) {
-    return { title: 'Artículo no encontrado', robots: { index: false } };
-  }
+export async function generateMetadata(): Promise<Metadata> {
+  const { post } = await readBlogView<BlogPostView>();
   const url = `${SITE}/blog/${post.slug}`;
   return {
     // The blog layout adds "| TriciGo"; a title that already names TriciGo is
@@ -65,19 +65,8 @@ export async function generateMetadata({
   };
 }
 
-export default async function BlogPostPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
-  const { slug } = await params;
-  const post = await getPostBySlugServer(slug);
-  if (!post) notFound();
-
-  const related = (await getPublishedPostsServer(7))
-    .filter((r) => r.slug !== post.slug)
-    .slice(0, 3);
-
+export default async function BlogPostPage() {
+  const { post, related } = await readBlogView<BlogPostView>();
   const url = `${SITE}/blog/${post.slug}`;
 
   const articleJsonLd = {
@@ -140,7 +129,7 @@ export default async function BlogPostPage({
 
       <div
         style={{ lineHeight: 1.8, color: 'var(--text-primary)', fontSize: '1rem' }}
-        dangerouslySetInnerHTML={{ __html: sanitizeHtml(post.body_es) }}
+        dangerouslySetInnerHTML={{ __html: cleanBody(post) }}
       />
 
       {/* Related posts — internal linking + dwell time */}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CancellationRatingImpact } from '@tricigo/types';
-import { cancelPenaltyNotice } from '../cancelPenaltyNotice';
+import { cancelPenaltyNotice } from '@tricigo/utils';
 import { defaultRechargeAmountUsd } from '../rechargeAmount';
 import { chatSenderName } from '../chatSender';
 

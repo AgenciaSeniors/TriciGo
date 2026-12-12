@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { authService, getSupabaseClient } from '@tricigo/api';
 import type { EmailConfirmationStatus } from '@tricigo/types';
 import { getErrorMessage, profileEmailSavePlan, realEmail } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { AvatarCropModal } from '@/components/AvatarCropModal';
 import { EmailConfirmNotice } from '@/components/EmailConfirmNotice';
 import { accountPhone } from '@/lib/accountPhone';
@@ -384,15 +384,8 @@ export default function EditProfilePage() {
             type="text"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '0.75rem 1rem',
-              border: '1px solid var(--border)',
-              borderRadius: '0.75rem',
-              fontSize: '0.95rem',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
+            className="input-base"
+            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
           />
         </div>
 
@@ -406,15 +399,8 @@ export default function EditProfilePage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             aria-describedby={pendingEmail ? 'pe-email-notice' : undefined}
-            style={{
-              width: '100%',
-              padding: '0.75rem 1rem',
-              border: '1px solid var(--border)',
-              borderRadius: '0.75rem',
-              fontSize: '0.95rem',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
+            className="input-base"
+            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
           />
           {pendingEmail && (
             <EmailConfirmNotice
@@ -440,16 +426,8 @@ export default function EditProfilePage() {
             placeholder={phoneLoading ? '' : t('web.phone_none')}
             readOnly
             aria-describedby="pe-phone-hint"
-            style={{
-              width: '100%',
-              padding: '0.75rem 1rem',
-              border: '1px solid var(--border-light)',
-              borderRadius: '0.75rem',
-              fontSize: '0.95rem',
-              boxSizing: 'border-box',
-              background: 'var(--bg-page)',
-              color: 'var(--text-secondary)',
-            }}
+            className="input-base"
+            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem', background: 'var(--bg-page)', color: 'var(--text-secondary)' }}
           />
           <p id="pe-phone-hint" style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
             {phone || phoneLoading

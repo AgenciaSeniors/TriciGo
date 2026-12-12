@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, referralService, REFERRAL_ERROR_MESSAGES, walletService } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { formatProfileDate } from '@/lib/profileDate';

@@ -15,7 +15,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { authService, driverService, reviewService, getSupabaseClient } from '@tricigo/api';
 import type { User, DriverProfile, ReviewSummary, ReviewWithReviewer } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
@@ -26,11 +26,11 @@ function getRelativeDate(iso: string, t: (k: string, opts?: Record<string, unkno
   const days = Math.floor(diff / 86_400_000);
   if (days === 0) return t('common.today', { defaultValue: 'Hoy' });
   if (days === 1) return t('common.yesterday', { defaultValue: 'Ayer' });
-  if (days < 7) return t('common.days_ago', { count: days, defaultValue: `Hace ${days} días` });
+  if (days < 7) return t('common.days_ago', { count: days });
   const weeks = Math.floor(days / 7);
-  if (weeks < 5) return t('common.weeks_ago', { count: weeks, defaultValue: `Hace ${weeks} sem` });
+  if (weeks < 5) return t('common.weeks_ago', { count: weeks });
   const months = Math.floor(days / 30);
-  return t('common.months_ago', { count: months, defaultValue: `Hace ${months} mes` });
+  return t('common.months_ago', { count: months });
 }
 
 function getInitials(name: string): string {
@@ -221,7 +221,6 @@ export default function DriverProfilePage() {
             <span style={{ color: 'var(--text-secondary)', fontSize: '0.8125rem', marginLeft: 4 }}>
               · {t('driver_profile.review_count', {
                 count: summary.total_reviews,
-                defaultValue: `${summary.total_reviews} reseñas`,
               })}
             </span>
           )}
