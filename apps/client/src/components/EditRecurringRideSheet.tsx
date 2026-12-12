@@ -11,6 +11,7 @@ import { recurringRideService } from '@tricigo/api';
 import Toast from 'react-native-toast-message';
 import { triggerHaptic } from '@tricigo/utils';
 import type { RecurringRide, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 interface EditRecurringRideSheetProps {
   ride: RecurringRide | null;
@@ -39,6 +40,7 @@ function parseTimeOfDay(time: string): Date {
 
 export function EditRecurringRideSheet({ ride, visible, onClose, onUpdated }: EditRecurringRideSheetProps) {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
 
   const [selectedDays, setSelectedDays] = useState<number[]>([]);
   const [time, setTime] = useState(new Date(2000, 0, 1, 8, 0));
@@ -103,11 +105,11 @@ export function EditRecurringRideSheet({ ride, visible, onClose, onUpdated }: Ed
         <View className="mb-4 bg-neutral-50 dark:bg-neutral-800 rounded-xl p-3">
           <View className="flex-row items-center mb-1">
             <View className="w-2.5 h-2.5 rounded-full bg-primary-500 mr-2" />
-            <Text variant="bodySmall" numberOfLines={1} className="flex-1">{ride.pickup_address}</Text>
+            <Text variant="bodySmall" numberOfLines={1} className="flex-1">{shownAddress(ride.pickup_address)}</Text>
           </View>
           <View className="flex-row items-center">
             <View className="w-2.5 h-2.5 rounded-full bg-neutral-400 mr-2" />
-            <Text variant="bodySmall" color="secondary" numberOfLines={1} className="flex-1">{ride.dropoff_address}</Text>
+            <Text variant="bodySmall" color="secondary" numberOfLines={1} className="flex-1">{shownAddress(ride.dropoff_address)}</Text>
           </View>
         </View>
       )}

@@ -198,7 +198,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
       <Text variant="bodySmall" color="secondary" className="mb-3">
         {t('fleet.request_intro', {
           defaultValue:
-            'Registra tu flota para que tus conductores se vinculen automáticamente cuando descarguen TriciGo Driver con su número de teléfono.',
+            'Registra tu flota para que tus conductores se vinculen automáticamente cuando descarguen TriciGo Conductor con su número de teléfono.',
         })}
       </Text>
 
@@ -381,7 +381,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
             />
             <View className="h-2" />
             <Input
-              label={t('fleet.add_driver_email', { defaultValue: 'Email' })}
+              label={t('fleet.add_driver_email', { defaultValue: 'Correo electrónico' })}
               value={m.driver_email ?? ''}
               onChangeText={(v) => updateMember(i, 'driver_email', v)}
               keyboardType="email-address"

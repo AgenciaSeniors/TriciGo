@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { blockService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { BlockedUser } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 

@@ -100,6 +100,13 @@ jobs:
           pnpm test:pr-gate
           pnpm test:cross-review
 
+      # The store release scripts (store-release.yml) have their own tests, with no
+      # network, and the release notes of both apps must fit Google Play's 500 characters.
+      - name: Store release scripts and release notes
+        run: |
+          pnpm test:release
+          pnpm check:release-notes
+
       - name: Type check
         run: pnpm check-types
 

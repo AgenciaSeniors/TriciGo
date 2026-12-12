@@ -7,7 +7,9 @@
 //   3. Por cada contacto, llama internamente a `send-sms` (que es
 //      service-role only) con un mensaje preformateado que incluye:
 //        · Nombre e inicial del que pidió ayuda (de users, no del request)
-//        · Maps URL con la ubicación reportada
+//        · Maps URL con la ubicación reportada, o «Ubicación: no disponible»
+//          si la app no tenía posición (o mandó 0,0, donde cae una posición
+//          que falta)
 //        · Conductor y placa, solo si el que pide ayuda es el pasajero del
 //          viaje (de la base, no del request)
 //        · Ride ID para referencia, solo si el que pide ayuda es parte del viaje
@@ -44,9 +46,11 @@ function getCorsHeaders(req: Request) {
 
 interface BroadcastBody {
   ride_id?: string;
-  /** Reported location (rider's GPS). Both lat AND lng required. */
-  latitude: number;
-  longitude: number;
+  /** Reported location (the caller's GPS). Optional since 2026-12-09: an SOS is not
+   *  refused for lack of a position; without a usable one (none, out of range, or 0,0)
+   *  the SMS says it is not known. */
+  latitude?: number | null;
+  longitude?: number | null;
   /** IGNORED since 2026-10-06: the SMS takes names and plate from the database.
    *  Still accepted so installed apps that send them keep working. */
   driver_name?: string | null;
@@ -89,12 +93,12 @@ Deno.serve(async (req) => {
     const rl = await rateLimit(`broadcast-emergency:${user.id}`, 1, 60 * 1000);
     if (!rl.allowed) return rateLimitResponse(rl.retryAfterMs);
 
-    // ─── Validate body ───
+    // ─── Body ───
+    // A missing position used to refuse the SOS (400), and installed apps that fell back
+    // to `?? 0` got a map link to 0,0 instead. Neither: the SOS goes out, and without a
+    // usable position the SMS says it is not known.
     const body = (await req.json()) as BroadcastBody;
-    if (!validCoordinates(body.latitude, body.longitude)) {
-      return new Response(JSON.stringify({ error: 'latitude and longitude are required' }),
-        { status: 400, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
-    }
+    const hasPosition = validCoordinates(body.latitude, body.longitude);
     const locale = (body.locale === 'en' || body.locale === 'pt') ? body.locale : 'es';
 
     // ─── Get trusted contacts (auto_share = true) ───
@@ -162,8 +166,8 @@ Deno.serve(async (req) => {
 
     // ─── Build SMS body once and broadcast in parallel ───
     const smsBody = buildSosSmsBody({
-      latitude: body.latitude,
-      longitude: body.longitude,
+      latitude: hasPosition ? (body.latitude as number) : null,
+      longitude: hasPosition ? (body.longitude as number) : null,
       riderName: smsPersonName(caller?.full_name),
       driverName,
       vehiclePlate,

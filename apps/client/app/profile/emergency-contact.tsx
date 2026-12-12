@@ -9,7 +9,7 @@ import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { customerService, trustedContactService } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, getErrorMessage, triggerHaptic } from '@tricigo/utils';
+import { isValidContactPhone, normalizeContactPhone, getErrorMessage, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -68,14 +68,14 @@ export default function EmergencyContactScreen() {
       Toast.show({ type: 'error', text1: t('emergency.name_required', { defaultValue: 'Ingresa el nombre del contacto' }) });
       return;
     }
-    if (!isValidCubanPhone(phone.trim())) {
+    if (!isValidContactPhone(phone)) {
       triggerHaptic('warning');
-      Toast.show({ type: 'error', text1: t('emergency.invalid_phone', { defaultValue: 'Ingresa un número de teléfono cubano válido' }) });
+      Toast.show({ type: 'error', text1: t('errors.contact_phone_invalid') });
       return;
     }
     setSaving(true);
-    // E.164 (+53...) — D7 can't deliver raw local 8-digit numbers.
-    const normalizedPhone = normalizeCubanPhone(phone.trim());
+    // E.164: D7 can't deliver raw local 8-digit numbers.
+    const normalizedPhone = normalizeContactPhone(phone);
     try {
       // 1. Update customer_profiles JSONB (backward compat)
       await customerService.updateProfile(profile.id, {
@@ -120,7 +120,7 @@ export default function EmergencyContactScreen() {
     }
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); loadData(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadData(); }} />;
 
   if (loading) {
     return (
@@ -149,13 +149,14 @@ export default function EmergencyContactScreen() {
           value={phone}
           onChangeText={setPhone}
           keyboardType="phone-pad"
-          placeholder="+53 5XXXXXXX o 6XXXXXXX"
+          placeholder={t('contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
+          hint={t('trusted_contacts.phone_abroad_hint')}
         />
         <Input
           label={t('profile.emergency_relationship')}
           value={relationship}
           onChangeText={setRelationship}
-          placeholder="Familiar, Amigo..."
+          placeholder={t('web.relationship_placeholder', { defaultValue: 'Familiar, Amigo...' })}
         />
 
         <Button

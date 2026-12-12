@@ -4,16 +4,19 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
-import { cancellationReasonText, formatCUP } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, rideCharge } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import type { Ride, RidePricingSnapshot, RideStatus, RideTransition } from '@tricigo/types';
 import type { DeliveryDetails, AdminRideMessage } from '@tricigo/api';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
-import { PAYMENT_LABEL, labelFor } from '@/lib/labels';
+import { PAYMENT_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { canAssistRide, rideAssistHref } from '@/lib/rideAssist';
+import { notifySupportRidesChanged } from '@/lib/supportRides';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { RideDetailReadOnly } from '@/components/panel/RideDetailReadOnly';
 import { rideTypeLabel } from '@/lib/rideType';
@@ -86,20 +89,24 @@ function AdminRideDetailPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
+  // Only the newest read writes the page.
+  const beginRead = useRequestGuard();
   const refetch = useCallback(async () => {
     if (!id) return;
+    const isLatest = beginRead();
     const data = await adminService.getRideDetail(id);
-    setDetail(data);
-  }, [id]);
+    if (isLatest()) setDetail(data);
+  }, [id, beginRead]);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    const isLatest = beginRead();
 
     async function load() {
       try {
         const data = await adminService.getRideDetail(id);
-        if (!cancelled) setDetail(data);
+        if (!cancelled && isLatest()) setDetail(data);
       } catch (err) {
         // Error handled by UI
       } finally {
@@ -109,16 +116,26 @@ function AdminRideDetailPage() {
 
     load();
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, beginRead]);
+
+  const closeCancel = useCallback(() => setCancelOpen(false), []);
 
   const handleCancelConfirm = async () => {
-    if (!detail) return;
+    const reason = cancelReason.trim();
+    if (!detail || !isReasonValid(reason)) return;
     try {
-      await adminService.cancelRide(detail.ride.id, cancelReason.trim() || undefined);
+      await adminService.cancelRide(detail.ride.id, reason);
+      // The answer is enough to show it canceled: waiting for the re-read left "Cancelar viaje" on
+      // the page for seconds. The re-read only fills in the rest, and its failure is not the action's.
+      setDetail((prev) => prev && {
+        ...prev,
+        ride: { ...prev.ride, status: 'canceled', cancellation_reason: reason, canceled_at: new Date().toISOString() },
+      });
       showToast('success', t('rides.cancel_success', { defaultValue: 'Viaje cancelado' }));
       setCancelOpen(false);
       setCancelReason('');
-      await refetch();
+      notifySupportRidesChanged();
+      refetch().catch(() => {});
     } catch (err) {
       const code = err instanceof Error ? err.message : 'error';
       const msg =
@@ -132,6 +149,10 @@ function AdminRideDetailPage() {
               ? t('rides.cancel_self_ride', { defaultValue: 'No puedes cancelar como soporte un viaje en el que eres el pasajero o el conductor' })
               : t('rides.cancel_error', { defaultValue: 'No se pudo cancelar el viaje' });
       showToast('error', msg);
+      if (code === 'ride_already_closed') {
+        setCancelOpen(false);
+        refetch().catch(() => {});
+      }
     }
   };
 
@@ -154,7 +175,15 @@ function AdminRideDetailPage() {
   const { ride, transitions, pricing, driverInfo, customerInfo, delivery, messages } = detail;
   // TG-98: a stored code becomes a sentence; never print it raw.
   const canceledBecause = cancellationReasonText(ride.cancellation_reason, t, ride);
-  const fare = ride.final_fare_cup ?? ride.estimated_fare_cup;
+  // TG-123: what was charged, or that nothing was. Support settles complaints with this page.
+  const charge = rideCharge(ride);
+  const isCharged = charge.kind === 'charged';
+  const amountLabel = {
+    charged: t('rides.label_total_charged', { defaultValue: 'Total cobrado' }),
+    estimated: t('rides.label_estimated', { defaultValue: 'Estimado' }),
+    not_charged: t('rides.not_charged', { defaultValue: 'No se cobró nada' }),
+    cancellation_fee: t('rides.label_cancellation_fee', { defaultValue: 'Tarifa de cancelación' }),
+  }[charge.kind];
 
   // A cargo ride is stored with the chosen vehicle's slug, so ride_mode is the
   // only way to tell a shipment from a normal ride.
@@ -187,12 +216,22 @@ function AdminRideDetailPage() {
         <div>
           <h1 className="text-3xl font-bold">{t('rides.ride_detail')} #{ride.id.slice(0, 8)}</h1>
           <span className={`inline-block mt-2 px-3 py-1 rounded-full text-sm font-medium ${STATUS_BADGE[ride.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
-            {STATUS_LABEL_KEY[ride.status] ? t(STATUS_LABEL_KEY[ride.status]!) : ride.status}
+            {STATUS_LABEL_KEY[ride.status] ? t(STATUS_LABEL_KEY[ride.status]!) : otherLabel(t)}
           </span>
         </div>
         <div className="text-right">
-          <p className="text-3xl font-bold text-primary-500">{formatCUP(fare)}</p>
-          {ride.final_fare_cup != null && ride.final_fare_cup !== ride.estimated_fare_cup && (
+          {charge.kind === 'not_charged' ? (
+            <>
+              <p className="text-xl font-bold text-ink">{amountLabel}</p>
+              <p className="text-sm text-ink-subtle">{formatCUP(ride.estimated_fare_cup)} {t('rides.estimated')}</p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-ink-muted">{amountLabel}</p>
+              <p className={`text-3xl font-bold ${isCharged ? 'text-primary-500' : 'text-ink'}`}>{formatCUP(charge.cup)}</p>
+            </>
+          )}
+          {isCharged && ride.final_fare_cup !== ride.estimated_fare_cup && (
             <p className="text-sm text-ink-subtle line-through">{formatCUP(ride.estimated_fare_cup)} {t('rides.estimated')}</p>
           )}
           {/* empty:hidden keeps the row from adding its margin when no button shows */}
@@ -370,7 +409,7 @@ function AdminRideDetailPage() {
                   <dd className="text-sm font-medium">
                     {delivery.package_category && PACKAGE_CATEGORY_KEY[delivery.package_category]
                       ? t(PACKAGE_CATEGORY_KEY[delivery.package_category]!)
-                      : delivery.package_category || '—'}
+                      : delivery.package_category ? otherLabel(t) : '—'}
                   </dd>
                 </div>
                 <div>
@@ -512,35 +551,56 @@ function AdminRideDetailPage() {
         )}
       </div>
 
-      {/* Pricing snapshot */}
-      {pricing && (
+      {/* Pricing snapshot. A canceled ride has none to show (TG-123). */}
+      {pricing && ride.status !== 'canceled' && (
         <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
           <h2 className="text-lg font-bold mb-4">{t('rides.fare_breakdown')}</h2>
           {/* A2 (2026-06-04): split de dinero (reconcilia) en vez de las tasas
               base/per_km/per_min — el snapshot las guarda como DEFAULT del
               servicio, no las de la pricing rule, así que no reflejan lo cobrado.
-              Total − comisión = ganancia del conductor. */}
+              Tarifa − descuento + espera + propina = total; total − comisión =
+              conductor (la propina es entera suya). */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div>
               <p className="text-sm text-ink-muted">{t('rides.label_trip_fare', { defaultValue: 'Tarifa del viaje' })}</p>
-              <p className="text-sm font-medium">{formatCUP(pricing.subtotal)}</p>
+              <p className="text-sm font-medium">{formatCUP(isCharged ? pricing.subtotal : ride.estimated_fare_cup)}</p>
             </div>
+            {ride.discount_amount_cup > 0 && (
+              <div>
+                <p className="text-sm text-ink-muted">{t('rides.label_discount')}</p>
+                <p className="text-sm font-medium text-green-700 dark:text-green-600">-{formatCUP(ride.discount_amount_cup)}</p>
+              </div>
+            )}
+            {isCharged && ride.wait_time_charge_cup > 0 && (
+              <div>
+                <p className="text-sm text-ink-muted">{t('rides.label_wait', { defaultValue: 'Espera' })}</p>
+                <p className="text-sm font-medium">{formatCUP(ride.wait_time_charge_cup)}</p>
+              </div>
+            )}
+            {isCharged && ride.tip_amount > 0 && (
+              <div>
+                <p className="text-sm text-ink-muted">{t('rides.label_tip', { defaultValue: 'Propina' })}</p>
+                <p className="text-sm font-medium">{formatCUP(ride.tip_amount)}</p>
+              </div>
+            )}
             <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_total_charged', { defaultValue: 'Total cobrado' })}</p>
-              <p className="text-sm font-medium">{formatCUP(ride.final_fare_cup ?? ride.estimated_fare_cup)}</p>
+              <p className="text-sm text-ink-muted">{amountLabel}</p>
+              <p className="text-sm font-medium">{formatCUP(charge.cup)}</p>
             </div>
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_commission')} ({(pricing.commission_rate * 100).toFixed(0)}%)</p>
-              <p className="text-sm font-medium">{formatCUP(pricing.commission_amount)}</p>
-            </div>
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_driver_earnings', { defaultValue: 'Conductor' })}</p>
-              <p className="text-sm font-medium">{formatCUP((ride.final_fare_cup ?? ride.estimated_fare_cup) - pricing.commission_amount)}</p>
-            </div>
+            {/* The commission of the estimate snapshot was never collected. */}
+            {isCharged && pricing.snapshot_type === 'final' && (
+              <>
+                <div>
+                  <p className="text-sm text-ink-muted">{t('rides.label_commission')} ({(pricing.commission_rate * 100).toFixed(0)}%)</p>
+                  <p className="text-sm font-medium">{formatCUP(pricing.commission_amount)}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-ink-muted">{t('rides.label_driver_earnings', { defaultValue: 'Conductor' })}</p>
+                  <p className="text-sm font-medium">{formatCUP(charge.cup - pricing.commission_amount)}</p>
+                </div>
+              </>
+            )}
           </div>
-          {ride.discount_amount_cup > 0 && (
-            <p className="text-sm text-green-700 dark:text-green-600 mt-2">{t('rides.label_discount')}: -{formatCUP(ride.discount_amount_cup)}</p>
-          )}
         </div>
       )}
 
@@ -554,7 +614,7 @@ function AdminRideDetailPage() {
                 <div className="w-2.5 h-2.5 rounded-full bg-primary-500" />
                 <div className="flex-1">
                   <span className="text-sm font-medium">
-                    {STATUS_LABEL_KEY[tr.to_status] ? t(STATUS_LABEL_KEY[tr.to_status]!) : tr.to_status}
+                    {STATUS_LABEL_KEY[tr.to_status] ? t(STATUS_LABEL_KEY[tr.to_status]!) : otherLabel(t)}
                   </span>
                   {tr.reason && (
                     <span className="text-xs text-ink-subtle ml-2">({tr.reason})</span>
@@ -624,9 +684,10 @@ function AdminRideDetailPage() {
         cancelLabel={t('rides.cancel_dismiss', { defaultValue: 'No, volver' })}
         inputValue={cancelReason}
         onInputChange={setCancelReason}
-        inputPlaceholder={t('rides.cancel_reason_placeholder', { defaultValue: 'Motivo (opcional)' })}
+        inputPlaceholder={t('rides.cancel_reason_placeholder')}
+        confirmDisabled={!isReasonValid(cancelReason)}
         onConfirm={handleCancelConfirm}
-        onCancel={() => setCancelOpen(false)}
+        onCancel={closeCancel}
       />
     </div>
   );

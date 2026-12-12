@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { Alert, AppState } from 'react-native';
 import * as Location from 'expo-location';
+import i18next from 'i18next';
 import { driverService, locationService, getOnlineStatus } from '@tricigo/api';
 import { smoothHeading, mapLogger } from '@tricigo/utils';
 import {
@@ -568,9 +569,12 @@ export function useDriverLocationTracking(
           setError('location_denied');
           if (!cancelled && !positionSentRef.current) setPositionStatus('no_fix');
           Alert.alert(
-            'Ubicación requerida',
-            'Debes permitir el acceso a tu ubicación para recibir viajes. Activa la ubicación en la configuración de tu dispositivo.',
-            [{ text: 'Entendido' }],
+            i18next.t('driver:location_permission.required_title', { defaultValue: 'Ubicación requerida' }),
+            i18next.t('driver:location_permission.required_body', {
+              defaultValue:
+                'Debes permitir el acceso a tu ubicación para recibir viajes. Activa la ubicación en la configuración de tu dispositivo.',
+            }),
+            [{ text: i18next.t('driver:location_permission.required_ok', { defaultValue: 'Entendido' }) }],
           );
           return;
         }
@@ -659,16 +663,21 @@ export function useDriverLocationTracking(
             bgDisclosureShownRef.current = true;
             const accepted = await new Promise<boolean>((resolve) => {
               Alert.alert(
-                'Mantenerte en línea en segundo plano',
-                'TriciGo Conductor usa tu ubicación en segundo plano mientras estás en línea, para que sigas recibiendo viajes y el pasajero pueda verte llegar en tiempo real aunque la app esté minimizada o la pantalla apagada. Con la opción "Siempre" / "Always" tu conexión también puede restablecerse sola si el sistema cierra la app.',
+                i18next.t('driver:location_permission.background_title', {
+                  defaultValue: 'Mantenerte en línea en segundo plano',
+                }),
+                i18next.t('driver:location_permission.background_body', {
+                  defaultValue:
+                    'TriciGo Conductor usa tu ubicación en segundo plano mientras estás en línea, para que sigas recibiendo viajes y el pasajero pueda verte llegar en tiempo real aunque la app esté minimizada o la pantalla apagada. Con la opción "Siempre" / "Always" tu conexión también puede restablecerse sola si el sistema cierra la app.',
+                }),
                 [
                   {
-                    text: 'Más tarde',
+                    text: i18next.t('driver:location_permission.background_later', { defaultValue: 'Más tarde' }),
                     style: 'cancel',
                     onPress: () => resolve(false),
                   },
                   {
-                    text: 'Permitir',
+                    text: i18next.t('driver:location_permission.background_allow', { defaultValue: 'Permitir' }),
                     onPress: () => resolve(true),
                   },
                 ],

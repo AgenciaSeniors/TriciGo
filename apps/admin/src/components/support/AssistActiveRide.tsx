@@ -15,7 +15,9 @@ import { activeDriverAssistMessage, formatCUP, riderAssistMessage, waMeLink } fr
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { formatAdminDate } from '@/lib/formatDate';
+import { PAYMENT_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { rideTypeLabel } from '@/lib/rideType';
+import { getStatusLabel } from '@/lib/status-registry';
 import { assistErrorKey, serverErrorMessage } from './assistErrors';
 import { agoLabel, telLink } from './supportFormat';
 import { VehicleTypeChip } from './VehicleTypeChip';
@@ -195,13 +197,13 @@ export function AssistActiveRide({
     <>
       <p className="mb-4 text-sm font-medium text-ink-muted">
         {t('ride_assist.active_title')} ·{' '}
-        {t('ride_assist.active_status', { status: t(`ride_assist.status_${ride.status}`, { defaultValue: ride.status }) })}
+        {t('ride_assist.active_status', { status: t(`ride_assist.status_${ride.status}`, { defaultValue: getStatusLabel('ride', ride.status, t) }) })}
       </p>
 
       {alert && (
         <div className="mb-6 rounded-xl bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-400">
           {t('ride_assist.alert', {
-            reason: t(`ride_assist.alert_${alert.reason}`, { defaultValue: alert.reason }),
+            reason: t(`ride_assist.alert_${alert.reason}`, { defaultValue: otherLabel(t) }),
             ago: agoLabel(alert.detected_at, now),
           })}
         </div>
@@ -227,7 +229,7 @@ export function AssistActiveRide({
               <div>
                 <dt className="text-ink-muted">{t('ride_assist.payment')}</dt>
                 <dd className="font-medium text-ink">
-                  {t(`rides.payment_${ride.payment_method}`, { defaultValue: ride.payment_method })}
+                  {labelFor(t, PAYMENT_LABEL, ride.payment_method)}
                 </dd>
               </div>
             </div>

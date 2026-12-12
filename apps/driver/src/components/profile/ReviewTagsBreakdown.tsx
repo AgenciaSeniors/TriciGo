@@ -19,7 +19,8 @@
  *
  * Tag labels come from i18n keys following the pattern
  * `ride.tag_<key>` in the `driver` namespace — the same keys the
- * `reviews.tsx` screen uses, so adding new tags doesn't need a code change here.
+ * `reviews.tsx` screen uses (reviewTagLabel). A tag without one shows a
+ * generic text.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, ScrollView } from 'react-native';
@@ -29,6 +30,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
 import type { ReviewTagSummaryItem, ReviewTagDefinition } from '@tricigo/types';
+import { reviewTagLabel } from '@/utils/reviewTagLabel';
 
 interface ReviewTagsBreakdownProps {
   topTags: ReviewTagSummaryItem[] | undefined;
@@ -134,7 +136,7 @@ export function ReviewTagsBreakdown({ topTags }: ReviewTagsBreakdownProps) {
               {positive.map((tag) => (
                 <TagChip
                   key={tag.key}
-                  label={t(`ride.tag_${tag.key}`, { ns: 'driver', defaultValue: tag.key.replace(/_/g, ' ') })}
+                  label={reviewTagLabel(t, tag.key)}
                   count={tag.count}
                   color={midnightEmber.state.success}
                 />
@@ -168,7 +170,7 @@ export function ReviewTagsBreakdown({ topTags }: ReviewTagsBreakdownProps) {
               {negative.map((tag) => (
                 <TagChip
                   key={tag.key}
-                  label={t(`ride.tag_${tag.key}`, { ns: 'driver', defaultValue: tag.key.replace(/_/g, ' ') })}
+                  label={reviewTagLabel(t, tag.key)}
                   count={tag.count}
                   color={midnightEmber.state.warning}
                 />

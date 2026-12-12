@@ -11,6 +11,7 @@ import { ADDRESS_NOTES_MAX, trimNotes, triggerHaptic } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 interface AddressDetailsSheetProps {
   visible: boolean;
@@ -59,6 +60,7 @@ function draftKeyFor(userId: string, target: 'pickup' | 'dropoff', point: GeoPoi
  */
 export function AddressDetailsSheet({ visible, target, address, value, onSave, onClose }: AddressDetailsSheetProps) {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const userId = useAuthStore((s) => s.user?.id ?? '');
   // The point the sheet describes: index.tsx passes its address from the same draft.
   const point = useRideStore((s) => s.draft[target]?.location ?? null);
@@ -121,7 +123,7 @@ export function AddressDetailsSheet({ visible, target, address, value, onSave, o
       <View className="flex-row items-center mb-3">
         <Ionicons name="location-outline" size={14} color={colors.neutral[500]} />
         <Text variant="caption" color="secondary" numberOfLines={2} className="ml-1 flex-1">
-          {address}
+          {shownAddress(address)}
         </Text>
       </View>
       <Input

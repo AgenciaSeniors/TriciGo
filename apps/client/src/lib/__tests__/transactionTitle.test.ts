@@ -74,7 +74,7 @@ describe('transactionTitle', () => {
     expect(title('en', { ...recharge, description: 'Recarga vía NETOPIA: 13600 CUP (~$20.00 USD)' })).toBe(
       'Recarga vía NETOPIA: 13600 CUP (~$20.00 USD)',
     );
-    expect(title('en', { ...recharge, description: 'Recarga vía NETOPIA' })).toBe('Balance recharge');
+    expect(title('en', { ...recharge, description: 'Recarga vía NETOPIA' })).toBe('Balance top-up');
     expect(title('en', { type: 'ride_payment', description: 'Pago parcial viaje #8de0d270', amount: -800 })).toBe(
       'Pago parcial viaje #8de0d270',
     );

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { legalUpdatedText } from '@/lib/legalDates';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
     canonical: 'https://tricigo.com/aml',
   },
   ...pageShareMetadata({
-    title: 'Política AML y de Uso Aceptable — TriciGo',
+    title: 'Política AML y de Uso Aceptable | TriciGo',
     description:
       'Política de prevención de lavado de dinero y uso aceptable de los créditos TriciCoin.',
     url: 'https://tricigo.com/aml',
@@ -40,7 +41,7 @@ export default function AmlPage() {
         Cómo TriciGo previene el uso indebido de la plataforma y de los créditos de viaje.
       </p>
       <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem', marginBottom: '2.5rem' }}>
-        Última actualización: 30 de mayo de 2026
+        Última actualización: {legalUpdatedText('/aml')}
       </p>
 
       <Section title="Compromiso con la prevención del lavado de dinero">

@@ -38,7 +38,7 @@ export default function AboutScreen() {
         <ProfileScreenHeader
           title={t('profile.about_title')}
           onBack={() => router.back()}
-          backAccessibilityLabel={t('common.back', { defaultValue: 'Back' })}
+          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
         {/* App info */}
@@ -49,9 +49,9 @@ export default function AboutScreen() {
               style={{ width: 80, height: 80, borderRadius: 16 }}
             />
           </View>
-          <Text variant="h4" color="primary">TriciGo Driver</Text>
+          <Text variant="h4" color="primary">{t('profile.driver_app_name', { defaultValue: 'TriciGo Conductor' })}</Text>
           <Text variant="bodySmall" color="secondary">
-            {t('profile.version', { version: APP_VERSION, defaultValue: `v${APP_VERSION}` })}
+            {t('profile.version', { version: APP_VERSION })}
           </Text>
         </View>
 
@@ -60,7 +60,7 @@ export default function AboutScreen() {
           style={{ backgroundColor: midnightEmber.screen.bg.surface, borderWidth: 1, borderColor: midnightEmber.screen.line.default }}
         >
           <Text variant="bodySmall" color="secondary" className="text-center">
-            {t('profile.about_description', { defaultValue: 'TriciGo es la plataforma de movilidad urbana para conductores en la Tríplice Fronteira.' })}
+            {t('profile.about_description', { defaultValue: 'TriciGo es la plataforma de transporte en triciclo para Cuba. Conectamos pasajeros con conductores de forma rápida y segura.' })}
           </Text>
         </View>
 

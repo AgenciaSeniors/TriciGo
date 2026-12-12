@@ -97,8 +97,8 @@ export function ArrivalCard({
         </Animated.View>
 
         {/* Title */}
-        <Text style={styles.title}>{t('ride.driver_here_title', { defaultValue: 'Your driver is here!' })}</Text>
-        <Text style={styles.subtitle}>{t('ride.driver_here_subtitle', { defaultValue: 'Head to the pickup point' })}</Text>
+        <Text style={styles.title}>{t('ride.driver_here_title', { defaultValue: '¡Tu conductor ha llegado!' })}</Text>
+        <Text style={styles.subtitle}>{t('ride.driver_here_subtitle', { defaultValue: 'Dirígete al punto de recogida' })}</Text>
 
         {/* Driver info row */}
         <View style={styles.driverRow}>
@@ -125,7 +125,7 @@ export function ArrivalCard({
         </View>
 
         {/* Tap to dismiss hint */}
-        <Text style={styles.dismissHint}>{t('ride.tap_to_dismiss', { defaultValue: 'Tap to dismiss' })}</Text>
+        <Text style={styles.dismissHint}>{t('ride.tap_to_dismiss', { defaultValue: 'Toca para cerrar' })}</Text>
       </Animated.View>
     </Pressable>
   );

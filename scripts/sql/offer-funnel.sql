@@ -4,7 +4,8 @@
 -- An offer can leave a trace in validation_events, written by the driver app:
 --   driver_ride_offer_received  it reached the app (realtime or poll), with the app state (PR 1)
 --   driver_ride_offer_shown     the card was up with the app in front (PR 1)
---   driver_ride_rejected        "Rechazar" (it never reaches ride_offers: no decline RPC exists)
+--   driver_ride_rejected        "Rechazar". Since 00711 (TG-41) the app also calls reject_ride_offer, which
+--                               leaves ride_offers.status = 'rejected'; builds before it only sent the event
 --   driver_ride_offer_expired   the card ran out (expired_while_away = it ran out off screen)
 -- ride_offers.status alone cannot tell a refusal from an offer nobody saw.
 -- The 60 s window is offer_ttl_seconds on 2026-11-28.
@@ -31,7 +32,7 @@ WITH o AS (
 SELECT (o.offered_at AT TIME ZONE 'America/Havana')::date AS day,
   CASE
     WHEN o.status = 'accepted' THEN '1 aceptada'
-    WHEN ev.rejected THEN '2 rechazada en la app'
+    WHEN ev.rejected OR o.status = 'rejected' THEN '2 rechazada en la app'
     WHEN ev.seen THEN '3 vista, sin respuesta'
     WHEN o.accepted_at < o.offered_at + interval '60 seconds'
       OR o.canceled_at < o.offered_at + interval '60 seconds' THEN '5 interrumpida (otro la tomó o el pasajero canceló)'

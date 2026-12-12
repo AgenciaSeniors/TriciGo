@@ -13,18 +13,14 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, isUnreadablePickedPhoto, pickErrorCode } from '@tricigo/utils';
 import { documentUploadErrorMessage } from '@/lib/documentUploadError';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { compressDocument, formatSizeDelta } from '@/lib/compressDocument';
 import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 import type { DocumentType } from '@tricigo/types';
 
 const RECOVERY_FLOW = 'onboarding-doc';
@@ -32,7 +28,7 @@ const RECOVERY_FLOW = 'onboarding-doc';
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
@@ -66,6 +62,11 @@ export default function DocumentsScreen() {
     setDocumentError,
     hydrateUploadedDocuments,
   } = useOnboardingStore();
+
+  // Why the last pick of a tile failed, before any upload. Kept out of the draft on purpose:
+  // hydration skips a draft that holds an error, so a failed pick while the documents on the
+  // server were still loading left one that was already uploaded as missing.
+  const [pickErrors, setPickErrors] = useState<Partial<Record<DocumentType, string>>>({});
 
   // Tracks the eager profile-creation so the UI can show progress / retry
   // instead of a dead-end generic error when the driver taps a document tile
@@ -144,6 +145,7 @@ export default function DocumentsScreen() {
     // that just triggered ensureProfile() sets it via setState, but this closure
     // would still see the stale null. Fall back to ensureProfile() as a last resort.
     const profileId = useOnboardingStore.getState().driverProfileId ?? (await ensureProfile());
+    setPickErrors((prev) => ({ ...prev, [docType]: undefined })); // this pick worked
     if (!profileId) {
       setDocumentError(docType, t('onboarding.error_upload_failed'));
       return;
@@ -166,6 +168,8 @@ export default function DocumentsScreen() {
     } catch (err) {
       const msg = documentUploadErrorMessage(err, tc);
       console.error('[Documents] Upload failed:', docType, msg);
+      // The tile takes taps during an upload: a pick that failed meanwhile must not hide this.
+      setPickErrors((prev) => ({ ...prev, [docType]: undefined }));
       setDocumentError(docType, `${t('onboarding.error_upload_failed')} (${msg})`);
       setDocumentUploading(docType, false);
     }
@@ -204,29 +208,45 @@ export default function DocumentsScreen() {
       }
     }
 
-    // Mark the launch: on low-RAM Android the OS may kill our process while
-    // the camera (or Google Photos) is foregrounded. The marker lets the
-    // relaunched app recover the photo and resume the upload (cameraRecovery.ts).
-    await markPickerLaunch(RECOVERY_FLOW, { docType });
-    const result = useCamera
-      ? await ImagePicker.launchCameraAsync(
-          isSelfie
-            ? { quality: 0.7, allowsEditing: true, cameraType: ImagePicker.CameraType.front }
-            // Vehicle photo is rectangular — back camera, no forced square crop.
-            : { mediaTypes: ['images'], quality: 0.7, allowsEditing: false },
-        )
-      : await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
-          quality: 0.7,
-          // Documents (ID, license, registration, vehicle photo) are rectangular.
-          // The forced OS square-crop window was far too cramped to frame a whole
-          // document, so skip editing and upload the full photo for human review.
-          allowsEditing: false,
-        });
-    await clearPickerMarker(); // returned alive — no recovery needed
+    try {
+      // Mark the launch: on low-RAM Android the OS may kill our process while
+      // the camera (or Google Photos) is foregrounded. The marker lets the
+      // relaunched app recover the photo and resume the upload (cameraRecovery.ts).
+      const result = await launchPickerWithRecovery(RECOVERY_FLOW, { docType }, () =>
+        useCamera
+          ? ImagePicker.launchCameraAsync(
+              isSelfie
+                ? { quality: 0.7, allowsEditing: true, cameraType: ImagePicker.CameraType.front }
+                // Vehicle photo is rectangular — back camera, no forced square crop.
+                : { mediaTypes: ['images'], quality: 0.7, allowsEditing: false },
+            )
+          : ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              quality: 0.7,
+              // Documents (ID, license, registration, vehicle photo) are rectangular.
+              // The forced OS square-crop window was far too cramped to frame a whole
+              // document, so skip editing and upload the full photo for human review.
+              allowsEditing: false,
+            }),
+      );
 
-    if (result.canceled || !result.assets[0]) return;
-    await processPickedAsset(docType, result.assets[0]);
+      if (result.canceled || !result.assets[0]) return;
+      await processPickedAsset(docType, result.assets[0]);
+    } catch (err) {
+      showPickFailure(docType, err);
+    }
+  };
+
+  // The picker or the compression failed before the upload started. pickImage runs from a
+  // tap with nobody awaiting it, so before this the rejection went nowhere: the picker closed
+  // and the tile stayed as it was. One driver tried 19 times with a photo in iCloud (Sentry
+  // TRICIGO-MOBILE-14). uploadFile shows its own errors and never throws.
+  const showPickFailure = (docType: DocumentType, err: unknown) => {
+    console.error('[Documents] Photo pick failed:', docType, pickErrorCode(err));
+    setPickErrors((prev) => ({
+      ...prev,
+      [docType]: isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.photo_picker_failed'),
+    }));
   };
 
   // Shared tail of pickImage (compress + upload) — also the re-entry point for
@@ -264,7 +284,7 @@ export default function DocumentsScreen() {
       if (cancelled || !rec) return;
       const docType = rec.meta.docType as DocumentType | undefined;
       if (!docType || !(docType in DOC_LABELS)) return;
-      void processPickedAsset(docType, rec.asset);
+      processPickedAsset(docType, rec.asset).catch((err) => showPickFailure(docType, err));
     });
     return () => { cancelled = true; };
     // processPickedAsset is a plain per-render function; the consume is
@@ -298,8 +318,8 @@ export default function DocumentsScreen() {
       await uploadFile(docType, compressed.uri, fileName, uploadMime);
     } catch (err) {
       const msg = getErrorMessage(err);
-      console.error('[Documents] Document pick failed:', docType, msg);
-      setDocumentError(docType, msg);
+      console.error('[Documents] Document pick failed:', docType, pickErrorCode(err));
+      setPickErrors((prev) => ({ ...prev, [docType]: msg }));
     }
   };
 
@@ -436,8 +456,8 @@ export default function DocumentsScreen() {
                     </View>
                   )}
                 </View>
-                {doc.error ? (
-                  <Text variant="caption" color="error">{doc.error}</Text>
+                {pickErrors[doc.document_type] || doc.error ? (
+                  <Text variant="caption" color="error">{pickErrors[doc.document_type] || doc.error}</Text>
                 ) : doc.uploaded && doc.mimeType === 'application/pdf' ? (
                   <Text variant="caption" color="accent" numberOfLines={1}>{doc.fileName}</Text>
                 ) : (

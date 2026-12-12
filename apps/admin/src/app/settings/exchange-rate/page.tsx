@@ -1,11 +1,19 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import type { ExchangeRate } from '@tricigo/types';
 import { cubaTimeZone } from '@tricigo/utils';
+import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+
+/** "+12.5", "-3" or "0": how much the rate moves, so that an extra digit stands out. */
+function percentChange(from: number, to: number): string {
+  if (!from) return '0';
+  const pct = Math.round(((to - from) / from) * 1000) / 10;
+  return `${pct > 0 ? '+' : ''}${pct.toLocaleString('es-CU')}`;
+}
 
 export default function ExchangeRatePage() {
   const { t } = useTranslation('admin');
@@ -16,6 +24,8 @@ export default function ExchangeRatePage() {
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingRate, setPendingRate] = useState<number | null>(null);
+  const closeConfirm = useCallback(() => setPendingRate(null), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,7 +49,7 @@ export default function ExchangeRatePage() {
     return () => { cancelled = true; };
   }, []);
 
-  async function handleSetManualRate() {
+  function askManualRate() {
     const rate = Number(manualRate);
     if (!rate || rate <= 0) {
       setError(t('exchange_rate.error_invalid_rate'));
@@ -50,7 +60,12 @@ export default function ExchangeRatePage() {
       setError(t('exchange_rate.error_rate_out_of_range'));
       return;
     }
+    setError(null);
+    setPendingRate(rate);
+  }
 
+  async function handleSetManualRate(rate: number) {
+    setPendingRate(null);
     setSaving(true);
     setError(null);
     setSavedMsg(false);
@@ -159,7 +174,7 @@ export default function ExchangeRatePage() {
               />
               <span className="text-sm text-ink-muted">CUP</span>
               <button
-                onClick={handleSetManualRate}
+                onClick={askManualRate}
                 disabled={saving || !manualRate}
                 className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
               >
@@ -178,6 +193,35 @@ export default function ExchangeRatePage() {
               <p className="text-sm text-red-600 mt-2">{error}</p>
             )}
           </div>
+
+          <AdminConfirmModal
+            open={pendingRate !== null}
+            title={t('exchange_rate.confirm_title', { defaultValue: 'Cambiar la tasa de cambio' })}
+            message={[
+              currentRate && pendingRate !== null
+                ? t('exchange_rate.confirm_change', {
+                    defaultValue: '1 USD pasa de {{from}} a {{to}} CUP ({{change}} %).',
+                    from: Number(currentRate.usd_cup_rate).toLocaleString('es-CU'),
+                    to: pendingRate.toLocaleString('es-CU'),
+                    change: percentChange(Number(currentRate.usd_cup_rate), pendingRate),
+                  })
+                : t('exchange_rate.confirm_new', {
+                    defaultValue: '1 USD pasa a valer {{to}} CUP.',
+                    to: (pendingRate ?? 0).toLocaleString('es-CU'),
+                  }),
+              t('exchange_rate.confirm_effect', {
+                defaultValue:
+                  'Cambian enseguida las tarifas de los viajes nuevos y lo que acredita cada recarga. Esta noche se recalculan con esta tasa los saldos de las billeteras. Si la actualización automática está encendida, el próximo dato de elTOQUE la reemplaza.',
+              }),
+            ].join('\n\n')}
+            confirmLabel={t('exchange_rate.confirm_button', { defaultValue: 'Cambiar la tasa' })}
+            cancelLabel={t('common.cancel')}
+            variant="warning"
+            onConfirm={async () => {
+              if (pendingRate !== null) await handleSetManualRate(pendingRate);
+            }}
+            onCancel={closeConfirm}
+          />
 
           {/* Rate History */}
           <div className="bg-surface-elevated rounded-xl p-6 shadow-sm border border-line">

@@ -171,6 +171,33 @@ describe('"¿Volver a …?" on the home (TG-83)', () => {
   }, 30000);
 });
 
+describe('"¿Volver a …?" with an address of before TG-105', () => {
+  it('shows it clean and sends what the server resolves, for either end of the last ride', async () => {
+    const BARACOA = { latitude: 20.35, longitude: -74.5 };
+    const MAGUANA = { latitude: 20.39, longitude: -74.55 };
+    backend.onPath('/rest/v1/rides', (req) => (isLastRideQuery(req) ? restRowsResponse(req, [{
+      ...LAST_RIDE,
+      pickup_address: '4JG2+X45, El Jamal, Cuba', pickup_lat: MAGUANA.latitude, pickup_lng: MAGUANA.longitude,
+      dropoff_address: '4JG2+X46, Baracoa, Cuba', dropoff_lat: BARACOA.latitude, dropoff_lng: BARACOA.longitude,
+    }]) : emptyRestResponse(req)));
+    for (const [here, shown, sent, point] of [
+      [PLAZA, 'Baracoa', 'Cerca de Baracoa', BARACOA],
+      [BARACOA, 'El Jamal', 'Cerca de El Jamal', MAGUANA],
+    ] as const) {
+      useRideStore.getState().resetAll();
+      setFakeLocation(here.latitude, here.longitude);
+      const screen = await renderScreen(HomeScreen);
+      const card = await waitFor(() => getButton(`Volver a ${shown}`), 8000);
+      expect(screenText()).toContain(`${shown}?`);
+      expect(screenText()).not.toContain('4JG2');
+      await press(card);
+      await waitFor(() => expect(useRideStore.getState().flowStep).toBe('selecting'));
+      expect(useRideStore.getState().draft.dropoff).toMatchObject({ address: sent, location: point });
+      await screen.unmount();
+    }
+  }, 30000);
+});
+
 describe('a trip too short to price says so (TG-83)', () => {
   it('pickup and destination a few metres apart: "La recogida y el destino están muy cerca"', async () => {
     setFakeLocation(AT_THE_CORNER.latitude, AT_THE_CORNER.longitude);
@@ -211,7 +238,7 @@ describe('a trip too short to price says so (TG-83)', () => {
 
     // A late answer for the previous trip lands after the clear: still no price.
     await act(async () => {
-      useRideStore.getState().setAllFareEstimates(previousPrices);
+      useRideStore.setState({ allFareEstimates: previousPrices });
     });
     expect(getButton(tr('ride.too_close_cta', { ns: 'rider' }))).toBeTruthy();
     expect(screenText()).not.toContain(price);

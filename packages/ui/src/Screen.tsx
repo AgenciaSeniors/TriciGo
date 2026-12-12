@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   View,
   StatusBar,
   ScrollView,
   type ViewProps,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
+import { useRevealFocusedField } from './useRevealFocusedField';
 
 export interface ScreenProps extends ViewProps {
   /** Use scroll view for scrollable content */
@@ -27,6 +28,12 @@ export interface ScreenProps extends ViewProps {
   bg?: 'white' | 'neutral' | 'dark' | 'mapDark' | 'lightPrimary' | 'cuban';
   /** Add horizontal padding */
   padded?: boolean;
+  /**
+   * Safe-area edges to pad. All four by default. A screen whose content pads
+   * the home indicator itself leaves out 'bottom', so its list runs to the
+   * bottom edge instead of stopping 34 pt above it.
+   */
+  edges?: ReadonlyArray<Edge>;
   /** Optional RefreshControl for pull-to-refresh (requires scroll=true) */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   refreshControl?: React.ReactElement<any>;
@@ -47,12 +54,18 @@ export function Screen({
   bg = 'white',
   padded = true,
   refreshControl,
+  edges,
   className,
   children,
   ...props
 }: ScreenProps & { className?: string }) {
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  useRevealFocusedField(scrollRef, contentRef);
+
   const content = (
     <View
+      ref={contentRef}
       className={`flex-1 ${padded ? 'px-4' : ''} ${className ?? ''}`}
       {...props}
     >
@@ -84,16 +97,21 @@ export function Screen({
   }
 
   return (
-    <SafeAreaView className={`flex-1 ${bgClasses[bg]}`}>
+    <SafeAreaView className={`flex-1 ${bgClasses[bg]}`} edges={edges}>
       <StatusBar
         barStyle={resolvedBarStyle}
         backgroundColor={statusBarBg}
       />
       {scroll ? (
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={{ flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          // iOS only: the line being typed in scrolls above the keyboard, and the
+          // end of the form can be reached with it open (TG-150). The rest of the
+          // field: useRevealFocusedField.
+          automaticallyAdjustKeyboardInsets
           refreshControl={refreshControl}
         >
           {content}

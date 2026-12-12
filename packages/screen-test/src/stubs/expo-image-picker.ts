@@ -8,3 +8,4 @@ export const requestCameraPermissionsAsync = vi.fn(async () => ({ status: 'grant
 export const getMediaLibraryPermissionsAsync = vi.fn(async () => ({ status: 'granted', granted: true, canAskAgain: true }));
 export const getCameraPermissionsAsync = vi.fn(async () => ({ status: 'granted', granted: true, canAskAgain: true }));
 export const MediaTypeOptions = { Images: 'Images', Videos: 'Videos', All: 'All' };
+export const CameraType = { front: 'front', back: 'back' };

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { rideService } from '@tricigo/api';
 import { stopsForSummary } from '@/lib/rideStops';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 type StopRow = { sort_order: number; address: string | null };
 
@@ -15,6 +16,7 @@ export function useRideStops(
   rideId: string | null | undefined,
   label: (n: number) => string,
 ): Array<{ address: string; label: string }> {
+  const { shownAddress } = useShownAddress();
   const [loaded, setLoaded] = useState<{ rideId: string; rows: StopRow[] } | null>(null);
   useEffect(() => {
     if (!rideId) return;
@@ -25,5 +27,5 @@ export function useRideStops(
     return () => { cancelled = true; };
   }, [rideId]);
   const rows = rideId && loaded?.rideId === rideId ? loaded.rows : [];
-  return stopsForSummary(rows, label);
+  return stopsForSummary(rows, label).map((stop) => ({ ...stop, address: shownAddress(stop.address) }));
 }

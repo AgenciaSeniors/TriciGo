@@ -33,6 +33,12 @@ const passenger: PassengerReceiptData = {
 };
 
 describe('generateReceiptHTML', () => {
+  it('a TriciCoin fare in the exchange block names the currency once (TG-81)', () => {
+    const html = generateReceiptHTML({ ...passenger, exchangeRateUsdCup: 500, fareTrc: 2000 });
+    expect(html).toContain('2,000 TriciCoin');
+    expect(html).not.toMatch(/TriciCoin:\s*2,000 TriciCoin/);
+  });
+
   it('prints the passenger receipt text without turning it into markup', () => {
     const html = generateReceiptHTML(passenger);
     expect(html).not.toContain('<img');

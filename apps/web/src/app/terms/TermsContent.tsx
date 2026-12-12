@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { useLegalCmsContent } from '@/lib/useLegalCmsContent';
 import type { LegalCmsContent } from '@/lib/cms-server';

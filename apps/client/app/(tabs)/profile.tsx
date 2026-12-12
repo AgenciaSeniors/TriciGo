@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Pressable, ScrollView, RefreshControl, StyleSheet } from 'react-native';
+import { View, Pressable, ScrollView, RefreshControl, StyleSheet, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Screen } from '@tricigo/ui/Screen';
@@ -9,7 +9,7 @@ import { Avatar } from '@tricigo/ui/Avatar';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
-import { authService } from '@tricigo/api';
+import { authService, useFeatureFlag } from '@tricigo/api';
 import { formatPhoneForDisplay, realEmail, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
@@ -18,14 +18,21 @@ import { router } from 'expo-router';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { Platform } from 'react-native';
-import { colors } from '@tricigo/theme';
+import { colors, type ThemeMode } from '@tricigo/theme';
 import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useTokens } from '@/hooks/useTokens';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { ProfileRow } from '@/components/profile/ProfileRow';
 import { TierBadge } from '@/components/profile/TierBadge';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Switch } from 'react-native';
+
+// Appearance options. `system` follows the phone (Appearance), and is listed
+// first: it is the one a rider who changed it by mistake wants back.
+const THEME_OPTIONS: { mode: ThemeMode; labelKey: string; defaultLabel: string }[] = [
+  { mode: 'system', labelKey: 'profile.theme_auto', defaultLabel: 'Automático' },
+  { mode: 'light', labelKey: 'profile.theme_light', defaultLabel: 'Claro' },
+  { mode: 'dark', labelKey: 'profile.theme_dark', defaultLabel: 'Oscuro' },
+];
 
 // Web profile: uses real user data from auth store
 function WebProfileScreen() {
@@ -34,7 +41,7 @@ function WebProfileScreen() {
   const reset = useAuthStore((s) => s.reset);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const handleLogout = async () => {
+  const doLogout = async () => {
     setLoggingOut(true);
     try {
       await authService.signOut();
@@ -47,6 +54,14 @@ function WebProfileScreen() {
       ]).catch(() => {});
       reset();
     } catch { setLoggingOut(false); }
+  };
+
+  // Ask first, like the driver app (TG-74). RN's Alert is a no-op on web.
+  const handleLogout = () => {
+    const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
+      ? window.confirm(t('profile.logout_confirm_msg', { defaultValue: '¿Seguro que quieres cerrar sesión?' }))
+      : true;
+    if (ok) void doLogout();
   };
 
   const menuSections = [
@@ -69,7 +84,7 @@ function WebProfileScreen() {
     {
       title: t('profile.section_business', { defaultValue: 'Negocios' }),
       items: [
-        { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Cuentas corporativas' }), href: '/profile/corporate', iconBg: 'neutral' as const },
+        { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Corporativo' }), href: '/profile/corporate', iconBg: 'neutral' as const },
       ],
     },
     {
@@ -106,7 +121,7 @@ function WebProfileScreen() {
             </View>
           </View>
           <View className="flex-1">
-            <Text variant="h4">{user?.full_name ?? t('common.no_name', { defaultValue: 'Sin nombre' })}</Text>
+            <Text variant="h4">{user?.full_name ?? t('no_name', { defaultValue: 'Sin nombre' })}</Text>
             <Text variant="caption" color="secondary">{realEmail(user?.email) ?? formatPhoneForDisplay(user?.phone)}</Text>
           </View>
         </Card>
@@ -151,8 +166,10 @@ function NativeProfileScreen() {
   const isLoading = useAuthStore((s) => s.isLoading);
   const reset = useAuthStore((s) => s.reset);
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
+  const themeMode = useThemeStore((s) => s.mode);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
+  const recurringRidesEnabled = useFeatureFlag('recurring_rides_enabled');
   const setUser = useAuthStore((s) => s.setUser);
   const [loggingOut, setLoggingOut] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -225,7 +242,7 @@ function NativeProfileScreen() {
     );
   }
 
-  const handleLogout = async () => {
+  const doLogout = async () => {
     setLoggingOut(true);
     try {
       await authService.signOut();
@@ -249,6 +266,20 @@ function NativeProfileScreen() {
     }
   };
 
+  // Ask first, like the driver app (TG-74): the button sits at the end of a
+  // long scroll and a stray tap used to end the session on the spot.
+  const handleLogout = () => {
+    triggerHaptic('warning');
+    Alert.alert(
+      t('profile.logout_confirm_title', { defaultValue: 'Cerrar sesión' }),
+      t('profile.logout_confirm_msg', { defaultValue: '¿Seguro que quieres cerrar sesión?' }),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        { text: t('profile.logout', { defaultValue: 'Cerrar sesión' }), style: 'destructive', onPress: () => { void doLogout(); } },
+      ],
+    );
+  };
+
   const menuSections = [
     {
       title: t('profile.section_account', { defaultValue: 'Cuenta' }),
@@ -270,7 +301,12 @@ function NativeProfileScreen() {
       items: [
         // PASS2: the recurring-rides screen existed but no menu linked to it
         // (orphan since the feature shipped) — the web hub already lists it.
-        { icon: 'repeat-outline' as const, label: t('recurring.title', { ns: 'rider', defaultValue: 'Viajes recurrentes' }), onPress: () => router.push('/profile/recurring-rides'), iconBg: 'primary' as const },
+        // TG-93: only while `recurring_rides_enabled` is on. The screen
+        // behind it says "no disponible" when the flag is off, so the entry
+        // promised a feature the rider could not use.
+        ...(recurringRidesEnabled
+          ? [{ icon: 'repeat-outline' as const, label: t('recurring.title', { ns: 'rider', defaultValue: 'Viajes recurrentes' }), onPress: () => router.push('/profile/recurring-rides'), iconBg: 'primary' as const }]
+          : []),
         { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Corporativo' }), onPress: () => router.push('/profile/corporate'), iconBg: 'neutral' as const },
       ],
     },
@@ -356,10 +392,10 @@ function NativeProfileScreen() {
                       style={{ color: tokens.ink.primary, fontFamily: 'Montserrat_700Bold', fontSize: 20, letterSpacing: -0.4 }}
                       numberOfLines={2}
                     >
-                      {user?.full_name ?? 'Usuario'}
+                      {user?.full_name ?? t('profile.name_missing', { defaultValue: 'Usuario' })}
                     </Text>
                     <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                      {formatPhoneForDisplay(user?.phone) || '+53 5XXXXXXX o 6XXXXXXX'}
+                      {formatPhoneForDisplay(user?.phone) || t('profile.phone_missing_hint', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                     </Text>
                     {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                       <EmailConfirmRow
@@ -400,13 +436,12 @@ function NativeProfileScreen() {
             </View>
           </AnimatedCard>
 
-          {/* Quick dark mode toggle — own Cuban card, reachable in 1 tap. */}
+          {/* Appearance: light, dark or automatic (follows the phone). The old
+              switch only offered light or dark, so whoever touched it could
+              never get back to following the system. */}
           <AnimatedCard delay={60}>
             <View
               style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
                 backgroundColor: tokens.bg.elev1,
                 borderRadius: 16,
                 paddingVertical: 12,
@@ -415,20 +450,51 @@ function NativeProfileScreen() {
                 ...CARD_SHADOW,
               }}
             >
-              <View className="flex-row items-center gap-2">
+              <View className="flex-row items-center gap-2 mb-2">
                 <Ionicons name={isDark ? 'moon' : 'sunny-outline'} size={18} color={tokens.accent.orange} />
                 <Text variant="bodySmall" style={{ color: tokens.ink.primary }}>
-                  {t('profile.dark_mode', { defaultValue: 'Modo oscuro' })}
+                  {t('profile.appearance', { defaultValue: 'Apariencia' })}
                 </Text>
               </View>
-              <Switch
-                value={isDark}
-                accessibilityLabel={t('profile.dark_mode', { defaultValue: 'Modo oscuro' })}
-                onValueChange={(v) => setThemeMode(v ? 'dark' : 'light')}
-                trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                thumbColor="#FFFFFF"
-                ios_backgroundColor={tokens.line}
-              />
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={t('profile.appearance', { defaultValue: 'Apariencia' })}
+                style={{ flexDirection: 'row', gap: 8 }}
+              >
+                {THEME_OPTIONS.map((option) => {
+                  const selected = themeMode === option.mode;
+                  const label = t(option.labelKey, { defaultValue: option.defaultLabel });
+                  return (
+                    <Pressable
+                      key={option.mode}
+                      onPress={() => {
+                        if (!selected) setThemeMode(option.mode);
+                      }}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      aria-checked={selected}
+                      accessibilityLabel={label}
+                      style={{
+                        flex: 1,
+                        minHeight: 40,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: selected ? tokens.accent.orange : tokens.line,
+                        backgroundColor: selected ? tokens.bg.elev2 : 'transparent',
+                      }}
+                    >
+                      <Text
+                        variant="bodySmall"
+                        style={{ color: selected ? tokens.accent.orange : tokens.ink.secondary, fontWeight: selected ? '600' : '400' }}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
           </AnimatedCard>
 

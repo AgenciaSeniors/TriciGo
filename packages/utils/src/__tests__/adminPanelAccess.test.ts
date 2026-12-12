@@ -89,8 +89,9 @@ describe('canOpenPanelPath', () => {
       '/', '/reports', '/launch-pulse', '/live-map', '/rides', '/support', '/incidents', '/disputes',
       '/lost-found', '/drivers', '/incomplete-drivers', '/businesses', '/users', '/reviews', '/fraud',
       '/cancellations', '/wallet', '/promotions', '/referrals', '/notifications', '/missed-rides',
+      '/driver-cancellations',
     ]);
-    expect(OPERATOR_ROUTES).toHaveLength(21);
+    expect(OPERATOR_ROUTES).toHaveLength(22);
   });
 
   it('keeps marketing out of the missed-ride page (it lists phones)', () => {
