@@ -173,14 +173,18 @@ async function capture(): Promise<void> {
  * Ask for the asset recovered for `flow`, if any. Returns it exactly once
  * (subsequent calls — and calls from other flows — get null). Safe to call
  * from any screen mount; the underlying native query runs only once.
+ *
+ * `matches` narrows it to one instance of the flow (the vehicle a photo was taken for, 00745): a
+ * recovered asset whose meta does not match is kept for the screen it belongs to.
  */
 export async function consumeRecoveredPickerAsset(
   flow: string,
+  matches?: (meta: Record<string, string>) => boolean,
 ): Promise<RecoveredPickerAsset | null> {
   if (Platform.OS !== 'android') return null;
   if (!capturePromise) capturePromise = capture();
   await capturePromise;
-  if (recovered && recovered.marker.flow === flow) {
+  if (recovered && recovered.marker.flow === flow && (!matches || matches(recovered.marker.meta ?? {}))) {
     const r = recovered;
     recovered = null;
     return { asset: r.asset, meta: r.marker.meta ?? {} };

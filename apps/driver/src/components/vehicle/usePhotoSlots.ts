@@ -23,8 +23,13 @@ export interface PhotoSlot {
  * The photos of a vehicle form ("Editar vehículo", "Agregar vehículo"): pick
  * from the camera or the gallery, compress, and recover the photo when Android
  * killed the app while the picker was open (cameraRecovery, keyed by `flow`).
+ *
+ * `target` is what the photos belong to, when one screen serves several (the vehicle "Editar
+ * vehículo" opened, 00745): a recovered photo is put back only on the screen of its own vehicle.
+ * `null` means not known yet: nothing is recovered, and a photo picked meanwhile is not marked for
+ * recovery. Leave it out where the flow has one instance ("Agregar vehículo").
  */
-export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
+export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[], target?: string | null) {
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
   const [photos, setPhotosState] = useState<T[]>(initial);
@@ -74,7 +79,7 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
     try {
       // Marked around the launch, so the relaunched app can recover the photo if the OS kills our
       // process while the camera or the gallery is open (cameraRecovery, TG-53).
-      const result = await launchPickerWithRecovery(flow, { index: String(index) }, () =>
+      const launch = () =>
         useCamera
           ? ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7, allowsEditing: false })
           : ImagePicker.launchImageLibraryAsync({
@@ -82,8 +87,10 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
               quality: 0.7,
               // Vehicle photos are rectangular: skip the forced OS square crop.
               allowsEditing: false,
-            }),
-      );
+            });
+      const result = target === null
+        ? await launch()
+        : await launchPickerWithRecovery(flow, { index: String(index), ...(target ? { target } : {}) }, launch);
 
       if (result.canceled || !result.assets?.[0]) return;
       await applyPickedPhoto(index, result.assets[0]);
@@ -91,21 +98,24 @@ export function usePhotoSlots<T extends PhotoSlot>(flow: string, initial: T[]) {
       // A photo kept in iCloud that the phone could not download says what to do (TG-53).
       Alert.alert(tc('errors.generic_title', { defaultValue: 'Error' }), isUnreadablePickedPhoto(err) ? tc('errors.photo_unreadable') : tc('errors.generic'));
     }
-  })()), [applyPickedPhoto, flow, tc, track]);
+  })()), [applyPickedPhoto, flow, target, tc, track]);
 
   // Recovery: if Android killed the app while the picker was open for one of
   // the slots, put the photo back in its slot. consumeRecoveredPickerAsset is
   // one-shot, so a re-run of this effect does nothing.
+  // The read counts as a photo being chosen, so a save started meanwhile waits for it.
   useEffect(() => {
+    if (target === null) return;
     let cancelled = false;
-    consumeRecoveredPickerAsset(flow).then((rec) => {
-      if (cancelled || !rec) return;
+    const matches = target === undefined ? undefined : (meta: Record<string, string>) => meta.target === target;
+    void track(consumeRecoveredPickerAsset(flow, matches).then((rec) => {
+      if (cancelled || !rec) return undefined;
       const index = Number.parseInt(rec.meta.index ?? '', 10);
-      if (!Number.isInteger(index) || index < 0 || index >= current.current.length) return;
-      void applyPickedPhoto(index, rec.asset);
-    });
+      if (!Number.isInteger(index) || index < 0 || index >= current.current.length) return undefined;
+      return applyPickedPhoto(index, rec.asset);
+    }));
     return () => { cancelled = true; };
-  }, [applyPickedPhoto, flow]);
+  }, [applyPickedPhoto, flow, target, track]);
 
   // The camera instead of the gallery: on many Android phones the gallery is
   // Google Photos, which fails to load on Cuba's connection.

@@ -36,6 +36,31 @@ vi.mock('@/lib/compressDocument', async (importOriginal) => {
     },
   };
 });
+// The photo Android hands back after it killed the app with the picker open (cameraRecovery), as
+// the real module does it (the flow, and the screen's own match), and a read that can be held.
+const recovery = vi.hoisted(() => ({
+  pending: null as null | { flow: string; meta: Record<string, string>; uri: string },
+  hold: null as null | Promise<void>,
+  launches: [] as { flow: string; meta?: Record<string, string> }[],
+}));
+vi.mock('@/lib/cameraRecovery', () => ({
+  launchPickerWithRecovery: async (flow: string, meta: Record<string, string> | undefined, launch: () => Promise<unknown>) => {
+    recovery.launches.push({ flow, meta });
+    return launch();
+  },
+  consumeRecoveredPickerAsset: async (flow: string, matches?: (meta: Record<string, string>) => boolean) => {
+    if (recovery.hold) await recovery.hold;
+    const p = recovery.pending;
+    if (!p || p.flow !== flow || (matches && !matches(p.meta))) return null;
+    recovery.pending = null;
+    return { asset: { uri: p.uri, mimeType: 'image/jpeg', width: 100, height: 100 }, meta: p.meta };
+  },
+}));
+function holdRecovery(): () => void {
+  let release!: () => void;
+  recovery.hold = new Promise<void>((resolve) => { release = resolve; });
+  return release;
+}
 function holdCompression(uri: string): () => void {
   let release!: () => void;
   compression.hold = { uri, promise: new Promise<void>((resolve) => { release = resolve; }) };
@@ -81,6 +106,9 @@ beforeEach(() => {
   vi.mocked(Alert.alert).mockClear();
   vi.restoreAllMocks();
   compression.hold = null;
+  recovery.pending = null;
+  recovery.hold = null;
+  recovery.launches = [];
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/vehicles', (req) =>
     restRowsResponse(req, req.path.includes('is_active=eq.true') ? [MOTO] : [MOTO, AUTO, TRICICLO]),
@@ -214,6 +242,52 @@ describe('Editar vehículo', () => {
     const lastUpload = Math.max(...upload.mock.invocationCallOrder);
     expect(lastUpload).toBeLessThan(update.mock.invocationCallOrder[0]!);
     expect(upload).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not put another vehicle's recovered photo in this form, and marks its own launches with it", async () => {
+    // Android killed the app while the camera was open for the moto's photo; he opens the auto first.
+    recovery.pending = { flow: 'edit-vehicle-photo', meta: { index: '0', target: MOTO.id }, uri: 'file:///moto.jpg' };
+    setSearchParams({ vehicleId: AUTO.id });
+    await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.plate_number')).value).toBe('P372819'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(document.body.querySelector('img[src="file:///moto.jpg"], [style*="moto.jpg"]')).toBeNull();
+    expect(recovery.pending).not.toBeNull();
+    await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///auto.jpg');
+    expect(recovery.launches.at(-1)).toEqual({ flow: 'edit-vehicle-photo', meta: { index: '0', target: AUTO.id } });
+  });
+
+  it('puts the recovered photo back in the form of the vehicle it was taken for', async () => {
+    recovery.pending = { flow: 'edit-vehicle-photo', meta: { index: '0', target: MOTO.id }, uri: 'file:///moto.jpg' };
+    await renderScreen(EditVehicleScreen);
+
+    await waitFor(() => expect(document.body.querySelector('img[src="file:///moto.jpg"], [style*="moto.jpg"]')).not.toBeNull());
+    expect(recovery.pending).toBeNull();
+  });
+
+  it('waits for a photo still being recovered: the vehicle is not saved before it is uploaded', async () => {
+    recovery.pending = { flow: 'edit-vehicle-photo', meta: { index: '0', target: MOTO.id }, uri: 'file:///recovered.jpg' };
+    const release = holdRecovery();
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({} as never);
+    const update = vi.spyOn(driverService, 'updateVehicle').mockResolvedValue({ ...MOTO, color: 'Azul' });
+    await renderScreen(EditVehicleScreen);
+    await waitFor(() => expect(getField(driver('onboarding.vehicle_color')).value).toBe('Rojo'));
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
+    await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///a.jpg');
+    await attachPhoto(driver('profile.plate_photo'), 'file:///b.jpg');
+    await attachPhoto(driver('profile.license_photo'), 'file:///c.jpg');
+
+    await press(getButton(driver('profile.cargo_save')));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(3));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(update).not.toHaveBeenCalled();
+
+    release();
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(upload.mock.calls.filter((c) => c[1] === 'vehicle_photo').map((c) => c[2]))
+      .toEqual(['file:///a.jpg', 'file:///recovered.jpg']);
+    expect(Math.max(...upload.mock.invocationCallOrder)).toBeLessThan(update.mock.invocationCallOrder[0]!);
   });
 
   it('waits for a photo still being compressed: the vehicle is not saved before it is uploaded', async () => {

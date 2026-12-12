@@ -68,7 +68,9 @@ export default function EditVehicleScreen() {
 
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [fields, setFields] = useState<VehicleFieldsValue>(EMPTY_VEHICLE_FIELDS);
-  const { photos, setPhotos, choosePhotoSource, uploadMissing } = usePhotoSlots<PhotoDoc>(RECOVERY_FLOW, INITIAL_PHOTOS);
+  // Bound to the vehicle this screen opened: a photo recovered after Android killed the app goes
+  // back only to that vehicle's form, never to another one's (00745).
+  const { photos, setPhotos, choosePhotoSource, uploadMissing } = usePhotoSlots<PhotoDoc>(RECOVERY_FLOW, INITIAL_PHOTOS, vehicleId);
 
   // UI state
   const [loading, setLoading] = useState(true);
