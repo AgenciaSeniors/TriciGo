@@ -503,6 +503,7 @@ Falla si falta una clave en un idioma, si los idiomas no tienen los mismos `{{va
 - **Una clave que llega a `t` desde una constante** va en una propiedad `*Key` (`labelKey`, `qKey`) o en un `key:` con puntos, y la prueba la revisa con el namespace del archivo. Si el archivo no tiene `useTranslation`, se agrega a `KEY_MODULES` de la prueba de esa app. En un archivo con dos hooks, la constante lleva el prefijo (`labelKey: 'driver:profile.plate_photo'`).
 - **El resto de los textos con puntos de un archivo** (un mapa como `DOC_LABELS`, una función que devuelve una clave) los revisa `checkStrings` en los namespaces del archivo y de la app: si es una clave, tiene que estar en los tres idiomas; si empieza con una sección de esos namespaces y no está en ningún JSON, falla como clave que falta. Un texto así que no es una clave va en `NOT_KEYS` de la prueba de esa app, con su motivo (hoy, solo `ride.complete` en el conductor: el nombre de una operación de la cola sin conexión).
 - **`common.json` no tiene sección `common`:** `t('common.cancel')` con el `t` de `common` no existe. Se usan las claves de arriba de todo (`cancel`, `retry`, `back`, `loading`, `save`, `load_error`) o `errors.generic_title` («Error»). `driver.json` sí tiene una sección `common`, así que en el conductor `t('common.error')` con el `t` de `driver` es válido.
+- **Una palabra para cada cosa** (`packages/utils/src/__tests__/localeVocabulary.test.ts`, 2026-12-10): en español, «billetera», «saldo», «quitar» y «recogida», no «wallet», «balance», «remover» ni «pickup»; en inglés, «top up», no «recharge»; en portugués, «e-mail». Salió de leer los 957 textos que agregó TG-92. Esa lectura encontró además un valor en español dentro de un texto traducido (`formatTimeAgo` en «Visto hace {{time}}» daba «Seen ahora ago»): un `{{valor}}` que es un texto también se traduce, y ninguna prueba lo ve.
 - **No revisa las claves armadas en tiempo de ejecución** (`` t(`service_type.${slug}`) ``), una clave sin punto guardada en una constante, ni el texto en español escrito fuera de `t()` (por ejemplo el botón «Compartir viaje» de `track/[id]` en la web).
 - **El panel admin queda afuera:** es solo en español.
 
@@ -3118,6 +3119,16 @@ Un canal **público** de Realtime no pasa por ninguna regla: cualquiera con sesi
 
 ---
 
+### Inicio y campana del panel: cada número enlaza a su lista, con el mismo filtro (00737, TG-137)
+
+`get_admin_dashboard_metrics` alimenta el inicio, la campana y las tarjetas de `/reports`. Hasta la 00737 sumaba a «por verificar» 824 registros abandonados con los 5 conductores que esperaban, llamaba ingreso a la suma de tarifas y contaba en línea a conductores sin señal.
+
+- **Las definiciones** están en la cabecera de la 00737, cada una con la lista a la que enlaza. La cola de aprobación es `under_review`; `pending_verification` se llama «Registro sin terminar» y va aparte. Los conteos incluyen las cuentas de prueba porque las listas también las muestran.
+- **«En línea» es `is_online` y un latido de menos de 3 minutos** (`hasRecentSignal` y `DRIVER_SIGNAL_MAX_AGE_MS`, `@tricigo/utils`), en el inicio, `/drivers`, `/live-map` y `/reports`. Es el mismo límite con el que el servidor rechaza una asignación directa (00628). En el mapa, un conductor sin señal tiene su propio estado.
+- **`commission_today` es NULL para el operador y marketing**: no abren `/earnings`.
+- **Un conteo que no se pudo leer se muestra como una raya, nunca como 0.** Antes de aplicar la 00737, las columnas nuevas faltan y `parseDashboardMetrics` no usa las viejas.
+- **Una cola nueva** se suma a `waitingQueues` (`components/dashboard/waitingQueues.ts`), que usan el inicio y la campana y que esconde las páginas que el rol no abre. Su lista lee el filtro del enlace con `useUrlFilter`.
+
 ### Velocidad del panel admin: idas y vueltas, no base de datos (medido 2026-10-12)
 
 El panel tardaba en cargar los datos, pero la base no era la causa. En 24 h, PostgREST más la base respondieron en 5 ms la mitad de las veces y en 68 ms el 95 % (`x_envoy_upstream_service_time` en `edge_logs`). Lo que tardaba eran las idas y vueltas encadenadas a Supabase, que está en us-west-2: cada una cuesta unos 0,1 s desde Cuba y entre 0,2 y 0,7 s desde Brasil. Reglas desde el arreglo:
@@ -5427,7 +5438,7 @@ Las apps muestran los viajes programados como «Próximamente» (TG-86, TG-90). 
 ### Viajes en la web: cancelar, calificar y enlaces compartidos (TG-131, 2026-12-10)
 
 - **`reviews.reviewee_id` es un `users.id`.** Una pantalla que califica manda `driver_user_id`, nunca `rides.driver_id` (el perfil). `/track` mandaba el perfil y callaba el error. La web califica solo con `RateDriverCard`, que usan `/track/[id]` y `/rides/[id]`.
-- **Un enlace compartido tiene una sola página, `/track/share/<token>`.** `/ride/share` y `/delivery` redirigen ahí desde `next.config.ts`. Con el viaje terminado (`completed`, `canceled`, `disputed`) dice solo que terminó: sin ruta, conductor, fotos ni botones.
+- **Un enlace compartido tiene una sola página, `/track/share/<token>`.** `/ride/share` y `/delivery` redirigen ahí desde `next.config.ts`. Con el viaje terminado (`completed`, `canceled`, `disputed`) dice solo que terminó: sin ruta, conductor, fotos ni botones. La excepción es la foto de la entrega de un envío `completed`, para quien lo recibe, mientras valga el enlace (48 h después del final; decisión de Eduardo, 10/12). `get_public_delivery_by_token` ya la mandaba. El conductor la saca al final, así que una página abierta durante el viaje vuelve a leer el envío cuando termina.
 - **La regla del aviso al cancelar** (`cancelPenaltyNotice`) vive en `@tricigo/utils`, para la app y la web. Mientras busca conductor no se pide motivo, igual que en la app.
 - **El panel de `/track` en el celular es una hoja que se arrastra** (`TrackPanel`). Un diálogo va fuera de ese panel: su `backdrop-filter` atrapa todo lo que tenga `position: fixed` adentro.
 - **En `/book`, los avisos del botón van en `requestNotices`**, que se dibuja en el botón de escritorio y en la barra fija del celular (solo uno se ve). Un error de un campo del envío va al lado del campo (`deliveryError`).
