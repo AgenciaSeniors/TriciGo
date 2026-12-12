@@ -33,6 +33,7 @@ import { systemDropNotice } from '@/lib/systemDropNotice';
 import { openNavigation } from '@/utils/navigation';
 import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
 import { homeEarnings } from '@/utils/tripNetEarnings';
+import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
@@ -255,13 +256,19 @@ function NativeDriverHomeScreen() {
   // were being drawn as a car; now they get a neutral marker until the real
   // type resolves.
   const [ownVehicleType, setOwnVehicleType] = useState<OwnVehicleType | undefined>(undefined);
+  // 00745: "Trabajas con: Moto · P481516" under "Conectarme". null = none chosen, or not known yet.
+  const [workVehicleLabel, setWorkVehicleLabel] = useState<string | null>(null);
+  // Only the last read counts: a late answer must not put back the vehicle he worked with before.
+  const lastVehicleRead = useRef(0);
 
   // Refetch the vehicle type from the network and persist it. Stable identity
   // (keyed on profile.id) so it can be wired to focus/foreground retries.
   const refetchOwnVehicleType = useCallback(() => {
     const id = profile?.id;
     if (!id) return;
+    const read = ++lastVehicleRead.current;
     driverService.getVehicle(id).then((vehicle) => {
+      if (read !== lastVehicleRead.current) return;
       const mapped = mapOwnVehicleType(vehicle?.type);
       if (mapped) {
         setOwnVehicleType(mapped);
@@ -269,8 +276,10 @@ function NativeDriverHomeScreen() {
       }
       // On null/unknown we keep the last known value (cache) rather than
       // downgrading to the neutral marker on a transient empty read.
+      // The line under "Conectarme" follows the answer: no chosen vehicle, no line.
+      setWorkVehicleLabel(vehicle ? vehicleShortLabel(vehicle, t) : null);
     }).catch(() => { /* offline/transient → keep cached value, retry on focus */ });
-  }, [profile?.id]);
+  }, [profile?.id, t]);
 
   // BUG (driver-map): the vehicle type was fetched once with no retry and no
   // cache. If that single request failed on a flaky network, `ownVehicleType`
@@ -296,6 +305,12 @@ function NativeDriverHomeScreen() {
   // Retry when the app returns to the foreground / the Inicio tab regains focus,
   // so a fetch that failed while offline recovers without an app restart.
   useRefreshOnFocus(refetchOwnVehicleType);
+
+  // And once online: the server lets him change vehicle only offline, so this
+  // read is the one he works with, whatever a change without an answer ended in.
+  useEffect(() => {
+    if (isOnline) refetchOwnVehicleType();
+  }, [isOnline, refetchOwnVehicleType]);
 
   // Fetch service type configs once for fare calculation
   useEffect(() => {
@@ -1098,9 +1113,11 @@ function NativeDriverHomeScreen() {
       logger.error('[Toggle] Failed to set online status', { error: rawMsg });
       // 00491: friendly message when the driver has no registered vehicle
       // (service pre-check + DB trigger). Otherwise show the raw error.
+      // 00745: an approved driver without a chosen vehicle (he deleted it, or
+      // it went back to review) chooses another one in "Mis vehículos".
       const friendly = /driver_has_no_active_vehicle/.test(rawMsg)
-        ? t('driver.online_needs_vehicle', {
-            defaultValue: 'Registra tu vehículo antes de conectarte.',
+        ? t('vehicles.online_needs_choice', {
+            defaultValue: 'Elige en «Mis vehículos» el vehículo con el que trabajas.',
           })
         : /session_expired/.test(rawMsg)
           // The app has no auth session in memory (the write would leave as
@@ -1532,6 +1549,8 @@ function NativeDriverHomeScreen() {
         sessionHours={sessionHours}
         whatsappGroupUrl={whatsappBannerDismissed ? null : whatsappGroupUrl}
         systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
+        workVehicleLabel={workVehicleLabel}
+        onChangeVehicle={() => router.push('/profile/vehicles')}
         offerPauseTime={offerPausedUntil ? formatTime(offerPausedUntil) : null}
         onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}
         emailNotice={emailNotice}

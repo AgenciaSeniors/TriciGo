@@ -2,9 +2,9 @@ import { AppError } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 
 /**
- * The refusals of the ops functions: onboarding (00672) and support, cases and moderation (00673) and missed-ride outreach (00674).
- * onboardingService and caseOpsService throw them as an AppError whose `code` is the refusal. Each
- * has an admin.json text under `ops_errors`.
+ * The refusals of the ops functions: onboarding (00672) and support, cases and moderation (00673) and missed-ride outreach (00674),
+ * and the vehicle review (00745). onboardingService, caseOpsService and vehicleReviewService throw them as an AppError whose
+ * `code` is the refusal. Each has an admin.json text under `ops_errors`.
  */
 const CODES = new Set([
   'forbidden',
@@ -58,6 +58,14 @@ const CODES = new Set([
   'missed_rider_changed',
   'no_phone',
   'MISSED_RIDES_UNAVAILABLE',
+  // 00745
+  'vehicle_not_found',
+  'vehicle_changed',
+  'driver_in_review',
+  'vehicle_documents_missing',
+  'plate_in_use_elsewhere',
+  'invalid_decision',
+  'VEHICLES_UNAVAILABLE',
   // 00726
   'not_found',
   'DRIVER_CANCELLATIONS_UNAVAILABLE',
@@ -67,7 +75,7 @@ const CODES = new Set([
 const STALE_CODES = new Set([
   'ticket_changed', 'incident_changed', 'review_changed', 'lost_item_changed', 'dispute_changed',
   'already_assigned', 'already_escalated', 'escalation_closed', 'amount_changed', 'already_resolved',
-  'missed_rider_changed',
+  'missed_rider_changed', 'vehicle_changed',
 ]);
 
 /** The admin.json key of an ops refusal, or null for any other error. */

@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { adminService, onboardingService, reviewService, DOC_REJECTION_PRESETS } from '@tricigo/api';
+import {
+  AppError,
+  adminService,
+  onboardingService,
+  reviewService,
+  vehicleReviewService,
+  DOC_REJECTION_PRESETS,
+  VEHICLES_UNAVAILABLE,
+  type VehicleReviewCard as VehicleCard,
+} from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
@@ -33,8 +42,10 @@ import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
 import { approvalToast } from '@/lib/approvalBonus';
 import { DriverDetailReadOnly } from '@/components/panel/DriverDetailReadOnly';
+import { VehicleReviewCard, useVehicleDocumentUrls } from '@/components/vehicles/VehicleReviewCard';
 import {
   ArrowLeft,
+  ChevronDown,
   FileText,
   Car,
   Bike,
@@ -71,6 +82,25 @@ type DriverDetail = {
   documents: DriverDocument[];
   scoreEvents: DriverScoreEvent[];
 };
+
+/**
+ * Every vehicle of the driver (00745, ops_vehicles), or why they could not be read. 'unavailable':
+ * 00745 is not applied yet, so the page shows the single "Vehículo" card as before.
+ */
+type DriverVehicles =
+  | { status: 'ready'; cards: VehicleCard[] }
+  | { status: 'unavailable' }
+  | { status: 'error' };
+
+/** Never throws: the rest of the driver page does not depend on it. */
+async function loadDriverVehicles(driverId: string): Promise<DriverVehicles> {
+  try {
+    return { status: 'ready', cards: await vehicleReviewService.getDriverVehicles(driverId) };
+  } catch (err) {
+    if (err instanceof AppError && err.code === VEHICLES_UNAVAILABLE) return { status: 'unavailable' };
+    return { status: 'error' };
+  }
+}
 
 // ─── Status visual tokens ─────────────────────────────────────
 const STATUS_STYLES: Record<DriverStatus, { dot: string; text: string; bg: string; gradient: string }> = {
@@ -142,6 +172,11 @@ function AdminDriverDetailPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingUploadDocTypeRef = useRef<string | null>(null);
   const [uploadingDocType, setUploadingDocType] = useState<string | null>(null);
+  const [vehicles, setVehicles] = useState<DriverVehicles | null>(null);
+  const [showRemovedVehicles, setShowRemovedVehicles] = useState(false);
+  // The same array while the vehicles do not change, so their documents are signed once per load.
+  const vehicleCards = vehicles?.status === 'ready' ? vehicles.cards : null;
+  const vehicleDocUrls = useVehicleDocumentUrls(vehicleCards);
 
   const history = useAccountHistory(driver?.profile.user_id);
   const openRides = useOpenRides(driver?.profile.user_id, showReasonModal === 'suspend');
@@ -157,12 +192,14 @@ function AdminDriverDetailPage() {
 
     (async () => {
       try {
-        const [data, checks, reviewSummary, contractRow] = await Promise.all([
+        const [data, checks, reviewSummary, contractRow, vehicleList] = await Promise.all([
           adminService.getDriverDetail(id),
           adminService.getDriverSelfieChecks(id).catch(() => [] as SelfieCheck[]),
           reviewService.getReviewSummary(id).catch(() => null),
           // Tolerates the 00405 migration not being applied yet (returns null).
           adminService.getDriverContract(id).catch(() => null),
+          // Tolerates 00745 not being applied yet (the old single vehicle card).
+          loadDriverVehicles(id),
         ]);
         if (!cancelled) {
           if (isLatest()) {
@@ -170,6 +207,7 @@ function AdminDriverDetailPage() {
             setSelfieChecks(checks);
           }
           setContract(contractRow);
+          setVehicles(vehicleList);
           if (reviewSummary?.top_tags) setTopTags(reviewSummary.top_tags);
           adminService.getDriverChurnRisk(id).then((risk) => {
             if (!cancelled && risk) setChurnRisk(risk);
@@ -227,13 +265,27 @@ function AdminDriverDetailPage() {
   const refreshDriver = async () => {
     if (!id) return;
     const isLatest = beginRead();
-    const [data, checks] = await Promise.all([
+    const [data, checks, vehicleList] = await Promise.all([
       adminService.getDriverDetail(id),
       adminService.getDriverSelfieChecks(id).catch(() => [] as SelfieCheck[]),
+      // Approving a driver approves his vehicle too (00745): read them again with the profile.
+      loadDriverVehicles(id),
     ]);
     if (!isLatest()) return;
     setDriver(data);
     setSelfieChecks(checks);
+    setVehicles(vehicleList);
+  };
+
+  // After a vehicle decision, or when the server said a vehicle changed meanwhile: the vehicles, and
+  // the profile and documents with them. If the profile cannot be read again, the vehicles still are.
+  const handleVehicleChanged = async () => {
+    if (!id) return;
+    try {
+      await refreshDriver();
+    } catch {
+      setVehicles(await loadDriverVehicles(id));
+    }
   };
 
   // The answer of the action is enough to show the new status: waiting for the re-read left the old
@@ -481,6 +533,11 @@ function AdminDriverDetailPage() {
   const blocked = profile.users.is_active === false;
   const blockedBy = lastDecision(history.entries, 'block_user');
   const VIcon = vehicleIcon(vehicle?.type);
+  // 00745: every vehicle, the chosen one first (the server's order); the removed ones are folded.
+  const currentVehicles = vehicleCards?.filter((c) => !c.removed_at) ?? [];
+  const removedVehicles = vehicleCards?.filter((c) => !!c.removed_at) ?? [];
+  // Until 00745 is applied, or when the vehicles could not be read: the single card, as before.
+  const showLegacyVehicle = vehicles?.status !== 'ready';
 
   return (
     <div className="pb-16">
@@ -844,6 +901,76 @@ function AdminDriverDetailPage() {
             </div>
           </section>
 
+          {/* Vehicles (00745): each one with its status, its documents and its review */}
+          {vehicles && vehicles.status !== 'unavailable' && (
+            <section className="bg-surface-elevated rounded-xl border border-line p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider">
+                  {t('vehicle_review.section_title')}
+                </h2>
+                {vehicles.status === 'ready' && (
+                  <span className="text-xs text-ink-muted tabular-nums">
+                    {t('vehicle_review.section_count', { n: currentVehicles.length })}
+                  </span>
+                )}
+              </div>
+              {vehicles.status === 'error' ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/10 px-3 py-2">
+                  <p className="text-xs text-amber-800 dark:text-amber-400">{t('vehicle_review.section_error')}</p>
+                  <button
+                    type="button"
+                    onClick={() => void handleVehicleChanged()}
+                    className="rounded-md border border-line px-2.5 py-1 text-xs font-medium text-ink hover:bg-surface-sunken transition-colors"
+                  >
+                    {t('vehicle_review.retry')}
+                  </button>
+                </div>
+              ) : currentVehicles.length === 0 && removedVehicles.length === 0 ? (
+                <p className="text-sm text-ink-subtle">{t('vehicle_review.section_none')}</p>
+              ) : (
+                <div className="space-y-3">
+                  {currentVehicles.map((card) => (
+                    <VehicleReviewCard
+                      key={card.id}
+                      card={card}
+                      urls={vehicleDocUrls}
+                      canReview={canReview}
+                      showDriver={false}
+                      onChanged={handleVehicleChanged}
+                    />
+                  ))}
+                  {removedVehicles.length > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowRemovedVehicles((v) => !v)}
+                        aria-expanded={showRemovedVehicles}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink transition-colors"
+                      >
+                        <ChevronDown size={14} className={`transition-transform ${showRemovedVehicles ? 'rotate-180' : ''}`} />
+                        {t('vehicle_review.section_removed', { n: removedVehicles.length })}
+                      </button>
+                      {showRemovedVehicles && (
+                        <div className="mt-3 space-y-3">
+                          {removedVehicles.map((card) => (
+                            <VehicleReviewCard
+                              key={card.id}
+                              card={card}
+                              urls={vehicleDocUrls}
+                              canReview={canReview}
+                              showDriver={false}
+                              onChanged={handleVehicleChanged}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Contract (T&C acceptance — 00405) */}
           <section className="bg-surface-elevated rounded-xl border border-line p-5">
             <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">
@@ -1050,8 +1177,8 @@ function AdminDriverDetailPage() {
             )}
           </section>
 
-          {/* Vehicle */}
-          {vehicle && (
+          {/* Vehicle: the one he works with, while the "Vehículos" section is not available (00745) */}
+          {showLegacyVehicle && vehicle && (
             <section className="bg-surface-elevated rounded-xl border border-line p-5">
               <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">
                 {t('drivers.vehicle_section', { defaultValue: 'Vehículo' })}
