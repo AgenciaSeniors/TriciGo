@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { formatAdminDate } from '@/lib/formatDate';
+import { FRAUD_TYPE_LABEL, SEVERITY_LABEL, fraudDetailText, labelFor } from '@/lib/labels';
 
 type Filter = 'unresolved' | 'all';
 
@@ -39,16 +40,6 @@ export default function FraudAlertsPage() {
     { id: 'unresolved', label: t('fraud.filter_label_unresolved', { defaultValue: 'Sin resolver' }), tone: 'danger' },
     { id: 'all', label: t('fraud.filter_label_all', { defaultValue: 'Todas' }) },
   ], [t]);
-
-  const severityLabel = useCallback((sev: string): string => {
-    switch (sev) {
-      case 'low': return t('fraud.severity_low', { defaultValue: 'Baja' });
-      case 'medium': return t('fraud.severity_medium', { defaultValue: 'Media' });
-      case 'high': return t('fraud.severity_high', { defaultValue: 'Alta' });
-      case 'critical': return t('fraud.severity_critical', { defaultValue: 'Crítica' });
-      default: return sev;
-    }
-  }, [t]);
 
   const fetchAlerts = useCallback(async () => {
     setLoading(true);
@@ -100,7 +91,7 @@ export default function FraudAlertsPage() {
         header: t('fraud.col_type', { defaultValue: 'Tipo' }),
         cell: (a) => (
           <span className="font-medium text-ink">
-            {t(`fraud.type_${a.alert_type}`, { defaultValue: a.alert_type.replace(/_/g, ' ') })}
+            {labelFor(t, FRAUD_TYPE_LABEL, a.alert_type)}
           </span>
         ),
         primary: true,
@@ -114,7 +105,7 @@ export default function FraudAlertsPage() {
             <span
               className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${className}`}
             >
-              {severityLabel(a.severity)}
+              {labelFor(t, SEVERITY_LABEL, a.severity)}
             </span>
           );
         },
@@ -139,8 +130,8 @@ export default function FraudAlertsPage() {
         id: 'details',
         header: t('fraud.col_details', { defaultValue: 'Detalles' }),
         cell: (a) => (
-          <span className="block max-w-xs truncate font-mono text-[10.5px] text-ink-muted">
-            {a.details ? JSON.stringify(a.details) : '—'}
+          <span className="block max-w-xs text-[12px] text-ink-muted">
+            {fraudDetailText(t, a.details)}
           </span>
         ),
         hideBelow: 'lg',
@@ -154,7 +145,7 @@ export default function FraudAlertsPage() {
         width: '170px',
       },
     ],
-    [t, severityLabel],
+    [t],
   );
 
   return (
@@ -205,9 +196,8 @@ export default function FraudAlertsPage() {
         rowActions={can('moderation.act') ? [
           {
             label: t('fraud.resolve', { defaultValue: 'Resolver' }),
-            onClick: (a) => {
-              if (!a.resolved) setResolveModalId(a.id);
-            },
+            visible: (a) => !a.resolved,
+            onClick: (a) => setResolveModalId(a.id),
           },
         ] : undefined}
       />

@@ -222,7 +222,7 @@ describe('send-login-email-link handler', () => {
       expect(db.links).toEqual([]);
     },
   );
-  it.each([undefined, 'unknown', 'https://evil.test'])(
+  it.each([undefined, 'unknown', 'https://evil.test', '__proto__', 'constructor', 'toString', 'hasOwnProperty'])(
     'rejects unknown app %s',
     async (app) => {
       await error(await login({ email: EMAIL, app }), 400, 'invalid_app');

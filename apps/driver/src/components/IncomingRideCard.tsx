@@ -73,7 +73,8 @@ interface IncomingRideCardProps {
   /** May be async — the card shows a spinner and freezes the countdown until
    *  it settles, so a slow network can't make the offer vanish mid-accept. */
   onAccept: (rideId: string) => void | Promise<void>;
-  onReject?: (rideId: string) => void;
+  /** With the offer_expires_at of the offer this card rendered: the refusal is bound to it (TG-41). */
+  onReject?: (rideId: string, seenExpiresAt: string | null) => void;
   /** Countdown ran out with no driver action. Kept distinct from onReject so a
    *  silent expiry is NOT remembered as an explicit refusal (which would stop
    *  the server re-offer from ever re-ringing this driver). */
@@ -348,8 +349,8 @@ function IncomingRideCardInner({
       distance_km: pickupDistanceKm,
       net_earnings: netEarnings,
     }, ride.id);
-    onReject?.(ride.id);
-  }, [onReject, ride.id, profitTier, secondsLeft, pickupDistanceKm, netEarnings]);
+    onReject?.(ride.id, ride.offer_expires_at ?? null);
+  }, [onReject, ride.id, ride.offer_expires_at, profitTier, secondsLeft, pickupDistanceKm, netEarnings]);
 
   const handleAccept = useCallback(async () => {
     if (acceptingRef.current) return;   // double-tap
@@ -399,7 +400,7 @@ function IncomingRideCardInner({
       : ride.payment_method === 'corporate'
         ? t('home.payment_corporate', { defaultValue: 'Corporativo' })
         : ride.payment_method === 'mixed'
-          ? t('home.payment_mixed', { defaultValue: 'Mixto' })
+          ? t('home.payment_mixed', { defaultValue: 'Pago mixto' })
           : t('trip.tricicoin');
 
   // Progress bar color: una familia (accent), intensidad por urgencia.
@@ -742,7 +743,7 @@ function IncomingRideCardInner({
             disabled={accepting}
             accessibilityRole="button"
             accessibilityState={{ disabled: accepting }}
-            accessibilityLabel={t('home.reject', { defaultValue: 'No me sirve' })}
+            accessibilityLabel={t('home.reject', { defaultValue: 'Rechazar' })}
             accessibilityHint={t('home.reject_hint', {
               defaultValue: 'Rechaza este viaje y espera el siguiente',
             })}
@@ -777,7 +778,7 @@ function IncomingRideCardInner({
             accessibilityLabel={
               accepting
                 ? t('home.accepting', { defaultValue: 'Aceptando viaje' })
-                : t('home.accept', { defaultValue: 'Aceptar viaje' })
+                : t('home.accept', { defaultValue: 'Aceptar' })
             }
           >
             {accepting

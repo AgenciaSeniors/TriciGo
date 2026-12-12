@@ -1,7 +1,7 @@
 // "¿Hay Uber en Cuba?" landing page. Honest, fact-checked answer (Uber and the
 // other global apps do NOT operate in Cuba) that positions TriciGo as the real
 // alternative. Targets "uber en cuba", "¿hay uber en cuba?", "app de transporte
-// en cuba", "alternativa a La Nave". Server-rendered with FAQPage + BreadcrumbList.
+// en cuba", "alternativa a La Nave". Server-rendered with BreadcrumbList.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -29,16 +29,6 @@ export const metadata: Metadata = {
 
 export default async function UberCubaPage() {
   const published = await getPublishedSlugsServer();
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: UBER_CUBA.faqs.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
-  };
-
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -50,7 +40,6 @@ export default async function UberCubaPage() {
 
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
-      <JsonLd data={faqJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
       {/* Breadcrumb */}

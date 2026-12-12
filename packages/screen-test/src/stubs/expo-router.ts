@@ -39,9 +39,27 @@ export function usePathname(): string {
   return '/';
 }
 
+// The focus callbacks of the screens on screen, for refocusScreens().
+const focusEffects = new Set<() => void | (() => void)>();
+
 // The screen is always focused in a test: run the callback like an effect.
 export function useFocusEffect(effect: () => void | (() => void)): void {
-  useEffect(() => effect(), [effect]);
+  useEffect(() => {
+    const cleanup = effect();
+    focusEffects.add(effect);
+    return () => {
+      focusEffects.delete(effect);
+      if (typeof cleanup === 'function') cleanup();
+    };
+  }, [effect]);
+}
+
+/**
+ * Runs the focus callbacks of the mounted screens again, as when the person comes back to a
+ * screen from another one. Wrap it in act() (or follow it with flush()).
+ */
+export function refocusScreens(): void {
+  for (const effect of [...focusEffects]) effect();
 }
 
 export function Link({ children }: { children?: ReactNode }) {

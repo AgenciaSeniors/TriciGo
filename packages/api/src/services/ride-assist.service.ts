@@ -71,6 +71,8 @@ export interface RideAssistOffer {
   driver_name: string;
   status: RideOfferStatus;
   offered_at: string;
+  /** The last time support sent it: a resend keeps offered_at. Absent before 00738. */
+  last_sent_at?: string | null;
   expires_at: string;
   responded_at: string | null;
 }
@@ -391,6 +393,26 @@ export const rideAssistService = {
       throw error;
     }
     return (data ?? []) as AssistCandidate[];
+  },
+
+  /**
+   * Which of these drivers are test accounts. The dispatch never crosses a test ride with a real
+   * driver (00685), and this page can. Empty when the read fails: the caller must not take a
+   * missing driver for a test one.
+   */
+  async getTestFlags(driverProfileIds: string[]): Promise<Record<string, boolean>> {
+    if (driverProfileIds.length === 0) return {};
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from('driver_profiles')
+        .select('id, users!inner(is_test)')
+        .in('id', driverProfileIds);
+      if (error) return {};
+      const rows = (data ?? []) as unknown as { id: string; users: { is_test: boolean | null } | null }[];
+      return Object.fromEntries(rows.filter((r) => r.users).map((r) => [r.id, r.users?.is_test === true]));
+    } catch {
+      return {};
+    }
   },
 
   async offerToDriver(rideId: string, driverProfileId: string): Promise<{ mode: SupportOfferMode; expiresAt: string }> {

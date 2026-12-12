@@ -10,10 +10,11 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { rideService, announcementService, promotionService, partnerPlaceService, type ActivePromotion } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride, PartnerPlace } from '@tricigo/types';
-import { announcementCtaWebHref, cubaTimeZone } from '@tricigo/utils';
+import { announcementCtaWebHref, cubaTimeZone, usableStoredAddress } from '@tricigo/utils';
 import type { LocationPreset } from '@tricigo/utils';
+import { useShownAddress } from '@/lib/useShownAddress';
 
 /** getRideHistoryFiltered returns the raw rides row: the geography columns
  *  (dropoff_location) arrive as opaque WKB hex STRINGS, not {lat,lng} —
@@ -40,17 +41,33 @@ function havanaHhmm(iso?: string | null): string {
   }).format(d);
 }
 
-export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
+/**
+ * Where an announcement leads from /book, the page this renders on: a service
+ * to select in the form, another page, or nowhere (a plain "/book" is here).
+ */
+function announcementTarget(url: string | null): { service: string } | { href: string } | null {
+  const href = announcementCtaWebHref(url);
+  if (!href) return null;
+  const [path, query] = href.split('?');
+  if (path !== '/book') return { href };
+  const service = new URLSearchParams(query ?? '').get('service');
+  return service ? { service } : null;
+}
+
+export function HomeDashboard({ userId, onRebook, onSelectService, onApplyPromo }: {
   userId: string;
   /** Prefill the booking dropoff with the chosen location. Used by the re-book
    *  card and by the partner-place cards — both mean "set my destination to
    *  this and take me back to the form". */
   onRebook: (loc: LocationPreset) => void;
+  /** Select a service in the booking form ("Enviar paquete" in an announcement). */
+  onSelectService: (service: string) => void;
   /** Prefill the booking promo-code field with the tapped promo. */
   onApplyPromo: (code: string) => void;
 }) {
   const router = useRouter();
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const [lastRide, setLastRide] = useState<RawHistoryRide | null>(null);
   const [promos, setPromos] = useState<ActivePromotion[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -114,15 +131,17 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
   // announcementCtaWebHref translates them to real web routes, or null when
   // there's nothing safe to open (the card then renders untappable).
   const openCta = (url: string | null) => {
-    const href = announcementCtaWebHref(url);
-    if (!href) return;
-    if (href.startsWith('/')) router.push(href);
-    else window.open(href, '_blank', 'noopener,noreferrer');
+    const target = announcementTarget(url);
+    if (!target) return;
+    if ('service' in target) onSelectService(target.service);
+    else if (target.href.startsWith('/')) router.push(target.href);
+    else window.open(target.href, '_blank', 'noopener,noreferrer');
   };
 
   // Nothing to show → render nothing (no empty chrome).
   if (!lastRide && promos.length === 0 && announcements.length === 0
       && places.length === 0) return null;
+  const lastDropoff = shownAddress(lastRide?.dropoff_address);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginTop: '1.75rem' }}>
@@ -133,8 +152,9 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
           <button
             type="button"
             onClick={() => onRebook({
-              label: lastRide.dropoff_address,
-              address: lastRide.dropoff_address,
+              label: lastDropoff,
+              // TG-105: a ride of before may carry a Plus code; send what the server resolves.
+              address: usableStoredAddress(lastRide.dropoff_address, { latitude: lastRide.dropoff_lat as number, longitude: lastRide.dropoff_lng as number }),
               // dropoff_location on the raw history row is a WKB hex string —
               // the numeric trigger-synced columns are the real coords.
               latitude: lastRide.dropoff_lat as number,
@@ -149,7 +169,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
             <span style={{ fontSize: '1.2rem' }}>🔁</span>
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {lastRide.dropoff_address}
+                {lastDropoff}
               </span>
               <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
                 {t('home.dashboard_rebook', { defaultValue: 'Pedir de nuevo' })}
@@ -199,7 +219,6 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                   }}>
                     {t('home.partner_discount_badge', {
                       pct: Math.round(p.discount_percent),
-                      defaultValue: `-${Math.round(p.discount_percent)}% en tu viaje`,
                     })}
                   </span>
                   <strong style={{ display: 'block', fontSize: '0.95rem', marginTop: '0.45rem', color: 'var(--text-primary)' }}>
@@ -251,7 +270,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                   // /book, right below the form). Was wrongly routing to
                   // /profile/referral — same class of bug the mobile home fixed.
                   onClick={() => onApplyPromo(p.code)}
-                  aria-label={t('home.dashboard_promo_aria', { code: p.code, headline, defaultValue: `Promo ${p.code}: ${headline}` })}
+                  aria-label={t('home.dashboard_promo_aria', { code: p.code, headline })}
                   style={{
                     flex: '0 0 auto', width: 200, textAlign: 'left', cursor: 'pointer',
                     padding: '0.85rem', borderRadius: '0.85rem',
@@ -266,7 +285,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
                   </span>
                   {expiry && (
                     <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                      {t('home.dashboard_promo_until', { expiry, defaultValue: `Hasta ${expiry}` })}
+                      {t('home.dashboard_promo_until', { expiry })}
                     </span>
                   )}
                 </button>
@@ -282,7 +301,7 @@ export function HomeDashboard({ userId, onRebook, onApplyPromo }: {
           <p style={sectionLabel}>{t('home.dashboard_news', { defaultValue: 'Novedades' })}</p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             {announcements.map((a) => {
-              const tappable = !!announcementCtaWebHref(a.cta_url);
+              const tappable = !!announcementTarget(a.cta_url);
               return (
                 <div
                   key={a.id}

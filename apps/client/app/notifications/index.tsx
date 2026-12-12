@@ -15,6 +15,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
+import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 import { useNotificationStore } from '@/stores/notification.store';
 import type { AppNotification } from '@tricigo/types';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
@@ -135,7 +136,7 @@ export default function NotificationsScreen() {
       });
     } catch (err) {
       logger.error('Error marking all as read', { error: String(err) });
-      Toast.show({ type: 'error', text1: t('errors.generic', { ns: 'common', defaultValue: 'Error' }) });
+      Toast.show({ type: 'error', text1: t('errors.generic', { ns: 'common', defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }) });
     }
   };
 
@@ -160,6 +161,12 @@ export default function NotificationsScreen() {
     const fleetRoute = fleetUpdateRoute(data);
     if (fleetRoute) {
       router.push(fleetRoute);
+      return;
+    }
+    // Support answered the person's ticket or changed its status (00732): open the ticket.
+    const ticketRoute = supportTicketRoute(data);
+    if (ticketRoute) {
+      router.push(ticketRoute);
       return;
     }
     // Chat notifications carry ride_id but must open the conversation, not

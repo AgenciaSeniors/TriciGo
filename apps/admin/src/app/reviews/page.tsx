@@ -6,6 +6,7 @@ import { createBrowserClient } from '@/lib/supabase-server';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage, havanaDayRangeUtc, havanaMidnightUtc } from '@tricigo/utils';
 import { formatAdminDate } from '@/lib/formatDate';
+import { REVIEW_TAG_LABEL, labelFor } from '@/lib/labels';
 import type { Review } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
@@ -301,7 +302,7 @@ export default function ReviewsPage() {
       },
       {
         id: 'tags',
-        header: t('reviews.col_tags', { defaultValue: 'Tags' }),
+        header: t('reviews.col_tags', { defaultValue: 'Etiquetas' }),
         cell: (r) =>
           (r.tag_keys ?? []).length > 0 ? (
             <span className="flex flex-wrap gap-1">
@@ -310,7 +311,7 @@ export default function ReviewsPage() {
                   key={tag}
                   className="rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted"
                 >
-                  {tag}
+                  {labelFor(t, REVIEW_TAG_LABEL, tag)}
                 </span>
               ))}
               {(r.tag_keys ?? []).length > 3 && (
@@ -463,13 +464,27 @@ export default function ReviewsPage() {
         onPaginationChange={(next) => setPage(next.page)}
         rowActions={canAct || canFeature ? [
           ...(canAct ? [{
-            label: t('reviews.action_toggle_visibility', { defaultValue: 'Mostrar/Ocultar' }),
+            label: t('reviews.action_hide', { defaultValue: 'Ocultar' }),
+            visible: (r: ReviewRow) => r.is_visible,
+            onClick: (r: ReviewRow) => {
+              if (actionLoading !== r.id) void handleToggleVisibility(r);
+            },
+          }, {
+            label: t('reviews.action_show', { defaultValue: 'Mostrar' }),
+            visible: (r: ReviewRow) => !r.is_visible,
             onClick: (r: ReviewRow) => {
               if (actionLoading !== r.id) void handleToggleVisibility(r);
             },
           }] : []),
           ...(canFeature ? [{
-            label: t('reviews.action_toggle_featured', { defaultValue: 'Destacar' }),
+            label: t('reviews.action_feature', { defaultValue: 'Destacar' }),
+            visible: (r: ReviewRow) => !r.is_featured,
+            onClick: (r: ReviewRow) => {
+              if (actionLoading !== r.id) void handleToggleFeatured(r);
+            },
+          }, {
+            label: t('reviews.action_unfeature', { defaultValue: 'Quitar de destacadas' }),
+            visible: (r: ReviewRow) => !!r.is_featured,
             onClick: (r: ReviewRow) => {
               if (actionLoading !== r.id) void handleToggleFeatured(r);
             },

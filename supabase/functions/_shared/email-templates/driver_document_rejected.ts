@@ -17,7 +17,7 @@
 //   - note: optional free-text the admin added below the chips
 // ============================================================
 
-import { wrapHtml, COLORS, FONT_STACK, escapeHtml, WEB_ORIGIN } from './_layout.ts';
+import { wrapHtml, COLORS, FONT_STACK, escapeHtml, WEB_ORIGIN, greeting } from './_layout.ts';
 
 export interface DriverDocumentRejectedData {
   full_name: string;
@@ -29,7 +29,6 @@ export interface DriverDocumentRejectedData {
 export const driverDocumentRejectedSubject = 'Tu documento en TriciGo necesita una revisión';
 
 export function driverDocumentRejectedHtml(data: DriverDocumentRejectedData): string {
-  const name = data.full_name?.trim() || 'Hola';
   const docLabel = escapeHtml(data.document_label?.trim() || 'tu documento');
   const reasons = (data.reason_labels ?? []).filter((r) => r && r.trim().length > 0);
   const note = data.note?.trim();
@@ -56,7 +55,7 @@ export function driverDocumentRejectedHtml(data: DriverDocumentRejectedData): st
 
   const body = `
     <p style="margin: 0 0 16px; font-family: ${FONT_STACK}; font-size: 16px; color: ${COLORS.ink};">
-      Hola, <strong>${escapeHtml(name)}</strong>.
+      ${greeting(data.full_name)}
     </p>
     <p style="margin: 0 0 16px; font-family: ${FONT_STACK}; font-size: 15px; color: ${COLORS.text}; line-height: 1.6;">
       Revisamos tu <strong>${docLabel}</strong> y por ahora <strong>no pudimos aprobarlo</strong>.

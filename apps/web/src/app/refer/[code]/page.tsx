@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseClient, referralService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
+import { codeFromParam } from '@/lib/codeParam';
 
 // Mirror of the key used by /login and /auth/callback so the code
 // survives an OAuth round-trip.
@@ -34,9 +35,8 @@ export default function ReferralLandingPage() {
   const params = useParams();
   const router = useRouter();
   const { t } = useTranslation('web');
-  const rawCode = (params.code as string) ?? '';
-  const code = rawCode.trim().toUpperCase();
-  const appDeepLink = `tricigo://refer/${code}`;
+  const code = codeFromParam(params.code).toUpperCase();
+  const appDeepLink = `tricigo://refer/${encodeURIComponent(code)}`;
 
   const [status, setStatus] = useState<Status>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -126,9 +126,9 @@ export default function ReferralLandingPage() {
       >
         {/* Brand */}
         <div style={{ marginBottom: 'var(--space-lg)' }}>
-          <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+          <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
             Trici<span style={{ color: 'var(--primary)' }}>Go</span>
-          </h1>
+          </div>
         </div>
 
         {/* Icon shifts with the status so the page feels alive even
@@ -150,7 +150,7 @@ export default function ReferralLandingPage() {
           </span>
         </div>
 
-        <h2 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 var(--space-sm)' }}>
+        <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 var(--space-sm)' }}>
           {status === 'source'
             ? t('profile.invite_code_source_applied', { ns: 'common', defaultValue: '¡Gracias! Ya sabemos cómo nos conociste.' })
             : status === 'applied'
@@ -158,7 +158,7 @@ export default function ReferralLandingPage() {
             : status === 'failed'
               ? t('refer.failed_title', { defaultValue: 'No se pudo aplicar' })
               : t('refer.invited_title', { defaultValue: '¡Te invitaron a TriciGo!' })}
-        </h2>
+        </h1>
 
         <p style={{ color: 'var(--text-secondary)', margin: '0 0 var(--space-sm)', lineHeight: 1.5 }}>
           {status === 'source'
@@ -212,7 +212,7 @@ export default function ReferralLandingPage() {
 
         {status === 'guest' && (
           <>
-            <Link href={`/login?ref=${code}`} className="btn-base btn-primary-solid" style={primaryCtaStyle}>
+            <Link href={`/login?ref=${encodeURIComponent(code)}`} className="btn-base btn-primary-solid" style={primaryCtaStyle}>
               {t('refer.cta_login', { defaultValue: 'Iniciar sesión y aplicar' })}
             </Link>
             <a href={appDeepLink} className="btn-base btn-secondary-outline" style={primaryCtaStyle}>

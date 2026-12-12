@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useState, useCallback, useRef } from 'react';
+import { View, FlatList } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -8,10 +8,14 @@ import { Card } from '@tricigo/ui/Card';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
 import { Input } from '@tricigo/ui/Input';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { supportService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
+import { useThemeStore } from '@/stores/theme.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import type { SupportTicket, TicketMessage } from '@tricigo/types';
 import { logger, formatTimestamp } from '@tricigo/utils';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -27,6 +31,7 @@ export default function TicketDetailScreen() {
   };
   const { ticketId } = useLocalSearchParams<{ ticketId: string }>();
   const userId = useAuthStore((s) => s.user?.id);
+  const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const flatListRef = useRef<FlatList>(null);
 
   const [ticket, setTicket] = useState<SupportTicket | null>(null);
@@ -51,9 +56,9 @@ export default function TicketDetailScreen() {
     }
   }, [ticketId]);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  // Again on every return to the screen and to the app: support answers and changes the status
+  // from the panel (TG-94).
+  useRefreshOnFocus(fetchData);
 
   const handleSend = async () => {
     if (!userId || !ticketId || !messageText.trim()) return;
@@ -78,22 +83,19 @@ export default function TicketDetailScreen() {
 
   const renderMessage = ({ item }: { item: TicketMessage }) => {
     const isOwn = item.sender_id === userId;
+    const theirs = ticketBubbleColors(item.is_admin ? 'support' : 'other', isDark);
     return (
       <View className={`mb-3 ${isOwn ? 'items-end' : 'items-start'}`}>
         <View
-          className={`max-w-[80%] rounded-2xl px-4 py-2.5 ${
-            isOwn ? 'bg-primary-500' : item.is_admin ? 'bg-blue-100' : 'bg-neutral-100'
-          }`}
+          className={`max-w-[80%] rounded-2xl px-4 py-2.5 ${isOwn ? 'bg-primary-500' : ''}`}
+          style={isOwn ? undefined : { backgroundColor: theirs.bubble }}
         >
           {item.is_admin && (
-            <Text variant="caption" className="text-info-dark font-semibold mb-0.5">
+            <Text variant="caption" className="font-semibold mb-0.5" style={{ color: isOwn ? '#FFFFFF' : theirs.label }}>
               {t('profile.support_label')}
             </Text>
           )}
-          <Text
-            variant="bodySmall"
-            className={isOwn ? 'text-white' : 'text-neutral-900'}
-          >
+          <Text variant="bodySmall" style={{ color: isOwn ? '#FFFFFF' : theirs.text }}>
             {item.message}
           </Text>
         </View>
@@ -120,11 +122,7 @@ export default function TicketDetailScreen() {
 
   return (
     <Screen bg="cuban">
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
-        keyboardVerticalOffset={0}
-      >
+      <KeyboardAwareView>
         <View className="flex-1">
           {/* Header */}
           <View className="px-5 pt-4 pb-3 border-b border-neutral-100">
@@ -189,7 +187,7 @@ export default function TicketDetailScreen() {
             </View>
           )}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareView>
     </Screen>
   );
 }
