@@ -88,6 +88,29 @@ Eduardo decided on 2026-12-12 (comment on TG-96, mirrored on TG-78 and TG-108) t
 
 Tests: `apps/driver/src/utils/__tests__/tripStep.test.ts`, `waitReading.test.ts`, and six cases at the end of `driverTripDistances.screen.test.tsx` (the 30 m case changes: no banner there now). Each failed on the code before the change, and undoing each piece makes one of them fail.
 
+## Device check (TG-1 rule 7), still to do
+
+A task moves to Listo only after a check on a phone or the emulator, with screenshots in the PR. The code is in master since #1457 (2026-12-12); the final screen's inset is on `claude/tg78-final-screen-inset`, after #1464.
+
+**Accounts.** The ride has to be between test accounts (`users.is_test`): a real passenger's ride is offered to real drivers nearby (00685). Either the QA accounts, driven by SQL (CLAUDE.md, «Rondas de prueba en el emulador»), or the demo accounts, which only Eduardo opens.
+
+**Setup on the emulator.**
+- The driver dev client of 2026-12-10 (`tricigo-driver-dev-apk`, run 48546523033) fits master: only `playwright` changed in the lockfile since, nothing native of the driver.
+- Metro from this worktree on 8082 (`driver-metro-tg78` in `.claude/launch.json`: `--dev-client --no-dev --minify`, with `EXPO_NO_METRO_LAZY=1` and `EXPO_PUBLIC_DEMO_MODE=false` in `apps/driver/.env`), `adb reverse tcp:8082 tcp:8082`.
+- Open: `exp+tricigo-driver://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8082`.
+- Move the driver with `adb emu geo fix <lng> <lat>` (longitude first). The emulator is shared: agree on the screen with whoever is using it, and leave its density and GPS as they were.
+
+**What to check and capture**, one screenshot each, in the order of a ride with one stop:
+1. Accepted: «Voy en camino» in view at the bottom without dragging the sheet (ticket screenshot 08).
+2. Accepted, under 100 m from the pickup: no «Llegaste al pasajero» before «Llegué» (screenshot 10).
+3. On the way to the pickup: the title and the banner say the same distance and minutes, never «0 min», and no «Luego: Llegaste a tu destino».
+4. «Llegué»: the wait box with «Confirmando la hora de llegada…», then «Espera gratis: quedan …» and its rule, and nothing under it moves; «Llamar» still there.
+5. «Iniciar viaje»: the banner on the leg to the stop or the destination, not «Inicia el recorrido · 24 m»; title and banner equal and moving with each `geo fix`.
+6. At the stop: «Llegué a Parada 1» pinned, then «Continuar desde Parada 1».
+7. Away from the pin, «Llegué al destino»: the far-pin sheet's distance moves with the driver and the sheet closes by itself within 100 m.
+8. At the destination: one notice and one main button.
+9. The sheet pulled up to the top, during the trip and on the summary: it stops under the floating header.
+
 ## Plan review
 
 Work id `tg78-driver-trip-plan` (`cross-plan-tricigo`, Codex reviewing; areas access, dispatch, money).
