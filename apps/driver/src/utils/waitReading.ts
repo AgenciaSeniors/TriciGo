@@ -5,18 +5,22 @@ import { cubaTimeZone } from '@tricigo/utils';
  * clock comes in as `nowMs`, which the screen takes from serverNowMs, because driver_arrived_at
  * is a server time and the server charges the wait with its own clock. The rules are the
  * server's (_wait_charge_for, 00660): whole minutes, the first `freeMinutes` free (the service's
- * free_wait_minutes), and at most `maxBillableMinutes` charged (max_billable_wait_minutes).
+ * free_wait_minutes), at most `maxBillableMinutes` charged (max_billable_wait_minutes), at the
+ * rate of the band the wait started in. A rule the app could not read is not known, and the box
+ * says nothing that depends on it (Codex, tg78-driver-trip-v6).
  */
 export type WaitReading =
   | { kind: 'pending' }
+  /** The free minutes are not known: the box counts and says nothing about free or charged time. */
+  | { kind: 'unknown'; elapsed: string }
   | { kind: 'free'; elapsed: string; freeLeft: string }
   | {
       kind: 'charging';
       elapsed: string;
       /** Whole minutes past the free ones. */
       pastFreeMinutes: number;
-      /** The charged minutes reached maxBillableMinutes: the wait goes on, the charge does not. */
-      capReached: boolean;
+      /** The charged minutes reached the cap (the wait goes on, the charge does not); null when the cap is not known. */
+      capReached: boolean | null;
     };
 
 /** An active pricing rule of the service with a wait rate: its time window and days (pricing_rules). */
@@ -29,21 +33,21 @@ export interface WaitRateBand {
   days: number[] | null;
 }
 
+/** Every rule is undefined until it is read: a failed read leaves it not known. */
 export interface WaitRules {
-  freeMinutes: number;
-  maxBillableMinutes: number;
-  /** service_type_configs.per_wait_minute_rate_cup: null when the service has none, undefined until read. */
+  freeMinutes?: number;
+  maxBillableMinutes?: number;
+  /** service_type_configs.per_wait_minute_rate_cup: null when the service has none. */
   serviceRate?: number | null;
-  /** The service's bands with a wait rate; undefined until read (or when the read failed). */
+  /** The service's active pricing bands with a wait rate. */
   bands?: WaitRateBand[];
 }
 
 /**
- * The server's defaults when a rule cannot be read: COALESCE(free_wait_minutes, 5) and
- * get_platform_config_numeric('max_billable_wait_minutes', 20) in _wait_charge_for. The rate is
- * not known until it is read.
+ * What the server uses when a rule is not set (the read worked, the value is missing):
+ * COALESCE(free_wait_minutes, 5) and get_platform_config_numeric('max_billable_wait_minutes', 20).
  */
-export const DEFAULT_WAIT_RULES: WaitRules = { freeMinutes: 5, maxBillableMinutes: 20, serviceRate: undefined, bands: undefined };
+export const SERVER_WAIT_DEFAULTS = { freeMinutes: 5, maxBillableMinutes: 20 } as const;
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -100,23 +104,24 @@ export function waitRateAt(rules: WaitRules, arrivedAt: string | null | undefine
   return rules.serviceRate ?? 0;
 }
 
-/**
- * The rules from what the app read: service_type_configs.free_wait_minutes of the ride's service,
- * and platform_config.max_billable_wait_minutes (jsonb: a number, or a string with or without
- * quotes). The cap is rounded and kept at 0 or more, as the server casts it (GREATEST(0, ::integer)).
- */
-export function waitRulesFrom(freeWaitMinutes: unknown, maxBillableRaw: unknown): WaitRules {
-  const free = typeof freeWaitMinutes === 'number' && Number.isFinite(freeWaitMinutes)
+/** The free minutes from a service row the app read: the server's 5 when the service has none. */
+export function freeMinutesFrom(freeWaitMinutes: unknown): number {
+  return typeof freeWaitMinutes === 'number' && Number.isFinite(freeWaitMinutes)
     ? freeWaitMinutes
-    : DEFAULT_WAIT_RULES.freeMinutes;
+    : SERVER_WAIT_DEFAULTS.freeMinutes;
+}
+
+/**
+ * The cap from a platform_config read that worked (jsonb: a number, or a string with or without
+ * quotes; null when the key is missing). As get_platform_config_numeric, a missing or non-numeric
+ * value is the server's 20; rounded and kept at 0 or more, as _wait_charge_for casts it.
+ */
+export function maxBillableFrom(maxBillableRaw: unknown): number {
   const text = typeof maxBillableRaw === 'number' ? String(maxBillableRaw)
     : typeof maxBillableRaw === 'string' ? maxBillableRaw.replace(/"/g, '').trim()
       : '';
   const cap = text === '' ? NaN : Number(text);
-  return {
-    freeMinutes: free,
-    maxBillableMinutes: Number.isFinite(cap) ? Math.max(0, Math.round(cap)) : DEFAULT_WAIT_RULES.maxBillableMinutes,
-  };
+  return Number.isFinite(cap) ? Math.max(0, Math.round(cap)) : SERVER_WAIT_DEFAULTS.maxBillableMinutes;
 }
 
 function mmss(totalSeconds: number): string {
@@ -126,14 +131,15 @@ function mmss(totalSeconds: number): string {
 
 export function waitReading(
   arrivedAt: string | null | undefined,
-  freeMinutes: number,
+  freeMinutes: number | undefined,
   nowMs: number,
-  maxBillableMinutes: number = DEFAULT_WAIT_RULES.maxBillableMinutes,
+  maxBillableMinutes: number | undefined,
 ): WaitReading {
   const at = arrivedAt ? Date.parse(arrivedAt) : NaN;
   if (!Number.isFinite(at)) return { kind: 'pending' };
   // A clock behind the server's would count from a negative time: start at 0.
   const elapsedS = Math.max(0, Math.floor((nowMs - at) / 1000));
+  if (freeMinutes === undefined) return { kind: 'unknown', elapsed: mmss(elapsedS) };
   // As _wait_charge_for: whole minutes, billable = GREATEST(0, minutes - free), with free as read.
   const freeS = freeMinutes * 60;
   if (elapsedS < freeS) {
@@ -142,5 +148,88 @@ export function waitReading(
   // Whole minutes past the free ones, as the server counts them; it charges at most
   // maxBillableMinutes of them.
   const pastFreeMinutes = Math.max(0, Math.floor(elapsedS / 60) - freeMinutes);
-  return { kind: 'charging', elapsed: mmss(elapsedS), pastFreeMinutes, capReached: pastFreeMinutes >= maxBillableMinutes };
+  return {
+    kind: 'charging',
+    elapsed: mmss(elapsedS),
+    pastFreeMinutes,
+    capReached: maxBillableMinutes === undefined ? null : pastFreeMinutes >= maxBillableMinutes,
+  };
+}
+
+/** A text of the box: its key in the driver namespace and its values. */
+export interface WaitText {
+  key: string;
+  params?: Record<string, unknown>;
+}
+
+export interface WaitBoxText {
+  time: string;
+  status: WaitText;
+  rule: WaitText;
+  /** 'charging' only while the wait may be charged; 'free' while it is not; 'neutral' before the rules. */
+  tone: 'neutral' | 'free' | 'charging';
+}
+
+/**
+ * What each row of the box says, from what the app knows. A rule it could not read is never
+ * stated: no cap in minutes and no «Máximo alcanzado» without the cap, no «se cobra» without the
+ * rate (only «se puede cobrar»), no free or charged time without the free minutes. A 0 rate or a
+ * 0 cap means the wait is not charged, whatever else is known.
+ */
+export function waitBoxText(reading: WaitReading, rules: WaitRules, rate: number | null): WaitBoxText {
+  const max = rules.maxBillableMinutes;
+  const capKnown = max !== undefined;
+  const notCharged = max === 0 || rate === 0;
+  if (reading.kind === 'pending') {
+    return {
+      time: '--:--',
+      status: { key: 'trip.wait_starting' },
+      rule: rules.freeMinutes !== undefined
+        ? { key: 'trip.wait_first_free', params: { minutes: rules.freeMinutes } }
+        : { key: 'trip.wait_rules_loading' },
+      tone: 'neutral',
+    };
+  }
+  if (reading.kind === 'unknown') {
+    return {
+      time: reading.elapsed,
+      status: { key: 'trip.wait_rules_unavailable' },
+      rule: { key: 'trip.wait_rules_retry' },
+      tone: 'neutral',
+    };
+  }
+  if (reading.kind === 'free') {
+    const rule = notCharged
+      ? { key: 'trip.wait_not_charged_after' }
+      : rate === null
+        ? capKnown
+          ? { key: 'trip.wait_then_may_charge', params: { max } }
+          : { key: 'trip.wait_then_may_charge_limited' }
+        : capKnown
+          ? { key: 'trip.wait_then_charged', params: { max } }
+          : { key: 'trip.wait_then_charged_limited' };
+    return {
+      time: reading.elapsed,
+      status: { key: 'trip.wait_free_left', params: { time: reading.freeLeft } },
+      rule,
+      tone: 'free',
+    };
+  }
+  // Time past the free minutes, not an amount.
+  const status = { key: 'trip.wait_past_free', params: { count: reading.pastFreeMinutes } };
+  if (notCharged) {
+    return { time: reading.elapsed, status, rule: { key: 'trip.wait_not_charged' }, tone: 'free' };
+  }
+  const rule = !capKnown
+    ? rate === null
+      ? { key: 'trip.wait_may_charge_limited' }
+      : { key: 'trip.wait_charged_limited' }
+    : reading.capReached
+      ? rate === null
+        ? { key: 'trip.wait_cap_reached_unknown', params: { max } }
+        : { key: 'trip.wait_cap_reached', params: { max } }
+      : rate === null
+        ? { key: 'trip.wait_may_charge', params: { max } }
+        : { key: 'trip.wait_charged_each', params: { max } };
+  return { time: reading.elapsed, status, rule, tone: 'charging' };
 }

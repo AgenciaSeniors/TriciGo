@@ -29,7 +29,7 @@ import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { serverNowMs } from '@tricigo/api/serverClock';
-import { waitRateAt, waitReading, type WaitRules } from '@/utils/waitReading';
+import { waitBoxText, waitRateAt, waitReading, type WaitRules } from '@/utils/waitReading';
 
 interface WaitTimerProps {
   /** rides.driver_arrived_at, or null until the trip row that carries it arrives. */
@@ -39,7 +39,6 @@ interface WaitTimerProps {
 }
 
 export function WaitTimer({ arrivedAt, rules }: WaitTimerProps) {
-  const { freeMinutes, maxBillableMinutes } = rules;
   const { t } = useTranslation('driver');
   const [now, setNow] = useState(() => serverNowMs());
 
@@ -49,47 +48,23 @@ export function WaitTimer({ arrivedAt, rules }: WaitTimerProps) {
     return () => clearInterval(interval);
   }, [arrivedAt]);
 
-  const reading = waitReading(arrivedAt, freeMinutes, now, maxBillableMinutes);
-  const max = maxBillableMinutes;
+  const reading = waitReading(arrivedAt, rules.freeMinutes, now, rules.maxBillableMinutes);
   // The rate of the band the wait started in: 0 charges nothing; null is not known yet.
-  const rate = waitRateAt(rules, arrivedAt);
-  const notCharged = max <= 0 || rate === 0;
-  const charging = reading.kind === 'charging' && !notCharged;
+  const box = waitBoxText(reading, rules, waitRateAt(rules, arrivedAt));
+  const charging = box.tone === 'charging';
 
   // 12% alpha on the family color is enough to read as a tinted card on
   // the dark map surface without competing with the timer numbers.
   const containerBg = charging
     ? `${midnightEmber.state.danger}1F`
     : `${midnightEmber.state.success}1F`; // ~12%
-  const statusColor = reading.kind === 'pending'
+  const statusColor = box.tone === 'neutral'
     ? midnightEmber.map.text.secondary
     : charging ? midnightEmber.state.danger : midnightEmber.state.success;
 
-  const time = reading.kind === 'pending' ? '--:--' : reading.elapsed;
-  const status = reading.kind === 'pending'
-    ? t('trip.wait_starting', { defaultValue: 'Confirmando la hora de llegada…' })
-    : reading.kind === 'free'
-      ? t('trip.wait_free_left', { time: reading.freeLeft, defaultValue: 'Espera gratis: quedan {{time}}' })
-      // Time past the free minutes, not an amount: the server also caps what it charges.
-      : t('trip.wait_past_free', { count: reading.pastFreeMinutes, defaultValue: 'Pasado el tiempo gratis: {{count}} min' });
-  // The rule the server charges with (_wait_charge_for): at most `max` minutes, at the band's rate.
-  const rule = reading.kind === 'pending'
-    ? t('trip.wait_first_free', { minutes: freeMinutes, defaultValue: 'Los primeros {{minutes}} min son gratis' })
-    : reading.kind === 'free'
-      ? notCharged
-        ? t('trip.wait_not_charged_after', { defaultValue: 'Después la espera no se cobra' })
-        : rate === null
-          ? t('trip.wait_then_may_charge', { max, defaultValue: 'Después la espera se puede cobrar, hasta {{max}} min' })
-          : t('trip.wait_then_charged', { max, defaultValue: 'Después se cobra cada minuto, hasta {{max}} min' })
-      : notCharged
-        ? t('trip.wait_not_charged', { defaultValue: 'La espera no se cobra' })
-        : reading.capReached
-          ? rate === null
-            ? t('trip.wait_cap_reached_unknown', { max, defaultValue: 'Máximo alcanzado: no se cobran más de {{max}} min' })
-            : t('trip.wait_cap_reached', { max, defaultValue: 'Máximo alcanzado: se cobran {{max}} min' })
-          : rate === null
-            ? t('trip.wait_may_charge', { max, defaultValue: 'La espera se puede cobrar, hasta {{max}} min' })
-            : t('trip.wait_charged_each', { max, defaultValue: 'Se cobra cada minuto, hasta {{max}} min' });
+  const time = box.time;
+  const status = t(box.status.key, box.status.params);
+  const rule = t(box.rule.key, box.rule.params);
 
   return (
     <View

@@ -3,13 +3,18 @@
  * pickup (TG-96 point 13): the free minutes and the wait rate of the ride's service
  * (service_type_configs), the service's pricing bands with a wait rate (pricing_rules, active
  * ones, readable by a driver), and the most minutes charged (platform_config.
- * max_billable_wait_minutes). Until they are read, or if a read fails, the free minutes and the
- * cap are the server's own defaults (5 and 20), and the rate is not known: the box then promises
- * no charge.
+ * max_billable_wait_minutes).
+ *
+ * A rule stays undefined until its read works: the box never shows the server's defaults as if
+ * they were the rules (Codex, round 1 of tg78-driver-trip-v6). A failed read is asked again when
+ * the screen comes back into focus or the app to the foreground, when the connection comes back,
+ * and every 30 s while a rule is missing. A rule already read is kept when a later read fails.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import NetInfo from '@react-native-community/netinfo';
 import { getSupabaseClient, walletService } from '@tricigo/api';
-import { DEFAULT_WAIT_RULES, waitRulesFrom, type WaitRateBand, type WaitRules } from '@/utils/waitReading';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { freeMinutesFrom, maxBillableFrom, type WaitRateBand, type WaitRules } from '@/utils/waitReading';
 
 interface ServiceRow {
   free_wait_minutes?: unknown;
@@ -23,51 +28,105 @@ interface BandRow {
   day_of_week: number[] | null;
 }
 
+/** While a rule is missing, it is asked again this often. */
+export const WAIT_RULES_RETRY_MS = 30_000;
+
 function rateOf(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+function complete(rules: WaitRules): boolean {
+  return rules.freeMinutes !== undefined
+    && rules.maxBillableMinutes !== undefined
+    && rules.serviceRate !== undefined
+    && rules.bands !== undefined;
+}
+
+/** The rules each read that worked gives; a failed read leaves its rules out. */
+async function readRules(serviceType: string): Promise<WaitRules> {
+  const supabase = getSupabaseClient();
+  const [service, bands, cap] = await Promise.allSettled([
+    supabase
+      .from('service_type_configs')
+      .select('free_wait_minutes, per_wait_minute_rate_cup')
+      .eq('slug', serviceType)
+      .maybeSingle(),
+    supabase
+      .from('pricing_rules')
+      .select('per_wait_minute_rate_cup, time_window_start, time_window_end, day_of_week')
+      .eq('service_type', serviceType)
+      .eq('is_active', true)
+      .not('per_wait_minute_rate_cup', 'is', null),
+    walletService.getConfigValue('max_billable_wait_minutes'),
+  ]);
+  const read: WaitRules = {};
+  if (service.status === 'fulfilled' && !service.value.error) {
+    const row = service.value.data as ServiceRow | null;
+    // A service without a row: the server's COALESCE gives 5 free minutes and no rate (then 0).
+    read.freeMinutes = freeMinutesFrom(row?.free_wait_minutes);
+    read.serviceRate = rateOf(row?.per_wait_minute_rate_cup);
+  }
+  if (bands.status === 'fulfilled' && !bands.value.error && Array.isArray(bands.value.data)) {
+    read.bands = (bands.value.data as BandRow[]).flatMap((b): WaitRateBand[] => {
+      const rate = rateOf(b.per_wait_minute_rate_cup);
+      return rate === null ? [] : [{ rate, start: b.time_window_start, end: b.time_window_end, days: b.day_of_week }];
+    });
+  }
+  // getConfigValue throws on a failed read and gives null for a missing key (the server's 20).
+  if (cap.status === 'fulfilled') read.maxBillableMinutes = maxBillableFrom(cap.value);
+  return read;
+}
+
 export function useWaitRules(serviceType: string | null | undefined): WaitRules {
-  const [rules, setRules] = useState<WaitRules>(DEFAULT_WAIT_RULES);
+  const [rules, setRules] = useState<WaitRules>({});
+  const serviceRef = useRef(serviceType);
+  const inFlightRef = useRef<{ slug: string; token: number } | null>(null);
+  const tokenRef = useRef(0);
+  const aliveRef = useRef(true);
+
+  const load = useCallback(async () => {
+    const slug = serviceRef.current;
+    if (!slug) return;
+    if (inFlightRef.current?.slug === slug) return;
+    const token = ++tokenRef.current;
+    inFlightRef.current = { slug, token };
+    try {
+      const read = await readRules(slug);
+      // A read for a service the ride no longer has, or after the screen left, changes nothing.
+      if (!aliveRef.current || serviceRef.current !== slug) return;
+      setRules((prev) => ({ ...prev, ...read }));
+    } finally {
+      if (inFlightRef.current?.token === token) inFlightRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
-    if (!serviceType) return;
-    let alive = true;
-    void (async () => {
-      const supabase = getSupabaseClient();
-      const [service, bands, cap] = await Promise.allSettled([
-        supabase
-          .from('service_type_configs')
-          .select('free_wait_minutes, per_wait_minute_rate_cup')
-          .eq('slug', serviceType)
-          .maybeSingle(),
-        supabase
-          .from('pricing_rules')
-          .select('per_wait_minute_rate_cup, time_window_start, time_window_end, day_of_week')
-          .eq('service_type', serviceType)
-          .eq('is_active', true)
-          .not('per_wait_minute_rate_cup', 'is', null),
-        walletService.getConfigValue('max_billable_wait_minutes'),
-      ]);
-      if (!alive) return;
-      const serviceRead = service.status === 'fulfilled' && !service.value.error;
-      const row = serviceRead ? (service.value.data as ServiceRow | null) : null;
-      const bandsRead = bands.status === 'fulfilled' && !bands.value.error && Array.isArray(bands.value.data);
-      const bandRows = bandsRead ? (bands.value.data as BandRow[]) : [];
-      setRules({
-        ...waitRulesFrom(row?.free_wait_minutes, cap.status === 'fulfilled' ? cap.value : undefined),
-        // A service without a row has no rate (the server's COALESCE goes on to 0); a failed read is unknown.
-        serviceRate: serviceRead ? rateOf(row?.per_wait_minute_rate_cup) : undefined,
-        bands: bandsRead
-          ? bandRows.flatMap((b): WaitRateBand[] => {
-              const rate = rateOf(b.per_wait_minute_rate_cup);
-              return rate === null ? [] : [{ rate, start: b.time_window_start, end: b.time_window_end, days: b.day_of_week }];
-            })
-          : undefined,
-      });
-    })();
-    return () => { alive = false; };
-  }, [serviceType]);
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (serviceRef.current !== serviceType) {
+      serviceRef.current = serviceType;
+      setRules({});
+    }
+    void load();
+  }, [serviceType, load]);
+
+  useRefreshOnFocus(load);
+
+  const missing = !!serviceType && !complete(rules);
+  useEffect(() => {
+    if (!missing) return;
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      if (state.isConnected) void load();
+    });
+    const interval = setInterval(() => { void load(); }, WAIT_RULES_RETRY_MS);
+    return () => {
+      unsubscribe();
+      clearInterval(interval);
+    };
+  }, [missing, load]);
 
   return rules;
 }

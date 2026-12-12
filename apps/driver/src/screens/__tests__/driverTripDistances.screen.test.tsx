@@ -22,6 +22,7 @@ import { flush, getButton, isDisabled, press, renderScreen, screenText, waitFor 
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { tr } from '@tricigo/screen-test/i18n';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
 vi.mock('@react-native-community/netinfo', () => ({
@@ -892,6 +893,56 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     await renderScreen(DriverTripView);
 
     await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_may_charge', { ...D, max: 20 })), WAIT_MS);
+  });
+
+  it('a cap that could not be read is never shown as 20, and comes back when the driver returns to the screen', async () => {
+    // Codex, round 1 of tg78-driver-trip-v6: a failed read showed the server's default (20) as the
+    // cap, and «Máximo alcanzado» after 25 minutes where the real cap was 40.
+    let capFails = true;
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ free_wait_minutes: 3, per_wait_minute_rate_cup: 79 }]));
+    backend.onPath('/rest/v1/platform_config', (req) => {
+      if (capFails) throw new TypeError('Network request failed');
+      return restRowsResponse(req, [{ value: 40 }]);
+    });
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 25 * 60_000 - 5_000).toISOString() }) });
+    await renderScreen(DriverTripView);
+
+    await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_charged_limited', D)), WAIT_MS);
+    expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 22 }));
+    expect(screenText()).not.toContain(tr('trip.wait_cap_reached', { ...D, max: 20 }));
+
+    capFails = false;
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 40 })), WAIT_MS);
+
+    // A later read that fails keeps the cap already read.
+    capFails = true;
+    await act(async () => { refocusScreens(); });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 40 }));
+  });
+
+  it('free minutes that could not be read: the box counts and says so, and fills in when they come', async () => {
+    let serviceFails = true;
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      if (serviceFails) throw new TypeError('Network request failed');
+      return restRowsResponse(req, [{ free_wait_minutes: 3, per_wait_minute_rate_cup: 79 }]);
+    });
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 4 * 60_000 - 5_000).toISOString() }) });
+    await renderScreen(DriverTripView);
+
+    await waitFor(() => expect(waitRows().status).toBe(tr('trip.wait_rules_unavailable', D)), WAIT_MS);
+    expect(waitRows().rule).toBe(tr('trip.wait_rules_retry', D));
+    expect(waitRows().time).toMatch(/^04:0\d$/);
+    // The same rows as when the rules are known: nothing below moves when they come.
+    expect(Object.keys(waitRows()).sort()).toEqual(['rule', 'status', 'time']);
+
+    serviceFails = false;
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 1 })), WAIT_MS);
+    expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 20 }));
   });
 
   it('during the ride, near the destination without stops, «Cancelar viaje» still offers to finish the ride', async () => {
