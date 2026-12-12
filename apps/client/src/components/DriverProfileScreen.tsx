@@ -17,7 +17,7 @@ import { useRouter } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { clockNowMs, getInitials, logger, triggerHaptic } from '@tricigo/utils';
+import { getInitials, logger, triggerHaptic } from '@tricigo/utils';
 import { reviewService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
@@ -352,7 +352,7 @@ function ReviewCard({ review }: { review: ReviewWithReviewer }) {
 // so the labels follow the user's selected locale. Defaults keep the
 // previous Spanish copy so nothing regresses on existing setups.
 function getRelativeDate(iso: string, t: (key: string, opts?: any) => string): string {
-  const diff = clockNowMs() - new Date(iso).getTime();
+  const diff = Date.now() - new Date(iso).getTime();
   const days = Math.floor(diff / 86_400_000);
   if (days === 0) return t('common.today', { defaultValue: 'Hoy' });
   if (days === 1) return t('common.yesterday', { defaultValue: 'Ayer' });

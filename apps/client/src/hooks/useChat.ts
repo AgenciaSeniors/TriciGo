@@ -4,7 +4,7 @@ import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { AppError, chatService, isFinalChatSendError } from '@tricigo/api';
-import { clockNowMs, logger } from '@tricigo/utils';
+import { logger } from '@tricigo/utils';
 import { useChatStore } from '@/stores/chat.store';
 import { useAuthStore } from '@/stores/auth.store';
 
@@ -144,9 +144,7 @@ export function useChatActions(rideId: string) {
         ride_id: rideId,
         sender_id: user.id,
         body: trimmed,
-        // Shown until the server's row replaces it: the server's clock, not the
-        // phone's, so a phone set by hand an hour forward shows the right time (QA R9-04).
-        created_at: new Date(clockNowMs()).toISOString(),
+        created_at: new Date().toISOString(),
         _pending: true,
       } as any);
 
