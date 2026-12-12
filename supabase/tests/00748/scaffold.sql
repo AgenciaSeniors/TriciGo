@@ -60,7 +60,7 @@ CREATE TABLE public.moto_deportiva_pilots (driver_profile_id uuid PRIMARY KEY);
 CREATE TABLE public.nearby_vehicle_salt (id integer PRIMARY KEY, salt text);
 INSERT INTO public.nearby_vehicle_salt VALUES (1, 'salt');
 CREATE TABLE public.service_type_configs (slug text PRIMARY KEY, is_active boolean NOT NULL DEFAULT true);
-INSERT INTO public.service_type_configs (slug) VALUES ('moto_standard'), ('moto_deportiva'), ('triciclo_basico'), ('bicicleta_envio');
+INSERT INTO public.service_type_configs (slug) VALUES ('moto_standard'), ('moto_deportiva'), ('triciclo_basico'), ('bicicleta_envio'), ('mensajeria');
 CREATE TABLE public.corporate_accounts (id uuid PRIMARY KEY, is_fleet_owner boolean NOT NULL DEFAULT false);
 CREATE TABLE public.driver_fleets (id uuid PRIMARY KEY, corporate_account_id uuid NOT NULL);
 CREATE TABLE public.fleet_members (id uuid PRIMARY KEY, fleet_id uuid NOT NULL, driver_id uuid, status text NOT NULL);

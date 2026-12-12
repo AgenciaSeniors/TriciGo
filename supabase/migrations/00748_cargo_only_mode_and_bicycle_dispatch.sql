@@ -369,7 +369,7 @@ BEGIN
 END
 $fn$;
 
-SELECT pg_temp.m00748_patch('public.find_best_drivers(double precision,double precision,text,integer,integer,boolean,integer,text,numeric,integer,integer,integer,uuid)', 'f64ea326afba4021f716970f2b3f92fc', 'f5b5d00fcb615cae0feb13b8f40a3f1d', ARRAY[
+SELECT pg_temp.m00748_patch('public.find_best_drivers(double precision,double precision,text,integer,integer,boolean,integer,text,numeric,integer,integer,integer,uuid)', 'f64ea326afba4021f716970f2b3f92fc', 'b11ab9e2f502b25c65c548493c23959e', ARRAY[
 $p$    WHEN p_service_type = 'mensajeria'   THEN NULL
 $p$,
 $p$    WHEN p_service_type = 'bicicleta_envio' THEN ARRAY['bicicleta'::vehicle_type]  -- 00748
@@ -379,6 +379,7 @@ $p$      AND (NOT p_is_delivery OR v.accepts_cargo = true)
 $p$,
 $p$      AND (NOT p_is_delivery OR v.accepts_cargo = true)
       AND (p_is_delivery OR NOT dp.cargo_only)  -- 00748
+      AND (v.type <> 'bicicleta' OR p_service_type = 'bicicleta_envio')  -- 00748: 15 kg is checked only there
 $p$]);
 
 SELECT pg_temp.m00748_patch('public._vehicle_types_for_service(text)', '5299ab645064c495257109e7e53c6e4e', '165c328be67a84eb165db01c93e3ed3c', ARRAY[
@@ -388,13 +389,14 @@ $p$    WHEN p_service_type = 'bicicleta_envio' THEN ARRAY['bicicleta'::public.ve
     WHEN p_service_type = 'mensajeria'   THEN NULL
 $p$]);
 
-SELECT pg_temp.m00748_patch('public._driver_can_serve_ride(uuid,text,boolean)', '770b020e687a712eb87d29237bcf0b4f', 'f0daedcb09af289e52efff17f730d571', ARRAY[
+SELECT pg_temp.m00748_patch('public._driver_can_serve_ride(uuid,text,boolean)', '770b020e687a712eb87d29237bcf0b4f', 'f373e46c21e5d3e9e32c1724aa09c401', ARRAY[
 $p$      AND public._md_driver_allowed(p_driver_id, p_service_type)  -- 00679$p$,
 $p$      AND public._md_driver_allowed(p_driver_id, p_service_type)  -- 00679
       AND (p_is_delivery OR NOT EXISTS (
-        SELECT 1 FROM public.driver_profiles dp WHERE dp.id = p_driver_id AND dp.cargo_only))  -- 00748$p$]);
+        SELECT 1 FROM public.driver_profiles dp WHERE dp.id = p_driver_id AND dp.cargo_only))  -- 00748
+      AND (v.type <> 'bicicleta' OR p_service_type = 'bicicleta_envio')  -- 00748: 15 kg is checked only there$p$]);
 
-SELECT pg_temp.m00748_patch('public.notify_offline_drivers_for_searching_rides()', '169dbc8b959c8366565eca55a08ab6fc', 'a0c0d46c120707cc53c58077f8f4038a', ARRAY[
+SELECT pg_temp.m00748_patch('public.notify_offline_drivers_for_searching_rides()', '169dbc8b959c8366565eca55a08ab6fc', 'b3985db7f695ceebad7742df9bddb73f', ARRAY[
 $p$        WHEN r.service_type = 'mensajeria'   THEN 'mensajeria'
 $p$,
 $p$        WHEN r.service_type = 'bicicleta_envio' THEN 'bicicleta'  -- 00748
@@ -408,7 +410,7 @@ $p$,
 $p$        OR (v_group.label = 'mensajeria' AND v.accepts_cargo = true)
 $p$,
 $p$        OR (v_group.label = 'bicicleta' AND v.type = 'bicicleta')  -- 00748
-        OR (v_group.label = 'mensajeria' AND v.accepts_cargo = true)
+        OR (v_group.label = 'mensajeria' AND v.accepts_cargo = true AND v.type <> 'bicicleta')  -- 00748
 $p$,
 $p$      AND (NOT v_group.is_cargo OR v.accepts_cargo = true)  -- 00716
 $p$,

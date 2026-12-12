@@ -54,7 +54,8 @@ CREATE TABLE public.ride_pricing_snapshots (
   ride_id uuid, snapshot_type text, base_fare integer, per_km_rate integer, per_minute_rate integer, distance_m integer,
   duration_s integer, surge_multiplier numeric, subtotal integer, commission_rate numeric, commission_amount integer, total integer,
   pricing_rule_id uuid REFERENCES public.pricing_rules(id), exchange_rate_usd_cup numeric, total_trc integer,
-  min_fare integer, corporate_commission_rate numeric, default_commission_rate_snapshot numeric, created_at timestamptz DEFAULT now());
+  min_fare integer, corporate_commission_rate numeric, default_commission_rate_snapshot numeric, created_at timestamptz DEFAULT now(),
+  zone_min_fare integer, pricing_zone_id uuid);
 CREATE FUNCTION public.cuba_tz(p_at timestamptz DEFAULT now()) RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'Etc/GMT+4' $$;
 CREATE FUNCTION public.get_platform_config_numeric(p_key text, p_default numeric) RETURNS numeric LANGUAGE sql STABLE AS
 $$ SELECT COALESCE((SELECT (value #>> '{}')::numeric FROM public.platform_config WHERE key = p_key), p_default) $$;
@@ -97,12 +98,13 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public._write_ride_estimate_snapshot(p_ride public.rides, p_replace boolean)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public, extensions, pg_catalog
-AS $$
+-- The body 00725 left in production (zone minimums), copied from supabase/migrations/00725_zone_fare_minimums.sql.
+CREATE OR REPLACE FUNCTION public._write_ride_estimate_snapshot(p_ride rides, p_replace boolean)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_catalog'
+AS $function$
 DECLARE
   v_svc                  RECORD;
   v_commission_rate      NUMERIC;
@@ -113,6 +115,8 @@ DECLARE
   v_now_t                time;
   v_now_dow              int;
   v_exists               boolean;
+  v_zone_min             integer;
+  v_zone_id              uuid;
 BEGIN
   IF p_ride.estimated_fare_cup IS NULL OR p_ride.estimated_fare_cup <= 0 THEN
     RETURN;
@@ -153,6 +157,17 @@ BEGIN
     v_rule_id := NULL;
   END;
 
+  -- 00725: the zone minimum of the route, for reports (the charge is still the
+  -- declared fare).
+  BEGIN
+    SELECT zm.min_fare_cup, zm.zone_id INTO v_zone_min, v_zone_id
+    FROM public._zone_fare_minimum(p_ride.service_type, p_ride.ride_mode,
+                                   p_ride.pickup_location, p_ride.dropoff_location) zm;
+  EXCEPTION WHEN OTHERS THEN
+    v_zone_min := NULL;
+    v_zone_id  := NULL;
+  END;
+
   v_eff_per_km := COALESCE(p_ride.driver_custom_rate_cup, v_svc.per_km_rate_cup);
 
   SELECT (value #>> '{}')::NUMERIC INTO v_commission_rate
@@ -179,7 +194,8 @@ BEGIN
       distance_m, duration_s, surge_multiplier, subtotal,
       commission_rate, commission_amount, total, pricing_rule_id,
       exchange_rate_usd_cup, total_trc,
-      min_fare, corporate_commission_rate, default_commission_rate_snapshot
+      min_fare, corporate_commission_rate, default_commission_rate_snapshot,
+      zone_min_fare, pricing_zone_id
     ) = (
       v_svc.base_fare_cup, v_eff_per_km, v_svc.per_minute_rate_cup,
       p_ride.estimated_distance_m, p_ride.estimated_duration_s, p_ride.surge_multiplier,
@@ -189,7 +205,8 @@ BEGIN
       p_ride.estimated_fare_cup,
       v_rule_id,
       p_ride.exchange_rate_usd_cup, p_ride.estimated_fare_trc,
-      v_svc.min_fare_cup, v_corp_commission_rate, v_commission_rate
+      v_svc.min_fare_cup, v_corp_commission_rate, v_commission_rate,
+      v_zone_min, v_zone_id
     )
     WHERE ride_id = p_ride.id AND snapshot_type = 'estimate';
   ELSE
@@ -198,7 +215,8 @@ BEGIN
       distance_m, duration_s, surge_multiplier, subtotal,
       commission_rate, commission_amount, total, pricing_rule_id,
       exchange_rate_usd_cup, total_trc,
-      min_fare, corporate_commission_rate, default_commission_rate_snapshot
+      min_fare, corporate_commission_rate, default_commission_rate_snapshot,
+      zone_min_fare, pricing_zone_id
     ) VALUES (
       p_ride.id, 'estimate',
       v_svc.base_fare_cup, v_eff_per_km, v_svc.per_minute_rate_cup,
@@ -209,11 +227,12 @@ BEGIN
       p_ride.estimated_fare_cup,
       v_rule_id,
       p_ride.exchange_rate_usd_cup, p_ride.estimated_fare_trc,
-      v_svc.min_fare_cup, v_corp_commission_rate, v_commission_rate
+      v_svc.min_fare_cup, v_corp_commission_rate, v_commission_rate,
+      v_zone_min, v_zone_id
     );
   END IF;
 END;
-$$;
+$function$;
 
 CREATE OR REPLACE FUNCTION public._wait_charge_for(
   p_service_type text, p_arrived_at timestamptz, p_pickup_at timestamptz,
@@ -279,9 +298,9 @@ VALUES ('bbbbbbbb-0000-4000-8000-000000000000', 'moto_standard', 1500, 100, 10, 
        ('cccccccc-0000-4000-8000-000000000000', 'moto_standard', 700, 100, 10, 1000, 1.4, 0.2, 0.02, 2, NULL, NULL, '12:00', '00:00');
 DO $md5$
 BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE proname = '_write_ride_estimate_snapshot') <> '34756a7ea1e38b482cd1c1e0aa9865a7'
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE proname = '_write_ride_estimate_snapshot') <> '73b01d2c08c3df99ce319a203d380b55'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE proname = '_wait_charge_for') <> 'cd7a8577019dd8945d6e5575639e63ea' THEN
-    RAISE EXCEPTION 'the band readers are not the bodies of 00670';
+    RAISE EXCEPTION 'the band readers are not the bodies of 00670 and 00725';
   END IF;
 END
 $md5$;

@@ -142,6 +142,18 @@ SELECT pg_temp.ok('B2 and its driver is in the mode', to_jsonb(dp)->>'cargo_only
 SELECT pg_temp.ok('B3 a bicycle delivery goes to bicycles only', pg_temp.found(3, 'bicicleta_envio', true)
   AND NOT pg_temp.found(1, 'bicicleta_envio', true) AND NOT pg_temp.found(5, 'bicicleta_envio', true));
 SELECT pg_temp.ok('B4 a bicycle gets nothing else', NOT pg_temp.found(3, 'moto_standard', true) AND NOT pg_temp.found(3, 'triciclo_basico', false));
+SELECT pg_temp.ok('B4b nor the old mensajeria service, whose weight nothing checks', NOT pg_temp.found(3, 'mensajeria', true) AND pg_temp.found(1, 'mensajeria', true));
+SELECT pg_temp.ride(324, 'cargo', 'mensajeria'), pg_temp.ride(325, 'cargo', 'bicicleta_envio'), pg_temp.ride(326, 'cargo', 'mensajeria');
+INSERT INTO public.delivery_details (ride_id, estimated_weight_kg) VALUES (pg_temp.u(324), 25), (pg_temp.u(325), 15), (pg_temp.u(326), 25);
+SELECT pg_temp.login(91);
+SELECT pg_temp.ok('S6 support cannot offer a mensajeria delivery of 25 kg to a bicycle', v NOT LIKE '%"success": true%', v)
+  FROM pg_temp.try(format('SELECT public.admin_offer_ride_to_driver(%s, %s)', pg_temp.q(324), pg_temp.q(103))) v;
+SELECT pg_temp.ok('S7 nor assign one', v NOT LIKE '%"success": true%', v)
+  FROM pg_temp.try(format('SELECT public.admin_assign_ride_to_driver(%s, %s, ''motivo'')', pg_temp.q(326), pg_temp.q(103))) v;
+SELECT pg_temp.ok('S8 a bicycle delivery of 15 kg is still offered to it', v LIKE '%"success": true%', v)
+  FROM pg_temp.try(format('SELECT public.admin_offer_ride_to_driver(%s, %s)', pg_temp.q(325), pg_temp.q(103))) v;
+SELECT pg_temp.login(0);
+UPDATE public.rides SET status = 'completed' WHERE id IN (pg_temp.u(324), pg_temp.u(325), pg_temp.u(326));
 SELECT pg_temp.ok('B5 it cannot leave the mode', r->>'error' = 'bicycle_cargo_only', r::text) FROM pg_temp.mode(3, false) r;
 SELECT pg_temp.ok('B6 nor turn cargo off', v = 'bicycle_cargo_required', v)
   FROM pg_temp.try(format('UPDATE public.vehicles SET accepts_cargo = false WHERE id = %s RETURNING 1', pg_temp.q(203))) v;
@@ -185,6 +197,10 @@ SELECT pg_temp.ride(341, 'cargo', 'bicicleta_envio');
 INSERT INTO public.delivery_details (ride_id, estimated_weight_kg) VALUES (pg_temp.u(341), 5);
 SELECT pg_temp.ok('O2 a bicycle delivery wakes bicycles only',
   pg_temp.has(w, 3) AND NOT pg_temp.has(w, 1) AND NOT pg_temp.has(w, 5), left(w, 300)) FROM pg_temp.woken() w;
+UPDATE public.rides SET status = 'completed';
+SELECT pg_temp.ride(342, 'cargo', 'mensajeria');
+INSERT INTO public.delivery_details (ride_id, estimated_weight_kg) VALUES (pg_temp.u(342), 5);
+SELECT pg_temp.ok('O3 a mensajeria delivery does not wake a bicycle', NOT pg_temp.has(w, 3) AND pg_temp.has(w, 1), left(w, 300)) FROM pg_temp.woken() w;
 
 -- ── Approval ──
 CREATE FUNCTION pg_temp.approve(n int) RETURNS text LANGUAGE plpgsql AS $$
