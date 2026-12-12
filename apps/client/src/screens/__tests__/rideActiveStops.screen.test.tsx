@@ -13,6 +13,8 @@ import { RideActiveView } from '@/components/RideActiveView';
 const PICKUP: GeoPoint = { latitude: 23.1352, longitude: -82.3599 }; // El Capitolio
 // The driver, a few meters on: the routes measured from the driver start here.
 const DRIVER_AT: GeoPoint = { latitude: 23.1353, longitude: -82.3598 };
+// About 282 m from DRIVER_AT, along the first leg towards the Plaza.
+const SMALL_MOVE: GeoPoint = { latitude: 23.13387, longitude: -82.36208 };
 const PLAZA_REVOLUCION: GeoPoint = { latitude: 23.121, longitude: -82.3826 };
 const PARQUE: GeoPoint = { latitude: 23.1370, longitude: -82.3590 };
 const CATEDRAL: GeoPoint = { latitude: 23.1407, longitude: -82.3505 };
@@ -59,11 +61,22 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
   };
 });
 
-const driver = vi.hoisted(() => ({ current: null as GeoPoint | null }));
-vi.mock('@/hooks/useDriverPosition', () => ({
-  useDriverPositionWithCache: () => ({ position: driver.current, isCached: false, cachedAt: null }),
-  useDriverPosition: () => driver.current,
-}));
+const driver = vi.hoisted(() => ({ current: null as GeoPoint | null, listeners: new Set<() => void>() }));
+vi.mock('@/hooks/useDriverPosition', async () => {
+  const React = await import('react');
+  const subscribe = (listener: () => void) => {
+    driver.listeners.add(listener);
+    return () => driver.listeners.delete(listener);
+  };
+  return {
+    useDriverPositionWithCache: () => ({
+      position: React.useSyncExternalStore(subscribe, () => driver.current),
+      isCached: false,
+      cachedAt: null,
+    }),
+    useDriverPosition: () => driver.current,
+  };
+});
 // No live route from the driver: the screen measures on the planned one.
 vi.mock('@/hooks/useDriverToPickupRoute', () => ({
   useLiveDriverRoute: () => null,
@@ -74,12 +87,14 @@ vi.mock('@/hooks/useDriverToPickupRoute', () => ({
 const mapbox = vi.hoisted(() => ({
   calls: [] as Array<Array<{ lat: number; lng: number }>>,
   unavailable: false,
+  failure: null as Promise<null> | null,
   hold: false,
   release: null as null | (() => void),
 }));
 vi.mock('@/services/mapbox.service', () => ({
   getRouteETA: async (_origin: unknown, _target: unknown, via: Array<{ lat: number; lng: number }> = []) => {
     mapbox.calls.push(via);
+    if (mapbox.failure) return mapbox.failure;
     if (mapbox.unavailable) return null;
     if (mapbox.hold && via.length) await new Promise<void>((resolve) => { mapbox.release = resolve; });
     return { durationMinutes: 10 + 4 * via.length, distanceKm: 4.4 + 1.1 * via.length, nextStopMinutes: via.length ? 3 : null };
@@ -186,6 +201,8 @@ beforeEach(async () => {
   router.unavailable = false;
   mapbox.calls.length = 0;
   mapbox.unavailable = false;
+  mapbox.failure = null;
+  driver.listeners.clear();
   mapbox.hold = false;
   mapbox.release = null;
   driver.current = DRIVER_AT; // the trip just started
@@ -202,6 +219,13 @@ async function startTrip(stops: ReturnType<typeof stopRow>[]) {
   useRideStore.getState().setRideWithDriver(withDriver('in_progress') as never);
   useRideStore.getState().setFlowStep('active');
   await renderScreen(RideActiveView);
+}
+
+async function moveDriver(position: GeoPoint) {
+  await act(async () => {
+    driver.current = position;
+    driver.listeners.forEach((listener) => listener());
+  });
 }
 
 function mapStops(): string | null {
@@ -284,6 +308,101 @@ describe('the ride in progress with stops', { timeout: 30_000 }, () => {
     await waitFor(() => expect(screenText()).toContain('7.1 km restantes'));
     expect(screenText()).toContain('Llegas a la parada en ~11 min');
     expect(mapStops()).toBe('1');
+  });
+
+  it('R1-01: after a valid Directions response, movement and a null response use the current route through the pending stop', async () => {
+    await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
+    await waitFor(() => expect(screenText()).toContain('5.5 km restantes'));
+    expect(screenText()).toContain('0%');
+
+    let fail!: (value: null) => void;
+    mapbox.failure = new Promise<null>((resolve) => { fail = resolve; });
+    const callsBeforeMove = mapbox.calls.length;
+    await act(async () => {
+      driver.current = PLAZA_REVOLUCION;
+      driver.listeners.forEach((listener) => listener());
+    });
+    await waitFor(() => expect(mapbox.calls.length).toBeGreaterThan(callsBeforeMove));
+    await act(async () => { fail(null); });
+    await waitFor(() => expect(screenText()).toContain('2.7 km restantes'));
+    expect(screenText()).toContain('51%');
+    expect(screenText()).not.toContain('5.5 km restantes');
+
+    // Going past the stop is not a departure mark: the route still returns
+    // to it, rather than counting only the 1.3 km straight to the dropoff.
+    mapbox.unavailable = true;
+    mapbox.failure = null;
+    await act(async () => {
+      driver.current = { latitude: 23.132, longitude: -82.3878 };
+      driver.listeners.forEach((listener) => listener());
+    });
+    await waitFor(() => expect(screenText()).toContain('4.4 km restantes'));
+    expect(screenText()).toContain('Próxima parada: Plaza de la Revolución');
+    expect(mapStops()).toBe('1');
+    expect(mapbox.calls.at(-1)).toEqual([{ lat: PLAZA_REVOLUCION.latitude, lng: PLAZA_REVOLUCION.longitude }]);
+  });
+
+  it('R1-01: a movement under 300 m keeps the last Mapbox measure while the next request is held', async () => {
+    await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
+    await waitFor(() => expect(screenText()).toContain('5.5 km restantes'));
+    mapbox.hold = true;
+    await moveDriver(SMALL_MOVE);
+    await waitFor(() => expect(mapbox.release).not.toBeNull());
+
+    expect(screenText()).toContain('5.5 km restantes');
+    expect(screenText()).toContain('0%');
+    expect(screenText()).toContain('Llegas a la parada en ~3 min');
+    expect(screenText()).not.toContain('5.2 km restantes');
+    await act(async () => { mapbox.release!(); });
+  });
+
+  it('R1-01: a movement over 300 m uses the current route while the next request is held', async () => {
+    await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
+    await waitFor(() => expect(screenText()).toContain('5.5 km restantes'));
+    mapbox.hold = true;
+    await moveDriver(PLAZA_REVOLUCION);
+    await waitFor(() => expect(mapbox.release).not.toBeNull());
+
+    await waitFor(() => expect(screenText()).toContain('2.7 km restantes'));
+    expect(screenText()).toContain('51%');
+    expect(mapStops()).toBe('1');
+    await act(async () => { mapbox.release!(); });
+  });
+
+  it('R1-01: the latest null response discards a previous measure even within 300 m', async () => {
+    await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
+    await waitFor(() => expect(screenText()).toContain('5.5 km restantes'));
+    let fail!: (value: null) => void;
+    mapbox.failure = new Promise<null>((resolve) => { fail = resolve; });
+    const callsBeforeMove = mapbox.calls.length;
+    await moveDriver(SMALL_MOVE);
+    await waitFor(() => expect(mapbox.calls.length).toBeGreaterThan(callsBeforeMove));
+    expect(screenText()).toContain('5.5 km restantes');
+
+    await act(async () => { fail(null); });
+    await waitFor(() => expect(screenText()).toContain('5.2 km restantes'));
+    expect(screenText()).not.toContain('5.5 km restantes');
+    expect(mapStops()).toBe('1');
+  });
+
+  it('R1-01: a measure older than 60 seconds loses authority on render while the next request is held', async () => {
+    const realNow = Date.now.bind(Date);
+    let elapsedMs = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + elapsedMs);
+    await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
+    await waitFor(() => expect(screenText()).toContain('5.5 km restantes'));
+    mapbox.hold = true;
+    await moveDriver(SMALL_MOVE);
+    await waitFor(() => expect(mapbox.release).not.toBeNull());
+    expect(screenText()).toContain('5.5 km restantes');
+
+    elapsedMs = 60_001;
+    // Same coordinates, a new location snapshot: re-render without another
+    // Directions request, so the pending one cannot refresh the old measure.
+    await moveDriver({ ...SMALL_MOVE });
+    await waitFor(() => expect(screenText()).toContain('5.2 km restantes'));
+    expect(screenText()).not.toContain('5.5 km restantes');
+    await act(async () => { mapbox.release!(); });
   });
 
   it('departure on resume removes the next-stop copy and pin, even if an older route answers late', async () => {
