@@ -85,3 +85,34 @@ export function decideDefaultService(input: {
   if (DEFAULTABLE_SERVICES.some((slug) => fits(slug, passengers) && pending.includes(slug))) return 'wait';
   return pickDefaultService({ prices, lastUsed, passengers });
 }
+
+/** Whether everyone fits in the vehicle. Only the passenger vehicles have a seat count here. */
+export function fitsPassengers(slug: string | null | undefined, passengers: number): boolean {
+  return !isDefaultableService(slug) || fits(slug, passengers);
+}
+
+/**
+ * What the default vehicle allows the booking to do with the selection:
+ * - `ready`: request it (the rider chose it, or the default for this trip and
+ *   number of people is decided and it fits);
+ * - `wait`: the default can still change it, or is about to (a price on its
+ *   way, or a decision not applied yet); the button prices nothing;
+ * - `no_fit`: an automatic selection with no room for everyone, and no vehicle
+ *   that fits has a price; the button offers to price the trip again.
+ */
+export type DefaultSelection = 'ready' | 'wait' | 'no_fit';
+
+export function defaultSelectionState(input: {
+  chosen: boolean;
+  decision: DefaultableService | null | 'wait';
+  /** The default was decided for this trip and this number of people. */
+  decided: boolean;
+  selected: string;
+  passengers: number;
+}): DefaultSelection {
+  const { chosen, decision, decided, selected, passengers } = input;
+  if (chosen) return 'ready';
+  if (!decided && (decision === 'wait' || (decision !== null && decision !== selected))) return 'wait';
+  if (!fitsPassengers(selected, passengers)) return 'no_fit';
+  return 'ready';
+}

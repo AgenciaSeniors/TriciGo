@@ -99,7 +99,7 @@ import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } fr
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
-import { decideDefaultService, type PriceMap } from '@/lib/defaultService';
+import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
 import { bookingMapPadding, deliverySheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
@@ -3648,13 +3648,21 @@ function SelectingView({ openPicker }: {
     if (draft.serviceTypeChosen || defaultDecision === 'wait' || !allFareEstimates) return;
     if (defaultDecidedFor === defaultKey) return;
     if (defaultDecision) applyDefaultServiceType(defaultDecision);
+    // Nothing that fits has a price and the selection has no room for everyone:
+    // not a decision. The button offers to price the trip again.
+    else if (!fitsPassengers(draft.serviceType, draft.passengerCount || 1)) return;
     setDefaultDecidedFor(defaultKey);
-  }, [draft.serviceTypeChosen, defaultDecision, allFareEstimates, applyDefaultServiceType, defaultKey, defaultDecidedFor]);
-  // While it can still change on this trip, the button prices nothing: a tap
-  // would request the store's Triciclo and the selection would then move.
-  const defaultUndecided = !draft.serviceTypeChosen
-    && defaultDecidedFor?.startsWith(`${fareRoute}|`) !== true
-    && defaultDecision === 'wait';
+  }, [draft.serviceTypeChosen, draft.serviceType, draft.passengerCount, defaultDecision, allFareEstimates, applyDefaultServiceType, defaultKey, defaultDecidedFor]);
+  // While the default can still change the selection the button prices nothing
+  // (a tap would request a vehicle the selection then leaves), and an automatic
+  // selection with no room for everyone is never requestable.
+  const defaultSelection = defaultSelectionState({
+    chosen: draft.serviceTypeChosen,
+    decision: defaultDecision,
+    decided: defaultDecidedFor === defaultKey,
+    selected: draft.serviceType,
+    passengers: draft.passengerCount || 1,
+  });
 
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
   // Includes 'waypoint' to match the existing UI branches that
@@ -3932,8 +3940,8 @@ function SelectingView({ openPicker }: {
     hasDropoff: !!draft.dropoff,
     tooClose,
     outOfArea: pickupOutOfArea || dropoffOutOfArea,
-    hasEstimate: !!selectedEstimate && !defaultUndecided,
-    estimating: isFareEstimating || defaultUndecided,
+    hasEstimate: !!selectedEstimate && defaultSelection === 'ready',
+    estimating: isFareEstimating || defaultSelection === 'wait',
     isDelivery,
     deliveryComplete: isDeliveryDraftComplete(draft.delivery),
     deliveryHasVehicle,

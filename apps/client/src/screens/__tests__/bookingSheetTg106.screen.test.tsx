@@ -234,6 +234,34 @@ describe('the vehicle selected before a tap', () => {
     }
   }, 30000);
 
+  it('a second person while the vehicles that fit are being priced again: nothing to request until one is chosen', async () => {
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
+    const releases = ['triciclo_basico', 'auto_standard', 'auto_confort'].map(hold);
+    await priceAgain();
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toHaveLength(3));
+    await act(async () => { useRideStore.getState().setPassengerCount(2); });
+    // The Moto has one seat: it is not offered for two.
+    expect(queryAllButtons(/^Solicitar viaje/)).toHaveLength(0);
+    expect(isDisabled(getButton('Calculando...'))).toBe(true);
+    for (const release of releases) await release();
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+  }, 30000);
+
+  it('a second person and no vehicle that fits has a price: "Reintentar", never the Moto', async () => {
+    for (const slug of ['triciclo_basico', 'auto_standard', 'auto_confort']) failing.add(slug);
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
+    await act(async () => { useRideStore.getState().setPassengerCount(2); });
+    const retry = await waitFor(() => getButton('Reintentar'));
+    expect(queryAllButtons(/^Solicitar viaje/)).toHaveLength(0);
+    expect(useRideStore.getState().draft.serviceType).toBe('moto_standard');
+
+    failing.clear();
+    await press(retry);
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+  }, 30000);
+
   it('"Cambiar a Moto" after the app was opened again gives the Moto, not the last vehicle used', async () => {
     await AsyncStorage.setItem(LAST_SERVICE, 'auto_standard');
     // Opened again while searching: the draft is the default one, the ride comes from the server.

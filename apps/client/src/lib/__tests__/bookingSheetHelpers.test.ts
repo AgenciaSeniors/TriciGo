@@ -13,7 +13,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { decideDefaultService, pickDefaultService, SERVICE_SEATS } from '../defaultService';
+import { decideDefaultService, defaultSelectionState, fitsPassengers, pickDefaultService, SERVICE_SEATS } from '../defaultService';
 import { tabBarHidden } from '../tabBar';
 import { maxSharedOccupied, shareRideDiscount } from '../shareRide';
 import { bookingMapPadding, deliverySheetMaxHeight, MAP_BAND_MIN } from '../mapPadding';
@@ -92,6 +92,32 @@ describe('decideDefaultService: as soon as it can no longer change', () => {
     expect(decideDefaultService({ prices: {}, pending: [], lastUsed: 'auto_standard', passengers: 1 })).toBeNull();
     // A delivery or Moto Deportiva on its way is not a default.
     expect(decideDefaultService({ prices: all, pending: ['mensajeria', 'moto_deportiva'], lastUsed: null, passengers: 1 })).toBe('moto_standard');
+  });
+});
+
+describe('defaultSelectionState: what the default lets the booking request', () => {
+  const base = { chosen: false, decided: true, selected: 'moto_standard', passengers: 1 } as const;
+
+  it("the rider's own choice is requestable, whatever the default would say", () => {
+    expect(defaultSelectionState({ ...base, chosen: true, decided: false, decision: 'wait', passengers: 2 })).toBe('ready');
+  });
+
+  it('decided for this trip and these people, and it fits: requestable, even while prices refresh', () => {
+    expect(defaultSelectionState({ ...base, decision: 'wait' })).toBe('ready');
+    expect(defaultSelectionState({ ...base, decision: 'moto_standard' })).toBe('ready');
+  });
+
+  it('not decided for these people yet: wait while it can change, or until the new choice is applied', () => {
+    expect(defaultSelectionState({ ...base, decided: false, decision: 'wait', passengers: 2 })).toBe('wait');
+    expect(defaultSelectionState({ ...base, decided: false, decision: 'triciclo_basico', passengers: 2 })).toBe('wait');
+    expect(defaultSelectionState({ ...base, decided: false, decision: 'moto_standard' })).toBe('ready');
+  });
+
+  it('nothing that fits has a price: an automatic selection without room is never requestable', () => {
+    expect(defaultSelectionState({ ...base, decided: false, decision: null, passengers: 2 })).toBe('no_fit');
+    // A Triciclo for three is fine; a delivery has no seat count here.
+    expect(defaultSelectionState({ ...base, decided: false, decision: null, selected: 'triciclo_basico', passengers: 3 })).toBe('ready');
+    expect(fitsPassengers('mensajeria', 6)).toBe(true);
   });
 });
 
