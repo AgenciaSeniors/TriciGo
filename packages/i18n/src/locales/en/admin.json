@@ -1661,6 +1661,7 @@
   "platform_config": {
     "fare_raise_enabled": "Raise the offer",
     "fare_raise_enabled_help": "Allows the rider to raise the offer when nobody accepted the first round (TG-34).",
+    "zone_fare_floor_enforced_help": "Rejects a zone ride (airport) quoted below its minimum. Turn it on when almost nobody uses an app version older than the one that quotes the minimum (TG-36, with 2.0.0).",
     "fare_raise_after_s": "Wait before raising the offer (seconds)",
     "fare_raise_after_s_help": "Seconds of searching before showing the option (default 45).",
     "fare_raise_steps_pct": "Raise steps (%)",

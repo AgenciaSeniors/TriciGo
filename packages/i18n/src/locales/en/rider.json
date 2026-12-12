@@ -464,6 +464,7 @@
     "eta_calculating": "Calculating...",
     "subtotal": "Subtotal",
     "min_fare_note": "Minimum fare applied",
+    "zone_min_fare_note": "Zone minimum fare: {{zone}}",
     "fare_range": "Estimated range",
     "cancel_policy_title": "Cancellation policy",
     "cancel_policy_free": "1st cancellation of the day: free",
