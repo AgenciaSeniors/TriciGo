@@ -93,6 +93,10 @@ describe('web /book, the bicycle', () => {
       req.path.includes('bicicleta_public') ? restRowsResponse(req, [{ value: everyone }]) : emptyRestResponse(req),
     );
     backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{ id: RIDER.id, is_test: testAccount }]));
+    // A bicycle is registered: without one the option stays off (no_vehicles_available).
+    backend.onPath('/rest/v1/rpc/get_cargo_vehicle_caps', () =>
+      json([capsRow('bicicleta', { max_weight_kg: 15 }), capsRow('moto'), capsRow('triciclo'), capsRow('auto'), capsRow('confort')]),
+    );
   }
 
   it('is not shown while it is closed', async () => {
