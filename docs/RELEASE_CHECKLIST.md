@@ -1,183 +1,69 @@
-# Release Checklist — driver + client apps
+# Publicar una versión de las apps: lista de pasos
 
-> Última actualización: 2026-04-18
-> Versión objetivo: 1.0.0
+> Revisada el 2026-12-12 contra `origin/master`. Hoy `master` está en la **1.8.1** (`expo.version` de `apps/client/app.json` y `apps/driver/app.json`). La próxima es la **2.0.0**, prevista para fin de año.
 
-Checklist reproducible paso a paso para ir de código en `master` a apps en TestFlight + Play Internal Testing (y más tarde a App Store + Play Store públicos).
+Esta lista resume el camino de una versión de la app del pasajero y la del conductor, desde el código hasta las dos tiendas. El detalle, con las trampas que ya costaron tiempo, está en:
 
----
+- `CLAUDE.md`, § «Publicar una versión en las tiendas: qué funcionó y qué no»: el camino a mano, que es el que se usó en las últimas versiones.
+- `docs/runbooks/store-release.md`: el workflow `store-release.yml`, que hace lo mismo desde GitHub Actions.
 
-## Fase A — Pre-build (se puede hacer HOY, sin cuentas)
+Nada de esta lista se hace sin el OK de Eduardo: ni el merge, ni lanzar un build de tienda, ni mandar a revisión.
 
-- [x] `apps/driver/package.json` y `apps/client/package.json` → `version: 1.0.0`
-- [x] `apps/driver/eas.json` y `apps/client/eas.json` con envs reales (Supabase, Mapbox, Sentry, PostHog)
-- [x] `SENTRY_ORG` + `SENTRY_PROJECT` en eas.json para que Sentry suba sourcemaps durante build
-- [x] Smoke `expo export --platform android` → ambas apps compilan sin errores bloqueantes
-- [ ] `SENTRY_AUTH_TOKEN` en EAS secrets (token secreto, NO commitear):
-  ```bash
-  cd apps/driver
-  eas secret:create --scope project --name SENTRY_AUTH_TOKEN --value <token> --type string --force
-  cd ../client
-  eas secret:create --scope project --name SENTRY_AUTH_TOKEN --value <token> --type string --force
-  ```
-- [x] Stripe graceful fallback verificado (sin crash si falta la key)
-
-## Fase B — Internal Android APK (HOY, gratis)
-
-### Opción 1 (Recomendada mientras EAS esté sin cuota): GitHub Actions
-
-Workflow: `.github/workflows/android-apk.yml`. Corre en runners de GitHub (JDK 17 + Android SDK preinstalados). Gratis bajo el free tier de GH Actions.
-
-```bash
-# Driver
-git tag driver-v1.0.0-apk
-git push origin driver-v1.0.0-apk
-
-# Client
-git tag client-v1.0.0-apk
-git push origin client-v1.0.0-apk
-```
-
-Después de ~15-20 min, el APK queda disponible en Actions → run → Artifacts. También se puede disparar manualmente desde la UI de Actions con "Run workflow" + seleccionar `driver` o `client`.
-
-**Limitación:** debug-signed. Sirve para sideload en Android real, NO para submit a Play Store.
-
-### Opción 2: EAS cloud (requiere cuota disponible o upgrade)
-
-```bash
-# Driver
-cd apps/driver
-eas build --profile preview --platform android --non-interactive
-
-# Client
-cd ../client
-eas build --profile preview --platform android --non-interactive
-```
-
-- [ ] Driver APK URL: `___________________________`
-- [ ] Client APK URL: `___________________________`
-- [ ] Ambos APKs instalados en Android real (propio + 1-2 testers)
-- [ ] Smoke test driver: login Google OAuth → mapa Mapbox carga → accept ride → end ride
-- [ ] Smoke test client: login Google OAuth → mapa Mapbox carga → request ride → pago cash → rate
-- [ ] Sentry recibe al menos 1 evento (ver dashboard sentry.io/agencia-senores/tricigo-mobile)
-- [ ] PostHog recibe al menos 1 evento
-
-**Alternativa CI:** tagear `git tag driver-v1.0.0 && git push --tags` — dispara GitHub Action `eas-build.yml` (requiere `EXPO_TOKEN` secret en el repo).
-
-## Fase B.5 — Firebase Cloud Messaging (para push notifications en APKs standalone)
-
-Los APKs de GitHub Actions bypasean EAS → Expo no puede usar su proyecto Firebase interno, hay que configurar uno propio. **Gratis** (Firebase Spark plan cubre todo el uso de FCM).
-
-- [ ] **Firebase console** (https://console.firebase.google.com) — crear proyecto "TriciGo"
-- [ ] Añadir Android app al proyecto:
-  - [ ] Package: `app.tricigo.driver` — descargar `google-services.json`
-  - [ ] Package: `app.tricigo.client` — descargar `google-services.json` (distinto del driver)
-- [ ] **Opción A — Build local manual**: guardar cada JSON como `apps/driver/google-services.json` + `apps/client/google-services.json` (ya están gitignored)
-- [ ] **Opción B — Build en GH Actions**: subir los JSONs como secrets del repo:
-  - Settings → Secrets and variables → Actions → New repository secret
-  - Name: `DRIVER_GOOGLE_SERVICES_JSON`, value: **todo el contenido** del archivo JSON (pegalo crudo)
-  - Name: `CLIENT_GOOGLE_SERVICES_JSON`, value: ídem para client
-  - El workflow decodifica en runtime antes del prebuild. Sin secrets → usa un placeholder que NO rompe el build pero deshabilita push.
-- [ ] Retriggerear tag `driver-v1.x.x-apk` para probar con FCM real
-- [ ] Verificar en el device: instalar app → login → abrir Expo dashboard → enviar push de prueba al token registrado → debería llegar
-
-Sin este paso, las ofertas de viaje solo llegan cuando la app está abierta (realtime WebSocket). Con app cerrada, el driver no se entera.
-
-## Fase C — Cuentas pagas (requiere decisión del usuario)
-
-- [ ] **Apple Developer Program** ($99/año) — https://developer.apple.com/programs
-  - [ ] Enrollment completo (24-48h)
-  - [ ] Obtener `appleTeamId` (10 chars) de https://developer.apple.com/account → Membership
-  - [ ] Crear 2 apps en App Store Connect (Client + Driver) → obtener 2 `ascAppId`
-- [ ] **Google Play Console** ($25 una vez) — https://play.google.com/console
-  - [ ] Enrollment completo (1-2h verification)
-  - [ ] Crear 2 apps (tricigo-client, tricigo-driver)
-  - [ ] Google Cloud Service Account con role "Service Account User" + linked to Play Console
-  - [ ] Descargar 2 JSON key files
-- [ ] Stripe (opcional, solo si se va a aceptar tarjeta desde mobile) — https://dashboard.stripe.com
-  - [ ] Cuenta verificada
-  - [ ] Publishable key `pk_live_*` agregar a eas.json `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY`
-- [ ] Twilio (opcional, para SMS OTP) — https://twilio.com
-  - [ ] Cuenta con documentos
-  - [ ] Número con envío a Cuba
-  - [ ] Account SID + Auth Token + Phone Number → Supabase platform_config
-
-## Fase D — Production builds (cuando tengas Fase C lista)
-
-Reemplazar placeholders en `apps/driver/eas.json` y `apps/client/eas.json`:
-
-```json
-"submit": {
-  "production": {
-    "ios": {
-      "appleId": "edua56621636@gmail.com",
-      "ascAppId": "<ID numérico de ASC>",
-      "appleTeamId": "<10 chars>"
-    }
-  }
-}
-```
-
-Guardar JSONs:
-- `apps/driver/google-service-account.json` (gitignored)
-- `apps/client/google-service-account.json` (gitignored)
-
-Builds production:
-```bash
-cd apps/driver
-eas build --profile production --platform all --non-interactive
-
-cd ../client
-eas build --profile production --platform all --non-interactive
-```
-
-- [ ] Driver iOS IPA URL: `___________________________`
-- [ ] Driver Android AAB URL: `___________________________`
-- [ ] Client iOS IPA URL: `___________________________`
-- [ ] Client Android AAB URL: `___________________________`
-
-## Fase E — Submit
-
-```bash
-cd apps/driver
-eas submit --profile production --platform all --non-interactive
-
-cd ../client
-eas submit --profile production --platform all --non-interactive
-```
-
-Después del submit:
-- [ ] Driver TestFlight disponible (Apple ~15 min)
-- [ ] Client TestFlight disponible
-- [ ] Driver Play Internal Testing disponible
-- [ ] Client Play Internal Testing disponible
-- [ ] Instalar en device + smoke test completo
-- [ ] Invitar testers externos (Apple: emails, Google: email list)
-
-## Fase F — Public release
-
-**App Store:**
-- [ ] Completar listing en App Store Connect (usar datos de `docs/STORE_RELEASE.md`)
-- [ ] Submit for Review (1-3 días Apple)
-- [ ] Aprobado → Release manualmente o automáticamente
-
-**Play Store:**
-- [ ] Completar listing en Play Console
-- [ ] Submit to Production track (horas-1 día Google)
-- [ ] Aprobado → Release
+Las credenciales (claves de App Store Connect y de Google Play, `EXPO_TOKEN`, el código de las cuentas demo) no se escriben acá ni en ningún archivo del repo.
 
 ---
 
-## Troubleshooting común
+## 1. Antes de armar
 
-### EAS build falla por pnpm / monorepo
-El workflow root `.npmrc` tiene `node-linker=hoisted` — verificar que `apps/*/metro.config.js` tiene `watchFolders` apuntando a `../../node_modules` y paquetes workspace.
+- [ ] Rama `release/<versión>` creada desde `origin/master`. **No se mergea a `master` hasta que las dos tiendas publicaron**: con `runtimeVersion: appVersion`, en cuanto `master` tiene la versión nueva, cada OTA va a ese runtime y la gente que todavía tiene la versión anterior deja de recibir arreglos.
+- [ ] `expo.version` subido en los dos `app.json`. El número de build (`buildNumber` / `versionCode`) lo sube EAS solo.
+- [ ] Novedades escritas en `apps/client/store-metadata/es/release-notes.txt` y `apps/driver/store-metadata/es/release-notes.txt` (500 caracteres como mucho, en tuteo). `pnpm check:release-notes` las revisa.
+- [ ] Si la versión trae código nativo nuevo, el chequeo **Native change vs version** del PR lo marca: hace falta build de tienda antes de cualquier OTA de esa versión.
+- [ ] Las migraciones de las que depende el código nuevo están aplicadas en producción (buscar cada RPC o columna nueva en la base, no adivinar por el número).
+- [ ] Un archivo que viva en una carpeta `ios/` no entra en git (`.gitignore`). Los textos de permisos por idioma viven en `apps/<app>/locales/infoplist/`; comprobarlo con `git ls-tree -r HEAD --name-only | grep locales/infoplist`.
 
-### Mapbox no carga en la app
-Verificar que el token tiene allowlist para bundle IDs `app.tricigo.client` y `app.tricigo.driver` en el dashboard mapbox.com.
+## 2. Armar con EAS
 
-### Sentry no recibe eventos
-`__DEV__` check en driver — solo reporta en prod builds. `EXPO_PUBLIC_SENTRY_DSN` debe estar en eas.json base env.
+Elige uno de los dos caminos.
 
-### "Module not found" en build EAS
-Si pasa en CI pero no local: probable caché stale. `eas build --clear-cache --profile preview --platform android`.
+**A. Workflow** (`docs/runbooks/store-release.md`): Actions → «Publish to the stores», rama `release/<versión>`, modo `check`, después `draft` y recién cuando hay confianza `review`. Compila en EAS, reusa un build terminado del mismo commit y espera la aprobación de Eduardo en el environment `stores`. Sin verificar desde el repo: si ya se usó para una versión real (el runbook todavía lista lo que deben confirmar las primeras corridas).
+
+**B. A mano**, desde un worktree limpio en el commit de la versión:
+
+- [ ] `pnpm install --frozen-lockfile` (sin `node_modules`, hasta `eas build:view` falla).
+- [ ] En `apps/client` y `apps/driver`: `npx eas-cli build -p ios --profile production --non-interactive --no-wait` y lo mismo con `-p android`.
+- [ ] Si Android ya estaba armado, comprobar que iOS sale del mismo código: `eas build:view <id> --json` da el `gitCommitHash`, y `git diff --stat <hash> HEAD -- apps/client apps/driver packages pnpm-lock.yaml package.json patches` tiene que salir vacío.
+- [ ] Justo antes de mandar a revisión, mirar qué entró a `master` desde ese commit (`git log --oneline <hash>..origin/master -- apps/client apps/driver packages`). Si entró algo que importa, se rearma: mientras nada de esa versión esté en revisión, el número de versión se reusa.
+
+## 3. App Store Connect (por API)
+
+- [ ] Subir los dos builds de iOS con `eas submit -p ios --profile production --id <buildId>`. La clave de la API se agrega solo en la copia local de `eas.json`, sin commitear, y se deshace al terminar.
+- [ ] Crear la versión con su build, cargar las novedades (localización es-ES) y mandarla a revisión por la API. Los pasos exactos, el orden de las llamadas y las trampas (Git Bash y las rutas `/v1/…`, envíos que no se pueden borrar) están en `CLAUDE.md`.
+- [ ] `releaseType` = `AFTER_APPROVAL`: la versión se publica sola cuando Apple la aprueba.
+
+## 4. Google Play Console (a mano)
+
+Mientras no se use la cuenta de servicio de Play del workflow (sin verificar si ya está configurada), esta parte la hace Eduardo desde la consola:
+
+- [ ] Bajar los `.aab` de EAS y comprobar el tamaño y que el zip esté entero (un `.aab` cortado da el error genérico «No se ha podido subir»).
+- [ ] Subirlos en Producción, cargar las novedades (solo es-419) y mandar a revisión. La publicación gestionada está desactivada: se publica sola cuando Google la aprueba.
+
+## 5. Cuando las dos tiendas publicaron
+
+- [ ] Subir `client_latest_version` y `driver_latest_version` en el panel (Settings → Platform config), para que salga el aviso de actualización.
+- [ ] Mergear el PR de `release/<versión>` (con el OK de Eduardo).
+- [ ] Recién ahora los OTA de `eas-update.yml` apuntan a la versión nueva.
+
+## Cuentas demo para la revisión
+
+Las tiendas revisan con las cuentas demo por teléfono (pasajero y conductor), descritas en `apps/client/store-metadata/app-store-review-notes.md` y `apps/driver/store-metadata/app-store-review-notes.md`, y en `CLAUDE.md`, § «Códigos de login: topes por día y por número». El código de esas cuentas vive solo en el secret `DEMO_OTP_CODE` y se pega a mano en cada consola. **Nunca se escribe en el repo.** No les cambies el vehículo, el estado ni nada que vea un revisor.
+
+## Si algo falla
+
+| Síntoma | Qué mirar |
+|---|---|
+| `expo config --json exited with non-zero code: 1` | Falta `pnpm install` en ese worktree |
+| La app queda en el splash con el dev client | Falta `google-services.json` en la carpeta de la app |
+| Un workflow de EAS falla con `The bearer token is revoked` | El `EXPO_TOKEN` del repo está revocado: crear uno nuevo y reemplazar el secret |
+| El workflow de tiendas se detiene | Tabla «When it stops» de `docs/runbooks/store-release.md` |
+| Play rechaza el `.aab` sin motivo claro | El archivo está cortado: bajarlo de nuevo y comparar el tamaño |
