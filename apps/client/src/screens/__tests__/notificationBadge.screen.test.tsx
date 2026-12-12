@@ -12,7 +12,7 @@
 // bookRide.screen.test.tsx.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
@@ -26,6 +26,7 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useRideStore } from '@/stores/ride.store';
+import { themeStore } from '@/stores/theme.store';
 import TabLayout from '../../../app/(tabs)/_layout';
 import HomeScreen from '../../../app/(tabs)/index';
 
@@ -111,5 +112,47 @@ describe('unread notifications count (TG-84)', () => {
 
     const bell = await waitFor(() => getButton('Notificaciones'));
     await waitFor(() => expect(bell.textContent).toContain('99+'));
+  }, 30000);
+});
+
+// WCAG 2.x relative luminance and contrast ratio, from the colours jsdom
+// computes for the rendered elements.
+function rgbOf(css: string): [number, number, number] {
+  const m = css.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+  if (!m) throw new Error(`not an rgb colour: "${css}"`);
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+function luminance([r, g, b]: [number, number, number]): number {
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(rgbOf(a)), luminance(rgbOf(b))].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe('unread count contrast (TG-84)', () => {
+  it.each(['light', 'dark'] as const)('the 10 px count reaches 4.5:1 on its badge in the %s theme', async (mode) => {
+    themeStore.getState().setMode(mode);
+    onTestFinished(() => themeStore.getState().setMode('light'));
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+
+    const bell = await waitFor(() => getButton('Notificaciones'));
+    const count = await waitFor(() => {
+      const el = Array.from(bell.querySelectorAll('*')).find(
+        (n) => n.children.length === 0 && n.textContent === String(UNREAD),
+      );
+      if (!el) throw new Error('count not drawn yet');
+      return el as HTMLElement;
+    });
+    const badge = count.parentElement as HTMLElement;
+
+    const text = getComputedStyle(count).color;
+    const fill = getComputedStyle(badge).backgroundColor;
+    expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5);
   }, 30000);
 });
