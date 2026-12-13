@@ -14,6 +14,13 @@ import { describe, expect, it } from 'vitest';
 
 const appDir = resolve(__dirname, '../..');
 const layout = readFileSync(resolve(appDir, 'app/_layout.tsx'), 'utf8');
+const brandToast = readFileSync(resolve(appDir, '../../packages/ui/src/BrandToast.tsx'), 'utf8');
+
+/** The toast types `brandToastConfig` has an entry for, read from its source. */
+function drawnTypes(): string[] {
+  const config = /export const brandToastConfig = \{([\s\S]*?)\n\};/.exec(brandToast)?.[1] ?? '';
+  return [...config.matchAll(/^\s+([a-z_]+): \(props/gm)].map((m) => m[1]!);
+}
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -40,7 +47,9 @@ describe('root toast (TG-103)', () => {
         if (literal) types.add(literal[1]!);
       }
     }
+    const drawn = drawnTypes();
+    expect(drawn).toEqual(expect.arrayContaining(['success', 'info', 'error']));
     expect(types.size).toBeGreaterThan(0);
-    for (const type of types) expect(['success', 'info', 'error']).toContain(type);
+    for (const type of types) expect(drawn).toContain(type);
   });
 });

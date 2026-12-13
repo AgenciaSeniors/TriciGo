@@ -12,7 +12,8 @@
 // - Surface: Trici Black (#111111) in light and in dark. White title (18.9:1),
 //   neutral-400 message (7.5:1).
 // - Leading bar and icon: Go Orange for success and info, neutral gray for
-//   general errors. The accent gives the toast a visible edge on dark screens.
+//   general errors; emergencies keep Go Orange. The accent gives the toast a
+//   visible edge on dark screens.
 // - Icon: success and info share the orange, so they are told apart by shape
 //   (a check, an "i"), and an error has its own (an alert sign). The icon is
 //   decoration: it is hidden from screen readers, which read text1 and text2 as
@@ -34,7 +35,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 
-export type BrandToastKind = 'success' | 'info' | 'error';
+export type BrandToastKind = 'success' | 'info' | 'error' | 'emergency';
 
 /** What react-native-toast-message hands to each entry of `config` (the part a toast uses). */
 export interface BrandToastProps {
@@ -54,6 +55,7 @@ export const BRAND_TOAST_COLORS = {
     success: colors.brand.orange,
     info: colors.brand.orange,
     error: colors.neutral[500],
+    emergency: colors.brand.orange,
   },
 } as const;
 
@@ -61,6 +63,7 @@ export const BRAND_TOAST_ICONS: Record<BrandToastKind, keyof typeof Ionicons.gly
   success: 'checkmark-circle',
   info: 'information-circle',
   error: 'alert-circle',
+  emergency: 'alert-circle',
 };
 
 export function BrandToast({
@@ -104,11 +107,12 @@ export function BrandToast({
   );
 }
 
-/** `config` for the root <Toast /> of both apps: the three types the apps use. */
+/** `config` for the root <Toast /> of both apps: the types the apps use. */
 export const brandToastConfig = {
   success: (props: BrandToastProps) => <BrandToast kind="success" {...props} />,
   info: (props: BrandToastProps) => <BrandToast kind="info" {...props} />,
   error: (props: BrandToastProps) => <BrandToast kind="error" {...props} />,
+  emergency: (props: BrandToastProps) => <BrandToast kind="emergency" {...props} />,
 };
 
 // The library's BaseToast box (react-native-toast-message 2.3.3,

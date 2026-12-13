@@ -81,6 +81,19 @@ describe('brand toasts (TG-103)', () => {
     expect(sameColour(accents.error!, colors.neutral[500])).toBe(true);
   });
 
+  it('emergency failures keep the orange leading bar and alert icon', async () => {
+    const { style, icon } = await renderToast('emergency');
+    expect(sameColour(style.borderLeftColor, '#FF4D00')).toBe(true);
+    expect(sameColour(icon.dataset.color!, '#FF4D00')).toBe(true);
+    expect(icon.dataset.icon).toBe('alert-circle');
+  });
+
+  it('ordinary errors keep the gray leading bar and icon', async () => {
+    const { style, icon } = await renderToast('error');
+    expect(sameColour(style.borderLeftColor, '#737373')).toBe(true);
+    expect(sameColour(icon.dataset.color!, '#737373')).toBe(true);
+  });
+
   it('nothing drawn is off the brand palette', async () => {
     for (const kind of KINDS) {
       const { box, icon, texts, style } = await renderToast(kind);
