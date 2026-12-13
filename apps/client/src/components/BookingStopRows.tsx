@@ -3,6 +3,7 @@ import { View, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { colors } from '@tricigo/theme';
 import { RIDE_CONFIG } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
@@ -60,6 +61,7 @@ export function BookingStopRows({
   onRemove: (draftIndex: number) => void;
 }) {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   return (
     <>
       {namedStops(waypoints).map((stop, i) => {
@@ -72,7 +74,7 @@ export function BookingStopRows({
             >
               <View
                 accessible
-                accessibilityLabel={`${label}: ${stop.address}`}
+                accessibilityLabel={`${label}: ${shownAddress(stop.address)}`}
                 style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: 10 }}
               >
                 {/* Numbered, like the stop's pin on the map: the destination keeps the plain dot. */}
@@ -80,7 +82,7 @@ export function BookingStopRows({
                   <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700', lineHeight: 13 }}>{i + 1}</Text>
                 </View>
                 <Text variant="body" numberOfLines={1} style={{ flex: 1, color: colors.neutral[900] }}>
-                  {stop.address}
+                  {shownAddress(stop.address)}
                 </Text>
               </View>
               <Pressable
