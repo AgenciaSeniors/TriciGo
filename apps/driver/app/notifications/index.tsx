@@ -108,8 +108,9 @@ export default function NotificationsScreen() {
     if (!user?.id) return;
     setLoading(true);
     // The badge is optional: a failed or slow count must not hide a received page.
+    const generation = useNotificationStore.getState().unreadGeneration;
     void notificationService.getUnreadCount(user.id)
-      .then(setUnreadCount)
+      .then((count) => setUnreadCount(count, generation))
       .catch((err) => console.warn('Error fetching unread count:', err));
     try {
       const offset = reset ? 0 : notifications.length;

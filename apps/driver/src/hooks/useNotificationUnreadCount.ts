@@ -13,11 +13,12 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
     let latestAppliedRequest = 0;
     const refreshCount = async () => {
       const request = ++nextRequest;
+      const generation = useNotificationStore.getState().unreadGeneration;
       try {
         const count = await notificationService.getUnreadCount(userId);
         if (!cancelled && request > latestAppliedRequest) {
           latestAppliedRequest = request;
-          setUnreadCount(count);
+          setUnreadCount(count, generation);
         }
       } catch (err) {
         console.warn('[Notif] Failed to load unread count:', err);
