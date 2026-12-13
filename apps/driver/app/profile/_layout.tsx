@@ -5,6 +5,8 @@ export default function ProfileLayout() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="edit" />
       <Stack.Screen name="vehicle" />
+      <Stack.Screen name="vehicles" />
+      <Stack.Screen name="add-vehicle" />
       <Stack.Screen name="documents" />
       <Stack.Screen name="safety" />
       <Stack.Screen name="pricing" />
