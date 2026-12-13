@@ -20,6 +20,19 @@ SELECT ('cc000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
        ST_SetSRID(ST_MakePoint(CASE n WHEN 3 THEN 0.7 WHEN 4 THEN 2 ELSE 0.25 END, 0.25), 4326)::geography
 FROM generate_series(1, 8) AS n;
 
+-- A third driver with seven separate zones, one paid trip each: zone-k earns 850 * k CUP net.
+INSERT INTO public.driver_profiles VALUES
+  ('dd000000-0000-4000-8000-000000000003', 'aa000000-0000-4000-8000-000000000003');
+INSERT INTO public.zones (id, name, is_active, boundary)
+SELECT ('bb000000-0000-4000-8000-0000000000' || (10 + k)::text)::uuid, 'zone-' || k, true,
+       ST_Multi(ST_GeomFromText(format('POLYGON((%1$s 10, %2$s 10, %2$s 11, %1$s 11, %1$s 10))', 10 + 2 * k, 11 + 2 * k), 4326))::geography
+FROM generate_series(1, 7) AS k;
+INSERT INTO public.rides (id, driver_id, status, completed_at, final_fare_cup, pickup_location)
+SELECT ('cc000000-0000-4000-8000-0000000000' || (10 + k)::text)::uuid, 'dd000000-0000-4000-8000-000000000003',
+       'completed', '2026-12-12 12:00Z', k * 1000,
+       ST_SetSRID(ST_MakePoint(10.5 + 2 * k, 10.5), 4326)::geography
+FROM generate_series(1, 7) AS k;
+
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'aa000000-0000-4000-8000-000000000001', false);
 DO $checks$
@@ -79,6 +92,23 @@ BEGIN
 END
 $admin$;
 SELECT set_config('rehearsal.is_admin', '', false);
+-- The five zones that earned most, highest first, out of seven.
+SELECT set_config('request.jwt.claim.sub', 'aa000000-0000-4000-8000-000000000003', false);
+DO $top5$
+DECLARE
+  v_names text[];
+  v_total bigint;
+BEGIN
+  SELECT array_agg(zone_name ORDER BY ord), sum(total_earnings_cup)
+    INTO v_names, v_total
+    FROM public.get_driver_earnings_by_zone('dd000000-0000-4000-8000-000000000003', '2026-12-12 00:00Z', '2026-12-13 00:00Z')
+         WITH ORDINALITY AS t(zone_id, zone_name, trip_count, total_fare_cup, total_earnings_cup, ord);
+  IF v_names IS DISTINCT FROM ARRAY['zone-7', 'zone-6', 'zone-5', 'zone-4', 'zone-3']
+     OR v_total IS DISTINCT FROM 21250::bigint THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T11 top five zones by earnings, highest first', format('zones=%s total=%s', v_names, v_total));
+  END IF;
+END
+$top5$;
 RESET ROLE;
 
 DO $metadata$
