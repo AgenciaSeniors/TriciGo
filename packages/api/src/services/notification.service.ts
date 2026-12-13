@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '../client';
+import { AppError } from '../errors';
 import type { AppNotification, NotificationType } from '@tricigo/types';
 import { realtimeStatusLogger } from './_realtime-status';
 import { realEmail, PUSH_DETAIL_MAX_LEN } from '@tricigo/utils';
@@ -84,20 +85,126 @@ async function sendPushInBatches(
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// A process only sees tokens minted by this installation. Never fetch all of a
+// user's devices for logout: that would unsubscribe their other phones too.
+interface PushSession {
+  generation: number;
+  paused: boolean;
+  tokens: Set<string>;
+  pending: Map<Promise<void>, AbortController>;
+  logoutController?: AbortController;
+  logoutOperation?: Promise<void>;
+}
+const pushSessions = new Map<string, PushSession>();
+function pushSession(userId: string): PushSession {
+  let session = pushSessions.get(userId);
+  if (!session) {
+    session = { generation: 0, paused: false, tokens: new Set(), pending: new Map() };
+    pushSessions.set(userId, session);
+  }
+  return session;
+}
+
 export const notificationService = {
+  /** Capture before resolving Expo's token, then check again before writing. */
+  pushRegistrationGeneration(userId: string): number | null {
+    const session = pushSession(userId);
+    return session.paused ? null : session.generation;
+  },
+
+  /** Only the notification setup effect for a newly signed-in user resumes it. */
+  resumePushRegistration(userId: string): void {
+    const session = pushSession(userId);
+    session.paused = false;
+  },
+
   async registerPushToken(
     userId: string,
     token: string,
     platform: string,
   ): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from('user_devices')
-      .upsert(
-        { user_id: userId, push_token: token, platform },
-        { onConflict: 'user_id,push_token' },
-      );
-    if (error) throw error;
+    const session = pushSession(userId);
+    if (session.paused) return;
+    const generation = session.generation;
+    // Serialize against an older session's write and compensating delete. A late
+    // old write must not delete the token just registered after a fresh login.
+    const previous = [...session.pending.keys()];
+    const controller = new AbortController();
+    session.tokens.add(token);
+    const write = (async () => {
+      await Promise.allSettled(previous);
+      if (session.paused || session.generation !== generation) return;
+      const { error } = await getSupabaseClient()
+        .from('user_devices')
+        .upsert(
+          { user_id: userId, push_token: token, platform },
+          { onConflict: 'user_id,push_token' },
+        )
+        .abortSignal(controller.signal);
+      if (error) throw error;
+      if (session.paused || session.generation !== generation) {
+        await notificationService.removePushToken(userId, token);
+      }
+    })();
+    session.pending.set(write, controller);
+    try {
+      await write;
+    } finally {
+      session.pending.delete(write);
+    }
+  },
+
+  /**
+   * Stop all registration paths synchronously, drain writes, and delete this
+   * installation's tokens while the caller still has its session for RLS.
+   * The entire operation has one 3-second budget, including Expo resolution.
+   */
+  async removeDevicePushTokenForLogout(
+    userId: string,
+    resolveToken: () => Promise<string | undefined>,
+  ): Promise<void> {
+    const session = pushSession(userId);
+    if (session.logoutOperation) return session.logoutOperation;
+    session.paused = true;
+    const generation = ++session.generation;
+    const controller = new AbortController();
+    session.logoutController = controller;
+    const pending = [...session.pending];
+    const tokens = new Set(session.tokens);
+    session.tokens.clear();
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = async () => {
+      // A known token avoids a network round-trip to Expo on the logout path.
+      if (tokens.size === 0) {
+        const token = await resolveToken();
+        if (token) tokens.add(token);
+      }
+      await Promise.allSettled(pending.map(([write]) => write));
+      if (expired || session.generation !== generation || !session.paused) return;
+      await Promise.allSettled([...tokens].map((token) => notificationService.removePushToken(userId, token)));
+    };
+    const operation = (async () => {
+      try {
+        await Promise.race([
+          cleanup().catch(() => {}),
+          new Promise<void>((resolve) => { timer = setTimeout(resolve, 3000); }),
+        ]);
+      } finally {
+        expired = true;
+        clearTimeout(timer);
+        // Cancel the transport too: racing a timer alone leaves an old DELETE
+        // alive to erase a fresh login, or an old upsert alive to restore the row.
+        controller.abort();
+        for (const [, operationController] of pending) operationController.abort();
+      }
+    })();
+    session.logoutOperation = operation;
+    try {
+      await operation;
+    } finally {
+      if (session.logoutOperation === operation) session.logoutOperation = undefined;
+    }
   },
 
   /**
@@ -154,13 +261,27 @@ export const notificationService = {
   },
 
   async removePushToken(userId: string, token: string): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from('user_devices')
-      .delete()
-      .eq('user_id', userId)
-      .eq('push_token', token);
-    if (error) throw error;
+    const session = pushSession(userId);
+    const controller = session.paused && session.logoutController
+      ? session.logoutController
+      : new AbortController();
+    const deletion = (async () => {
+      const { error } = await getSupabaseClient()
+        .from('user_devices')
+        .delete()
+        .eq('user_id', userId)
+        .eq('push_token', token)
+        .abortSignal(controller.signal);
+      if (error) throw error;
+    })();
+    // Includes settings/settle deletes that started before logout. A fresh
+    // login's upsert waits for their completion or transport cancellation too.
+    session.pending.set(deletion, controller);
+    try {
+      await deletion;
+    } finally {
+      session.pending.delete(deletion);
+    }
   },
 
   async getDeviceTokens(userId: string): Promise<string[]> {
@@ -569,30 +690,46 @@ export const notificationService = {
   },
 
   /**
-   * Send ride receipt email to customer (non-critical, fails silently).
+   * The "Email receipt" button (TG-3): asks the send-ride-receipt Edge Function to
+   * mail this ride's receipt to the signed-in user's proven address. An optional
+   * role selects the rider receipt or driver income statement; the server checks it. The function
+   * checks that the caller is the rider or the driver of a completed ride.
+   *
+   * Resolves only when the receipt went out. Otherwise throws an AppError whose
+   * code is the function's error code (`no_proven_email`, `rate_limited`,
+   * `ride_not_found`, `ride_not_finished`, `send_failed`, `unauthorized`,
+   * `internal`), or `network` when the function could not be reached.
+   * Use rideReceiptErrorReason() to pick the message.
    */
-  async sendRideReceipt(rideId: string, customerId: string): Promise<void> {
+  async sendRideReceipt(rideId: string, role?: 'driver' | 'rider'): Promise<void> {
+    const supabase = getSupabaseClient();
+    let result: Awaited<ReturnType<typeof supabase.functions.invoke>>;
     try {
-      const email = await this.getUserEmail(customerId);
-      if (!email) return;
-
-      const supabase = getSupabaseClient();
-      const { data: ride } = await supabase
-        .from('rides')
-        .select('*')
-        .eq('id', rideId)
-        .single();
-      if (!ride) return;
-
-      await this.sendEmail({
-        template: 'ride_receipt',
-        data: ride as Record<string, unknown>,
-        recipientEmail: email,
-        subject: 'Tu recibo de viaje TriciGo',
-        locale: 'es',
+      result = await supabase.functions.invoke('send-ride-receipt', {
+        body: { ride_id: rideId, ...(role !== undefined ? { role } : {}) },
       });
     } catch {
-      // Email is non-critical, fail silently
+      // supabase-js can reject with the fetch error itself when nothing answered.
+      throw new AppError('Ride receipt: the function could not be reached', 'network', 0);
+    }
+    const { data, error } = result;
+    if (error) {
+      const ctx = (error as { context?: Response } | null)?.context;
+      if (!ctx || typeof (ctx as Response).clone !== 'function') {
+        // FunctionsFetchError / FunctionsRelayError: no answer from the function.
+        throw new AppError('Ride receipt: the function could not be reached', 'network', 0);
+      }
+      let code = 'unknown';
+      try {
+        const body = (await ctx.clone().json()) as { error?: unknown } | null;
+        if (typeof body?.error === 'string') code = body.error;
+      } catch {
+        // not JSON
+      }
+      throw new AppError(`Ride receipt not sent: ${code}`, code, ctx.status || 500);
+    }
+    if ((data as { sent?: unknown } | null)?.sent !== true) {
+      throw new AppError('Ride receipt not sent', 'unknown', 500);
     }
   },
 
@@ -869,3 +1006,14 @@ export const notificationService = {
       .subscribe(realtimeStatusLogger('inbox'));
   },
 };
+
+/** Which message a failed receipt request deserves. */
+export type RideReceiptErrorReason = 'no_proven_email' | 'rate_limited' | 'failed';
+
+/** Maps an error thrown by notificationService.sendRideReceipt to the message to show. */
+export function rideReceiptErrorReason(err: unknown): RideReceiptErrorReason {
+  const code = err instanceof AppError ? err.code : null;
+  if (code === 'no_proven_email') return 'no_proven_email';
+  if (code === 'rate_limited') return 'rate_limited';
+  return 'failed';
+}

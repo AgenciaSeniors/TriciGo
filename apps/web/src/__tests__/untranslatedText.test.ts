@@ -22,7 +22,6 @@ const ALLOWED: Allowed[] = [
   { text: 'Trici', reason: 'the brand TriciGo, written Trici<span>Go</span> to color the Go' },
   { text: 'WhatsApp', reason: 'brand name' },
   { text: 'x', reason: 'the multiplication sign of the bad-weather fare multiplier (1.2x)' },
-  { text: 'TriciGo', file: 'src/app/app/client/wallet/page.tsx', reason: 'brand name' },
   { text: 'App Store', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'store name (Google Play, App Store)' },
   { text: 'Google Play', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'store name (Google Play, App Store)' },
   { text: 'soporte@tricigo.com', file: 'src/app/app/driver/profile/documents/DriverDocumentsContent.tsx', reason: 'an e-mail address' },
@@ -50,7 +49,6 @@ const ALLOWED: Allowed[] = [
   { text: 'TriciGo', file: 'src/app/profile/safety/page.tsx', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'Español', file: 'src/app/profile/settings/page.tsx', reason: 'a language in its own language' },
   { text: 'Juan Pérez', file: 'src/app/profile/trusted-contacts/page.tsx', reason: 'a person\'s name used as a placeholder' },
-  { text: 'TriciCoin', file: 'src/app/recargar/page.tsx', reason: 'the currency\'s name, the same in every language' },
   { text: 'USD', file: 'src/app/recargar/page.tsx', reason: 'currency code' },
   { text: 'TriciGo', file: 'src/app/track/[id]/DeliveryShareButton.tsx', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'kg', file: 'src/app/track/[id]/page.tsx', reason: 'unit, the same in every language' },
@@ -78,7 +76,6 @@ const ALLOWED: Allowed[] = [
   { text: 'PDF', file: 'src/app/profile/corporate/page.tsx', reason: 'a file type on the invoice download button, the same in es, en and pt' },
   { text: 'Ticket', file: 'src/app/support/[ticketId]/page.tsx', reason: 'title while the ticket\'s subject loads: the same word in es, en and pt' },
   { text: '· ~${} min', file: 'src/app/track/[id]/page.tsx', reason: 'a time and its unit (minutes), the same in es, en and pt' },
-  { text: '${} (${}s)', file: 'src/app/verify-phone/page.tsx', reason: 'a translated label and a countdown in seconds' },
   { text: '${} m', file: 'src/components/HomeDashboard.tsx', reason: 'a distance and its unit (metres), the same in es, en and pt' },
   { text: '${} km', file: 'src/components/HomeDashboard.tsx', reason: 'a distance and its unit (kilometres), the same in es, en and pt' },
 ];

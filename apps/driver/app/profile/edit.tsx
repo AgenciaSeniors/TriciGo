@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Alert, Pressable, ActionSheetIOS, Platform, Switch, Image, useColorScheme } from 'react-native';
+import { View, Alert, Pressable, ActionSheetIOS, Platform, Image, useColorScheme } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
@@ -547,8 +548,6 @@ export default function EditProfileScreen() {
           <Switch
             value={acceptsCargo}
             onValueChange={handleCargoToggle}
-            trackColor={{ false: midnightEmber.screen.line.default, true: midnightEmber.accent[500] }}
-            thumbColor={midnightEmber.screen.bg.surface}
             accessibilityLabel={td('onboarding.accepts_deliveries', { defaultValue: 'Acepta envíos' })}
           />
         </View>

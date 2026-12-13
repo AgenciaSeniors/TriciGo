@@ -246,8 +246,10 @@ jobs:
             echo "::error::$bundles Hermes bundle(s) but $withMap source map(s): nothing complete to upload."
             exit 1
           fi
-          # The script needs ORG, PROJECT and URL in the env; without them it
-          # looks for the Sentry Expo plugin in the app config, which we do not use.
+          # The script takes ORG, PROJECT and URL from the env, and falls back to
+          # the Sentry Expo plugin in app.json only when one is missing. Both say
+          # agencia-senores / tricigo-mobile (tools/vitest/sentry-store-build.ts checks it).
+          # The plugin uploads the store build's maps; this step, the OTA's.
           npx sentry-expo-upload-sourcemaps "$maps" | tee "$RUNNER_TEMP/sentry-upload.log"
           # It exits 0 when it skipped every bundle (no map found): check what it said.
           if ! grep -q "Uploaded bundles and sourcemaps to Sentry successfully" "$RUNNER_TEMP/sentry-upload.log"; then
