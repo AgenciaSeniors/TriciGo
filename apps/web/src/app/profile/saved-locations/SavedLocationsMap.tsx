@@ -247,7 +247,7 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
         transition: 'border-color 0.2s ease',
       }}
     >
-      {mapUnavailable && <MapUnavailable message={t('book.map_unavailable_browser')} />}
+      {mapUnavailable && <MapUnavailable message={t('map_unavailable.browser')} />}
     </div>
   );
 }

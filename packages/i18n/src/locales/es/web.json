@@ -1335,6 +1335,8 @@
     "send_failed": "No se pudo enviar el mensaje."
   },
   "map_unavailable": {
+    "browser": "No pudimos mostrar el mapa en este navegador. Prueba con otro navegador o actualiza el que usas.",
+    "browser_stop_picker": "No pudimos mostrar el mapa en este navegador, así que aquí no puedes elegir la parada. Prueba con otro navegador o con la app.",
     "missing_config": "Falta la configuración del mapa. Intenta de nuevo más tarde."
   },
   "app_bridge": {

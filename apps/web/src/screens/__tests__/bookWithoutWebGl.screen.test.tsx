@@ -126,6 +126,14 @@ async function pickAddress(field: string, query: string, result: typeof PICKUP) 
 }
 
 describe('/book map startup (TG-153)', { timeout: 30_000 }, () => {
+  it('keeps the typed pickup and destination notice in /book without WebGL', async () => {
+    gl.supported.mockReturnValue(false);
+    await renderScreen(BookRoute);
+    expect(getByText('No pudimos mostrar el mapa en este navegador. Puedes escribir el origen y el destino igual.')).toBeTruthy();
+    expect(getField(bookText('pickup_placeholder'))).toBeTruthy();
+    expect(getField(bookText('dropoff_placeholder'))).toBeTruthy();
+  });
+
   it('can request a ride from typed addresses when WebGL is unsupported', async () => {
     gl.supported.mockReturnValue(false);
     await renderScreen(BookRoute);
@@ -183,15 +191,16 @@ describe('/book map startup (TG-153)', { timeout: 30_000 }, () => {
 
 describe('other web map slots (TG-153)', () => {
   it.each([
-    ['tracking', () => <TrackingMap pickupLat={PICKUP.latitude} pickupLng={PICKUP.longitude} dropoffLat={DROPOFF.latitude} dropoffLng={DROPOFF.longitude} />],
-    ['stop picker', () => <StopPickerMap center={PICKUP} onConfirm={vi.fn()} onClose={vi.fn()} />],
-    ['saved locations', () => <SavedLocationsMap locations={[]} />],
-  ] as const)('shows the same notice in %s without WebGL', async (_, MapSlot) => {
+    ['tracking', () => <TrackingMap pickupLat={PICKUP.latitude} pickupLng={PICKUP.longitude} dropoffLat={DROPOFF.latitude} dropoffLng={DROPOFF.longitude} />, 'No pudimos mostrar el mapa en este navegador. Prueba con otro navegador o actualiza el que usas.'],
+    ['stop picker', () => <StopPickerMap center={PICKUP} onConfirm={vi.fn()} onClose={vi.fn()} />, 'No pudimos mostrar el mapa en este navegador, así que aquí no puedes elegir la parada. Prueba con otro navegador o con la app.'],
+    ['saved locations', () => <SavedLocationsMap locations={[]} />, 'No pudimos mostrar el mapa en este navegador. Prueba con otro navegador o actualiza el que usas.'],
+  ] as const)('shows the appropriate notice in %s without WebGL', async (_, MapSlot, expectedNotice) => {
     gl.supported.mockReturnValue(false);
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
     await renderScreen(MapSlot);
-    expect(getByText(notice())).toBeTruthy();
+    expect(getByText(expectedNotice)).toBeTruthy();
+    expect(screenText()).not.toContain(notice());
     expect(gl.initialize).not.toHaveBeenCalled();
   });
 });

@@ -1335,6 +1335,8 @@
     "send_failed": "Couldn't send the message."
   },
   "map_unavailable": {
+    "browser": "We couldn't show the map in this browser. Try another browser or update this one.",
+    "browser_stop_picker": "We couldn't show the map in this browser, so you can't pick the stop here. Try another browser or the app.",
     "missing_config": "The map isn't set up. Try again later."
   },
   "app_bridge": {

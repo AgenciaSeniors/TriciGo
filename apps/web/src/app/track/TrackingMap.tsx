@@ -723,7 +723,7 @@ export default function TrackingMap({
         }}
         className={className ?? 'tracking-map-container'}
       >
-        {mapUnavailable && <MapUnavailable message={t('book.map_unavailable_browser')} />}
+        {mapUnavailable && <MapUnavailable message={t('map_unavailable.browser')} />}
       </div>
     </>
   );

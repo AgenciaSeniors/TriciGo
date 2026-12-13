@@ -87,7 +87,7 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
         </div>
         {HAS_MAPBOX_TOKEN && !mapUnavailable
           ? <div key="map" ref={containerRef} style={{ width: '100%', height: 320 }} />
-          : <div key="unavailable" style={{ width: '100%', height: 320 }}><MapUnavailable message={mapUnavailable ? t('book.map_unavailable_browser') : undefined} /></div>}
+          : <div key="unavailable" style={{ width: '100%', height: 320 }}><MapUnavailable message={mapUnavailable ? t('map_unavailable.browser_stop_picker') : undefined} /></div>}
         <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-light)' }}>
           <p style={{ margin: '0 0 10px', fontSize: '0.82rem', color: selected ? 'var(--text-primary)' : 'var(--text-tertiary)', minHeight: '1.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {resolving
