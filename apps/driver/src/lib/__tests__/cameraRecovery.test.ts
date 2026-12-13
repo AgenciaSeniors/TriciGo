@@ -128,6 +128,36 @@ describe('the telemetry of a surviving marker', () => {
     expect(await consumeRecoveredPickerAsset('onboarding-doc')).toBeNull();
     expect(lastTags()).toMatchObject({ recovery_recovered: 'yes', recovery_pending: 'asset' });
   });
+
+  it('keeps a photo for the instance it was taken for, and gives it only to that one (00745)', async () => {
+    // The driver was taking a photo of vehicle A when Android killed the app; he opens vehicle B first.
+    storage.set(MARKER_KEY, JSON.stringify({ flow: 'edit-vehicle-photo', meta: { index: '0', target: 'A' }, ts: Date.now() - 30_000 }));
+    const asset = { uri: 'file:///vehicle-a.jpg', width: 10, height: 10 };
+    picker.pending = { canceled: false, assets: [asset] };
+    const { consumeRecoveredPickerAsset } = await load();
+    expect(await consumeRecoveredPickerAsset('edit-vehicle-photo', (meta) => meta.target === 'B')).toBeNull();
+    expect(await consumeRecoveredPickerAsset('edit-vehicle-photo', (meta) => meta.target === 'A'))
+      .toEqual({ asset, meta: { index: '0', target: 'A' } });
+    expect(await consumeRecoveredPickerAsset('edit-vehicle-photo', () => true)).toBeNull();
+  });
+
+  it('takes back a photo whose screen went away, for the next screen of its vehicle (00745)', async () => {
+    storage.set(MARKER_KEY, JSON.stringify({ flow: 'edit-vehicle-photo', meta: { index: '1', target: 'A' }, ts: Date.now() - 30_000 }));
+    const asset = { uri: 'file:///vehicle-a.jpg', width: 10, height: 10 };
+    picker.pending = { canceled: false, assets: [asset] };
+    const { consumeRecoveredPickerAsset, restoreRecoveredPickerAsset } = await load();
+    const taken = await consumeRecoveredPickerAsset('edit-vehicle-photo', (meta) => meta.target === 'A');
+    expect(taken).toEqual({ asset, meta: { index: '1', target: 'A' } });
+    restoreRecoveredPickerAsset('edit-vehicle-photo', taken!);
+    expect(await consumeRecoveredPickerAsset('onboarding-doc')).toBeNull();
+    expect(await consumeRecoveredPickerAsset('edit-vehicle-photo', (meta) => meta.target === 'B')).toBeNull();
+    expect(await consumeRecoveredPickerAsset('edit-vehicle-photo', (meta) => meta.target === 'A')).toEqual(taken);
+    expect(await consumeRecoveredPickerAsset('edit-vehicle-photo', () => true)).toBeNull();
+    // Another asset waiting is not replaced.
+    restoreRecoveredPickerAsset('edit-vehicle-photo', taken!);
+    restoreRecoveredPickerAsset('avatar-edit', { asset: { ...asset, uri: 'file:///other.jpg' }, meta: {} });
+    expect(await consumeRecoveredPickerAsset('avatar-edit')).toBeNull();
+  });
 });
 
 describe('the passenger app copy', () => {

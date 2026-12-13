@@ -14,6 +14,7 @@
 //      invoked with `{ template: "<key>", data: {...} }`.
 // ============================================================
 
+import { rideDriverReceiptHtml, rideDriverReceiptSubject, type RideDriverReceiptData } from './ride_driver_receipt.ts';
 import { welcomeHtml, welcomeSubject, type WelcomeData } from './welcome.ts';
 import { winBackHtml, winBackSubject, type WinBackData } from './win_back.ts';
 import {
@@ -122,6 +123,7 @@ export type TemplateKey =
   | 'win_back'
   | 'wallet_receipt'
   | 'ride_receipt'
+  | 'ride_driver_receipt'
   | 'driver_under_review'
   | 'password_reset'
   | 'email_verification'
@@ -178,6 +180,10 @@ export function renderTemplate(
         subject: subjectOverride ?? walletReceiptSubject(d.receiptNo, d.audience),
         html: walletReceiptHtml(d),
       };
+    }
+    case 'ride_driver_receipt': {
+      const d = data as unknown as RideDriverReceiptData;
+      return { subject: subjectOverride ?? rideDriverReceiptSubject, html: rideDriverReceiptHtml(d) };
     }
     case 'ride_receipt': {
       const d = data as RideReceiptData;
@@ -334,6 +340,7 @@ export function isTemplateKey(key: string): key is TemplateKey {
     key === 'win_back' ||
     key === 'wallet_receipt' ||
     key === 'ride_receipt' ||
+    key === 'ride_driver_receipt' ||
     key === 'driver_under_review' ||
     key === 'password_reset' ||
     key === 'email_verification' ||
@@ -365,11 +372,13 @@ export { welcomeHtml, welcomeSubject };
 export { winBackHtml, winBackSubject };
 export { walletReceiptHtml, walletReceiptSubject };
 export { rideReceiptHtml, rideReceiptSubject };
+export { rideDriverReceiptHtml, rideDriverReceiptSubject };
 export { driverUnderReviewHtml, driverUnderReviewSubject };
 export type {
   WelcomeData,
   WinBackData,
   WalletReceiptData,
   RideReceiptData,
+  RideDriverReceiptData,
   DriverUnderReviewData,
 };

@@ -10,7 +10,8 @@ import { useDriverToPickupRoute } from '@/hooks/useDriverToPickupRoute';
 import { useETA } from '@/hooks/useETA';
 import { rideService } from '@tricigo/api/services/ride';
 import { WebMapView } from './WebMapView';
-import { getInitials, buildShareUrl } from '@tricigo/utils';
+import { buildShareUrl } from '@tricigo/utils';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { colors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
 
@@ -296,26 +297,12 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 {/* Avatar */}
-                {rideWithDriver.driver_avatar_url ? (
-                  <img
-                    src={rideWithDriver.driver_avatar_url}
-                    alt=""
-                    style={{
-                      width: 48, height: 48, borderRadius: 24,
-                      objectFit: 'cover' as const,
-                      border: `2px solid ${colors.brand.orange}`,
-                    }}
-                  />
-                ) : (
-                  <div style={{
-                    width: 48, height: 48, borderRadius: 24,
-                    backgroundColor: colors.brand.orange,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: '#fff', fontWeight: 700, fontSize: 16,
-                  }}>
-                    {getInitials(rideWithDriver.driver_name ?? '')}
-                  </div>
-                )}
+                <Avatar
+                  uri={rideWithDriver.driver_avatar_url}
+                  name={rideWithDriver.driver_name ?? undefined}
+                  size={48}
+                  decorative
+                />
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 700, fontSize: 15, color: c.text }}>
                     {rideWithDriver.driver_name}

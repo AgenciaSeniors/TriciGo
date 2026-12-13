@@ -206,3 +206,58 @@ describe('rider login: after a 429, the offer to type a code that already arrive
     expect(queryAllButtons(OFFER())).toHaveLength(0);
   });
 });
+
+describe('rider login: a number from another country (TG-130)', () => {
+  const ABROAD = () => tr('auth.phone_use_abroad');
+  const CUBAN = () => tr('auth.phone_use_cuban');
+
+  it('the switch takes +53 away, and the code goes to the number with its own country code', async () => {
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await renderScreen(LoginScreen);
+    expect(screenText()).toContain('+53');
+
+    await press(getButton(ABROAD()));
+    expect(getField(PHONE_FIELD).value).toBe('+');
+    expect(screenText()).not.toContain('+53');
+    expect(screenText()).toContain(tr('auth.phone_abroad_hint'));
+
+    await sendCodeFor('+34 612 345 678');
+    expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: '+34612345678' }]);
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/(auth)/verify-otp', params: { phone: '+34612345678' } });
+  });
+
+  it.each(['50000001', '+53 5000 0001', '5350000001'])('%s is a Cuban mobile', async (typed) => {
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await renderScreen(LoginScreen);
+    await sendCodeFor(typed);
+    expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: '+5350000001' }]);
+    expect(screenText()).toContain('+53');
+  });
+
+  // No country code, half a number, and +51 234567, which the database would read as a Cuban mobile.
+  it.each(['612345678', '+346123', '+51234567'])('%s is not sent, and the screen says how to write it', async (typed) => {
+    await renderScreen(LoginScreen);
+    await sendCodeFor(typed);
+    expect(backend.calls('send-sms-otp')).toHaveLength(0);
+    expect(screenText()).toContain(tr('errors.contact_phone_invalid'));
+  });
+
+  it("with the day's codes for other countries used up, it says so and a Cuban mobile still works", async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-10T15:00:00Z') });
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(5 * 3600, 'foreign_daily_cap'));
+    await renderScreen(LoginScreen);
+    await press(getButton(ABROAD()));
+    await sendCodeFor('+34612345678');
+
+    const message = tr('auth.foreign_codes_used_up_hours', { count: 5 });
+    expect(screenText()).toContain(message);
+    expect(screenText()).not.toContain(tr('auth.otp_rate_limited_wait_hours', { count: 5 }));
+    expect(isDisabled(getButton(SEND))).toBe(true);
+
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await press(getButton(CUBAN()));
+    expect(screenText()).not.toContain(message);
+    await sendCodeFor('50000001');
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/(auth)/verify-otp', params: { phone: '+5350000001' } });
+  });
+});

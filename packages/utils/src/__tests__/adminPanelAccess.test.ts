@@ -88,10 +88,22 @@ describe('canOpenPanelPath', () => {
     expect(OPERATOR_ROUTES).toEqual([
       '/', '/reports', '/launch-pulse', '/live-map', '/rides', '/support', '/incidents', '/disputes',
       '/lost-found', '/drivers', '/incomplete-drivers', '/businesses', '/users', '/reviews', '/fraud',
-      '/cancellations', '/wallet', '/promotions', '/referrals', '/notifications', '/missed-rides',
+      '/cancellations', '/wallet', '/promotions', '/referrals', '/notifications', '/missed-rides', '/vehicle-review',
       '/driver-cancellations',
     ]);
-    expect(OPERATOR_ROUTES).toHaveLength(22);
+    expect(OPERATOR_ROUTES).toHaveLength(23);
+  });
+
+  it('opens the vehicle review queue to admins and the operator, not to marketing (00745)', () => {
+    for (const path of ['/vehicle-review', '/vehicle-review/x']) {
+      expect(canOpenPanelPath('admin', path)).toBe(true);
+      expect(canOpenPanelPath('super_admin', path)).toBe(true);
+      expect(canOpenPanelPath('operator', path)).toBe(true);
+      expect(canOpenPanelPath('marketing', path)).toBe(false);
+    }
+    // Its actions are driver onboarding's: the operator has them, marketing does not.
+    expect(panelCan('operator', 'drivers.review')).toBe(true);
+    expect(panelCan('marketing', 'drivers.review')).toBe(false);
   });
 
   it('keeps marketing out of the missed-ride page (it lists phones)', () => {

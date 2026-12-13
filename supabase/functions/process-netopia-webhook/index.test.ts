@@ -195,13 +195,13 @@ function seed(status: string, updatedAgoMs = 0): Intent {
   return intent;
 }
 
-function paidIpn(): Request {
+function paidIpn(payment: Record<string, unknown> = {}): Request {
   return new Request('https://example.supabase.co/functions/v1/process-netopia-webhook', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '1.2.3.4' },
     body: JSON.stringify({
       order: { orderID: ORDER },
-      payment: { ntpID: NTP, status: 3, amount: 20.6, currency: 'USD' },
+      payment: { ntpID: NTP, status: 3, amount: 20.6, currency: 'USD', ...payment },
     }),
   });
 }
@@ -215,6 +215,24 @@ describe('process-netopia-webhook paid path', () => {
     expect(res.status).toBe(200);
     expect(credits()).toBe(1);
     expect(db.intents.get(ORDER)!.status).toBe('completed');
+  });
+
+  it('credits a payment NETOPIA had said was closed, and says so loudly', async () => {
+    Object.assign(seed('failed'), { provider_closed_at: '2026-12-10T00:00:00Z' });
+    expect((await handler(paidIpn())).status).toBe(200);
+    expect(credits()).toBe(1);
+    expect(vi.mocked(console.error).mock.calls.flat().join(' ')).toContain('CRITICAL: intent');
+  });
+
+  it('stores the card of the notice, and a notice without it keeps the stored card', async () => {
+    seed('pending');
+    await handler(paidIpn({ instrument: { panMasked: '9****1234', issuer: 'VISA' } }));
+    expect(db.intents.get(ORDER)).toMatchObject({ card_brand: 'VISA', card_last4: '1234' });
+
+    // check-netopia-payment's notice when NETOPIA's status had no card, after a credit that failed.
+    Object.assign(db.intents.get(ORDER)!, { status: 'pending' });
+    expect((await handler(paidIpn())).status).toBe(200);
+    expect(db.intents.get(ORDER)).toMatchObject({ card_brand: 'VISA', card_last4: '1234' });
   });
 
   it('acknowledges a completed intent without crediting it again', async () => {
