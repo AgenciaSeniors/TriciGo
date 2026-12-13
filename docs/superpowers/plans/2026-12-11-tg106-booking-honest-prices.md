@@ -219,4 +219,10 @@ Left on purpose: `ReviewingView` still has a 7 % default (nothing sets `flowStep
   - Only the ride decides the follow, so a stop added after the follow does not move it.
   - A stop added after a dragged pin is framed.
   - Checked in the emulator: the stop enters the frame.
-- **The `tg106-booking-v3` line is stale:** the merge changed `index.tsx`, which master also changed. A new round needs Eduardo's OK.
+- **The `tg106-booking-v3` line went stale:** the merge changed `index.tsx`, which master also changed.
+
+**Fourth cross-review** (work id `tg106-booking-v4`, OK from Eduardo), on the whole branch from `70ebace1` to `c561d85a`:
+
+- **Round 1: APROVADO_COM_RESSALVAS.** No P0 or P1. Codex ran lint, check-types, check:i18n, both suites, and an offline case of its own.
+- **R1, accepted:** two time-sensitive tests ran past their 5 s while every suite ran at once: `notificationToken.screen.test.tsx` (TG-73) and `digits-balance.test.ts` (TG-37). They came from master and this branch does not touch them. Alone, they pass, and on CI too.
+- **Line:** `Cross-review: APPROVED_WITH_RESERVATIONS tg106-booking-v4 c561d85a`.
