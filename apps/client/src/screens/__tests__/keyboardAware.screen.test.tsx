@@ -17,7 +17,12 @@ import { getButton, renderScreen } from '@tricigo/screen-test/dom';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
-import VerifyOtpScreen from '../../../app/(auth)/verify-otp';
+import VerifyOtpScreenComponent from '../../../app/(auth)/verify-otp';
+import { withOtpNavigation } from './otpNavigation';
+
+vi.mock('@react-navigation/native', () => vi.importActual('@react-navigation/core'));
+
+const VerifyOtpScreen = withOtpNavigation(VerifyOtpScreenComponent);
 
 type Listener = (event: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, ScrollView } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
@@ -32,6 +33,13 @@ export default function VerifyOTPScreen() {
   const setProfile = useDriverStore((s) => s.setProfile);
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
+  const navigation = useNavigation();
+  // Block back actions during verification, but let auth guards finish sign-in.
+  usePreventRemove(loading, ({ data }) => {
+    if (!['GO_BACK', 'POP', 'POP_TO_TOP'].includes(data.action.type)) {
+      navigation.dispatch(data.action);
+    }
+  });
   const [error, setError] = useState('');
   // The resend button counts down to a deadline, not by ticks (JS timers stop in the
   // background, and after a 429 the wait can be hours). It starts with the `wait` param,
@@ -240,6 +248,7 @@ export default function VerifyOTPScreen() {
               title={t('auth.change_number')}
               variant="ghost"
               onPress={() => router.canGoBack() ? router.back() : router.replace('/(auth)/login')}
+              disabled={loading}
               forceDark
               fullWidth
             />

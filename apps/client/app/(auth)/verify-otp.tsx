@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Pressable, ScrollView } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
+import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
@@ -37,6 +38,13 @@ export default function VerifyOTPScreen() {
   const isDark = resolvedScheme === 'dark';
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
+  const navigation = useNavigation();
+  // Block back actions during verification, but let auth guards finish sign-in.
+  usePreventRemove(loading, ({ data }) => {
+    if (!['GO_BACK', 'POP', 'POP_TO_TOP'].includes(data.action.type)) {
+      navigation.dispatch(data.action);
+    }
+  });
   const [error, setError] = useState('');
   // The resend button counts down to a deadline, not by ticks (JS timers stop in the
   // background, and after a 429 the wait can be hours). It starts with the `wait` param,
@@ -205,6 +213,8 @@ export default function VerifyOTPScreen() {
             {/* Back button */}
             <Pressable
               onPress={() => router.back()}
+              disabled={loading}
+              accessibilityState={{ disabled: loading }}
               className="flex-row items-center mb-3"
               hitSlop={16}
             >
