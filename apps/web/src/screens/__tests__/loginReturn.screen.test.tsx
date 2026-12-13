@@ -15,6 +15,7 @@ import {
   emptyRestResponse,
   installFakeSupabase,
   json,
+  rateLimitedResponse,
   restRowsResponse,
   smsSentResponse,
   type FakeSupabase,
@@ -147,7 +148,7 @@ describe('a page that needs a session keeps its path and query for after the log
 });
 
 describe('/login', () => {
-  async function signInWithCode() {
+  async function signInWithCode(phone = '+5350000001') {
     backend.onFunction('send-sms-otp', () => smsSentResponse());
     // The session reaches the provider before the page has read the profile.
     backend.onFunction('verify-otp', async () => {
@@ -155,7 +156,7 @@ describe('/login', () => {
       const { data } = await backend.client.auth.getSession();
       return json({ success: true, session: data.session });
     });
-    await typeInto(getField(LOGIN_FIELD), '+5350000001');
+    await typeInto(getField(LOGIN_FIELD), phone);
     await press(getButton(SEND));
     await typeInto(getField('000000'), '123456');
   }
@@ -226,16 +227,44 @@ describe('/login', () => {
     expect(screenText()).toContain(tr(key));
   });
 
-  it('a number from abroad: the button answers, and the page offers Google or Apple', async () => {
+  it('a number from another country gets its code and signs in', async () => {
     await open('/login', LoginPage);
-    expect(screenText()).toContain(tr('auth.cuban_mobile_only_login'));
+    expect(screenText()).toContain(tr('auth.phone_abroad_login_hint'));
+    await signInWithCode('+34 612 345 678');
+    expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: '+34612345678' }]);
+    expect(backend.calls('verify-otp')[0]!.body).toMatchObject({ phone: '+34612345678', code: '123456' });
+    await went('push', '/book');
+  });
 
-    await typeInto(getField(LOGIN_FIELD), '+34612345678');
+  // Without its country code, after the +53 the field starts with, and one the database reads as Cuban.
+  it.each(['612345678', '+5334612345678', '+51234567'])('%s is not sent, and the page says how to write it', async (typed) => {
+    await open('/login', LoginPage);
+    await typeInto(getField(LOGIN_FIELD), typed);
     expect(isDisabled(getButton(SEND))).toBe(false);
     await press(getButton(SEND));
-
-    expect(screenText()).toContain(tr('auth.cuban_mobile_invalid'));
+    expect(screenText()).toContain(tr('errors.contact_phone_invalid'));
     expect(backend.calls('send-sms-otp')).toHaveLength(0);
+  });
+
+  it("with the day's codes for other countries used up, it says so and stays on the number", async () => {
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(5 * 3600, 'foreign_daily_cap'));
+    await open('/login', LoginPage);
+    await typeInto(getField(LOGIN_FIELD), '+34612345678');
+    await press(getButton(SEND));
+    const message = tr('auth.foreign_codes_used_up_hours', { count: 5 });
+    expect(screenText()).toContain(message);
+
+    // A code from before, if there was one, can still be typed.
+    await press(getButton(tr('auth.have_code_enter_it')));
+    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+34612345678' }));
+    await press(getButton(new RegExp(tr('auth.change_number'))));
+
+    await typeInto(getField(LOGIN_FIELD), '+5350000001');
+    expect(screenText()).not.toContain(message);
+    expect(queryAllButtons(tr('auth.have_code_enter_it'))).toHaveLength(0);
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await press(getButton(SEND));
+    expect(screenText()).toContain(tr('auth.otp_sent_to'));
   });
 });
 
@@ -314,17 +343,52 @@ describe('/verify-phone', () => {
     expect(field.value).toBe('');
     expect(screenText()).toContain('+53');
 
-    await typeInto(field, '+34612345678');
-    await press(getButton(SEND));
-    expect(screenText()).toContain(tr('auth.cuban_mobile_invalid'));
-    expect(backend.calls('send-sms-otp')).toHaveLength(0);
-
     await typeInto(field, '+53 50000001');
     expect(field.value).toBe('50000001');
     await press(getButton(SEND));
     expect(backend.calls('send-sms-otp')[0]!.body).toEqual({ phone: '+5350000001' });
     await typeInto(getField('000000'), '123456');
     await went('push', '/rides');
+  });
+
+  it('confirms and saves a number from another country', async () => {
+    profile.phone = null;
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    backend.onFunction('link-phone', () => json({ success: true }));
+    await backend.signIn({ id: ID, email: 'ana@example.com' });
+    await open('/verify-phone', VerifyPhonePage);
+    const field = await waitFor(() => getField(VERIFY_FIELD));
+
+    await press(getButton(tr('auth.phone_use_abroad')));
+    expect(field.value).toBe('+');
+    expect(screenText()).not.toContain('+53');
+    expect(screenText()).toContain(tr('auth.phone_abroad_hint'));
+
+    await typeInto(field, '+34 612 345 678');
+    await press(getButton(SEND));
+    await typeInto(getField('000000'), '123456');
+    await went('push', '/book');
+    expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: '+34612345678' }]);
+    expect(backend.calls('link-phone').map((c) => c.body)).toEqual([{ phone: '+34612345678', code: '123456' }]);
+    expect(profile.phone).toBe('+34612345678');
+  });
+
+  it('after a 429 it says the wait, and offers a code that already arrived and a Cuban mobile', async () => {
+    profile.phone = null;
+    backend.onFunction('send-sms-otp', () => rateLimitedResponse(2 * 3600, 'foreign_daily_cap'));
+    await backend.signIn({ id: ID, email: 'ana@example.com' });
+    await open('/verify-phone', VerifyPhonePage);
+    const field = await waitFor(() => getField(VERIFY_FIELD));
+    await typeInto(field, '+34612345678');
+    await press(getButton(SEND));
+    const message = tr('auth.foreign_codes_used_up_hours', { count: 2 });
+    expect(screenText()).toContain(message);
+    expect(queryAllButtons(tr('auth.have_code_enter_it'))).toHaveLength(1);
+
+    await press(getButton(tr('auth.phone_use_cuban')));
+    expect(field.value).toBe('');
+    expect(screenText()).not.toContain(message);
+    expect(queryAllButtons(tr('auth.have_code_enter_it'))).toHaveLength(0);
   });
 });
 

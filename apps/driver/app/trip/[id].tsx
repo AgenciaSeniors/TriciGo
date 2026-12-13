@@ -1,15 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Pressable, ActivityIndicator, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
-import { disputeService, lostItemService, blockService } from '@tricigo/api';
+import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
 import { formatCUP, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
@@ -20,6 +21,8 @@ import { tripHistoryStatus, isPaidTrip } from '@/utils/tripHistoryStatus';
 export default function TripDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('driver');
+  const [sendingReceipt, setSendingReceipt] = useState(false);
+  const receiptInFlight = useRef(false);
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
@@ -85,6 +88,27 @@ export default function TripDetailScreen() {
     load();
     return () => { cancelled = true; };
   }, [id]);
+
+  async function handleEmailReceipt() {
+    if (!ride || receiptInFlight.current) return;
+    receiptInFlight.current = true;
+    setSendingReceipt(true);
+    try {
+      await notificationService.sendRideReceipt(ride.id, 'driver');
+      Toast.show({ type: 'success', text1: t('trip.email_receipt_sent') });
+    } catch (err) {
+      const reason = rideReceiptErrorReason(err);
+      const message = reason === 'no_proven_email'
+        ? t('trip.email_receipt_no_proven_email')
+        : reason === 'rate_limited'
+          ? t('trip.email_receipt_rate_limited')
+          : t('trip.email_receipt_failed');
+      Toast.show({ type: 'error', text1: message });
+    } finally {
+      receiptInFlight.current = false;
+      setSendingReceipt(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -246,6 +270,19 @@ export default function TripDetailScreen() {
             {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
           </Text>
         </Card>
+
+        {isPaidTrip(ride) && (
+          <Button
+            title={sendingReceipt ? t('trip.email_receipt_sending') : t('trip.email_receipt')}
+            variant="outline"
+            size="lg"
+            fullWidth
+            onPress={handleEmailReceipt}
+            loading={sendingReceipt}
+            disabled={sendingReceipt}
+            className="mb-3"
+          />
+        )}
 
         {/* Trip stats */}
         {(ride.actual_distance_m != null || ride.estimated_distance_m > 0) && (
