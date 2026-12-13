@@ -972,6 +972,39 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
     await waitFor(() => expect(useTripSheetStore.getState().rideId).toBe('00000000-0000-4000-8000-00000000b108'), WAIT_MS);
     expect(padding().paddingBottom).toBeCloseTo(260.72);
   });
+
+  it('the trip summary measures its own sheet: the camera and «Recentrar» stay above it (R3)', async () => {
+    useLocationStore.setState({ latitude: 23.1357, longitude: -82.3666, heading: 0 });
+    function TripWithMapNotFollowing() {
+      const trip = useDriverRideStore((s) => s.activeTrip);
+      return <>
+        <RideMapView
+          height={800}
+          rideStatus={trip?.status}
+          pickupLocation={trip?.pickup_location}
+          dropoffLocation={trip?.dropoff_location}
+          driverLocation={{ latitude: 23.1357, longitude: -82.3666 }}
+          followMode={false}
+          onRecenter={() => undefined}
+        />
+        <DriverTripView key={trip?.id} />
+      </>;
+    }
+    useDriverRideStore.setState({ activeTrip: ride('arrived_at_destination') });
+    await renderScreen(TripWithMapNotFollowing);
+    const padding = () => JSON.parse(document.querySelector('[data-testid="trip-map-camera"]')?.getAttribute('data-padding') ?? '{}');
+    const recenterBottom = () => parseFloat(getButton(tr('map.recenter', D)).style.bottom);
+    await waitFor(() => expect(document.querySelector('[data-testid="trip-map-camera"]')).not.toBeNull(), 5000);
+    expect(padding().paddingBottom).toBeCloseTo(260.72);
+    // The summary opens at 50 % of the space under the header: 740 / 2 = 370 px of sheet.
+    sheetSignals.position = 370;
+    await setRide('completed', { final_fare_cup: 4071, actual_distance_m: 5200, actual_duration_s: 900, tip_amount: 0 });
+    await waitFor(() => expect(padding().paddingBottom).toBe(386), WAIT_MS);
+    expect(recenterBottom()).toBeGreaterThanOrEqual(370 + 12);
+    // Pulled up to 90 %, the camera and the button follow the summary.
+    await act(async () => { sheetSignals.move?.(74); });
+    await waitFor(() => expect(recenterBottom()).toBeGreaterThanOrEqual(666 + 12), WAIT_MS);
+  });
 });
 
 // ============================================================

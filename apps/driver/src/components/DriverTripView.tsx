@@ -745,7 +745,14 @@ export function DriverTripView() {
 
   // Completed state
   if (activeTrip.status === 'completed') {
-    return <TripCompleteView />;
+    // The summary sheet replaces the trip sheet: it is the one the map measures now (R3).
+    return (
+      <TripCompleteView
+        sheetMeasure={Platform.OS !== 'web'
+          ? <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={sheetTopInset} />
+          : null}
+      />
+    );
   }
 
   const canCancel =

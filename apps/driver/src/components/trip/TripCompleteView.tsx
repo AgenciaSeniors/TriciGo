@@ -42,7 +42,15 @@ import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tripSheetTopInset } from '@/utils/tripSheet';
 
-export function TripCompleteView() {
+interface TripCompleteViewProps {
+  /**
+   * Rendered inside the summary sheet: the trip view passes the sheet measurer, so the map keeps
+   * its camera and «Recentrar» above this sheet once it replaces the trip sheet (TG-108, R3).
+   */
+  sheetMeasure?: React.ReactNode;
+}
+
+export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
   const [sendingReceipt, setSendingReceipt] = useState(false);
@@ -254,6 +262,7 @@ export function TripCompleteView() {
       // Stops under the floating header, like the trip sheet (TG-96 point 12).
       topInset={tripSheetTopInset(insets.top)}
     >
+      {sheetMeasure}
       <View style={{ paddingTop: 24, alignItems: 'center' }}>
         {/* Earnings hero — large success amount at top */}
         {activeTrip.final_fare_cup != null && (
