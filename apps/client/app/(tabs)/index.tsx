@@ -5702,6 +5702,7 @@ function SearchingView() {
   const { isLoading, error, activeRide } = useRideStore();
   const { cancelRide } = useRideActions();
   const [cancelSearchId, setCancelSearchId] = useState<string | null>(null);
+  const [cancelSearchTried, setCancelSearchTried] = useState(false);
   const { coordinates: routeCoordinates } = useRoutePolyline(
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
@@ -6220,18 +6221,23 @@ function SearchingView() {
         variant="outline"
         size="lg"
         fullWidth
-        onPress={() => setCancelSearchId(activeRide?.id ?? null)}
+        onPress={() => {
+          setCancelSearchTried(false);
+          setCancelSearchId(activeRide?.id ?? null);
+        }}
         loading={isLoading}
       />
       </View>
       <CancelSearchSheet
         visible={!!cancelSearchId && activeRide?.id === cancelSearchId && activeRide.status === 'searching'}
         isLoading={isLoading}
+        error={cancelSearchTried && !isLoading ? error : null}
         onClose={() => setCancelSearchId(null)}
         onConfirm={() => {
           // Acceptance can arrive while this sheet is open. An assigned ride has its own sheet.
           const current = useRideStore.getState();
           if (current.isLoading || current.activeRide?.id !== cancelSearchId || current.activeRide?.status !== 'searching') return;
+          setCancelSearchTried(true);
           void cancelRide(t('ride.canceled_by_passenger'));
         }}
       />

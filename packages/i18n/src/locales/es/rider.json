@@ -256,6 +256,8 @@
     "cancel_search_title": "¿Cancelar la búsqueda?",
     "cancel_search_msg": "Todavía no hay conductor asignado, así que cancelar ahora no baja tu calificación.",
     "keep_searching": "Seguir buscando",
+    "cancel_search_error": "No se pudo cancelar la búsqueda. Inténtalo de nuevo.",
+    "cancel_search_pending": "Cancelando…",
     "cancel_search_confirm": "Cancelar búsqueda",
     "trip_duration_min": "~{{minutes}} min",
     "cancel_no_penalty_safety": "Cancelar por seguridad nunca baja tu calificación.",

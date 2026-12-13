@@ -172,11 +172,76 @@ describe('watchCalmMoments', () => {
     return appState;
   }
 
+  function fakeCalm(initial: boolean) {
+    let calm = initial;
+    const listeners = new Set<() => void>();
+    return {
+      isCalm: () => calm,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+      set(value: boolean) {
+        calm = value;
+        listeners.forEach((listener) => listener());
+      },
+    };
+  }
+
+  it('waits five full seconds from calm starting 1 ms before the old deadline', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const calm = fakeCalm(false);
+    const ask = vi.fn(async () => true);
+    const stop = watchCalmMoments({ appState: fakeAppState('active'), ...calm, ask });
+
+    vi.advanceTimersByTime(4_999);
+    calm.set(true);
+    vi.advanceTimersByTime(1);
+    expect(ask).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(4_998);
+    expect(ask).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(ask).toHaveBeenCalledExactlyOnceWith(NOW);
+    stop();
+  });
+
+  it('restarts the wait after activity, keeping the original visit cutoff', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const calm = fakeCalm(true);
+    const ask = vi.fn(async () => true);
+    const stop = watchCalmMoments({ appState: fakeAppState('active'), ...calm, ask });
+
+    vi.advanceTimersByTime(4_999);
+    calm.set(false);
+    vi.advanceTimersByTime(1);
+    expect(ask).not.toHaveBeenCalled();
+    calm.set(true);
+    vi.advanceTimersByTime(2_000);
+    // A store notification that leaves the app calm must not restart the wait.
+    calm.set(true);
+    vi.advanceTimersByTime(2_999);
+    expect(ask).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(ask).toHaveBeenCalledExactlyOnceWith(NOW);
+    // This visit has already had its opportunity, even if activity resumes.
+    calm.set(false);
+    calm.set(true);
+    vi.advanceTimersByTime(5_000);
+    expect(ask).toHaveBeenCalledTimes(1);
+    stop();
+    calm.set(false);
+    calm.set(true);
+    vi.advanceTimersByTime(5_000);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
   it('asks once the app has been open and calm for a few seconds after it starts', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     const ask = vi.fn(async () => true);
-    watchCalmMoments({ appState: fakeAppState('active'), isCalm: () => true, ask });
+    watchCalmMoments({ appState: fakeAppState('active'), isCalm: () => true, subscribe: () => () => {}, ask });
 
     vi.advanceTimersByTime(STORE_REVIEW_CALM_MS - 1);
     expect(ask).not.toHaveBeenCalled();
@@ -189,7 +254,7 @@ describe('watchCalmMoments', () => {
     vi.useFakeTimers();
     const appState = fakeAppState('background');
     const ask = vi.fn(async () => true);
-    watchCalmMoments({ appState, isCalm: () => true, ask });
+    watchCalmMoments({ appState, isCalm: () => true, subscribe: () => () => {}, ask });
 
     vi.advanceTimersByTime(STORE_REVIEW_CALM_MS * 2);
     expect(ask).not.toHaveBeenCalled();
@@ -201,7 +266,7 @@ describe('watchCalmMoments', () => {
   it('does not ask while something is in progress', () => {
     vi.useFakeTimers();
     const ask = vi.fn(async () => true);
-    watchCalmMoments({ appState: fakeAppState('active'), isCalm: () => false, ask });
+    watchCalmMoments({ appState: fakeAppState('active'), isCalm: () => false, subscribe: () => () => {}, ask });
 
     vi.advanceTimersByTime(STORE_REVIEW_CALM_MS * 3);
     expect(ask).not.toHaveBeenCalled();
@@ -211,7 +276,7 @@ describe('watchCalmMoments', () => {
     vi.useFakeTimers();
     const appState = fakeAppState('active');
     const ask = vi.fn(async () => true);
-    watchCalmMoments({ appState, isCalm: () => true, ask });
+    watchCalmMoments({ appState, isCalm: () => true, subscribe: () => () => {}, ask });
 
     vi.advanceTimersByTime(STORE_REVIEW_CALM_MS / 2);
     appState.set('background');
@@ -223,7 +288,7 @@ describe('watchCalmMoments', () => {
     vi.useFakeTimers();
     const appState = fakeAppState('active');
     const ask = vi.fn(async () => true);
-    const stop = watchCalmMoments({ appState, isCalm: () => true, ask });
+    const stop = watchCalmMoments({ appState, isCalm: () => true, subscribe: () => () => {}, ask });
 
     stop();
     appState.set('background');

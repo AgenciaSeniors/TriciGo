@@ -26,5 +26,10 @@ export function isRiderCalm(): boolean {
 // The calm moment is the next visit: the app starts, or comes back to the foreground, and the
 // rider stays on the home screen for a few seconds. This module loads with the home screen.
 if (Platform.OS !== 'web') {
-  watchCalmMoments({ appState: AppState, isCalm: isRiderCalm, ask: prompter.askIfDue });
+  watchCalmMoments({
+    appState: AppState,
+    isCalm: isRiderCalm,
+    subscribe: (listener) => useRideStore.subscribe(listener),
+    ask: prompter.askIfDue,
+  });
 }

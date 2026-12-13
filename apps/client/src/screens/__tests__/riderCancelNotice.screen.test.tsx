@@ -11,6 +11,7 @@
 // ============================================================
 
 import { act } from 'react';
+import { i18n } from '@tricigo/i18n';
 import { Alert } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -115,6 +116,61 @@ async function cancelTheSearch() {
 }
 
 describe('the rider cancels while searching', { timeout: 30_000 }, () => {
+  it.each([
+    ['es', 'No se pudo cancelar la búsqueda. Inténtalo de nuevo.', 'Cancelar búsqueda'],
+    ['en', 'The search could not be cancelled. Try again.', 'Cancel search'],
+    ['pt', 'Não foi possível cancelar a busca. Tenta novamente.', 'Cancelar busca'],
+  ])('shows the cancellation error inside the sheet in %s and allows retry', async (language, message, confirm) => {
+    cancelAnswer = () => json({ error: 'unknown' });
+    useRideStore.setState({ activeRide: RIDE as never, flowStep: 'searching' });
+    await openSearchSheet();
+    await act(async () => { await i18n.changeLanguage(language); });
+    await press(getButton(confirm));
+    await waitFor(() => expect(useRideStore.getState().error).toContain('cancel_ride failed: unknown'));
+
+    const sheet = document.querySelector('[aria-modal="true"]')!;
+    expect(sheet.textContent).toContain(message);
+    expect(sheet.textContent).not.toContain('unknown');
+    expect(cancelRequests()).toHaveLength(1);
+    expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
+
+    await press(getButton(confirm));
+    await waitFor(() => expect(cancelRequests()).toHaveLength(2));
+    expect(sheet.textContent).toContain(message);
+  });
+
+  it('hides an earlier store error until cancellation has been tried and failed', async () => {
+    const message = 'No se pudo cancelar la búsqueda. Inténtalo de nuevo.';
+    cancelAnswer = () => json({ error: 'unknown' });
+    useRideStore.setState({ activeRide: RIDE as never, flowStep: 'searching', error: 'An earlier action failed' });
+    await openSearchSheet();
+
+    const sheet = document.querySelector('[aria-modal="true"]')!;
+    expect(sheet.textContent).not.toContain(message);
+    expect(cancelRequests()).toHaveLength(0);
+
+    await press(getButton('Cancelar búsqueda'));
+    await waitFor(() => expect(sheet.textContent).toContain(message));
+    expect(cancelRequests()).toHaveLength(1);
+    expect(sheet.textContent).not.toContain('unknown');
+  });
+
+  it('says cancelling and ignores repeat presses while the cancellation is pending', async () => {
+    let answer!: (response: Response) => void;
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    useRideStore.setState({ activeRide: RIDE as never, flowStep: 'searching' });
+    await openSearchSheet();
+    await press(getButton('Cancelar búsqueda'));
+    await waitFor(() => expect(cancelRequests()).toHaveLength(1));
+    const pending = getButton('Cancelando…');
+    expect(pending.getAttribute('aria-disabled')).toBe('true');
+    expect(pending.textContent).toContain('Cancelando…');
+    await press(pending);
+    expect(cancelRequests()).toHaveLength(1);
+    await act(async () => { answer(json({ error: 'unknown' })); });
+    await waitFor(() => getButton('Cancelar búsqueda'));
+  });
+
   it('keeps searching when the rider goes back', async () => {
     useRideStore.setState({ activeRide: RIDE as never, flowStep: 'searching' });
     await openSearchSheet();

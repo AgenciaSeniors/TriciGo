@@ -110,40 +110,55 @@ export interface AppStateLike {
 }
 
 /**
- * Calls `ask` at calm moments: when the app starts and each time it comes back to the
- * foreground, once it has stayed in the foreground for STORE_REVIEW_CALM_MS and `isCalm` says
- * nothing is in progress. Leaving the app before that cancels the try. Returns a function that
- * stops watching.
+ * Calls `ask` once per foreground visit, after STORE_REVIEW_CALM_MS of uninterrupted calm.
+ * Store changes notify `subscribe`; activity or leaving the app cancels the wait. The visit
+ * cutoff stays fixed when calm restarts, so a rating from this visit never qualifies.
  */
 export function watchCalmMoments({
   appState,
   isCalm,
+  subscribe,
   ask,
 }: {
   appState: AppStateLike;
   isCalm: () => boolean;
+  subscribe: (listener: () => void) => () => void;
   ask: (pendingBefore: Date) => Promise<unknown>;
 }): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let visitStartedAt: Date | null = null;
+  let attempted = false;
   const cancel = () => {
-    if (timer) clearTimeout(timer);
+    if (timer !== null) clearTimeout(timer);
     timer = null;
   };
-  const schedule = () => {
-    cancel();
-    const visitStartedAt = new Date();
+  const update = () => {
+    if (!visitStartedAt || appState.currentState !== 'active' || !isCalm()) {
+      cancel();
+      return;
+    }
+    if (attempted || timer !== null) return;
+    const cutoff = visitStartedAt;
     timer = setTimeout(() => {
       timer = null;
-      if (appState.currentState === 'active' && isCalm()) void ask(visitStartedAt);
+      if (appState.currentState === 'active' && isCalm()) {
+        attempted = true;
+        void ask(cutoff);
+      }
     }, STORE_REVIEW_CALM_MS);
   };
-  const subscription = appState.addEventListener('change', (state) => {
-    if (state === 'active') schedule();
-    else cancel();
-  });
-  if (appState.currentState === 'active') schedule();
+  const onAppState = (state: string) => {
+    cancel();
+    visitStartedAt = state === 'active' ? new Date() : null;
+    attempted = false;
+    update();
+  };
+  const subscription = appState.addEventListener('change', onAppState);
+  const unsubscribe = subscribe(update);
+  onAppState(appState.currentState);
   return () => {
     cancel();
+    unsubscribe();
     subscription.remove();
   };
 }

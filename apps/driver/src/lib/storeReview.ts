@@ -32,5 +32,17 @@ export function isDriverCalm(): boolean {
 // The calm moment is a later visit: the app starts, or comes back to the foreground, and stays
 // calm for a few seconds. This module loads with the home screen.
 if (Platform.OS !== 'web') {
-  watchCalmMoments({ appState: AppState, isCalm: isDriverCalm, ask: prompter.askIfDue });
+  watchCalmMoments({
+    appState: AppState,
+    isCalm: isDriverCalm,
+    subscribe: (listener) => {
+      const unsubscribeDriver = useDriverStore.subscribe(listener);
+      const unsubscribeRide = useDriverRideStore.subscribe(listener);
+      return () => {
+        unsubscribeDriver();
+        unsubscribeRide();
+      };
+    },
+    ask: prompter.askIfDue,
+  });
 }

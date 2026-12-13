@@ -256,6 +256,8 @@
     "cancel_search_title": "Cancelar a busca?",
     "cancel_search_msg": "Ainda não há motorista atribuído, então cancelar agora não reduz sua avaliação.",
     "keep_searching": "Continuar buscando",
+    "cancel_search_error": "Não foi possível cancelar a busca. Tenta novamente.",
+    "cancel_search_pending": "Cancelando…",
     "cancel_search_confirm": "Cancelar busca",
     "trip_duration_min": "~{{minutes}} min",
     "cancel_no_penalty_safety": "Cancelar por segurança nunca reduz sua avaliação.",

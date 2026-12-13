@@ -256,6 +256,8 @@
     "cancel_search_title": "Cancel the search?",
     "cancel_search_msg": "No driver has been assigned yet, so cancelling now does not lower your rating.",
     "keep_searching": "Keep searching",
+    "cancel_search_error": "The search could not be cancelled. Try again.",
+    "cancel_search_pending": "Cancelling…",
     "cancel_search_confirm": "Cancel search",
     "trip_duration_min": "~{{minutes}} min",
     "cancel_no_penalty_safety": "Cancelling for safety never lowers your rating.",

@@ -207,8 +207,8 @@ describe('search cancellation sheet', () => {
     const onClose = vi.fn();
     await renderScreen(CancelSearchSheet, { visible: true, isLoading: true, onConfirm, onClose });
     expect(isDisabled(getButton(t('ride.keep_searching')))).toBe(true);
-    expect(isDisabled(getButton(t('ride.cancel_search_confirm')))).toBe(true);
-    await press(getButton(t('ride.cancel_search_confirm')));
+    expect(isDisabled(getButton(t('ride.cancel_search_pending')))).toBe(true);
+    await press(getButton(t('ride.cancel_search_pending')));
     expect(onConfirm).not.toHaveBeenCalled();
   });
 });
