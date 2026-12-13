@@ -10,7 +10,7 @@
 
 > "Do you confirm your app complies with Google Play's Location permissions policy?"
 
-**Yes.** TriciGo Conductor requests `ACCESS_BACKGROUND_LOCATION` only for the driver's active-trip tracking use case, with prominent in-app disclosure shown before the system prompt, foreground permission requested first, and background usage scoped to the period the driver is online and assigned to an active ride.
+**Yes.** TriciGo Conductor requests `ACCESS_BACKGROUND_LOCATION` for nearby ride offers while the driver is online and for tracking assigned rides, with prominent in-app disclosure shown before the system prompt, foreground permission requested first, and background usage scoped to the period the driver is online, including waiting for offers and tracking an active ride.
 
 ---
 
@@ -18,9 +18,9 @@
 
 > "Describe the feature for which your app uses background location."
 
-**Live trip tracking for assigned ride passengers.**
+**Nearby ride offers while online and live tracking for assigned ride passengers.**
 
-TriciGo Conductor is the driver-side app of the TriciGo ride-hailing platform (Cuba). When a driver accepts a ride request and is en route to the passenger pickup point (or driving with the passenger to their destination), the passenger's app shows the driver's marker moving in real time on the map. This feature is essential to:
+TriciGo Conductor is the driver-side app of the TriciGo ride-hailing platform (Cuba). While online without an assigned ride, the app maintains location tracking so the driver can receive nearby ride offers. When a ride ends, tracking returns to this waiting mode; it stops when the driver goes offline. When a driver accepts a ride request and is en route to the passenger pickup point (or driving with the passenger to their destination), the passenger's app shows the driver's marker moving in real time on the map. This feature is essential to:
 
 1. **Passenger safety:** passengers see their assigned driver approaching and can confirm vehicle/identity match before getting in.
 2. **ETA accuracy:** the app recomputes ETA in real time as the driver moves, reducing pickup mismatches.
@@ -35,7 +35,8 @@ Without background location access, the marker stops updating the moment the dri
 We considered using only `ACCESS_FINE_LOCATION` with foreground permission, which would avoid this declaration entirely. We rejected that approach because:
 
 - Drivers in Cuba routinely answer phone calls, switch apps for navigation (Google Maps / Maps.me), respond to passenger WhatsApp messages, and operate the app with the screen off (battery saving while waiting at lights or in queues).
-- Every such app switch would freeze the passenger's view of the driver marker, eroding the trust that ride-hailing requires.
+- While waiting online, foreground-only access would interrupt location tracking when the driver switches apps or turns the screen off, affecting nearby ride offers.
+- During an assigned ride, every such app switch would freeze the passenger's view of the driver marker, eroding the trust that ride-hailing requires.
 - Equivalent ride-hailing apps approved by Google Play (Uber Driver, Lyft Driver, DiDi Driver, Cabify Driver) all use background location for the same reason.
 
 ---
@@ -97,10 +98,11 @@ The reviewer account is pre-onboarded as an approved driver, currently offline, 
 
 > "When does your app use background location?"
 
-- **Only while the driver is online AND assigned to an active ride.**
-- **Stopped automatically** when the ride completes (the effect dependency on `activeRideId` triggers cleanup).
-- **Stopped manually** when the driver toggles offline (the `isOnline` flag in the effect dependency).
-- **Not used** for ads, analytics, profile building, geofencing, behavioral targeting, advertising IDs, or any non-trip purpose. Validated in `apps/driver/PrivacyInfo.xcprivacy`: location is collected for `AppFunctionality` and `Analytics` purposes only, `NSPrivacyTracking = false`, no `NSPrivacyTrackingDomains`.
+- **While the driver is online without a ride:** location tracking stays in waiting mode to support nearby ride offers (`mode: 'online'`, `rideId: null`).
+- **During an assigned ride:** location tracking supports passenger tracking (`mode: 'ride'`).
+- **When the ride completes:** tracking returns to waiting mode while the driver remains online.
+- **When the driver toggles offline:** background location tracking stops (the `isOnline` flag in the effect dependency).
+- **Not used** for ads, analytics, profile building, geofencing, behavioral targeting, advertising IDs, or purposes unrelated to driver availability and assigned rides. Validated in `apps/driver/PrivacyInfo.xcprivacy`: location is collected for `AppFunctionality` and `Analytics` purposes only, `NSPrivacyTracking = false`, no `NSPrivacyTrackingDomains`.
 
 ---
 

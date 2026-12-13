@@ -255,7 +255,19 @@ export function resetPositionWriterForTests(): void {
 const WATCHER_SAMPLE_FRESH_MS = 90_000;
 
 const BACKGROUND_LOCATION_DISCLOSURE_KEY = 'driver_background_location_disclosure_seen';
+// Alert has no presentation acknowledgement: a missing Activity can silently drop it.
+const BACKGROUND_LOCATION_DISCLOSURE_WAIT_MS = 30_000;
 let backgroundLocationRequest: Promise<void> | undefined;
+
+/** The driver answered the disclosure: remember it, and open the system flow if they allowed it. */
+async function recordBackgroundLocationChoice(accepted: boolean): Promise<void> {
+  // Save the decision before sending the driver to system settings, which
+  // can leave the app in the background long enough for its process to die.
+  await AsyncStorage.setItem(BACKGROUND_LOCATION_DISCLOSURE_KEY, '1').catch((err) => {
+    console.warn('[Location] Failed to save background location disclosure:', err);
+  });
+  if (accepted) await Location.requestBackgroundPermissionsAsync();
+}
 
 async function showBackgroundLocationDisclosure(): Promise<void> {
   if (await AsyncStorage.getItem(BACKGROUND_LOCATION_DISCLOSURE_KEY) === '1') return;
@@ -264,30 +276,63 @@ async function showBackgroundLocationDisclosure(): Promise<void> {
 
   // BUG-Store-Readiness-Driver (W8): explain background use and its purpose
   // before opening the system permission flow, with an explicit opt-in.
-  const accepted = await new Promise<boolean>((resolve) => {
-    Alert.alert(
-      i18next.t('driver:location_permission.background_title'),
-      i18next.t('driver:location_permission.background_body'),
-      [
-        {
-          text: i18next.t('driver:location_permission.background_later'),
-          style: 'cancel',
-          onPress: () => resolve(false),
-        },
-        {
-          text: i18next.t('driver:location_permission.background_allow'),
-          onPress: () => resolve(true),
-        },
-      ],
-      { cancelable: false },
+  const decision = await new Promise<{ accepted: boolean; seen: boolean }>((resolve) => {
+    let settled = false;
+    const finish = (accepted: boolean, seen: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      subscription.remove();
+      resolve({ accepted, seen });
+    };
+    // The shift change stops waiting after 30 s or when the app leaves the screen, but an alert
+    // that stayed visible can still be answered: that answer is the driver's and it counts.
+    const choose = (accepted: boolean) => {
+      if (!settled) {
+        finish(accepted, true);
+        return;
+      }
+      recordBackgroundLocationChoice(accepted).catch((err) => {
+        console.warn('[Location] Late background location answer failed:', err);
+      });
+    };
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') finish(false, false);
+    });
+    const timer = setTimeout(
+      () => finish(false, false),
+      BACKGROUND_LOCATION_DISCLOSURE_WAIT_MS,
     );
+    // Recheck after the async reads: there may no longer be an Activity to show it.
+    if (AppState.currentState !== 'active') {
+      finish(false, false);
+      return;
+    }
+    try {
+      Alert.alert(
+        i18next.t('driver:location_permission.background_title'),
+        i18next.t('driver:location_permission.background_body'),
+        [
+          {
+            text: i18next.t('driver:location_permission.background_later'),
+            style: 'cancel',
+            onPress: () => choose(false),
+          },
+          {
+            text: i18next.t('driver:location_permission.background_allow'),
+            onPress: () => choose(true),
+          },
+        ],
+        { cancelable: true, onDismiss: () => choose(false) },
+      );
+    } catch (err) {
+      finish(false, false);
+      console.warn('[Location] Failed to show background location disclosure:', err);
+    }
   });
-  // Save the decision before sending the driver to system settings, which
-  // can leave the app in the background long enough for its process to die.
-  await AsyncStorage.setItem(BACKGROUND_LOCATION_DISCLOSURE_KEY, '1').catch((err) => {
-    console.warn('[Location] Failed to save background location disclosure:', err);
-  });
-  if (accepted) await Location.requestBackgroundPermissionsAsync();
+  // Neither a lifecycle event nor a timeout proves that the driver saw the alert.
+  if (!decision.seen) return;
+  await recordBackgroundLocationChoice(decision.accepted);
 }
 
 /** Manual shift changes only. The caller has already checked foreground permission. */

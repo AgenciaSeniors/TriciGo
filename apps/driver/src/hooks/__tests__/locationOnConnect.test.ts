@@ -229,6 +229,61 @@ describe('optional background location disclosure on manual connect (TG-110)', (
     expect(requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
   });
 
+  it.each(['dismiss', 'background', 'timeout'] as const)(
+    'releases the shift and allows a fresh connect after %s without a button',
+    async (exit) => {
+      let shiftChangeInFlight = false;
+      const toggle = async () => {
+        if (shiftChangeInFlight) return;
+        shiftChangeInFlight = true;
+        try {
+          await setDriverAvailability(DRIVER_ID, true);
+        } finally {
+          shiftChangeInFlight = false;
+        }
+      };
+      const connecting = toggle();
+      await advance(0);
+      const options = vi.mocked(Alert.alert).mock.calls[0]?.[3];
+      if (exit === 'dismiss') options?.onDismiss?.();
+      if (exit === 'background') {
+        for (const listener of [...appStateListeners]) listener('background');
+      }
+      await advance(exit === 'timeout' ? 30_000 : 0);
+
+      // Assert completion before awaiting: the broken implementation never settles.
+      expect(shiftChangeInFlight).toBe(false);
+      expect(options?.cancelable).toBe(true);
+      await connecting;
+      expect(setOnlineStatus).toHaveBeenCalledExactlyOnceWith(DRIVER_ID, true, undefined);
+      expect(storage.get('driver_background_location_disclosure_seen')).toBe(
+        exit === 'dismiss' ? '1' : undefined,
+      );
+      expect(requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
+      expect(appStateListeners).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // An alert that stayed on screen after the wait ended can still be answered: the answer counts.
+      if (exit !== 'dismiss') {
+        vi.mocked(Alert.alert).mock.calls[0]?.[2]?.[1]?.onPress?.();
+        await advance(0);
+        expect(storage.get('driver_background_location_disclosure_seen')).toBe('1');
+        expect(requestBackgroundPermissionsAsync).toHaveBeenCalledTimes(1);
+      }
+      // Answered either way: the next connect does not ask again and is not held.
+      const retry = toggle();
+      await advance(0);
+      expect(Alert.alert).toHaveBeenCalledTimes(1);
+      expect(shiftChangeInFlight).toBe(false);
+      await retry;
+      expect(setOnlineStatus).toHaveBeenCalledTimes(2);
+      expect(requestBackgroundPermissionsAsync).toHaveBeenCalledTimes(exit === 'dismiss' ? 0 : 1);
+      expect(appStateListeners).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(storage.get('driver_background_location_disclosure_seen')).toBe('1');
+    },
+  );
+
   it('skips the disclosure when background access is already granted', async () => {
     getBackgroundPermissionsAsync.mockResolvedValueOnce({ status: 'granted' });
 
