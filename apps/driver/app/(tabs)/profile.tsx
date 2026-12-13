@@ -33,6 +33,7 @@ import type { UserLevel } from '@tricigo/types';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { authService, driverService, walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import Toast from 'react-native-toast-message';
@@ -215,14 +216,13 @@ function NativeDriverProfileScreen() {
       if (driverProfile?.id) {
         await driverService.setOnlineStatus(driverProfile.id, false).catch(() => {});
       }
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOut();
       reset();
       resetDriver();
       resetNotifications();
     } catch {
-      reset();
-      resetDriver();
-      resetNotifications();
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
     } finally {
       setLoggingOut(false);
     }
