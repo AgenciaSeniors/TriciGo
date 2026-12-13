@@ -15,9 +15,10 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { getInitials, logger, triggerHaptic } from '@tricigo/utils';
+import { logger, triggerHaptic } from '@tricigo/utils';
 import { reviewService, rideService, pastDriverProfileService, type PastDriverProfile } from '@tricigo/api';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useAuthStore } from '@/stores/auth.store';
@@ -144,7 +145,6 @@ export function DriverProfileScreen({ driverUserId, rideId }: DriverProfileScree
   const vehicleColor = past ? past.vehicle_color : data?.vehicle_color;
   const vehicleYear = past ? null : data?.vehicle_year;
   const vehiclePhotoUrl = past ? null : data?.vehicle_photo_url;
-  const initials = getInitials(driverName);
 
   return (
     <View style={styles.container}>
@@ -167,15 +167,7 @@ export function DriverProfileScreen({ driverUserId, rideId }: DriverProfileScree
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.avatarSection}>
-          {avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={styles.avatar} />
-          ) : (
-            <View style={[styles.avatar, styles.avatarPlaceholder]}>
-              {/* Decorative initials in a fixed-size circle — lock font
-                  scaling so max accessibility text size can't clip them. */}
-              <Text style={styles.initialsText} allowFontScaling={false}>{initials}</Text>
-            </View>
-          )}
+          <Avatar uri={avatarUrl} name={driverName || undefined} size={120} decorative />
           {!!driverName && <Text style={styles.driverName}>{driverName}</Text>}
           {profileError && (
             <Pressable onPress={refreshProfile} accessibilityRole="button" accessibilityLabel={t('common:retry')}>
@@ -329,15 +321,7 @@ function ReviewCard({ review }: { review: ReviewWithReviewer }) {
   return (
     <View style={styles.reviewCard}>
       <View style={styles.reviewHeader}>
-        {review.reviewer_avatar_url ? (
-          <Image source={{ uri: review.reviewer_avatar_url }} style={styles.reviewerAvatar} />
-        ) : (
-          <View style={[styles.reviewerAvatar, styles.reviewerAvatarPlaceholder]}>
-            <Text style={styles.reviewerInitial}>
-              {review.reviewer_first_name?.[0]?.toUpperCase() ?? '?'}
-            </Text>
-          </View>
-        )}
+        <Avatar uri={review.reviewer_avatar_url} name={review.reviewer_first_name ?? undefined} size={32} decorative />
         <View style={styles.reviewerInfo}>
           <Text style={styles.reviewerName}>{review.reviewer_first_name}</Text>
           <View style={styles.starsRow}>{stars}</View>
@@ -437,21 +421,6 @@ function makeStyles(tokens: Tokens) {
       alignItems: 'center',
       paddingTop: 24,
       paddingBottom: 16,
-    },
-    avatar: {
-      width: 120,
-      height: 120,
-      borderRadius: 60,
-    },
-    avatarPlaceholder: {
-      backgroundColor: tokens.accent.orangeGlow,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    initialsText: {
-      fontSize: 40,
-      fontWeight: '700',
-      color: tokens.accent.orange,
     },
     driverName: {
       marginTop: 12,
@@ -621,21 +590,6 @@ function makeStyles(tokens: Tokens) {
     reviewHeader: {
       flexDirection: 'row',
       alignItems: 'center',
-    },
-    reviewerAvatar: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-    },
-    reviewerAvatarPlaceholder: {
-      backgroundColor: tokens.accent.orangeGlow,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    reviewerInitial: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: tokens.accent.orange,
     },
     reviewerInfo: {
       flex: 1,

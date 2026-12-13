@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
-import { notificationService } from '@tricigo/api';
+import { notificationService, PushBatchError } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
@@ -322,10 +322,12 @@ export default function PlatformConfigPage() {
         count: res.sent,
         defaultValue: `Invitación enviada a ${res.sent} conductor(es).`,
       }));
-    } catch {
-      showToast('error', t('platform_config.whatsapp_invite_error', {
-        defaultValue: 'No se pudo enviar la invitación.',
-      }));
+    } catch (err) {
+      showToast('error', err instanceof PushBatchError
+        ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+        : t('platform_config.whatsapp_invite_error', {
+          defaultValue: 'No se pudo enviar la invitación.',
+        }));
     } finally {
       setInvitingDrivers(false);
     }
