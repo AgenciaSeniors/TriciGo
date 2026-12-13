@@ -13,7 +13,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, offerSnapshotLive, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
+import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, offerSnapshotLive, offerWindowSeconds, monotonicNowMs, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -5987,16 +5987,22 @@ function SearchingView() {
     [dismissProposal, customerId],
   );
 
-  // offer_ttl_seconds, read once for offerSnapshotLive; null keeps its fallback (60 s).
-  const [offerTtlSeconds, setOfferTtlSeconds] = useState<number | null>(null);
+  // How long an offer can live (offerWindowSeconds), read once: offer_ttl_seconds and
+  // support_offer_ttl_s. Until both answer, or if either read fails, the longest default.
+  const [offerWindowS, setOfferWindowS] = useState<number>(() => offerWindowSeconds(null));
   useEffect(() => {
     let cancelled = false;
-    walletService.getConfigValue('offer_ttl_seconds')
-      .then((value) => {
-        const ttl = Number(String(value ?? '').replace(/"/g, ''));
-        if (!cancelled && Number.isFinite(ttl) && ttl > 0) setOfferTtlSeconds(ttl);
+    const readSetting = async (key: string): Promise<number | null> => {
+      const value = await walletService.getConfigValue(key);
+      if (value == null) return null;
+      const n = Number(String(value).replace(/"/g, ''));
+      return Number.isFinite(n) ? n : null;
+    };
+    Promise.all([readSetting('offer_ttl_seconds'), readSetting('support_offer_ttl_s')])
+      .then(([offerTtlSeconds, supportOfferTtlSeconds]) => {
+        if (!cancelled) setOfferWindowS(offerWindowSeconds({ offerTtlSeconds, supportOfferTtlSeconds }));
       })
-      .catch(() => { /* keep the fallback */ });
+      .catch(() => { /* keep the longest default */ });
     return () => { cancelled = true; };
   }, []);
 
@@ -6173,8 +6179,8 @@ function SearchingView() {
   const helpBlockingDriverCount = offerSnapshotLive({
     pendingCount: offerStats?.pending_count ?? 0,
     snapshotAtMs: offerStats?.receivedAtMs ?? null,
-    nowMs: Date.now(),
-    offerTtlSeconds,
+    nowMs: monotonicNowMs(),
+    windowSeconds: offerWindowS,
   })
     ? shownDriverCount
     : searchingDrivers.length;

@@ -242,9 +242,9 @@ describe('the searching screen says what it shows (TG-107)', () => {
   }, 60_000);
 
   // Review of #1505 (dispatch) and cross-review (R1): when get_ride_offer_stats stops answering,
-  // useRideOfferStats keeps its last answer. Its offers all end within offer_ttl_seconds (60 s) of
-  // it: the button stays hidden that long, not for the whole outage, when WhatsApp is the help
-  // that still works.
+  // useRideOfferStats keeps its last answer. Its offers all end within the offer window of it
+  // (offerWindowSeconds; here the settings are unread, so the longest default, 120 s): the button
+  // stays hidden that long, not for the whole outage, when WhatsApp is the help that still works.
   it('brings "Pide ayuda" back once every offer of the last answer must have ended, if the stats stop answering', async () => {
     useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
     offerStats = { ...offerStats, pending_count: 2, earliest_expires_at: new Date(Date.now() + 10_000).toISOString() };
@@ -256,10 +256,12 @@ describe('the searching screen says what it shows (TG-107)', () => {
     // Past the first offer's end, the second may still be live: hidden.
     await waitSeconds(20);
     expect(queryAllButtons(HELP)).toHaveLength(0);
-    // Past offer_ttl_seconds since the last answer: every offer in it has ended.
-    await waitSeconds(45);
+    await waitSeconds(80);
+    expect(queryAllButtons(HELP)).toHaveLength(0);
+    // Past the offer window since the last answer: every offer in it has ended.
+    await waitSeconds(25);
     expect(getButton(HELP)).toBeTruthy();
-  }, 120_000);
+  }, 180_000);
 
   it('labels the trip duration as a duration and names the vehicle asked for', async () => {
     await renderScreen(HomeScreen);

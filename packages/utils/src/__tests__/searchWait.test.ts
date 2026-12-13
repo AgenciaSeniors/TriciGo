@@ -6,6 +6,8 @@ import {
   searchWaitView,
   searchHelpAvailable,
   offerSnapshotLive,
+  offerWindowSeconds,
+  SEARCH_OFFER_WINDOW_UNKNOWN_S,
   searchingDriverCount,
   searchElapsedSeconds,
   searchMessagePhase,
@@ -128,34 +130,52 @@ describe('searchWaitView — everything the waiting screen decides', () => {
 // Cross-review of #1505 (R1): get_ride_offer_stats gives only the EARLIEST expiry of the live
 // offers (00127). Two offers with different ends: when the first ended, the clock gate let
 // "Pide ayuda" back while the second was still live. And when the poll fails, the last snapshot
-// stays. Every offer live at a snapshot ends within offer_ttl_seconds of that snapshot.
+// stays. Every offer live at an answer ends within the longest offer window of that answer.
 describe('offerSnapshotLive — whether the last answer still says a driver may be deciding', () => {
   const now = 1_000_000;
   const at = (secondsAgo: number) => now - secondsAgo * 1000;
 
   it('trusts a recent answer with offers, whatever its earliest expiry says', () => {
-    expect(offerSnapshotLive({ pendingCount: 2, snapshotAtMs: at(2), nowMs: now, offerTtlSeconds: 60 })).toBe(true);
+    expect(offerSnapshotLive({ pendingCount: 2, snapshotAtMs: at(2), nowMs: now, windowSeconds: 60 })).toBe(true);
   });
 
   it('holds while the poll fails, until every offer of the last answer must have ended', () => {
-    expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: at(59), nowMs: now, offerTtlSeconds: 60 })).toBe(true);
-    expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: at(60), nowMs: now, offerTtlSeconds: 60 })).toBe(false);
+    expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: at(59), nowMs: now, windowSeconds: 60 })).toBe(true);
+    expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: at(60), nowMs: now, windowSeconds: 60 })).toBe(false);
   });
 
   it('says nothing is live without offers or without an answer', () => {
-    expect(offerSnapshotLive({ pendingCount: 0, snapshotAtMs: at(1), nowMs: now, offerTtlSeconds: 60 })).toBe(false);
-    expect(offerSnapshotLive({ pendingCount: 3, snapshotAtMs: null, nowMs: now, offerTtlSeconds: 60 })).toBe(false);
+    expect(offerSnapshotLive({ pendingCount: 0, snapshotAtMs: at(1), nowMs: now, windowSeconds: 60 })).toBe(false);
+    expect(offerSnapshotLive({ pendingCount: 3, snapshotAtMs: null, nowMs: now, windowSeconds: 60 })).toBe(false);
   });
 
-  it('falls back to the configured 60 s when the setting is missing or nonsense', () => {
-    for (const ttl of [null, undefined, 0, -5, Number.NaN]) {
-      expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: at(59), nowMs: now, offerTtlSeconds: ttl })).toBe(true);
-      expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: at(61), nowMs: now, offerTtlSeconds: ttl })).toBe(false);
-    }
+  it('stays held if the clock it is given reads before the answer (round 2)', () => {
+    // The screen passes a monotonic clock (monotonicNowMs), which does not go back when the phone's
+    // time is set. Whatever clock comes in, an earlier "now" never releases the button.
+    expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: now + 3_600_000, nowMs: now, windowSeconds: 60 })).toBe(true);
+  });
+});
+
+// Cross-review of #1505, round 2: the window has to be the one the server gives the offers.
+describe('offerWindowSeconds — the longest an offer lives, as the server sets it', () => {
+  it('uses offer_ttl_seconds and support_offer_ttl_s, whichever is longer', () => {
+    expect(offerWindowSeconds({ offerTtlSeconds: 60, supportOfferTtlSeconds: 120 })).toBe(120);
+    expect(offerWindowSeconds({ offerTtlSeconds: 200, supportOfferTtlSeconds: 120 })).toBe(200);
   });
 
-  it('does not hold forever when the phone clock jumps back', () => {
-    expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: now + 3_600_000, nowMs: now, offerTtlSeconds: 60 })).toBe(false);
+  it('reads offer_ttl_seconds as dispatch_ride does: missing or under 5 is 30 (00524)', () => {
+    expect(offerWindowSeconds({ offerTtlSeconds: 3, supportOfferTtlSeconds: 30 })).toBe(30);
+    expect(offerWindowSeconds({ offerTtlSeconds: null, supportOfferTtlSeconds: 30 })).toBe(30);
+  });
+
+  it('reads support_offer_ttl_s as admin_offer_ride_to_driver does: at least 30, 120 when missing (00628)', () => {
+    expect(offerWindowSeconds({ offerTtlSeconds: 10, supportOfferTtlSeconds: 5 })).toBe(30);
+    expect(offerWindowSeconds({ offerTtlSeconds: 10, supportOfferTtlSeconds: null })).toBe(120);
+  });
+
+  it('uses the longest default when the settings cannot be read', () => {
+    expect(offerWindowSeconds(null)).toBe(SEARCH_OFFER_WINDOW_UNKNOWN_S);
+    expect(SEARCH_OFFER_WINDOW_UNKNOWN_S).toBe(120);
   });
 });
 

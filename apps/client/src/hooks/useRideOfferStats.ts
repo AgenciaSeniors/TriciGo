@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { rideService } from '@tricigo/api';
 import type { RideOfferStats } from '@tricigo/types';
+import { monotonicNowMs } from '@tricigo/utils';
 
 const POLL_INTERVAL_MS = 3_000;
 
@@ -19,7 +20,7 @@ interface UseRideOfferStatsArgs {
  * (round rollover, count changes) and the RPC is an aggregate — the
  * churn from subscribing per-offer would cost more than it saves.
  */
-/** The last answer, with when it arrived on the phone's clock (offerSnapshotLive, TG-107). */
+/** The last answer, with when it arrived on a monotonic clock (offerSnapshotLive, TG-107). */
 export type RideOfferStatsSnapshot = RideOfferStats & { receivedAtMs: number };
 
 export function useRideOfferStats({
@@ -33,7 +34,7 @@ export function useRideOfferStats({
     if (!rideId) return;
     try {
       const data = await rideService.getRideOfferStats(rideId);
-      setStats(data ? { ...data, receivedAtMs: Date.now() } : null);
+      setStats(data ? { ...data, receivedAtMs: monotonicNowMs() } : null);
     } catch {
       // Silent: keep previous snapshot
     }
