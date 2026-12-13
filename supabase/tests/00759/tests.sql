@@ -50,6 +50,40 @@ BEGIN
 END
 $f$;
 
+CREATE FUNCTION rehearsal.identity_as(p_sub uuid, p_ride uuid, p_role text DEFAULT 'authenticated')
+RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE v jsonb;
+BEGIN
+ BEGIN
+  PERFORM set_config('request.jwt.claim.sub', coalesce(p_sub::text, ''), true);
+  EXECUTE format('SET LOCAL ROLE %I', p_role);
+  SELECT coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) INTO v
+    FROM public.get_finished_ride_driver(p_ride) t;
+  RESET ROLE;
+ EXCEPTION WHEN insufficient_privilege THEN v := '"denied"';
+ END;
+ RETURN v;
+END
+$f$;
+
+SELECT rehearsal.expect('T21 canceled ride resolves exactly its driver identity',
+ rehearsal.identity_as('a0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000003'),
+ '[{"driver_user_id":"b0000000-0000-0000-0000-000000000003","driver_display_name":"No V."}]');
+SELECT rehearsal.expect('T22 stranger cannot resolve identity',
+ rehearsal.identity_as('a0000000-0000-0000-0000-000000000003', 'e0000000-0000-0000-0000-000000000003'), '[]');
+SELECT rehearsal.expect('T23 anon cannot resolve identity with spoofed sub',
+ rehearsal.identity_as('a0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000003', 'anon'), '"denied"');
+SELECT rehearsal.expect('T24 no session cannot resolve identity',
+ rehearsal.identity_as(NULL, 'e0000000-0000-0000-0000-000000000003'), '[]');
+SELECT rehearsal.expect('T25 driver cannot resolve identity',
+ rehearsal.identity_as('b0000000-0000-0000-0000-000000000003', 'e0000000-0000-0000-0000-000000000003'), '[]');
+SELECT rehearsal.expect('T26 admin cannot resolve identity',
+ rehearsal.identity_as('d0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000003'), '[]');
+SELECT rehearsal.expect('T27 unassigned ride has no identity',
+ rehearsal.identity_as('a0000000-0000-0000-0000-000000000004', 'e0000000-0000-0000-0000-000000000004'), '[]');
+SELECT rehearsal.expect('T28 nonexistent ride has no identity',
+ rehearsal.identity_as('a0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000099'), '[]');
+
 SELECT rehearsal.expect('T1 an old ride reveals exactly the abbreviated name, maintained count and current vehicle',
  rehearsal.read_as('a0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001'),
  '[{"driver_display_name":"Driver E.","total_rides_completed":120,"vehicle_make":"Current Make","vehicle_model":"Current Model","vehicle_color":"Current Color"}]');
@@ -79,6 +113,9 @@ DECLARE v_status public.ride_status;
 BEGIN
  FOREACH v_status IN ARRAY enum_range(NULL::public.ride_status) LOOP
   UPDATE public.rides SET status = v_status WHERE id = 'e0000000-0000-0000-0000-000000000002';
+  PERFORM rehearsal.expect('T29 identity in assigned state ' || v_status::text,
+   rehearsal.identity_as('a0000000-0000-0000-0000-000000000002', 'e0000000-0000-0000-0000-000000000002'),
+   '[{"driver_user_id":"b0000000-0000-0000-0000-000000000002","driver_display_name":"Other E."}]');
   PERFORM rehearsal.expect('T11 assigned state ' || v_status::text,
    rehearsal.read_as('a0000000-0000-0000-0000-000000000002', 'c0000000-0000-0000-0000-000000000002'),
    '[{"driver_display_name":"Other E.","total_rides_completed":7,"vehicle_make":null,"vehicle_model":null,"vehicle_color":null}]');
@@ -122,12 +159,26 @@ BEGIN
 END
 $metadata$;
 
--- Keep every aspect of the old reads, including ACLs, intact.
+DO $identity_metadata$
+DECLARE v_oid oid := to_regprocedure('public.get_finished_ride_driver(uuid)');
+BEGIN
+ IF pg_get_function_result(v_oid) IS DISTINCT FROM 'TABLE(driver_user_id uuid, driver_display_name text)' THEN
+  INSERT INTO rehearsal._t_fail VALUES ('T30 identity returns only user id and safe name', pg_get_function_result(v_oid));
+ END IF;
+ IF (SELECT prosecdef AND provolatile = 's' AND proconfig @> ARRAY['search_path=public, pg_catalog'] FROM pg_proc WHERE oid = v_oid) IS DISTINCT FROM true THEN
+  INSERT INTO rehearsal._t_fail VALUES ('T31 identity stays STABLE SECURITY DEFINER with exact search_path', NULL);
+ END IF;
+END
+$identity_metadata$;
+
+-- Keep the 24-hour read intact. The identity read only expands its state filter;
+-- its output, ACLs and search_path stay unchanged.
 INSERT INTO rehearsal._t_fail
 SELECT 'T17 existing read unchanged: ' || b.proname, NULL
 FROM baseline.functions b
 LEFT JOIN pg_proc p ON p.pronamespace = 'public'::regnamespace AND p.proname = b.proname
-WHERE p.prosrc IS DISTINCT FROM b.prosrc OR p.proacl::text IS DISTINCT FROM b.proacl
+WHERE (b.proname = 'get_assigned_driver_info' AND p.prosrc IS DISTINCT FROM b.prosrc)
+   OR p.proacl::text IS DISTINCT FROM b.proacl
    OR p.proconfig::text IS DISTINCT FROM b.proconfig OR p.prosecdef IS DISTINCT FROM b.prosecdef;
 
 CREATE FUNCTION rehearsal.old_reads_as_rider() RETURNS void LANGUAGE plpgsql AS $f$

@@ -1,6 +1,7 @@
 -- 00759 (TG-112): minimal driver profile for a rider with any assigned ride, at any age.
--- This adds a separate read. The 24-hour contract of 00180 and the identity-only
--- finished-ride contract of 00734 stay unchanged. There is no admin or driver-self bypass.
+-- This adds a separate read and extends the identity-only 00734 read to any
+-- assigned state. The 24-hour contact contract of 00180 stays unchanged.
+-- There is no admin or driver-self bypass.
 -- driver_documents.is_verified verifies one document, not the driver: omit verification.
 
 DO $pre$
@@ -82,3 +83,27 @@ BEGIN
   END IF;
 END
 $check$;
+
+-- Identity is required by the detail link and by the profile's driver/ride check.
+-- Start from 00734: retain the caller check, fixed path and exact output columns.
+CREATE OR REPLACE FUNCTION public.get_finished_ride_driver(p_ride_id uuid)
+RETURNS TABLE (driver_user_id uuid, driver_display_name text)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $fn$
+  SELECT dp.user_id,
+         public._third_party_person_name(u.full_name)
+  FROM public.rides r
+  JOIN public.driver_profiles dp ON dp.id = r.driver_id
+  LEFT JOIN public.users u ON u.id = dp.user_id
+  WHERE r.id = p_ride_id
+    AND r.customer_id = (SELECT auth.uid());
+$fn$;
+
+COMMENT ON FUNCTION public.get_finished_ride_driver(uuid) IS
+  '00759 (TG-112): for the customer of any assigned ride, at any age, only the driver user id and abbreviated display name. No contact, vehicle, admin or driver-self bypass.';
+
+REVOKE ALL ON FUNCTION public.get_finished_ride_driver(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_finished_ride_driver(uuid) TO authenticated, service_role;

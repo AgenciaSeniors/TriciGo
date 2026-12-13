@@ -6,7 +6,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
+import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideCharge } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -679,9 +679,11 @@ function NativeRidesScreen() {
     // BUG-fare-display-parity: incluir tip en "Total cobrado". El RPC no
     // suma tip al final_fare_cup pero el wallet sí debita final + tip.
     const iTrc = riderChargedTotalTrc(item);
-    const iCup = riderChargedTotal(item);
+    const charge = rideCharge(item);
+    const iCup = item.status === 'canceled' ? charge.cup : riderChargedTotal(item);
     const isCanceled = item.status === 'canceled';
-    const fareLabel = isCanceled ? t('rides_history.canceled_without_charge') :
+    const noCharge = charge.kind === 'not_charged';
+    const fareLabel = isCanceled ? formatCUP(charge.cup) :
       showTrc && iTrc != null
         ? formatTRC(iTrc)
         : formatCUP(iCup ?? 0);
@@ -696,7 +698,7 @@ function NativeRidesScreen() {
     const isDelivery = isDeliveryRide(item);
     const statusLabel = isCompleted
       ? (isDelivery ? t('delivery_trip.list_delivered') : t('rides_history.completed'))
-      : t('rides_history.canceled_without_charge');
+      : t(noCharge ? 'rides_history.canceled_without_charge' : 'rides_history.canceled');
     const dayLabel = `${getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'))} · ${formatTime(item.created_at)}`;
     const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}` : dayLabel;
     const statusColor = isCompleted ? '#22C55E' : tokens.ink.subtle;
@@ -783,8 +785,8 @@ function NativeRidesScreen() {
             </View>
           </View>
 
-          {/* Fare + payment belong to this card; a canceled ride has no charge. */}
-          {!isCanceled && <View
+          {/* Historical cancellation fees are real charges too. */}
+          {!noCharge && <View
             style={{
               flexDirection: 'row',
               alignItems: 'flex-end',
@@ -811,7 +813,7 @@ function NativeRidesScreen() {
               <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                 {'\u2248'} {formatUSD(fareUsd)}
               </Text>
-              {(item.tip_amount ?? 0) > 0 && (
+              {!isCanceled && (item.tip_amount ?? 0) > 0 && (
                 <Text style={{ color: '#16A34A', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
                   {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{showTrc && iTrc != null ? formatTRC(item.tip_amount ?? 0) : formatCUP(item.tip_amount ?? 0)}
                 </Text>

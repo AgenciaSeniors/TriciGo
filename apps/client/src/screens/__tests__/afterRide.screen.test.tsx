@@ -131,6 +131,57 @@ describe('after a ride, with formal reports disabled', { timeout: 30_000 }, () =
     expect(router.push).toHaveBeenLastCalledWith(supportTarget('ride_issue'));
   });
 
+  it.each(['completed', 'disputed', 'canceled', 'accepted', 'in_progress'])(
+    'an old assigned %s ride opens its driver profile from detail without the store', async (status) => {
+      ride = { ...RIDE, status };
+      backend.onPath('/rest/v1/rpc/get_past_driver_profile', () => json([{
+        driver_display_name: 'Driver T.', total_rides_completed: 247,
+        vehicle_make: 'Current Make', vehicle_model: 'Current Model', vehicle_color: 'Current Color',
+      }]));
+      setSearchParams({ id: RIDE_ID });
+      await renderScreen(RideDetailScreen);
+      await press(await waitFor(() => getButton(riderText('ride.view_driver_profile'))));
+      expect(router.push).toHaveBeenLastCalledWith('/driver-profile/' + DRIVER + '?rideId=' + RIDE_ID);
+      await openProfile();
+      await waitFor(() => getByText('247'));
+      expect(screenText()).toContain('Current Make Current Model');
+      expect(screenText()).toContain('Current Color');
+      expect(queryAllButtons(riderText('ride.call_driver'))).toHaveLength(0);
+      expect(queryAllButtons(riderText('ride.driver_profile_chat'))).toHaveLength(0);
+      expect(backend.requests.some((req) => req.path.startsWith('/rest/v1/vehicles'))).toBe(false);
+      expect(backend.requests.find((req) => req.path.startsWith('/rest/v1/rpc/get_past_driver_profile'))?.body)
+        .toEqual({ p_driver_id: PROFILE });
+    },
+  );
+
+  it('an old canceled profile tolerates a missing 00759 and keeps reviews', async () => {
+    ride = { ...RIDE, status: 'canceled' };
+    backend.onPath('/rest/v1/rpc/get_past_driver_profile', () => json({
+      code: 'PGRST202', message: 'Could not find the function public.get_past_driver_profile',
+    }, { status: 404 }));
+    await openProfile();
+    await waitFor(() => expect(backend.requests.some((req) => req.path.startsWith('/rest/v1/rpc/get_past_driver_profile'))).toBe(true));
+    expect(screenText()).toContain('Review from the server');
+    expect(screenText()).not.toContain(tr('load_error'));
+    expect(screenText()).not.toContain(riderText('ride.driver_profile_vehicle'));
+    expect(queryAllButtons(riderText('ride.call_driver'))).toHaveLength(0);
+    expect(queryAllButtons(riderText('ride.driver_profile_chat'))).toHaveLength(0);
+  });
+
+  it.each([200, 0, null])('canceled history preserves a cancellation fee of %s CUP', async (fee) => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req,
+      req.path.includes('is_scheduled=') ? [] : [{ ...CANCELED, cancellation_fee_cup: fee }]));
+    await renderScreen(RidesScreen);
+    const row = await waitFor(() => getButton(/Canceled Origin/));
+    if (fee === 200) {
+      expect(row.textContent).toContain('200 CUP');
+      expect(row.textContent).not.toContain(riderText('rides_history.canceled_without_charge'));
+    } else {
+      expect(row.textContent).toContain(riderText('rides_history.canceled_without_charge'));
+      expect(row.textContent).not.toContain('CUP');
+    }
+  });
+
   it('00759 enriches an old profile with maintained trips and the current vehicle, without plate or verification', async () => {
     backend.onPath('/rest/v1/rpc/get_past_driver_profile', () => json([{
       driver_display_name: 'Driver T.', total_rides_completed: 247,
