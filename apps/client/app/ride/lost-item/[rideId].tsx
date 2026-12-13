@@ -44,10 +44,15 @@ export default function LostItemReportScreen() {
     return (
       <Screen bg="cuban" padded>
         <View className="pt-4">
-          <ScreenHeader title="" onBack={() => router.back()} />
+          <ScreenHeader title={t('ride.lost_item')} onBack={() => router.back()} />
           <Text variant="body" color="tertiary">
             {t('common:errors.feature_unavailable', { defaultValue: 'Esta función todavía no está disponible.' })}
           </Text>
+          <Button
+            title={t('ride.after_ride_support')}
+            onPress={() => router.push({ pathname: '/profile/help', params: { newTicket: 'lost_item', rideId } })}
+            className="mt-4"
+          />
         </View>
       </Screen>
     );

@@ -265,6 +265,10 @@
   },
 
   "profile": {
+    "help_ride_issue_subject": "Problem with a ride",
+    "help_lost_item_subject": "Item lost on a ride",
+    "help_reply_delivery": "We will notify you when support replies. You can read the reply in Profile > Help > My tickets.",
+    "help_linked_ride": "Selected ride: {{id}}. Tap to remove it.",
     "logout": "Sign out",
     "no_blog_posts": "No posts yet",
     "no_blog_posts_desc": "Blog posts will show up here.",
@@ -389,7 +393,7 @@
     "faq_q5": "The driver didn't arrive, what do I do?",
     "faq_a5": "Message or call them from the ride screen. If you decide to cancel, the app tells you before you confirm whether that cancellation counts toward your rating. If something went wrong, tell us from Profile > Help.",
     "faq_q6": "I lost an item during my ride",
-    "faq_a6": "Go to the completed ride detail and tap 'Lost item'. The driver will be notified to look for your item.",
+    "faq_a6": "Create a support ticket on this screen, select the ride and describe the item you lost. We will help you contact the driver.",
     "faq_q7": "How do I contact support?",
     "faq_a7": "You can create a ticket from this screen, email soporte@tricigo.com or call {{phone}}.",
     "faq_q8": "How do I report a safety issue?",

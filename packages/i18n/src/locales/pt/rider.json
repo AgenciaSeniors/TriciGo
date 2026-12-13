@@ -223,6 +223,8 @@
   },
 
   "ride": {
+    "driver_profile_chat": "Conversar",
+    "after_ride_support": "Falar com o suporte",
     "swap_locations_a11y": "Trocar embarque e destino",
     "clear_search_a11y": "Limpar busca",
     "no_price": "Não conseguimos calcular a tarifa",
@@ -945,6 +947,7 @@
   },
 
   "rides_history": {
+    "canceled_without_charge": "Cancelada · sem cobrança",
     "title": "Minhas viagens",
     "no_rides": "Você ainda não tem viagens",
     "completed": "Concluída",

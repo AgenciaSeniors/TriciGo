@@ -680,7 +680,8 @@ function NativeRidesScreen() {
     // suma tip al final_fare_cup pero el wallet sí debita final + tip.
     const iTrc = riderChargedTotalTrc(item);
     const iCup = riderChargedTotal(item);
-    const fareLabel =
+    const isCanceled = item.status === 'canceled';
+    const fareLabel = isCanceled ? t('rides_history.canceled_without_charge') :
       showTrc && iTrc != null
         ? formatTRC(iTrc)
         : formatCUP(iCup ?? 0);
@@ -695,16 +696,16 @@ function NativeRidesScreen() {
     const isDelivery = isDeliveryRide(item);
     const statusLabel = isCompleted
       ? (isDelivery ? t('delivery_trip.list_delivered') : t('rides_history.completed'))
-      : t('rides_history.canceled');
-    const dayLabel = getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'));
+      : t('rides_history.canceled_without_charge');
+    const dayLabel = `${getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'))} · ${formatTime(item.created_at)}`;
     const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}` : dayLabel;
-    const statusColor = isCompleted ? '#22C55E' : '#EF4444';
-    const statusDarker = isCompleted ? '#16A34A' : '#DC2626';
+    const statusColor = isCompleted ? '#22C55E' : tokens.ink.subtle;
+    const statusDarker = isCompleted ? '#16A34A' : tokens.ink.secondary;
     const pickupShown = shownAddress(item.pickup_address);
     const dropoffShown = shownAddress(item.dropoff_address);
 
     return (
-      <AnimatedCard delay={Math.min(index * 60, 300)}>
+      <AnimatedCard delay={Math.min(index * 60, 300)} style={{ marginBottom: 16 }}>
         <Pressable
           onPress={() => router.push(`/ride/${item.id}`)}
           accessibilityRole="button"
@@ -713,7 +714,6 @@ function NativeRidesScreen() {
             {
               backgroundColor: tokens.bg.elev1,
               borderRadius: 16,
-              marginBottom: 12,
               ...CARD_SHADOW,
             },
             pressed && { opacity: 0.92, transform: [{ scale: 0.99 }] },
@@ -743,7 +743,7 @@ function NativeRidesScreen() {
             </View>
             <View
               style={{
-                backgroundColor: `${statusColor}22`,
+                backgroundColor: isCompleted ? `${statusColor}22` : tokens.bg.elev2,
                 borderRadius: 9999,
                 paddingHorizontal: 10,
                 paddingVertical: 3,
@@ -754,7 +754,7 @@ function NativeRidesScreen() {
                   color: statusDarker,
                   fontSize: 10,
                   fontWeight: '800',
-                  textTransform: 'uppercase',
+                  textTransform: isCanceled ? 'none' : 'uppercase',
                   letterSpacing: 0.6,
                 }}
               >
@@ -783,8 +783,8 @@ function NativeRidesScreen() {
             </View>
           </View>
 
-          {/* Fare + payment */}
-          <View
+          {/* Fare + payment belong to this card; a canceled ride has no charge. */}
+          {!isCanceled && <View
             style={{
               flexDirection: 'row',
               alignItems: 'flex-end',
@@ -837,11 +837,11 @@ function NativeRidesScreen() {
                 {item.payment_method === 'cash' ? t('payment.cash') : t('payment.tricicoin')}
               </Text>
             </View>
-          </View>
+          </View>}
         </Pressable>
       </AnimatedCard>
     );
-  }, [t, tokens, isDark, CARD_SHADOW]);
+  }, [t, tokens, CARD_SHADOW, shownAddress]);
 
   return (
     <Screen bg="cuban" padded>
