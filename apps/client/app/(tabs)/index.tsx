@@ -13,7 +13,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
+import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, offerSnapshotLive, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -5987,6 +5987,19 @@ function SearchingView() {
     [dismissProposal, customerId],
   );
 
+  // offer_ttl_seconds, read once for offerSnapshotLive; null keeps its fallback (60 s).
+  const [offerTtlSeconds, setOfferTtlSeconds] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    walletService.getConfigValue('offer_ttl_seconds')
+      .then((value) => {
+        const ttl = Number(String(value ?? '').replace(/"/g, ''));
+        if (!cancelled && Number.isFinite(ttl) && ttl > 0) setOfferTtlSeconds(ttl);
+      })
+      .catch(() => { /* keep the fallback */ });
+    return () => { cancelled = true; };
+  }, []);
+
   // Live countdown based on earliest_expires_at. Ticks every 500ms.
   const [offerSecondsLeft, setOfferSecondsLeft] = useState<number | null>(null);
   useEffect(() => {
@@ -6153,10 +6166,16 @@ function SearchingView() {
   });
 
   // Who holds a live offer, for hiding "Pide ayuda" (TG-107). The offer count is the last
-  // snapshot useRideOfferStats got, kept when the poll fails: counted only while that offer's
-  // window is still open on the clock, so an outage cannot keep the button hidden. A driver
-  // with the card open (presence) counts either way.
-  const helpBlockingDriverCount = offerSecondsLeft !== null && offerSecondsLeft > 0
+  // answer useRideOfferStats got, kept when the poll fails: counted while that answer can still
+  // be true (offerSnapshotLive: every offer in it ends within offer_ttl_seconds), so an outage
+  // cannot keep the button hidden, and the end of the first of two offers does not bring it back.
+  // A driver with the card open (presence) counts either way.
+  const helpBlockingDriverCount = offerSnapshotLive({
+    pendingCount: offerStats?.pending_count ?? 0,
+    snapshotAtMs: offerStats?.receivedAtMs ?? null,
+    nowMs: Date.now(),
+    offerTtlSeconds,
+  })
     ? shownDriverCount
     : searchingDrivers.length;
 

@@ -152,6 +152,41 @@ export function searchHelpAvailable(elapsedSeconds: number, liveOfferCount = 0):
   return stage === 'extended' || stage === 'long';
 }
 
+/** offer_ttl_seconds as configured in production (00526), when the app cannot read it. */
+export const SEARCH_OFFER_TTL_FALLBACK_S = 60;
+
+/** The last answer of get_ride_offer_stats the searching screen got. */
+export interface OfferSnapshotInput {
+  /** Live offers in that answer (`pending_count`). */
+  pendingCount: number;
+  /** When that answer arrived, on the phone's clock; null before the first one. */
+  snapshotAtMs: number | null;
+  /** Now, on the same clock. */
+  nowMs: number;
+  /** platform_config.offer_ttl_seconds; a missing or nonsense value uses SEARCH_OFFER_TTL_FALLBACK_S. */
+  offerTtlSeconds: number | null | undefined;
+}
+
+/**
+ * Whether the last answer still says a driver may be deciding: it had live offers, and not all
+ * of them can have ended since it arrived.
+ *
+ * get_ride_offer_stats gives only the earliest expiry of the live offers (00127), so the first
+ * offer's end says nothing about a second one (cross-review of #1505, R1). And when the poll
+ * fails, useRideOfferStats keeps its last answer (review of #1505, dispatch P2). What holds either
+ * way: an offer live when an answer was read ends within offer_ttl_seconds of it. With the poll
+ * working, the next answer (3 s) says when they are gone. Measured both ways from the answer, so a
+ * phone clock that jumps back does not hold it forever.
+ */
+export function offerSnapshotLive(input: OfferSnapshotInput): boolean {
+  if (!Number.isFinite(input.pendingCount) || input.pendingCount <= 0) return false;
+  if (input.snapshotAtMs === null || !Number.isFinite(input.snapshotAtMs) || !Number.isFinite(input.nowMs)) return false;
+  const ttl = Number.isFinite(input.offerTtlSeconds) && (input.offerTtlSeconds as number) > 0
+    ? (input.offerTtlSeconds as number)
+    : SEARCH_OFFER_TTL_FALLBACK_S;
+  return Math.abs(input.nowMs - input.snapshotAtMs) < ttl * 1000;
+}
+
 /** The ride times the searching screen counts from. */
 export interface SearchStartRide {
   created_at?: string | null;

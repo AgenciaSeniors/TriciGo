@@ -5,6 +5,7 @@ import {
   searchWaitStage,
   searchWaitView,
   searchHelpAvailable,
+  offerSnapshotLive,
   searchingDriverCount,
   searchElapsedSeconds,
   searchMessagePhase,
@@ -121,6 +122,40 @@ describe('searchWaitView — everything the waiting screen decides', () => {
   it('survives a nonsense clock without escalating', () => {
     expect(view(Number.NaN)).toMatchObject({ stage: 'opening', hint: 'typical', longNotice: false, progress: 'typical' });
     expect(view(-99)).toMatchObject({ stage: 'opening', progress: 'typical' });
+  });
+});
+
+// Cross-review of #1505 (R1): get_ride_offer_stats gives only the EARLIEST expiry of the live
+// offers (00127). Two offers with different ends: when the first ended, the clock gate let
+// "Pide ayuda" back while the second was still live. And when the poll fails, the last snapshot
+// stays. Every offer live at a snapshot ends within offer_ttl_seconds of that snapshot.
+describe('offerSnapshotLive — whether the last answer still says a driver may be deciding', () => {
+  const now = 1_000_000;
+  const at = (secondsAgo: number) => now - secondsAgo * 1000;
+
+  it('trusts a recent answer with offers, whatever its earliest expiry says', () => {
+    expect(offerSnapshotLive({ pendingCount: 2, snapshotAtMs: at(2), nowMs: now, offerTtlSeconds: 60 })).toBe(true);
+  });
+
+  it('holds while the poll fails, until every offer of the last answer must have ended', () => {
+    expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: at(59), nowMs: now, offerTtlSeconds: 60 })).toBe(true);
+    expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: at(60), nowMs: now, offerTtlSeconds: 60 })).toBe(false);
+  });
+
+  it('says nothing is live without offers or without an answer', () => {
+    expect(offerSnapshotLive({ pendingCount: 0, snapshotAtMs: at(1), nowMs: now, offerTtlSeconds: 60 })).toBe(false);
+    expect(offerSnapshotLive({ pendingCount: 3, snapshotAtMs: null, nowMs: now, offerTtlSeconds: 60 })).toBe(false);
+  });
+
+  it('falls back to the configured 60 s when the setting is missing or nonsense', () => {
+    for (const ttl of [null, undefined, 0, -5, Number.NaN]) {
+      expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: at(59), nowMs: now, offerTtlSeconds: ttl })).toBe(true);
+      expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: at(61), nowMs: now, offerTtlSeconds: ttl })).toBe(false);
+    }
+  });
+
+  it('does not hold forever when the phone clock jumps back', () => {
+    expect(offerSnapshotLive({ pendingCount: 1, snapshotAtMs: now + 3_600_000, nowMs: now, offerTtlSeconds: 60 })).toBe(false);
   });
 });
 

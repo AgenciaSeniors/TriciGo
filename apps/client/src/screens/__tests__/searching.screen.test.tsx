@@ -225,20 +225,41 @@ describe('the searching screen says what it shows (TG-107)', () => {
     expect(getButton(HELP)).toBeTruthy();
   }, 60_000);
 
-  // Review of #1505 (dispatch): when get_ride_offer_stats stops answering, useRideOfferStats keeps
-  // its last snapshot. A snapshot with one offer must not hide the button past that offer's end:
-  // during an outage the WhatsApp line is the help that still works.
-  it('brings "Pide ayuda" back when the offer ends on the clock, even if the stats stop answering', async () => {
+  // Cross-review of #1505 (R1): get_ride_offer_stats gives only the earliest expiry of the live
+  // offers. With two, the end of the first must not bring the button back while the second is live.
+  it('keeps "Pide ayuda" hidden when the first of two offers ends and the second is still live', async () => {
     useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
-    offerStats = { ...offerStats, pending_count: 1, earliest_expires_at: new Date(Date.now() + 10_000).toISOString() };
+    offerStats = { ...offerStats, pending_count: 2, earliest_expires_at: new Date(Date.now() + 10_000).toISOString() };
+    await renderScreen(HomeScreen);
+    await waitSeconds(3);
+    expect(queryAllButtons(HELP)).toHaveLength(0);
+
+    // The first offer ends: the next answers say one is left, ending later.
+    await waitSeconds(8);
+    offerStats = { ...offerStats, pending_count: 1, earliest_expires_at: new Date(Date.now() + 40_000).toISOString() };
+    await waitSeconds(10);
+    expect(queryAllButtons(HELP)).toHaveLength(0);
+  }, 60_000);
+
+  // Review of #1505 (dispatch) and cross-review (R1): when get_ride_offer_stats stops answering,
+  // useRideOfferStats keeps its last answer. Its offers all end within offer_ttl_seconds (60 s) of
+  // it: the button stays hidden that long, not for the whole outage, when WhatsApp is the help
+  // that still works.
+  it('brings "Pide ayuda" back once every offer of the last answer must have ended, if the stats stop answering', async () => {
+    useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
+    offerStats = { ...offerStats, pending_count: 2, earliest_expires_at: new Date(Date.now() + 10_000).toISOString() };
     await renderScreen(HomeScreen);
     await waitSeconds(3);
     expect(queryAllButtons(HELP)).toHaveLength(0);
 
     backend.onPath('/rest/v1/rpc/get_ride_offer_stats', () => json({ message: 'unavailable' }, { status: 503 }));
-    await waitSeconds(12);
+    // Past the first offer's end, the second may still be live: hidden.
+    await waitSeconds(20);
+    expect(queryAllButtons(HELP)).toHaveLength(0);
+    // Past offer_ttl_seconds since the last answer: every offer in it has ended.
+    await waitSeconds(45);
     expect(getButton(HELP)).toBeTruthy();
-  }, 60_000);
+  }, 120_000);
 
   it('labels the trip duration as a duration and names the vehicle asked for', async () => {
     await renderScreen(HomeScreen);

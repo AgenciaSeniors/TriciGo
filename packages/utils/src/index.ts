@@ -224,6 +224,8 @@ export {
   searchWaitStage,
   searchWaitView,
   searchHelpAvailable,
+  offerSnapshotLive,
+  SEARCH_OFFER_TTL_FALLBACK_S,
   searchingDriverCount,
   searchElapsedSeconds,
   searchMessagePhase,

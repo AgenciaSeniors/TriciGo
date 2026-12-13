@@ -18,8 +18,7 @@ import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { forgetRideShareToken, rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
-import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService } from '@tricigo/api';
-import type { DeliveryDetails } from '@tricigo/api';
+import { incidentService, rideService, trustedContactService, getSupabaseClient } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
 import { colors, darkColors, cubanLight, cubanDark } from '@tricigo/theme';
@@ -52,6 +51,7 @@ import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/Proximity
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { arrivedFarFromPin, destinationArrivalBodyKey, destinationArrivalTitleKey } from '@/lib/arrivalCopy';
+import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
@@ -536,21 +536,10 @@ export function RideActiveView() {
     };
   }, [activeRide?.id]);
 
-  // Fetch delivery details for cargo rides so we can surface the OTP card
-  // (the customer shares the code with the recipient before drop-off).
-  // Non-blocking: does nothing for passenger rides or if the row isn't there.
-  const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
-  useEffect(() => {
-    if (!activeRide?.id || activeRide.ride_mode !== 'cargo') {
-      setDeliveryDetails(null);
-      return;
-    }
-    let cancelled = false;
-    deliveryService.getDeliveryDetails(activeRide.id)
-      .then((dd) => { if (!cancelled && dd) setDeliveryDetails(dd); })
-      .catch(() => { /* no delivery_details — non-blocking */ });
-    return () => { cancelled = true; };
-  }, [activeRide?.id, activeRide?.ride_mode]);
+  // Delivery details for cargo rides: the package card and the OTP card (the customer shares
+  // the code with the recipient before drop-off). Non-blocking, and a failed read is tried
+  // again (useRideDeliveryDetails, TG-107).
+  const deliveryDetails = useRideDeliveryDetails(activeRide);
 
   // Subscribe to real-time split changes (invitations, acceptances, payments)
   useEffect(() => {
