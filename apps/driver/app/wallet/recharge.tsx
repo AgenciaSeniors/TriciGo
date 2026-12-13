@@ -594,7 +594,7 @@ export default function RechargeScreen() {
                       cup: formatCUP(selectedCreditCup),
                     })}
                   </Text>
-                  <Text variant="caption" color="tertiary" style={{ marginTop: 2 }}>
+                  <Text variant="caption" color="tertiary" style={{ marginTop: 2, color: DARK_PAGE_TERTIARY }}>
                     {t('wallet.recharge_credit_rate_note', {
                       defaultValue:
                         'Aproximado, con la tasa de ahora: 1 USD = {{rate}} CUP. El monto exacto se fija al iniciar el pago.',
