@@ -23,7 +23,7 @@
  * Microcopy unification + redundancy trim land in PR-C.
  */
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Pressable, Linking, Alert, Animated, Platform, Modal, useWindowDimensions } from 'react-native';
+import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
@@ -102,15 +102,9 @@ import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
-import { tripSheetSnapPoints } from '@/utils/tripSheet';
+import { FLOATING_HEADER_H, tripSheetSnapPoints } from '@/utils/tripSheet';
+import { TripSheetViewport } from './trip/TripSheetViewport';
 import type { RideStatus } from '@tricigo/types';
-
-/**
- * The home screen's floating header over the map, below the status bar: 8 px of top padding,
- * the 44 px buttons and 8 px under them (apps/driver/app/(tabs)/index.tsx). The trip sheet
- * stops under it when pulled up (TG-96 point 12).
- */
-const FLOATING_HEADER_H = 60;
 
 // ─── Local helpers (kept here because they're tightly coupled to the
 // orchestrator's internal model of trip status) ─────────────────────
@@ -565,7 +559,7 @@ export function DriverTripView() {
   });
 
   // ── Near-dropoff proximity + pulse — extracted to hook ──
-  const { nearDropoff, pulseAnim } = useNearDropoffPulse({
+  useNearDropoffPulse({
     rideId: activeTrip?.id,
     status: activeTrip?.status,
     dropoffLocation: activeTrip?.dropoff_location,
@@ -911,7 +905,11 @@ export function DriverTripView() {
     finishAnswered: finishHasAnswer(finishRide.phase),
     pendingStop: !!nextWaypoint,
   });
-  const emphasis = stepEmphasis({ finishBannerShown });
+  const emphasis = stepEmphasis({
+    finishBannerShown,
+    status: nextWaypoint ? undefined : activeTrip.status,
+    withinArrivalRadius,
+  });
 
   // The step's action, pinned to the bottom of the sheet (TG-78): in view at every
   // snap point, and nothing that appears above it (the wait timer, a banner) can
@@ -921,18 +919,16 @@ export function DriverTripView() {
   // down on «Llegué» while the arrival landed by itself sent the departure on release.
   const stepAction =
     actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto ? (
-      <Animated.View style={{ transform: [{ scale: nearDropoff && emphasis === 'primary' ? pulseAnim : 1 }] }}>
-        <Button
-          testID={`trip-step-action-${emphasis}`}
-          title={actionLabel}
-          size="lg"
-          fullWidth
-          {...stepButtonLook(emphasis, actionButtonColor)}
-          onPress={debouncedAdvanceStatus}
-          loading={isAdvancing}
-          disabled={isAdvancing || finishRide.busy}
-        />
-      </Animated.View>
+      <Button
+        testID={`trip-step-action-${emphasis}`}
+        title={actionLabel}
+        size="lg"
+        fullWidth
+        {...stepButtonLook(emphasis, actionButtonColor)}
+        onPress={debouncedAdvanceStatus}
+        loading={isAdvancing}
+        disabled={isAdvancing || finishRide.busy}
+      />
     ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
       <Button
         key={`arrive-${nextWaypoint.id}`}
@@ -978,10 +974,10 @@ export function DriverTripView() {
       bottomSafeArea
       topInset={sheetTopInset}
       footer={stepAction}
-      onChange={(_index: number) => {
-        // Could track sheet position for analytics
-      }}
     >
+      {Platform.OS !== 'web' && (
+        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={sheetTopInset} />
+      )}
       {/* UX: on web, the NavigationOverlay is absolutely positioned at top:0 z:50
           and overlaps the DraggableSheet (which on web is a fixed bottom panel
           with maxHeight 85%). Shift the sheet content down when nav is active

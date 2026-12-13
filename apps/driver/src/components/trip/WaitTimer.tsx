@@ -18,7 +18,7 @@
  *     server charges (max_billable_wait_minutes), and when that is reached; or that the wait is not
  *     charged when the rate of the band it started in is 0 (a 0 rate charges 0). While the rate is
  *     not known, it only says the wait may be charged. The free minutes, the cap and the rate are
- *     the ones the server uses (useWaitRules, waitRateAt). It shows no amount.
+ *     the ones the server uses (useWaitRules, waitRateAt), formatted in CUP per minute.
  *
  * v2 tokenization: container bg follows the `state.success` / `state.danger` family, the border
  * `midnightEmber.map.line.hairline`, the counter `midnightEmber.text.dataLg`.
@@ -102,8 +102,8 @@ export function WaitTimer({ arrivedAt, rules }: WaitTimerProps) {
       <Text
         testID="wait-row-rule"
         variant="caption"
-        numberOfLines={1}
-        style={{ color: midnightEmber.map.text.secondary, marginTop: 2 }}
+        numberOfLines={2}
+        style={{ color: midnightEmber.map.text.secondary, marginTop: 2, minHeight: 32, lineHeight: 16, textAlign: 'center' }}
       >
         {rule}
       </Text>

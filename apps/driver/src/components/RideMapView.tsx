@@ -12,14 +12,17 @@ import { HotspotPulseMarker } from './HotspotPulseMarker';
 import { PopularLocationPin } from './PopularLocationPin';
 import { useMapboxReady } from '../hooks/useMapboxReady';
 import { mapLogger } from '@tricigo/utils';
+import { useDriverRideStore } from '@/stores/ride.store';
+import { useTripSheetStore } from '@/stores/tripSheet.store';
+import { FLOATING_HEADER_H, tripMapPadding, tripSheetHeight } from '@/utils/tripSheet';
+import { TripMapLoading } from './trip/TripMapLoading';
+import { loadNativeMapbox } from '@/lib/nativeMapbox';
+
+/** A loaded style is usable even when slow or missing tiles prevent a full-render event. */
+export const TRIP_MAP_COVER_MAX_MS = 5000;
 
 // Native map (iOS/Android)
-let MapboxGL: any;
-try {
-  MapboxGL = require('@rnmapbox/maps').default;
-} catch {
-  MapboxGL = null;
-}
+const MapboxGL: any = loadNativeMapbox();
 
 // Ensure Mapbox access token is set SYNCHRONOUSLY before any MapView
 // is instantiated. This runs once per process (guarded by module-scoped
@@ -671,6 +674,17 @@ function RideMapViewInner(
   ref: React.Ref<RideMapViewRef>,
 ) {
   const insets = useSafeAreaInsets();
+  const activeTripId = useDriverRideStore((s) => s.activeTrip?.id);
+  const sheetRideId = useTripSheetStore((s) => s.rideId);
+  const measuredSheetHeight = useTripSheetStore((s) => s.height);
+  const isTripMap = !!rideStatus && !!activeTripId;
+  const tripSizes = { windowH: height, topInset: insets.top + FLOATING_HEADER_H, bottomInset: insets.bottom };
+  const sheetHeight = isTripMap
+    ? sheetRideId === activeTripId ? measuredSheetHeight : tripSheetHeight(tripSizes, 1)
+    : 0;
+  const cameraPadding = isTripMap
+    ? tripMapPadding(tripSizes, sheetHeight)
+    : { paddingTop: 80, paddingRight: 60, paddingBottom: 360, paddingLeft: 60 };
   // Synchronous re-check: if Mapbox token wasn't applied at module load
   // (e.g. native bridge wasn't ready), apply it NOW before we return any
   // MapView element. Idempotent — guarded by module-scoped flag.
@@ -722,12 +736,23 @@ function RideMapViewInner(
   const cameraRef = useRef<any>(null);
 
   const [markerImageError, setMarkerImageError] = useState(false);
-  // PR E (2026-05-12) — track whether MapboxGL has finished streaming
-  // the style URL. On first install, fetching the style + glyphs from
-  // api.mapbox.com can take 1–3s; until then the native MapView paints
-  // its dark background and the user sees a pure-black rectangle. We
-  // render <MapFallbackGrid /> on top until onDidFinishLoadingStyle fires.
+  const mapStyle = darkStyle ? STYLE_DARK_NAV : STYLE_STREETS;
+  // On first install a loaded style can still have no tiles. During a trip, keep the
+  // confirmed step visible until a full frame or the style's cover timeout; the idle map
+  // keeps its style-loading grid.
+  const [mapRendered, setMapRendered] = useState(false);
   const [styleLoaded, setStyleLoaded] = useState(false);
+
+  useEffect(() => {
+    setStyleLoaded(false);
+    setMapRendered(false);
+  }, [mapStyle]);
+
+  useEffect(() => {
+    if (!isTripMap || !styleLoaded || mapRendered) return;
+    const timer = setTimeout(() => setMapRendered(true), TRIP_MAP_COVER_MAX_MS);
+    return () => clearTimeout(timer);
+  }, [isTripMap, styleLoaded, mapRendered, activeTripId, mapStyle, mapInstanceKey]);
 
   // BUG-006 v2: auto-retry handler. When Mapbox SDK reports it failed to
   // load (style/tile fetch ERR_NAME_NOT_RESOLVED or similar), bump the
@@ -737,6 +762,7 @@ function RideMapViewInner(
   const handleMapLoadFailure = useCallback((reason: string) => {
     console.warn('[RideMapView]', reason, '— forcing MapView re-mount + DNS prewarm retry');
     setStyleLoaded(false);
+    setMapRendered(false);
     setMapInstanceKey((n) => n + 1);
     retryMapboxReady();
   }, [retryMapboxReady]);
@@ -897,11 +923,11 @@ function RideMapViewInner(
     const camera = cameraRef.current;
     if (!camera) return;
     try {
-      camera.fitBounds(bounds.ne, bounds.sw, [80, 60, 360, 60], 600);
+      camera.fitBounds(bounds.ne, bounds.sw, [cameraPadding.paddingTop, cameraPadding.paddingRight, cameraPadding.paddingBottom, cameraPadding.paddingLeft], 600);
     } catch {
       // some Mapbox versions name the method differently — best-effort
     }
-  }, [bounds, followMode]);
+  }, [bounds, followMode, cameraPadding.paddingTop, cameraPadding.paddingRight, cameraPadding.paddingBottom, cameraPadding.paddingLeft]);
 
   // BUG-293 (Round 3): snap driver position to the route polyline.
   // Returns the projected point + the segment's bearing when the GPS is
@@ -1160,6 +1186,13 @@ function RideMapViewInner(
     }
 
     // Last resort: stylized dark grid fallback (no Mapbox token / offline)
+    if (isTripMap) {
+      return (
+        <View style={{ height }}>
+          <TripMapLoading status={rideStatus!} topInset={cameraPadding.paddingTop} bottomInset={cameraPadding.paddingBottom} unavailable />
+        </View>
+      );
+    }
     return (
       <View style={[webFallbackStyles.container, { height }]}>
         <View style={webFallbackStyles.gradientBase} />
@@ -1199,6 +1232,14 @@ function RideMapViewInner(
   // same placeholder used by BUG-209 — visually consistent. If `mapboxNetError`
   // is set (e.g. no network), show a retry button overlaid.
   if (!mapboxReady) {
+    if (isTripMap) {
+      return (
+        <View style={{ height }}>
+          <TripMapLoading status={rideStatus!} topInset={cameraPadding.paddingTop} bottomInset={cameraPadding.paddingBottom}
+            offline={mapboxNetError === 'no_network'} onRetry={retryMapboxReady} />
+        </View>
+      );
+    }
     return (
       <View style={[webFallbackStyles.container, { height }]}>
         <View style={webFallbackStyles.gradientBase} />
@@ -1240,6 +1281,13 @@ function RideMapViewInner(
   // automatically swap to the real MapView the moment the token applies
   // (or after the 2.5s retry budget is exhausted) — no app restart needed.
   if (!tokenApplied) {
+    if (isTripMap) {
+      return (
+        <View style={{ height }}>
+          <TripMapLoading status={rideStatus!} topInset={cameraPadding.paddingTop} bottomInset={cameraPadding.paddingBottom} />
+        </View>
+      );
+    }
     return (
       <View style={[webFallbackStyles.container, { height }]}>
         <View style={webFallbackStyles.gradientBase} />
@@ -1258,8 +1306,6 @@ function RideMapViewInner(
       </View>
     );
   }
-
-  const mapStyle = darkStyle ? STYLE_DARK_NAV : STYLE_STREETS;
 
   return (
     <View style={{ height, borderRadius: 0, overflow: 'hidden', position: 'relative' }}
@@ -1281,7 +1327,12 @@ function RideMapViewInner(
         logoEnabled={false}
         compassEnabled={false}
         scaleBarEnabled={false}
-        onDidFinishLoadingStyle={() => setStyleLoaded(true)}
+        // A full frame removes the cover immediately; a loaded style starts its bounded wait.
+        onDidFinishLoadingStyle={() => {
+          setStyleLoaded(true);
+          if (!isTripMap) setMapRendered(true);
+        }}
+        onDidFinishRenderingMapFully={() => setMapRendered(true)}
         onDidFailLoadingMap={() => {
           // First-install network race or DNS not yet resolved. BUG-006 v2:
           // bump key + retry prewarm so the SDK gets another shot instead
@@ -1311,6 +1362,7 @@ function RideMapViewInner(
       >
         <MapboxGL.Camera
           ref={cameraRef}
+          padding={isTripMap ? cameraPadding : undefined}
           defaultSettings={{ centerCoordinate: defaultCenter, zoomLevel: 14 }}
           // No minZoomLevel during the trip: clamping zoom-out to z14 made the
           // map "spring back" when the driver pinched out to see the wider
@@ -1330,10 +1382,7 @@ function RideMapViewInner(
                   bounds: {
                     ne: bounds.ne,
                     sw: bounds.sw,
-                    paddingTop: 80,
-                    paddingRight: 60,
-                    paddingBottom: 360,
-                    paddingLeft: 60,
+                    ...cameraPadding,
                   },
                   animationDuration: 600,
                 }
@@ -1658,15 +1707,11 @@ function RideMapViewInner(
           </MapboxGL.PointAnnotation>
         ))}
       </MapboxGL.MapView>
-      {/* PR E (2026-05-12) — first-install overlay until the Mapbox style
-          streams in. Without this, navigation-night-v1 paints a solid
-          near-black rectangle and the user sees a pure-black map on
-          their very first cold start after installing the dev-client
-          APK. Once `onDidFinishLoadingStyle` fires we drop the overlay
-          and the real tiles take over. Subsequent launches hit the
-          style cache, so styleLoaded flips true within ms and the
-          overlay is effectively invisible. */}
-      {!styleLoaded && <MapFallbackGrid absolute />}
+      {/* During a trip the loading cover names the confirmed step, above the sheet.
+          The idle map keeps its existing grid while the style loads. */}
+      {isTripMap
+        ? <TripMapLoading status={rideStatus!} ready={mapRendered} topInset={cameraPadding.paddingTop} bottomInset={cameraPadding.paddingBottom} />
+        : !mapRendered && <MapFallbackGrid absolute />}
       {!followMode && driverLocation && (
         <Pressable
           onPress={onRecenter}
@@ -1675,9 +1720,11 @@ function RideMapViewInner(
             // Driver home passes recenterBottom so the button floats above
             // the bottom sheet (bottom-right) and never overlaps the
             // "En Línea" header pill. Other callers keep the top-right spot.
-            ...(recenterBottom != null
-              ? { bottom: recenterBottom }
-              : { top: insets.top + 12 }),
+            ...(isTripMap
+              ? { bottom: sheetHeight + 12 }
+              : recenterBottom != null
+                ? { bottom: recenterBottom }
+                : { top: insets.top + 12 }),
             right: 12,
             width: 44,
             height: 44,

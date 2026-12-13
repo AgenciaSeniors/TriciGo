@@ -30,6 +30,9 @@ vi.mock('@/services/locationBackgroundTask', () => ({
 }));
 vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
 vi.mock('@/hooks/useRiderLocation', () => ({ useRiderLocation: () => null }));
+// Native sheet measurement is covered by driverTripDistances.screen.test.tsx. SOS exercises
+// the real trip view and toolbar without loading Reanimated's native bridge in jsdom.
+vi.mock('@/components/trip/TripSheetViewport', () => ({ TripSheetViewport: () => null }));
 vi.mock('@/hooks/useDriverRide', async () => {
   const { useDriverRideStore: store } = await import('@/stores/ride.store');
   return {

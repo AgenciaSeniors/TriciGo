@@ -13,16 +13,85 @@
 // ride actions, which belong to other files and other tests.
 // ============================================================
 
-import { act, createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { Dimensions, Text } from 'react-native';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
+import * as serverClock from '@tricigo/api/serverClock';
 import { tr } from '@tricigo/screen-test/i18n';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
+
+// Only the native map renderer is replaced. The screen, loading lifecycle and camera padding run.
+const mapSignals = vi.hoisted(() => ({
+  gate: { ready: true, error: null as string | null },
+  retry: vi.fn(),
+  fitBounds: vi.fn(),
+  styleReady: undefined as (() => void) | undefined,
+  frameReady: undefined as (() => void) | undefined,
+  fail: undefined as (() => void) | undefined,
+}));
+const sheetSignals = vi.hoisted(() => ({
+  position: 458.8,
+  move: undefined as ((position: number) => void) | undefined,
+}));
+vi.mock('@gorhom/bottom-sheet', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@gorhom/bottom-sheet')>();
+  return { ...actual, useBottomSheet: () => ({
+    ...actual.useBottomSheet(),
+    animatedPosition: { get value() { return sheetSignals.position; } },
+  }) };
+});
+// The native animation boundary supplies positions. The actual viewport component samples them
+// and writes the measured height, so this covers the connection from sheet to camera.
+vi.mock('react-native-reanimated', async () => {
+  const { useEffect, useRef } = await import('react');
+  return {
+    runOnJS: (fn: (value: number) => void) => fn,
+    useAnimatedReaction: (prepare: () => number, react: (value: number, previous: number | null) => void) => {
+      const previous = useRef<number | null>(null);
+      useEffect(() => {
+        const run = () => {
+          const value = prepare();
+          react(value, previous.current);
+          previous.current = value;
+        };
+        sheetSignals.move = (position) => { sheetSignals.position = position; run(); };
+        run();
+        return () => { sheetSignals.move = undefined; };
+      }, [prepare, react]);
+    },
+  };
+});
+vi.mock('@/hooks/useMapboxReady', () => ({ useMapboxReady: () => ({ ...mapSignals.gate, retry: mapSignals.retry }) }));
+vi.mock('@/lib/nativeMapbox', async () => {
+  const { createElement, forwardRef, useImperativeHandle } = await import('react');
+  const { View } = await import('react-native');
+  const Plain = ({ children }: { children?: ReactNode }) => createElement(View, null, children);
+  const MapView = ({ children, onDidFinishLoadingStyle, onDidFinishRenderingMapFully, onDidFailLoadingMap }: {
+    children?: ReactNode;
+    onDidFinishLoadingStyle?: () => void;
+    onDidFinishRenderingMapFully?: () => void;
+    onDidFailLoadingMap?: () => void;
+  }) => {
+    mapSignals.styleReady = onDidFinishLoadingStyle;
+    mapSignals.frameReady = onDidFinishRenderingMapFully;
+    mapSignals.fail = onDidFailLoadingMap;
+    return createElement(View, null, children);
+  };
+  const Camera = forwardRef<unknown, { padding?: object }>(function Camera({ padding }, ref) {
+    useImperativeHandle(ref, () => ({ fitBounds: mapSignals.fitBounds, flyTo: vi.fn() }));
+    return createElement(View, { testID: 'trip-map-camera', ...({ dataSet: { padding: JSON.stringify(padding) } } as object) });
+  });
+  return { loadNativeMapbox: () => ({
+    setAccessToken: vi.fn(), setTelemetryEnabled: vi.fn(), MapView, Camera,
+    ShapeSource: Plain, LineLayer: Plain, CircleLayer: Plain, SymbolLayer: Plain,
+    MarkerView: Plain, PointAnnotation: Plain, Images: Plain,
+  }) };
+});
 
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
 vi.mock('@react-native-community/netinfo', () => ({
@@ -82,6 +151,8 @@ import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripVie
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useLocationStore } from '@/stores/location.store';
+import { RideMapView } from '@/components/RideMapView';
+import { useTripSheetStore } from '@/stores/tripSheet.store';
 
 const D = { ns: 'driver' };
 // Shorter than the test's 5 s, so a screen that never gets there fails with what it shows.
@@ -327,6 +398,13 @@ function holdStopReads(): Array<(rows: unknown[]) => void> {
 }
 
 beforeEach(() => {
+  mapSignals.gate = { ready: true, error: null };
+  mapSignals.styleReady = undefined;
+  mapSignals.frameReady = undefined;
+  mapSignals.fail = undefined;
+  sheetSignals.position = 458.8;
+  sheetSignals.move = undefined;
+  useTripSheetStore.setState({ rideId: null, height: 0 });
   routeRequests.length = 0;
   routesAnswer = true;
   backend = installFakeSupabase();
@@ -349,7 +427,36 @@ afterEach(() => {
   resetServerClock();
 });
 
-describe('driver trip screen (TG-78)', () => {
+describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
+  it('2.5 km from the destination: arrival stays available in outline, becoming primary only within 100 m', async () => {
+    useLocationStore.setState({ ...westOf(DROPOFF, 2500), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('in_progress') });
+    await renderScreen(DriverTripView);
+    expect(stepActions()).toHaveLength(1);
+    expect(stepAction('primary')).toBeNull();
+    expect(stepAction('secondary')).toContain(tr('trip.action_arrived_destination', D));
+    expect(stepActionBackground('secondary')).toBe('');
+    expect(screenText()).not.toContain(tr('trip.finish_button', D));
+    await press(getButton(tr('trip.action_arrived_destination', D)));
+    expect(advanceStatus).toHaveBeenCalledTimes(1);
+
+    await moveDriverTo(westOf(DROPOFF, 99));
+    expect(stepAction('primary')).toContain(tr('trip.action_arrived_destination', D));
+    // No scale animation can make the button wider than the footer's column.
+    const button = document.querySelector('[data-testid="trip-step-action-primary"]') as HTMLElement;
+    expect(button.parentElement?.style.transform ?? '').toBe('');
+    await moveDriverTo(westOf(DROPOFF, 101));
+    expect(stepAction('primary')).toBeNull();
+    expect(stepActionBackground('secondary')).toBe('');
+  });
+
+  it('without a driver position, arrival is available but never highlighted as nearby', async () => {
+    useDriverRideStore.setState({ activeTrip: ride('in_progress') });
+    await renderScreen(DriverTripView);
+    expect(stepAction('primary')).toBeNull();
+    expect(stepAction('secondary')).toContain(tr('trip.action_arrived_destination', D));
+  });
+
   it('24 m from the pickup, just accepted: nothing says «llegaste», and «Voy en camino» is in the pinned footer', async () => {
     useLocationStore.setState({ ...westOf(PICKUP, 24), heading: null });
     useDriverRideStore.setState({ activeTrip: ride('accepted') });
@@ -742,15 +849,169 @@ describe('driver trip screen (TG-78)', () => {
   });
 });
 
+/** The active-trip map and sheet are siblings, as on the home screen. */
+function TripWithMap() {
+  const trip = useDriverRideStore((s) => s.activeTrip);
+  return <>
+    <RideMapView height={800} rideStatus={trip?.status} pickupLocation={trip?.pickup_location} dropoffLocation={trip?.dropoff_location} />
+    <DriverTripView key={trip?.id} />
+  </>;
+}
+
+describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 1, fontScale: 1 });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('removes the cover 5 s after the style loads even if a full frame never arrives', async () => {
+    vi.useFakeTimers();
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(TripWithMap);
+    await advance(2500); // Release the existing token gate in the empty test environment.
+    expect(mapSignals.styleReady).toBeDefined();
+    const cover = () => document.querySelector('[data-testid="trip-map-loading"]');
+    await advance(6000);
+    expect(cover()).not.toBeNull(); // No timeout before the style loads.
+    await act(async () => { mapSignals.styleReady?.(); });
+    await advance(4999);
+    expect(cover()).not.toBeNull();
+    await advance(1);
+    expect(cover()).toBeNull();
+    expect(footerText()).toContain(tr('trip.action_en_route', D));
+  });
+
+  it('cancels the old cover timeout on a map failure and waits for the next style', async () => {
+    vi.useFakeTimers();
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(TripWithMap);
+    await advance(2500);
+    await act(async () => { mapSignals.styleReady?.(); });
+    await advance(4000);
+    await act(async () => { mapSignals.fail?.(); });
+    await advance(6000);
+    expect(document.querySelector('[data-testid="trip-map-loading"]')).not.toBeNull();
+    await act(async () => { mapSignals.styleReady?.(); });
+    await advance(5000);
+    expect(document.querySelector('[data-testid="trip-map-loading"]')).toBeNull();
+  });
+
+  it('cancels the previous trip timeout when the trip changes', async () => {
+    vi.useFakeTimers();
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(TripWithMap);
+    await advance(2500);
+    await act(async () => { mapSignals.styleReady?.(); });
+    await advance(4000);
+    await setRide('accepted', { id: '00000000-0000-4000-8000-00000000b108' });
+    await advance(1000);
+    expect(document.querySelector('[data-testid="trip-map-loading"]')).not.toBeNull();
+    await advance(4000);
+    expect(document.querySelector('[data-testid="trip-map-loading"]')).toBeNull();
+  });
+
+  it('shows Accepted with loading during map preparation and until a full map frame, with the action still available', async () => {
+    mapSignals.gate = { ready: false, error: null };
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(TripWithMap);
+    const cover = () => document.querySelector('[data-testid="trip-map-loading"]');
+    expect(cover()?.textContent).toContain(tr('trip.step_accepted', D));
+    expect(document.querySelector('[data-testid="trip-map-spinner"]')).not.toBeNull();
+    expect(screenText()).not.toContain('LA HABANA');
+    expect(footerText()).toContain(tr('trip.action_en_route', D));
+
+    mapSignals.gate.ready = true;
+    await setRide('accepted');
+    // Without a token in the test environment, the existing native gate releases after 2.5 s.
+    await waitFor(() => expect(mapSignals.styleReady).toBeDefined(), 5000);
+    await act(async () => { mapSignals.styleReady?.(); });
+    // Style loaded is not the map ready: there may still be no tiles.
+    expect(cover()).not.toBeNull();
+    await act(async () => { mapSignals.frameReady?.(); });
+    expect(cover()).toBeNull();
+    expect(footerText()).toContain(tr('trip.action_en_route', D));
+  });
+
+  it('a map failure brings the step and spinner back without hiding the action', async () => {
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(TripWithMap);
+    await waitFor(() => expect(mapSignals.frameReady).toBeDefined(), 5000);
+    await act(async () => { mapSignals.frameReady?.(); });
+    expect(document.querySelector('[data-testid="trip-map-loading"]')).toBeNull();
+    await act(async () => { mapSignals.fail?.(); });
+    expect(document.querySelector('[data-testid="trip-map-loading"]')?.textContent).toContain(tr('trip.step_accepted', D));
+    expect(mapSignals.retry).toHaveBeenCalledTimes(1);
+    expect(footerText()).toContain(tr('trip.action_en_route', D));
+  });
+
+  it('offline preparation offers Retry and keeps the confirmed step and its action', async () => {
+    mapSignals.gate = { ready: false, error: 'no_network' };
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(TripWithMap);
+    expect(document.querySelector('[data-testid="trip-map-loading"]')?.textContent).toContain(tr('trip.step_accepted', D));
+    await press(getButton(tr('common.retry', D)));
+    expect(mapSignals.retry).toHaveBeenCalledTimes(1);
+    expect(footerText()).toContain(tr('trip.action_en_route', D));
+  });
+
+  it('the camera follows the real sheet during a drag and at a content-sized snap, and ignores the old trip height', async () => {
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(TripWithMap);
+    const padding = () => JSON.parse(document.querySelector('[data-testid="trip-map-camera"]')?.getAttribute('data-padding') ?? '{}');
+    await waitFor(() => expect(document.querySelector('[data-testid="trip-map-camera"]')).not.toBeNull(), 5000);
+    expect(padding()).toEqual({ paddingTop: 72, paddingRight: 24, paddingBottom: 297.2, paddingLeft: 24 });
+    // Actual Y, relative to the container below the 60 px header: a 600 px sheet.
+    // This need not be one of the configured snap points.
+    await act(async () => { sheetSignals.move?.(140); });
+    await waitFor(() => expect(padding().paddingBottom).toBe(616), WAIT_MS);
+    // Leave an update pending, then move to a new trip: the old sample must be dropped.
+    await act(async () => { sheetSignals.move?.(0); });
+    sheetSignals.position = 458.8;
+    await setRide('accepted', { id: '00000000-0000-4000-8000-00000000b108' });
+    await waitFor(() => expect(useTripSheetStore.getState().rideId).toBe('00000000-0000-4000-8000-00000000b108'), WAIT_MS);
+    expect(padding().paddingBottom).toBeCloseTo(297.2);
+  });
+});
+
 // ============================================================
 // From TG-108 (Lucía's branch), as Eduardo decided on 2026-12-12: one notice and one
 // main button per step, the sheet under the header, «Llamar» that stays, and a wait
 // box that comes with the step. The TG-96 points are the iOS simulator test of 6/12.
 // ============================================================
-describe('driver trip screen: one notice and one main button per step (TG-96, TG-108)', () => {
+describe('driver trip screen: one notice and one main button per step (TG-96, TG-108)', { timeout: 30_000 }, () => {
   function callButtons(): number {
     return document.querySelectorAll(`[aria-label="${tr('trip.call_passenger', D)}"]`).length;
   }
+
+  it.each([
+    { service: 'moto_standard', free: 5, left: '02:48' },
+    { service: 'triciclo_basico', free: 3, left: '00:48' },
+  ] as const)('the first confirmed arrival shows the wait and remaining free time for $service, with the arrival band rate', async ({ service, free, left }) => {
+    // A Tuesday at 10:02:12 in Cuba. The server saved arrival on the first tap at 10:00.
+    vi.spyOn(serverClock, 'serverNowMs').mockReturnValue(Date.parse('2026-12-08T14:02:12.000Z'));
+    backend.onPath('/rest/v1/service_type_configs', (req) => restRowsResponse(req, [{ free_wait_minutes: free, per_wait_minute_rate_cup: 12 }]));
+    backend.onPath('/rest/v1/pricing_rules', (req) => restRowsResponse(req, [
+      { per_wait_minute_rate_cup: 79, time_window_start: '06:00:00', time_window_end: '18:00:00', day_of_week: [2] },
+    ]));
+    useLocationStore.setState({ ...PICKUP, heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('driver_en_route', { service_type: service }) });
+    advanceStatus.mockImplementationOnce(() => {
+      // The status answer precedes the read of the full row, as on the server.
+      useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { service_type: service, driver_arrived_at: null }) });
+    });
+    await renderScreen(DriverTripView);
+    expect(document.querySelector('[data-testid="trip-wait-timer"]')).toBeNull();
+    await press(getButton(tr('trip.action_arrived', D)));
+    expect(waitRows().status).toBe(tr('trip.wait_starting', D));
+
+    // A late row shows the first arrival, never a new timer from a second tap.
+    await setRide('arrived_at_pickup', { service_type: service, driver_arrived_at: '2026-12-08T14:00:00.000Z' });
+    await waitFor(() => expect(waitRows().rule).toBe('Después: 79 CUP/min, hasta 20 min'), WAIT_MS);
+    expect(waitRows().time).toBe('02:12');
+    expect(waitRows().status).toBe(tr('trip.wait_free_left', { ...D, time: left }));
+    expect(advanceStatus).toHaveBeenCalledTimes(1);
+    expect(footerText()).toContain(tr('trip.action_start', D));
+  });
 
   it('an earlier step, at the destination: «Ya terminé el viaje» leads and the step\'s button steps back', async () => {
     useLocationStore.setState({ ...westOf(DROPOFF, 30), heading: null });
@@ -796,19 +1057,25 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     const contact = { fails: false };
     serveRider(contact);
     useLocationStore.setState({ ...westOf(PICKUP, 200), heading: null });
-    useDriverRideStore.setState({ activeTrip: ride('driver_en_route') });
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
     await renderScreen(DriverTripView);
     await waitFor(() => expect(callButtons()).toBeGreaterThan(0), WAIT_MS);
     const shown = callButtons();
     const contactReads = () => backend.requests.filter((r) => r.path.includes('get_ride_contact_info')).length;
-    const before = contactReads();
-
-    // «Llegué al pasajero» reloads the passenger, and this time the phone's read fails.
+    // Each step reloads the passenger, and each contact read now fails. Returning to the same
+    // screen mid-step must also keep the phone rather than make «Llamar» disappear.
     contact.fails = true;
-    await setRide('arrived_at_pickup', { driver_arrived_at: new Date().toISOString() });
-    await waitFor(() => expect(contactReads()).toBeGreaterThan(before), WAIT_MS);
-    await flush();
-    expect(callButtons()).toBe(shown);
+    for (const status of ['driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'] as const) {
+      const before = contactReads();
+      await setRide(status, { driver_arrived_at: new Date().toISOString() });
+      await waitFor(() => expect(contactReads()).toBeGreaterThan(before), WAIT_MS);
+      await flush();
+      expect(callButtons()).toBe(shown);
+      const beforeFocus = contactReads();
+      await act(async () => { refocusScreens(); });
+      await waitFor(() => expect(contactReads()).toBeGreaterThan(beforeFocus), WAIT_MS);
+      expect(callButtons()).toBe(shown);
+    }
   });
 
   it('the wait box comes with the step, before driver_arrived_at, and keeps its rows when the count starts (point 13)', async () => {
@@ -826,7 +1093,7 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     await waitFor(() => expect(waitRows().time).toMatch(/^01:0\d$/), WAIT_MS);
     expect(Object.keys(waitRows()).sort()).toEqual(rows);
     // No free minutes nor cap set here: the server's defaults, 5 free and 20 charged.
-    expect(waitRows().rule).toBe(tr('trip.wait_then_charged', { ...D, max: 20 }));
+    expect(waitRows().rule).toBe(tr('trip.wait_then_charged', { ...D, max: 20, rate: '79 CUP' }));
 
     // Past the five free minutes: still the same rows.
     await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 7 * 60_000 - 5_000).toISOString() });
@@ -862,7 +1129,7 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     // Four minutes in: one past the three free ones, charged.
     await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 4 * 60_000 - 5_000).toISOString() });
     await waitFor(() => expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 1 })), WAIT_MS);
-    expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 10 }));
+    expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 10, rate: '79 CUP' }));
 
     // Fifteen minutes in: twelve past the free ones, and only ten are charged.
     await setRide('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 15 * 60_000 - 5_000).toISOString() });
@@ -882,7 +1149,7 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
 
     await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_not_charged', D)), WAIT_MS);
     expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 10 }));
-    expect(screenText()).not.toContain(tr('trip.wait_charged_each', { ...D, max: 20 }));
+    expect(screenText()).not.toContain(tr('trip.wait_charged_each', { ...D, max: 20, rate: '79 CUP' }));
   });
 
   it('when the wait rate could not be read, the box does not promise a charge', async () => {
@@ -908,19 +1175,19 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     useDriverRideStore.setState({ activeTrip: ride('arrived_at_pickup', { driver_arrived_at: new Date(Date.now() - 25 * 60_000 - 5_000).toISOString() }) });
     await renderScreen(DriverTripView);
 
-    await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_charged_limited', D)), WAIT_MS);
+    await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_charged_limited', { ...D, rate: '79 CUP' })), WAIT_MS);
     expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 22 }));
     expect(screenText()).not.toContain(tr('trip.wait_cap_reached', { ...D, max: 20 }));
 
     capFails = false;
     await act(async () => { refocusScreens(); });
-    await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 40 })), WAIT_MS);
+    await waitFor(() => expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 40, rate: '79 CUP' })), WAIT_MS);
 
     // A later read that fails keeps the cap already read.
     capFails = true;
     await act(async () => { refocusScreens(); });
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 40 }));
+    expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 40, rate: '79 CUP' }));
   });
 
   it('free minutes that could not be read: the box counts and says so, and fills in when they come', async () => {
@@ -942,7 +1209,7 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     serviceFails = false;
     await act(async () => { refocusScreens(); });
     await waitFor(() => expect(waitRows().status).toBe(tr('trip.wait_past_free', { ...D, count: 1 })), WAIT_MS);
-    expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 20 }));
+    expect(waitRows().rule).toBe(tr('trip.wait_charged_each', { ...D, max: 20, rate: '79 CUP' }));
   });
 
   it('during the ride, near the destination without stops, «Cancelar viaje» still offers to finish the ride', async () => {
