@@ -7,7 +7,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
@@ -867,6 +867,10 @@ export default function TrackRidePage() {
   // TG-123: "final" only for a ride that was charged.
   const charge = rideCharge(ride);
   const splitFare = settledSplitFare(ride, splitRows ?? []);
+  // The wallet and cash the requester paid: with invitees, their own part only (TG-111).
+  const ownPayment = charge.kind === 'charged' && ride.payment_method === 'mixed'
+    ? requesterOwnPayment(ride, splitRows ?? null)
+    : null;
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -1558,16 +1562,17 @@ export default function TrackRidePage() {
             )}
             {/* Pago mixto: desglose billetera/efectivo (parity con RideCompleteView).
                 wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay,
-                así que antes del cobro no hay nada que repartir. */}
-            {charge.kind === 'charged' && ride.payment_method === 'mixed' && !ride.is_split && (
+                así que antes del cobro no hay nada que repartir. En un viaje dividido
+                es lo que pagó el solicitante, sin el efectivo de los invitados. */}
+            {ownPayment && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                   {t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
                 </span>
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
                   {t('track.paid_mixed_value', {
-                    wallet: formatCUP(ride.wallet_amount_cup ?? 0),
-                    cash: formatCUP(ride.cash_amount_cup ?? 0),
+                    wallet: formatCUP(ownPayment.walletCup),
+                    cash: formatCUP(ownPayment.cashCup),
                   })}
                 </span>
               </div>

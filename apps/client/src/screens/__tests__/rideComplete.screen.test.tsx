@@ -123,6 +123,44 @@ it('makes the requester’s own settled share the large amount, including their 
   expect(screenText()).not.toContain('785 CUP');
 });
 
+// TG-111 B1: a split ride whose invitations were all withdrawn is the requester's alone, so the
+// line under the amount says what they paid in TriciCoin and in cash.
+it('says what the requester paid in cash when no invitee is left', { timeout: 30_000 }, async () => {
+  useRideStore.getState().setActiveRide({
+    ...COMPLETED_RIDE, is_split: true, payment_method: 'mixed',
+    final_fare_cup: 4569, final_fare_trc: 4569, tip_amount: 0,
+    cash_amount_cup: 3569, wallet_amount_cup: 1000,
+  } as never);
+  backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [
+    { id: 'pending', user_id: 'pending', ride_id: COMPLETED_RIDE.id, share_pct: 50, amount_trc: null, accepted_at: null, payment_status: 'pending' },
+  ]));
+  await renderScreen(HomeScreen);
+  await waitFor(() => expect(screenText()).toContain('Pagado: 1,000 CUP con TriciCoin + 3,569 CUP en efectivo'));
+  expect(screenText()).toContain('Total del viaje');
+});
+
+// TG-111 R1: the first read of the splits fails; the summary still comes, without remounting.
+it('shows the requester’s share once a read after a failed first one answers', { timeout: 30_000 }, async () => {
+  useRideStore.getState().setActiveRide({
+    ...COMPLETED_RIDE, is_split: true, payment_method: 'mixed',
+    final_fare_cup: 4569, final_fare_trc: 4569, tip_amount: 0,
+    cash_amount_cup: 1284, wallet_amount_cup: 3285,
+  } as never);
+  let reads = 0;
+  backend.onPath('/rest/v1/ride_splits', (req) => {
+    reads += 1;
+    if (reads === 1) return json({ message: 'temporary failure' }, { status: 500 });
+    return restRowsResponse(req, [
+      { id: 'paid', user_id: 'invitee', ride_id: COMPLETED_RIDE.id, share_pct: 50, amount_trc: 2285, accepted_at: COMPLETED_RIDE.accepted_at, payment_status: 'paid' },
+    ]);
+  });
+  await renderScreen(HomeScreen);
+  const amount = tr('a11y.fare_amount', { ns: 'common', amount: '2,284 CUP' });
+  await waitFor(() => expect(document.querySelector(`[aria-label="${amount}"]`)?.textContent).toBe('2,284 CUP'), 8000);
+  expect(reads).toBeGreaterThanOrEqual(2);
+  expect(screenText()).toContain('1,284 CUP');
+});
+
 // The notice said "Toca otra vez para descartar tu feedback", but a second tap on
 // "Omitir" only showed it again: what discards the rating is the notice (TG-92).
 describe('skipping the rating after choosing stars', () => {

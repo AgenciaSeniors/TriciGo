@@ -148,6 +148,21 @@ describe.each([
 });
 
 describe('web tracking splits', { timeout: 30_000 }, () => {
+  // TG-111 B1: the "Pago mixto" line is the requester's own wallet and cash, never an invitee's.
+  it.each([
+    ['an invitee paid their part', [{ ...SPLIT, payment_status: 'paid', amount_trc: 2285 }],
+      { wallet_amount_cup: 3285, cash_amount_cup: 1284 }, '1,000 CUP TriciCoin + 1,284 CUP efectivo'],
+    ['no invitee is left', [{ ...SPLIT, accepted_at: null, payment_status: 'pending', amount_trc: null }],
+      { wallet_amount_cup: 1000, cash_amount_cup: 3569 }, '1,000 CUP TriciCoin + 3,569 CUP efectivo'],
+  ] as const)('a mixed split ride says what the requester paid in cash when %s', async (_name, rows, money, expected) => {
+    backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [...rows]));
+    await show(TrackRidePage, {
+      ...COMPLETED, payment_method: 'mixed', is_split: true,
+      final_fare_cup: 4569, final_fare_trc: 4569, tip_amount: 0, ...money,
+    });
+    await waitFor(() => expect(screenText()).toContain(expected));
+  });
+
   it('explains equal shares, acceptance and TriciCoin before an invitation', async () => {
     await show(TrackRidePage, { status: 'accepted', payment_method: 'tricicoin' });
     expect(screenText()).toContain('La tarifa se divide en partes iguales.');

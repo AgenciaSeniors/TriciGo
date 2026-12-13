@@ -10,7 +10,7 @@ import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
-import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, settledSplitFare, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
+import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -195,24 +195,41 @@ export function RideCompleteView() {
 
     if (!activeRide?.id || !activeRide.is_split) return;
 
-    // Fetch current splits state
+    // Fetch current splits state. The summary waits for a read of this ride; a failed
+    // read retries on its own, and a realtime change reads again at once (TG-111 R1).
     const rideId = activeRide.id;
     let canceled = false;
-    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
-      .then(() => { if (!canceled) setSettledRideId(rideId); })
-      .catch(() => {});
+    let failures = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const readSplits = () => {
+      clearTimeout(retry);
+      retry = undefined;
+      refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
+        .then(() => {
+          failures = 0;
+          if (!canceled) setSettledRideId(rideId);
+        })
+        .catch(() => {
+          if (canceled) return;
+          failures += 1;
+          retry = setTimeout(readSplits, Math.min(30_000, 2_000 * 2 ** (failures - 1)));
+        });
+    };
+    readSplits();
+    const readAgainIfFailed = () => { if (retry) readSplits(); };
 
     splitChannelRef.current = rideService.subscribeToSplits(
       activeRide.id,
       // Bugfix: realtime callback payload is typed Record<string, unknown>
       // (Supabase generic). Cast to RideSplit for the store; the row shape
       // is stable at runtime, only the callback signature is opaque.
-      (newSplit) => { if (newSplit?.id) addSplit(newSplit as unknown as RideSplit); },
-      (updatedSplit) => { if (updatedSplit?.id) updateSplit(updatedSplit as unknown as RideSplit); },
+      (newSplit) => { if (newSplit?.id) { addSplit(newSplit as unknown as RideSplit); readAgainIfFailed(); } },
+      (updatedSplit) => { if (updatedSplit?.id) { updateSplit(updatedSplit as unknown as RideSplit); readAgainIfFailed(); } },
     );
 
     return () => {
       canceled = true;
+      clearTimeout(retry);
       if (splitChannelRef.current) {
         const supabase = getSupabaseClient();
         supabase.removeChannel(splitChannelRef.current);
@@ -264,7 +281,11 @@ export function RideCompleteView() {
   const fareTrc = riderChargedTotalTrc(activeRide);
   const fareCup = riderChargedTotal(activeRide);
   const showTrc = activeRide.payment_method === 'tricicoin';
-  const splitBreakdown = settledRideId === activeRide.id ? settledSplitFare(activeRide, splits) : null;
+  const splitsRead = settledRideId === activeRide.id;
+  const splitBreakdown = splitsRead ? settledSplitFare(activeRide, splits) : null;
+  // How the requester paid, for the line under the amount. A split with invitees shows it
+  // in its own card; one with no invitee left is the requester's alone (TG-111 B1).
+  const ownPayment = splitBreakdown ? null : requesterOwnPayment(activeRide, splitsRead ? splits : null);
   const fareDisplay = activeRide.is_split
     ? formatCUP(splitBreakdown?.requesterTrc ?? fareCup)
     : showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup);
@@ -548,15 +569,15 @@ export function RideCompleteView() {
           </View>
         );
       })()}
-      {!activeRide.is_split && <Text variant="caption" color="secondary" className="mb-2">
+      {ownPayment && <Text variant="caption" color="secondary" className="mb-2">
         {activeRide.payment_method === 'cash'
           ? t('ride.paid_cash', { defaultValue: 'Pagado en efectivo' })
           : activeRide.payment_method === 'corporate'
             ? t('payment.paid_corporate', { defaultValue: 'Cobrado a cuenta corporativa' })
             : activeRide.payment_method === 'mixed'
               ? t('ride.paid_mixed', {
-                  wallet: formatCUP(activeRide.wallet_amount_cup ?? 0),
-                  cash: formatCUP(activeRide.cash_amount_cup ?? 0),
+                  wallet: formatCUP(ownPayment.walletCup),
+                  cash: formatCUP(ownPayment.cashCup),
                 })
               : t('ride.paid_tricicoin', { defaultValue: 'Pagado con TriciCoin' })}
       </Text>}
