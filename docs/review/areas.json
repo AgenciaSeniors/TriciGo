@@ -31,6 +31,7 @@
     "apps/client/app/(tabs)/profile.tsx",
     "apps/driver/app/(tabs)/_layout.tsx",
     "apps/client/src/services/geocodeCache.ts",
+    "apps/client/src/services/lastService.ts",
     "apps/client/src/services/mapbox.service.ts",
     "apps/client/src/services/predictionCache.ts",
     "apps/client/src/services/push.service.ts",
