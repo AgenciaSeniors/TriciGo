@@ -63,6 +63,14 @@ const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString()
 
 let backend: FakeSupabase;
 
+function expectActivePushBatches() {
+  const batches = backend.calls('send-push').map((call) =>
+    (call.body as { user_ids: string[] }).user_ids,
+  );
+  expect(batches.map((batch) => batch.length)).toEqual([300, 131]);
+  expect(batches.flat()).toEqual(ids(431));
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -102,9 +110,25 @@ describe('blog', () => {
     expect(backend.calls('send-push')).toHaveLength(0);
 
     await press(getButton('Enviar a 431 personas'));
-    expect(backend.calls('send-push')).toHaveLength(1);
-    expect((backend.calls('send-push')[0]!.body as { user_ids: string[] }).user_ids).toHaveLength(431);
+    expectActivePushBatches();
     expect(dialog()).toBeNull();
+  });
+
+  it('R1-01: distinguishes device deliveries from people when recipients have multiple devices', async () => {
+    backend.onPath('/rest/v1/rpc/get_active_push_user_ids', () => json(ids(301)));
+    let batches = 0;
+    // The first 300 recipients each have two devices accepted by Expo.
+    backend.onFunction('send-push', () => ++batches === 1
+      ? json({ sent: 600, failed: 0 })
+      : json({ error: 'Unavailable' }, { status: 500 }));
+    serve(post({ is_published: true }));
+    await open(BlogPage);
+    await press(rowAction(NOTIFY));
+    await press(getButton('Enviar a 301 personas'));
+    expect(backend.calls('send-push')).toHaveLength(2);
+    expect(Array.from(document.querySelectorAll('[role="alert"]')).some((toast) =>
+      toast.textContent?.includes('El envío se detuvo por un error. Se confirmaron 600 envíos a dispositivos de una audiencia de 301 personas. No lo repitas: quienes ya lo recibieron lo recibirían otra vez.'),
+    )).toBe(true);
   });
 
   it('publishing a post with "Notificar al publicar" asks instead of sending', async () => {
@@ -137,7 +161,7 @@ describe('blog', () => {
     await open(BlogPage);
     await press(rowAction(NOTIFY));
     await press(getButton('Enviar a 431 personas'));
-    expect(backend.calls('send-push')).toHaveLength(1);
+    expectActivePushBatches();
     expect(dialog()).toBeNull();
     warn.mockRestore();
   });
@@ -221,7 +245,7 @@ describe('announcements', () => {
     expect(dialog()!.textContent).toContain('431 personas');
     expect(backend.calls('send-push')).toHaveLength(0);
     await press(getButton('Enviar a 431 personas'));
-    expect(backend.calls('send-push')).toHaveLength(1);
+    expectActivePushBatches();
   });
 
   it.each([
@@ -295,6 +319,39 @@ describe('manual notices', () => {
     expect(dialog()).toBeNull();
     // Closed again: the next notice starts without an audience.
     expect(document.querySelector('select')).toBeNull();
+  });
+
+  it('reloads history after a partial send and keeps the partial-send toast', async () => {
+    backend.onPath('/rest/v1/user_devices', () => json(ids(301).map((user_id) => ({ user_id }))));
+    let batches = 0;
+    backend.onFunction('send-push', () => ++batches === 1
+      ? json({ sent: 300, failed: 0 })
+      : json({ error: 'Unavailable' }, { status: 503 }));
+    let saved: Record<string, unknown> | null = null;
+    let historyReads = 0;
+    backend.onPath('/rest/v1/notification_log', (req) => {
+      if (req.method === 'POST') {
+        saved = req.body as Record<string, unknown>;
+        return json(null, { status: 201 });
+      }
+      historyReads++;
+      return restRowsResponse(req, saved ? [{
+        ...saved, id: 'log-1', created_at: '2026-12-01T00:00:00Z',
+      }] : []);
+    });
+    await open(NotificationsPage);
+    expect(historyReads).toBe(1);
+    await press(getButton('Nuevo aviso'));
+    await selectOption(document.querySelector('select')!, 'all');
+    await fill();
+    await press(send());
+    await press(getButton('Enviar a 301 personas'));
+
+    expect(backend.calls('send-push')).toHaveLength(2);
+    expect(historyReads).toBe(2);
+    expect(saved).toMatchObject({ sent_count: 300, target_type: 'all', sent_by: 'admin-1' });
+    expect(document.querySelector('tbody')?.textContent).toContain('Hola');
+    expect(screenText()).toContain(at('notifications.partial_send_error', { sent: 300, targeted: 301 }));
   });
 
   it('an operator only writes to one person', async () => {
@@ -418,6 +475,24 @@ describe('campaigns', () => {
 });
 
 describe('WhatsApp group invitation', () => {
+  it('R2-01: warns against repeating an invitation after its second batch fails', async () => {
+    backend.onPath('/rest/v1/platform_config', () =>
+      json([{ key: 'driver_whatsapp_group_url', value: 'https://chat.whatsapp.com/abc' }]),
+    );
+    backend.onPath('/rest/v1/driver_profiles', () => json(ids(701).map((user_id) => ({ user_id }))));
+    let batches = 0;
+    backend.onFunction('send-push', () => ++batches === 1
+      ? json({ sent: 300, failed: 0 })
+      : json({ error: 'Unavailable' }, { status: 500 }));
+    await open(PlatformConfigPage);
+    await press(getButton(at('platform_config.whatsapp_invite_button')));
+    await press(getButton('Enviar a 701 personas'));
+    expect(backend.calls('send-push')).toHaveLength(2);
+    expect(Array.from(document.querySelectorAll('[role="alert"]')).some((toast) =>
+      toast.textContent?.includes('El envío se detuvo por un error. Se confirmaron 300 envíos a dispositivos de una audiencia de 701 personas. No lo repitas: quienes ya lo recibieron lo recibirían otra vez.'),
+    )).toBe(true);
+  });
+
   it('says how many approved drivers get it, and asks in the page', async () => {
     backend.onPath('/rest/v1/platform_config', () =>
       json([{ key: 'driver_whatsapp_group_url', value: 'https://chat.whatsapp.com/abc' }]),

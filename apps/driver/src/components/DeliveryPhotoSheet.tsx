@@ -7,7 +7,7 @@ import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
-import { deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from '@tricigo/api';
+import { AppError, deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from '@tricigo/api';
 import { triggerHaptic, logger } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,6 +29,37 @@ interface DeliveryPhotoSheetProps {
    * counts towards the 5-per-10-minutes lock (TG-9, point 8).
    */
   otpValidatedAt?: string | null;
+  /**
+   * The upload was refused because the ride is no longer at this step, or no longer this
+   * driver's: the screen asks the server about the trip now, to show where it really is.
+   */
+  onRideChanged?: () => void;
+}
+
+/** What a refused upload means for the driver (TG-9). */
+export type DeliveryPhotoFailure = 'step_changed' | 'not_yours' | 'retake' | 'try_later' | 'other';
+
+/** Reads the code upload-delivery-photo answered with (deliveryService turns it into an AppError). */
+export function deliveryPhotoFailure(err: unknown): DeliveryPhotoFailure {
+  const code = err instanceof AppError ? err.code : null;
+  switch (code) {
+    // The ride moved on while the sheet was open (support advanced it, the passenger or
+    // support canceled it, it was completed elsewhere): no retry will ever be accepted.
+    case 'wrong_ride_status':
+    case 'not_a_delivery':
+    case 'ride_not_found':
+      return 'step_changed';
+    case 'forbidden_not_ride_driver':
+      return 'not_yours';
+    case 'file_too_large':
+    case 'invalid_file_type':
+      return 'retake';
+    // The server could not record the photo right now (00720 missing, #1448).
+    case 'temporarily_unavailable':
+      return 'try_later';
+    default:
+      return 'other';
+  }
 }
 
 /**
@@ -52,10 +83,14 @@ export function DeliveryPhotoSheet({
   recipientPhone,
   specialInstructions,
   otpValidatedAt,
+  onRideChanged,
 }: DeliveryPhotoSheetProps) {
   const { t } = useTranslation('driver');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Set when the server said this photo can no longer be taken here: the sheet stops
+  // offering the photo, since no retry would be accepted.
+  const [refusal, setRefusal] = useState<'step_changed' | 'not_yours' | null>(null);
 
   // OTP state — only relevant in `delivery` phase.
   const [otp, setOtp] = useState('');
@@ -192,21 +227,48 @@ export function DeliveryPhotoSheet({
       });
       onPhotoUploaded();
     } catch (err) {
-      logger.error('[DeliveryPhoto] Upload error', { error: err instanceof Error ? err.message : 'unknown' });
-      setPhotoUri(null);
-      Toast.show({
-        type: 'error',
-        text1: t('trip.delivery_photo_upload_failed', { defaultValue: 'Error al subir la foto. Intenta de nuevo.' }),
+      const failure = deliveryPhotoFailure(err);
+      logger.error('[DeliveryPhoto] Upload error', {
+        error: err instanceof Error ? err.message : 'unknown',
+        failure,
+        ride_id: rideId,
+        phase,
       });
+      if (failure === 'step_changed' || failure === 'not_yours') {
+        triggerHaptic('error');
+        setPhotoUri(null);
+        setRefusal(failure);
+        onRideChanged?.();
+      } else if (failure === 'try_later') {
+        // The photo is fine: keep it, so trying again is one tap.
+        Toast.show({
+          type: 'error',
+          text1: t('trip.delivery_photo_try_later', {
+            defaultValue: 'No se pudo guardar la foto. Intenta de nuevo en un rato.',
+          }),
+        });
+      } else if (failure === 'retake') {
+        setPhotoUri(null);
+        Toast.show({
+          type: 'error',
+          text1: t('trip.delivery_photo_retake', { defaultValue: 'No pudimos usar esa foto. Toma otra.' }),
+        });
+      } else {
+        setPhotoUri(null);
+        Toast.show({
+          type: 'error',
+          text1: t('trip.delivery_photo_upload_failed', { defaultValue: 'Error al subir la foto. Intenta de nuevo.' }),
+        });
+      }
     } finally {
       setUploading(false);
     }
-  }, [photoUri, rideId, phase, onPhotoUploaded, t]);
+  }, [photoUri, rideId, phase, onPhotoUploaded, onRideChanged, t]);
 
   // For delivery phase, the OTP card is the FIRST artifact the driver
   // must clear. Once validated, the photo flow becomes available. For pickup
   // phase, photo only — original UX.
-  const canShowPhotoControls = !requiresOtp || otpValidated;
+  const canShowPhotoControls = !refusal && (!requiresOtp || otpValidated);
   const canConfirm = !!photoUri && (!requiresOtp || otpValidated);
 
   return (
@@ -249,8 +311,22 @@ export function DeliveryPhotoSheet({
           : t('trip.delivery_photo_desc', { defaultValue: 'Toma una foto del paquete entregado como comprobante' })}
       </Text>
 
+      {/* The server refused the photo for good: say why, without offering to try again */}
+      {refusal && (
+        <View className="mb-2 bg-orange-900/15 rounded-lg p-3 flex-row items-start">
+          <Ionicons name="information-circle" size={16} color="#F97316" style={{ marginTop: 1 }} />
+          <Text variant="bodySmall" color="inverse" className="ml-2 flex-1">
+            {refusal === 'step_changed'
+              ? t('trip.delivery_photo_step_changed', {
+                  defaultValue: 'El viaje cambió de paso y esta foto ya no hace falta.',
+                })
+              : t('trip.delivery_photo_not_yours', { defaultValue: 'Este viaje ya no está asignado a ti.' })}
+          </Text>
+        </View>
+      )}
+
       {/* OTP step (delivery only) */}
-      {requiresOtp && !otpValidated && (
+      {requiresOtp && !otpValidated && !refusal && (
         <View className="mb-4 bg-orange-900/15 rounded-lg p-3">
           <View className="flex-row items-center mb-2">
             <Ionicons name="keypad" size={16} color="#F97316" />

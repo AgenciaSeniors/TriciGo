@@ -1,7 +1,7 @@
 // ============================================================
-// TriciGo — the phone of another person: a trusted contact, the emergency
-// contact, who receives a gift (TG-130). One rule for the web, the apps and
-// the API schemas. Not for the login, which only takes Cuban mobiles.
+// TriciGo — a phone typed by a person: their own in the login, or the one of
+// a trusted contact, the emergency contact or who receives a gift (TG-130).
+// One rule for the web, the apps and the API schemas.
 // ============================================================
 
 /**
@@ -16,6 +16,7 @@ function toContactE164(raw: string): string | null {
   if (cleaned.startsWith('+53') || !/^\+[1-9]\d{7,14}$/.test(cleaned)) return null;
   // _normalize_cuban_phone (00487) ignores the "+" and would store these as Cuban
   // mobiles: +51234567 would become +5351234567, someone else's number.
+  // send-sms-otp refuses them too.
   if (/^\+[56]\d{7}$/.test(cleaned)) return null;
   return cleaned;
 }
@@ -27,4 +28,14 @@ export function isValidContactPhone(raw: string): boolean {
 /** E.164 as it is stored and texted. A number that is not valid comes back trimmed, unchanged. */
 export function normalizeContactPhone(raw: string): string {
   return toContactE164(raw) ?? raw.trim();
+}
+
+/** The text of a field that shows "+53" next to it: a pasted or autofilled number can bring its own. */
+export function withoutCubanCode(text: string): string {
+  return text.replace(/^\s*\+53\s*/, '');
+}
+
+/** Whether the number is being written with its own country code, so the "+53" next to the field has to go. */
+export function hasOwnCountryCode(text: string): boolean {
+  return text.trimStart().startsWith('+');
 }

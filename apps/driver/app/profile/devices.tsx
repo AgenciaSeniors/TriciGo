@@ -37,6 +37,7 @@ import { devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
 
@@ -127,18 +128,15 @@ export default function DriverDevicesScreen() {
       // Global scope: this is the one action where the user explicitly
       // asked to end sessions everywhere. The plain `signOut()` is
       // local-only by design.
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOutAllDevices();
       reset();
       resetDriver();
       resetNotifications();
       router.replace('/(auth)/login');
     } catch {
-      // Mirror profile.tsx doLogout: clear local state even if the remote
-      // sign-out request fails, so the session never lingers on device.
-      reset();
-      resetDriver();
-      resetNotifications();
-      router.replace('/(auth)/login');
+      // Supabase kept the session: keep its UI and recover notifications too.
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
     } finally {
       setSigningOut(false);
     }

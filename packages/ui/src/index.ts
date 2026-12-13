@@ -48,6 +48,8 @@ export type { IconButtonProps } from './IconButton';
 
 export { Avatar } from './Avatar';
 export type { AvatarProps } from './Avatar';
+export { Switch } from './Switch';
+export type { SwitchProps } from './Switch';
 
 export { ServiceTypeCard } from './ServiceTypeCard';
 export type { ServiceTypeCardProps } from './ServiceTypeCard';

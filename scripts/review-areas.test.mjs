@@ -248,6 +248,10 @@ describe('helper inheritance', () => {
 });
 
 describe('the real map', () => {
+  test('R2 driver recharge credit conversion is money on its own', () => {
+    assert.deepEqual(ids(['apps/driver/src/lib/rechargeCredit.ts']), ['money']);
+  });
+
   test('wallet code is money', () => {
     assert.deepEqual(ids(['packages/api/src/services/wallet.service.ts']), ['money']);
   });

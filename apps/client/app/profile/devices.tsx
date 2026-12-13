@@ -16,6 +16,7 @@ import { getErrorMessage, triggerHaptic, cubaTimeZone, devicePlatformLabel } fro
 import type { KnownDevice } from '@tricigo/api';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { getOrCreateDeviceId } from '@/lib/device';
@@ -132,10 +133,12 @@ export default function DevicesScreen() {
               // Global scope: this is the one action where the user
               // explicitly asked to end sessions everywhere. The plain
               // `signOut()` is local-only by design.
+              await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
               await authService.signOutAllDevices();
               // Auth guard handles redirect once the session is cleared.
               reset();
             } catch (err) {
+              restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
               setSigningOutAll(false);
               Alert.alert(
                 t('errors.generic_title', { defaultValue: 'Error' }),

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Clock, Ticket, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { promotionService, notificationService } from '@tricigo/api';
+import { promotionService, notificationService, PushBatchError } from '@tricigo/api';
 import type { Promotion, PromotionType } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { havanaLocalToUtcIso, utcIsoToHavanaLocal } from '@tricigo/utils/date';
@@ -396,9 +396,11 @@ export default function PromotionsAdminPage() {
     } catch (err) {
       showToast(
         'error',
-        err instanceof Error
-          ? err.message
-          : t('promotions.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
+        err instanceof PushBatchError
+          ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+          : err instanceof Error
+            ? err.message
+            : t('promotions.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
       );
     }
   };
