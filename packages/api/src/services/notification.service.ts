@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '../client';
+import { AppError } from '../errors';
 import type { AppNotification, NotificationType } from '@tricigo/types';
 import { realtimeStatusLogger } from './_realtime-status';
 import { realEmail, PUSH_DETAIL_MAX_LEN } from '@tricigo/utils';
@@ -15,18 +16,71 @@ async function activePushUserIds(): Promise<string[]> {
 
 /** Who a manual notice to a group writes to: every account of the group with a push token. */
 async function adminPushUserIds(group: AdminPushGroup): Promise<string[]> {
-  let query = getSupabaseClient()
-    .from('user_devices')
-    .select('user_id, users!inner(role)')
-    .not('push_token', 'is', null);
-  if (group === 'customers') {
-    query = query.eq('users.role', 'customer');
-  } else if (group === 'drivers') {
-    query = query.eq('users.role', 'driver');
+  const supabase = getSupabaseClient();
+  const ids = new Set<string>();
+  const pageSize = 1000;
+  let cursor: string | undefined;
+  for (;;) {
+    let query = supabase
+      .from('user_devices')
+      .select('id, user_id, users!inner(role)')
+      .not('push_token', 'is', null);
+    if (group === 'customers') {
+      query = query.eq('users.role', 'customer');
+    } else if (group === 'drivers') {
+      query = query.eq('users.role', 'driver');
+    }
+    if (cursor !== undefined) query = query.gt('id', cursor);
+    const { data, error } = await query.order('id').limit(pageSize);
+    if (error) throw error;
+    const page = data ?? [];
+    for (const row of page) ids.add(row.user_id as string);
+    if (page.length < pageSize) break;
+    cursor = page[page.length - 1]!.id;
   }
-  const { data, error } = await query;
-  if (error) throw error;
-  return [...new Set((data ?? []).map((d: Record<string, unknown>) => d.user_id as string))];
+  return [...ids];
+}
+
+/** A stopped send with results from earlier batches; repeating it can duplicate delivery. */
+export class PushBatchError extends Error {
+  constructor(
+    readonly sent: number,
+    readonly targeted: number,
+    readonly cause: unknown,
+  ) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(`Push send stopped after ${sent} confirmed deliveries to ${targeted} targets: ${reason}`);
+    this.name = 'PushBatchError';
+  }
+}
+
+/** Keep PostgREST's user_id IN filter below the URL limit, as send-campaign does. */
+async function sendPushInBatches(
+  userIds: string[],
+  payload: { title: string; body: string; category: string; data?: Record<string, unknown> },
+): Promise<{ sent: number; failed: number; logged: boolean }> {
+  const supabase = getSupabaseClient();
+  const batchSize = 300;
+  let sent = 0;
+  let failed = 0;
+  let logged = false;
+  for (let offset = 0; offset < userIds.length; offset += batchSize) {
+    try {
+      const { data, error } = await supabase.functions.invoke('send-push', {
+        body: { ...payload, user_ids: userIds.slice(offset, offset + batchSize) },
+      });
+      if (error) throw error;
+      const res = (data ?? {}) as { sent?: number; failed?: number; logged?: boolean };
+      sent += res.sent ?? 0;
+      failed += res.failed ?? 0;
+      logged ||= res.logged === true;
+    } catch (error) {
+      // Never retry: even the failed request may have delivered before losing its response.
+      if (offset === 0) throw error;
+      throw new PushBatchError(sent, userIds.length, error);
+    }
+  }
+  return { sent, failed, logged };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -636,30 +690,46 @@ export const notificationService = {
   },
 
   /**
-   * Send ride receipt email to customer (non-critical, fails silently).
+   * The "Email receipt" button (TG-3): asks the send-ride-receipt Edge Function to
+   * mail this ride's receipt to the signed-in user's proven address. An optional
+   * role selects the rider receipt or driver income statement; the server checks it. The function
+   * checks that the caller is the rider or the driver of a completed ride.
+   *
+   * Resolves only when the receipt went out. Otherwise throws an AppError whose
+   * code is the function's error code (`no_proven_email`, `rate_limited`,
+   * `ride_not_found`, `ride_not_finished`, `send_failed`, `unauthorized`,
+   * `internal`), or `network` when the function could not be reached.
+   * Use rideReceiptErrorReason() to pick the message.
    */
-  async sendRideReceipt(rideId: string, customerId: string): Promise<void> {
+  async sendRideReceipt(rideId: string, role?: 'driver' | 'rider'): Promise<void> {
+    const supabase = getSupabaseClient();
+    let result: Awaited<ReturnType<typeof supabase.functions.invoke>>;
     try {
-      const email = await this.getUserEmail(customerId);
-      if (!email) return;
-
-      const supabase = getSupabaseClient();
-      const { data: ride } = await supabase
-        .from('rides')
-        .select('*')
-        .eq('id', rideId)
-        .single();
-      if (!ride) return;
-
-      await this.sendEmail({
-        template: 'ride_receipt',
-        data: ride as Record<string, unknown>,
-        recipientEmail: email,
-        subject: 'Tu recibo de viaje TriciGo',
-        locale: 'es',
+      result = await supabase.functions.invoke('send-ride-receipt', {
+        body: { ride_id: rideId, ...(role !== undefined ? { role } : {}) },
       });
     } catch {
-      // Email is non-critical, fail silently
+      // supabase-js can reject with the fetch error itself when nothing answered.
+      throw new AppError('Ride receipt: the function could not be reached', 'network', 0);
+    }
+    const { data, error } = result;
+    if (error) {
+      const ctx = (error as { context?: Response } | null)?.context;
+      if (!ctx || typeof (ctx as Response).clone !== 'function') {
+        // FunctionsFetchError / FunctionsRelayError: no answer from the function.
+        throw new AppError('Ride receipt: the function could not be reached', 'network', 0);
+      }
+      let code = 'unknown';
+      try {
+        const body = (await ctx.clone().json()) as { error?: unknown } | null;
+        if (typeof body?.error === 'string') code = body.error;
+      } catch {
+        // not JSON
+      }
+      throw new AppError(`Ride receipt not sent: ${code}`, code, ctx.status || 500);
+    }
+    if ((data as { sent?: unknown } | null)?.sent !== true) {
+      throw new AppError('Ride receipt not sent', 'unknown', 500);
     }
   },
 
@@ -789,30 +859,23 @@ export const notificationService = {
     contentId?: string;
     deepLink?: string;
   }): Promise<{ targeted: number }> {
-    const supabase = getSupabaseClient();
-
     // 1. Resolve eligible user_ids (admin-only RPC)
     const ids = await activePushUserIds();
     if (ids.length === 0) {
       return { targeted: 0 };
     }
 
-    // 2. Forward to the existing send-push edge function. It already
-    //    handles Expo formatting, retries, and notification_log inserts.
-    const { error: pushError } = await supabase.functions.invoke('send-push', {
-      body: {
-        user_ids: ids,
-        title: opts.title,
-        body: opts.body,
-        category: opts.contentType,
-        data: {
-          deep_link: opts.deepLink ?? 'tricigo://home',
-          content_type: opts.contentType,
-          ...(opts.contentId ? { content_id: opts.contentId } : {}),
-        },
+    // 2. Deliver sequentially through send-push, which also persists the inbox.
+    await sendPushInBatches(ids, {
+      title: opts.title,
+      body: opts.body,
+      category: opts.contentType,
+      data: {
+        deep_link: opts.deepLink ?? 'tricigo://home',
+        content_type: opts.contentType,
+        ...(opts.contentId ? { content_id: opts.contentId } : {}),
       },
     });
-    if (pushError) throw pushError;
 
     return { targeted: ids.length };
   },
@@ -846,24 +909,17 @@ export const notificationService = {
   ): Promise<{ sent: number; failed: number; targeted: number }> {
     if (userIds.length === 0) return { sent: 0, failed: 0, targeted: 0 };
 
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase.functions.invoke('send-push', {
-      body: {
-        user_ids: userIds,
-        title: opts.title,
-        body: opts.body,
-        category: 'campaign',
-        data: {
-          deep_link: opts.deepLink ?? 'tricigo://home',
-          content_type: 'campaign',
-          ...(opts.contentId ? { content_id: opts.contentId } : {}),
-        },
+    const { sent, failed } = await sendPushInBatches(userIds, {
+      title: opts.title,
+      body: opts.body,
+      category: 'campaign',
+      data: {
+        deep_link: opts.deepLink ?? 'tricigo://home',
+        content_type: 'campaign',
+        ...(opts.contentId ? { content_id: opts.contentId } : {}),
       },
     });
-    if (error) throw error;
-
-    const res = (data ?? {}) as { sent?: number; failed?: number };
-    return { sent: res.sent ?? 0, failed: res.failed ?? 0, targeted: userIds.length };
+    return { sent, failed, targeted: userIds.length };
   },
 
   /**
@@ -900,40 +956,37 @@ export const notificationService = {
       userIds = await adminPushUserIds(target);
     }
 
-    let sent = 0;
-    let failed = 0;
-    if (userIds.length > 0) {
-      const { data, error } = await supabase.functions.invoke('send-push', {
-        body: {
-          user_ids: userIds,
+    const logSend = async (sent: number) => {
+      try {
+        const { error } = await supabase.from('notification_log').insert({
           title: opts.title,
           body: opts.body,
-          category: 'announcement',
-        },
+          target_type: targetType,
+          target_user_id: targetUserId,
+          sent_by: admin.id,
+          sent_count: sent,
+        });
+        if (error) throw error;
+      } catch (logError) {
+        // Delivery already happened; keep the send result even if history fails.
+        console.warn('[notification] sendAdminPush: failed to write notification_log:',
+          logError instanceof Error ? logError.message : (logError as { message?: string })?.message);
+      }
+    };
+
+    try {
+      const { sent, failed, logged } = await sendPushInBatches(userIds, {
+        title: opts.title,
+        body: opts.body,
+        category: 'announcement',
       });
-      if (error) throw error;
-      const res = (data ?? {}) as { sent?: number; failed?: number; logged?: boolean };
-      sent = res.sent ?? 0;
-      failed = res.failed ?? 0;
-      // 00673: for an operator send-push writes the history row itself (notification_log is
-      // admin-only to write).
-      if (res.logged) return { successCount: sent, errorCount: failed };
+      // 00673: for an operator send-push writes the history row itself.
+      if (!logged) await logSend(sent);
+      return { successCount: sent, errorCount: failed };
+    } catch (err) {
+      if (err instanceof PushBatchError) await logSend(err.sent);
+      throw err;
     }
-
-    const { error: logError } = await supabase.from('notification_log').insert({
-      title: opts.title,
-      body: opts.body,
-      target_type: targetType,
-      target_user_id: targetUserId,
-      sent_by: admin.id,
-      sent_count: sent,
-    });
-    if (logError) {
-      // Delivery already happened; a history-log failure shouldn't fail the send.
-      console.warn('[notification] sendAdminPush: failed to write notification_log:', logError.message);
-    }
-
-    return { successCount: sent, errorCount: failed };
   },
 
   /**
@@ -962,3 +1015,14 @@ export const notificationService = {
       .subscribe(realtimeStatusLogger('inbox'));
   },
 };
+
+/** Which message a failed receipt request deserves. */
+export type RideReceiptErrorReason = 'no_proven_email' | 'rate_limited' | 'failed';
+
+/** Maps an error thrown by notificationService.sendRideReceipt to the message to show. */
+export function rideReceiptErrorReason(err: unknown): RideReceiptErrorReason {
+  const code = err instanceof AppError ? err.code : null;
+  if (code === 'no_proven_email') return 'no_proven_email';
+  if (code === 'rate_limited') return 'rate_limited';
+  return 'failed';
+}

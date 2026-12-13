@@ -5,11 +5,13 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
-import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService } from '@tricigo/api';
+import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
+import type { RideReceiptErrorReason } from '@tricigo/api';
 import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
+import type { RideCancelExpectation, RideWithRedispatch } from '@tricigo/api/services/ride';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
 import { useSearchingRide } from '../../../hooks/useSearchingRide';
@@ -184,7 +186,7 @@ export default function TrackRidePage() {
     if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
-  const [ride, setRide] = useState<RideWithDriver | null>(null);
+  const [ride, setRide] = useState<RideWithRedispatch<RideWithDriver> | null>(null);
   const canInvite = !!userId && userId === ride?.customer_id && ride.status !== 'searching' && canInviteToSplit(ride);
   const splitRideId = userId && ride?.customer_id === userId && ride.status !== 'canceled'
     && (ride.is_split || canInvite || (ride.status === 'in_progress' && ride.payment_method === 'tricicoin'))
@@ -199,6 +201,7 @@ export default function TrackRidePage() {
   // What to tell the rider when sharing could not finish by itself.
   const [shareProblem, setShareProblem] = useState<{ url: string | null } | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelExpectation, setCancelExpectation] = useState<RideCancelExpectation | null>(null);
   // Moto Deportiva has a single pilot: after 2 minutes searching, offer a regular moto.
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [switchingToMoto, setSwitchingToMoto] = useState(false);
@@ -225,11 +228,17 @@ export default function TrackRidePage() {
   // with an unchanged position (lastSampleAt), and a fresh object identity per
   // render re-fired every effect depending on it (the ETA effect cancelled its
   // own in-flight route fetch every second and never resolved).
-  const driverLat = driverPos.position?.latitude;
-  const driverLng = driverPos.position?.longitude;
+  const positionAssignment = useRef({ driverId: ride?.driver_id, previousSample: null as number | null });
+  if (positionAssignment.current.driverId !== ride?.driver_id) {
+    positionAssignment.current = { driverId: ride?.driver_id, previousSample: driverPos.lastSampleAt };
+  }
+  const sampleMatchesDriver = positionAssignment.current.previousSample === null
+    || positionAssignment.current.previousSample !== driverPos.lastSampleAt;
+  const driverLat = sampleMatchesDriver ? driverPos.position?.latitude : undefined;
+  const driverLng = sampleMatchesDriver ? driverPos.position?.longitude : undefined;
   const driverLocation = useMemo(
-    () => (driverLat != null && driverLng != null ? { lat: driverLat, lng: driverLng } : null),
-    [driverLat, driverLng],
+    () => (driverActive && driverLat != null && driverLng != null ? { lat: driverLat, lng: driverLng } : null),
+    [driverActive, driverLat, driverLng],
   );
 
   // Unread in-app chat badge (parity con useUnreadChatCount móvil) — polls while
@@ -301,6 +310,7 @@ export default function TrackRidePage() {
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [receiptEmailed, setReceiptEmailed] = useState(false);
+  const [receiptEmailError, setReceiptEmailError] = useState<RideReceiptErrorReason | null>(null);
   const [showRatingReminder, setShowRatingReminder] = useState(false);
 
   const rideStatusRef = useRef(ride?.status);
@@ -325,7 +335,33 @@ export default function TrackRidePage() {
       // so the page self-heals when connectivity returns.
       if (data) {
         notFoundStreakRef.current = 0;
-        setRide(read.startedBeforeRevoke() ? (held) => keepShareToken(held, data) : data);
+        setRide((held) => {
+          const micros = (at?: string | null) => at ? Date.parse(at) * 1000
+            + Number((/\.(\d+)/.exec(at)?.[1] ?? '').padEnd(6, '0').slice(3, 6)) : NaN;
+          if (held) {
+            const previous = micros(held.updated_at); const incoming = micros(data.updated_at);
+            const release = data.status === 'searching' && held.status !== 'searching';
+            const changedDriver = held.driver_id !== data.driver_id;
+            const tupleChanged = changedDriver || held.status !== data.status
+              || (held.driver_redispatch_at ?? null) !== (data.driver_redispatch_at ?? null);
+            if (tupleChanged && Number.isFinite(previous) && incoming === previous) return held;
+            // Polling can miss searching when another driver accepts immediately.
+            const beforePickup = ['accepted', 'driver_en_route', 'arrived_at_pickup'];
+            const reassigned = changedDriver && !!held.driver_id && !!data.driver_id
+              && Number.isFinite(previous) && Number.isFinite(incoming) && incoming > previous
+              && beforePickup.includes(held.status) && beforePickup.includes(data.status);
+            const order = ['searching','accepted','driver_en_route','arrived_at_pickup','in_progress','arrived_at_destination','completed','canceled','disputed'];
+            if (!release && !reassigned && data.status !== 'canceled' && order.indexOf(data.status) < order.indexOf(held.status)) return held;
+            if (Number.isFinite(previous) && Number.isFinite(incoming) && incoming < previous) return held;
+            if ((release || (changedDriver && !!held.driver_id))
+              && !(Number.isFinite(previous) && Number.isFinite(incoming) && incoming > previous)) return held;
+            if (release && !['accepted', 'driver_en_route', 'arrived_at_pickup'].includes(held.status)) return held;
+            if (['completed', 'canceled', 'disputed'].includes(held.status) && data.status !== held.status
+              && !(held.status === 'completed' && data.status === 'disputed')) return held;
+          }
+          if (data.status === 'searching' && data.driver_id) return held;
+          return read.startedBeforeRevoke() ? keepShareToken(held, data) : data;
+        });
         setError(null);
       } else if (!rideStatusRef.current) {
         notFoundStreakRef.current += 1;
@@ -520,11 +556,13 @@ export default function TrackRidePage() {
   const handleEmailReceipt = async () => {
     if (!userId || sendingEmail) return;
     setSendingEmail(true);
+    setReceiptEmailError(null);
     try {
-      await notificationService.sendRideReceipt(rideId, userId);
+      await notificationService.sendRideReceipt(rideId);
       setReceiptEmailed(true);
-    } catch {
-      alert(t('track.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' }));
+    } catch (err) {
+      // TG-3: "Enviado" only when the receipt went out; otherwise say why, next to the button.
+      setReceiptEmailError(rideReceiptErrorReason(err));
     } finally {
       setSendingEmail(false);
     }
@@ -591,6 +629,29 @@ export default function TrackRidePage() {
     if (ride && !CANCELABLE_STATUSES.includes(ride.status)) setCancelOpen(false);
   }, [ride?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Polling cannot silently rebind an open confirmation to another assignment/search generation.
+  useEffect(() => {
+    if (cancelOpen && cancelExpectation && ride
+      && (ride.status !== cancelExpectation.status || ride.driver_id !== cancelExpectation.driver_id
+        || (ride.driver_redispatch_at ?? null) !== cancelExpectation.driver_redispatch_at)) setCancelOpen(false);
+  }, [cancelOpen, cancelExpectation, ride]);
+
+  useEffect(() => {
+    setDynamicEta(null);
+    etaReqIdRef.current += 1;
+    etaThrottleRef.current = 0;
+    etaTargetRef.current = null;
+    setTripRoute(null);
+    setDriverStuck(false);
+    lastMovePosRef.current = null;
+    lastMoveAtRef.current = Date.now();
+    setGpsCheckSaidNo(false);
+    setDismissedFinishRequests(new Set());
+    setAddStopOpen(false);
+    setShowStopMap(false);
+    setPendingStop(null);
+  }, [ride?.driver_id]);
+
   // Poll nearby vehicles during searching status
   useEffect(() => {
     if (ride?.status !== 'searching') {
@@ -643,7 +704,7 @@ export default function TrackRidePage() {
   const dropoffLatDep = typeof ride?.dropoff_location === 'object' ? ride.dropoff_location.latitude : 0;
   const dropoffLngDep = typeof ride?.dropoff_location === 'object' ? ride.dropoff_location.longitude : 0;
   useEffect(() => {
-    if (!rideStatus || !driverLocation || !driverActive) { setDynamicEta(null); return; }
+    if (!rideStatus || !driverLocation || !driverActive) { etaReqIdRef.current += 1; setDynamicEta(null); return; }
     const now = Date.now();
     const inProgress = rideStatus === 'in_progress';
     // A new target (the trip started) does not wait for the last one's turn.
@@ -957,6 +1018,10 @@ export default function TrackRidePage() {
             </div>
           )}
 
+          {ride.status === 'searching' && !ride.driver_id && ride.driver_redispatch_at && (
+            <div className="track-card" role="status">{t('rider:ride.driver_redispatch_notice')}</div>
+          )}
+
           {/* Moto Deportiva fallback: cancel (free while searching) and go back to
               /book with the same trip and the regular moto preselected. */}
           {ride.status === 'searching' && userId === ride.customer_id && shouldOfferMotoFallback({
@@ -980,9 +1045,16 @@ export default function TrackRidePage() {
                 onClick={async () => {
                   setSwitchingToMoto(true);
                   try {
-                    const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback');
+                    const canceled = await rideService.cancelRide(rideId, userId ?? undefined, 'moto_deportiva_fallback', {
+                      status: ride.status, driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null,
+                    });
                     trackRideCanceled(rideId, 'moto_deportiva_fallback', canceled?.ratingImpact);
                   } catch (err) {
+                    if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
+                      setSwitchingToMoto(false);
+                      await fetchRide();
+                      return;
+                    }
                     // Already closed server-side is fine; any other failure keeps the
                     // rider here (the ride may still be searching) and says so.
                     if ((err as { code?: string } | null)?.code !== 'RIDE_ALREADY_CLOSED') {
@@ -1548,6 +1620,15 @@ export default function TrackRidePage() {
                     : <><IconMail /> {sendingEmail ? t('track.receipt_sending', { defaultValue: 'Enviando...' }) : t('track.receipt_email', { defaultValue: 'Enviar por email' })}</>}
                 </button>
               </div>
+{receiptEmailError && (
+                    <p role="alert" data-testid="receipt-email-error" style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: 'var(--error)' }}>
+                      {receiptEmailError === 'no_proven_email'
+                        ? t('track.receipt_email_no_proven', { defaultValue: 'Confirma tu correo para recibir el recibo.' })
+                        : receiptEmailError === 'rate_limited'
+                          ? t('track.receipt_email_rate_limited', { defaultValue: 'Ya pediste varios recibos. Espera un rato y vuelve a intentarlo.' })
+                          : t('track.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' })}
+                    </p>
+                  )}
             </div>
           )}
 
@@ -1598,7 +1679,11 @@ export default function TrackRidePage() {
               {CANCELABLE_STATUSES.includes(ride.status) && (
                 <button
                   className="track-action-btn track-action-btn--cancel"
-                  onClick={() => setCancelOpen(true)}
+                  onClick={() => {
+                    setCancelExpectation({ status: ride.status, driver_id: ride.driver_id,
+                      driver_redispatch_at: ride.driver_redispatch_at ?? null });
+                    setCancelOpen(true);
+                  }}
                 >
                   {t('rider:ride.cancel_ride')}
                 </button>
@@ -1744,11 +1829,13 @@ export default function TrackRidePage() {
         </TrackPanel>
       </div>
 
-      {cancelOpen && (
+      {cancelOpen && cancelExpectation && (
         <CancelRideDialog
           rideId={ride.id}
           userId={userId}
-          status={ride.status}
+          status={cancelExpectation.status}
+          expected={cancelExpectation}
+          onVersionChanged={() => { setCancelOpen(false); void fetchRide(); }}
           onClose={() => setCancelOpen(false)}
           onCanceled={() => { setCancelOpen(false); fetchRide(); }}
         />

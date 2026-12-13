@@ -1212,6 +1212,10 @@
     "email_placeholder": "exemplo@email.com"
   },
   "offline_banner": {
+    "reconnecting": "Sem conexão · reconectando",
+    "reconnecting_pending_one": "Sem conexão · reconectando · {{count}} pendente",
+    "reconnecting_pending_many": "Sem conexão · reconectando · {{count}} pendentes",
+    "reconnecting_pending_other": "Sem conexão · reconectando · {{count}} pendentes",
     "syncing_action": "Sincronizando {{current}}/{{total}}: {{action}}...",
     "offline_pending_one": "Sem conexão · {{count}} pendente",
     "offline_pending_many": "Sem conexão · {{count}} pendentes",
