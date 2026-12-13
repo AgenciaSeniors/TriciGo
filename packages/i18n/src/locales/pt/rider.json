@@ -32,6 +32,8 @@
     "no_vehicle_fits": "Nenhum veículo pode levar este pacote. Revise o peso ou a categoria.",
     "package_category": "Categoria",
     "price_by_vehicle": "Conforme o veículo",
+    "choose_vehicle_cta": "Escolha o veículo da entrega",
+    "recipient_phone_a11y": "Telefone do destinatário",
     "recipient_name": "Destinatário",
     "recipient_name_placeholder": "Nome",
     "category_documents": "Documentos",
@@ -86,6 +88,7 @@
     "location_denied_title": "Ative sua localização para encontrar viagens",
     "balance_label": "Saldo disponível",
     "balance_last_known": "Último saldo conhecido. Não conseguimos atualizá-lo.",
+    "balance_last_known_at": "Último saldo conhecido às {{time}}.",
     "balance_unavailable": "Sem dados de saldo. Verifique sua conexão.",
     "where_to_cuban": "Para onde vamos hoje?",
     "search_placeholder_cuban": "Buscar endereço ou lugar…",
@@ -122,6 +125,7 @@
     "min": "min",
     "have_promo_code": "Tem um código?",
     "retry_estimate": "Tentar novamente",
+    "updating_fare": "Atualizando tarifa…",
     "optional": "opcional",
     "more_options": "Mais opções",
     "fewer_options": "Menos opções",
@@ -239,6 +243,17 @@
     "share_ride_active_many": "{{count}} assentos livres · −{{pct}}%",
     "share_ride_active_other": "{{count}} assentos livres · −{{pct}}%",
     "share_ride_desc": "O motorista pode pegar pessoas nos assentos livres e você paga menos",
+    "share_ride_desc_amount": "O motorista pode buscar outras pessoas nos assentos livres. Você paga {{amount}} a menos.",
+    "stops_surcharge_one": "+{{amount}} pela parada",
+    "stops_surcharge_many": "+{{amount}} pelas paradas",
+    "stops_surcharge_other": "+{{amount}} pelas paradas",
+    "share_ride_saving_one": "{{count}} assento livre: você paga {{amount}} a menos",
+    "share_ride_saving_many": "{{count}} assentos livres: você paga {{amount}} a menos",
+    "share_ride_saving_other": "{{count}} assentos livres: você paga {{amount}} a menos",
+    "payment_cash_hint": "Ao motorista",
+    "payment_balance": "Saldo: {{amount}}",
+    "payment_mixed_hint": "TriciCoin + dinheiro",
+    "promo_applied_line": "Código {{code}}: −{{amount}}",
     "share_ride_seats_q": "Quantos vão com você?",
     "share_discount": "Compartilhar viagem",
     "select_locations": "Selecione a origem e o destino",
@@ -273,6 +288,7 @@
     "location_off_title": "Localização desativada",
     "location_off_body": "Ative a permissão de localização para centralizar o mapa onde você está.",
     "request": "Solicitar viagem",
+    "request_offline": "Você precisa de conexão para solicitar uma viagem.",
     "searching_driver": "Buscando motorista...",
     "search_expired_title": "Nenhum motorista encontrado",
     "search_expired_msg": "Ninguém aceitou sua viagem desta vez. Você pode pedir novamente.",
@@ -703,6 +719,9 @@
     "rating_required_title": "Escolha uma avaliação",
     "receipt_and_share": "Recibo e compartilhamento",
     "receipt_email_failed": "Não foi possível enviar o recibo",
+    "receipt_email_try_again": "Tente de novo em um momento.",
+    "receipt_email_rate_limited": "Espere um pouco e tente de novo.",
+    "receipt_email_no_proven": "Confirme seu e-mail para receber o recibo.",
     "receipt_emailed": "Recibo enviado para seu e-mail",
     "receipt_error": "Não foi possível gerar o recibo",
     "receipt_error_subtitle": "Tente de novo em um momento.",
@@ -862,7 +881,7 @@
   },
 
   "service_desc": {
-    "triciclo_basico": "Econômico",
+    "triciclo_basico": "Até 3 pessoas",
     "moto_standard": "Rápido",
     "moto_deportiva": "Exclusiva",
     "auto_standard": "Confortável",
@@ -1294,8 +1313,7 @@
     "ride_not_found": "Viagem não encontrada"
   },
   "auth": {
-    "phone_placeholder_local": "5XXXXXXX ou 6XXXXXXX",
-    "resend_code_countdown": "Reenviar código ({{seconds}}s)"
+    "phone_placeholder_local": "5XXXXXXX ou 6XXXXXXX"
   },
   "block": {
     "this_user_in_sentence": "este usuário"
