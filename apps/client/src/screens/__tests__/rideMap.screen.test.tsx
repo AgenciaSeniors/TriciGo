@@ -49,6 +49,8 @@ import { RideMapView } from '@/components/RideMapView';
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
 const HOTEL_NACIONAL = { latitude: 23.1428, longitude: -82.3829 };
 const COPPELIA = { latitude: 23.139, longitude: -82.3826 };
+// North of the whole trip, so a frame that holds it has it as its top edge.
+const MALECON = { latitude: 23.1465, longitude: -82.365 };
 const route = (...extra: Array<{ latitude: number; longitude: number }>) => [CAPITOLIO, ...extra, HOTEL_NACIONAL];
 
 const camera = () => mapbox.cameras.at(-1) as Camera;
@@ -109,6 +111,34 @@ describe('what the camera frames', () => {
     expect(camera().bounds?.sw[0]).toBe(COPPELIA.longitude);
   });
 
+  // TG-106: a stop is part of the trip. Adding or removing one frames the trip again.
+  it('a stop added to the trip is framed, and the trip again once it is removed', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    const before = camera().bounds;
+    expect(before?.ne[1]).toBe(HOTEL_NACIONAL.latitude);
+    await setProps({ waypointLocations: [MALECON] });
+    expect(camera().bounds?.ne[1]).toBe(MALECON.latitude);
+    await setProps({ waypointLocations: [] });
+    expect(camera().bounds).toEqual(before);
+  });
+
+  it('a new route, or a new list with the same stops, does not move the camera (BUG-286)', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, waypointLocations: [MALECON] });
+    const before = camera().bounds;
+    expect(before?.ne[1]).toBe(MALECON.latitude);
+    await setProps({ waypointLocations: [{ ...MALECON }], routeCoordinates: route(MALECON, { latitude: 23.2, longitude: -82.4 }) });
+    expect(camera().bounds).toEqual(before);
+  });
+
+  it('a stop added after the follow ended does not send the camera to the whole trip', async () => {
+    const trip = { pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, driverLocation: COPPELIA, rideStatus: 'in_progress' };
+    await renderMap(trip);
+    expect(camera().centerCoordinate).toBeTruthy();
+    await setProps({ driverLocation: null, rideStatus: 'arrived_at_destination' });
+    await setProps({ driverLocation: null, rideStatus: 'arrived_at_destination', waypointLocations: [MALECON] });
+    expect(camera().bounds).toBeUndefined();
+  });
+
   it('during the trip the camera follows the driver, and a finger on the map does not send it to the whole trip', async () => {
     await renderMap({
       pickupLocation: CAPITOLIO,
@@ -160,6 +190,9 @@ describe('what the camera frames', () => {
       expect(onDropoffDragEnd).toHaveBeenCalledWith(COPPELIA.longitude, COPPELIA.latitude);
       await setProps({ dropoffLocation: COPPELIA });
       expect(camera().bounds).toBeUndefined();
+      // TG-106: a stop added afterwards is framed, with the pin where the finger left it.
+      await setProps({ dropoffLocation: COPPELIA, waypointLocations: [MALECON] });
+      expect(camera().bounds?.ne[1]).toBe(MALECON.latitude);
     } finally {
       vi.useRealTimers();
     }

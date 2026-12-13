@@ -701,6 +701,17 @@ function RideMapViewInner({
         .join('|') ?? '',
     [routeCoordinates],
   );
+  // TG-106: the stops are part of the trip the camera frames. Keyed by their
+  // coordinates, so a new array with the same stops (each render) or a new
+  // route (BUG-286) does not move the camera; adding or removing a stop does.
+  const stopsKey = useMemo(
+    () =>
+      waypointLocations
+        ?.filter(isFinitePoint)
+        .map((c) => `${c.latitude.toFixed(5)},${c.longitude.toFixed(5)}`)
+        .join('|') ?? '',
+    [waypointLocations],
+  );
   const driverRouteKey = useMemo(
     () =>
       driverToPickupRoute
@@ -731,7 +742,8 @@ function RideMapViewInner({
       if (pickupLocation) allCoords.push(toCoord(pickupLocation));
       if (dropoffLocation) allCoords.push(toCoord(dropoffLocation));
     }
-    waypointLocations?.forEach((wp) => allCoords.push(toCoord(wp)));
+    // Only finite stops, like the route (TG-82): a stop without its point is not framed.
+    waypointLocations?.filter(isFinitePoint).forEach((wp) => allCoords.push(toCoord(wp)));
     // BUG-284 — searching drivers used to be added to bounds so the rider
     // could see incoming offers, but when a matched driver lived 500 m+
     // away the camera zoomed all the way out to fit them ("el client se
@@ -741,7 +753,7 @@ function RideMapViewInner({
     // route polyline before in_progress).
     return computeBounds(allCoords);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, routeKey, isAcceptAnimating]);
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, routeKey, stopsKey, isAcceptAnimating]);
 
   // BUG-229 + BUG-286: only push bounds to Mapbox Camera when something
   // MEANINGFUL changes — i.e. the RIDE itself (pickup/dropoff) changed.
@@ -765,8 +777,12 @@ function RideMapViewInner({
   // builds the map after that, so the ride detail never framed the trip. Mapbox
   // only moves when the values change, so the rider can still pan.
   const rideKey = `${pickupLat ?? ''},${pickupLng ?? ''}|${dropoffLat ?? ''},${dropoffLng ?? ''}`;
-  // The ride a dropped pin produced: the map is already where the finger left it.
-  const droppedRideKey = useRef('');
+  // TG-106: what the booking frames is the ride and its stops. Only the ride
+  // decides the follow below; a stop added after it does not move the camera.
+  const fitKey = `${rideKey}#${stopsKey}`;
+  // The trip a dropped pin produced: the map is already where the finger left it.
+  // A stop added afterwards changes the key, so that one is framed.
+  const droppedFitKey = useRef('');
   const hasBounds = bounds !== null;
   // TG-106: the padding in use. Updated during render from the asked one, which
   // is idempotent for the same inputs.
@@ -775,7 +791,7 @@ function RideMapViewInner({
   const padTop = fitPaddingRef.current.top;
   const padBottom = fitPaddingRef.current.bottom;
   const boundsCamera = useMemo(() => {
-    if (!bounds || rideKey === droppedRideKey.current) return null;
+    if (!bounds || fitKey === droppedFitKey.current) return null;
     return {
       bounds: {
         ne: bounds.ne,
@@ -793,10 +809,10 @@ function RideMapViewInner({
       // pinch. computeBounds keeps a tiny box from going to building level.
       animationDuration: 500,
     };
-    // `bounds` also changes with every live route (BUG-286); only the ride counts,
-    // and the free band the booking gives it (TG-106).
+    // `bounds` also changes with every live route (BUG-286); only the ride and its
+    // stops count, and the free band the booking gives it (TG-106).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rideKey, hasBounds, padTop, padBottom]);
+  }, [fitKey, hasBounds, padTop, padBottom]);
 
   // A marker was dropped. The camera re-fits bounds whenever the
   // pickup+dropoff key changes, so record the key the parent's update will
@@ -808,13 +824,13 @@ function RideMapViewInner({
     if (!Array.isArray(coords)) return;
     const [lng, lat] = coords as [number, number];
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
-    droppedRideKey.current = target === 'pickup'
+    droppedFitKey.current = (target === 'pickup'
       ? `${lat},${lng}|${dropoffLat ?? ''},${dropoffLng ?? ''}`
-      : `${pickupLat ?? ''},${pickupLng ?? ''}|${lat},${lng}`;
+      : `${pickupLat ?? ''},${pickupLng ?? ''}|${lat},${lng}`) + `#${stopsKey}`;
     if (target === 'dropoff') lastDragCoordRef.current = { latitude: lat, longitude: lng };
     void triggerHaptic('light');
     (target === 'pickup' ? onPickupDragEnd : onDropoffDragEnd)?.(lng, lat);
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, onPickupDragEnd, onDropoffDragEnd]);
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, stopsKey, onPickupDragEnd, onDropoffDragEnd]);
 
   // ─── BUG-267 v3: Uber-style camera follow ──────────────────────────────
   // When the ride is between `accepted` and `in_progress` we keep the
