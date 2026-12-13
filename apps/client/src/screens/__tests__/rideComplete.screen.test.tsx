@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, queryAllButtons, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
@@ -144,4 +144,39 @@ describe('end of the ride', () => {
     expect(content.contains(done)).toBe(true);
     expect(getComputedStyle(content).paddingBottom).toBe(`${HOME_INDICATOR + RIDE_PANEL_END_MARGIN}px`);
   });
+});
+
+/** The closest ancestor that scrolls (react-native-web's ScrollView), or null. */
+function scrollingAncestor(el: HTMLElement): HTMLElement | null {
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    const { overflowY, overflow } = window.getComputedStyle(node);
+    if (['auto', 'scroll'].includes(overflowY) || ['auto', 'scroll'].includes(overflow)) return node;
+  }
+  return null;
+}
+
+// TG-107: the comment box that opens after the stars pushed "Listo" below the bottom edge, and
+// "Omitir" sat next to it with the same weight, doing the same thing.
+describe('the way out of the end of the ride', () => {
+  it('keeps the main button out of the scrolled list, and "Omitir" only once there are stars', async () => {
+    useRideStore.getState().setRideWithDriver({
+      ...COMPLETED_RIDE, driver_user_id: '66666666-6666-4666-8666-666666666666', driver_name: 'QA Moto',
+    } as never);
+    await renderScreen(HomeScreen);
+    const done = await waitFor(() => getButton('Listo'));
+    expect(scrollingAncestor(done)).toBeNull();
+    const skip = tr('ride.skip_rating', { ns: 'rider' });
+    expect(queryAllButtons(skip)).toHaveLength(0);
+
+    const fourStars = '[aria-label="4 estrellas"]';
+    await waitFor(() => expect(document.querySelector(fourStars)).not.toBeNull(), 8000);
+    await press(document.querySelector(fourStars) as HTMLElement);
+
+    const submit = getButton(tr('ride.submit_review', { ns: 'rider' }));
+    expect(scrollingAncestor(submit)).toBeNull();
+    const skipButton = getButton(skip);
+    expect(scrollingAncestor(skipButton)).toBeNull();
+    // Under the main button, not next to it.
+    expect(submit.compareDocumentPosition(skipButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }, 20_000);
 });

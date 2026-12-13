@@ -51,6 +51,7 @@ import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
 import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
+import { arrivedFarFromPin, destinationArrivalBodyKey, destinationArrivalTitleKey } from '@/lib/arrivalCopy';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
@@ -72,6 +73,7 @@ export function RideActiveView() {
 
   // QA R9-05: a delivery's sender is usually not in the car, so the trip copy is wrong for them.
   const isDelivery = useRideStore((s) => isDeliveryRide(s.activeRide));
+  const farFromPin = useRideStore((s) => arrivedFarFromPin(s.activeRide));
 
   const RIDE_STEPS = [
     { key: 'accepted', label: t('ride.status_accepted') },
@@ -452,6 +454,9 @@ export function RideActiveView() {
   // came from and checks it every second, so a driver who goes offline mid-ride trips
   // the banner even if nothing else redraws this screen.
   const positionIsStale = driverPosState.isStale;
+  // TG-107: no arrival figure next to "Posición desactualizada". It was worked out from the
+  // last position the server had, and "Llega en ~7 min" under the stale notice read as live.
+  const shownEtaMinutes = positionIsStale ? null : displayEtaMinutes;
 
   // `waypoints` state is declared earlier (near the useRoutePolyline
   // call) so the route hook sees them. Only the add-stop UI state
@@ -1042,8 +1047,9 @@ export function RideActiveView() {
     driver_en_route: t('ride.driver_arriving'),
     arrived_at_pickup: t('ride.driver_arrived'),
     in_progress: t(rideCopyKey('ride.in_progress', isDelivery)),
-    arrived_at_destination: t(rideCopyKey('ride.arrived_at_destination_title', isDelivery), { defaultValue: "You've arrived" }),
+    arrived_at_destination: t(destinationArrivalTitleKey(isDelivery, farFromPin), { defaultValue: "You've arrived" }),
   };
+  const arrivalBodyKey = destinationArrivalBodyKey(isDelivery, farFromPin);
 
   return (
     <View className="flex-1 pt-4">
@@ -1225,7 +1231,7 @@ export function RideActiveView() {
           // under way you ARE in that vehicle, and a bubble over it saying
           // "arrives in 12 min" is nonsense — which is why the ETA card
           // below hides itself in the same states.
-          driverEtaMinutes={tripProgress.isActive ? null : displayEtaMinutes}
+          driverEtaMinutes={tripProgress.isActive ? null : shownEtaMinutes}
           // The share of the drawn line behind the driver, not of the trip:
           // the live line starts at the driver (#1390 review).
           routeProgress={tripProgress.isActive ? tripProgress.routeTravelledFraction : null}
@@ -1277,7 +1283,7 @@ export function RideActiveView() {
             type="pickup"
             driverName={rideWithDriver?.driver_name}
             serviceType={activeRide.service_type}
-            etaMinutes={displayEtaMinutes ?? 2}
+            etaMinutes={shownEtaMinutes}
             onDismiss={proximityAlert.dismissPickupBanner}
           />
         )}
@@ -1285,7 +1291,7 @@ export function RideActiveView() {
           <ProximityBanner
             type="dropoff"
             isDelivery={isDelivery}
-            etaMinutes={displayEtaMinutes ?? 2}
+            etaMinutes={shownEtaMinutes}
             onDismiss={proximityAlert.dismissDropoffBanner}
           />
         )}
@@ -1477,26 +1483,32 @@ export function RideActiveView() {
       >
         {statusMessage[activeRide.status] ?? activeRide.status}
       </Text>
+      {arrivalBodyKey && (
+        <Text variant="bodySmall" color="secondary" className="text-center mb-3 px-4" testID="arrived-far-body">
+          {t(arrivalBodyKey)}
+        </Text>
+      )}
       </View>
 
-      {/* Trip Progress Bar — shown during in_progress and arrived_at_destination */}
-      {tripProgress.isActive && (
+      {/* Trip Progress Bar — shown during in_progress and arrived_at_destination. Not after
+          an arrival marked away from the pin: "100 %" and "0.0 km restantes" were false (TG-107). */}
+      {tripProgress.isActive && !farFromPin && (
         <View className="mb-4">
           <TripProgressBar
             progressPercent={tripProgress.progressPercent}
             distanceRemainingKm={tripProgress.distanceRemainingKm ?? ''}
-            etaMinutes={tripProgress.etaMinutes}
-            arrivalTime={tripProgress.arrivalTime}
+            etaMinutes={positionIsStale ? null : tripProgress.etaMinutes}
+            arrivalTime={positionIsStale ? null : tripProgress.arrivalTime}
             isCalculating={isCalculating}
             distanceLabel={tripProgress.distanceRemainingKm != null
               ? t('ride.trip_progress_remaining', { distance: tripProgress.distanceRemainingKm, defaultValue: '{{distance}} km restantes' })
               : t('ride.eta_calculating')}
-            etaLabel={tripProgress.etaMinutes != null
+            etaLabel={tripProgress.etaMinutes != null && !positionIsStale
               ? (tripProgress.etaMinutes === 0
                 ? t('ride.arriving', { defaultValue: 'Llegando' })
-                : t('ride.trip_progress_eta', { minutes: tripProgress.etaMinutes, defaultValue: '~{{minutes}} min' }))
+                : t('ride.trip_progress_eta', { minutes: tripProgress.etaMinutes, defaultValue: 'Quedan ~{{minutes}} min' }))
               : undefined}
-            arrivalLabel={tripProgress.arrivalTime != null ? t(rideCopyKey('ride.trip_progress_arrival', isDelivery), { time: tripProgress.arrivalTime, defaultValue: 'Llegas ~{{time}}' }) : undefined}
+            arrivalLabel={tripProgress.arrivalTime != null && !positionIsStale ? t(rideCopyKey('ride.trip_progress_arrival', isDelivery), { time: tripProgress.arrivalTime, defaultValue: 'Llegas ~{{time}}' }) : undefined}
             stopsLabel={activeRide.status === 'in_progress' && pendingWaypointPoints.length > 0
               ? t('ride.trip_progress_stops_included', { count: pendingWaypointPoints.length })
               : undefined}
@@ -1505,7 +1517,7 @@ export function RideActiveView() {
       )}
 
       {/* ETA Badge — pre-pickup statuses (accepted, driver_en_route, arrived_at_pickup) */}
-      {!tripProgress.isActive && displayEtaMinutes !== null && (
+      {!tripProgress.isActive && shownEtaMinutes !== null && (
         <View className="items-center mb-4">
           <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
             <ETABadge
@@ -1515,13 +1527,13 @@ export function RideActiveView() {
                   : activeRide.status === 'driver_en_route' && driverPosition && activeRide.pickup_location
                     ? t('ride.distance_eta_clock', {
                         distance: displayDistanceKm !== null ? displayDistanceKm.toFixed(1) : (haversineDistance(driverPosition, activeRide.pickup_location) / 1000).toFixed(1),
-                        eta: displayEtaMinutes,
-                        time: formatArrivalTime(displayEtaMinutes),
+                        eta: shownEtaMinutes,
+                        time: formatArrivalTime(shownEtaMinutes),
                       })
-                    : t('ride.eta_driver_arriving', { minutes: displayEtaMinutes })
+                    : t('ride.eta_driver_arriving', { minutes: shownEtaMinutes })
               }
               isCalculating={isCalculating}
-              urgent={displayEtaMinutes > 0 && displayEtaMinutes <= 3}
+              urgent={shownEtaMinutes > 0 && shownEtaMinutes <= 3}
               /* variant defaults to 'auto' — follows the OS theme so the
                  pill stays readable on dark mode (was a cream pill with
                  near-invisible text under the status stepper). */
@@ -1535,6 +1547,7 @@ export function RideActiveView() {
         <ArrivalBanner
           type="destination_arrival"
           isDelivery={isDelivery}
+          farFromPin={farFromPin}
           onDismiss={() => setShowDestinationBanner(false)}
         />
       )}
@@ -1550,8 +1563,10 @@ export function RideActiveView() {
           <DriverCard
             driverName={rideWithDriver.driver_name}
             driverAvatarUrl={rideWithDriver.driver_avatar_url}
-            driverRating={driverExpanded ? rideWithDriver.driver_rating : null}
-            driverTotalRides={driverExpanded ? rideWithDriver.driver_total_rides : null}
+            // TG-107: the stars and rides count stay in view during the ride; they
+            // only appeared after "Ver más" and on the end-of-ride screen.
+            driverRating={rideWithDriver.driver_rating}
+            driverTotalRides={rideWithDriver.driver_total_rides}
             vehicleMake={rideWithDriver.vehicle_make}
             vehicleModel={rideWithDriver.vehicle_model}
             vehicleColor={rideWithDriver.vehicle_color}
@@ -1598,7 +1613,7 @@ export function RideActiveView() {
           opacity: isSharing ? 0.6 : 1,
         }}
         accessibilityRole="button"
-        accessibilityLabel={t('ride.share_trip')}
+        accessibilityLabel={t(rideCopyKey('ride.share_trip', isDelivery))}
       >
         <Ionicons name="share-outline" size={18} color={isDark ? '#93C5FD' : '#3B82F6'} />
         <Text style={{
@@ -1607,7 +1622,7 @@ export function RideActiveView() {
           fontWeight: '600',
           marginLeft: 8,
         }}>
-          {t('ride.share_trip')}
+          {t(rideCopyKey('ride.share_trip', isDelivery))}
         </Text>
       </Pressable>
 
@@ -1648,6 +1663,39 @@ export function RideActiveView() {
         />
       </Card>
 
+      {/* TG-107: what goes and to whom, for the whole delivery. The recipient used to show
+          only inside the code card below, and the package never. */}
+      {isCargoActive && deliveryDetails && (deliveryDetails.package_description?.trim() || deliveryDetails.recipient_name?.trim()) && (
+        <Card variant="outlined" padding="md" className="mb-4" testID="delivery-package-card">
+          <View className="flex-row items-center mb-2">
+            <Ionicons name="cube-outline" size={18} color="#FF4D00" />
+            <Text variant="label" className="ml-2">
+              {t('delivery_trip.package_card_title', { defaultValue: 'Tu envío' })}
+            </Text>
+          </View>
+          {deliveryDetails.package_description?.trim() ? (
+            <View className="flex-row justify-between" style={{ gap: 12 }}>
+              <Text variant="caption" color="secondary">
+                {t('delivery_trip.package', { defaultValue: 'Paquete' })}
+              </Text>
+              <Text variant="caption" className="font-semibold" style={{ flexShrink: 1, textAlign: 'right' }} numberOfLines={2}>
+                {deliveryDetails.package_description.trim()}
+              </Text>
+            </View>
+          ) : null}
+          {deliveryDetails.recipient_name?.trim() ? (
+            <View className="flex-row justify-between mt-1" style={{ gap: 12 }}>
+              <Text variant="caption" color="secondary">
+                {t('delivery.recipient', { defaultValue: 'Destinatario' })}
+              </Text>
+              <Text variant="caption" className="font-semibold" style={{ flexShrink: 1, textAlign: 'right' }} numberOfLines={1}>
+                {deliveryDetails.recipient_name.trim()}
+              </Text>
+            </View>
+          ) : null}
+        </Card>
+      )}
+
       {/* Delivery OTP — cargo rides: the customer shares this 4-digit code
           with the recipient; the driver asks for it at drop-off. Mirrors
           app/ride/[id].tsx so the code is reachable from the active view too. */}
@@ -1685,17 +1733,6 @@ export function RideActiveView() {
               size="lg"
               fullWidth
             />
-          )}
-          {deliveryDetails.recipient_name && (
-            <View
-              className="flex-row justify-between mt-3 pt-3 border-t"
-              style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)' }}
-            >
-              <Text variant="caption" color="secondary">
-                {t('delivery.recipient', { defaultValue: 'Destinatario' })}
-              </Text>
-              <Text variant="caption" className="font-semibold">{deliveryDetails.recipient_name}</Text>
-            </View>
           )}
         </Card>
       )}
@@ -1865,7 +1902,7 @@ export function RideActiveView() {
       {canCancel && (
         <>
           <Button
-            title={t('ride.cancel_ride')}
+            title={t(rideCopyKey('ride.cancel_ride', isDelivery))}
             variant="outline"
             size="lg"
             fullWidth

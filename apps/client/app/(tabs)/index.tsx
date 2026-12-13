@@ -86,6 +86,8 @@ import { useRiderLocationSharing } from '@/hooks/useRiderLocationSharing';
 import { useSearchingDrivers } from '@/hooks/useSearchingDrivers';
 import { useRideOfferStats } from '@/hooks/useRideOfferStats';
 import { useSearchElapsedSeconds } from '@/hooks/useSearchElapsed';
+import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
+import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { searchMessagePhase } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
@@ -2143,8 +2145,9 @@ function NativeHomeScreen() {
   // own scrolling internally for the post-map content, so we disable
   // the outer Screen scroll for that flow only.
   if (flowStep !== 'idle') {
-    // SearchingView scrolls on its own so its cancel button stays in view.
-    const enableScroll = flowStep !== 'active' && flowStep !== 'searching';
+    // SearchingView and RideCompleteView scroll on their own so their last button stays
+    // in view (TG-70, TG-107).
+    const enableScroll = flowStep !== 'active' && flowStep !== 'searching' && flowStep !== 'completed';
     const edges = rideFlowScreenEdges(flowStep);
     const screenEdges = online ? edges : (edges ?? ['top', 'left', 'right', 'bottom']).filter((edge) => edge !== 'top');
     return (
@@ -5947,6 +5950,10 @@ function SearchingView() {
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
   );
+  // TG-107: a delivery searched like a ride ("Buscando conductor cercano…", last step
+  // "En viaje", "Cancelar viaje") and never showed what goes or to whom.
+  const isDelivery = isDeliveryRide(activeRide);
+  const deliveryDetails = useRideDeliveryDetails(activeRide);
 
   // ── Interactive searching: real-time driver presence ──
   const {
@@ -6184,8 +6191,8 @@ function SearchingView() {
     { key: 'searching', label: t('ride.step_searching', { defaultValue: 'Buscando' }) },
     { key: 'accepted', label: t('ride.status_accepted') },
     { key: 'driver_en_route', label: t('ride.status_driver_en_route') },
-    { key: 'in_progress', label: t('ride.status_in_progress') },
-  ], [t]);
+    { key: 'in_progress', label: t(rideCopyKey('ride.status_in_progress', isDelivery)) },
+  ], [t, isDelivery]);
 
   // QA R2-01: on a 360x800 dp phone "Cancelar viaje" ended up under the
   // bottom edge, below a map and two cards. The cancel button now sits outside
@@ -6275,6 +6282,9 @@ function SearchingView() {
             fareOriginalDisplay={fareOriginalDisplay}
             etaLabel={etaLabel}
             serviceTypeLabel={serviceTypeLabel}
+            isDelivery={isDelivery}
+            packageLabel={deliveryDetails?.package_description?.trim() || null}
+            recipientName={deliveryDetails?.recipient_name?.trim() || null}
           />
         );
       })()}
@@ -6334,7 +6344,7 @@ function SearchingView() {
           )}
           {wait.hint === 'still_searching' && (
             <Text variant="caption" color="tertiary" className="mb-4 text-center">
-              {t('home.still_searching_hint', { defaultValue: 'Seguimos buscando. Puedes cancelar si lo necesitas.' })}
+              {t('home.still_searching_hint', { defaultValue: 'Seguimos buscando. Te avisamos en cuanto un conductor acepte.' })}
             </Text>
           )}
           {/* Past the 90th percentile the honest thing is to say it is slow
@@ -6370,25 +6380,17 @@ function SearchingView() {
             </View>
           )}
 
-          {/* Thin progress bar. Three states, in priority order:
-               a pending offer drains its own 30s window; before the typical
-               wait the bar fills; after it, an indeterminate sweep, because
-               a full bar on a search that is still running reads as done. */}
+          {/* Thin progress bar over the search, like the "Buscando" step and
+               the elapsed time under it: before the typical wait the bar fills;
+               after it, an indeterminate sweep, because a full bar on a search
+               that is still running reads as done. TG-107: a live offer no
+               longer takes the bar; its countdown is in the line above. */}
           <View className="w-full px-8 mb-6">
             <View
               onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
               style={{ height: 3, backgroundColor: '#E5E7EB', borderRadius: 2, overflow: 'hidden' }}
             >
-              {wait.progress === 'offer' ? (
-                <View
-                  style={{
-                    height: '100%',
-                    backgroundColor: colors.brand.orange,
-                    borderRadius: 2,
-                    width: `${Math.max(0, Math.min(100, ((offerSecondsLeft ?? 0) / 30) * 100))}%`,
-                  }}
-                />
-              ) : wait.progress === 'sweep' && trackWidth > 0 ? (
+              {wait.progress === 'sweep' && trackWidth > 0 ? (
                 <Animated.View
                   style={{
                     height: '100%',
@@ -6454,12 +6456,12 @@ function SearchingView() {
            after 3 minutes the long-wait notice pushed it under this button. */}
       <View style={{ paddingTop: 12, paddingBottom: 8 }}>
       {!acceptedDriver && activeRide && (
-        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} />
+        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} liveOfferCount={shownDriverCount} />
       )}
       <Button
         /* TG-70: no clock here. "Cancelar viaje · 1:02" read as a countdown;
              the elapsed time has its own label under the progress bar. */
-        title={t('ride.cancel_ride')}
+        title={t(rideCopyKey('ride.cancel_ride', isDelivery))}
         variant="outline"
         size="lg"
         fullWidth

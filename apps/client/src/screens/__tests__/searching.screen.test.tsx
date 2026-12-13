@@ -206,3 +206,38 @@ describe('the rider waits for a driver', () => {
     expect(screenText()).not.toContain('Buscando el mejor conductor para ti');
   }, 60_000);
 });
+
+// TG-107: what the searching screen still said wrong after TG-70.
+describe('the searching screen says what it shows (TG-107)', () => {
+  it('hides "Pide ayuda" while a driver holds a live offer, and brings it back when the offer ends', async () => {
+    useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
+    await renderScreen(HomeScreen);
+    await waitSeconds(3);
+    expect(getButton(HELP)).toBeTruthy();
+
+    offerStats = { ...offerStats, pending_count: 1, earliest_expires_at: new Date(Date.now() + 52_000).toISOString() };
+    await waitSeconds(3);
+    expect(screenText()).toMatch(/1 conductor revisando tu solicitud/);
+    expect(queryAllButtons(HELP)).toHaveLength(0);
+
+    offerStats = { ...offerStats, pending_count: 0, earliest_expires_at: null };
+    await waitSeconds(4);
+    expect(getButton(HELP)).toBeTruthy();
+  }, 60_000);
+
+  it('labels the trip duration as a duration and names the vehicle asked for', async () => {
+    await renderScreen(HomeScreen);
+    await waitSeconds(1);
+    const text = screenText();
+    expect(text).toContain('Duración del viaje');
+    expect(text).not.toContain('Tiempo estimado');
+    expect(text).toContain('Vehículo: Moto');
+  }, 30_000);
+
+  it('reassures through the long tail without pushing the rider to cancel', async () => {
+    await renderScreen(HomeScreen);
+    await waitSeconds(60);
+    expect(screenText()).toContain('Seguimos buscando. Te avisamos en cuanto un conductor acepte.');
+    expect(screenText()).not.toMatch(/puedes cancelar si lo necesitas/i);
+  }, 60_000);
+});

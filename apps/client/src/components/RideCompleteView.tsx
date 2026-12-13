@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Pressable, Share, Animated, type GestureResponderEvent } from 'react-native';
+import { View, Pressable, Share, Animated, ScrollView, type GestureResponderEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
@@ -469,13 +469,86 @@ export function RideCompleteView() {
     );
   }
 
+  // TG-107: the way out sits under the list, always in view. Inside the list, the comment box
+  // that opens after the stars pushed "Listo" below the bottom edge.
+  const primaryAction = hasDriver ? (
+    <Button
+      title={selectedRating ? t('ride.submit_review') : t('ride.done', { defaultValue: 'Listo' })}
+      size="lg"
+      fullWidth
+      onPress={() => {
+        if (selectedRating) { handleSubmitReview(); return; }
+        // UX: when the user typed a comment or picked a tag without
+        // choosing stars, the previous behavior silently discarded
+        // that text via resetAll. A toast nudging them to add stars
+        // preserves the work and converts un-submitted feedback
+        // into submitted feedback.
+        const hasPartialFeedback = comment.trim().length > 0 || selectedTags.length > 0;
+        if (hasPartialFeedback) {
+          triggerHaptic('warning');
+          Toast.show({
+            type: 'info',
+            text1: t('ride.rating_required_title', { defaultValue: 'Elige una calificación' }),
+            text2: t('ride.rating_required_body', { defaultValue: 'Tu comentario necesita estrellas para enviarse.' }),
+            visibilityTime: 2800,
+          });
+          return;
+        }
+        resetAll();
+      }}
+      loading={submitting}
+      disabled={hasSubmitted || submitting}
+      accessibilityHint={
+        selectedRating
+          ? t('ride.submit_review_hint', { defaultValue: 'Enviar calificación al conductor' })
+          : undefined
+      }
+    />
+  ) : (
+    <Button
+      title={t('ride.done', { defaultValue: 'Listo' })}
+      size="lg"
+      fullWidth
+      onPress={resetAll}
+    />
+  );
+
+  // Skip rating — only once the rider chose stars. Before that "Listo" already leaves the
+  // ride, and a second exit next to it read as just as important (TG-107). After it, skipping
+  // would discard real feedback, so it asks first.
+  const skipAction = hasDriver && !!selectedRating && !hasSubmitted ? (
+    <Pressable
+      onPress={() => {
+        Toast.show({
+          type: 'info',
+          text1: t('ride.skip_confirm_title', { defaultValue: '¿Saltar calificación?' }),
+          text2: t('ride.skip_confirm_body', { defaultValue: 'Toca este aviso para descartarla.' }),
+          visibilityTime: 3000,
+          onPress: () => { resetAll(); Toast.hide(); },
+        });
+      }}
+      style={{ minHeight: 44, justifyContent: 'center' }}
+      accessibilityRole="button"
+      accessibilityLabel={t('ride.skip_rating', { defaultValue: 'Omitir' })}
+    >
+      <Text variant="caption" color="tertiary" className="text-center">{t('ride.skip_rating', { defaultValue: 'Omitir' })}</Text>
+    </Pressable>
+  ) : null;
+
   return (
     <View
-      className="flex-1 pt-8 items-center"
+      style={{ flex: 1, paddingBottom: rideFlowContentEndPadding(insets.bottom) }}
       // The screen leaves the home indicator to its content (TG-71), so the
-      // list ends with that inset plus a margin and "Listo" is never cut.
-      style={{ paddingBottom: rideFlowContentEndPadding(insets.bottom) }}
+      // actions end with that inset plus a margin and "Listo" is never cut.
       testID="ride-complete-content"
+    >
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={{ alignItems: 'center', paddingTop: 32, paddingBottom: 16 }}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      showsVerticalScrollIndicator={false}
+      testID="ride-complete-scroll"
     >
       {showTipConfetti && <ConfettiOverlay />}
       {/* Success icon — U3.1: larger for first ride */}
@@ -756,28 +829,8 @@ export function RideCompleteView() {
               : t(rideCopyKey('ride.rate_driver', isDelivery))}
           </Text>
 
-          {/* Skip rating — UX: if the user already engaged (tapped a star,
-               wrote a comment, or chose a tag) skipping would discard real
-               feedback. Confirm first in that case. Un-engaged users tap
-               skip freely (usually they just want to close the sheet). */}
-          <Pressable
-            onPress={() => {
-              const hasEngaged = !!selectedRating || comment.trim().length > 0 || selectedTags.length > 0;
-              if (!hasEngaged) { resetAll(); return; }
-              Toast.show({
-                type: 'info',
-                text1: t('ride.skip_confirm_title', { defaultValue: '¿Saltar calificación?' }),
-                text2: t('ride.skip_confirm_body', { defaultValue: 'Toca este aviso para descartarla.' }),
-                visibilityTime: 3000,
-                onPress: () => { resetAll(); Toast.hide(); },
-              });
-            }}
-            className="mb-4"
-            accessibilityRole="button"
-            accessibilityLabel={t('ride.skip_rating', { defaultValue: 'Omitir' })}
-          >
-            <Text variant="bodySmall" color="tertiary" className="text-center mt-2">{t('ride.skip_rating', { defaultValue: 'Omitir' })}</Text>
-          </Pressable>
+          {/* "Omitir" moved under the main button, in the fixed actions (TG-107). */}
+          <View className="mb-4" />
 
           {/* Tip section (alongside rating). Percentage chips compute the
                TRC amount off the fare and a single primary CTA always
@@ -956,48 +1009,13 @@ export function RideCompleteView() {
               </Text>
             </View>
           )}
-
-          <Button
-            title={selectedRating ? t('ride.submit_review') : t('ride.done', { defaultValue: 'Listo' })}
-            size="lg"
-            fullWidth
-            onPress={() => {
-              if (selectedRating) { handleSubmitReview(); return; }
-              // UX: when the user typed a comment or picked a tag without
-              // choosing stars, the previous behavior silently discarded
-              // that text via resetAll. A toast nudging them to add stars
-              // preserves the work and converts un-submitted feedback
-              // into submitted feedback.
-              const hasPartialFeedback = comment.trim().length > 0 || selectedTags.length > 0;
-              if (hasPartialFeedback) {
-                triggerHaptic('warning');
-                Toast.show({
-                  type: 'info',
-                  text1: t('ride.rating_required_title', { defaultValue: 'Elige una calificación' }),
-                  text2: t('ride.rating_required_body', { defaultValue: 'Tu comentario necesita estrellas para enviarse.' }),
-                  visibilityTime: 2800,
-                });
-                return;
-              }
-              resetAll();
-            }}
-            loading={submitting}
-            disabled={hasSubmitted || submitting}
-            accessibilityHint={
-              selectedRating
-                ? t('ride.submit_review_hint', { defaultValue: 'Enviar calificación al conductor' })
-                : undefined
-            }
-          />
         </>
-      ) : (
-        <Button
-          title={t('ride.done', { defaultValue: 'Listo' })}
-          size="lg"
-          fullWidth
-          onPress={resetAll}
-        />
-      )}
+      ) : null}
+    </ScrollView>
+    <View style={{ paddingTop: 12 }} testID="ride-complete-actions">
+      {primaryAction}
+      {skipAction}
+    </View>
     </View>
   );
 }
