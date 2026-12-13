@@ -220,3 +220,30 @@ it('R2 maps OSM bus stations to transport and excludes incompatible Nominatim ro
     fetchSpy.mockRestore();
   }
 }, 20000);
+
+it('R2 keeps Nominatim pharmacies and excludes incompatible and unknown categories', async () => {
+  backend.onPath('/rest/v1/rpc/search_streets', () => json([]));
+  backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([]));
+  backend.onFunction('search-places-google', () => json({ source: 'live', data: [] }));
+  const originalFetch = globalThis.fetch;
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith('https://nominatim.openstreetmap.org/search?')) {
+      return Promise.resolve(json([
+        { class: 'amenity', type: 'pharmacy', namedetails: { name: 'Farmacia OSM' }, display_name: 'Farmacia OSM, Calle Galiano, La Habana', lat: '23.14', lon: '-82.36' },
+        { class: 'tourism', type: 'museum', namedetails: { name: 'Museo de la Farmacia OSM' }, display_name: 'Museo de la Farmacia OSM, La Habana', lat: '23.15', lon: '-82.39' },
+        { class: 'amenity', type: 'unknown', namedetails: { name: 'Farmacia sin categoría OSM' }, display_name: 'Farmacia sin categoría OSM, Cerro', lat: '23.11', lon: '-82.40' },
+      ]));
+    }
+    return originalFetch(input, init);
+  });
+  try {
+    await render();
+    await typeInto(getField('Buscar'), 'farmacia');
+    await waitFor(() => getByText('Farmacia OSM'), 8000);
+    expect(screenText()).not.toContain('Museo de la Farmacia OSM');
+    expect(screenText()).not.toContain('Farmacia sin categoría OSM');
+  } finally {
+    fetchSpy.mockRestore();
+  }
+}, 20000);
