@@ -1668,6 +1668,10 @@
     "type_review_abuse": "Reseña denunciada"
   },
   "platform_config": {
+    "netopia_close_enabled": "Cerrar en NETOPIA un pago rechazado",
+    "netopia_close_enabled_help": "true/false: cuando alguien quiere pagar de nuevo después de un rechazo, el servidor le pide a NETOPIA que cierre ese pago antes de ofrecerlo. Encender solo cuando NETOPIA confirme que podemos cerrar pagos.",
+    "netopia_retry_unprocessed": "Pagar de nuevo si no se procesó",
+    "netopia_retry_unprocessed_help": "true/false: si NETOPIA dice que un pago está creado y sin procesar, y no hubo rechazo, la página de resultado deja hacer otra recarga. Apagado, solo cuando el pago figura anulado o vencido.",
     "fare_raise_enabled": "Subir la oferta",
     "fare_raise_enabled_help": "Permite que el pasajero suba su oferta cuando nadie aceptó la primera ronda (TG-34).",
     "zone_fare_floor_enforced_help": "Rechaza un viaje de zona (aeropuerto) cotizado por debajo de su mínimo. Enciéndelo cuando casi nadie use una versión de la app anterior a la que cotiza el mínimo (TG-36, con la 2.0.0).",

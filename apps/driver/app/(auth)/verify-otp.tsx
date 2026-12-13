@@ -13,7 +13,6 @@ import {
   isValidOTP,
   otpCountdownLeft,
   otpResendSeconds,
-  otpWait,
   parseOtpResendWait,
   startOtpCountdown,
   tickOtpCountdown,
@@ -21,6 +20,7 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { getDeviceInfo } from '@/lib/device';
+import { otpWaitText } from '@/lib/otpWaitText';
 
 export default function VerifyOTPScreen() {
   const { t } = useTranslation('common');
@@ -168,14 +168,8 @@ export default function VerifyOTPScreen() {
       if (isRateLimitError(err)) {
         // The exact wait goes in the error line: a toast shows one line, and "unos minutos"
         // read wrong next to a countdown that can be hours after the day cap.
-        const sec = otpResendSeconds(err.retryAfterSec);
-        holdResend(sec);
-        const wait = otpWait(sec);
-        setError(
-          t(wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes', {
-            count: wait.count,
-          }),
-        );
+        holdResend(otpResendSeconds(err.retryAfterSec));
+        setError(otpWaitText(t, err));
         Toast.show({
           type: 'error',
           text1: t('auth.otp_rate_limited_title', { defaultValue: 'Demasiados códigos' }),

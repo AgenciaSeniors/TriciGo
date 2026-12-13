@@ -67,14 +67,15 @@ describe('client Regalar', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(formatTriciCoin(0));
     // The code loads on its own.
     expect(screenText()).toContain('QAMOTO73');
-    await pickFriend();
-    expect(isDisabled(getButton(tr('gift.send')))).toBe(true);
+    expect(queryAllButtons(tr('gift.send'))).toHaveLength(0);
+    expect(screenText()).not.toContain(tr('gift.find_recipient'));
     expect(screenText()).not.toContain(tr('gift.insufficient'));
 
     answerAll();
     await press(getButton(RETRY));
     await waitFor(() => expect(screenText()).toContain(formatTriciCoin(14805)));
     expect(screenText()).not.toContain(tr('gift.balance_load_error'));
+    await pickFriend();
     expect(isDisabled(getButton(tr('gift.send')))).toBe(false);
   });
 
@@ -133,14 +134,17 @@ describe('client Regalar', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(tr('gift.balance_load_error'));
   });
 
-  it('a real balance of 0 shows 0 and nothing can be sent', async () => {
+  it('a real balance of 0 shows the no-balance card and keeps the receiving code', async () => {
     await backend.signIn({ id: USER });
     answerAll(0);
     setSearchParams({ code: 'FRIEND01' });
     await renderScreen(GiftScreen);
     await waitFor(() => expect(screenText()).toContain(formatTriciCoin(0)));
-    await pickFriend();
-    expect(isDisabled(getButton(tr('gift.send')))).toBe(true);
-    expect(screenText()).toContain(tr('gift.insufficient'));
+    expect(screenText()).toContain(tr('gift.no_balance_title'));
+    expect(screenText()).toContain('QAMOTO73');
+    expect(screenText()).not.toContain(tr('gift.find_recipient'));
+    expect(screenText()).not.toContain('Ana Friend');
+    expect(queryAllButtons(tr('gift.send'))).toHaveLength(0);
+    expect(screenText()).not.toContain(tr('gift.insufficient'));
   });
 });
