@@ -206,3 +206,17 @@ Left on purpose: `ReviewingView` still has a 7 % default (nothing sets `flowStep
 - **Round 1: BLOQUEADO.** P1-01: a code's result followed from a Moto ride to a delivery by Moto. This branch had made the stale-promo clear watch `selectedFareSlug` (the delivery's vehicle) instead of master's `serviceType`, and the two kinds of ride share `moto_standard`. Under a zone minimum, the ride's 10 % of 24,500 CUP stayed on a delivery of 580: the screen showed 0 CUP, and the server charges 522.
 - **Fix, in `cf4501bf`:** the clear watches `serviceType|selectedFareSlug(draft)`. Two screen tests cover the two directions, and they fail without the fix, alone and in the whole file.
 - **Round 2: FIX_CONFIRMADO**, with no reservations. Line: `Cross-review: FIX_CONFIRMED tg106-booking-v3 cf4501bf`.
+
+**After the third cross-review** (2026-12-13):
+
+- **Merge with master at `e4edc71f`.** It had conflicts with #1491 (TG-113, the rider offline), and the booking keeps both sides:
+  - the top bar uses TG-113's `topInset` and keeps this branch's measurement;
+  - without a connection, TG-113's "Necesitas conexión para solicitar un viaje." comes first, then the red reason line;
+  - the new button is off without a connection, as TG-113 wants.
+- **`1db40bd7`: the map frames the stops too.** Found in the emulator test of 12/12: a stop added while booking stayed off screen.
+  - The camera's refit key is now the ride plus its stops, keyed by their coordinates.
+  - A new route still never moves the camera (BUG-286).
+  - Only the ride decides the follow, so a stop added after the follow does not move it.
+  - A stop added after a dragged pin is framed.
+  - Checked in the emulator: the stop enters the frame.
+- **The `tg106-booking-v3` line is stale:** the merge changed `index.tsx`, which master also changed. A new round needs Eduardo's OK.
