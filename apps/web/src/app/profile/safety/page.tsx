@@ -8,6 +8,7 @@ import type { IncidentReport, Ride, TrustedContact } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatProfileDate } from '@/lib/profileDate';
 import { rememberRideShared } from '@/lib/rideShare';
+import { supportReportHref } from '@/lib/supportReport';
 
 export default function SafetyPage() {
   const { t, i18n } = useTranslation();
@@ -274,6 +275,23 @@ export default function SafetyPage() {
             ))
           )}
         </div>
+      </div>
+
+      {/* Report a problem: the ticket form of /support, opened with the category
+          and, during a ride, that ride (TG-18, point 8). /support checks again
+          that the ride is the rider's before attaching it. */}
+      <div style={{ marginBottom: '2rem' }}>
+        <Link
+          href={supportReportHref(activeRide?.id)}
+          style={{ display: 'block', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', padding: '1rem 1.25rem', textDecoration: 'none', color: 'var(--text-primary)' }}
+        >
+          <span style={{ display: 'block', fontSize: '0.95rem', fontWeight: 600 }}>
+            {t('web.report_problem')}
+          </span>
+          <span style={{ display: 'block', marginTop: '0.2rem', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+            {activeRide ? t('web.report_problem_desc_ride') : t('web.report_problem_desc')}
+          </span>
+        </Link>
       </div>
 
       {/* Safety Tips */}

@@ -15,7 +15,7 @@ import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
-import { rideService, notificationService, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
+import { rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
 import { darkColors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
@@ -425,11 +425,22 @@ export function RideCompleteView() {
     if (!activeRide || !userId) return;
     setSendingEmail(true);
     try {
-      await notificationService.sendRideReceipt(activeRide.id, userId);
+      await notificationService.sendRideReceipt(activeRide.id);
       setReceiptEmailed(true);
       Toast.show({ type: 'success', text1: t('ride.receipt_emailed', { defaultValue: 'Recibo enviado a tu email' }) });
-    } catch {
-      Toast.show({ type: 'error', text1: t('common.error'), text2: t('ride.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' }) });
+    } catch (err) {
+      // TG-3: "sent" only when the receipt went out; otherwise say why.
+      const reason = rideReceiptErrorReason(err);
+      logger.warn('Receipt e-mail not sent', { reason, code: (err as { code?: string } | null)?.code });
+      Toast.show({
+        type: 'error',
+        text1: t('ride.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' }),
+        text2: reason === 'no_proven_email'
+          ? t('ride.receipt_email_no_proven', { defaultValue: 'Confirma tu correo para recibir el recibo.' })
+          : reason === 'rate_limited'
+            ? t('ride.receipt_email_rate_limited', { defaultValue: 'Espera un rato y vuelve a intentarlo.' })
+            : t('ride.receipt_email_try_again', { defaultValue: 'Prueba de nuevo en un momento.' }),
+      });
     } finally {
       setSendingEmail(false);
     }

@@ -20,7 +20,7 @@
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
 // waitFor gives up after 5 s; the test must outlive it, so a screen that never
@@ -129,6 +129,8 @@ function link(text: string): HTMLAnchorElement {
 beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  // Recipient lookup and scanning are available only with a positive balance (TG-111).
+  backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 1500, held_balance: 0 }]));
   backend.onPath('/rest/v1/rpc/get_or_create_referral_code', () => json('MYCODE01'));
   backend.onPath('/rest/v1/rpc/find_user_by_gift_code', (req) => {
     const code = (req.body as { p_code?: string } | null)?.p_code;

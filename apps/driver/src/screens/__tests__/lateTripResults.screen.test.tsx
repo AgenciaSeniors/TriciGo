@@ -457,6 +457,33 @@ describe('no late result touches what replaced its trip', () => {
       driverId: ACCOUNT_B.driver, vehiclePlate: 'QA-B',
     }));
   });
+
+  // 00713 puts the vehicle on the ride. The one at hand can be older: a choice that landed after the
+  // app gave up on it, or one made on another phone (cross-review of TG-6).
+  it.each([
+    ['the one the app has', 'v-a', 'QA-A'],
+    ['another one: it goes without the vehicle, never with the wrong one', 'v-other', null],
+  ])('the accept announces only the vehicle the server put on the ride (%s)', async (_case, rideVehicle, plate) => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/vehicles', (req) => restRowsResponse(req, [
+      { id: 'v-a', driver_id: ACCOUNT_A.driver, type: 'triciclo', plate_number: 'QA-A', make: 'A', model: 'A', color: 'azul', is_active: true },
+    ]));
+    useLocationStore.setState({ latitude: 23.13, longitude: -82.36 });
+    await renderScreen(TripWithPoll);
+    for (let i = 0; i < 4; i++) await flush();
+
+    vi.mocked(presenceService.broadcastDriverAccepted).mockClear();
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', () => json({ success: true }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      ride({ driver_id: ACCOUNT_A.driver, version: 30, vehicle_id: rideVehicle } as Partial<Ride>),
+    ]));
+    await press(getButton(ACCEPT));
+    for (let i = 0; i < 6; i++) await flush();
+
+    expect(presenceService.broadcastDriverAccepted).toHaveBeenCalledWith(RIDE_A, expect.objectContaining({
+      driverId: ACCOUNT_A.driver, vehiclePlate: plate, vehicleMake: plate && 'A',
+    }));
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
