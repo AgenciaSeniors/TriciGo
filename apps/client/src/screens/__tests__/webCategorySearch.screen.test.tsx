@@ -50,6 +50,27 @@ describe('web category search (TG-105)', () => {
     expect(screenText()).not.toContain('Banco de Sangre');
   }, 20000);
 
+  // Cross-review R1-01: the provider label follows the rows on screen, also while an edit
+  // keeps a Google row and the next search has not answered.
+  it('keeps «Powered by Google» while an edit keeps a Google row on screen', async () => {
+    backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([]));
+    backend.onPath('/rest/v1/rpc/search_streets', () => json([]));
+    backend.onFunction('search-places-google', () => json({ source: 'live', data: [
+      { place_name: 'Banco Popular de Ahorro', address: 'Calle 23 #1052', latitude: 23.135, longitude: -82.383, matchedCategory: 'bank', source: 'google' },
+    ] }));
+    await render();
+    const field = getField('Buscar');
+    await typeInto(field, 'banco');
+    await waitFor(() => getByText('Banco Popular de Ahorro'), 8000);
+    expect(screenText()).toContain('Powered by Google');
+
+    backend.onFunction('search-places-google', () => new Promise<Response>(() => {}));
+    await typeInto(field, 'bancos');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(screenText()).toContain('Banco Popular de Ahorro');
+    expect(screenText()).toContain('Powered by Google');
+  }, 20000);
+
   it('leaves the category list empty when no source knows a bank', async () => {
     backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([]));
     backend.onFunction('search-places-google', () => json({ source: 'live', data: [blood] }));
