@@ -321,6 +321,39 @@ describe('manual notices', () => {
     expect(document.querySelector('select')).toBeNull();
   });
 
+  it('reloads history after a partial send and keeps the partial-send toast', async () => {
+    backend.onPath('/rest/v1/user_devices', () => json(ids(301).map((user_id) => ({ user_id }))));
+    let batches = 0;
+    backend.onFunction('send-push', () => ++batches === 1
+      ? json({ sent: 300, failed: 0 })
+      : json({ error: 'Unavailable' }, { status: 503 }));
+    let saved: Record<string, unknown> | null = null;
+    let historyReads = 0;
+    backend.onPath('/rest/v1/notification_log', (req) => {
+      if (req.method === 'POST') {
+        saved = req.body as Record<string, unknown>;
+        return json(null, { status: 201 });
+      }
+      historyReads++;
+      return restRowsResponse(req, saved ? [{
+        ...saved, id: 'log-1', created_at: '2026-12-01T00:00:00Z',
+      }] : []);
+    });
+    await open(NotificationsPage);
+    expect(historyReads).toBe(1);
+    await press(getButton('Nuevo aviso'));
+    await selectOption(document.querySelector('select')!, 'all');
+    await fill();
+    await press(send());
+    await press(getButton('Enviar a 301 personas'));
+
+    expect(backend.calls('send-push')).toHaveLength(2);
+    expect(historyReads).toBe(2);
+    expect(saved).toMatchObject({ sent_count: 300, target_type: 'all', sent_by: 'admin-1' });
+    expect(document.querySelector('tbody')?.textContent).toContain('Hola');
+    expect(screenText()).toContain(at('notifications.partial_send_error', { sent: 300, targeted: 301 }));
+  });
+
   it('an operator only writes to one person', async () => {
     panel.role = 'operator';
     await open(NotificationsPage);

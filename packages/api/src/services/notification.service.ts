@@ -956,28 +956,37 @@ export const notificationService = {
       userIds = await adminPushUserIds(target);
     }
 
-    const { sent, failed, logged } = await sendPushInBatches(userIds, {
-      title: opts.title,
-      body: opts.body,
-      category: 'announcement',
-    });
-    // 00673: for an operator send-push writes the history row itself.
-    if (logged) return { successCount: sent, errorCount: failed };
+    const logSend = async (sent: number) => {
+      try {
+        const { error } = await supabase.from('notification_log').insert({
+          title: opts.title,
+          body: opts.body,
+          target_type: targetType,
+          target_user_id: targetUserId,
+          sent_by: admin.id,
+          sent_count: sent,
+        });
+        if (error) throw error;
+      } catch (logError) {
+        // Delivery already happened; keep the send result even if history fails.
+        console.warn('[notification] sendAdminPush: failed to write notification_log:',
+          logError instanceof Error ? logError.message : (logError as { message?: string })?.message);
+      }
+    };
 
-    const { error: logError } = await supabase.from('notification_log').insert({
-      title: opts.title,
-      body: opts.body,
-      target_type: targetType,
-      target_user_id: targetUserId,
-      sent_by: admin.id,
-      sent_count: sent,
-    });
-    if (logError) {
-      // Delivery already happened; a history-log failure shouldn't fail the send.
-      console.warn('[notification] sendAdminPush: failed to write notification_log:', logError.message);
+    try {
+      const { sent, failed, logged } = await sendPushInBatches(userIds, {
+        title: opts.title,
+        body: opts.body,
+        category: 'announcement',
+      });
+      // 00673: for an operator send-push writes the history row itself.
+      if (!logged) await logSend(sent);
+      return { successCount: sent, errorCount: failed };
+    } catch (err) {
+      if (err instanceof PushBatchError) await logSend(err.sent);
+      throw err;
     }
-
-    return { successCount: sent, errorCount: failed };
   },
 
   /**

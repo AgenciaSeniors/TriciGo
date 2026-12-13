@@ -109,7 +109,10 @@ for (const [name, send] of Object.entries(senders)) {
       expect((error as PushBatchError).cause).toBe(cause);
       expect(mocks.invoke).toHaveBeenCalledTimes(2);
       expect(mocks.invoke.mock.calls[1]![1].body.user_ids).toEqual(idsFor(701).slice(300, 600));
-      expect(mocks.insert).not.toHaveBeenCalled();
+      if (name === 'admin') expect(mocks.insert).toHaveBeenCalledExactlyOnceWith({
+        ...opts, target_type: 'all', target_user_id: null, sent_by: 'admin-1', sent_count: 287,
+      });
+      else expect(mocks.insert).not.toHaveBeenCalled();
     });
     it.each(['response', 'throw'] as const)('preserves the original first-batch %s error and its status', async (kind) => {
       const error = { status: 401, message: 'Unauthorized' };
@@ -131,6 +134,39 @@ it.each(['admin', 'campaign'] as const)('%s sums sent and failed across all batc
     ...opts, target_type: 'all', target_user_id: null, sent_by: 'admin-1', sent_count: 669,
   });
   else expect(mocks.insert).not.toHaveBeenCalled();
+});
+it('logs confirmed deliveries when the second admin batch fails', async () => {
+  const cause = new Error('HTTP 503');
+  mocks.invoke.mockResolvedValueOnce({ data: { sent: 300, failed: 0 }, error: null })
+    .mockResolvedValueOnce({ data: null, error: cause });
+
+  await expect(senders.admin(idsFor(301))).rejects.toMatchObject({
+    sent: 300, targeted: 301, cause, name: 'PushBatchError',
+  });
+  expect(mocks.invoke).toHaveBeenCalledTimes(2);
+  expect(mocks.insert).toHaveBeenCalledExactlyOnceWith({
+    ...opts, target_type: 'all', target_user_id: null, sent_by: 'admin-1', sent_count: 300,
+  });
+});
+it.each(['response', 'throw'] as const)('preserves a partial-send error when logging fails with a %s error', async (kind) => {
+  const cause = new Error('HTTP 503');
+  const logError = new Error('History unavailable');
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  mocks.invoke.mockResolvedValueOnce({ data: { sent: 300, failed: 0 }, error: null })
+    .mockResolvedValueOnce({ data: null, error: cause });
+  if (kind === 'response') mocks.insert.mockResolvedValueOnce({ error: logError });
+  else mocks.insert.mockRejectedValueOnce(logError);
+
+  try {
+    const error = await senders.admin(idsFor(301)).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(PushBatchError);
+    expect(error).toMatchObject({ sent: 300, cause });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[notification] sendAdminPush: failed to write notification_log:', logError.message,
+    );
+  } finally {
+    warn.mockRestore();
+  }
 });
 it('does not duplicate the operator history row', async () => {
   mocks.invoke.mockResolvedValue({ data: { sent: 1, failed: 0, logged: true }, error: null });

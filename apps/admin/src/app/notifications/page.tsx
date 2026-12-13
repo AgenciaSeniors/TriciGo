@@ -202,6 +202,7 @@ export default function NotificationsPage() {
       showToast('error', err instanceof PushBatchError
         ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
         : getErrorMessage(err));
+      if (err instanceof PushBatchError) await loadHistory();
     } finally {
       setSending(false);
     }
