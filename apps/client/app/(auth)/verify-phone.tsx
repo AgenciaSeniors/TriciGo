@@ -6,16 +6,31 @@ import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
+import { PhoneCountrySwitch } from '@tricigo/ui/PhoneCountrySwitch';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { authService, isSmsPausedError } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, isValidOTP, triggerHaptic } from '@tricigo/utils';
+import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
+import {
+  createOtpSendGate,
+  formatOtpCountdown,
+  hasOwnCountryCode,
+  isValidContactPhone,
+  isValidOTP,
+  normalizeContactPhone,
+  otpCountdownLeft,
+  otpResendSeconds,
+  startOtpCountdown,
+  tickOtpCountdown,
+  triggerHaptic,
+  withoutCubanCode,
+} from '@tricigo/utils';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';
 import { colors, darkColors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTokens } from '@/hooks/useTokens';
 import { SwitchAccountFooter } from '@/components/auth/SwitchAccountFooter';
+import { otpWaitText } from '@/lib/otpWaitText';
 
 type Step = 'phone' | 'otp';
 
@@ -41,8 +56,40 @@ export default function VerifyPhoneScreen() {
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [resendTimer, setResendTimer] = useState(0);
+  // The send and resend buttons count down to a deadline, not by ticks (as on verify-otp): JS
+  // timers stop while the app is in the background, and after a 429 the wait can be hours, so a
+  // counter that lost one second per tick came back still holding the send (Codex review of
+  // #1441, R3). A phone clock set back does not make it grow.
+  const [countdown, setCountdown] = useState(() => startOtpCountdown(0, Date.now()));
+  const resendTimer = otpCountdownLeft(countdown);
+  const counting = resendTimer > 0;
+  const holdResend = (sec: number) => setCountdown(startOtpCountdown(sec, Date.now()));
   const [normalizedPhone, setNormalizedPhone] = useState('');
+  // After a 429 the number gets no new code for a while, but one from an earlier
+  // send can still be valid: offer the code step, as the login does.
+  const [offerCode, setOfferCode] = useState(false);
+  // Ties each answer of the code send to the number on screen. The field stays editable while a
+  // send is out: a late answer for the old number must not show its message, its offer or its
+  // wait for the new one (same gate as the login).
+  const [otpGate] = useState(createOtpSendGate);
+  // True after a 429 for the number on screen: "Enviar código" stays off until the server's
+  // wait ends, as "Reenviar código" does on the code step, and as in the login. Editing the
+  // number or its dial code turns it back on.
+  const [sendBlocked, setSendBlocked] = useState(false);
+  const sendHeld = sendBlocked && counting;
+  // The number or its dial code changed: answers still out belong to the old number, and its
+  // block does not hold the new one.
+  const numberChanged = () => {
+    otpGate.edit();
+    setSendBlocked(false);
+  };
+
+  const changePhone = (v: string) => {
+    setPhone(DEMO_MODE ? v : withoutCubanCode(v));
+    setOfferCode(false);
+    if (error) setError('');
+    numberChanged();
+  };
 
   // The name captured from the Apple credential is written right after the
   // token exchange, which can land after this screen has mounted. Adopt it
@@ -51,41 +98,47 @@ export default function VerifyPhoneScreen() {
     if (!nameTouched && user?.full_name) setFullName(user.full_name);
   }, [user?.full_name, nameTouched]);
 
+  // One tick a second while it runs; each tick reads the clock, so the first one after the app
+  // comes back to the foreground already shows what is left.
   useEffect(() => {
-    if (resendTimer <= 0) return;
-    const interval = setInterval(() => {
-      setResendTimer((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    if (!counting) return;
+    const interval = setInterval(() => setCountdown((c) => tickOtpCountdown(c, Date.now())), 1000);
     return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resendTimer > 0]);
+  }, [counting]);
 
   const handleSendCode = async () => {
+    if (sendHeld) return;
     setError('');
-    const isValid = DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone);
+    const isValid = DEMO_MODE ? isValidDemoPhone(phone) : isValidContactPhone(phone);
     if (!isValid) {
-      setError(t('auth.invalid_phone'));
+      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'errors.contact_phone_invalid'));
       return;
     }
 
     const normalized = DEMO_MODE
       ? normalizeDemoPhone(phone, dialCode)
-      : normalizeCubanPhone(phone);
+      : normalizeContactPhone(phone);
     setNormalizedPhone(normalized);
+    const ticket = otpGate.send();
     setLoading(true);
     try {
       // Link phone to the current OAuth account (sends OTP)
       await authService.linkPhone(normalized);
+      // The number was edited while this send was out: stay on the number for the new one.
+      if (!otpGate.current(ticket)) return;
       setStep('otp');
-      setResendTimer(60);
+      setSendBlocked(false);
+      holdResend(60);
     } catch (err) {
-      setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
+      if (!otpGate.current(ticket)) return;
+      if (isRateLimitError(err)) {
+        holdResend(otpResendSeconds(err.retryAfterSec));
+        setSendBlocked(true);
+        setOfferCode(true);
+        setError(otpWaitText(t, err));
+      } else {
+        setError(isSmsPausedError(err) ? t('auth.sms_paused') : t('errors.generic'));
+      }
     } finally {
       setLoading(false);
     }
@@ -131,9 +184,13 @@ export default function VerifyPhoneScreen() {
   };
 
   const handleResend = async () => {
+    const ticket = otpGate.send();
     try {
       await authService.linkPhone(normalizedPhone);
-      setResendTimer(60);
+      // "Cambiar número" was tapped while this resend was out: it belongs to the old number.
+      if (!otpGate.current(ticket)) return;
+      setSendBlocked(false);
+      holdResend(60);
       // UX: mirrors verify-otp + driver R5 — silent resend makes the
       // user wonder if the send actually fired.
       triggerHaptic('light');
@@ -144,7 +201,14 @@ export default function VerifyPhoneScreen() {
         visibilityTime: 2500,
       });
     } catch (err) {
-      setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic'));
+      if (!otpGate.current(ticket)) return;
+      if (isRateLimitError(err)) {
+        holdResend(otpResendSeconds(err.retryAfterSec));
+        setSendBlocked(true);
+        setError(otpWaitText(t, err));
+      } else {
+        setError(isSmsPausedError(err) ? t('auth.sms_paused_resend') : t('errors.generic'));
+      }
     }
   };
 
@@ -196,7 +260,7 @@ export default function VerifyPhoneScreen() {
                       {DEMO_DIAL_CODES.find((d) => d.code === dialCode)?.emoji ?? '🏳️'} {dialCode}
                     </Text>
                   </Pressable>
-                ) : (
+                ) : hasOwnCountryCode(phone) ? null : (
                   <View className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-3 py-3.5 flex-row items-center">
                     <Text variant="body" className="font-semibold">🇨🇺 +53</Text>
                   </View>
@@ -210,11 +274,13 @@ export default function VerifyPhoneScreen() {
                     }
                     keyboardType="phone-pad"
                     value={phone}
-                    onChangeText={setPhone}
+                    onChangeText={changePhone}
+                    accessibilityLabel={t('auth.phone_input_label')}
                     autoFocus
                   />
                 </View>
               </View>
+              {DEMO_MODE ? null : <PhoneCountrySwitch phone={phone} onSwitch={changePhone} />}
 
               {/* Dial-code picker (demo mode only) */}
               {DEMO_MODE && dialPickerOpen && (
@@ -227,7 +293,7 @@ export default function VerifyPhoneScreen() {
                       {DEMO_DIAL_CODES.map((d) => (
                         <Pressable
                           key={d.code}
-                          onPress={() => { setDialCode(d.code); setDialPickerOpen(false); }}
+                          onPress={() => { setDialCode(d.code); setDialPickerOpen(false); numberChanged(); }}
                           style={({ pressed }) => ({
                             flexDirection: 'row',
                             alignItems: 'center',
@@ -274,15 +340,27 @@ export default function VerifyPhoneScreen() {
                 <Text variant="bodySmall" color="error" className="mb-2 mt-3">{error}</Text>
               ) : null}
 
+              {/* Off while a 429 for this same number holds it, with what is left of the wait. */}
               <Button
-                title={t('auth.send_code')}
+                title={sendHeld ? `${t('auth.send_code')} (${formatOtpCountdown(resendTimer)})` : t('auth.send_code')}
                 onPress={handleSendCode}
                 loading={loading}
-                disabled={phone.length < 7 || loading}
+                disabled={phone.length < 7 || loading || sendHeld}
                 fullWidth
                 size="lg"
                 className="mt-2"
               />
+
+              {offerCode ? (
+                <Button
+                  title={t('auth.have_code_enter_it')}
+                  variant="ghost"
+                  onPress={() => { setStep('otp'); setError(''); }}
+                  disabled={loading}
+                  fullWidth
+                  className="mt-2"
+                />
+              ) : null}
             </>
           ) : (
             <>
@@ -328,14 +406,7 @@ export default function VerifyPhoneScreen() {
               />
 
               <Button
-                title={
-                  resendTimer > 0
-                    ? t('rider:auth.resend_code_countdown', {
-                        defaultValue: 'Reenviar código ({{seconds}}s)',
-                        seconds: resendTimer,
-                      })
-                    : t('auth.resend_code')
-                }
+                title={resendTimer > 0 ? `${t('auth.resend_code')} (${formatOtpCountdown(resendTimer)})` : t('auth.resend_code')}
                 variant="ghost"
                 onPress={handleResend}
                 disabled={resendTimer > 0}
@@ -347,7 +418,7 @@ export default function VerifyPhoneScreen() {
               <Button
                 title={t('auth.change_phone', { defaultValue: 'Cambiar número' })}
                 variant="ghost"
-                onPress={() => { setStep('phone'); setCode(''); setError(''); }}
+                onPress={() => { setStep('phone'); setCode(''); setError(''); otpGate.edit(); }}
                 className="mt-2"
                 fullWidth
               />
@@ -355,10 +426,9 @@ export default function VerifyPhoneScreen() {
           )}
 
           {/* Escape hatch (Apple Guideline 2.1 / HIG escape-routes): a user who
-              signed in with Google/Apple lands here with no phone, and in
-              production the input only accepts +53 — so a non-Cuban reviewer
-              can't send a code, can't skip, and the RootNavigator guard bounces
-              them back if they try to leave. Without this they're trapped.
+              signed in with Google/Apple lands here with no phone, can't skip,
+              and the RootNavigator guard bounces them back if they try to leave.
+              Without this, whoever can't get a code is trapped.
               Reuses the same logout footer as complete-profile. */}
           <SwitchAccountFooter />
         </View>

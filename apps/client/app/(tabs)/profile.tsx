@@ -9,6 +9,7 @@ import { Avatar } from '@tricigo/ui/Avatar';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { authService, useFeatureFlag } from '@tricigo/api';
 import { realEmail, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
@@ -59,16 +60,20 @@ function WebProfileScreen() {
   const doLogout = async () => {
     setLoggingOut(true);
     try {
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOut();
       await AsyncStorage.multiRemove([
-        '@tricigo/notifications_enabled', '@tricigo/sms_enabled',
+        '@tricigo/sms_enabled',
         '@tricigo/notification_pref_ride_updates', '@tricigo/notification_pref_promotions',
         '@tricigo/notification_pref_chat', '@tricigo/notification_pref_payment',
         '@tricigo/notification_permission_shown', '@tricigo/recent_addresses',
         '@tricigo/prediction_cache',
       ]).catch(() => {});
       reset();
-    } catch { setLoggingOut(false); }
+    } catch {
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
+      setLoggingOut(false);
+    }
   };
 
   // Ask first, like the driver app (TG-74). RN's Alert is a no-op on web.
@@ -260,10 +265,10 @@ function NativeProfileScreen() {
   const doLogout = async () => {
     setLoggingOut(true);
     try {
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOut();
       // Clear sensitive data from AsyncStorage
       const keysToRemove = [
-        '@tricigo/notifications_enabled',
         '@tricigo/sms_enabled',
         '@tricigo/notification_pref_ride_updates',
         '@tricigo/notification_pref_promotions',
@@ -277,6 +282,7 @@ function NativeProfileScreen() {
       reset();
       // Auth guard handles redirect
     } catch {
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
       setLoggingOut(false);
     }
   };
