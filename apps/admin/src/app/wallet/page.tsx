@@ -52,15 +52,15 @@ const LEDGER_TYPE_LABELS: Record<string, string> = {
   quota_deduction: 'Descuento de cuota',
   quota_recharge: 'Recarga de cuota',
 };
-function ledgerTypeLabel(type: string): string {
-  return LEDGER_TYPE_LABELS[type] ?? 'Otro';
-}
-
 export default function WalletPage() {
   const { userId: adminUserId } = useAdminUser();
   const { t } = useTranslation('admin');
   const { can } = usePanelCan();
   const { showToast } = useToast();
+  const ledgerTypeLabel = useCallback((type: string, fallback: string) => {
+    const defaultValue = Object.hasOwn(LEDGER_TYPE_LABELS, type) ? LEDGER_TYPE_LABELS[type] : fallback;
+    return t(`wallet_admin.ltype_${type}`, { defaultValue });
+  }, [t]);
 
   const [stats, setStats] = useState<WalletStats | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -249,7 +249,7 @@ export default function WalletPage() {
         header: t('wallet_admin.col_type', { defaultValue: 'Tipo' }),
         cell: (tx) => (
           <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">
-            {t(`wallet_admin.ltype_${tx.type}`, { defaultValue: ledgerTypeLabel(tx.type) })}
+            {ledgerTypeLabel(tx.type, 'Otro')}
           </span>
         ),
         width: '160px',
@@ -282,13 +282,16 @@ export default function WalletPage() {
         width: '170px',
       },
     ],
-    [t],
+    [ledgerTypeLabel, t],
   );
 
   const handleExport = () => {
     if (tab === 'recharges') {
       exportToCsv(
-        sortedRecharges as unknown as Record<string, unknown>[],
+        sortedRecharges.map((row) => ({
+          ...row,
+          status: t(`wallet_admin.recharge_status_${row.status}`, { defaultValue: row.status }),
+        })),
         [
           { key: 'user_name', label: t('wallet_admin.col_user', { defaultValue: 'Usuario' }) },
           { key: 'amount', label: t('wallet_admin.col_amount', { defaultValue: 'Monto' }) },
@@ -299,7 +302,10 @@ export default function WalletPage() {
       );
     } else {
       exportToCsv(
-        sortedTransactions as unknown as Record<string, unknown>[],
+        sortedTransactions.map((row) => ({
+          ...row,
+          type: ledgerTypeLabel(row.type, row.type),
+        })),
         [
           { key: 'description', label: t('wallet_admin.col_description', { defaultValue: 'Descripción' }) },
           { key: 'type', label: t('wallet_admin.col_type', { defaultValue: 'Tipo' }) },

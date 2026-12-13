@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Pressable, Switch, ActivityIndicator } from 'react-native';
+import { View, Pressable, ActivityIndicator } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -171,7 +172,6 @@ export default function RidePreferencesScreen() {
               value={!!prefs.quiet_mode}
               accessibilityLabel={t('preferences.quiet_mode')}
               onValueChange={toggleQuietMode}
-              trackColor={{ false: colors.neutral[200], true: colors.primary[500] }}
             />
           </View>
         </Card>
@@ -235,7 +235,6 @@ export default function RidePreferencesScreen() {
               value={!!prefs.conversation_ok}
               accessibilityLabel={t('preferences.conversation_ok')}
               onValueChange={toggleConversation}
-              trackColor={{ false: colors.neutral[200], true: colors.primary[500] }}
             />
           </View>
         </Card>
@@ -258,7 +257,6 @@ export default function RidePreferencesScreen() {
               value={!!prefs.luggage_trunk}
               accessibilityLabel={t('preferences.luggage_trunk')}
               onValueChange={toggleLuggage}
-              trackColor={{ false: colors.neutral[200], true: colors.primary[500] }}
             />
           </View>
         </Card>

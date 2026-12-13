@@ -153,6 +153,7 @@
     "category_account_issue": "Minha conta",
     "category_app_bug": "Erro no app",
     "category_other": "Outro",
+    "ride_attached": "Este ticket inclui a sua viagem.",
     "contact_intro": "Nossa equipe de suporte lê cada mensagem e responderá o mais rápido possível.",
     "contact_email_label": "E-mail de suporte",
     "contact_phone_label": "Telefone",
@@ -524,6 +525,7 @@
     "error_incomplete": "Dados da viagem incompletos. Verifique a origem e o destino.",
     "swap_aria": "Inverter origem e destino",
     "map_reset_aria": "Reiniciar a seleção no mapa",
+    "map_unavailable_browser": "Não conseguimos mostrar o mapa neste navegador. Você ainda pode digitar a origem e o destino.",
     "stop_number": "Parada {{n}}:",
     "remove_stop_aria": "Remover parada {{n}}",
     "phone_placeholder": "+53 5XXXXXXX ou 6XXXXXXX",
@@ -759,6 +761,8 @@
     "add_stop_failed": "Não foi possível adicionar a parada. Tente de novo.",
     "receipt_error": "Não foi possível gerar o recibo. Tente de novo em um momento.",
     "receipt_email_failed": "Não foi possível enviar o recibo",
+    "receipt_email_rate_limited": "Você já pediu vários recibos. Espere um pouco e tente de novo.",
+    "receipt_email_no_proven": "Confirme seu e-mail para receber o recibo.",
     "eta_to_dest": "até o destino",
     "eta_to_pickup": "até o ponto",
     "drivers_reviewing_one": "{{count}} motorista analisando sua solicitação",
@@ -1334,6 +1338,8 @@
     "send_failed": "Não foi possível enviar a mensagem."
   },
   "map_unavailable": {
+    "browser": "Não conseguimos mostrar o mapa neste navegador. Tente outro navegador ou atualize este.",
+    "browser_stop_picker": "Não conseguimos mostrar o mapa neste navegador, então não dá para escolher a parada aqui. Tente outro navegador ou o app.",
     "missing_config": "Falta a configuração do mapa. Tente novamente mais tarde."
   },
   "app_bridge": {

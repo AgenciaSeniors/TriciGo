@@ -390,6 +390,16 @@ describe('sendSms', () => {
       expect(res.attempts[0]).toEqual({ provider: 'a', ok: false, status: 0, error: 'timeout' });
     });
 
+    it('makes a single provider attempt for a guest acceptance after an ambiguous timeout', async () => {
+      const a = hangingProvider('a');
+      const b = fakeProvider('b');
+      const sent = sendSms({ ...MESSAGE, eventType: 'guest_ride_accepted' }, { chain: [a, b], sendTimeoutMs: 50 });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(a.signals[0].aborted).toBe(true);
+      expect((await sent).attempts.map((attempt) => attempt.provider)).toEqual(['a']);
+      expect(b.calls).toEqual([]);
+    });
+
     it('uses PROVIDER_SEND_TIMEOUT_MS by default', async () => {
       const a = hangingProvider('a');
       const sent = sendSms(MESSAGE, { chain: [a] });

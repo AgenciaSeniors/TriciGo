@@ -29,7 +29,7 @@ vi.mock('mapbox-gl', () => {
   }
   class LngLatBounds { points: number[][] = []; extend(p: number[]) { this.points.push(p); } }
   class Control {}
-  return { default: { Map: FakeMap, Marker, LngLatBounds, NavigationControl: Control, AttributionControl: Control, accessToken: '' } };
+  return { default: { supported: () => true, Map: FakeMap, Marker, LngLatBounds, NavigationControl: Control, AttributionControl: Control, accessToken: '' } };
 });
 vi.mock('@/config/mapbox', () => ({ MAPBOX_TOKEN: 'pk.test', HAS_MAPBOX_TOKEN: true }));
 

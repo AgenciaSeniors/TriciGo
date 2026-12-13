@@ -254,7 +254,8 @@ describe('the rider cancels with a driver on the way', () => {
     backend.onPath('/rest/v1/rpc/cancel_ride', () => new Promise<Response>((resolve) => { answer = resolve; }));
     useRideStore.setState({ activeRide: DRIVER_ON_THE_WAY as never, flowStep: 'active' });
     await renderScreen(RideActions);
-    let pending!: Promise<void>;
+    // cancelRide says whether the cancel went through (master: displayed + id guard).
+    let pending!: Promise<boolean>;
     await act(async () => { pending = actions.cancelRide('changed_plans'); });
     await waitFor(() => expect(cancelRequests()).toHaveLength(1));
     await act(async () => { useRideStore.getState().resetAll(); });
