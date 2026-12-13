@@ -33,6 +33,9 @@ let backend: FakeSupabase;
 let liveRate: number;
 
 beforeEach(async () => {
+  // Match the fixture's Havana noon so both earnings windows include its rides.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-13T17:00:00Z'));
   liveRate = 0.15;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -87,7 +90,10 @@ beforeEach(async () => {
   });
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('TG-97 home and earnings parity', { timeout: 30_000 }, () => {
   it.each([0.15, 0.20])('uses each final snapshot with live commission %s', async (rate) => {
