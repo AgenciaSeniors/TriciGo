@@ -17,6 +17,12 @@ vi.mock('@/hooks/useDriverRide', () => ({
 }));
 vi.mock('@/components/RiderRatingSheet', () => ({ RiderRatingSheet: () => null }));
 vi.mock('@/components/ExcessDistanceSheet', () => ({ ExcessDistanceSheet: () => null }));
+// A phone with a status bar: the sheet has to add it to the header, not stop at the header alone.
+const { SAFE_TOP } = vi.hoisted(() => ({ SAFE_TOP: 24 }));
+vi.mock('react-native-safe-area-context', async (importOriginal) => {
+  const real = await importOriginal<typeof import('react-native-safe-area-context')>();
+  return { ...real, useSafeAreaInsets: () => ({ top: SAFE_TOP, bottom: 0, left: 0, right: 0 }) };
+});
 
 import { TripCompleteView } from '@/components/trip/TripCompleteView';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -54,8 +60,8 @@ describe('driver trip complete: the sheet and the header', () => {
 
     const sheet = document.querySelector('[data-testid="bottom-sheet"]');
     expect(sheet).not.toBeNull();
-    // The screen tests have no safe-area insets: the line is the header itself.
-    expect(sheet!.getAttribute('data-top-inset')).toBe(String(tripSheetTopInset(0)));
+    // The line is the status bar plus the header: 24 + 60.
+    expect(sheet!.getAttribute('data-top-inset')).toBe(String(SAFE_TOP + TRIP_HEADER_H));
     expect(tripSheetTopInset(0)).toBe(TRIP_HEADER_H);
     expect(tripSheetTopInset(24)).toBe(24 + TRIP_HEADER_H);
   });
