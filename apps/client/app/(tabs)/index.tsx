@@ -98,6 +98,7 @@ import { WebActiveRideView } from '@/components/WebActiveRideView';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } from '@/lib/userLocation';
 import { CancelSearchSheet } from '@/components/CancelSearchSheet';
+import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
@@ -2024,6 +2025,12 @@ function NativeHomeScreen() {
   // BUG-253 (Capa 3.1): useRideInit moved up to app/_layout.tsx so the
   // watcher stays alive across tab navigations. Removed from here to
   // avoid running it twice and creating duplicate channels.
+
+  // TG-114: the store's rating sheet waits for a calm moment on this screen, not on another tab.
+  useFocusEffect(useCallback(() => {
+    setHomeFocusedForStoreReview(true);
+    return () => setHomeFocusedForStoreReview(false);
+  }, []));
 
   // Share rider location during pickup phase (G1)
   useRiderLocationSharing();

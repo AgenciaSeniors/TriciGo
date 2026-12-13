@@ -157,6 +157,53 @@ describe('createStoreReviewPrompter: at a calm moment', () => {
     expect(results).toEqual([true, false]);
     expect(requestReview).toHaveBeenCalledTimes(1);
   });
+
+  // TG-114 review: the moment can end while the store answers (a search starts, an offer comes).
+  it('does not ask, and keeps the good trip, when activity starts while the store answers', async () => {
+    const { d, store, requestReview } = deps();
+    const prompter = createStoreReviewPrompter(d);
+    await prompter.noteRating(GOOD);
+    const api = d.loadStoreReview();
+    let answer: ((available: boolean) => void) | undefined;
+    d.loadStoreReview = () => ({
+      ...api,
+      isAvailableAsync: () => new Promise<boolean>((resolve) => { answer = resolve; }),
+    });
+    let calm = true;
+
+    const asked = prompter.askIfDue(undefined, () => calm);
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+    calm = false;
+    answer?.(true);
+
+    expect(await asked).toBe(false);
+    expect(requestReview).not.toHaveBeenCalled();
+    expect(store.has(STORE_REVIEW_KEY)).toBe(false);
+    expect(store.get(STORE_REVIEW_PENDING_KEY)).toBe(NOW.toISOString());
+    d.loadStoreReview = () => api;
+    expect(await prompter.askIfDue(undefined, () => true)).toBe(true);
+    expect(requestReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the good trip and the last ask back when activity starts while it saves', async () => {
+    for (const stored of [null, '2026-01-01T00:00:00Z']) {
+      const { d, store, requestReview } = deps({ stored });
+      const prompter = createStoreReviewPrompter(d);
+      await prompter.noteRating(GOOD);
+      let calm = true;
+      const save = d.storage.setItem;
+      d.storage.setItem = async (key, value) => {
+        await save(key, value);
+        if (key === STORE_REVIEW_KEY) calm = false;
+      };
+
+      expect(await prompter.askIfDue(undefined, () => calm)).toBe(false);
+
+      expect(requestReview).not.toHaveBeenCalled();
+      expect(store.get(STORE_REVIEW_KEY) ?? null).toBe(stored);
+      expect(store.get(STORE_REVIEW_PENDING_KEY)).toBe(NOW.toISOString());
+    }
+  });
 });
 
 describe('watchCalmMoments', () => {
@@ -210,7 +257,7 @@ describe('watchCalmMoments', () => {
     vi.advanceTimersByTime(4_998);
     expect(ask).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(ask).toHaveBeenCalledExactlyOnceWith(NOW);
+    expect(ask).toHaveBeenCalledExactlyOnceWith(NOW, expect.any(Function));
     stop();
   });
 
@@ -232,7 +279,7 @@ describe('watchCalmMoments', () => {
     vi.advanceTimersByTime(2_999);
     expect(ask).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(ask).toHaveBeenCalledExactlyOnceWith(NOW);
+    expect(ask).toHaveBeenCalledExactlyOnceWith(NOW, expect.any(Function));
     // This visit has already had its opportunity, even if activity resumes.
     calm.set(false);
     calm.set(true);
@@ -245,6 +292,54 @@ describe('watchCalmMoments', () => {
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
+  // TG-114 review: activity while the store is being asked ends that attempt.
+  it('ends an attempt when activity starts while it runs, and waits a full calm time again', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const calm = fakeCalm(true);
+    const checks: Array<() => boolean> = [];
+    let settle: ((asked: boolean) => void) | undefined;
+    const ask = vi.fn((_cutoff: Date, stillCalm: () => boolean) => {
+      checks.push(stillCalm);
+      return new Promise<boolean>((resolve) => { settle = resolve; });
+    });
+    const stop = watchCalmMoments({ appState: fakeAppState('active'), ...calm, ask });
+
+    vi.advanceTimersByTime(STORE_REVIEW_CALM_MS);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(checks[0]!()).toBe(true);
+    calm.set(false);
+    expect(checks[0]!()).toBe(false);
+    calm.set(true);
+    // Calm again does not revive the attempt that activity ended.
+    expect(checks[0]!()).toBe(false);
+    settle?.(false);
+    await vi.advanceTimersByTimeAsync(0);
+    vi.advanceTimersByTime(STORE_REVIEW_CALM_MS - 1);
+    expect(ask).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(checks[1]!()).toBe(true);
+    stop();
+    expect(checks[1]!()).toBe(false);
+  });
+
+  it('keeps one attempt per visit when the store was asked before the activity', async () => {
+    vi.useFakeTimers();
+    const calm = fakeCalm(true);
+    let settle: ((asked: boolean) => void) | undefined;
+    const ask = vi.fn(() => new Promise<boolean>((resolve) => { settle = resolve; }));
+    const stop = watchCalmMoments({ appState: fakeAppState('active'), ...calm, ask });
+
+    vi.advanceTimersByTime(STORE_REVIEW_CALM_MS);
+    calm.set(false);
+    calm.set(true);
+    settle?.(true);
+    await vi.advanceTimersByTimeAsync(STORE_REVIEW_CALM_MS * 2);
+    expect(ask).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it('asks once the app has been open and calm for a few seconds after it starts', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
@@ -255,7 +350,7 @@ describe('watchCalmMoments', () => {
     expect(ask).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(ask).toHaveBeenCalledTimes(1);
-    expect(ask).toHaveBeenLastCalledWith(NOW);
+    expect(ask).toHaveBeenLastCalledWith(NOW, expect.any(Function));
   });
 
   it('asks again each time the app comes back to the foreground', () => {

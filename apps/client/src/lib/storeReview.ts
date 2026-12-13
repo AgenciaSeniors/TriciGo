@@ -17,19 +17,43 @@ const prompter = createStoreReviewPrompter({
  */
 export const noteRatingForStoreReview = prompter.noteRating;
 
+let homeFocused = false;
+const focusListeners = new Set<() => void>();
+
+/**
+ * The home screen says when it is in front and when it is not. Another tab (the wallet, the
+ * history) is not a calm moment: the rider went there to do something (TG-114).
+ */
+export function setHomeFocusedForStoreReview(focused: boolean): void {
+  if (homeFocused === focused) return;
+  homeFocused = focused;
+  focusListeners.forEach((listener) => listener());
+}
+
 /** Calm: the rider is on the home screen, with no trip being booked or in progress. */
 export function isRiderCalm(): boolean {
   const { activeRide, flowStep } = useRideStore.getState();
-  return !activeRide && flowStep === 'idle';
+  return homeFocused && !activeRide && flowStep === 'idle';
+}
+
+/** Calls `listener` when anything isRiderCalm reads changes. */
+export function subscribeRiderCalm(listener: () => void): () => void {
+  const unsubscribe = useRideStore.subscribe(listener);
+  focusListeners.add(listener);
+  return () => {
+    unsubscribe();
+    focusListeners.delete(listener);
+  };
 }
 
 // The calm moment is the next visit: the app starts, or comes back to the foreground, and the
-// rider stays on the home screen for a few seconds. This module loads with the home screen.
+// rider stays on the home screen for a few seconds (leaving it and coming back waits the full
+// time again). This module loads with the home screen.
 if (Platform.OS !== 'web') {
   watchCalmMoments({
     appState: AppState,
     isCalm: isRiderCalm,
-    subscribe: (listener) => useRideStore.subscribe(listener),
+    subscribe: subscribeRiderCalm,
     ask: prompter.askIfDue,
   });
 }

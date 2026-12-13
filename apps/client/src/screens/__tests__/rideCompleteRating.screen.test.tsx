@@ -11,7 +11,7 @@
 // review over HTTP.
 // ============================================================
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -19,8 +19,8 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
-import { STORE_REVIEW_KEY, STORE_REVIEW_PENDING_KEY } from '@/lib/storeReviewPrompter';
-import { isRiderCalm } from '@/lib/storeReview';
+import { STORE_REVIEW_CALM_MS, STORE_REVIEW_KEY, STORE_REVIEW_PENDING_KEY, watchCalmMoments } from '@/lib/storeReviewPrompter';
+import { isRiderCalm, setHomeFocusedForStoreReview, subscribeRiderCalm } from '@/lib/storeReview';
 import { RideCompleteView } from '@/components/RideCompleteView';
 
 const RIDER = {
@@ -111,6 +111,11 @@ beforeEach(async () => {
   useRideStore.getState().setFlowStep('completed');
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+  setHomeFocusedForStoreReview(false);
+});
+
 describe('rider rates the driver', { timeout: 30_000 }, () => {
   it('keeps a 5 star trip for a calm moment instead of asking the store right after', async () => {
     await renderScreen(RideCompleteView);
@@ -137,10 +142,35 @@ describe('rider rates the driver', { timeout: 30_000 }, () => {
   });
 
   it('is calm only back on the home screen, with no trip being booked or in progress', () => {
+    setHomeFocusedForStoreReview(true);
     expect(isRiderCalm()).toBe(false);
     useRideStore.getState().resetAll();
     expect(isRiderCalm()).toBe(true);
+    // TG-114 review: another tab (the wallet, the history) is not the home screen.
+    setHomeFocusedForStoreReview(false);
+    expect(isRiderCalm()).toBe(false);
+    setHomeFocusedForStoreReview(true);
     useRideStore.getState().setFlowStep('selecting');
     expect(isRiderCalm()).toBe(false);
+  });
+
+  it('asks only after five calm seconds on the home screen, and another tab starts the wait over', () => {
+    vi.useFakeTimers();
+    useRideStore.getState().resetAll();
+    setHomeFocusedForStoreReview(true);
+    const ask = vi.fn(async () => true);
+    const appState = { currentState: 'active', addEventListener: () => ({ remove() {} }) };
+    const stop = watchCalmMoments({ appState, isCalm: isRiderCalm, subscribe: subscribeRiderCalm, ask });
+
+    vi.advanceTimersByTime(1_000);
+    setHomeFocusedForStoreReview(false); // to the wallet tab
+    vi.advanceTimersByTime(STORE_REVIEW_CALM_MS);
+    expect(ask).not.toHaveBeenCalled();
+    setHomeFocusedForStoreReview(true); // back home
+    vi.advanceTimersByTime(STORE_REVIEW_CALM_MS - 1);
+    expect(ask).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(ask).toHaveBeenCalledTimes(1);
+    stop();
   });
 });

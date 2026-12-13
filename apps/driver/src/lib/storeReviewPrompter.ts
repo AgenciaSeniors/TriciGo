@@ -68,9 +68,11 @@ export function createStoreReviewPrompter(deps: StoreReviewDeps) {
   /**
    * At a calm moment. Asks the store for its rating sheet when a good moment is waiting and
    * the limits still allow it. Returns whether the sheet was requested; the store may still
-   * decide not to show it. A call made while another one runs returns false.
+   * decide not to show it. A call made while another one runs returns false. `stillCalm` says
+   * whether the moment lasts: activity that starts while the store answers ends it, and the
+   * good trip waits for the next one.
    */
-  async function askIfDue(pendingBefore?: Date): Promise<boolean> {
+  async function askIfDue(pendingBefore?: Date, stillCalm: () => boolean = () => true): Promise<boolean> {
     if (running) return false;
     running = true;
     try {
@@ -89,9 +91,17 @@ export function createStoreReviewPrompter(deps: StoreReviewDeps) {
       const storeReview = deps.loadStoreReview();
       if (!(await storeReview.isAvailableAsync())) return false;
       if (!(await storeReview.hasAction())) return false;
+      if (!stillCalm()) return false;
       // Remember it before asking: if the store shows nothing, the next try still waits.
       await deps.storage.setItem(STORE_REVIEW_KEY, at.toISOString());
       await deps.storage.removeItem(STORE_REVIEW_PENDING_KEY);
+      if (!stillCalm()) {
+        // Activity started while saving: put both back, so the next calm moment asks.
+        if (lastAskedAt) await deps.storage.setItem(STORE_REVIEW_KEY, lastAskedAt);
+        else await deps.storage.removeItem(STORE_REVIEW_KEY);
+        await deps.storage.setItem(STORE_REVIEW_PENDING_KEY, pending);
+        return false;
+      }
       await storeReview.requestReview();
       return true;
     } catch {
@@ -112,7 +122,9 @@ export interface AppStateLike {
 /**
  * Calls `ask` once per foreground visit, after STORE_REVIEW_CALM_MS of uninterrupted calm.
  * Store changes notify `subscribe`; activity or leaving the app cancels the wait. The visit
- * cutoff stays fixed when calm restarts, so a rating from this visit never qualifies.
+ * cutoff stays fixed when calm restarts, so a rating from this visit never qualifies. Activity
+ * while `ask` is still running ends that attempt (its `stillCalm` turns false), and the visit
+ * gets another chance after a new full calm wait.
  */
 export function watchCalmMoments({
   appState,
@@ -123,11 +135,18 @@ export function watchCalmMoments({
   appState: AppStateLike;
   isCalm: () => boolean;
   subscribe: (listener: () => void) => () => void;
-  ask: (pendingBefore: Date) => Promise<unknown>;
+  ask: (pendingBefore: Date, stillCalm: () => boolean) => Promise<unknown>;
 }): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let visitStartedAt: Date | null = null;
   let attempted = false;
+  let stopped = false;
+  // The attempt `ask` is running, if any. Activity or leaving the app ends it.
+  let current: { ended: boolean } | null = null;
+  const endCurrent = () => {
+    if (current) current.ended = true;
+    current = null;
+  };
   const cancel = () => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
@@ -135,20 +154,36 @@ export function watchCalmMoments({
   const update = () => {
     if (!visitStartedAt || appState.currentState !== 'active' || !isCalm()) {
       cancel();
+      endCurrent();
       return;
     }
     if (attempted || timer !== null) return;
     const cutoff = visitStartedAt;
     timer = setTimeout(() => {
       timer = null;
-      if (appState.currentState === 'active' && isCalm()) {
-        attempted = true;
-        void ask(cutoff);
-      }
+      if (appState.currentState !== 'active' || !isCalm()) return;
+      attempted = true;
+      const attempt = { ended: false };
+      current = attempt;
+      const stillCalm = () => !attempt.ended && appState.currentState === 'active' && isCalm();
+      void Promise.resolve(ask(cutoff, stillCalm)).then(
+        (asked) => {
+          if (current === attempt) current = null;
+          // Ended by activity before the store was asked: this visit waits for calm again.
+          if (!stopped && asked !== true && attempt.ended && visitStartedAt === cutoff) {
+            attempted = false;
+            update();
+          }
+        },
+        () => {
+          if (current === attempt) current = null;
+        },
+      );
     }, STORE_REVIEW_CALM_MS);
   };
   const onAppState = (state: string) => {
     cancel();
+    endCurrent();
     visitStartedAt = state === 'active' ? new Date() : null;
     attempted = false;
     update();
@@ -157,7 +192,9 @@ export function watchCalmMoments({
   const unsubscribe = subscribe(update);
   onAppState(appState.currentState);
   return () => {
+    stopped = true;
     cancel();
+    endCurrent();
     unsubscribe();
     subscription.remove();
   };
