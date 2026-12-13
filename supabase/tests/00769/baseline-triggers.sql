@@ -153,7 +153,8 @@ CREATE TRIGGER rides_normalize_scheduling BEFORE INSERT ON rides
 CREATE TRIGGER rides_client_write_guard BEFORE UPDATE ON rides
   FOR EACH ROW EXECUTE FUNCTION tg_rides_client_write_guard();
 
--- Shared audit function from 00576.
+-- Shared audit function from 00576, as deployed: production holds the body without its comments
+-- (md5 d6c42cef), not the file's text (f87ece7c). 00769 must patch the deployed one.
 CREATE OR REPLACE FUNCTION public.record_audit()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -161,14 +162,11 @@ SECURITY DEFINER
 SET search_path TO 'public', 'pg_catalog'
 AS $function$
 DECLARE
-  -- updated_at entra en la lista porque acompaña a CUALQUIER cambio: si además
-  -- cambió algo real, ese algo real ya hace que los restos difieran.
   c_telemetry CONSTANT text[] :=
     ARRAY['last_heartbeat_at', 'current_location', 'current_heading', 'updated_at'];
 BEGIN
   IF TG_TABLE_NAME = 'driver_profiles' AND TG_OP = 'UPDATE' THEN
     IF (to_jsonb(OLD) - c_telemetry) IS NOT DISTINCT FROM (to_jsonb(NEW) - c_telemetry) THEN
-      -- Solo telemetría. Rastro fino y afuera.
       IF NEW.last_heartbeat_at IS DISTINCT FROM OLD.last_heartbeat_at THEN
         INSERT INTO driver_heartbeat_log (driver_profile_id, beat_at, is_online)
         VALUES (NEW.id, NEW.last_heartbeat_at, NEW.is_online);
@@ -188,11 +186,16 @@ BEGIN
   );
   RETURN COALESCE(NEW, OLD);
 EXCEPTION WHEN OTHERS THEN
-  -- Defensivo, igual que antes: auditar nunca puede tumbar la escritura real.
   RAISE WARNING 'record_audit failed for %.%: % %',
     TG_TABLE_NAME, COALESCE(NEW.id::TEXT, OLD.id::TEXT), SQLSTATE, SQLERRM;
   RETURN COALESCE(NEW, OLD);
 END;
 $function$;
+DO $$ BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.record_audit()'::regprocedure)
+     <> 'd6c42cef8dcb7ab3639bed61cc3137be' THEN
+    RAISE EXCEPTION 'The rehearsal has the wrong audit trigger baseline';
+  END IF;
+END $$;
 CREATE TRIGGER audit_rides AFTER INSERT OR UPDATE OR DELETE ON rides
   FOR EACH ROW EXECUTE FUNCTION record_audit();
