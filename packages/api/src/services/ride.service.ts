@@ -471,14 +471,29 @@ const DRIVER_CANCEL_ERRORS: Record<string, string> = {
 };
 
 /** The answer of cancel_ride / driver_cancel_ride; a refusal becomes an error. */
-function parseCancelRideResult(data: unknown): {
+/** Optional metadata: SELECT * remains compatible before 00753 is installed. */
+export type RideWithRedispatch<T = Ride> = T & { driver_redispatch_at?: string | null };
+
+/** The version displayed when the passenger opened the confirmation. Keep timestamps verbatim. */
+export interface RideCancelExpectation {
+  status: RideStatus;
+  driver_id: string | null;
+  driver_redispatch_at: string | null;
+}
+
+interface CancelRideResult {
   ratingImpact: CancellationRatingImpact;
   driverCancellation: DriverCancellationResult | null;
-} {
+  status?: RideStatus;
+  redispatched?: boolean;
+}
+
+function parseCancelRideResult(data: unknown): CancelRideResult {
   const result = data as {
     success?: boolean;
     error?: string;
-    status?: string;
+    status?: RideStatus;
+    redispatched?: boolean;
     rating_penalized?: boolean;
     is_grace?: boolean;
     cancel_count_24h?: number;
@@ -504,6 +519,11 @@ function parseCancelRideResult(data: unknown): {
     }
     // The consequence the sheet showed is not the verdict the server applies now (00726): nothing
     // was cancelled. The details carry the verdict now; the sheet asks again and shows it whole.
+    if (code === 'ride_cancel_version_changed') {
+      throw new AppError('The displayed ride changed before cancellation', 'RIDE_CANCEL_VERSION_CHANGED', 409, {
+        ...(result as Record<string, unknown>),
+      });
+    }
     if (code === 'verdict_changed') {
       const r = result as Record<string, unknown> | null;
       throw new AppError(`driver_cancel_ride refused: ${code}`, 'DRIVER_CANCEL_VERDICT_CHANGED', 409, {
@@ -538,7 +558,10 @@ function parseCancelRideResult(data: unknown): {
     }
     : null;
 
-  return { ratingImpact, driverCancellation };
+  return { ratingImpact, driverCancellation,
+    ...(result.status ? { status: result.status } : {}),
+    ...(typeof result.redispatched === 'boolean' ? { redispatched: result.redispatched } : {}),
+  };
 }
 
 export const rideService = {
@@ -1410,7 +1433,7 @@ export const rideService = {
   /**
    * Get a ride with driver details (manual join).
    */
-  async getRideWithDriver(rideId: string): Promise<RideWithDriver | null> {
+  async getRideWithDriver(rideId: string): Promise<RideWithRedispatch<RideWithDriver> | null> {
     const supabase = getSupabaseClient();
 
     // Fetch ride — pickup_lat/lng and dropoff_lat/lng columns are auto-synced
@@ -1428,7 +1451,7 @@ export const rideService = {
       pickup_location: { latitude: ride.pickup_lat ?? 0, longitude: ride.pickup_lng ?? 0 },
       dropoff_location: { latitude: ride.dropoff_lat ?? 0, longitude: ride.dropoff_lng ?? 0 },
     };
-    const result: RideWithDriver = {
+    const result: RideWithRedispatch<RideWithDriver> = {
       ...rideData,
       driver_user_id: null,
       driver_name: null,
@@ -1711,7 +1734,7 @@ export const rideService = {
     return result.status ?? (confirm ? 'confirmed' : 'rejected');
   },
 
-  async getActiveRide(userId: string): Promise<Ride | null> {
+  async getActiveRide(userId: string): Promise<RideWithRedispatch | null> {
     const supabase = getSupabaseClient();
     // UX: `arrived_at_destination` was missing — if the driver tapped
     // "Llegué al destino" and the client reloaded during that window, the
@@ -1766,13 +1789,22 @@ export const rideService = {
     rideId: string,
     _userId?: string,
     reason?: string,
-  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null } | null> {
+    expected?: RideCancelExpectation,
+  ): Promise<CancelRideResult | null> {
     const supabase = getSupabaseClient();
-
-    const { data, error } = await supabase.rpc('cancel_ride', {
-      p_ride_id: rideId,
-      p_reason: reason ?? null,
-    });
+    // Copy all values before the first await. A polling update cannot change the confirmation.
+    const args = { p_ride_id: rideId, p_reason: reason ?? null };
+    let { data, error } = await supabase.rpc('cancel_ride', expected ? {
+      ...args, p_expected_status: expected.status, p_expected_driver_id: expected.driver_id,
+      p_expected_driver_redispatch_at: expected.driver_redispatch_at,
+    } : args);
+    // Only an explicit missing signature proves the server never executed the versioned call.
+    // A conflict, permission failure or lost response must never retry the cancellation.
+    if (expected && error && ['PGRST202', '42883'].includes(error.code ?? '')
+      && /cancel_ride/.test(error.message ?? '') && /p_expected_status/.test(error.message ?? '')
+      && /could not find|does not exist|schema cache/i.test(error.message ?? '')) {
+      ({ data, error } = await supabase.rpc('cancel_ride', args));
+    }
     if (error) throw error;
     return parseCancelRideResult(data);
   },
@@ -1790,7 +1822,7 @@ export const rideService = {
     reason: CancellationReasonCode,
     note?: string | null,
     expected?: DriverCancellationExpectation | null,
-  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null }> {
+  ): Promise<CancelRideResult> {
     const supabase = getSupabaseClient();
     const text = note?.trim() ? note.trim() : null;
     let { data, error } = await supabase.rpc('driver_cancel_ride', {
@@ -3158,6 +3190,38 @@ export const rideService = {
         estimated_fare_trc: row.estimated_fare_trc,
       },
     }));
+  },
+
+  /**
+   * TG-106: the terms the server uses for "Compartir viaje" (00559), so the
+   * booking can say how much it saves before the ride exists:
+   * `shared_ride_discount_per_seat_pct` (a public platform_config key) and the
+   * triciclo's `max_passengers`. Read like get_platform_config_numeric and the
+   * trigger read them: a missing or non-numeric setting is 7 and a missing
+   * capacity is 4, the server's own fallbacks. `null` when a read fails, and
+   * for a setting of 0 or less or a capacity under 2 (sharing saves nothing,
+   * or the server adds to the fare): the booking then shows no amount and
+   * subtracts nothing.
+   */
+  async getShareRideTerms(): Promise<{ pctPerSeat: number; capacity: number } | null> {
+    const supabase = getSupabaseClient();
+    try {
+      const [cfg, svc] = await Promise.all([
+        supabase.from('platform_config').select('value').eq('key', 'shared_ride_discount_per_seat_pct').maybeSingle(),
+        supabase.from('service_type_configs').select('max_passengers').eq('slug', 'triciclo_basico').maybeSingle(),
+      ]);
+      if (cfg.error || svc.error) return null;
+      const raw = (cfg.data as { value?: unknown } | null)?.value;
+      let pctPerSeat = 7;
+      if (typeof raw === 'number' && Number.isFinite(raw)) pctPerSeat = raw;
+      else if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw.trim()))) pctPerSeat = Number(raw.trim());
+      const cap = (svc.data as { max_passengers?: unknown } | null)?.max_passengers;
+      const capacity = typeof cap === 'number' && Number.isFinite(cap) ? cap : 4;
+      if (pctPerSeat <= 0 || capacity < 2) return null;
+      return { pctPerSeat, capacity };
+    } catch {
+      return null;
+    }
   },
 
   // ============================================================

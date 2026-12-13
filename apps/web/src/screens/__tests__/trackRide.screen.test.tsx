@@ -14,7 +14,7 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { getButton, getByText, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getByText, isDisabled, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -124,7 +124,7 @@ beforeEach(async () => {
   await backend.signIn({ id: RIDER_ID, phone: '+5350000001' });
 });
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('canceling on /track/[id]', () => {
   async function openDialog() {
@@ -147,7 +147,8 @@ describe('canceling on /track/[id]', () => {
     expect(screenText()).not.toContain(rider('ride.cancel_rating_drop'));
 
     await press(getButton(rider('ride.cancel_confirm')));
-    expect(calls('/rest/v1/rpc/cancel_ride').map((r) => r.body)).toEqual([{ p_ride_id: RIDE_ID, p_reason: 'safety' }]);
+    expect(calls('/rest/v1/rpc/cancel_ride').map((r) => r.body)).toEqual([{ p_ride_id: RIDE_ID, p_reason: 'safety', p_expected_status: 'driver_en_route',
+      p_expected_driver_id: DRIVER_PROFILE_ID, p_expected_driver_redispatch_at: null }]);
     await waitFor(() => expect(events.trackRideCanceled.mock.calls.map((c) => c.slice(0, 2))).toEqual([[RIDE_ID, 'safety']]));
     // The page shows the canceled ride at once, and says so a single time.
     await waitFor(() => expect(queryAllByText(web('track.canceled'))).toHaveLength(1));
@@ -429,5 +430,131 @@ describe.each([
     const url = new URL(link.href);
     expect(url.hostname).toBe('wa.me');
     expect(url.searchParams.get('text')).toContain('33333333');
+  });
+});
+
+
+describe('TG-65 redispatch on tracking', () => {
+  const oldAt = '2026-12-12T18:00:00.000Z';
+  const newAt = '2026-12-12T18:01:00.000Z';
+  const returnedSearch = () => ride({ status: 'searching', driver_id: null,
+    updated_at: newAt, driver_redispatch_at: newAt, estimated_fare_cup: 1500, estimated_fare_trc: 1500 });
+  it('recovers the persistent notice on reload, keeps the price and offers cancel', async () => {
+    row = returnedSearch();
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.'));
+    expect(screenText()).toContain('1,500');
+    expect(getButton(rider('ride.cancel_ride'))).toBeTruthy();
+    expect(screenText()).not.toContain('Carlos Pérez');
+    expect(queryAllByText(web('track.canceled'))).toHaveLength(0);
+  });
+  it('sends the old dialog tuple, refreshes on conflict, then requires a new confirmation', async () => {
+    row = ride({ updated_at: oldAt });
+    events.trackRideCanceled.mockClear();
+    await renderScreen(TrackRidePage);
+    await press(await waitFor(() => getButton(rider('ride.cancel_ride'))));
+    await pick(rider('ride.cancel_reason_safety'));
+    row = returnedSearch();
+    backend.onPath('/rest/v1/rpc/cancel_ride', (req) => {
+      const b = req.body as Record<string, unknown>;
+      if (b.p_expected_driver_id === DRIVER_PROFILE_ID) return json({ error: 'ride_cancel_version_changed',
+        status: 'searching', driver_id: null, driver_redispatch_at: newAt, redispatched: true });
+      row = { ...row, status: 'canceled', driver_redispatch_at: null, updated_at: '2026-12-12T18:02:00Z' };
+      return json({ success: true, rating_penalized: false, fee_cup: 0 });
+    });
+    await press(getButton(rider('ride.cancel_confirm')));
+    await waitFor(() => expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.'));
+    expect(calls('/rest/v1/rpc/cancel_ride')[0]?.body).toMatchObject({
+      p_expected_status: 'driver_en_route', p_expected_driver_id: DRIVER_PROFILE_ID, p_expected_driver_redispatch_at: null });
+    expect(events.trackRideCanceled).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(calls('/rest/v1/rpc/cancel_ride')).toHaveLength(1);
+    await press(getButton(rider('ride.cancel_ride')));
+    await press(getButton(rider('ride.cancel_search_confirm')));
+    expect(calls('/rest/v1/rpc/cancel_ride')[1]?.body).toMatchObject({
+      p_expected_status: 'searching', p_expected_driver_id: null, p_expected_driver_redispatch_at: newAt });
+    await waitFor(() => expect(queryAllByText(web('track.canceled'))).toHaveLength(1));
+  });
+  it('does not label an ordinary search as a driver cancellation', async () => {
+    row = ride({ status: 'searching', driver_id: null }); await renderScreen(TrackRidePage);
+    await waitFor(() => getButton(rider('ride.cancel_ride')));
+    expect(screenText()).not.toContain('Tu conductor canceló. Buscamos otro.');
+  });
+});
+
+
+it('TG-65 polling ignores a late old assignment after the new unassigned search', async () => {
+  vi.useFakeTimers();
+  row = ride({ updated_at: '2026-12-12T18:00:00Z', estimated_fare_cup: 1500, estimated_fare_trc: 1500 });
+  await renderScreen(TrackRidePage);
+  await press(getButton(rider('ride.cancel_ride')));
+  const oldRow = row;
+  let give!: () => void; let queries = 0;
+  backend.onPath('/rest/v1/rides', req => {
+    if (++queries === 1) return new Promise<Response>(resolve => { give = () => resolve(restRowsResponse(req, [oldRow])); });
+    return restRowsResponse(req, [row]);
+  });
+  await advance(3100);
+  row = ride({ status: 'searching', driver_id: null, updated_at: '2026-12-12T18:01:00Z',
+    driver_redispatch_at: '2026-12-12T18:01:00Z', estimated_fare_cup: 1500, estimated_fare_trc: 1500 });
+  await advance(3100);
+  expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  give(); await flush();
+  expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+  expect(screenText()).toContain('1,500');
+  expect(screenText()).not.toContain('Carlos Pérez');
+  expect(calls('/rest/v1/rpc/touch_searching_ride').length).toBeGreaterThan(0);
+});
+
+
+describe('TG-65 tracking a replacement without observing searching', () => {
+  const oldAt = '2026-12-12T18:00:00.000001Z';
+  const newAt = '2026-12-12T18:00:00.000002Z';
+  const driverB = '66666666-6666-4666-8666-666666666666';
+
+  async function pollReplacement(status: string, next: string, updated_at: string | undefined, driver_id = driverB) {
+    vi.useFakeTimers();
+    row = ride({ status, updated_at: oldAt });
+    backend.onPath('/rest/v1/rpc/get_ride_party_profiles', () => json({
+      driver_name: row.driver_id === driverB ? 'Replacement driver' : 'Original driver',
+      driver_avatar_url: null, driver_rating: 4.8,
+    }));
+    await renderScreen(TrackRidePage);
+    expect(screenText()).toContain('Original driver');
+    row = { ...row, status: next, driver_id, updated_at };
+    await advance(3100);
+  }
+
+  it.each(['driver_en_route', 'arrived_at_pickup'])('shows B after %s even when the release was missed', async (status) => {
+    await pollReplacement(status, 'accepted', newAt);
+    expect(screenText()).toContain('Replacement driver');
+    expect(screenText()).not.toContain('Original driver');
+    expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web('track.step_accepted'));
+  });
+  describe.each(['driver_en_route', 'arrived_at_pickup'])('replacement from %s', (status) => {
+    it.each([oldAt, '2026-12-12T17:00:00Z', undefined, 'invalid'])('keeps A for an ambiguous/stale version %s', async (updated_at) => {
+      await pollReplacement(status, 'accepted', updated_at);
+      expect(screenText()).toContain('Original driver');
+      expect(screenText()).not.toContain('Replacement driver');
+      expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(
+        status === 'driver_en_route' ? 'track.step_en_route' : 'track.step_arrived'));
+    });
+  });
+  it.each([
+    ['arrived_at_pickup', 'accepted', DRIVER_PROFILE_ID, 'track.step_arrived', false],
+    ['in_progress', 'accepted', driverB, 'track.step_in_progress', false],
+    ['arrived_at_destination', 'in_progress', driverB, 'track.step_arrived_destination', false],
+    ['completed', 'accepted', driverB, 'track.step_completed', false],
+    ['canceled', 'accepted', driverB, null, false],
+    ['disputed', 'accepted', driverB, null, false],
+    ['driver_en_route', 'searching', driverB, 'track.step_en_route', false],
+    ['accepted', 'accepted', driverB, 'track.step_accepted', true],
+    ['arrived_at_pickup', 'in_progress', driverB, 'track.step_in_progress', true],
+  ] as const)('preserves the existing rule for %s to %s with %s', async (status, next, driver_id, step, accepted) => {
+    await pollReplacement(status, next, newAt, driver_id);
+    expect(screenText()).toContain(accepted ? 'Replacement driver' : 'Original driver');
+    expect(screenText()).not.toContain(accepted ? 'Original driver' : 'Replacement driver');
+    if (step) expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(step));
   });
 });

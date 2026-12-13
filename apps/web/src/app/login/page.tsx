@@ -3,15 +3,14 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { getSupabaseClient, authService, referralService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
+import { getSupabaseClient, authService, referralService, isForeignCodesUsedUp, isRateLimitError, isSmsPausedError, type RateLimitError } from '@tricigo/api';
 import {
   createOtpSendGate,
   formatOtpCountdown,
-  isValidCubanPhone,
-  normalizeCubanPhone,
+  isValidContactPhone,
+  normalizeContactPhone,
   otpCountdownLeft,
   otpResendSeconds,
-  otpWait,
   startOtpCountdown,
   tickOtpCountdown,
 } from '@tricigo/utils';
@@ -19,6 +18,7 @@ import { PENDING_LOGIN_STORAGE_KEY, serializePendingLogin } from '@tricigo/utils
 import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '../providers';
 import { registerWebLoginDevice } from '@/lib/webDevice';
+import { otpWaitText } from '@/lib/otpWaitText';
 import { loginSubtitleKey, peekReturnTo, popReturnTo, rememberReturnTo } from '@/lib/loginReturn';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';
 
@@ -85,8 +85,17 @@ export default function LoginPage() {
   // is out (typing in the field, "Cambiar número" during a resend); a late answer for the old number
   // must not hold the resend of the new one, nor restart its clock (same gate as the apps).
   const [sendGate] = useState(createOtpSendGate);
-  // Phone normalized to E.164 (+53…) — what we actually send/verify against.
+  // Phone normalized to E.164 (+53…, +34…) — what we actually send/verify against.
   const [normalizedPhone, setNormalizedPhone] = useState('');
+  // The day's codes for other countries ran out: the page stays on the number, and offers
+  // the code step for a code that arrived before the page was reloaded.
+  const [offerCode, setOfferCode] = useState(false);
+  // True after a 429 for the number on screen: "Enviar código" stays off until the server's
+  // wait ends, as "Reenviar código" does on the code step. Editing the number turns it back on
+  // (as in the apps' login): the per-number limits are the ones that trip, and if another number
+  // hits a cap too, its own 429 shows its own wait.
+  const [sendBlocked, setSendBlocked] = useState(false);
+  const sendHeld = sendBlocked && resendCounting;
 
   // Resend countdown (parity con verify-otp móvil): one tick a second while it runs.
   useEffect(() => {
@@ -205,24 +214,34 @@ export default function LoginPage() {
   // A 429 from send-sms-otp (00705 caps): hold the resend for the server's wait, cleaned
   // (a broken or zero value gives 60 s, nothing waits more than a day), and say that wait.
   // The day cap can be almost 24 h, so "unos minutos" was wrong there.
-  function showRateLimited(retryAfterSec: number) {
-    const sec = otpResendSeconds(retryAfterSec);
-    holdResend(sec);
-    const wait = otpWait(sec);
-    setError(
-      t(wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes', {
-        count: wait.count,
-      }),
-    );
+  function showRateLimited(err: RateLimitError) {
+    holdResend(otpResendSeconds(err.retryAfterSec));
+    setSendBlocked(true);
+    setError(otpWaitText(t, err));
+  }
+
+  // The number or its dial code changed: answers still out belong to the old number, and its
+  // block does not hold the new one.
+  function numberChanged() {
+    sendGate.edit();
+    setSendBlocked(false);
+  }
+
+  function changePhone(value: string) {
+    setPhone(value);
+    setOfferCode(false);
+    setError(null);
+    numberChanged();
   }
 
   async function handleSendOtp() {
-    const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone);
+    if (sendHeld) return;
+    const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidContactPhone(phone);
     if (!valid) {
-      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'auth.cuban_mobile_invalid'));
+      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'errors.contact_phone_invalid'));
       return;
     }
-    const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeCubanPhone(phone);
+    const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeContactPhone(phone);
     setNormalizedPhone(normalized);
     const ticket = sendGate.send();
     setLoading(true);
@@ -233,6 +252,7 @@ export default function LoginPage() {
       if (!sendGate.current(ticket)) return;
       setStep('otp');
       setCodeJustSent(true);
+      setSendBlocked(false);
       holdResend(60);
     } catch (err) {
       if (isRateLimitError(err)) {
@@ -240,9 +260,12 @@ export default function LoginPage() {
         // to 30 min) — advance to the OTP step, which asks for the last code that arrived.
         // Null when the number changed while this send was out.
         if (sendGate.rateLimited(ticket, err.retryAfterSec, Date.now())) {
-          setStep('otp');
+          // The cap for other countries is everybody's: most people who hit it never got a
+          // code, so they stay here, where they can write a Cuban mobile.
+          if (isForeignCodesUsedUp(err)) setOfferCode(true);
+          else setStep('otp');
           setCodeJustSent(false);
-          showRateLimited(err.retryAfterSec);
+          showRateLimited(err);
         }
       } else if (isSmsPausedError(err)) {
         // While login-code SMS are paused (00705). Not "use Google or Apple": for an
@@ -265,7 +288,7 @@ export default function LoginPage() {
     setFinishingSignIn(true);
     setError(null);
     try {
-      const data = await authService.verifyOTP(normalizedPhone || normalizeCubanPhone(phone), code);
+      const data = await authService.verifyOTP(normalizedPhone || normalizeContactPhone(phone), code);
       if (data?.error) throw new Error(data.error);
       const uid = data?.session?.user?.id as string | undefined;
       if (uid) await routeAfterAuth(uid);
@@ -296,17 +319,18 @@ export default function LoginPage() {
     setError(null);
     const ticket = sendGate.send();
     try {
-      await authService.sendOTP(normalizedPhone || normalizeCubanPhone(phone));
+      await authService.sendOTP(normalizedPhone || normalizeContactPhone(phone));
       // "Cambiar número" was tapped while this resend was out: it belongs to the old number.
       if (!sendGate.current(ticket)) return;
       setCodeJustSent(true);
+      setSendBlocked(false);
       holdResend(60);
       // Inline confirmation (parity con el toast "Código reenviado" móvil).
       setResendConfirm(true);
       setTimeout(() => setResendConfirm(false), 3000);
     } catch (err) {
       if (isRateLimitError(err)) {
-        if (sendGate.rateLimited(ticket, err.retryAfterSec, Date.now())) showRateLimited(err.retryAfterSec);
+        if (sendGate.rateLimited(ticket, err.retryAfterSec, Date.now())) showRateLimited(err);
       } else if (isSmsPausedError(err)) {
         setError(t('auth.sms_paused_resend'));
       } else {
@@ -453,7 +477,7 @@ export default function LoginPage() {
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <select
                     value={dialCode}
-                    onChange={(e) => { setDialCode(e.target.value); sendGate.edit(); }}
+                    onChange={(e) => { setDialCode(e.target.value); numberChanged(); }}
                     className="input-base"
                     style={{ width: 'auto', fontSize: '1rem', fontWeight: 600 }}
                     aria-label={t('auth.dial_code', { defaultValue: 'Código de país' })}
@@ -466,7 +490,7 @@ export default function LoginPage() {
                     id="login-phone"
                     type="tel"
                     value={phone}
-                    onChange={(e) => { setPhone(e.target.value); setError(null); sendGate.edit(); }}
+                    onChange={(e) => changePhone(e.target.value)}
                     placeholder="999999999"
                     className="input-base"
                     style={{ flex: 1, fontSize: '1.125rem', letterSpacing: '0.05em' }}
@@ -478,22 +502,37 @@ export default function LoginPage() {
                     id="login-phone"
                     type="tel"
                     value={phone}
-                    onChange={(e) => { setPhone(e.target.value); setError(null); sendGate.edit(); }}
+                    onChange={(e) => changePhone(e.target.value)}
                     placeholder={tw('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                     className="input-base"
                     aria-describedby="login-phone-hint"
                     style={{ fontSize: '1.125rem', letterSpacing: '0.05em' }}
                   />
                   <p id="login-phone-hint" style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0' }}>
-                    {t('auth.cuban_mobile_only_login')}
+                    {t('auth.phone_abroad_login_hint')}
                   </p>
                 </>
               )}
             </div>
-            {/* Never off because of the number: a tap says what is wrong with it. */}
-            <button onClick={handleSendOtp} disabled={loading} style={btnStyle(!loading)}>
-              {loading ? t('auth.sending') : t('auth.send_code')}
+            {/* Never off because of what the number says: a tap says what is wrong with it.
+                Off only while a 429 for this same number holds it. */}
+            <button onClick={handleSendOtp} disabled={loading || sendHeld} style={btnStyle(!loading && !sendHeld)}>
+              {loading
+                ? t('auth.sending')
+                : sendHeld
+                  ? `${t('auth.send_code')} (${formatOtpCountdown(resendTimer)})`
+                  : t('auth.send_code')}
             </button>
+            {offerCode && (
+              <button
+                type="button"
+                onClick={() => { setStep('otp'); setError(null); }}
+                disabled={loading}
+                style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem', textAlign: 'center', fontFamily: 'inherit' }}
+              >
+                {t('auth.have_code_enter_it')}
+              </button>
+            )}
 
             {/* Legal notice (parity con el aviso de términos del login móvil). */}
             <p style={{ color: 'var(--text-tertiary)', fontSize: '0.78rem', textAlign: 'center', lineHeight: 1.5, margin: 0 }}>
@@ -516,12 +555,12 @@ export default function LoginPage() {
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', textAlign: 'center' }}>
               {codeJustSent ? (
                 <>
-                  {t('auth.otp_sent_to')} <strong>{phone}</strong>
+                  {t('auth.otp_sent_to')} <strong>{normalizedPhone}</strong>
                 </>
               ) : (
                 // After a 429 nothing was sent just now. "El último": an older SMS can carry a
                 // code that was replaced (00705), and only the newest one is checked.
-                t('auth.otp_subtitle_existing_code', { phone })
+                t('auth.otp_subtitle_existing_code', { phone: normalizedPhone })
               )}
             </p>
             <input

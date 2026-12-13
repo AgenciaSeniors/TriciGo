@@ -10,6 +10,8 @@
 import { act, createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Alert, Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setOnlineStatus } from '@tricigo/api';
@@ -316,5 +318,40 @@ describe('"Este mes"', () => {
     const lines = Array.from(card.children);
     expect(lines.map((el) => el.textContent)).toEqual(['Total gastado', expect.stringMatching(/^2[.,]?463$/), 'TriciCoin']);
     for (const line of lines.slice(1)) expect(getComputedStyle(line).whiteSpace).toBe('nowrap');
+  }, 30000);
+});
+
+// TG-133: the payment functions refuse a card paid from Cuba (cf-ipcountry), and the tab only said so
+// after "Pagar con tarjeta", with the function's English text.
+describe('buying TriciCoin by card', () => {
+  const NOTICE = 'El pago con tarjeta solo funciona desde fuera de Cuba. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.';
+
+  it('says before paying that a card is paid from outside Cuba, and the refusal from Cuba reads in Spanish', async () => {
+    // create-netopia-payment-intent for a card paid from Cuba, as it answers.
+    backend.onFunction('create-netopia-payment-intent', () => json({
+      ok: false,
+      error: 'region_unsupported',
+      detail: 'Card payments are not available from this region. Ask a contact abroad to top-up the wallet on your behalf.',
+    }, { status: 451 }));
+    const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251 TriciCoin/));
+    expect(screenText()).not.toContain(NOTICE);
+
+    await press(getButton('Recargar'));
+    await waitFor(() => expect(screenText()).toContain(NOTICE));
+    expect(screenText().indexOf(NOTICE)).toBeLessThan(screenText().lastIndexOf('Pagar con tarjeta'));
+    const relatives = Array.from(document.querySelectorAll<HTMLElement>('[role="link"]'))
+      .find((el) => el.textContent === 'Abrir la página para familiares');
+    await press(relatives!);
+    expect(openURL).toHaveBeenCalledWith('https://tricigo.com/recargar');
+
+    await press(getButton('Pagar con tarjeta'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(
+      'El pago no se completó',
+      'No se puede pagar con tarjeta desde tu país. Si estás en Cuba, un familiar en el exterior puede recargarte en tricigo.com/recargar.',
+    ));
+    expect(backend.calls('create-netopia-payment-intent')).toHaveLength(1);
+    for (const [shown] of vi.mocked(Toast.show).mock.calls) expect(JSON.stringify(shown)).not.toMatch(/not available|contact abroad/i);
   }, 30000);
 });

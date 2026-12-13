@@ -147,6 +147,14 @@
         {
           "cameraPermission": "TriciGo Conductor usa la cámara para tus documentos, la foto de tu vehículo, tu foto de perfil, tus selfies de verificación y la foto de entrega de un envío, y para escanear el código QR de un amigo cuando le envías un regalo."
         }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "organization": "agencia-senores",
+          "project": "tricigo-mobile",
+          "url": "https://sentry.io/"
+        }
       ]
     ],
     "extra": {
