@@ -62,6 +62,7 @@ export async function sendSmsViaD7(
     return { ok: false, status: 0, error: 'd7_not_configured' };
   }
   const sender = Deno.env.get('D7_SENDER_ID') || 'TriciGo';
+  const guestAcceptance = opts?.eventType === 'guest_ride_accepted';
 
   let res: Response;
   try {
@@ -79,6 +80,7 @@ export async function sendSmsViaD7(
           content: body,
           msg_type: 'text',
           data_coding: opts?.dataCoding ?? 'unicode',
+          ...(guestAcceptance ? { tag: 'guest_ride_accepted' } : {}),
         }],
         message_globals: { originator: sender },
       }),
@@ -86,7 +88,7 @@ export async function sendSmsViaD7(
     });
   } catch (err) {
     const aborted = opts?.signal?.aborted === true;
-    console.error(`[d7] ${aborted ? 'timed out' : 'network error'}:`, (err as Error).message);
+    console.error(`[d7] ${aborted ? 'timed out' : 'network error'}:`, guestAcceptance ? 'guest acceptance' : (err as Error).message);
     return { ok: false, status: 0, error: aborted ? 'timeout' : (err as Error).message };
   }
 
@@ -95,8 +97,7 @@ export async function sendSmsViaD7(
   const errors = (result as { errors?: unknown }).errors;
   console.log('[d7] send:', JSON.stringify({
     status: res.status,
-    request_id: requestId,
-    errors,
+    ...(guestAcceptance ? { event: 'guest_ride_accepted' } : { request_id: requestId, errors }),
   }));
 
   // D7's /messages/v1/send can return HTTP 200 with a per-recipient `errors`

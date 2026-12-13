@@ -82,11 +82,34 @@ Trip `a13a8f6c`, iOS simulator, QA Triciclo, driver moved by SQL.
 Eduardo decided on 2026-12-12 (comment on TG-96, mirrored on TG-78 and TG-108) that TG-78 is the base of the driver's trip screen, and that four pieces of Lucía's TG-108 branch (`claude/tg108-driver-trip-states` at 85c99b8e) come here. They are adapted to this branch's code (the leg's measurement, the pinned footer), not copied:
 
 - **One notice and one main button per step (point 8).** `apps/driver/src/utils/tripStep.ts`: `showFinishBanner` shows «Ya terminé el viaje» only where the app is behind the ride (an earlier step at the destination, or a stop still pending during the ride) or while the passenger has not answered. During the ride without stops, «Llegué al destino» is the one action. `stepEmphasis` steps the step's button back (outlined, `stepButtonLook`) while the banner leads. Near the destination the banner also stays once the finish came back with an answer the driver has to see (`finishHasAnswer`: the passenger's «no», no trail proof, support, an error), as it did before this rule: that answer can come by the hidden 30 s check, with no toast (found by the dispatch reviewer). TG-108's «near»/«far» titles and the far emphasis need its fresh-fix check (`useFreshFix`, `fixAt` in the location store), which is not here: they stay in TG-108.
-- **The sheet under the header (point 12).** `DraggableSheet.topInset`, passed to gorhom (its percentage snap points are of the height below it); the trip view passes the safe-area top plus the floating header's 60 px. The snap points stay as they are, except that the lowest one is at least the handle plus the pinned action (`tripSheetSnapPoints`): with the inset, 20 % of the height under the header no longer held them on Android with 3-button navigation (found by the dispatch reviewer). With the pinned footer the action is in view at every height, so TG-108's measured snap points and the camera padding are not needed for this point. The final screen (`TripCompleteView`) gets the inset after Eduardo's #1464 merges, which changes that file.
+- **The sheet under the header (point 12).** `DraggableSheet.topInset`, passed to gorhom (its percentage snap points are of the height below it); the trip view passes the safe-area top plus the floating header's 60 px. The snap points stay as they are, except that the lowest one is at least the handle plus the pinned action (`tripSheetSnapPoints`): with the inset, 20 % of the height under the header no longer held them on Android with 3-button navigation (found by the dispatch reviewer). With the pinned footer the action is in view at every height, so TG-108's measured snap points and the camera padding are not needed for this point. The final screen (`TripCompleteView`) gets the same inset (`tripSheetTopInset`), in a follow-up after Eduardo's #1464, which changes that file.
 - **«Llamar» stays (point 11).** `get_ride_contact_info` answers through the whole active trip; the phone went away when its read failed on a step change, because the screen wrote the failed read's null over the phone it had. The screen keeps the phone of the same trip.
 - **The wait box (point 13).** `WaitTimer` shows from `arrived_at_pickup`, before `driver_arrived_at` arrives, with the same three rows (counter, status, rule) in every state, so nothing below it moves when the count starts or the free time runs out. It counts on `serverNowMs` (`waitReading`, pure), with the server's rules (`_wait_charge_for`, 00660) read by `useWaitRules`: the service's `free_wait_minutes` and `max_billable_wait_minutes`, with the server's defaults (5 and 20), and the wait rate of the band the wait started in (`waitRateAt`: the first active pricing rule of the service whose window and days hold the arrival on Cuba's clock, else the service's rate, else 0). With a 0 rate it says the wait is not charged; with the rate unknown, only that it may be. Found by the money reviewer (no cap) and by Codex in round 1 of `tg78-driver-trip-v5` (a 0 rate shown as charged).
 
 Tests: `apps/driver/src/utils/__tests__/tripStep.test.ts`, `waitReading.test.ts`, and six cases at the end of `driverTripDistances.screen.test.tsx` (the 30 m case changes: no banner there now). Each failed on the code before the change, and undoing each piece makes one of them fail.
+
+## Device check (TG-1 rule 7), still to do
+
+A task moves to Listo only after a check on a phone or the emulator, with screenshots in the PR. The code is in master since #1457 (2026-12-12); the final screen's inset is on `claude/tg78-final-screen-inset`, after #1464.
+
+**Accounts.** The ride has to be between test accounts (`users.is_test`): a real passenger's ride is offered to real drivers nearby (00685). Either the QA accounts, driven by SQL (CLAUDE.md, «Rondas de prueba en el emulador»), or the demo accounts, which only Eduardo opens.
+
+**Setup on the emulator.**
+- The driver dev client of 2026-12-10 (`tricigo-driver-dev-apk`, run 48546523033) fits master: only `playwright` changed in the lockfile since, nothing native of the driver.
+- Metro from this worktree on 8082 (`driver-metro-tg78` in `.claude/launch.json`: `--dev-client --no-dev --minify`, with `EXPO_NO_METRO_LAZY=1` and `EXPO_PUBLIC_DEMO_MODE=false` in `apps/driver/.env`), `adb reverse tcp:8082 tcp:8082`.
+- Open: `exp+tricigo-driver://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8082`.
+- Move the driver with `adb emu geo fix <lng> <lat>` (longitude first). The emulator is shared: agree on the screen with whoever is using it, and leave its density and GPS as they were.
+
+**What to check and capture**, one screenshot each, in the order of a ride with one stop:
+1. Accepted: «Voy en camino» in view at the bottom without dragging the sheet (ticket screenshot 08).
+2. Accepted, under 100 m from the pickup: no «Llegaste al pasajero» before «Llegué» (screenshot 10).
+3. On the way to the pickup: the title and the banner say the same distance and minutes, never «0 min», and no «Luego: Llegaste a tu destino».
+4. «Llegué»: the wait box with «Confirmando la hora de llegada…», then «Espera gratis: quedan …» and its rule, and nothing under it moves; «Llamar» still there.
+5. «Iniciar viaje»: the banner on the leg to the stop or the destination, not «Inicia el recorrido · 24 m»; title and banner equal and moving with each `geo fix`.
+6. At the stop: «Llegué a Parada 1» pinned, then «Continuar desde Parada 1».
+7. Away from the pin, «Llegué al destino»: the far-pin sheet's distance moves with the driver and the sheet closes by itself within 100 m.
+8. At the destination: one notice and one main button.
+9. The sheet pulled up to the top, during the trip and on the summary: it stops under the floating header.
 
 ## Plan review
 

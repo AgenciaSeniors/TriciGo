@@ -1,16 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { getOnlineStatus } from '@tricigo/api';
 
+const listeners = new Set<() => void>();
+let timer: ReturnType<typeof setInterval> | undefined;
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  // The banner and mounted screens check the status on the same tick.
+  timer ??= setInterval(() => listeners.forEach((notify) => notify()), 2000);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
+}
+
 /**
- * Whether TriciGo answers right now, as the offline banner sees it
- * (app-providers sets it from NetInfo's reachability check against our own
- * server). Polled every 2 s like OfflineBanner: the two never disagree.
+ * Whether TriciGo answers right now. AppProviders sets the shared status from
+ * NetInfo's reachability check against our server.
  */
 export function useOnlineStatus(): boolean {
-  const [online, setOnline] = useState(getOnlineStatus);
-  useEffect(() => {
-    const id = setInterval(() => setOnline(getOnlineStatus()), 2000);
-    return () => clearInterval(id);
-  }, []);
-  return online;
+  return useSyncExternalStore(subscribe, getOnlineStatus, getOnlineStatus);
 }

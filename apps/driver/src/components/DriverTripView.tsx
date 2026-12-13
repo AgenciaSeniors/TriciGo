@@ -102,7 +102,7 @@ import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
-import { FLOATING_HEADER_H, tripSheetSnapPoints } from '@/utils/tripSheet';
+import { tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset } from '@/utils/tripSheet';
 import { TripSheetViewport } from './trip/TripSheetViewport';
 import type { RideStatus } from '@tricigo/types';
 
@@ -735,7 +735,8 @@ export function DriverTripView() {
   // holds the handle and the pinned step action (tripSheetSnapPoints).
   const insets = useSafeAreaInsets();
   const { height: windowH } = useWindowDimensions();
-  const sheetTopInset = insets.top + FLOATING_HEADER_H;
+  const sheetTopInset = tripSheetTopInset(insets.top);
+  const mapSheetTopInset = tripSheetMapTopInset({ windowH, topInset: sheetTopInset });
   const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom });
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
@@ -962,7 +963,7 @@ export function DriverTripView() {
       // mid-range Pixels. New: ['20%', '38%', '90%'] @ index 1 (38%)
       // recovers ~135px of map. The 90% snap is preserved for chat /
       // detailed actions when the driver pulls up. The percentages are of
-      // the height under the header (topInset), and the lowest one never
+      // the height below the header and visible map reserve (topInset), and the lowest one never
       // less than the handle and the pinned action (tripSheetSnapPoints).
       snapPoints={sheetSnapPoints}
       initialIndex={1}
@@ -972,11 +973,11 @@ export function DriverTripView() {
       // reaches the physical bottom edge — pad the toolbar clear of the
       // home indicator / gesture bar.
       bottomSafeArea
-      topInset={sheetTopInset}
+      topInset={mapSheetTopInset}
       footer={stepAction}
     >
       {Platform.OS !== 'web' && (
-        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={sheetTopInset} />
+        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />
       )}
       {/* UX: on web, the NavigationOverlay is absolutely positioned at top:0 z:50
           and overlaps the DraggableSheet (which on web is a fixed bottom panel
