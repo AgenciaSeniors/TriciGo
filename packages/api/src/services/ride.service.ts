@@ -3041,6 +3041,17 @@ export const rideService = {
     return splits;
   },
 
+  /** Payment confirmations for invitations this rider accepted on this screen. */
+  async getOwnSplitPayments(userId: string, splitIds: string[]) {
+    const { data, error } = await getSupabaseClient()
+      .from('ride_splits')
+      .select('id, share_pct, payment_status, amount_trc')
+      .eq('user_id', userId)
+      .in('id', splitIds);
+    if (error) throw error;
+    return (data ?? []) as Pick<RideSplit, 'id' | 'share_pct' | 'payment_status' | 'amount_trc'>[];
+  },
+
   /**
    * The caller's open split invites (unanswered, unpaid, on rides still in
    * progress), as the invitee's card shows them.

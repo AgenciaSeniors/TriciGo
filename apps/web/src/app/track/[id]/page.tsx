@@ -6,7 +6,9 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare } from '@tricigo/utils';
+import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
+import { SplitChargeRows } from '@/components/SplitChargeRows';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
 import { useRiderLocationSharing } from '../../../hooks/useRiderLocationSharing';
@@ -183,6 +185,13 @@ export default function TrackRidePage() {
   }, [authLoading, userId, router]);
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);
+  const canInvite = !!userId && userId === ride?.customer_id && ride.status !== 'searching' && canInviteToSplit(ride);
+  const splitRideId = userId && ride?.customer_id === userId && ride.status !== 'canceled'
+    && (ride.is_split || canInvite || (ride.status === 'in_progress' && ride.payment_method === 'tricicoin'))
+    ? ride.id
+    : undefined;
+  const splitPollMs = ride?.status === 'completed' || ride?.status === 'disputed' ? undefined : 20_000;
+  const { rows: splitRows, reload: reloadSplits } = useRideSplitRows(splitRideId, splitPollMs);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
@@ -796,6 +805,7 @@ export default function TrackRidePage() {
   const isTerminal = isCanceled || isDisputed || ride.status === 'completed';
   // TG-123: "final" only for a ride that was charged.
   const charge = rideCharge(ride);
+  const splitFare = settledSplitFare(ride, splitRows ?? []);
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -1150,8 +1160,16 @@ export default function TrackRidePage() {
           {/* Dividir tarifa — gestión del solicitante en un viaje tricicoin
               activo (parity con FareSplitSheet). Sólo para el dueño del viaje, y
               cuando ya hay conductor (I25). */}
-          {!isTerminal && ride.status !== 'searching' && ride.payment_method === 'tricicoin' && userId === ride.customer_id && (
-            <FareSplitCard rideId={ride.id} userId={userId} estimatedFareTrc={ride.estimated_fare_trc ?? 0} />
+          {!isTerminal && userId && userId === ride.customer_id && (canInvite || !!splitRows?.length) && (
+            <FareSplitCard
+              key={ride.id}
+              rideId={ride.id}
+              userId={userId}
+              estimatedFareTrc={riderExpectedFareTrc(ride) ?? riderExpectedFareCup(ride)}
+              canInvite={canInvite}
+              splits={splitRows ?? []}
+              reload={reloadSplits}
+            />
           )}
 
           {/* Recordatorio de calificación — aparece 5 min después de completar
@@ -1438,14 +1456,22 @@ export default function TrackRidePage() {
               <span className="track-fare-label">
                 {charge.kind === 'not_charged' ? t('common:ride_charge.not_charged')
                   : charge.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
+                  : splitFare ? t('rider:ride.split_your_share')
+                  : charge.kind === 'charged' && ride.is_split ? t('rider:ride.split_ride_total')
                   : charge.kind === 'charged' ? t('track.final_fare', { defaultValue: 'Tarifa final' })
                   : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
               </span>
               {/* The charged amount includes the tip (parity with rides/[id]). */}
               {charge.kind !== 'not_charged' && (
-                <span className="track-fare-amount">{formatCUP(charge.cup)}</span>
+                <span className="track-fare-amount">{formatCUP(splitFare?.requesterTrc ?? charge.cup)}</span>
               )}
             </div>
+            {splitFare && (
+              <p style={{ color: 'var(--text-secondary)' }}>
+                {t('rider:ride.split_ride_total')} {formatCUP(charge.cup)}
+              </p>
+            )}
+            {charge.kind === 'charged' && splitRows && <SplitChargeRows splits={splitRows} />}
             {/* Descuento aplicado (promo y/o compartir viaje) — parity con
                 RideCompleteView ("Descuento aplicado: -$X"). */}
             {!isCanceled && (ride.discount_amount_cup ?? 0) > 0 && (
@@ -1461,7 +1487,7 @@ export default function TrackRidePage() {
             {/* Pago mixto: desglose billetera/efectivo (parity con RideCompleteView).
                 wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay,
                 así que antes del cobro no hay nada que repartir. */}
-            {charge.kind === 'charged' && ride.payment_method === 'mixed' && (
+            {charge.kind === 'charged' && ride.payment_method === 'mixed' && !ride.is_split && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                   {t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}

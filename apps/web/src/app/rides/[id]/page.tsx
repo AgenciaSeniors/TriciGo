@@ -6,8 +6,10 @@ import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient, notificationService, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, type DetailPoint } from '@tricigo/utils';
-import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
+import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint } from '@tricigo/utils';
+import type { RideWithDriver, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
+import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
+import { SplitChargeRows } from '@/components/SplitChargeRows';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { RateDriverCard } from '@/components/RateDriverCard';
 import { useReadAgain } from '@/hooks/useReadAgain';
@@ -105,7 +107,7 @@ export default function RideDetailPage() {
   const [cargo, setCargo] = useState<CargoDetails | null>(null);
 
   // ── Fare-split participants (read-only status, only when is_split) ──
-  const [splits, setSplits] = useState<RideSplit[]>([]);
+  const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
 
   // ── Pricing snapshot (base/per-km/per-min) for the CUP fare breakdown,
   //    parity con el desglose del detalle móvil (rideService.getPricingSnapshot). ──
@@ -173,14 +175,6 @@ export default function RideDetailPage() {
       .then((d) => { if (d) setCargo(d as CargoDetails); })
       .catch(() => { /* non-critical */ });
   }, [ride?.ride_mode, ride?.id]);
-
-  // Fetch fare-split participants for split rides (read-only status).
-  useEffect(() => {
-    if (!ride || !ride.is_split) { setSplits([]); return; }
-    rideService.getSplitsForRide(ride.id)
-      .then(setSplits)
-      .catch(() => { /* non-critical */ });
-  }, [ride?.is_split, ride?.id]);
 
   // The GPS trail of an ended ride (rl_select, 00703: the rider reads the points
   // of the ride's current driver). Optional: a failed read keeps the planned route.
@@ -337,6 +331,8 @@ export default function RideDetailPage() {
           const statusInfo = { label: STATUS_LABELS[ride.status] ?? ride.status, ...statusColors };
           const charge = rideCharge(ride);
           const isCharged = charge.kind === 'charged';
+          const splits = splitRows ?? [];
+          const splitFare = settledSplitFare(ride, splits);
 
           return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -502,23 +498,21 @@ export default function RideDetailPage() {
                 <div style={{ padding: '1rem', borderRadius: '0.75rem', border: '1px solid var(--border-light)', background: 'var(--bg-card)' }}>
                   <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.75rem', textTransform: 'uppercase', fontWeight: 600 }}>{t('web:ride_detail.split_title', { defaultValue: 'Tarifa dividida' })}</p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                    {splits.map((s) => {
-                      const fareTrc = ride.final_fare_trc ?? ride.estimated_fare_trc ?? 0;
-                      const shareTrc = ride.status !== 'canceled' && fareTrc > 0 ? Math.round(fareTrc * s.share_pct / 100) : null;
+                    {isCharged ? <SplitChargeRows splits={splits} /> : splits.map((s) => {
+                      const fareTrc = riderExpectedFareTrc(ride) ?? riderExpectedFareCup(ride);
+                      const shareTrc = charge.kind === 'estimated' ? splitAmountTrc(fareTrc, s.share_pct) : null;
                       return (
                         <div key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                           <div style={{ minWidth: 0 }}>
                             <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-primary)' }}>{s.user_name || s.user_phone || '…'}</p>
                             <p style={{ margin: '0.1rem 0 0', fontSize: '0.74rem', color: 'var(--text-tertiary)' }}>
-                              {s.paid_at
-                                ? t('ride.split_paid', { defaultValue: 'Pagado' })
-                                : s.accepted_at
-                                  ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
-                                  : t('ride.split_pending', { defaultValue: 'Pendiente' })} — {s.share_pct}%
+                              {s.accepted_at
+                                ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
+                                : t('ride.split_pending', { defaultValue: 'Pendiente' })}
                             </p>
                           </div>
                           {shareTrc != null && (
-                            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{formatTRC(shareTrc)}</span>
+                            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>~{formatCUP(shareTrc)}</span>
                           )}
                         </div>
                       );
@@ -655,18 +649,25 @@ export default function RideDetailPage() {
                     rides (showing TRC as primary on a cash ride was wrong). */}
                 {(() => {
                   const totalCup = charge.cup;
-                  const totalTrc = ['tricicoin', 'mixed'].includes(ride.payment_method) ? riderChargedTotalTrc(ride) : null;
+                  const totalTrc = !ride.is_split && ['tricicoin', 'mixed'].includes(ride.payment_method) ? riderChargedTotalTrc(ride) : null;
+                  const displayCup = splitFare?.requesterTrc ?? totalCup;
                   return (
                   <>
                     <div style={{ borderTop: '1px solid var(--border-light)', margin: '0.75rem 0' }} />
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>{isCharged ? t('ride.final_total', { defaultValue: 'Total final' }) : t('ride.estimated_fare')}</span>
+                      <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {splitFare ? t('ride.split_your_share')
+                          : isCharged && ride.is_split ? t('ride.split_ride_total')
+                          : isCharged ? t('ride.final_total', { defaultValue: 'Total final' }) : t('ride.estimated_fare')}
+                      </span>
                       <div style={{ textAlign: 'right' }}>
                         <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary)' }}>
-                          {formatCUP(totalCup)}
+                          {formatCUP(displayCup)}
                         </span>
                         <p style={{ margin: '0.15rem 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                          {totalTrc != null ? <>{formatTRC(totalTrc)} · </> : null}~{formatTRCasUSD(totalCup, ride.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE)}
+                          {splitFare
+                            ? <>{t('ride.split_ride_total')} {formatCUP(totalCup)}</>
+                            : <>{totalTrc != null ? <>{formatTRC(totalTrc)} · </> : null}~{formatTRCasUSD(totalCup, ride.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE)}</>}
                         </p>
                       </div>
                     </div>

@@ -1,3 +1,5 @@
+import type { Ride, RideSplit } from '@tricigo/types';
+
 /**
  * Fare split shares, as the server computes them.
  *
@@ -142,4 +144,17 @@ export function completedSplitBreakdown(
   const walletTrc = share - cashTrc + tip;
   const status = cashTrc === 0 ? 'paid' : walletTrc === 0 ? 'cash' : 'partly_cash';
   return { requesterTrc: share + tip, requester: { walletTrc, cashTrc, status }, participants };
+}
+
+/** A settled split can replace the ride total with the requester's own share. */
+export function settledSplitFare(ride: Ride, splits: readonly RideSplit[]) {
+  if (!ride.is_split || (ride.status !== 'completed' && ride.status !== 'disputed')) return null;
+  if (ride.payment_method !== 'tricicoin' && ride.payment_method !== 'mixed') return null;
+  if (ride.final_fare_cup == null) return null;
+  const fare = ride.final_fare_trc ?? ride.final_fare_cup;
+
+  const breakdown = completedSplitBreakdown(fare, ride.tip_amount ?? 0, splits, ride);
+  return breakdown.participants.length > 0 && breakdown.participants.every((p) => p.status !== 'accepted')
+    ? breakdown
+    : null;
 }

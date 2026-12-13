@@ -16,9 +16,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { getButton, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RIDE_PANEL_END_MARGIN } from '@/lib/rideFlowLayout';
@@ -102,6 +102,25 @@ beforeEach(async () => {
   await backend.signIn(RIDER);
   useRideStore.getState().setActiveRide(COMPLETED_RIDE as never);
   useRideStore.getState().setFlowStep('completed');
+});
+
+it('makes the requester’s own settled share the large amount, including their tip', { timeout: 30_000 }, async () => {
+  useRideStore.getState().setActiveRide({
+    ...COMPLETED_RIDE, is_split: true, payment_method: 'mixed',
+    final_fare_cup: 4569, final_fare_trc: 4569, tip_amount: 100,
+    cash_amount_cup: 785, wallet_amount_cup: 3784,
+  } as never);
+  backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [
+    { id: 'paid', user_id: 'invitee', ride_id: COMPLETED_RIDE.id, share_pct: 50, amount_trc: 1500, accepted_at: COMPLETED_RIDE.accepted_at, payment_status: 'paid' },
+    { id: 'pending', user_id: 'pending', ride_id: COMPLETED_RIDE.id, share_pct: 25, amount_trc: null, accepted_at: null, payment_status: 'pending' },
+  ]));
+  await renderScreen(HomeScreen);
+  const amount = tr('a11y.fare_amount', { ns: 'common', amount: '2,384 CUP' });
+  await waitFor(() => expect(document.querySelector(`[aria-label="${amount}"]`)?.textContent).toBe('2,384 CUP'));
+  expect(screenText()).toContain('Total del viaje 4,669 CUP');
+  expect(screenText()).toContain('Cobrado en TriciCoin');
+  expect(screenText()).toContain('1,500 CUP');
+  expect(screenText()).not.toContain('785 CUP');
 });
 
 // The notice said "Toca otra vez para descartar tu feedback", but a second tap on
