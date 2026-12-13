@@ -13,7 +13,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, offerSnapshotLive, offerWindowSeconds, monotonicNowMs, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
+import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -5998,25 +5998,6 @@ function SearchingView() {
     [dismissProposal, customerId],
   );
 
-  // How long an offer can live (offerWindowSeconds), read once: offer_ttl_seconds and
-  // support_offer_ttl_s. Until both answer, or if either read fails, the longest default.
-  const [offerWindowS, setOfferWindowS] = useState<number>(() => offerWindowSeconds(null));
-  useEffect(() => {
-    let cancelled = false;
-    const readSetting = async (key: string): Promise<number | null> => {
-      const value = await walletService.getConfigValue(key);
-      if (value == null) return null;
-      const n = Number(String(value).replace(/"/g, ''));
-      return Number.isFinite(n) ? n : null;
-    };
-    Promise.all([readSetting('offer_ttl_seconds'), readSetting('support_offer_ttl_s')])
-      .then(([offerTtlSeconds, supportOfferTtlSeconds]) => {
-        if (!cancelled) setOfferWindowS(offerWindowSeconds({ offerTtlSeconds, supportOfferTtlSeconds }));
-      })
-      .catch(() => { /* keep the longest default */ });
-    return () => { cancelled = true; };
-  }, []);
-
   // Live countdown based on earliest_expires_at. Ticks every 500ms.
   const [offerSecondsLeft, setOfferSecondsLeft] = useState<number | null>(null);
   useEffect(() => {
@@ -6185,19 +6166,12 @@ function SearchingView() {
     reviewingDriverCount: searchingDrivers.length,
   });
 
-  // Who holds a live offer, for hiding "Pide ayuda" (TG-107). The offer count is the last
-  // answer useRideOfferStats got, kept when the poll fails: counted while that answer can still
-  // be true (offerSnapshotLive: every offer in it ends within offer_ttl_seconds), so an outage
-  // cannot keep the button hidden, and the end of the first of two offers does not bring it back.
-  // A driver with the card open (presence) counts either way.
-  const helpBlockingDriverCount = offerSnapshotLive({
-    pendingCount: offerStats?.pending_count ?? 0,
-    snapshotAtMs: offerStats?.receivedAtMs ?? null,
-    nowMs: monotonicNowMs(),
-    windowSeconds: offerWindowS,
-  })
-    ? shownDriverCount
-    : searchingDrivers.length;
+  // Drivers with the offer open on screen (presence), for hiding "Pide ayuda" (TG-107): the
+  // button next to "1 conductor revisando tu solicitud" asked the rider to call support while a
+  // driver was deciding. Presence and not the offer count: the stats answer gives only the
+  // earliest expiry, and when its poll fails the app cannot know when the last offer ends.
+  // presenceService empties the list when the channel drops, so nobody looking never hides it.
+  const helpBlockingDriverCount = searchingDrivers.length;
 
   // Prefer live server-side state over the legacy time-based phases.
   const fallbackMessage = SEARCH_MESSAGES[searchPhase] ?? SEARCH_MESSAGES[0];
@@ -6507,7 +6481,7 @@ function SearchingView() {
            after 3 minutes the long-wait notice pushed it under this button. */}
       <View style={{ paddingTop: 12, paddingBottom: 8 }}>
       {!acceptedDriver && activeRide && (
-        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} liveOfferCount={helpBlockingDriverCount} />
+        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} reviewingDriverCount={helpBlockingDriverCount} />
       )}
       <Button
         /* TG-70: no clock here. "Cancelar viaje · 1:02" read as a countdown;

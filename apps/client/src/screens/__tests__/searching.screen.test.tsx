@@ -212,59 +212,40 @@ describe('the rider waits for a driver', () => {
 
 // TG-107: what the searching screen still said wrong after TG-70.
 describe('the searching screen says what it shows (TG-107)', () => {
-  it('hides "Pide ayuda" while a driver holds a live offer, and brings it back when the offer ends', async () => {
+  // A driver with the offer card open on screen (the ride-search presence).
+  const LOOKING = [{ driverId: 'd1', name: 'QA Moto', avatarUrl: null, vehicleType: 'moto', rating: 4.6, location: null, joinedAt: new Date().toISOString() }];
+
+  it('hides "Pide ayuda" while a driver has the offer open, and brings it back when the driver closes it', async () => {
     useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
     await renderScreen(HomeScreen);
     await waitSeconds(3);
     expect(getButton(HELP)).toBeTruthy();
 
-    offerStats = { ...offerStats, pending_count: 1, earliest_expires_at: new Date(Date.now() + 52_000).toISOString() };
-    await waitSeconds(3);
+    await act(async () => { useRideStore.setState({ searchingDrivers: LOOKING as never }); });
+    await waitSeconds(1);
     expect(screenText()).toMatch(/1 conductor revisando tu solicitud/);
     expect(queryAllButtons(HELP)).toHaveLength(0);
 
-    offerStats = { ...offerStats, pending_count: 0, earliest_expires_at: null };
-    await waitSeconds(4);
+    await act(async () => { useRideStore.setState({ searchingDrivers: [] }); });
+    await waitSeconds(1);
     expect(getButton(HELP)).toBeTruthy();
   }, 60_000);
 
-  // Cross-review of #1505 (R1): get_ride_offer_stats gives only the earliest expiry of the live
-  // offers. With two, the end of the first must not bring the button back while the second is live.
-  it('keeps "Pide ayuda" hidden when the first of two offers ends and the second is still live', async () => {
+  // Cross-review of #1505: with only the offer count, the app could not know when the last offer
+  // ends (the stats give the earliest expiry, and a failed poll keeps its last answer). An offer
+  // nobody has opened yet, or a poll that stopped answering, leaves the button in view.
+  it('keeps "Pide ayuda" while an offer is pending but no driver has it open, also if the stats stop answering', async () => {
     useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
-    offerStats = { ...offerStats, pending_count: 2, earliest_expires_at: new Date(Date.now() + 10_000).toISOString() };
+    offerStats = { ...offerStats, pending_count: 2, earliest_expires_at: new Date(Date.now() + 40_000).toISOString() };
     await renderScreen(HomeScreen);
     await waitSeconds(3);
-    expect(queryAllButtons(HELP)).toHaveLength(0);
-
-    // The first offer ends: the next answers say one is left, ending later.
-    await waitSeconds(8);
-    offerStats = { ...offerStats, pending_count: 1, earliest_expires_at: new Date(Date.now() + 40_000).toISOString() };
-    await waitSeconds(10);
-    expect(queryAllButtons(HELP)).toHaveLength(0);
-  }, 60_000);
-
-  // Review of #1505 (dispatch) and cross-review (R1): when get_ride_offer_stats stops answering,
-  // useRideOfferStats keeps its last answer. Its offers all end within the offer window of it
-  // (offerWindowSeconds; here the settings are unread, so the longest default, 120 s): the button
-  // stays hidden that long, not for the whole outage, when WhatsApp is the help that still works.
-  it('brings "Pide ayuda" back once every offer of the last answer must have ended, if the stats stop answering', async () => {
-    useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
-    offerStats = { ...offerStats, pending_count: 2, earliest_expires_at: new Date(Date.now() + 10_000).toISOString() };
-    await renderScreen(HomeScreen);
-    await waitSeconds(3);
-    expect(queryAllButtons(HELP)).toHaveLength(0);
+    expect(screenText()).toMatch(/2 conductores evaluando/);
+    expect(getButton(HELP)).toBeTruthy();
 
     backend.onPath('/rest/v1/rpc/get_ride_offer_stats', () => json({ message: 'unavailable' }, { status: 503 }));
-    // Past the first offer's end, the second may still be live: hidden.
-    await waitSeconds(20);
-    expect(queryAllButtons(HELP)).toHaveLength(0);
-    await waitSeconds(80);
-    expect(queryAllButtons(HELP)).toHaveLength(0);
-    // Past the offer window since the last answer: every offer in it has ended.
-    await waitSeconds(25);
+    await waitSeconds(10);
     expect(getButton(HELP)).toBeTruthy();
-  }, 180_000);
+  }, 60_000);
 
   it('labels the trip duration as a duration and names the vehicle asked for', async () => {
     await renderScreen(HomeScreen);

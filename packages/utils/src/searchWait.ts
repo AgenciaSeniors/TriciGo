@@ -141,88 +141,15 @@ export function searchWaitView(input: SearchWaitInput): SearchWaitView {
 /**
  * Whether the searching screen offers "Pedir ayuda" (support helps the rider find a driver).
  * From 45 s, the stage where the screen starts reassuring: before that most rides are still
- * being accepted, and a help button would only add work for support. Not while a driver holds
- * a live offer (`liveOfferCount`, the count the screen shows, searchingDriverCount): "Pide
- * ayuda" next to "1 conductor revisando tu solicitud" asked the rider to call support while a
- * driver was deciding (TG-107). It comes back when the offer ends without an answer.
+ * being accepted, and a help button would only add work for support. Not while a driver has the
+ * offer open on screen (`reviewingDriverCount`, the ride-search presence): "Pide ayuda" next to
+ * "1 conductor revisando tu solicitud" asked the rider to call support while a driver was
+ * deciding (TG-107). It comes back when the driver closes the offer.
  */
-export function searchHelpAvailable(elapsedSeconds: number, liveOfferCount = 0): boolean {
-  if (Number.isFinite(liveOfferCount) && liveOfferCount > 0) return false;
+export function searchHelpAvailable(elapsedSeconds: number, reviewingDriverCount = 0): boolean {
+  if (Number.isFinite(reviewingDriverCount) && reviewingDriverCount > 0) return false;
   const stage = searchWaitStage(elapsedSeconds);
   return stage === 'extended' || stage === 'long';
-}
-
-/** The offer settings the searching screen reads from platform_config. */
-export interface OfferWindowSettings {
-  /** offer_ttl_seconds: how long dispatch_ride gives an offer. */
-  offerTtlSeconds: number | null | undefined;
-  /** support_offer_ttl_s: how long admin_offer_ride_to_driver gives an offer from support (00628). */
-  supportOfferTtlSeconds: number | null | undefined;
-}
-
-/**
- * The offer window when the settings cannot be read: the longest of the server's defaults
- * (support_offer_ttl_s, 120 s). offer_ttl_seconds defaults to 30 s in dispatch_ride.
- */
-export const SEARCH_OFFER_WINDOW_UNKNOWN_S = 120;
-
-const finitePositive = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n);
-
-/**
- * The longest an offer of this ride can live, as the server sets it. An offer comes from
- * dispatch_ride (offer_ttl_seconds; missing or under 5 is 30, 00524), also when it re-arms one,
- * or from support (support_offer_ttl_s; at least 30, 120 when missing, 00628).
- * Null settings (not read yet, or the read failed): SEARCH_OFFER_WINDOW_UNKNOWN_S.
- */
-export function offerWindowSeconds(settings: OfferWindowSettings | null): number {
-  if (!settings) return SEARCH_OFFER_WINDOW_UNKNOWN_S;
-  const dispatchTtl = finitePositive(settings.offerTtlSeconds) && settings.offerTtlSeconds >= 5
-    ? settings.offerTtlSeconds
-    : 30;
-  const supportTtl = Math.max(30, finitePositive(settings.supportOfferTtlSeconds) ? settings.supportOfferTtlSeconds : 120);
-  return Math.max(dispatchTtl, supportTtl);
-}
-
-/** The last answer of get_ride_offer_stats the searching screen got. */
-export interface OfferSnapshotInput {
-  /** Live offers in that answer (`pending_count`). */
-  pendingCount: number;
-  /** When that answer arrived, on a monotonic clock (monotonicNowMs); null before the first one. */
-  snapshotAtMs: number | null;
-  /** Now, on the same clock. */
-  nowMs: number;
-  /** The longest an offer can live (offerWindowSeconds). */
-  windowSeconds: number;
-}
-
-/**
- * Whether the last answer still says a driver may be deciding: it had live offers, and not all
- * of them can have ended since it arrived.
- *
- * get_ride_offer_stats gives only the earliest expiry of the live offers (00127), so the first
- * offer's end says nothing about a second one (cross-review of #1505, R1). And when the poll
- * fails, useRideOfferStats keeps its last answer (review of #1505, dispatch P2). What holds either
- * way: an offer live when an answer was read ends within the offer window of it. With the poll
- * working, the next answer (3 s) says when they are gone; in an outage the button comes back
- * once that window has passed. The clock is monotonic, so setting the phone's time cannot
- * release it early; a "now" before the answer keeps it held.
- */
-export function offerSnapshotLive(input: OfferSnapshotInput): boolean {
-  if (!Number.isFinite(input.pendingCount) || input.pendingCount <= 0) return false;
-  if (input.snapshotAtMs === null || !Number.isFinite(input.snapshotAtMs) || !Number.isFinite(input.nowMs)) return false;
-  const window = Number.isFinite(input.windowSeconds) && input.windowSeconds > 0
-    ? input.windowSeconds
-    : SEARCH_OFFER_WINDOW_UNKNOWN_S;
-  return input.nowMs - input.snapshotAtMs < window * 1000;
-}
-
-/**
- * A clock that only moves forward (performance.now), for timing on the phone that setting its
- * time must not move. Date.now where there is none.
- */
-export function monotonicNowMs(): number {
-  const perf = (globalThis as { performance?: { now?: () => number } }).performance;
-  return typeof perf?.now === 'function' ? perf.now() : Date.now();
 }
 
 /** The ride times the searching screen counts from. */

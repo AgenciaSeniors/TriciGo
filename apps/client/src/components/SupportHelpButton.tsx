@@ -22,8 +22,8 @@ interface SupportHelpButtonProps {
   ride: SupportHelpRide;
   /** Seconds the searching screen has been up (SearchingView's counter). */
   elapsedSeconds: number;
-  /** Drivers holding a live offer, as the screen counts them: none, or the button hides (TG-107). */
-  liveOfferCount?: number;
+  /** Drivers with the offer open on screen (presence): none, or the button hides (TG-107). */
+  reviewingDriverCount?: number;
 }
 
 /**
@@ -35,7 +35,7 @@ interface SupportHelpButtonProps {
  * the number the server answered with (the ride's owner on shift, 00683), else the operator
  * useSupportPhone knows, else the first number set in platform_config (00682): never none.
  */
-export function SupportHelpButton({ ride, elapsedSeconds, liveOfferCount = 0 }: SupportHelpButtonProps) {
+export function SupportHelpButton({ ride, elapsedSeconds, reviewingDriverCount = 0 }: SupportHelpButtonProps) {
   const rideId = ride.id;
   const { t } = useTranslation('rider');
   const online = useOnlineStatus();
@@ -44,7 +44,7 @@ export function SupportHelpButton({ ride, elapsedSeconds, liveOfferCount = 0 }: 
   const { phone: contactPhone } = useSupportPhone();
   const configPhones = useSupportPhones();
 
-  if (!online || !searchHelpAvailable(elapsedSeconds, liveOfferCount)) return null;
+  if (!online || !searchHelpAvailable(elapsedSeconds, reviewingDriverCount)) return null;
   const code = rideShortCode(rideId);
 
   const onPress = async () => {
