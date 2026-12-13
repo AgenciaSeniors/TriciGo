@@ -32,7 +32,7 @@ export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-up
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
 export { incidentService } from './services/incident.service';
-export { notificationService, rideReceiptErrorReason } from './services/notification.service';
+export { notificationService, PushBatchError, rideReceiptErrorReason } from './services/notification.service';
 export type { RideReceiptErrorReason } from './services/notification.service';
 export { deviceService } from './services/device.service';
 export type {
