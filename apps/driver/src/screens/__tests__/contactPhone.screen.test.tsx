@@ -9,6 +9,8 @@ import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddContactSheet } from '@/components/AddContactSheet';
+import TrustedContactsScreen from '../../../app/profile/trusted-contacts';
+import { useAuthStore } from '@/stores/auth.store';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const PHONE = '+53 5XXXXXXX o 6XXXXXXX';
@@ -26,6 +28,30 @@ const added = () =>
   backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/trusted_contacts')).map((r) => r.body);
 
 describe('contact phones from abroad', () => {
+  it('shows the automatic-sharing switch with the contact name and the shared off style', async () => {
+    useAuthStore.getState().setUser({ id: ID } as never);
+    backend.onPath('/rest/v1/trusted_contacts', () =>
+      json([{ id: ID, name: 'Contacto de prueba', auto_share: false }]));
+    await renderScreen(TrustedContactsScreen);
+    const label = `${tr('trusted_contacts.auto_share')}, Contacto de prueba`;
+    await waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>(`input[role="switch"][aria-label="${label}"]`);
+      expect(input?.checked).toBe(false);
+      expect((input?.previousElementSibling as HTMLElement).style.backgroundColor).toBe('rgb(82, 82, 82)');
+    });
+  });
+
+  it('uses the shared switch for automatic sharing', async () => {
+    await renderScreen(AddContactSheet, { visible: true, onClose: vi.fn(), userId: ID, onAdded: vi.fn() });
+    const label = tr('trusted_contacts.auto_share');
+    const input = document.querySelector<HTMLInputElement>(`input[role="switch"][aria-label="${label}"]`)!;
+    expect(input.checked).toBe(true);
+    expect((input.parentElement?.firstElementChild as HTMLElement).style.backgroundColor).toBe('rgb(255, 77, 0)');
+    await press(input);
+    expect(input.checked).toBe(false);
+    expect((input.previousElementSibling as HTMLElement).style.backgroundColor).toBe('rgb(82, 82, 82)');
+  });
+
   it('trusted contact: refuses a number without its country, saves one with it', async () => {
     await renderScreen(AddContactSheet, { visible: true, onClose: vi.fn(), userId: ID, onAdded: vi.fn() });
     expect(screenText()).toContain(tr('trusted_contacts.phone_abroad_hint'));

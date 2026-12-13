@@ -181,3 +181,22 @@ describe('driver "Finalizar": the duration on the summary is the server\'s (TG-8
     await waitFor(() => expect(screenText()).toMatch(/·\s*25 min/));
   });
 });
+
+describe("the rider's receipt (TG-3)", () => {
+  it('"Finalizar" asks for no receipt: the server mails the rider when the ride completes', async () => {
+    // With the rider's e-mail readable, the old code went on to call send-email (with a
+    // session, so send-email answered 401). Now nothing is asked for at all.
+    backend.onPath('/rest/v1/users', (req) => restRowsResponse(req, [{ email: 'rider@example.com' }]));
+    backend.onFunction('send-email', () => json({ success: true }));
+    backend.onFunction('send-ride-receipt', () => json({ sent: true }));
+    backend.onPath('/rest/v1/rpc/complete_ride_and_pay', () => json(COMPLETED));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ROW]));
+    await renderScreen(Trip);
+    await press(getButton('Finalizar viaje'));
+
+    await waitFor(() => expect(useDriverRideStore.getState().activeTrip?.status).toBe('completed'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(backend.calls('send-email')).toHaveLength(0);
+    expect(backend.calls('send-ride-receipt')).toHaveLength(0);
+  });
+});
