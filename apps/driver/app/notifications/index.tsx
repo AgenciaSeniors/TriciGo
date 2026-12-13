@@ -11,7 +11,7 @@ import { notificationService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/stores/auth.store';
-import { useNotificationStore } from '@/stores/notification.store';
+import { startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
@@ -108,9 +108,9 @@ export default function NotificationsScreen() {
     if (!user?.id) return;
     setLoading(true);
     // The badge is optional: a failed or slow count must not hide a received page.
-    const generation = useNotificationStore.getState().unreadGeneration;
+    const request = startUnreadCountRequest();
     void notificationService.getUnreadCount(user.id)
-      .then((count) => setUnreadCount(count, generation))
+      .then((count) => setUnreadCount(count, request))
       .catch((err) => console.warn('Error fetching unread count:', err));
     try {
       const offset = reset ? 0 : notifications.length;

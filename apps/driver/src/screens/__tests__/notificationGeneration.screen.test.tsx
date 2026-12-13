@@ -4,7 +4,7 @@ import { notificationService } from '@tricigo/api';
 import { flush, getByText, press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
-import { useNotificationStore } from '@/stores/notification.store';
+import { startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { NotificationBell } from '@/components/NotificationBell';
 import NotificationsScreen from '../../../app/notifications';
@@ -16,6 +16,7 @@ const NOTICE = {
 };
 let backend: ReturnType<typeof installFakeSupabase>;
 let pending: ((response: Response) => void)[];
+let onNewNotice: (() => void) | undefined;
 
 function HomeBell() {
   useNotificationUnreadCount(USER, true);
@@ -37,10 +38,18 @@ beforeEach(async () => {
     if (req.method === 'PATCH') return json(null);
     return json([NOTICE]);
   });
+  onNewNotice = undefined;
   vi.spyOn(notificationService, 'subscribeToNotifications')
-    .mockReturnValue({ unsubscribe: vi.fn() } as never);
+    .mockImplementation(((_user: string, onInsert: () => void) => {
+      onNewNotice = onInsert;
+      return { unsubscribe: vi.fn() };
+    }) as never);
 });
 afterEach(() => vi.restoreAllMocks());
+
+function countResponse(count: number) {
+  return new Response(null, { headers: { 'content-range': `0-0/${count}` } });
+}
 
 async function resolveCounts(count: number) {
   await act(async () => {
@@ -95,5 +104,34 @@ describe('unread counts after store writes (TG-116 R3)', { timeout: 30_000 }, ()
       await resolveCounts(4);
       expect(useNotificationStore.getState().unreadCount).toBe(4);
     });
+  });
+});
+
+describe('unread counts running at the same time (TG-116 R1)', { timeout: 30_000 }, () => {
+  // Two notices arrive close together: the bell asks twice and the server answers 1, then 2.
+  it.each([
+    ['in the order they started', [0, 1]],
+    ['in the reverse order', [1, 0]],
+  ] as const)('keeps the newest count when the answers arrive %s', async (_name, order) => {
+    await renderScreen(HomeBell);
+    await waitFor(() => expect(pending.length).toBe(1), 2000);
+    await act(async () => onNewNotice?.());
+    await waitFor(() => expect(pending.length).toBe(2), 2000);
+
+    const answers = [1, 2];
+    for (const index of order) {
+      await act(async () => pending[index]!(countResponse(answers[index]!)));
+      await flush();
+    }
+    expect(useNotificationStore.getState().unreadCount).toBe(2);
+  });
+
+  it('orders the inbox and the home bell counts together', () => {
+    const store = useNotificationStore.getState();
+    const inbox = startUnreadCountRequest();
+    const bell = startUnreadCountRequest();
+    store.setUnreadCount(2, bell);
+    store.setUnreadCount(1, inbox);
+    expect(useNotificationStore.getState().unreadCount).toBe(2);
   });
 });

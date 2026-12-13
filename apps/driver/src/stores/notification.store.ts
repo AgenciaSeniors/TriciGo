@@ -1,13 +1,22 @@
 import { create } from 'zustand';
 import type { AppNotification } from '@tricigo/types';
 
+/** Taken when an async unread count starts; see `startUnreadCountRequest`. */
+export interface UnreadCountRequest {
+  generation: number;
+  ticket: number;
+}
+
 interface NotificationState {
   unreadCount: number;
+  /** Bumped by every local change to the unread state. A count started before one is stale. */
   unreadGeneration: number;
+  /** Ticket of the newest async count applied, so an older answer never replaces a newer one. */
+  unreadAppliedTicket: number;
   notifications: AppNotification[];
   isLoading: boolean;
 
-  setUnreadCount: (count: number, expectedGeneration?: number) => void;
+  setUnreadCount: (count: number, request?: UnreadCountRequest) => void;
   incrementUnread: () => void;
   decrementUnread: (by?: number) => void;
   setNotifications: (items: AppNotification[]) => void;
@@ -22,14 +31,18 @@ interface NotificationState {
 export const useNotificationStore = create<NotificationState>((set) => ({
   unreadCount: 0,
   unreadGeneration: 0,
+  unreadAppliedTicket: 0,
   notifications: [],
   isLoading: false,
 
-  // Async counts can only replace the total they started from.
-  setUnreadCount: (count, expectedGeneration) => set((s) =>
-    expectedGeneration !== undefined && expectedGeneration !== s.unreadGeneration
-      ? s
-      : { unreadCount: count, unreadGeneration: s.unreadGeneration + 1 }),
+  // An async count applies only if no local change came after it started and no newer count
+  // was applied. Applying one does not bump the generation, so a newer count running at the
+  // same time still lands.
+  setUnreadCount: (count, request) => set((s) => {
+    if (!request) return { unreadCount: count, unreadGeneration: s.unreadGeneration + 1 };
+    if (request.generation !== s.unreadGeneration || request.ticket <= s.unreadAppliedTicket) return s;
+    return { unreadCount: count, unreadAppliedTicket: request.ticket };
+  }),
   incrementUnread: () => set((s) => ({
     unreadCount: s.unreadCount + 1,
     unreadGeneration: s.unreadGeneration + 1,
@@ -67,3 +80,11 @@ export const useNotificationStore = create<NotificationState>((set) => ({
     isLoading: false,
   })),
 }));
+
+let lastUnreadTicket = 0;
+
+/** Stamp an async unread count before it starts: the inbox and the home bell share the order. */
+export function startUnreadCountRequest(): UnreadCountRequest {
+  lastUnreadTicket += 1;
+  return { generation: useNotificationStore.getState().unreadGeneration, ticket: lastUnreadTicket };
+}
