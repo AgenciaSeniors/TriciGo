@@ -35,7 +35,7 @@ export default function SafetyCenterScreen() {
     elevation: 2,
   };
   const user = useAuthStore((s) => s.user);
-  const dual = useRideStore((s) => s.guestRidesEnabled);
+  const dual = useRideStore((s) => s.guestRidesEnabled || s.trackingRideSlots);
   const activeRidesById = useRideStore((s) => s.activeRidesById);
   const selectedRide = useRideStore((s) => s.activeRide);
   const [shareRideId, setShareRideId] = useState<string | null>(null);

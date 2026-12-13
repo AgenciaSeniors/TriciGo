@@ -48,9 +48,11 @@ vi.mock('@/services/push.service', () => ({
 
 const setRideWithDriver = vi.fn();
 const setRatingReminderId = vi.fn();
+/** The two-ride flags the effects read: the switch, and a guest ride already followed. */
+const storeFlags = { guestRidesEnabled: false, trackingRideSlots: false };
 vi.mock('@/stores/ride.store', () => ({
   useRideStore: {
-    getState: () => ({ setRideWithDriver, setRatingReminderId }),
+    getState: () => ({ setRideWithDriver, setRatingReminderId, ...storeFlags }),
   },
 }));
 
@@ -82,6 +84,23 @@ beforeEach(() => {
   // Clear the "rider is cancelling right now" mute between tests. Passing 0
   // sets the deadline to now, and `now < now` is false.
   muteCancelAnnouncementFor(0);
+  storeFlags.guestRidesEnabled = false;
+  storeFlags.trackingRideSlots = false;
+});
+
+describe('fireRideStatusEffects with a guest ride (TG-10)', () => {
+  // B2: turning the switch off stops new guest bookings only. A pair already followed keeps each
+  // notification tied to its ride, so a tap opens the ride it is about.
+  it('ties the notification to its ride while two rides are followed, with the switch off', () => {
+    storeFlags.trackingRideSlots = true;
+    fireRideStatusEffects('searching', makeRide({ status: 'accepted', driver_id: 'drv-1' }));
+    expect(scheduleLocalNotification).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'ride-1');
+  });
+
+  it('keeps the single-ride notification when only one ride is followed', () => {
+    fireRideStatusEffects('searching', makeRide({ status: 'accepted', driver_id: 'drv-1' }));
+    expect(scheduleLocalNotification.mock.calls.at(-1)).toHaveLength(2);
+  });
 });
 
 describe('fireRideStatusEffects — driver assigned', () => {

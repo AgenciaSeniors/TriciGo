@@ -17,7 +17,8 @@ import { useRideStore } from '@/stores/ride.store';
  */
 export function useRiderLocationSharing() {
   const userId = useAuthStore((s) => s.user?.id);
-  const dual = useRideStore((s) => s.guestRidesEnabled);
+  // Two rides are followed while the switch is on or a guest ride exists (B2: off only stops new guest bookings).
+  const dual = useRideStore((s) => s.guestRidesEnabled || s.trackingRideSlots);
   const activeRide = useRideStore((s) => dual
     ? Object.values(s.activeRidesById).find((ride) => ride.customer_id === userId && ride.requester_rides_along !== false)
     : s.activeRide);

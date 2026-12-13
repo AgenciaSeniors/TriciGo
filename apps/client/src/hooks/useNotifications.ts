@@ -180,11 +180,16 @@ let rideNavigationRequest = 0;
 async function selectNotificationRide(rideId: string) {
   const request = ++rideNavigationRequest;
   const userId = useAuthStore.getState().user?.id;
-  if (!userId || (!useRideStore.getState().guestRidesEnabled && !await getGuestRidesEnabled())) return;
+  if (!userId) return;
+  // Two rides are followed while the switch is on or a guest ride exists (B2). Read the switch only when the
+  // store does not know yet (a cold start from the notification); off only stops new guest bookings.
+  const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
+  const switchOn = !guestRidesEnabled && !trackingRideSlots ? await getGuestRidesEnabled() : false;
+  if (!guestRidesEnabled && !trackingRideSlots && !switchOn) return;
   const ride = await rideService.getRideById(rideId, userId).catch(() => null);
   if (!ride || ride.customer_id !== userId || useAuthStore.getState().user?.id !== userId
     || request !== rideNavigationRequest) return;
-  useRideStore.setState({ guestRidesEnabled: true });
+  if (switchOn) useRideStore.setState({ guestRidesEnabled: true });
   const state = useRideStore.getState();
   if (ride.status === 'completed') {
     state.queueRideReview(ride);

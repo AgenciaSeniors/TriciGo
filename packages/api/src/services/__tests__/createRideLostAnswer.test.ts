@@ -162,6 +162,7 @@ vi.mock('../corporate.service', () => ({ corporateService: { validateCorporateRi
 vi.mock('../notification.service', () => ({ notificationService: { notifyUser: vi.fn(), sendToMultipleUsers: vi.fn() } }));
 
 import { rideService } from '../ride.service';
+import { resetRideProjectionSchemaCache } from '../_ride-projection';
 
 const DELIVERY = {
   service_type: 'moto_standard' as const,
@@ -198,6 +199,7 @@ beforeEach(() => {
   server.requests = [];
   server.hasAtomicFunction = true;
   server.hasRedispatchColumn = true;
+  resetRideProjectionSchemaCache();
 });
 
 describe('createRide for a delivery when an answer is lost (TG-117)', () => {
@@ -322,6 +324,9 @@ describe('guest booking and narrowly scoped recovery', () => {
       id: row.id, requester_rides_along: false,
     });
     expect(server.requests.filter((request) => request === 'read:rides')).toHaveLength(2);
+    // The apps read the ride every few seconds: the missing column is remembered, one request each.
+    await rideService.getRideById(row.id as string, 'user-1');
+    expect(server.requests.filter((request) => request === 'read:rides')).toHaveLength(3);
   });
 
   it('reads the old projection when 00769 has not been applied', async () => {

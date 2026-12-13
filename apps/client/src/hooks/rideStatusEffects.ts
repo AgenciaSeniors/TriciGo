@@ -83,7 +83,8 @@ export function isFreshCancellation(ride: Pick<Ride, 'canceled_at'>, nowMs: numb
 export function fireRideStatusEffects(prevStatus: string | null | undefined, ride: Ride): void {
   const status = ride.status;
   const notify = (title: string, body: string) => {
-    if (useRideStore.getState().guestRidesEnabled) return scheduleLocalNotification(title, body, ride.id);
+    const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
+    if (guestRidesEnabled || trackingRideSlots) return scheduleLocalNotification(title, body, ride.id);
     return scheduleLocalNotification(title, body);
   };
   // QA R9-05: a delivery's sender is usually not in the car, so the trip copy is wrong for them.
@@ -176,7 +177,7 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
       trigger: { seconds: 300, type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL },
     }).then((reminderId) => {
       const state = useRideStore.getState();
-      if (!state.guestRidesEnabled) state.setRatingReminderId(reminderId);
+      if (!state.guestRidesEnabled && !state.trackingRideSlots) state.setRatingReminderId(reminderId);
       else if (state.pendingReviewsById[ride.id]) {
         useRideStore.setState({ guestRatingReminders: { ...state.guestRatingReminders, [ride.id]: reminderId } });
       } else {

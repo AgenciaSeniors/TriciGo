@@ -31,15 +31,28 @@ export function missingGuestColumn(error: { code?: string; message?: string } | 
     && /requester_rides_along|passenger_(name|phone)/.test(error.message ?? '');
 }
 
+/** True once a read found no rides.driver_redispatch_at (00753 not applied); lasts for the session. */
+let redispatchColumnMissing = false;
+
+/** For tests: forget what earlier reads learned about the schema. */
+export function resetRideProjectionSchemaCache(): void {
+  redispatchColumnMissing = false;
+}
+
 /** Reads can use the legacy shape while 00769 is absent. Writes of guest rides never fall back. */
 export async function readRideWithGuest<T extends { error: { code?: string; message?: string } | null }>(
   read: (columns: string) => PromiseLike<T>,
 ): Promise<T> {
   const readWithRedispatch = async (columns: string) => {
+    if (redispatchColumnMissing) return await read(columns);
     const result = await read(columns + ', driver_redispatch_at');
     const error = result.error;
     if ((error?.code === '42703' || error?.code === 'PGRST204')
-      && /driver_redispatch_at/.test(error.message ?? '')) return await read(columns);
+      && /driver_redispatch_at/.test(error.message ?? '')) {
+      // 00753 is not applied: remember it, so the apps' frequent ride reads do not each fail first.
+      redispatchColumnMissing = true;
+      return await read(columns);
+    }
     return result;
   };
   const result = await readWithRedispatch(RIDE_COLUMNS_WITH_GUEST);

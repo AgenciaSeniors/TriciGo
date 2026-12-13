@@ -103,7 +103,7 @@ export function RideCompleteView() {
   const addConfirmedTip = useRideStore((s) => s.addConfirmedTip);
   const resetAll = () => {
     const state = useRideStore.getState();
-    if (state.guestRidesEnabled && activeRide?.id) state.dismissRide(activeRide.id);
+    if ((state.guestRidesEnabled || state.trackingRideSlots) && activeRide?.id) state.dismissRide(activeRide.id);
     else state.resetAll();
   };
   const userId = useAuthStore((s) => s.user?.id);
@@ -340,7 +340,8 @@ export function RideCompleteView() {
       triggerHaptic('success');
       trackEvent('ride_rated', { ride_id: activeRide.id, rating: selectedRating });
 
-      if (useRideStore.getState().guestRidesEnabled) useRideStore.getState().clearRideReview(activeRide.id);
+      const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
+      if (guestRidesEnabled || trackingRideSlots) useRideStore.getState().clearRideReview(activeRide.id);
 
       // F009: Clear pending review — review submitted successfully
       AsyncStorage.removeItem('@tricigo/pending_review_ride_id').catch(() => {});
