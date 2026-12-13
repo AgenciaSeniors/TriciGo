@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
-import { rideService, driverService, locationService, notificationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
+import { rideService, driverService, locationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
 import { formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
 import {
@@ -208,6 +208,19 @@ let lastActiveTripCheckAt = 0;
 let activeTripBaseline: { profileId: string; tripId: string | null } | null = null;
 /** Last "Soporte te asignó un viaje" notice. */
 let lastAssignedNoticeAt = 0;
+/** The running useDriverRideInit's reconcile (the 5 s poll's tick), or null when none is mounted. */
+let reconcileTripNow: (() => Promise<void>) | null = null;
+
+/**
+ * Ask the server about the trip on screen now instead of at the next 5 s tick: a step the screen
+ * offers was refused because the ride already moved (TG-9: the package photo of a ride that
+ * support advanced or the passenger canceled). Same path as the poll, so the screen shows the
+ * real step, or the summary or the notice of a trip that ended. Nothing when no poll is running.
+ */
+export function requestTripSync(): void {
+  void reconcileTripNow?.();
+}
+
 /** Rides the driver tapped "Aceptar" on in this process (most recent first). */
 const acceptAttemptedRideIds: string[] = [];
 
@@ -600,7 +613,7 @@ export function useDriverRideInit() {
     // poll the driver would sit on the stale status and the rider's
     // confirmation was effectively invisible to them.
     let lastOverrideConfirmed: string | null = null;
-    const pollInterval = setInterval(async () => {
+    const reconcileTrip = async () => {
       if (!mounted) return;
       const localTrip = useDriverRideStore.getState().activeTrip;
       if (!profile) return;
@@ -712,10 +725,13 @@ export function useDriverRideInit() {
           }
         }
       } catch { /* best-effort, retry next tick */ }
-    }, 5_000);
+    };
+    const pollInterval = setInterval(reconcileTrip, 5_000);
+    reconcileTripNow = reconcileTrip;
 
     return () => {
       mounted = false;
+      if (reconcileTripNow === reconcileTrip) reconcileTripNow = null;
       offTripChange();
       offRideAssigned();
       channelRef.current?.unsubscribe();
@@ -1524,10 +1540,9 @@ export function useDriverRideActions() {
           throw lastErr;
         }
 
-        // Send receipt email to passenger (non-blocking). It is about the ride that was charged,
-        // whatever is on screen by now.
-        notificationService.sendRideReceipt(activeTrip.id, activeTrip.customer_id)
-          .catch((err) => console.warn('[Receipt] email failed:', err));
+        // The rider's receipt e-mail goes out from the server (trigger trg_send_ride_receipt) when
+        // the ride turns completed. The app no longer asks for it (TG-3): the call never worked
+        // (send-email takes only the service key), and send-ride-receipt mails the caller.
 
         if (!ownsTrip(owner)) return;
         triggerHaptic('success');

@@ -26,6 +26,7 @@ const ALLOWED: Allowed[] = [
   { text: '/km', file: 'app/(tabs)/index.tsx', reason: 'unit (per kilometre)' },
   { text: '${} (cm)', file: 'app/(tabs)/index.tsx', reason: 'a translated label (length, width, height) followed by the unit cm' },
   { text: '1 USD =', file: 'app/(tabs)/index.tsx', reason: 'exchange rate written with currency codes' },
+  { text: '5XXXXXXX', file: 'app/(tabs)/index.tsx', reason: 'phone number format after the +53 prefix, the same in every language' },
   { text: 'Cerca de ${}', file: 'app/(tabs)/index.tsx', reason: 'the server reads it: _ride_address_is_placeholder (00546) replaces it with the real corner' },
   { text: 'CUP', file: 'app/(tabs)/index.tsx', reason: 'currency code' },
   { text: 'Go', file: 'app/(tabs)/index.tsx', reason: 'the TriciGo wordmark, drawn in two colours' },

@@ -451,7 +451,7 @@ export default function EditVehicleScreen() {
                 label={t('onboarding.vehicle_make', { defaultValue: 'Marca' })}
                 value={make}
                 onChangeText={setMake}
-                placeholder="Custom"
+                placeholder={t('onboarding.vehicle_make_placeholder')}
                 variant="light"
               />
               {errors.make ? <Text variant="caption" style={{ color: midnightEmber.state.danger }} className="-mt-2 mb-2">{errors.make}</Text> : null}

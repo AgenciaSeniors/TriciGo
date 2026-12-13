@@ -33,6 +33,52 @@ export interface MailableEmailClient {
 /** Ids per call, so a campaign of thousands stays within a request body. */
 export const MAILABLE_CHUNK = 500;
 
+/** A failed lookup is distinct from an account without a proven address. */
+export type MailableEmailCheck =
+  | { status: 'ok'; email: string }
+  | { status: 'none' }
+  | { status: 'unavailable' };
+
+/** null means this batch could not be checked; an empty map is a successful check. */
+async function checkMailableBatch(
+  client: MailableEmailClient,
+  userIds: string[],
+): Promise<Map<string, string> | null> {
+  let res: RpcResult;
+  try {
+    res = await client.rpc('mailable_user_emails', { p_user_ids: userIds });
+  } catch (err) {
+    console.error('[mailable-emails] check failed, mailing nobody in this batch:', err);
+    return null;
+  }
+  if (res.error) {
+    console.error('[mailable-emails] check failed, mailing nobody in this batch:', res.error.message);
+    return null;
+  }
+  if (!Array.isArray(res.data)) return null;
+  const out = new Map<string, string>();
+  for (const row of res.data) {
+    if (!row || typeof row !== 'object') continue;
+    const { user_id, email } = row as { user_id?: unknown; email?: unknown };
+    if (typeof user_id !== 'string' || typeof email !== 'string') continue;
+    const address = realEmail(email);
+    if (address) out.set(user_id, address);
+  }
+  return out;
+}
+
+/** Check one account without treating an unavailable lookup as an unproven address. */
+export async function checkMailableEmail(
+  client: MailableEmailClient,
+  userId: string,
+): Promise<MailableEmailCheck> {
+  if (!userId) return { status: 'none' };
+  const addresses = await checkMailableBatch(client, [userId]);
+  if (addresses === null) return { status: 'unavailable' };
+  const email = addresses.get(userId);
+  return email ? { status: 'ok', email } : { status: 'none' };
+}
+
 /**
  * Proven addresses of the given accounts, keyed by user id. Accounts without a
  * proven address (or with only the phone-OTP placeholder) are absent.
@@ -45,25 +91,9 @@ export async function fetchMailableEmails(
   const out = new Map<string, string>();
   for (let i = 0; i < ids.length; i += MAILABLE_CHUNK) {
     const chunk = ids.slice(i, i + MAILABLE_CHUNK);
-    let res: RpcResult;
-    try {
-      res = await client.rpc('mailable_user_emails', { p_user_ids: chunk });
-    } catch (err) {
-      console.error('[mailable-emails] check failed, mailing nobody in this batch:', err);
-      continue;
-    }
-    if (res.error) {
-      console.error('[mailable-emails] check failed, mailing nobody in this batch:', res.error.message);
-      continue;
-    }
-    if (!Array.isArray(res.data)) continue;
-    for (const row of res.data) {
-      if (!row || typeof row !== 'object') continue;
-      const { user_id, email } = row as { user_id?: unknown; email?: unknown };
-      if (typeof user_id !== 'string' || typeof email !== 'string') continue;
-      const address = realEmail(email);
-      if (address) out.set(user_id, address);
-    }
+    const addresses = await checkMailableBatch(client, chunk);
+    if (addresses === null) continue;
+    for (const [userId, email] of addresses) out.set(userId, email);
   }
   return out;
 }

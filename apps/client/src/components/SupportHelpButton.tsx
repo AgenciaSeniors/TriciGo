@@ -4,7 +4,7 @@ import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { rideAssistService, useSupportPhones } from '@tricigo/api';
+import { getOnlineStatus, rideAssistService, useSupportPhones } from '@tricigo/api';
 import {
   formatSupportPhone,
   rideShortCode,
@@ -15,6 +15,7 @@ import {
   type SupportHelpRide,
 } from '@tricigo/utils';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 interface SupportHelpButtonProps {
   /** The searching ride: its id and the pickup and destination written on WhatsApp. */
@@ -35,21 +36,24 @@ interface SupportHelpButtonProps {
 export function SupportHelpButton({ ride, elapsedSeconds }: SupportHelpButtonProps) {
   const rideId = ride.id;
   const { t } = useTranslation('rider');
+  const online = useOnlineStatus();
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const { phone: contactPhone } = useSupportPhone();
   const configPhones = useSupportPhones();
 
-  if (!searchHelpAvailable(elapsedSeconds)) return null;
+  if (!online || !searchHelpAvailable(elapsedSeconds)) return null;
   const code = rideShortCode(rideId);
 
   const onPress = async () => {
+    if (!getOnlineStatus()) return;
     setSending(true);
     const res = await Promise.race([
       rideAssistService.requestHelp(rideId),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000)),
     ]);
     setSending(false);
+    if (!getOnlineStatus()) return;
     setSent(true);
     const supportPhone = supportHelpPhone(res?.supportPhone, contactPhone, configPhones);
     const text = supportHelpWhatsAppText((line, vars) => t(`home.support_help_whatsapp_${line}`, vars), ride);

@@ -61,7 +61,7 @@ import Toast from 'react-native-toast-message';
 import type { DeliveryDetails } from '@tricigo/api';
 import type { CancellationReasonCode, DriverCancellationExpectation } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
-import { useDriverRideActions } from '@/hooks/useDriverRide';
+import { requestTripSync, useDriverRideActions } from '@/hooks/useDriverRide';
 import { useFinishRide } from '@/hooks/useFinishRide';
 import { FinishRideBanner } from './trip/FinishRideBanner';
 import { FinishRideSheet } from './trip/FinishRideSheet';
@@ -1180,6 +1180,7 @@ export function DriverTripView() {
           recipientName={deliveryDetails?.recipient_name}
           recipientPhone={deliveryDetails?.recipient_phone}
           specialInstructions={deliveryDetails?.special_instructions}
+          onRideChanged={requestTripSync}
         />
       )}
 
@@ -1197,6 +1198,7 @@ export function DriverTripView() {
           recipientPhone={deliveryDetails?.recipient_phone}
           specialInstructions={deliveryDetails?.special_instructions}
           otpValidatedAt={deliveryDetails?.delivery_otp_validated_at}
+          onRideChanged={requestTripSync}
         />
       )}
 
