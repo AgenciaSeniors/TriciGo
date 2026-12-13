@@ -996,14 +996,22 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
     const recenterBottom = () => parseFloat(getButton(tr('map.recenter', D)).style.bottom);
     await waitFor(() => expect(document.querySelector('[data-testid="trip-map-camera"]')).not.toBeNull(), 5000);
     expect(padding().paddingBottom).toBeCloseTo(260.72);
-    // The summary opens at 50 % of the space under the header: 740 / 2 = 370 px of sheet.
-    sheetSignals.position = 370;
+    // Like the trip sheet, the summary stops below the header and 96 px of map: 800 − 60 − 96 = 644 px
+    // under it. It opens at 50 %: 322 px of sheet.
+    sheetSignals.position = 322;
     await setRide('completed', { final_fare_cup: 4071, actual_distance_m: 5200, actual_duration_s: 900, tip_amount: 0 });
-    await waitFor(() => expect(padding().paddingBottom).toBe(386), WAIT_MS);
-    expect(recenterBottom()).toBeGreaterThanOrEqual(370 + 12);
+    await waitFor(() => expect(padding().paddingBottom).toBe(338), WAIT_MS);
+    expect(recenterBottom()).toBeGreaterThanOrEqual(322 + 12);
     // Pulled up to 90 %, the camera and the button follow the summary.
-    await act(async () => { sheetSignals.move?.(74); });
-    await waitFor(() => expect(recenterBottom()).toBeGreaterThanOrEqual(666 + 12), WAIT_MS);
+    await act(async () => { sheetSignals.move?.(64.4); });
+    await waitFor(() => expect(recenterBottom()).toBeCloseTo(579.6 + 12), WAIT_MS);
+    // Fully up (v3 R1), the summary still leaves the map band: the camera's center stays above it.
+    await act(async () => { sheetSignals.move?.(0); });
+    await waitFor(() => expect(useTripSheetStore.getState().height).toBe(644), WAIT_MS);
+    const { paddingTop, paddingBottom } = padding();
+    const cameraCenterY = (paddingTop + (800 - paddingBottom)) / 2;
+    expect(cameraCenterY).toBeLessThan(800 - useTripSheetStore.getState().height);
+    expect(recenterBottom()).toBe(644 + 12);
   });
 });
 

@@ -749,8 +749,8 @@ export function DriverTripView() {
     return (
       <TripCompleteView
         sheetMeasure={Platform.OS !== 'web'
-          ? <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={sheetTopInset} />
-          : null}
+          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={topInset} />
+          : undefined}
       />
     );
   }
