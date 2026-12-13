@@ -14,7 +14,7 @@ import { useMapboxReady } from '../hooks/useMapboxReady';
 import { mapLogger } from '@tricigo/utils';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useTripSheetStore } from '@/stores/tripSheet.store';
-import { FLOATING_HEADER_H, tripMapPadding, tripSheetHeight } from '@/utils/tripSheet';
+import { tripSheetTopInset, tripMapPadding, tripSheetHeight } from '@/utils/tripSheet';
 import { TripMapLoading } from './trip/TripMapLoading';
 import { loadNativeMapbox } from '@/lib/nativeMapbox';
 
@@ -678,7 +678,7 @@ function RideMapViewInner(
   const sheetRideId = useTripSheetStore((s) => s.rideId);
   const measuredSheetHeight = useTripSheetStore((s) => s.height);
   const isTripMap = !!rideStatus && !!activeTripId;
-  const tripSizes = { windowH: height, topInset: insets.top + FLOATING_HEADER_H, bottomInset: insets.bottom };
+  const tripSizes = { windowH: height, topInset: tripSheetTopInset(insets.top), bottomInset: insets.bottom };
   const sheetHeight = isTripMap
     ? sheetRideId === activeTripId ? measuredSheetHeight : tripSheetHeight(tripSizes, 1)
     : 0;

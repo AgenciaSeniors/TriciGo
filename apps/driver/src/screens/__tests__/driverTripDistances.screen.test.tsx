@@ -35,7 +35,7 @@ const mapSignals = vi.hoisted(() => ({
   fail: undefined as (() => void) | undefined,
 }));
 const sheetSignals = vi.hoisted(() => ({
-  position: 458.8,
+  position: 399.28,
   move: undefined as ((position: number) => void) | undefined,
 }));
 vi.mock('@gorhom/bottom-sheet', async (importOriginal) => {
@@ -51,6 +51,7 @@ vi.mock('react-native-reanimated', async () => {
   const { useEffect, useRef } = await import('react');
   return {
     runOnJS: (fn: (value: number) => void) => fn,
+    useSharedValue: (initial: unknown) => useRef({ value: initial }).current,
     useAnimatedReaction: (prepare: () => number, react: (value: number, previous: number | null) => void) => {
       const previous = useRef<number | null>(null);
       useEffect(() => {
@@ -402,7 +403,7 @@ beforeEach(() => {
   mapSignals.styleReady = undefined;
   mapSignals.frameReady = undefined;
   mapSignals.fail = undefined;
-  sheetSignals.position = 458.8;
+  sheetSignals.position = 399.28;
   sheetSignals.move = undefined;
   useTripSheetStore.setState({ rideId: null, height: 0 });
   routeRequests.length = 0;
@@ -959,17 +960,17 @@ describe('driver trip map transition (TG-108)', { timeout: 30_000 }, () => {
     await renderScreen(TripWithMap);
     const padding = () => JSON.parse(document.querySelector('[data-testid="trip-map-camera"]')?.getAttribute('data-padding') ?? '{}');
     await waitFor(() => expect(document.querySelector('[data-testid="trip-map-camera"]')).not.toBeNull(), 5000);
-    expect(padding()).toEqual({ paddingTop: 72, paddingRight: 24, paddingBottom: 297.2, paddingLeft: 24 });
-    // Actual Y, relative to the container below the 60 px header: a 600 px sheet.
+    expect(padding()).toEqual({ paddingTop: 72, paddingRight: 24, paddingBottom: 260.72, paddingLeft: 24 });
+    // Actual Y, relative to the container below the header and 96 px map reserve: a 504 px sheet.
     // This need not be one of the configured snap points.
     await act(async () => { sheetSignals.move?.(140); });
-    await waitFor(() => expect(padding().paddingBottom).toBe(616), WAIT_MS);
+    await waitFor(() => expect(padding().paddingBottom).toBe(520), WAIT_MS);
     // Leave an update pending, then move to a new trip: the old sample must be dropped.
     await act(async () => { sheetSignals.move?.(0); });
-    sheetSignals.position = 458.8;
+    sheetSignals.position = 399.28;
     await setRide('accepted', { id: '00000000-0000-4000-8000-00000000b108' });
     await waitFor(() => expect(useTripSheetStore.getState().rideId).toBe('00000000-0000-4000-8000-00000000b108'), WAIT_MS);
-    expect(padding().paddingBottom).toBeCloseTo(297.2);
+    expect(padding().paddingBottom).toBeCloseTo(260.72);
   });
 });
 
@@ -1039,14 +1040,15 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
   });
 
   it('the sheet stops under the floating header when it is pulled up (point 12)', async () => {
+    vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 1, fontScale: 1 });
     useLocationStore.setState({ ...westOf(PICKUP, 1200), heading: null });
     useDriverRideStore.setState({ activeTrip: ride('driver_en_route') });
     await renderScreen(DriverTripView);
     await flush();
 
-    // The stand-in safe area has no insets: the header is its 8 px top, 44 px buttons and 8 px below.
+    // No safe-area inset: the 60 px header plus 96 px of visible map limit even dynamic snaps.
     const sheet = document.querySelector('[data-testid="bottom-sheet"]');
-    expect(sheet?.getAttribute('data-top-inset')).toBe('60');
+    expect(sheet?.getAttribute('data-top-inset')).toBe('156');
     // The heights are the ones for this screen: the lowest in pixels, never less than the handle
     // and the pinned action (tripSheet.test.ts has the 3-button navigation case).
     expect(JSON.parse(sheet?.getAttribute('data-snap-points') ?? '[]'))
