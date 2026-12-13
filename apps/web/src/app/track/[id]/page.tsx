@@ -336,8 +336,13 @@ export default function TrackRidePage() {
             const tupleChanged = changedDriver || held.status !== data.status
               || (held.driver_redispatch_at ?? null) !== (data.driver_redispatch_at ?? null);
             if (tupleChanged && Number.isFinite(previous) && incoming === previous) return held;
+            // Polling can miss searching when another driver accepts immediately.
+            const beforePickup = ['accepted', 'driver_en_route', 'arrived_at_pickup'];
+            const reassigned = changedDriver && !!held.driver_id && !!data.driver_id
+              && Number.isFinite(previous) && Number.isFinite(incoming) && incoming > previous
+              && beforePickup.includes(held.status) && beforePickup.includes(data.status);
             const order = ['searching','accepted','driver_en_route','arrived_at_pickup','in_progress','arrived_at_destination','completed','canceled','disputed'];
-            if (!release && data.status !== 'canceled' && order.indexOf(data.status) < order.indexOf(held.status)) return held;
+            if (!release && !reassigned && data.status !== 'canceled' && order.indexOf(data.status) < order.indexOf(held.status)) return held;
             if (Number.isFinite(previous) && Number.isFinite(incoming) && incoming < previous) return held;
             if ((release || (changedDriver && !!held.driver_id))
               && !(Number.isFinite(previous) && Number.isFinite(incoming) && incoming > previous)) return held;

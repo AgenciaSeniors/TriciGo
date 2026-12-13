@@ -360,6 +360,41 @@ describe('TG-65 authoritative redispatch snapshots', () => {
     expect(useRideStore.getState()).toMatchObject({ flowStep: 'searching', rideWithDriver: null,
       activeRide: { id: 'ride-1', driver_id: null, estimated_fare_cup: 1500 } });
   });
+  it.each(['driver_en_route', 'arrived_at_pickup'] as const)('shows B after %s even when the release was missed', (status) => {
+    const held = makeRide({ status, updated_at: oldAt });
+    useRideStore.setState({ activeRide: held, rideWithDriver: withDriver(held) as never, flowStep: 'active' });
+    vi.mocked(AsyncStorage.removeItem).mockClear();
+    const replacement = makeRide({ status: 'accepted', driver_id: 'driver-b', updated_at: newAt });
+    expect(useRideStore.getState().updateRideFromRealtime(replacement)).toBe(true);
+    expect(useRideStore.getState()).toMatchObject({ activeRide: replacement, rideWithDriver: null, flowStep: 'active' });
+    expect(AsyncStorage.removeItem).toHaveBeenCalledWith('@tricigo/driver-position-cache');
+  });
+  describe.each(['driver_en_route', 'arrived_at_pickup'] as const)('replacement from %s', (status) => {
+    it.each([oldAt, '2026-12-12T17:00:00Z', undefined, 'invalid'])('keeps A for an ambiguous/stale version %s', (updated_at) => {
+      const held = makeRide({ status, updated_at: oldAt });
+      useRideStore.setState({ activeRide: held, rideWithDriver: withDriver(held) as never });
+      expect(useRideStore.getState().updateRideFromRealtime(makeRide({ status: 'accepted', driver_id: 'driver-b', updated_at }))).toBe(false);
+      expect(useRideStore.getState().activeRide).toEqual(held);
+      expect(useRideStore.getState().rideWithDriver).toEqual(withDriver(held));
+    });
+  });
+  it.each([
+    ['arrived_at_pickup', 'accepted', 'driver-1', false],
+    ['in_progress', 'accepted', 'driver-b', false],
+    ['arrived_at_destination', 'in_progress', 'driver-b', false],
+    ['completed', 'accepted', 'driver-b', false],
+    ['canceled', 'accepted', 'driver-b', false],
+    ['disputed', 'accepted', 'driver-b', false],
+    ['driver_en_route', 'searching', 'driver-b', false],
+    ['accepted', 'accepted', 'driver-b', true],
+    ['arrived_at_pickup', 'in_progress', 'driver-b', true],
+  ] as const)('preserves the existing rule for %s to %s with %s', (status, next, driver_id, accepted) => {
+    const held = makeRide({ status, updated_at: oldAt });
+    const incoming = makeRide({ status: next, driver_id, updated_at: newAt });
+    useRideStore.setState({ activeRide: held });
+    expect(useRideStore.getState().updateRideFromRealtime(incoming)).toBe(accepted);
+    expect(useRideStore.getState().activeRide).toEqual(accepted ? incoming : held);
+  });
   it.each([undefined, oldAt, '2026-12-12T17:00:00Z'])('rejects an ambiguous/stale release %s without announcing it', async (updated_at) => {
     const held = makeRide({ updated_at: oldAt });
     useRideStore.setState({ activeRide: held, flowStep: 'active' });

@@ -506,3 +506,55 @@ it('TG-65 polling ignores a late old assignment after the new unassigned search'
   expect(screenText()).not.toContain('Carlos Pérez');
   expect(calls('/rest/v1/rpc/touch_searching_ride').length).toBeGreaterThan(0);
 });
+
+
+describe('TG-65 tracking a replacement without observing searching', () => {
+  const oldAt = '2026-12-12T18:00:00.000001Z';
+  const newAt = '2026-12-12T18:00:00.000002Z';
+  const driverB = '66666666-6666-4666-8666-666666666666';
+
+  async function pollReplacement(status: string, next: string, updated_at: string | undefined, driver_id = driverB) {
+    vi.useFakeTimers();
+    row = ride({ status, updated_at: oldAt });
+    backend.onPath('/rest/v1/rpc/get_ride_party_profiles', () => json({
+      driver_name: row.driver_id === driverB ? 'Replacement driver' : 'Original driver',
+      driver_avatar_url: null, driver_rating: 4.8,
+    }));
+    await renderScreen(TrackRidePage);
+    expect(screenText()).toContain('Original driver');
+    row = { ...row, status: next, driver_id, updated_at };
+    await advance(3100);
+  }
+
+  it.each(['driver_en_route', 'arrived_at_pickup'])('shows B after %s even when the release was missed', async (status) => {
+    await pollReplacement(status, 'accepted', newAt);
+    expect(screenText()).toContain('Replacement driver');
+    expect(screenText()).not.toContain('Original driver');
+    expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web('track.step_accepted'));
+  });
+  describe.each(['driver_en_route', 'arrived_at_pickup'])('replacement from %s', (status) => {
+    it.each([oldAt, '2026-12-12T17:00:00Z', undefined, 'invalid'])('keeps A for an ambiguous/stale version %s', async (updated_at) => {
+      await pollReplacement(status, 'accepted', updated_at);
+      expect(screenText()).toContain('Original driver');
+      expect(screenText()).not.toContain('Replacement driver');
+      expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(
+        status === 'driver_en_route' ? 'track.step_en_route' : 'track.step_arrived'));
+    });
+  });
+  it.each([
+    ['arrived_at_pickup', 'accepted', DRIVER_PROFILE_ID, 'track.step_arrived', false],
+    ['in_progress', 'accepted', driverB, 'track.step_in_progress', false],
+    ['arrived_at_destination', 'in_progress', driverB, 'track.step_arrived_destination', false],
+    ['completed', 'accepted', driverB, 'track.step_completed', false],
+    ['canceled', 'accepted', driverB, null, false],
+    ['disputed', 'accepted', driverB, null, false],
+    ['driver_en_route', 'searching', driverB, 'track.step_en_route', false],
+    ['accepted', 'accepted', driverB, 'track.step_accepted', true],
+    ['arrived_at_pickup', 'in_progress', driverB, 'track.step_in_progress', true],
+  ] as const)('preserves the existing rule for %s to %s with %s', async (status, next, driver_id, step, accepted) => {
+    await pollReplacement(status, next, newAt, driver_id);
+    expect(screenText()).toContain(accepted ? 'Replacement driver' : 'Original driver');
+    expect(screenText()).not.toContain(accepted ? 'Original driver' : 'Replacement driver');
+    if (step) expect(document.querySelector('.track-stepper-label--active')?.textContent).toBe(web(step));
+  });
+});

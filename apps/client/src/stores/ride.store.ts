@@ -495,6 +495,11 @@ export const useRideStore = create<RideState>((set, get) => {
     if (ride.status === 'searching' && ride.driver_id) return false;
     const released = returningToSearch && !ride.driver_id
       && ['accepted', 'driver_en_route', 'arrived_at_pickup'].includes(activeRide.status);
+    // Polling can miss searching when another driver accepts immediately.
+    const beforePickup = ['accepted', 'driver_en_route', 'arrived_at_pickup'];
+    const reassigned = assignmentChanged && !!activeRide.driver_id && !!ride.driver_id
+      && Number.isFinite(previousVersion) && Number.isFinite(nextVersion) && nextVersion > previousVersion
+      && beforePickup.includes(activeRide.status) && beforePickup.includes(ride.status);
 
     // X2.2: Validate forward-only status transitions
     if (ride.status !== activeRide.status) {
@@ -512,7 +517,7 @@ export const useRideStore = create<RideState>((set, get) => {
         return nextIdx > currentIdx;
       };
 
-      if (!released && !isValidTransition(activeRide.status, ride.status)) {
+      if (!released && !reassigned && !isValidTransition(activeRide.status, ride.status)) {
         logger.warn('Ignoring invalid ride status transition', {
           rideId: ride.id,
           from: activeRide.status,
