@@ -14,6 +14,7 @@ import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { useTranslation } from '@tricigo/i18n/web';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { createWebMap } from '@/lib/createWebMap';
 import { followPageAppearance, pageMapStyle } from '@/lib/mapAppearance';
 
 const LIGHT_STYLE = 'mapbox://styles/mapbox/streets-v12';
@@ -35,6 +36,7 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
   const markerRef = useRef<mapboxgl.Marker | null>(null);
   const [selected, setSelected] = useState<{ address: string; latitude: number; longitude: number } | null>(null);
   const [resolving, setResolving] = useState(false);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
 
   const placeAt = useCallback(async (lat: number, lng: number) => {
     const map = mapRef.current;
@@ -50,29 +52,25 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
   }, []);
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    if (!containerRef.current || mapRef.current || mapUnavailable) return;
     const validCenter = Number.isFinite(center.latitude) && Number.isFinite(center.longitude) && center.latitude !== 0;
-    let map: mapboxgl.Map;
-    try {
-      map = new mapboxgl.Map({
-        container: containerRef.current,
-        style: pageMapStyle(LIGHT_STYLE),
-        center: validCenter ? [center.longitude, center.latitude] : [-82.3666, 23.1136],
-        zoom: 14,
-        attributionControl: false,
-      });
-    } catch (err) {
-      console.error('[StopPickerMap] Mapbox init failed:', err);
-      return;
-    }
+    const created = createWebMap({
+      container: containerRef.current,
+      style: pageMapStyle(LIGHT_STYLE),
+      center: validCenter ? [center.longitude, center.latitude] : [-82.3666, 23.1136],
+      zoom: 14,
+      attributionControl: false,
+    }, () => setMapUnavailable(true));
+    if (!created) return;
+    const { map, stopWatching } = created;
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.getCanvas().style.cursor = 'crosshair';
     map.on('click', (e) => { placeAt(e.lngLat.lat, e.lngLat.lng); });
     const appearance = followPageAppearance(map, { light: LIGHT_STYLE });
     mapRef.current = map;
-    return () => { appearance.stop(); map.remove(); mapRef.current = null; };
+    return () => { stopWatching(); appearance.stop(); map.remove(); mapRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mapUnavailable]);
 
   return (
     <div
@@ -85,11 +83,11 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
       >
         <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-light)' }}>
           <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>{t('track.stop_picker_title', { defaultValue: 'Marcar parada en el mapa' })}</h3>
-          <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>{t('track.stop_picker_hint', { defaultValue: 'Toca el mapa para elegir el punto.' })}</p>
+          {!mapUnavailable && <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>{t('track.stop_picker_hint', { defaultValue: 'Toca el mapa para elegir el punto.' })}</p>}
         </div>
-        {HAS_MAPBOX_TOKEN
-          ? <div ref={containerRef} style={{ width: '100%', height: 320 }} />
-          : <div style={{ width: '100%', height: 320 }}><MapUnavailable /></div>}
+        {HAS_MAPBOX_TOKEN && !mapUnavailable
+          ? <div key="map" ref={containerRef} style={{ width: '100%', height: 320 }} />
+          : <div key="unavailable" style={{ width: '100%', height: 320 }}><MapUnavailable message={mapUnavailable ? t('map_unavailable.browser_stop_picker') : undefined} /></div>}
         <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-light)' }}>
           <p style={{ margin: '0 0 10px', fontSize: '0.82rem', color: selected ? 'var(--text-primary)' : 'var(--text-tertiary)', minHeight: '1.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {resolving
@@ -108,7 +106,7 @@ export function StopPickerMap({ center, onConfirm, onClose }: StopPickerMapProps
             </button>
             <button
               type="button"
-              disabled={!selected || resolving}
+              disabled={mapUnavailable || !selected || resolving}
               onClick={() => { if (selected) onConfirm(selected); }}
               style={{ flex: 1, padding: '0.7rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: '#fff', cursor: selected && !resolving ? 'pointer' : 'not-allowed', opacity: selected && !resolving ? 1 : 0.6, fontSize: '0.85rem', fontWeight: 700 }}
             >

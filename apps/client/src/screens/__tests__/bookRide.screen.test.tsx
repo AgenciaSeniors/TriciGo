@@ -91,6 +91,8 @@ beforeEach(async () => {
   });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -129,7 +131,7 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain('CUP por km');
   });
 
-  it('keeps the per-km comparison above the minimum', async () => {
+  it('says nothing about the minimum above it, and shows no price per km (TG-106)', async () => {
     await reviewTripToHotelNacional();
     const estimate = useRideStore.getState().fareEstimate!;
     await act(async () => {
@@ -138,7 +140,7 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
         min_fare_cup: 1250, min_fare_applied: false,
       });
     });
-    expect(screenText()).toContain('563 CUP por km');
+    expect(screenText()).not.toContain('CUP por km');
     expect(screenText()).not.toContain('Se aplicó tarifa mínima');
   });
 
@@ -279,7 +281,7 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
     await waitFor(() => getByText('Datos del envío'));
     await press(getButton('Moto'));
     await typeInto(getField('Nombre'), 'Ana Pérez');
-    await typeInto(getField('+53 5...'), '+5355551234');
+    await typeInto(getField('Teléfono del destinatario'), '+5355551234');
     await typeInto(getField('Descripción del paquete'), 'Un sobre con papeles');
     await typeInto(getField('Peso estimado (kg)'), '1,5');
     return waitFor(() => getButton(/^Solicitar/));

@@ -144,6 +144,11 @@ async function openDetail() {
 }
 
 describe('detail of a completed ride', () => {
+  it('shows both driver initials on the shared orange avatar', async () => {
+    await openDetail();
+    expect(getByText('CP').parentElement?.style.backgroundColor).toBe('rgb(255, 77, 0)');
+  });
+
   it('offers the rating to a rider who has not rated, and the report and lost-item actions', async () => {
     await openDetail();
 

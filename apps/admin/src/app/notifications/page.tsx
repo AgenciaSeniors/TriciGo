@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, Plus, Send, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { notificationService } from '@tricigo/api';
+import { notificationService, PushBatchError } from '@tricigo/api';
 import { adminService } from '@tricigo/api';
 import { getSupabaseClient } from '@tricigo/api';
 import type { User, AppNotification } from '@tricigo/types';
@@ -199,7 +199,10 @@ export default function NotificationsPage() {
         `${sentLabel} ${result.successCount}${result.errorCount > 0 ? ` · ${result.errorCount} ${failedSuffix}` : ''}`,
       );
     } catch (err) {
-      showToast('error', getErrorMessage(err));
+      showToast('error', err instanceof PushBatchError
+        ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+        : getErrorMessage(err));
+      if (err instanceof PushBatchError) await loadHistory();
     } finally {
       setSending(false);
     }
