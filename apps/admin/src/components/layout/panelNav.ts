@@ -21,6 +21,7 @@ import {
   Bike,
   Building2,
   Car,
+  CarFront,
   ClipboardList,
   DollarSign,
   FileText,
@@ -101,6 +102,7 @@ export const PANEL_NAV: PanelNavGroup[] = [
     titleKey: 'sidebar.group.people',
     items: [
       { href: '/drivers', labelKey: 'sidebar.drivers', icon: Car },
+      { href: '/vehicle-review', labelKey: 'sidebar.vehicle_review', icon: CarFront },
       { href: '/incomplete-drivers', labelKey: 'sidebar.incomplete_drivers', icon: UserRoundX },
       { href: '/missed-rides', labelKey: 'sidebar.missed_rides', icon: PhoneMissed },
       { href: '/driver-cancellations', labelKey: 'sidebar.driver_cancellations', icon: Ban },

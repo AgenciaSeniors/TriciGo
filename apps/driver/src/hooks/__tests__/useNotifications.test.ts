@@ -36,6 +36,7 @@ const registerPushToken = vi.fn(async () => undefined);
 const recordPushRegistration = vi.fn(async () => undefined);
 vi.mock('@tricigo/api', () => ({
   notificationService: {
+    pushRegistrationGeneration: () => 0,
     registerPushToken: (...a: unknown[]) => registerPushToken(...(a as [])),
     removePushToken: vi.fn(async () => undefined),
     recordPushRegistration: (...a: unknown[]) => recordPushRegistration(...(a as [])),

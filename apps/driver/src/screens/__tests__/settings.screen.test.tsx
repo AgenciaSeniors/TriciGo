@@ -85,6 +85,20 @@ function lastAlertButtons() {
 }
 
 describe('driver settings: switching notifications off', () => {
+  it('uses the same shared switch for notifications and their categories', async () => {
+    await renderScreen(SettingsScreen);
+    await flush();
+    for (const key of ['profile.notifications_toggle', 'profile.notif_trip_requests', 'profile.notif_chat']) {
+      const box = getSwitch(tr(key)).parentElement!;
+      expect(box.style.width).toBe('40px');
+      expect(box.style.transform).toBe('');
+      expect((box.firstElementChild as HTMLElement).style.backgroundColor).toBe('rgb(255, 77, 0)');
+    }
+    const sms = getSwitch(tr('profile.notif_sms'));
+    expect(sms.checked).toBe(false);
+    expect((sms.previousElementSibling as HTMLElement).style.backgroundColor).toBe('rgb(82, 82, 82)');
+  });
+
   it('asks first and does not touch the token yet', async () => {
     await renderScreen(SettingsScreen);
     const sw = getSwitch(tr('profile.notifications_toggle'));

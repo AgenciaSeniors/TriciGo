@@ -23,7 +23,7 @@ import { inviteCodeErrorMessage } from '@/utils/inviteCode';
 import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail } from '@tricigo/utils';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
-import { OnboardingSwitch } from '@/components/onboarding/OnboardingSwitch';
+import { Switch } from '@tricigo/ui/Switch';
 
 /** The form fields top to bottom, for TG-72's "go to the first error". */
 const FIELD_ORDER = ['fullName', 'phone', 'email', 'identityNumber', 'province', 'municipality', 'address'] as const;
@@ -787,7 +787,7 @@ export default function PersonalInfoScreen() {
                       })}
                     </Text>
                   </View>
-                  <OnboardingSwitch
+                  <Switch
                     value={hasCriminalRecord}
                     onValueChange={setHasCriminalRecord}
                     accessibilityLabel={t('onboarding.criminal_record')}

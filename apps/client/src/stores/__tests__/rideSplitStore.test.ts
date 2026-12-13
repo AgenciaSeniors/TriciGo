@@ -100,11 +100,20 @@ describe('split store integration', () => {
   it.each(['resetDraft', 'resetAll', 'changeRide', 'cancelRide'] as const)(
     'invalidates pending reads on %s',
     async (action) => {
+      if (action === 'cancelRide') {
+        // Cancellation is a transition from an active ride, never from completed.
+        store().setActiveRide({
+          ...store().activeRide!, status: 'accepted', driver_id: 'driver-1',
+          updated_at: '2026-12-12T18:00:00Z',
+        });
+      }
       let resolve!: (splits: RideSplit[]) => void;
       const read = store().refreshSplits('r1', () => new Promise((done) => { resolve = done; }));
       if (action === 'changeRide') store().setActiveRide({ id: 'r2' } as Ride);
       else if (action === 'cancelRide') {
-        store().updateRideFromRealtime({ id: 'r1', status: 'canceled' } as Ride);
+        expect(store().updateRideFromRealtime({
+          ...store().activeRide!, status: 'canceled', updated_at: '2026-12-12T18:01:00Z',
+        })).toBe(true);
       } else store()[action]();
       store().setActiveRide({ id: 'r1' } as Ride);
       const afterReset = store().splits;
@@ -113,6 +122,14 @@ describe('split store integration', () => {
       expect(store().splits).toBe(afterReset);
     },
   );
+
+  it('does not cancel a completed ride or clear its splits', () => {
+    const held = store().activeRide!;
+    const splits = store().splits;
+    expect(store().updateRideFromRealtime({ ...held, status: 'canceled' })).toBe(false);
+    expect(store().activeRide).toBe(held);
+    expect(store().splits).toBe(splits);
+  });
 
   it('adds the confirmed tip to the latest store value rather than a render snapshot', () => {
     store().addConfirmedTip('r1', 300);

@@ -10,6 +10,9 @@
 import { CONTACT_PHONE, SUPPORT_EMAIL } from '@/lib/contact';
 import { SUPPORT_FAQ_NUMBERS } from '@/lib/support-faq';
 import { useTranslation } from '@tricigo/i18n/web';
+import { useSupportPhones } from '@tricigo/api';
+import { orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
+import { useSupportPhone } from '@/lib/useSupportPhone';
 import Link from 'next/link';
 import SupportTickets from './SupportTickets';
 
@@ -35,6 +38,13 @@ const sectionTitle: React.CSSProperties = {
 
 export default function SupportHelp() {
   const { t } = useTranslation('web');
+  // Support WhatsApp, for everyone (TG-18, point 8): the operator on shift when
+  // the server names one (get_support_contact, 00683) and else the first number
+  // of platform_config (00682). Both are public reads, so a visitor without a
+  // session (a login code that does not arrive) can write too.
+  const { phone: contactPhone } = useSupportPhone();
+  const configPhones = useSupportPhones();
+  const whatsAppPhone = primarySupportPhone(orderSupportPhones(contactPhone, configPhones));
   return (
     <main style={{ maxWidth: 720, margin: '0 auto', padding: '2.5rem 1rem 3rem' }}>
       <h1 style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 0.5rem', color: 'var(--text-primary)' }}>
@@ -57,6 +67,10 @@ export default function SupportHelp() {
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
               {SUPPORT_EMAIL}
             </span>
+          </a>
+          <a href={supportWhatsAppUrl(whatsAppPhone)} target="_blank" rel="noopener noreferrer" style={card}>
+            <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>WhatsApp</span>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('support.contact_whatsapp_desc')}</span>
           </a>
           <a href={`tel:${CONTACT_PHONE}`} style={card}>
             <span style={{ fontSize: '0.95rem', fontWeight: 700 }}>{t('support.contact_phone_label')}</span>

@@ -4,9 +4,10 @@ import { router } from 'expo-router';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
 import { attemptOfferLaunch } from '@/lib/offerLaunch';
-import { rideService, driverService, locationService, notificationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
+import { rideService, driverService, locationService, presenceService, executeOrQueue, getOnlineStatus, logRideValidationEvent, ACCEPT_PREFLIGHT_TIMEOUT_MS } from '@tricigo/api';
 import { formatCUP, triggerHaptic, playSound, logger, mapLogger, isNetworkError, haversineDistance, formatTime } from '@tricigo/utils';
 import { demoteBgLocationToOnline, stopBgLocationTracking } from '@/services/locationBackgroundTask';
+import { loadWorkVehicle, vehicleToAnnounce } from '@/services/workVehicle';
 import {
   initStatusTransitionBuffer,
   flushTransitions,
@@ -53,9 +54,6 @@ import {
   setPendingTripStep,
 } from '@/services/pendingTripStep';
 import { forgetOpenTrip, getOpenTrips, rememberOpenTrip, type OpenTrip } from '@/services/openTrip';
-
-/** Cached vehicle info for broadcast — loaded once per session */
-const cachedVehicles = new Map<string, Vehicle | null>();
 
 /**
  * `cancellation_reason` values written by the server's own housekeeping, not
@@ -443,11 +441,7 @@ export function useDriverRideInit() {
       try {
         // Pre-cache vehicle info for broadcast on accept
         const driverId = profile!.id;
-        if (!cachedVehicles.get(driverId)) {
-          driverService.getVehicle(driverId).then((v) => {
-            cachedVehicles.set(driverId, v);
-          }).catch(() => { /* non-critical */ });
-        }
+        void loadWorkVehicle(driverId);
 
         // What the screen had applied when the request left: an answer older than that does not
         // undo it (TG-96). A ride the server released and gave back (00686) restarts at `accepted`
@@ -958,7 +952,7 @@ export function useDriverRideActions() {
       // 2. Only broadcast AFTER DB confirms success (BUG-005 fix)
       const user = useAuthStore.getState().user;
       const loc = useLocationStore.getState();
-      const vehicle = cachedVehicles.get(profile.id);
+      const vehicle = vehicleToAnnounce(profile.id, ride.vehicle_id);
       if (user && loc.latitude && loc.longitude) {
         const broadcastData: DriverAcceptedBroadcast = {
           type: 'driver_accepted',
@@ -1540,10 +1534,9 @@ export function useDriverRideActions() {
           throw lastErr;
         }
 
-        // Send receipt email to passenger (non-blocking). It is about the ride that was charged,
-        // whatever is on screen by now.
-        notificationService.sendRideReceipt(activeTrip.id, activeTrip.customer_id)
-          .catch((err) => console.warn('[Receipt] email failed:', err));
+        // The rider's receipt e-mail goes out from the server (trigger trg_send_ride_receipt) when
+        // the ride turns completed. The app no longer asks for it (TG-3): the call never worked
+        // (send-email takes only the service key), and send-ride-receipt mails the caller.
 
         if (!ownsTrip(owner)) return;
         triggerHaptic('success');

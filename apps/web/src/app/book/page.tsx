@@ -143,6 +143,8 @@ export default function BookPage() {
   const [dropoffNotes, setDropoffNotes] = useState('');
   const [selectionStep, setSelectionStep] = useState<SelectionStep>('pickup');
   const [mapCenter, setMapCenter] = useState({ latitude: 23.1136, longitude: -82.3666 });
+  const [mapUnavailable, setMapUnavailable] = useState(false);
+  const handleMapUnavailable = useCallback(() => setMapUnavailable(true), []);
 
   /* ─── Ride state ─── */
   const [serviceType, setServiceType] = useState<ServiceTypeSlug>('triciclo_basico');
@@ -462,7 +464,7 @@ export default function BookPage() {
 
   /* ─── Reverse geocode map center for center pin ─── */
   useEffect(() => {
-    if (selectionStep === 'done') {
+    if (selectionStep === 'done' || mapUnavailable) {
       setCenterAddress(null);
       return;
     }
@@ -484,7 +486,7 @@ export default function BookPage() {
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [mapCenter.latitude, mapCenter.longitude, selectionStep]);
+  }, [mapCenter.latitude, mapCenter.longitude, selectionStep, mapUnavailable]);
 
   /* ─── Geolocation ─── */
   const {
@@ -1322,11 +1324,12 @@ export default function BookPage() {
           centerAddress={centerAddress}
           centerAddressLoading={centerAddressLoading}
           onConfirmLocation={handleConfirmLocation}
+          onMapUnavailable={handleMapUnavailable}
           flyToTarget={flyToTarget}
         />
 
         {/* ═══ Reset button ═══ */}
-          <button
+          {!mapUnavailable && <button
             type="button"
             onClick={handleResetMap}
             disabled={!pickup && !dropoff}
@@ -1345,7 +1348,7 @@ export default function BookPage() {
             }}
           >
             {t('book.map_reset')}
-          </button>
+          </button>}
 
         </div>
 

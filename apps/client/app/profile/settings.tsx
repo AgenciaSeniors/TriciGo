@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Switch, Alert, Pressable, Linking } from 'react-native';
+import { View, Alert, Pressable, Linking } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -344,9 +345,6 @@ export default function SettingsScreen() {
                 value={notificationsOn}
                 onValueChange={handleNotificationToggle}
                 accessibilityLabel={t('profile.notifications_toggle')}
-                trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                thumbColor="#FFFFFF"
-                ios_backgroundColor={tokens.line}
               />
             }
           />
@@ -377,10 +375,6 @@ export default function SettingsScreen() {
                     value={categoryPrefs[cat.key] !== false}
                     onValueChange={(v) => handleCategoryToggle(cat.key, v)}
                     accessibilityLabel={t(cat.labelKey)}
-                    trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                    thumbColor="#FFFFFF"
-                    ios_backgroundColor={tokens.line}
-                    style={{ transform: [{ scale: 0.85 }] }}
                   />
                 }
               />
@@ -424,9 +418,6 @@ export default function SettingsScreen() {
                     setSmsLoading(false);
                   }
                 }}
-                trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                thumbColor="#FFFFFF"
-                ios_backgroundColor={tokens.line}
               />
             }
           />
@@ -446,9 +437,6 @@ export default function SettingsScreen() {
                   disabled={marketingPending !== null}
                   accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por SMS y correo' })}
                   onValueChange={handleMarketingToggle}
-                  trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                  thumbColor="#FFFFFF"
-                  ios_backgroundColor={tokens.line}
                 />
               }
             />

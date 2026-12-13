@@ -32,7 +32,6 @@ import type { User, DriverProfile } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useDriverStore } from '@/stores/driver.store';
-import { SWITCH_OFF_THUMB } from '@/components/onboarding/OnboardingSwitch';
 import PersonalInfoScreen from '../../../app/onboarding/personal-info';
 import VehicleInfoScreen from '../../../app/onboarding/vehicle-info';
 import PendingScreen from '../../../app/onboarding/pending';
@@ -238,12 +237,12 @@ describe('personal info: texts and the criminal-record switch', () => {
     const thumb = () => input.parentElement!.children[1] as HTMLElement;
 
     expect(input.checked).toBe(false);
-    expect(thumb().style.backgroundColor).toBe(rgb(SWITCH_OFF_THUMB));
+    expect(thumb().style.backgroundColor).toBe('rgb(82, 82, 82)');
 
     await press(input);
 
     expect(input.checked).toBe(true);
-    expect(thumb().style.backgroundColor).not.toBe(rgb(SWITCH_OFF_THUMB));
+    expect(thumb().style.backgroundColor).not.toBe('rgb(82, 82, 82)');
   });
 });
 
@@ -277,7 +276,8 @@ describe('vehicle info', { timeout: 30_000 }, () => {
       ['vehicle_model', 'M1'],
       ['vehicle_year', '2020'],
       ['vehicle_color', 'Rojo'],
-      ['plate_number', 'P123456'],
+      // A real plate: P123456 is a filler the form refuses (00745).
+      ['plate_number', 'P372819'],
     ] as const;
     for (const [field, value] of fields) {
       await typeInto(getField(tr('onboarding.' + field, { ns: 'driver' })), value);
@@ -285,6 +285,25 @@ describe('vehicle info', { timeout: 30_000 }, () => {
     expect(isDisabled(next)).toBe(false);
     await press(next);
     expect(router.push).toHaveBeenCalledWith('/onboarding/documents');
+  });
+
+  it('a filler plate is the error: "Siguiente" stays off and says so, and "Mi vehículo no tiene chapa" lets a moto go on (00745)', async () => {
+    useOnboardingStore.getState().setVehicle({ make: 'Suzuki', model: 'GN 125', year: '2015', color: 'Rojo', capacity: '1' });
+    await renderScreen(VehicleInfoScreen);
+    await press(document.querySelector<HTMLElement>('[data-testid="vehicle-type-moto"]')!);
+    await typeInto(getField(tr('onboarding.plate_number', { ns: 'driver' })), 'P123456');
+
+    // TG-115: "Siguiente" turns on once the step is complete; until then the screen says what is wrong.
+    expect(isDisabled(getButton('Siguiente'))).toBe(true);
+    expect(screenText()).toContain(tr('onboarding.error_plate_invalid', { ns: 'driver' }));
+    await press(getButton('Siguiente'));
+    expect(router.push).not.toHaveBeenCalled();
+
+    await press(document.querySelector<HTMLElement>('[role="checkbox"]')!); // "Mi vehículo no tiene chapa"
+    expect(isDisabled(getButton('Siguiente'))).toBe(false);
+    await press(getButton('Siguiente'));
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+    expect(useOnboardingStore.getState().vehicle).toMatchObject({ type: 'moto', has_plate: false });
   });
 });
 
