@@ -152,7 +152,8 @@ export default function VehicleInfoScreen() {
     !sanitizeText(model) && t('onboarding.vehicle_model'),
     !year.trim() && t('onboarding.vehicle_year'),
     !sanitizeText(color) && t('onboarding.vehicle_color'),
-    !plateNumber.trim() && t('onboarding.plate_number'),
+    // "Sin chapa" (00745) leaves the field empty on purpose: only a plate the vehicle must have is missing.
+    (hasPlate || !canHaveNoPlate(vehicleType)) && !plateNumber.trim() && t('onboarding.plate_number'),
     !capacity.trim() && t('onboarding.max_passengers'),
     acceptsCargo && !maxCargoWeight.trim() && t('onboarding.max_cargo_weight'),
     acceptsCargo && !acceptedCategories.length && t('onboarding.cargo_categories'),

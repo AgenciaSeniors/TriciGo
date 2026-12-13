@@ -46,6 +46,12 @@ it('lists empty vehicle fields and enables Next when they are filled', async () 
     await typeInto(getField(driver(`onboarding.${key}`)), value);
   }
   expectReason(title, missing('plate_number'));
+  // A moto can go without a plate (00745): ticking the box leaves nothing missing.
+  const noPlate = driver('vehicles.no_plate_checkbox');
+  await press(getByText(noPlate));
+  expectReason(title);
+  await press(getByText(noPlate));
+  expectReason(title, missing('plate_number'));
   await typeInto(getField(driver('onboarding.plate_number')), 'P123456');
   expectReason(title);
 });
