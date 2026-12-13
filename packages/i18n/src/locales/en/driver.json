@@ -1182,8 +1182,8 @@
     "recharge_a11y": "Top up balance",
     "recharge": "Top up",
     "gift": "Gift",
-    "total_earned": "Total earned",
-    "total_spent": "Total spent",
+    "total_earned": "In",
+    "total_spent": "Out",
     "transactions": "Transactions",
     "no_transactions_title": "No transactions",
     "no_transactions": "You don't have any transactions yet. Complete trips to start earning.",
@@ -1196,7 +1196,10 @@
     "recharge_pending_hint": "We'll send you a notification when it's done.",
     "balance_title": "TriciCoin",
     "recharge_charge_note": "You'll pay ${{charge}} USD (includes a ${{fee}} service fee)",
-    "export_dialog_title": "Export transactions"
+    "export_dialog_title": "Export transactions",
+    "recharge_credit_estimate": "You get about {{cup}} in TriciCoin",
+    "recharge_credit_rate_note": "Approximate, at the current rate: 1 USD = {{rate}} CUP. The exact amount is set when the payment starts.",
+    "recharge_preset_a11y": "{{usd}} USD, you get about {{cup}}"
   },
 
   "map": {

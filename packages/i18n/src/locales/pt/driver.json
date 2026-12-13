@@ -1182,8 +1182,8 @@
     "recharge_a11y": "Recarregar saldo",
     "recharge": "Recarregar",
     "gift": "Presentear",
-    "total_earned": "Total ganho",
-    "total_spent": "Total gasto",
+    "total_earned": "Entrou",
+    "total_spent": "Saiu",
     "transactions": "Transações",
     "no_transactions_title": "Sem transações",
     "no_transactions": "Você ainda não tem transações. Conclua viagens para começar a ganhar.",
@@ -1196,7 +1196,10 @@
     "recharge_pending_hint": "Vamos avisar por notificação quando terminar.",
     "balance_title": "TriciCoin",
     "recharge_charge_note": "Você pagará ${{charge}} USD (inclui ${{fee}} de taxa de serviço)",
-    "export_dialog_title": "Exportar movimentações"
+    "export_dialog_title": "Exportar movimentações",
+    "recharge_credit_estimate": "Você recebe aprox. {{cup}} em TriciCoin",
+    "recharge_credit_rate_note": "Aproximado, com a taxa atual: 1 USD = {{rate}} CUP. O valor exato é definido ao iniciar o pagamento.",
+    "recharge_preset_a11y": "{{usd}} USD, você recebe aprox. {{cup}}"
   },
 
   "map": {
