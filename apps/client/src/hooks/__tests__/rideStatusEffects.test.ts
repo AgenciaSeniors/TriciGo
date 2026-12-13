@@ -287,3 +287,16 @@ describe('fireRideStatusEffects — delivery copy', () => {
     expect(scheduleLocalNotification).toHaveBeenCalledWith('ride.trip_started_notif', 'ride.trip_started_body');
   });
 });
+
+
+describe('TG-65 searching feedback', () => {
+  it('uses one in-app toast and leaves push delivery to the server', () => {
+    fireRideStatusEffects('accepted', { ...makeRide(), driver_redispatch_at: '2026-12-12T18:30:00Z' } as Ride);
+    expect(lastToast()).toMatchObject({ type: 'info', text1: 'ride.driver_redispatch_notice' });
+    expect(scheduleLocalNotification).not.toHaveBeenCalled();
+  });
+  it('does not label a support release as a driver cancellation', () => {
+    fireRideStatusEffects('accepted', makeRide());
+    expect(toastShow).not.toHaveBeenCalled();
+  });
+});

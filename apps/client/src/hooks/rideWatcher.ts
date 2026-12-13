@@ -118,7 +118,7 @@ export function startRideWatcher(userId: string): () => void {
       //      prevents a 'searching' from clobbering 'accepted'.
       const existing = useRideStore.getState().activeRide;
       if (existing && existing.id === active.id) {
-        useRideStore.getState().updateRideFromRealtime(active);
+        if (!useRideStore.getState().updateRideFromRealtime(active)) return;
       } else {
         useRideStore.getState().setActiveRide(active);
       }
@@ -148,7 +148,10 @@ export function startRideWatcher(userId: string): () => void {
       // Load driver info if assigned
       if (active.driver_id) {
         const rwd = await rideService.getRideWithDriver(active.id);
-        if (mounted && rwd) useRideStore.getState().setRideWithDriver(rwd);
+        if (mounted && rwd && useRideStore.getState().activeRide?.driver_id === active.driver_id
+          && useRideStore.getState().activeRide?.updated_at === active.updated_at) {
+          useRideStore.getState().setRideWithDriver(rwd);
+        }
       }
     } catch (err) {
       lastLookupFailed = true;
@@ -173,7 +176,9 @@ export function startRideWatcher(userId: string): () => void {
     driverLoadInFlight = true;
     try {
       const loaded = await rideService.getRideWithDriver(ride.id);
-      if (mounted && loaded && useRideStore.getState().activeRide?.id === ride.id) {
+      if (mounted && loaded && useRideStore.getState().activeRide?.id === ride.id
+        && useRideStore.getState().activeRide?.driver_id === ride.driver_id
+        && useRideStore.getState().activeRide?.updated_at === ride.updated_at) {
         useRideStore.getState().setRideWithDriver(loaded);
       }
     } catch {
@@ -289,8 +294,8 @@ export function startRideWatcher(userId: string): () => void {
           console.log('[Watcher] ride completed — routing to rating', { ride_id: pinned.id });
           // Fire while pinned.status is still the PREVIOUS status — the
           // store update below overwrites it.
+          if (!useRideStore.getState().updateRideFromRealtime(final)) return;
           if (pinned.status !== 'completed') fireRideStatusEffects(pinned.status, final);
-          useRideStore.getState().updateRideFromRealtime(final);
           useRideStore.getState().setRideWithDriver(final);
           return;
         }
@@ -306,7 +311,10 @@ export function startRideWatcher(userId: string): () => void {
         // the rider was left to discover it by tapping "Cancelar" and getting
         // `ride_already_closed` back.
         if (final?.status === 'canceled' && pinned.status !== 'canceled') {
+          if (!useRideStore.getState().updateRideFromRealtime(final)) return;
           fireRideStatusEffects(pinned.status, final);
+        } else if (useRideStore.getState().activeRide !== pinned) {
+          return;
         }
         useRideStore.getState().setFlowStep('idle');
         useRideStore.getState().setActiveRide(null);
@@ -385,6 +393,7 @@ export function startRideWatcher(userId: string): () => void {
           || finishChanged
           || shareTokenChanged
           || splitChanged
+          || (fresh as { driver_redispatch_at?: string | null }).driver_redispatch_at !== pinned.driver_redispatch_at
         ) {
           // eslint-disable-next-line no-console
           console.log('[Watcher] ride changed', {
@@ -402,7 +411,7 @@ export function startRideWatcher(userId: string): () => void {
 
           // Capture the previous status BEFORE the store update overwrites it.
           const prevStatus = pinned.status;
-          useRideStore.getState().updateRideFromRealtime(fresh);
+          if (!useRideStore.getState().updateRideFromRealtime(fresh)) return;
 
           // The rider's in-app feedback for this leg of the trip. Terminal
           // statuses (completed / canceled) never reach here — getActiveRide
@@ -422,7 +431,7 @@ export function startRideWatcher(userId: string): () => void {
         } else {
           // Nothing changed. A change to 'accepted' fetches the driver itself
           // (fireRideStatusEffects), so only an unchanged ride is checked here.
-          void loadDriverDetailsIfMissing(fresh);
+          if (useRideStore.getState().updateRideFromRealtime(fresh)) void loadDriverDetailsIfMissing(fresh);
         }
       } else {
         // The pinned id no longer matches the active ride — clear
