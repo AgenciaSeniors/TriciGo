@@ -525,6 +525,7 @@
     "error_incomplete": "The ride details are incomplete. Check the origin and the destination.",
     "swap_aria": "Swap origin and destination",
     "map_reset_aria": "Reset the map selection",
+    "map_unavailable_browser": "We couldn't show the map in this browser. You can still enter your pickup and destination.",
     "stop_number": "Stop {{n}}:",
     "remove_stop_aria": "Remove stop {{n}}",
     "phone_placeholder": "+53 5XXXXXXX or 6XXXXXXX",
@@ -1337,6 +1338,8 @@
     "send_failed": "Couldn't send the message."
   },
   "map_unavailable": {
+    "browser": "We couldn't show the map in this browser. Try another browser or update this one.",
+    "browser_stop_picker": "We couldn't show the map in this browser, so you can't pick the stop here. Try another browser or the app.",
     "missing_config": "The map isn't set up. Try again later."
   },
   "app_bridge": {

@@ -1,3 +1,4 @@
+import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -710,6 +711,8 @@ export function RideActiveView() {
   };
 
   // Cancel sheet state
+  const cancelExpectation = useRef<RideCancelExpectation | undefined>(undefined);
+  const cancelRideId = useRef<string | undefined>(undefined);
   const [cancelSheetVisible, setCancelSheetVisible] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [ratingImpact, setRatingImpact] = useState<import('@tricigo/types').CancellationRatingImpact | null>(null);
@@ -973,6 +976,9 @@ export function RideActiveView() {
 
   const handleCancelPress = async () => {
     if (!userId) return;
+    cancelRideId.current = activeRide.id;
+    cancelExpectation.current = { status: activeRide.status, driver_id: activeRide.driver_id,
+      driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
     triggerHaptic('light');
     setPreviewLoading(true);
     try {
@@ -993,7 +999,7 @@ export function RideActiveView() {
 
   const handleCancelConfirm = (reason: string) => {
     setCancelSheetVisible(false);
-    cancelRide(reason);
+    void cancelRide(reason, cancelExpectation.current, cancelRideId.current);
   };
 
   // Delivery OTP (cargo rides). isCargoActive gates the OTP card so it shows

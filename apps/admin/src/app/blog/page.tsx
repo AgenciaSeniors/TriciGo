@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Newspaper, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { blogService, notificationService } from '@tricigo/api';
+import { blogService, notificationService, PushBatchError } from '@tricigo/api';
 import type { BlogPost } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
@@ -173,9 +173,11 @@ export default function BlogAdminPage() {
     } catch (err) {
       showToast(
         'error',
-        err instanceof Error
-          ? err.message
-          : t('blog.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
+        err instanceof PushBatchError
+          ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+          : err instanceof Error
+            ? err.message
+            : t('blog.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
       );
     }
   };

@@ -19,10 +19,13 @@
 // left out: it needs a device.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { Alert } from 'react-native';
+import { startRideWatcher } from '@/hooks/rideWatcher';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advance, getButton, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { advance, flush, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { noteServerDate, resetServerClock, serverNowMs } from '@tricigo/api/serverClock';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -278,4 +281,105 @@ describe('the searching screen says what it shows (TG-107)', () => {
     expect(screenText()).toContain('Seguimos buscando. Te avisamos en cuanto un conductor acepte.');
     expect(screenText()).not.toMatch(/puedes cancelar si lo necesitas/i);
   }, 60_000);
+});
+
+describe('TG-65 returned search', () => {
+  let stop: (() => void) | undefined;
+  afterEach(() => { stop?.(); stop = undefined; });
+  it('the real watcher returns an assigned ride to search with its price and notice', async () => {
+    const oldAt = '2026-12-12T18:00:00.000Z'; const newAt = '2026-12-12T18:01:00.000Z';
+    let row: Record<string, unknown> = { ...RIDE, status: 'accepted', driver_id: 'driver-a',
+      estimated_fare_cup: 1500, estimated_fare_trc: 1500, updated_at: oldAt };
+    backend.onPath('/rest/v1/rides', req => restRowsResponse(req, [row]));
+    useRideStore.setState({ activeRide: row as never, flowStep: 'active' });
+    stop = startRideWatcher(RIDER.id);
+    await renderScreen(HomeScreen);
+    row = { ...row, status: 'searching', driver_id: null, driver_redispatch_at: newAt, updated_at: newAt };
+    await advance(3100);
+    expect(useRideStore.getState()).toMatchObject({ flowStep: 'searching', rideWithDriver: null });
+    expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+    expect(screenText()).toContain('1,500');
+    expect(getButton('Cancelar viaje')).toBeTruthy();
+    expect(screenText()).not.toContain('Viaje cancelado');
+    expect(backend.requests.filter(r => r.path.includes('/rpc/create_ride'))).toHaveLength(0);
+  });
+  it('recovers the notice after reopening but an ordinary search has none', async () => {
+    useRideStore.setState({ activeRide: { ...RIDE, driver_redispatch_at: '2026-12-12T18:01:00Z' } as never });
+    await renderScreen(HomeScreen);
+    expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+    await act(async () => { useRideStore.setState({ activeRide: { ...RIDE } as never }); });
+    expect(screenText()).not.toContain('Tu conductor canceló. Buscamos otro.');
+  });
+});
+
+
+describe('TG-65 frozen search confirmations', () => {
+  it('rejects a confirmation from the previous search generation and requires a new tap', async () => {
+    const oldAt = '2026-12-12T18:00:00Z'; const newAt = '2026-12-12T18:01:00Z';
+    let row = { ...RIDE, updated_at: oldAt, driver_redispatch_at: null as string | null };
+    backend.onPath('/rest/v1/rides', req => restRowsResponse(req, [row]));
+    backend.onPath('/rest/v1/rpc/cancel_ride', req => {
+      if ((req.body as { p_expected_driver_redispatch_at?: string }).p_expected_driver_redispatch_at !== row.driver_redispatch_at) {
+        return json({ error: 'ride_cancel_version_changed', status: 'searching', driver_id: null, driver_redispatch_at: newAt });
+      }
+      return json({ success: true, rating_penalized: false });
+    });
+    useRideStore.setState({ activeRide: row as never, flowStep: 'searching' });
+    await renderScreen(HomeScreen); await press(getButton('Cancelar viaje'));
+    const oldConfirm = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find(b => b.style === 'destructive');
+    expect(oldConfirm).toBeTruthy();
+    row = { ...row, updated_at: newAt, driver_redispatch_at: newAt };
+    await act(async () => { useRideStore.getState().updateRideFromRealtime(row as never); });
+    await act(async () => { await oldConfirm?.onPress?.(); }); await flush();
+    let calls = backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toMatchObject({ p_expected_status: 'searching', p_expected_driver_id: null, p_expected_driver_redispatch_at: null });
+    expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
+    expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+    await press(getButton('Cancelar viaje'));
+    const freshConfirm = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find(b => b.style === 'destructive');
+    await act(async () => { await freshConfirm?.onPress?.(); }); await flush();
+    calls = backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).toMatchObject({ p_expected_driver_redispatch_at: newAt });
+    expect(useRideStore.getState().activeRide).toBeNull();
+  });
+  it('changes the position polling driver when the same accepted ride gets a replacement', async () => {
+    let row = { ...RIDE, status: 'accepted', driver_id: 'driver-a', updated_at: '2026-12-12T18:00:00Z' };
+    backend.onPath('/rest/v1/rides', req => restRowsResponse(req, [row]));
+    backend.onPath('/rest/v1/rpc/get_driver_position', () => json([{ latitude: 23.13, longitude: -82.36 }]));
+    backend.onPath('/rest/v1/rpc/get_driver_position_v2', () => json([{ latitude: 23.13, longitude: -82.36, age_s: 0 }]));
+    useRideStore.setState({ activeRide: row as never, flowStep: 'active' });
+    await renderScreen(HomeScreen); await advance(1100);
+    row = { ...row, driver_id: 'driver-b', updated_at: '2026-12-12T18:01:00Z' };
+    await act(async () => { useRideStore.getState().updateRideFromRealtime(row as never); });
+    await advance(2100);
+    const positions = backend.requests.filter(r => /\/rpc\/get_driver_position(_v2)?$/.test(r.path));
+    expect(positions.at(-1)?.body).toMatchObject({ p_driver_id: 'driver-b' });
+  });
+});
+
+
+it('TG-65 an old search confirmation cannot cancel a different ride now on screen', async () => {
+  await renderScreen(HomeScreen); await press(getButton('Cancelar viaje'));
+  const confirm = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find(b => b.style === 'destructive');
+  backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true }));
+  const replacement = { ...RIDE, id: '44444444-4444-4444-8444-444444444444' };
+  await act(async () => { useRideStore.setState({ activeRide: replacement as never }); });
+  await act(async () => { await confirm?.onPress?.(); }); await flush();
+  expect(backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'))).toHaveLength(0);
+  expect(useRideStore.getState().activeRide?.id).toBe(replacement.id);
+});
+
+it('TG-65 a late successful cancel does not clear a different active ride', async () => {
+  let give!: (response: Response) => void;
+  backend.onPath('/rest/v1/rpc/cancel_ride', () => new Promise<Response>(resolve => { give = resolve; }));
+  await renderScreen(HomeScreen); await press(getButton('Cancelar viaje'));
+  const confirm = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find(b => b.style === 'destructive');
+  let done: unknown;
+  await act(async () => { done = confirm?.onPress?.(); }); await flush();
+  const replacement = { ...RIDE, id: '44444444-4444-4444-8444-444444444444' };
+  await act(async () => { useRideStore.setState({ activeRide: replacement as never }); });
+  await act(async () => { give(json({ success: true })); await done; }); await flush();
+  expect(useRideStore.getState().activeRide?.id).toBe(replacement.id);
 });
