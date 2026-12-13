@@ -227,6 +227,16 @@ const sos = (body: Row = {}, auth = 'Bearer user.jwt.test') =>
     ),
   );
 describe('broadcast-emergency handler', () => {
+  it('skips personal contacts and the daily SMS quota for the requester of a guest ride', async () => {
+    db.rows.rides[0].requester_rides_along = false;
+    const response = await sos();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, contacts_notified: 0 });
+    expect(db.queries.some(({ table }) => table === 'trusted_contacts')).toBe(false);
+    expect(limiter.rateLimit).not.toHaveBeenCalledWith(`broadcast-emergency:day:${USER}`, 10, 86_400_000);
+    expect(sent).toEqual([]);
+  });
+
   it('requires a session', async () => {
     await error(await sos({}, ''), 401, 'Authorization required');
     expect(sent).toEqual([]);
