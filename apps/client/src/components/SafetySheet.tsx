@@ -7,7 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import Toast from 'react-native-toast-message';
 import { incidentService, rideService, trustedContactService } from '@tricigo/api';
-import { logger, triggerHaptic, buildShareUrl } from '@tricigo/utils';
+import { logger, triggerHaptic, buildShareUrl, usablePosition } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { rememberRideShareToken } from '@/lib/rideShareToken';
@@ -59,10 +59,12 @@ export function SafetySheet({
     // (service-role sender with exact GPS + driver info). The DB
     // safety-net trigger on incident_reports also notifies them with
     // the tracking link — deliberate redundancy for emergencies.
+    // Without a position none is sent (never 0,0): the SMS says it is not known.
+    const at = usablePosition(latitude, longitude);
     trustedContactService.broadcastEmergency({
       rideId,
-      latitude: latitude ?? 0,
-      longitude: longitude ?? 0,
+      latitude: at?.latitude ?? null,
+      longitude: at?.longitude ?? null,
       driverName: driverName ?? null,
       vehiclePlate: vehiclePlate ?? null,
       riderName: riderName ?? null,

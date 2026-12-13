@@ -12,7 +12,7 @@
 // "no internet" is a fake backend whose requests fail like a dead network.
 // ============================================================
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { getButton, getByText, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -28,9 +28,15 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
 import { clearLastBalances } from '@/hooks/useHomeBalance';
+import { OfflineBanner } from '@/components/OfflineBanner';
+import { SupportHelpButton } from '@/components/SupportHelpButton';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null, default: () => null }));
+vi.mock('react-native-safe-area-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-native-safe-area-context')>()),
+  useSafeAreaInsets: () => ({ top: 47, right: 0, bottom: 0, left: 0 }),
+}));
 
 const RIDER = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -86,6 +92,8 @@ beforeEach(async () => {
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
+
+afterEach(() => setOnlineStatus(true));
 
 /** Home → search → "Hotel Nacional" → the price for a triciclo. */
 async function reviewTripToHotelNacional() {
@@ -203,6 +211,94 @@ describe('TG-91: the stored balance does not outlive the session', () => {
 const NO_CONNECTION = 'Sin conexión a internet. Verifica tu red e intenta de nuevo.';
 const WALLET_SHORT = 'No tienes saldo suficiente. Recarga o paga en efectivo.';
 const ENOUGH_BALANCE = { balance: 5000, held_balance: 0, balance_usd_cents: null, held_balance_usd_cents: null, migration_rate: null, migration_bonus_pct: null, anchor_usd_cents: null };
+
+describe('TG-113: losing and regaining the connection', { timeout: 30_000 }, () => {
+  it('reserves the status-bar inset once, then removes the banner and restores home padding', async () => {
+    setOnlineStatus(false);
+    await renderScreen(() => (
+      <>
+        <OfflineBanner />
+        <HomeScreen />
+      </>
+    ));
+
+    const banner = getByText('Sin conexión · reintentando').closest('[aria-live="polite"]') as HTMLElement;
+    expect(banner.style.paddingTop).toBe('47px');
+    const homeContent = document.querySelector('[data-testid="home-scroll"]')!.firstElementChild!;
+    expect(getComputedStyle(homeContent).paddingTop).toBe('8px');
+
+    setOnlineStatus(true);
+    await waitFor(() => {
+      expect(screenText()).not.toContain('Sin conexión · reintentando');
+      expect(getComputedStyle(homeContent).paddingTop).toBe('55px');
+    });
+  });
+
+  it('disables requesting a ride and removes the prior red network error on reconnect', async () => {
+    let answers = false;
+    backend.onPath('/auth/v1/user', () => {
+      if (!answers) throw new TypeError('Network request failed');
+      return json({ id: RIDER.id });
+    });
+    await reviewTripToHotelNacional();
+    const request = () => getButton('Solicitar viaje Triciclo · 1,250 CUP');
+    await press(request());
+    await waitFor(() => expect(screenText()).toContain(NO_CONNECTION));
+
+    setOnlineStatus(false);
+    await waitFor(() => expect(isDisabled(request())).toBe(true));
+    expect(screenText()).toContain('Necesitas conexión para solicitar un viaje.');
+
+    answers = true;
+    setOnlineStatus(true);
+    await waitFor(() => {
+      expect(isDisabled(request())).toBe(false);
+      expect(screenText()).not.toContain('Necesitas conexión para solicitar un viaje.');
+      expect(screenText()).not.toContain(NO_CONNECTION);
+    });
+    expect(backend.requests.filter((req) => req.method === 'POST' && req.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
+  });
+
+  it('shows the time of the saved balance offline and refreshes it as soon as the connection returns', async () => {
+    await AsyncStorage.setItem(
+      `@tricigo/last_balance:${RIDER.id}`,
+      JSON.stringify({ available: 4150, anchorUsdCents: 830, readAt: Date.parse('2026-12-10T18:05:00Z') }),
+    );
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [ENOUGH_BALANCE]));
+    setOnlineStatus(false);
+    await renderScreen(HomeScreen);
+
+    await waitFor(() => getByText('Último saldo conocido a las 14:05.'));
+    expect(screenText()).toMatch(/4[.,\s]?150/);
+    expect(screenText()).toContain('$8.30 USD');
+    // Home also looks up the wallet account itself. Count the card's balance
+    // query, which selects explicit columns, rather than the account lookup.
+    const balanceWasRequested = () => backend.requests.some(({ path }) => {
+      const { pathname, searchParams } = new URL(path, 'https://screen.test');
+      return pathname === '/rest/v1/wallet_accounts' && searchParams.get('select')?.split(',').includes('balance');
+    });
+    expect(balanceWasRequested()).toBe(false);
+
+    setOnlineStatus(true);
+    await waitFor(() => {
+      expect(screenText()).toMatch(/5[.,\s]?000/);
+      expect(screenText()).not.toContain('Último saldo conocido');
+      expect(balanceWasRequested()).toBe(true);
+    });
+  });
+
+  it('hides WhatsApp during the outage and offers it again when online', async () => {
+    await renderScreen(() => <SupportHelpButton ride={{ id: 'ride-test' }} elapsedSeconds={46} />);
+    const help = '¿No aparece conductor? Pide ayuda';
+    expect(getButton(help)).toBeTruthy();
+
+    setOnlineStatus(false);
+    await waitFor(() => expect(screenText()).not.toContain(help));
+
+    setOnlineStatus(true);
+    await waitFor(() => getButton(help));
+  });
+});
 
 /** From now on the balance read never gets an answer: our 30 s timeout aborts it. */
 function balanceReadTimesOut(): void {

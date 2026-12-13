@@ -7,6 +7,7 @@ export * from './geo';
 // Pure turn-by-turn helpers (spoken instructions + maneuver arc-length),
 // extracted from the driver hook so they're unit-testable without React Native.
 export * from './navigation';
+export * from './tripLeg';
 export * from './fareCalculator';
 export * from './farePresentation';
 export * from './ledger';
@@ -145,7 +146,7 @@ export type { AnnouncementCtaAction, AnnouncementCtaTarget } from './announcemen
 export { translateNetopiaError } from './netopia-errors';
 export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
 export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult, DeliveryVehicleOption } from './delivery';
-export { isValidContactPhone, normalizeContactPhone } from './contactPhone';
+export { hasOwnCountryCode, isValidContactPhone, normalizeContactPhone, withoutCubanCode } from './contactPhone';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
 export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide } from './corporatePolicy';
@@ -312,3 +313,4 @@ export { shouldAskForStoreReview, STORE_REVIEW_MIN_DAYS } from './storeReview';
 export type { StoreReviewInput } from './storeReview';
 export { devicePlatformLabel } from './devicePlatform';
 export { DRIVER_SIGNAL_MAX_AGE_MS, hasRecentSignal } from './driverSignal';
+export * from './rideDetailRoute';

@@ -31,20 +31,126 @@ async function adminPushUserIds(group: AdminPushGroup): Promise<string[]> {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// A process only sees tokens minted by this installation. Never fetch all of a
+// user's devices for logout: that would unsubscribe their other phones too.
+interface PushSession {
+  generation: number;
+  paused: boolean;
+  tokens: Set<string>;
+  pending: Map<Promise<void>, AbortController>;
+  logoutController?: AbortController;
+  logoutOperation?: Promise<void>;
+}
+const pushSessions = new Map<string, PushSession>();
+function pushSession(userId: string): PushSession {
+  let session = pushSessions.get(userId);
+  if (!session) {
+    session = { generation: 0, paused: false, tokens: new Set(), pending: new Map() };
+    pushSessions.set(userId, session);
+  }
+  return session;
+}
+
 export const notificationService = {
+  /** Capture before resolving Expo's token, then check again before writing. */
+  pushRegistrationGeneration(userId: string): number | null {
+    const session = pushSession(userId);
+    return session.paused ? null : session.generation;
+  },
+
+  /** Only the notification setup effect for a newly signed-in user resumes it. */
+  resumePushRegistration(userId: string): void {
+    const session = pushSession(userId);
+    session.paused = false;
+  },
+
   async registerPushToken(
     userId: string,
     token: string,
     platform: string,
   ): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from('user_devices')
-      .upsert(
-        { user_id: userId, push_token: token, platform },
-        { onConflict: 'user_id,push_token' },
-      );
-    if (error) throw error;
+    const session = pushSession(userId);
+    if (session.paused) return;
+    const generation = session.generation;
+    // Serialize against an older session's write and compensating delete. A late
+    // old write must not delete the token just registered after a fresh login.
+    const previous = [...session.pending.keys()];
+    const controller = new AbortController();
+    session.tokens.add(token);
+    const write = (async () => {
+      await Promise.allSettled(previous);
+      if (session.paused || session.generation !== generation) return;
+      const { error } = await getSupabaseClient()
+        .from('user_devices')
+        .upsert(
+          { user_id: userId, push_token: token, platform },
+          { onConflict: 'user_id,push_token' },
+        )
+        .abortSignal(controller.signal);
+      if (error) throw error;
+      if (session.paused || session.generation !== generation) {
+        await notificationService.removePushToken(userId, token);
+      }
+    })();
+    session.pending.set(write, controller);
+    try {
+      await write;
+    } finally {
+      session.pending.delete(write);
+    }
+  },
+
+  /**
+   * Stop all registration paths synchronously, drain writes, and delete this
+   * installation's tokens while the caller still has its session for RLS.
+   * The entire operation has one 3-second budget, including Expo resolution.
+   */
+  async removeDevicePushTokenForLogout(
+    userId: string,
+    resolveToken: () => Promise<string | undefined>,
+  ): Promise<void> {
+    const session = pushSession(userId);
+    if (session.logoutOperation) return session.logoutOperation;
+    session.paused = true;
+    const generation = ++session.generation;
+    const controller = new AbortController();
+    session.logoutController = controller;
+    const pending = [...session.pending];
+    const tokens = new Set(session.tokens);
+    session.tokens.clear();
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = async () => {
+      // A known token avoids a network round-trip to Expo on the logout path.
+      if (tokens.size === 0) {
+        const token = await resolveToken();
+        if (token) tokens.add(token);
+      }
+      await Promise.allSettled(pending.map(([write]) => write));
+      if (expired || session.generation !== generation || !session.paused) return;
+      await Promise.allSettled([...tokens].map((token) => notificationService.removePushToken(userId, token)));
+    };
+    const operation = (async () => {
+      try {
+        await Promise.race([
+          cleanup().catch(() => {}),
+          new Promise<void>((resolve) => { timer = setTimeout(resolve, 3000); }),
+        ]);
+      } finally {
+        expired = true;
+        clearTimeout(timer);
+        // Cancel the transport too: racing a timer alone leaves an old DELETE
+        // alive to erase a fresh login, or an old upsert alive to restore the row.
+        controller.abort();
+        for (const [, operationController] of pending) operationController.abort();
+      }
+    })();
+    session.logoutOperation = operation;
+    try {
+      await operation;
+    } finally {
+      if (session.logoutOperation === operation) session.logoutOperation = undefined;
+    }
   },
 
   /**
@@ -101,13 +207,27 @@ export const notificationService = {
   },
 
   async removePushToken(userId: string, token: string): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from('user_devices')
-      .delete()
-      .eq('user_id', userId)
-      .eq('push_token', token);
-    if (error) throw error;
+    const session = pushSession(userId);
+    const controller = session.paused && session.logoutController
+      ? session.logoutController
+      : new AbortController();
+    const deletion = (async () => {
+      const { error } = await getSupabaseClient()
+        .from('user_devices')
+        .delete()
+        .eq('user_id', userId)
+        .eq('push_token', token)
+        .abortSignal(controller.signal);
+      if (error) throw error;
+    })();
+    // Includes settings/settle deletes that started before logout. A fresh
+    // login's upsert waits for their completion or transport cancellation too.
+    session.pending.set(deletion, controller);
+    try {
+      await deletion;
+    } finally {
+      session.pending.delete(deletion);
+    }
   },
 
   async getDeviceTokens(userId: string): Promise<string[]> {

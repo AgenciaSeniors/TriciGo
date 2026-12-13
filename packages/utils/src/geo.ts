@@ -104,6 +104,22 @@ export function jitterLocation(
 }
 
 /**
+ * A position that can be measured, shown or sent, or null. 0,0 is not a place of any
+ * ride: it is where a missing position falls when code writes `?? 0` (a stop at 0,0
+ * read «23992 km», an SOS without a GPS fix sent a map link to the Gulf of Guinea).
+ * Write `usablePosition(p?.latitude, p?.longitude)`, never `p?.latitude ?? 0`.
+ * Same rule as `validCoordinates` in supabase/functions/_shared/sos-message.ts (the SOS
+ * Edge Function, which cannot import this package): keep them in sync.
+ */
+export function usablePosition(latitude: unknown, longitude: unknown): GeoPoint | null {
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  if (latitude === 0 && longitude === 0) return null;
+  return { latitude, longitude };
+}
+
+/**
  * Haversine distance between two points in meters.
  */
 export function haversineDistance(from: GeoPoint, to: GeoPoint): number {
@@ -234,6 +250,140 @@ export function projectPointOnPolyline(
     segmentIndex: bestSegment,
     projectedPoint: bestProjected,
     distanceAlongRouteM: cumulativeM,
+  };
+}
+
+/**
+ * Where on a route to look for a point, in metres along it.
+ *
+ * A route that passes a place twice (out to a stop and back the same way, a loop that
+ * crosses itself) has two points at the same distance from the driver, and the projection
+ * over the whole line takes the first. On the way back it put the driver, and the arrival
+ * maneuver, on the way out: what was left jumped back to the whole route, and the
+ * navigation stopped at the turnaround as if it had arrived (TG-78 cross-review). The
+ * navigation knows where the driver can be (from the current step on, not far past the
+ * next one) and looks only there.
+ */
+export interface RouteWindow {
+  /** Default: the start of the line. Nothing before it is looked at. */
+  fromM?: number;
+  /** Default: the end of the line. */
+  toM?: number;
+  /**
+   * If the point is further than this from the window, the rest of the line after it is
+   * looked at too: a GPS fix that skipped past the window (the app was in the background)
+   * is followed on the route instead of read as a detour. Default: never.
+   */
+  nearM?: number;
+  /**
+   * Where the vehicle had got to along the line. The stretch from `fromM` to a little past
+   * it is looked at first, and a point on that stretch is there, even if a later pass over
+   * the same street is nearer: with a fix every few metres, the two passes of a street
+   * differ by less than the GPS error (TG-78 dispatch review). A point on the stretch just
+   * before `fromM` went back (a GPS jump ahead that ended, a driver who reverses) if that is
+   * clearly less far along the line than a later pass: it stays at the window's start, as
+   * far from it as it is. At a turnaround both are as far, and it went on. Default: nothing
+   * first.
+   */
+  lastM?: number;
+}
+
+/** How far past `lastM` a vehicle can be one GPS fix later. */
+const ROUTE_NEXT_FIX_M = 60;
+/** A point this near to the stretch around `lastM` is on it: GPS error plus a carriageway. */
+const ROUTE_SAME_PASS_M = 15;
+/** How far behind `lastM` a vehicle that went back is recognised. */
+const ROUTE_WENT_BACK_M = 300;
+/** How much less far than the later pass going back has to be. */
+const ROUTE_WENT_BACK_MARGIN_M = 30;
+
+/**
+ * projectPointOnPolyline, only over the window (see RouteWindow). A point outside it
+ * projects onto its nearest end, unless `nearM` lets the rest of the line ahead count.
+ */
+export function projectPointOnPolylineWithin(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  window: RouteWindow = {},
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  const { fromM = 0, lastM } = window;
+  if (lastM == null || !Number.isFinite(lastM)) return projectInWindow(point, polyline, window);
+
+  const next = projectOnPart(point, polyline, fromM, lastM + ROUTE_NEXT_FIX_M);
+  if (haversineDistance(point, next.projectedPoint) <= ROUTE_SAME_PASS_M) return next;
+
+  const onward = projectInWindow(point, polyline, window);
+  const behind = projectOnPart(point, polyline, lastM - ROUTE_WENT_BACK_M, fromM);
+  const wentBack =
+    haversineDistance(point, behind.projectedPoint) <= (window.nearM ?? ROUTE_SAME_PASS_M) &&
+    lastM - behind.distanceAlongRouteM + ROUTE_WENT_BACK_MARGIN_M < onward.distanceAlongRouteM - lastM;
+  return wentBack ? projectOnPart(point, polyline, fromM, fromM) : onward;
+}
+
+/** The window, then the rest of the line ahead if the point is further than `nearM` from it. */
+function projectInWindow(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  window: RouteWindow,
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  const fromM = window.fromM ?? 0;
+  const inWindow = projectOnPart(point, polyline, fromM, window.toM ?? Number.POSITIVE_INFINITY);
+  const nearM = window.nearM;
+  if (nearM == null || !(haversineDistance(point, inWindow.projectedPoint) > nearM)) return inWindow;
+  const ahead = projectOnPart(point, polyline, fromM, Number.POSITIVE_INFINITY);
+  return haversineDistance(point, ahead.projectedPoint) < haversineDistance(point, inWindow.projectedPoint)
+    ? ahead
+    : inWindow;
+}
+
+/** projectPointOnPolyline over the part of the line between `fromAlongM` and `toAlongM`. */
+function projectOnPart(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  fromAlongM: number,
+  toAlongM: number,
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  if (polyline.length < 2) return projectPointOnPolyline(point, polyline);
+  // Length along the line at each vertex.
+  const at: number[] = [0];
+  for (let i = 0; i < polyline.length - 1; i++) {
+    at.push(at[i]! + haversineDistance(polyline[i]!, polyline[i + 1]!));
+  }
+  const total = at[at.length - 1]!;
+  const from = Math.min(total, Math.max(0, Number.isFinite(fromAlongM) ? fromAlongM : 0));
+  const to = Math.max(from, Math.min(total, Number.isNaN(toAlongM) ? total : toAlongM));
+  if (from === 0 && to === total) return projectPointOnPolyline(point, polyline);
+
+  // The point at `m` metres along the line, and the segment it is on.
+  const pointAt = (m: number): { index: number; point: GeoPoint } => {
+    if (m <= 0) return { index: 0, point: polyline[0]! };
+    if (m >= total) return { index: polyline.length - 2, point: polyline[polyline.length - 1]! };
+    let i = 0;
+    while (i < polyline.length - 2 && at[i + 1]! <= m) i++;
+    const a = polyline[i]!;
+    const b = polyline[i + 1]!;
+    const length = at[i + 1]! - at[i]!;
+    const f = length > 0 ? (m - at[i]!) / length : 0;
+    return {
+      index: i,
+      point: {
+        latitude: a.latitude + (b.latitude - a.latitude) * f,
+        longitude: a.longitude + (b.longitude - a.longitude) * f,
+      },
+    };
+  };
+
+  const start = pointAt(from);
+  if (to - from < 1e-6) {
+    return { segmentIndex: start.index, projectedPoint: start.point, distanceAlongRouteM: from };
+  }
+  const end = pointAt(to);
+  const part = [start.point, ...polyline.slice(start.index + 1, end.index + 1), end.point];
+  const projection = projectPointOnPolyline(point, part);
+  return {
+    segmentIndex: start.index + projection.segmentIndex,
+    projectedPoint: projection.projectedPoint,
+    distanceAlongRouteM: from + projection.distanceAlongRouteM,
   };
 }
 
@@ -639,7 +789,8 @@ export interface NavigationStep {
   /**
    * 0-based index of the passenger waypoint this step ARRIVES at — the
    * "arrive" maneuver ending a non-final leg in a multi-stop route. Used to
-   * announce "Llegaste a la Parada N" instead of "Llegaste a tu destino".
+   * name the stop ("Estás llegando a la Parada N", "Llegada a la parada N")
+   * instead of the destination.
    * Undefined for normal turn steps and for the final dropoff arrival.
    */
   waypoint_index?: number;
@@ -1417,7 +1568,7 @@ async function fetchETAsOSRM(
  * Parse a Directions route (Mapbox or OSRM — identical shape with
  * `geometries=geojson&steps=true`) into a NavigationRouteResult. The last step
  * of each NON-final leg is the "arrive" at passenger waypoint `legIndex`, so
- * it's tagged with `waypoint_index` for the "Llegaste a la Parada N" voice cue.
+ * it's tagged with `waypoint_index` for the "Estás llegando a la Parada N" voice cue.
  */
 export function parseNavigationRoute(route: {
   geometry?: { coordinates?: [number, number][] };
@@ -1467,6 +1618,37 @@ export function parseNavigationRoute(route: {
   };
 }
 
+/** Per server. A request that never ends kept the navigation waiting for it. */
+const NAVIGATION_ROUTE_TIMEOUT_MS = 8000;
+
+/**
+ * GET `url` and read its JSON within NAVIGATION_ROUTE_TIMEOUT_MS, the body included: a server
+ * that sends the headers and stalls in the body kept a reroute waiting for good (TG-78
+ * cross-review). The request is aborted at the limit, and the wait ends there even if the
+ * body ignores the abort. Null when the answer is not OK.
+ */
+async function fetchJsonWithinLimit(url: string): Promise<unknown | null> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('route request timed out'));
+    }, NAVIGATION_ROUTE_TIMEOUT_MS);
+  });
+  const read = (async () => {
+    const res = await fetch(url, { signal: controller.signal });
+    return res.ok ? ((await res.json()) as unknown) : null;
+  })();
+  // A late failure of the abandoned read is not an unhandled rejection.
+  read.catch(() => {});
+  try {
+    return await Promise.race([read, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Fetch a turn-by-turn navigation route (with steps) from `from` to `to`,
  * optionally through intermediate `waypoints` (in visit order). Tries Mapbox
@@ -1492,13 +1674,9 @@ export async function fetchNavigationRoute(
       const url =
         `https://api.mapbox.com/directions/v5/mapbox/driving/${coordStr}` +
         `?overview=full&geometries=geojson&steps=true&access_token=${token}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const data = await res.json();
-        const parsed = parseNavigationRoute(data?.routes?.[0]);
+      const data = (await fetchJsonWithinLimit(url)) as { routes?: unknown[] } | null;
+      if (data) {
+        const parsed = parseNavigationRoute(data.routes?.[0] as Parameters<typeof parseNavigationRoute>[0]);
         if (parsed && parsed.steps.length > 0) return parsed;
       }
     } catch {
@@ -1511,10 +1689,9 @@ export async function fetchNavigationRoute(
     const url =
       `https://router.project-osrm.org/route/v1/driving/${coordStr}` +
       `?overview=full&geometries=geojson&steps=true`;
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return parseNavigationRoute(data?.routes?.[0]);
+    const data = (await fetchJsonWithinLimit(url)) as { routes?: unknown[] } | null;
+    if (!data) return null;
+    return parseNavigationRoute(data.routes?.[0] as Parameters<typeof parseNavigationRoute>[0]);
   } catch {
     return null;
   }

@@ -88,6 +88,7 @@
     "location_denied_title": "Ative sua localização para encontrar viagens",
     "balance_label": "Saldo disponível",
     "balance_last_known": "Último saldo conhecido. Não conseguimos atualizá-lo.",
+    "balance_last_known_at": "Último saldo conhecido às {{time}}.",
     "balance_unavailable": "Sem dados de saldo. Verifique sua conexão.",
     "where_to_cuban": "Para onde vamos hoje?",
     "search_placeholder_cuban": "Buscar endereço ou lugar…",
@@ -287,6 +288,7 @@
     "location_off_title": "Localização desativada",
     "location_off_body": "Ative a permissão de localização para centralizar o mapa onde você está.",
     "request": "Solicitar viagem",
+    "request_offline": "Você precisa de conexão para solicitar uma viagem.",
     "searching_driver": "Buscando motorista...",
     "search_expired_title": "Nenhum motorista encontrado",
     "search_expired_msg": "Ninguém aceitou sua viagem desta vez. Você pode pedir novamente.",
@@ -1308,8 +1310,7 @@
     "ride_not_found": "Viagem não encontrada"
   },
   "auth": {
-    "phone_placeholder_local": "5XXXXXXX ou 6XXXXXXX",
-    "resend_code_countdown": "Reenviar código ({{seconds}}s)"
+    "phone_placeholder_local": "5XXXXXXX ou 6XXXXXXX"
   },
   "block": {
     "this_user_in_sentence": "este usuário"
