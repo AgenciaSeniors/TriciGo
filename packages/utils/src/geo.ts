@@ -2573,11 +2573,19 @@ export interface StructuredAddress extends StreetLine {
 
 /** Ignore segments of the same street, including parenthesized aliases (TG-88). */
 function distinctCrossStreets(main: string, crosses: string[]): string[] {
-  const seen = sameStreetNames(main);
+  const seen = sameStreetNames(main, true);
   const distinct: string[] = [];
   for (const cross of crosses) {
-    const names = sameStreetNames(cross);
-    if (!names.size || [...names].some((name) => seen.has(name))) continue;
+    const names = sameStreetNames(cross, true);
+    if (!names.size || [...names].some((name) => [...seen].some((previous) => {
+      const type = name.match(SAME_STREET_PREFIX)?.[1];
+      const previousType = previous.match(SAME_STREET_PREFIX)?.[1];
+      // An omitted type is compatible with either spelling. Two explicit
+      // types must agree, including the common avenue/boulevard abbreviations.
+      const canonicalType = (value: string) => value.replace(/^ave?\.?$/, 'avenida').replace(/^blvd$/, 'boulevard');
+      if (type && previousType && canonicalType(type) !== canonicalType(previousType)) return false;
+      return name.replace(SAME_STREET_PREFIX, '').trim() === previous.replace(SAME_STREET_PREFIX, '').trim();
+    }))) continue;
     distinct.push(cross);
     for (const name of names) seen.add(name);
   }
@@ -4324,11 +4332,12 @@ export async function searchPoisSupabase(
 const SAME_STREET_PREFIX = /^(calle|avenida|ave?\.?|calzada|callejon|paseo|carretera|autopista|boulevard|blvd|camino|sendero|pasaje)\s+/;
 
 /** Every name a street side goes by: "Padre Varela (Belascoaín)" → padre varela, belascoain. */
-function sameStreetNames(side: string): Set<string> {
+function sameStreetNames(side: string, preserveType = false): Set<string> {
   const names = new Set<string>();
   const alias = side.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
   for (const part of alias ? [alias[1], alias[2]] : [side]) {
-    const n = stripAccentsLower(part ?? '').trim().replace(SAME_STREET_PREFIX, '').trim();
+    const normalized = stripAccentsLower(part ?? '').trim();
+    const n = preserveType ? normalized : normalized.replace(SAME_STREET_PREFIX, '').trim();
     if (n) names.add(n);
   }
   return names;
