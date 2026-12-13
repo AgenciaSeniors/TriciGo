@@ -20,6 +20,7 @@ const db = vi.hoisted(() => ({
   rides: [] as Ride[],
   drivers: [] as { id: string; user_id: string }[],
   mailable: new Map<string, string>(),
+  mailableError: null as { message: string } | null,
   receipt: { pickup_address: 'Capitolio', final_fare: 2400 } as Record<string, unknown> | null,
   driverReceipt: { gross_fare: 2400, commission_rate: 0.15, commission_amount: 360, tip_amount: 100, net_earnings: 2140 },
   rpcCalls: [] as { fn: string; args: unknown }[],
@@ -59,6 +60,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       rpc: async (fn: string, args: Record<string, unknown>) => {
         db.rpcCalls.push({ fn, args });
         if (fn === 'mailable_user_emails') {
+          if (db.mailableError) return { data: null, error: db.mailableError };
           const ids = args.p_user_ids as string[];
           return {
             data: ids.filter((id) => db.mailable.has(id)).map((id) => ({ user_id: id, email: db.mailable.get(id) })),
@@ -117,6 +119,7 @@ beforeEach(() => {
     [RIDER, 'rider@example.com'],
     [DRIVER_USER, 'driver@example.com'],
   ]);
+  db.mailableError = null;
   db.receipt = { pickup_address: 'Capitolio', final_fare: 2400 };
   db.rpcCalls = [];
 });
@@ -291,6 +294,18 @@ describe('send-ride-receipt', () => {
       expect(relay).not.toHaveBeenCalled();
     },
   );
+
+  it('returns internal when the proven-address lookup fails and sends nothing', async () => {
+    db.mailableError = { message: 'database temporarily unavailable' };
+    const errors = console.error as unknown as ReturnType<typeof vi.fn>;
+    errors.mockClear();
+    const res = await handler(ask());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ sent: false, error: 'internal' });
+    expect(relay).not.toHaveBeenCalled();
+    expect(db.rpcCalls).toEqual([{ fn: 'mailable_user_emails', args: { p_user_ids: [RIDER] } }]);
+    expect(errors).toHaveBeenCalled();
+  });
 
   it('sends nothing without a proven address', async () => {
     db.mailable.delete(RIDER);

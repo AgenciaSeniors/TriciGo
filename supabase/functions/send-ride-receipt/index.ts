@@ -32,7 +32,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { rateLimit } from '../_shared/rate-limiter.ts';
 import { getServiceKey } from '../_shared/service-key.ts';
-import { fetchMailableEmail } from '../_shared/mailable-emails.ts';
+import { checkMailableEmail } from '../_shared/mailable-emails.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
 
@@ -143,8 +143,13 @@ Deno.serve(async (req) => {
       return fail(req, 'ride_not_finished', 409);
     }
 
-    const email = await fetchMailableEmail(admin, user.id);
-    if (!email) return fail(req, 'no_proven_email', 409);
+    const emailCheck = await checkMailableEmail(admin, user.id);
+    if (emailCheck.status === 'unavailable') {
+      console.error('[send-ride-receipt] proven-address lookup unavailable');
+      return fail(req, 'internal', 500);
+    }
+    if (emailCheck.status === 'none') return fail(req, 'no_proven_email', 409);
+    const email = emailCheck.email;
 
     const { data: receipt, error: dataErr } = await admin.rpc(role === 'driver' ? '_ride_driver_receipt_email_data' : '_ride_receipt_email_data', {
       p_ride_id: rideId,
