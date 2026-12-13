@@ -10,6 +10,7 @@ import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
+import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
 import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, riderExpectedFareCup, riderExpectedFareTrc, completedSplitBreakdown, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -125,6 +126,12 @@ export function RideCompleteView() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
+  // TG-107: the list scrolls on its own (the home tab's Screen no longer does on this step),
+  // so it reveals the whole field being typed in itself, as Screen did: the comment and the
+  // custom tip (iOS; TG-150).
+  const listRef = useRef<ScrollView>(null);
+  const listContentRef = useRef<View>(null);
+  useRevealFocusedField(listRef, listContentRef);
   const [tipSent, setTipSent] = useState(false);
   const [sendingTip, setSendingTip] = useState(false);
   const [receiptEmailed, setReceiptEmailed] = useState(false);
@@ -543,13 +550,15 @@ export function RideCompleteView() {
       testID="ride-complete-content"
     >
     <ScrollView
+      ref={listRef}
       style={{ flex: 1 }}
-      contentContainerStyle={{ alignItems: 'center', paddingTop: 32, paddingBottom: 16 }}
+      contentContainerStyle={{ paddingTop: 32, paddingBottom: 16 }}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
       showsVerticalScrollIndicator={false}
       testID="ride-complete-scroll"
     >
+    <View ref={listContentRef} style={{ alignItems: 'center' }}>
       {showTipConfetti && <ConfettiOverlay />}
       {/* Success icon — U3.1: larger for first ride */}
       <View className={`${celebrate ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
@@ -1011,6 +1020,7 @@ export function RideCompleteView() {
           )}
         </>
       ) : null}
+    </View>
     </ScrollView>
     <View style={{ paddingTop: 12 }} testID="ride-complete-actions">
       {primaryAction}

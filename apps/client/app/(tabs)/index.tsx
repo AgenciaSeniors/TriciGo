@@ -6152,6 +6152,14 @@ function SearchingView() {
     reviewingDriverCount: searchingDrivers.length,
   });
 
+  // Who holds a live offer, for hiding "Pide ayuda" (TG-107). The offer count is the last
+  // snapshot useRideOfferStats got, kept when the poll fails: counted only while that offer's
+  // window is still open on the clock, so an outage cannot keep the button hidden. A driver
+  // with the card open (presence) counts either way.
+  const helpBlockingDriverCount = offerSecondsLeft !== null && offerSecondsLeft > 0
+    ? shownDriverCount
+    : searchingDrivers.length;
+
   // Prefer live server-side state over the legacy time-based phases.
   const fallbackMessage = SEARCH_MESSAGES[searchPhase] ?? SEARCH_MESSAGES[0];
   const searchMessage = (() => {
@@ -6456,7 +6464,7 @@ function SearchingView() {
            after 3 minutes the long-wait notice pushed it under this button. */}
       <View style={{ paddingTop: 12, paddingBottom: 8 }}>
       {!acceptedDriver && activeRide && (
-        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} liveOfferCount={shownDriverCount} />
+        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} liveOfferCount={helpBlockingDriverCount} />
       )}
       <Button
         /* TG-70: no clock here. "Cancelar viaje · 1:02" read as a countdown;

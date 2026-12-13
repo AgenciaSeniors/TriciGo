@@ -225,6 +225,21 @@ describe('the searching screen says what it shows (TG-107)', () => {
     expect(getButton(HELP)).toBeTruthy();
   }, 60_000);
 
+  // Review of #1505 (dispatch): when get_ride_offer_stats stops answering, useRideOfferStats keeps
+  // its last snapshot. A snapshot with one offer must not hide the button past that offer's end:
+  // during an outage the WhatsApp line is the help that still works.
+  it('brings "Pide ayuda" back when the offer ends on the clock, even if the stats stop answering', async () => {
+    useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
+    offerStats = { ...offerStats, pending_count: 1, earliest_expires_at: new Date(Date.now() + 10_000).toISOString() };
+    await renderScreen(HomeScreen);
+    await waitSeconds(3);
+    expect(queryAllButtons(HELP)).toHaveLength(0);
+
+    backend.onPath('/rest/v1/rpc/get_ride_offer_stats', () => json({ message: 'unavailable' }, { status: 503 }));
+    await waitSeconds(12);
+    expect(getButton(HELP)).toBeTruthy();
+  }, 60_000);
+
   it('labels the trip duration as a duration and names the vehicle asked for', async () => {
     await renderScreen(HomeScreen);
     await waitSeconds(1);
