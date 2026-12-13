@@ -1377,14 +1377,17 @@ function RideMapViewInner({
          *  via its internal animation to signal the next stop. */}
         {waypointLocations?.map((wp, idx) => {
           const status = waypointStatuses?.[idx] ?? 'pending';
+          const stopNumber = waypointNumbers?.[idx] ?? idx + 1;
+          // Keyed by the stop, not its place in the list: on Android a PointAnnotation keeps the bitmap it
+          // drew until its size changes, so a reused marker would keep the number of a stop that left.
           return (
             <MapboxGL.PointAnnotation
-              key={`waypoint-${idx}`}
-              id={`waypoint-${idx}`}
+              key={`waypoint-${stopNumber}`}
+              id={`waypoint-${stopNumber}`}
               coordinate={toCoord(wp)}
             >
               <StopMarker
-                index={waypointNumbers?.[idx] ?? idx + 1}
+                index={stopNumber}
                 status={status}
                 size={36}
                 mode={isDark ? 'dark' : 'light'}
