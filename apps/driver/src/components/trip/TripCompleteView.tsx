@@ -39,9 +39,12 @@ import { midnightEmber } from '@tricigo/theme';
 import { isPaidTrip } from '@/utils/tripHistoryStatus';
 import { RiderRatingSheet } from '../RiderRatingSheet';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { tripSheetTopInset } from '@/utils/tripSheet';
 
 export function TripCompleteView() {
   const { t } = useTranslation('driver');
+  const insets = useSafeAreaInsets();
   const [sendingReceipt, setSendingReceipt] = useState(false);
   const receiptInFlight = useRef(false);
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -248,6 +251,8 @@ export function TripCompleteView() {
       initialIndex={0}
       theme="dark"
       scrollable
+      // Stops under the floating header, like the trip sheet (TG-96 point 12).
+      topInset={tripSheetTopInset(insets.top)}
     >
       <View style={{ paddingTop: 24, alignItems: 'center' }}>
         {/* Earnings hero — large success amount at top */}
