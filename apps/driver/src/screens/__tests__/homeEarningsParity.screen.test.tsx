@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSupabaseClient } from '@tricigo/api';
-import { formatCUP, havanaMidnightUtc } from '@tricigo/utils';
+import { formatCUP } from '@tricigo/utils';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -31,11 +31,16 @@ const DRIVER = 'd0000000-0000-4000-8000-000000000097';
 const PROFILE = 'df000000-0000-4000-8000-000000000097';
 let backend: FakeSupabase;
 let liveRate: number;
+/** Havana mid-day; minute :10 is no zone's midnight. */
+const NOW = new Date('2026-12-13T17:10:00Z');
 
 beforeEach(async () => {
-  // Match the fixture's Havana noon so both earnings windows include its rides.
-  vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(new Date('2026-12-13T17:00:00Z'));
+  // Home counts the Havana day and Ganancias the phone's day. The rides end one minute before this
+  // instant, and no time zone has a midnight between them (whole, half and quarter hours fall on :00,
+  // :15, :30 and :45), so both windows include them in any zone the tests run in. The clock keeps
+  // moving, so a failing waitFor reaches its own deadline.
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(NOW);
   liveRate = 0.15;
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -44,12 +49,12 @@ beforeEach(async () => {
     const key = new URL('http://x' + req.path).searchParams.get('key');
     return restRowsResponse(req, key === 'eq.commission_rate' ? [{ value: liveRate }] : []);
   });
-  const noonToday = havanaMidnightUtc().getTime() + 12 * 3600_000;
+  const lastToday = NOW.getTime() - 60_000;
   const rows = [0, 1].flatMap((daysAgo) => Array.from({ length: 3 }, (_, index) => ({
     id: 'tg97-' + daysAgo + '-' + index,
     status: index === 1 ? 'disputed' : 'completed',
-    created_at: new Date(noonToday - daysAgo * 86400_000 - 1200_000).toISOString(),
-    completed_at: new Date(noonToday - daysAgo * 86400_000).toISOString(),
+    created_at: new Date(lastToday - daysAgo * 86400_000 - 1200_000).toISOString(),
+    completed_at: new Date(lastToday - daysAgo * 86400_000).toISOString(),
     final_fare_cup: 1003,
     estimated_fare_cup: 1003,
     tip_amount: 0,
