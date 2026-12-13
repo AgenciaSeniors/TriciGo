@@ -3,7 +3,6 @@ import {
   View,
   FlatList,
   Pressable,
-  Image,
   Platform,
   Alert,
   ActionSheetIOS,
@@ -11,6 +10,7 @@ import {
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@tricigo/ui/Screen';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, blockService, incidentService, chatService } from '@tricigo/api';
@@ -162,7 +162,6 @@ export default function ChatScreen() {
   }, [rideId]);
   const riderName = riderInfo?.name;
   const riderAvatarUrl = riderInfo?.avatarUrl;
-  const riderInitial = (riderName ?? '?').trim().charAt(0).toUpperCase();
   const riderUserId = riderInfo?.userId ?? null;
 
   // ── Safety: block / report the rider from the chat (Apple Guideline 1.2) ──
@@ -252,15 +251,8 @@ export default function ChatScreen() {
           <Pressable onPress={() => router.back()} style={{ marginRight: 12, minWidth: 44, minHeight: 44, justifyContent: 'center' }}>
             <Ionicons name="chevron-back" size={24} color="#0F172A" />
           </Pressable>
-          {/* BUG-241: Avatar — show photo if available, fallback to initial in branded circle */}
-          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#FFE5D9', alignItems: 'center', justifyContent: 'center', marginRight: 10, overflow: 'hidden' }}>
-            {riderAvatarUrl ? (
-              <Image source={{ uri: riderAvatarUrl }} style={{ width: 40, height: 40 }} resizeMode="cover" />
-            ) : (
-              <Text style={{ fontSize: 16, fontWeight: '700', color: '#FF4D00', fontFamily: 'Inter' }}>
-                {riderInitial}
-              </Text>
-            )}
+          <View style={{ marginRight: 10 }}>
+            <Avatar uri={riderAvatarUrl} name={riderName} size={40} decorative />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 16, fontWeight: '600', color: '#0F172A', fontFamily: 'Inter' }}>

@@ -27,6 +27,7 @@ import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { useTranslation } from '@tricigo/i18n';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
 import type { UserLevel } from '@tricigo/types';
@@ -409,27 +410,14 @@ function NativeDriverProfileScreen() {
                   width: 76,
                   height: 76,
                   borderRadius: 38,
-                  backgroundColor: colors.brand.orange,
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderWidth: 3,
                   borderColor: palette.accent.warm,
                   marginRight: 16,
                 }}
-                accessible
-                accessibilityLabel={t('ui.avatar.label_named', {
-                  defaultValue: 'Avatar de {{name}}',
-                  name: user?.full_name ?? td('common.driver_label'),
-                })}
               >
-                {/* Decorative initial in a fixed-size circle — lock font
-                    scaling so max accessibility text size can't clip it. */}
-                <Text
-                  style={{ color: '#FFFFFF', fontFamily: 'Inter_800ExtraBold', fontSize: 32 }}
-                  allowFontScaling={false}
-                >
-                  {user?.full_name?.charAt(0)?.toUpperCase() ?? 'C'}
-                </Text>
+                <Avatar uri={user?.avatar_url} name={user?.full_name} size={70} decorative />
               </View>
               {/* Name + phone + status */}
               <View style={{ flex: 1 }}>
