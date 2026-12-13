@@ -1209,6 +1209,10 @@
     "email_placeholder": "example@email.com"
   },
   "offline_banner": {
+    "reconnecting": "Offline · reconnecting",
+    "reconnecting_pending_one": "Offline · reconnecting · {{count}} pending",
+    "reconnecting_pending_many": "Offline · reconnecting · {{count}} pending",
+    "reconnecting_pending_other": "Offline · reconnecting · {{count}} pending",
     "syncing_action": "Syncing {{current}}/{{total}}: {{action}}...",
     "offline_pending_one": "Offline · {{count}} pending",
     "offline_pending_many": "Offline · {{count}} pending",

@@ -22,7 +22,7 @@ import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooC
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { isSelectedFarePending, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -101,7 +101,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
-import { getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
+import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
 const MAP_FALLBACK_CENTER: [number, number] = getMapFallbackCoordLngLat();
@@ -1991,6 +1991,14 @@ function WebHomeScreen() {
 function NativeHomeScreen() {
   const { t } = useTranslation('rider');
   const user = useAuthStore((s) => s.user);
+  const online = useOnlineStatus();
+  useEffect(() => {
+    if (!online) return;
+    const { error, setError } = useRideStore.getState();
+    // The store can still hold a transport error from an attempt before NetInfo
+    // detected the outage. Leave server rejections visible.
+    if (error === getErrorMessage({ status: 0 })) setError(null);
+  }, [online]);
   // Needed by the coupon banner in the ride-in-progress branch below. IdleView
   // derives its own from the same store; this call has to sit above the early
   // returns because hooks cannot run conditionally.
@@ -2131,9 +2139,11 @@ function NativeHomeScreen() {
   if (flowStep !== 'idle') {
     // SearchingView scrolls on its own so its cancel button stays in view.
     const enableScroll = flowStep !== 'active' && flowStep !== 'searching';
+    const edges = rideFlowScreenEdges(flowStep);
+    const screenEdges = online ? edges : (edges ?? ['top', 'left', 'right', 'bottom']).filter((edge) => edge !== 'top');
     return (
       <>
-        <Screen bg="cuban" padded scroll={enableScroll} edges={rideFlowScreenEdges(flowStep)}>
+        <Screen bg="cuban" padded scroll={enableScroll} edges={screenEdges}>
           <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
             {flowStep === 'reviewing' && <ReviewingView />}
             {flowStep === 'searching' && <SearchingView />}
@@ -2160,7 +2170,7 @@ function NativeHomeScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
       <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
-        <IdleView />
+        <IdleView online={online} />
       </Animated.View>
       {/* Notification permission prompt and marketing-consent question.
           Mounted only once the tour is finished (or was already seen), so
@@ -2180,7 +2190,7 @@ function NativeHomeScreen() {
 
 // ── Idle View ──────────────────────────────────────────────
 
-function IdleView() {
+function IdleView({ online }: { online: boolean }) {
   const { t } = useTranslation('rider');
   const user = useAuthStore((s) => s.user);
   const draft = useRideStore((s) => s.draft);
@@ -2576,8 +2586,9 @@ function IdleView() {
           launch it kept the splash's white icons on the cream background. */}
       <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
       <ScrollView
+        testID="home-scroll"
         contentContainerStyle={{
-          paddingTop: insets.top + 8,
+          paddingTop: (online ? insets.top : 0) + 8,
           paddingHorizontal: 20,
           paddingBottom: 120,
         }}
@@ -2683,7 +2694,9 @@ function IdleView() {
           label={t('home.balance_label', { defaultValue: 'Saldo disponible' })}
           note={
             homeBalance.kind === 'cached'
-              ? t('home.balance_last_known', { defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
+              ? homeBalance.readAt === null
+                ? t('home.balance_last_known', { defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
+                : t('home.balance_last_known_at', { time: formatTime(new Date(homeBalance.readAt).toISOString()) })
               : homeBalance.kind === 'unavailable'
                 ? t('home.balance_unavailable', { defaultValue: 'Sin datos de saldo. Revisa tu conexión.' })
                 : undefined
@@ -3395,6 +3408,7 @@ const VEHICLE_ICONS: Record<string, any> = {
 function SelectingView({ openPicker }: {
   openPicker: (state: PickerState | null) => void;
 }) {
+  const online = useOnlineStatus();
   // BUG-282 (revised) — initial map center.
   // Two-stage resolution: (1) AsyncStorage cache for an instant first
   // frame, (2) fresh GPS fix that overrides the cache once it arrives.
@@ -3581,8 +3595,13 @@ function SelectingView({ openPicker }: {
     // Only the first time both endpoints exist — not on every coordinate change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!draft.pickup && !!draft.dropoff]);
-  const debouncedConfirmRide = useDebouncePress(() => { triggerHaptic('medium'); confirmRide(); });
+  const debouncedConfirmRide = useDebouncePress(() => {
+    if (!getOnlineStatus()) return;
+    triggerHaptic('medium');
+    void confirmRide();
+  });
   const insets = useSafeAreaInsets();
+  const topInset = online ? insets.top : 0;
   const waypointPoints = useMemo(
     () => draft.waypoints
       .filter((w): w is { address: string; location: NonNullable<typeof w.location> } => w.address !== '' && w.location !== null)
@@ -4041,7 +4060,7 @@ function SelectingView({ openPicker }: {
         accessibilityLabel={t('ride.center_on_me', { defaultValue: 'Centrar en mi ubicación' })}
         style={{
           position: 'absolute',
-          top: insets.top + 80 + 44 + 12,
+          top: topInset + 80 + 44 + 12,
           right: 12,
           width: 44, height: 44, borderRadius: 22,
           backgroundColor: mode === 'dark' ? tokens.bg.elev1 : 'rgba(255,255,255,0.95)',
@@ -4071,7 +4090,7 @@ function SelectingView({ openPicker }: {
           accessibilityLabel="Vehículos de prueba"
           style={({ pressed }) => ({
             position: 'absolute',
-            top: insets.top + 140,
+            top: topInset + 140,
             left: 12,
             width: 52,
             height: 52,
@@ -4097,7 +4116,7 @@ function SelectingView({ openPicker }: {
 
       {/* Floating top bar: [X] + compact address summary */}
       {!searchingField && (
-        <View style={{ position: 'absolute', top: insets.top + 8, left: 12, right: 12, zIndex: 10, flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+        <View style={{ position: 'absolute', top: topInset + 8, left: 12, right: 12, zIndex: 10, flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
           {/* Close button — 44px touch target. Sticky-serviceType fix:
               closing SelectingView discards the whole draft (start fresh) so a
               half-configured mensajería order can't leak into the next trip. */}
@@ -4207,7 +4226,7 @@ function SelectingView({ openPicker }: {
 
       {/* One-time hint: the drag starts with a long-press on the pin. */}
       {!searchingField && showDragHint && (
-        <View pointerEvents="none" style={{ position: 'absolute', top: insets.top + 8 + 100, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
+        <View pointerEvents="none" style={{ position: 'absolute', top: topInset + 8 + 100, left: 0, right: 0, alignItems: 'center', zIndex: 9 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(17,17,17,0.85)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 }}>
             <Ionicons name="hand-left-outline" size={14} color="#fff" />
             <Text variant="caption" style={{ color: '#fff', marginLeft: 6 }}>
@@ -4220,7 +4239,7 @@ function SelectingView({ openPicker }: {
       {/* Fullscreen search panel — opens when user taps an address input */}
       {searchingField && (
         <ScrollView
-          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: tokens.bg.paper, zIndex: 20, paddingTop: insets.top + 8 }}
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: tokens.bg.paper, zIndex: 20, paddingTop: topInset + 8 }}
           contentContainerStyle={{ paddingHorizontal: 16, flexGrow: 1 }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="none"
@@ -4882,7 +4901,11 @@ function SelectingView({ openPicker }: {
               onPayCash={() => handlePaymentMethodChange('cash')}
             />
           )}
-          {(ctaState.kind === 'no_price' || ctaState.kind === 'request') && error
+          {!online ? (
+            <Text variant="caption" color="secondary" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
+              {t('ride.request_offline')}
+            </Text>
+          ) : (ctaState.kind === 'no_price' || ctaState.kind === 'request') && error
             && !(walletShort && error === t('ride.wallet_short_msg', { defaultValue: 'No tienes saldo suficiente. Recarga o paga en efectivo.' })) ? (
             <Text variant="caption" color="error" style={{ marginTop: 8, textAlign: 'center' }} accessibilityLiveRegion="polite">
               {error}
@@ -4912,7 +4935,7 @@ function SelectingView({ openPicker }: {
             fullWidth
             onPress={debouncedConfirmRide}
             loading={isFareEstimating || validatingPromo}
-            disabled={ctaState.disabled}
+            disabled={!online || ctaState.disabled}
             style={{ marginTop: 8 }}
           />
         </View>
@@ -4927,6 +4950,7 @@ function SelectingView({ openPicker }: {
 
 function ReviewingView() {
   const { t } = useTranslation('rider');
+  const online = useOnlineStatus();
   const { shownAddress } = useShownAddress();
   const { isTablet } = useResponsive();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
@@ -4954,7 +4978,11 @@ function ReviewingView() {
   const insuranceEnabled = useFeatureFlag('trip_insurance_enabled');
   const preferencesEnabled = useFeatureFlag('ride_preferences_enabled');
   const { accounts: corporateAccounts } = useCorporateAccounts();
-  const debouncedConfirmRide = useDebouncePress(() => { triggerHaptic('medium'); confirmRide(); });
+  const debouncedConfirmRide = useDebouncePress(() => {
+    if (!getOnlineStatus()) return;
+    triggerHaptic('medium');
+    void confirmRide();
+  });
 
   // U1.2: Pre-select most-used service type from ride history
   const [recentRides, setRecentRides] = useState<{ service_type?: string }[]>([]);
@@ -5233,7 +5261,11 @@ function ReviewingView() {
       )}
 
       {/* Inline error banner with retry */}
-      {error && (
+      {!online ? (
+        <Text variant="caption" color="secondary" className="mb-3 text-center" accessibilityLiveRegion="polite">
+          {t('ride.request_offline')}
+        </Text>
+      ) : error && (
         <View className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 mb-4 flex-row items-center">
           <Ionicons name="alert-circle" size={20} color="#DC2626" />
           <Text variant="bodySmall" color="error" className="flex-1 ml-2">
@@ -5257,6 +5289,7 @@ function ReviewingView() {
         fullWidth
         onPress={debouncedConfirmRide}
         loading={isLoading || isFareEstimating || validatingPromo}
+        disabled={!online}
         className="mb-3"
       />
       <Button
@@ -6174,7 +6207,7 @@ function SearchingView() {
             </Text>
           </View>
 
-          {error && (
+          {error && (online || error !== getErrorMessage({ status: 0 })) && (
             <Text variant="bodySmall" color="error" className="mb-4 text-center">
               {error}
             </Text>
