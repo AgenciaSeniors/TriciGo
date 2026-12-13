@@ -63,6 +63,7 @@
     "apps/driver/src/hooks/useDriverPerformanceTrend.ts",
     "apps/driver/src/hooks/useDynamicOfflineMap.ts",
     "apps/driver/src/hooks/useFirstErrorReveal.ts",
+    "apps/driver/src/hooks/useFontGate.ts",
     "apps/driver/src/hooks/useMapboxReady.ts",
     "apps/driver/src/hooks/useNearbyDrivers.ts",
     "apps/driver/src/hooks/useNotifications.ts",
