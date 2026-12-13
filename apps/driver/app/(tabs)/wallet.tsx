@@ -715,8 +715,8 @@ export default function WalletScreen() {
               {/* ── Stats row ──────────────────────────────────────── */}
               <Animated.View style={[sectionStyle(2), { flexDirection: 'row', gap: 12, marginBottom: 24 }]}>
                 {[
-                  { label: t('wallet.total_earned', { defaultValue: 'Total ganado' }), value: totalEarned, icon: 'trending-up' as const, tint: '#22C55E' },
-                  { label: t('wallet.total_spent', { defaultValue: 'Total gastado' }), value: totalSpent, icon: 'trending-down' as const, tint: '#EF4444' },
+                  { label: t('wallet.total_earned', { defaultValue: 'Entró' }), value: totalEarned, icon: 'trending-up' as const, tint: '#22C55E' },
+                  { label: t('wallet.total_spent', { defaultValue: 'Salió' }), value: totalSpent, icon: 'trending-down' as const, tint: '#EF4444' },
                 ].map((stat) => (
                   <View
                     key={stat.label}

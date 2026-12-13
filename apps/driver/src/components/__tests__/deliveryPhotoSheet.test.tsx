@@ -9,7 +9,9 @@
 // for again, and each try counts towards the 5-per-10-minutes lock.
 // ============================================================
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as ImagePicker from 'expo-image-picker';
+import Toast from 'react-native-toast-message';
 import { act, useState } from 'react';
 import { getButton, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -79,5 +81,90 @@ describe('delivery photo sheet', () => {
 
     expect(queryAllButtons(TAKE_PHOTO())).toHaveLength(1);
     expect(() => getField(OTP_FIELD)).toThrow();
+  });
+});
+
+// TG-9 (11/12): the ride moved on while the driver had the photo step open (support advanced it,
+// the passenger canceled it). upload-delivery-photo answers 409 wrong_ride_status, and the sheet
+// said "Error al subir la foto. Intenta de nuevo." for a retry that could never work.
+describe('delivery photo sheet, when the server refuses the photo', () => {
+  const CONFIRM = () => tr('trip.confirm_pickup_photo', { ns: 'driver' });
+  const toasts = () => vi.mocked(Toast.show).mock.calls.map(([o]) => String((o as { text1?: string }).text1 ?? ''));
+  let rideChanged: ReturnType<typeof vi.fn<() => void>>;
+
+  function PickupSheet() {
+    return <DeliveryPhotoSheet rideId="ride-1" phase="pickup" onPhotoUploaded={() => {}} onRideChanged={rideChanged} />;
+  }
+
+  async function takeAndConfirm() {
+    vi.mocked(ImagePicker.launchCameraAsync).mockResolvedValueOnce({
+      canceled: false,
+      assets: [{ uri: 'file:///photo.jpg', width: 100, height: 100 }],
+    } as never);
+    await press(getButton(TAKE_PHOTO()));
+    await waitFor(() => expect(queryAllButtons(CONFIRM())).toHaveLength(1), 2000);
+    await press(getButton(CONFIRM()));
+    await waitFor(() => expect(backend.calls('upload-delivery-photo')).toHaveLength(1), 2000);
+  }
+
+  beforeEach(() => {
+    rideChanged = vi.fn<() => void>();
+  });
+
+  it('a ride that left the step says so, offers no retry and asks for the trip again', async () => {
+    backend.onFunction('upload-delivery-photo', () => json({ error: 'wrong_ride_status' }, { status: 409 }));
+    await renderScreen(PickupSheet);
+
+    await takeAndConfirm();
+
+    await waitFor(() => expect(screenText()).toContain(tr('trip.delivery_photo_step_changed', { ns: 'driver' })), 2000);
+    expect(toasts()).not.toContain(tr('trip.delivery_photo_upload_failed', { ns: 'driver' }));
+    expect(queryAllButtons(TAKE_PHOTO())).toHaveLength(0);
+    expect(queryAllButtons(CONFIRM())).toHaveLength(0);
+    expect(rideChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("a ride that is no longer this driver's says so and asks for the trip again", async () => {
+    backend.onFunction('upload-delivery-photo', () => json({ error: 'forbidden_not_ride_driver' }, { status: 403 }));
+    await renderScreen(PickupSheet);
+
+    await takeAndConfirm();
+
+    await waitFor(() => expect(screenText()).toContain(tr('trip.delivery_photo_not_yours', { ns: 'driver' })), 2000);
+    expect(queryAllButtons(TAKE_PHOTO())).toHaveLength(0);
+    expect(rideChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('a photo the server cannot use asks for another one', async () => {
+    backend.onFunction('upload-delivery-photo', () => json({ error: 'file_too_large' }, { status: 413 }));
+    await renderScreen(PickupSheet);
+
+    await takeAndConfirm();
+
+    await waitFor(() => expect(toasts()).toContain(tr('trip.delivery_photo_retake', { ns: 'driver' })), 2000);
+    expect(queryAllButtons(TAKE_PHOTO())).toHaveLength(1);
+    expect(rideChanged).not.toHaveBeenCalled();
+  });
+
+  it('a server that cannot record it now keeps the photo, to try again in one tap', async () => {
+    backend.onFunction('upload-delivery-photo', () => json({ error: 'temporarily_unavailable' }, { status: 503 }));
+    await renderScreen(PickupSheet);
+
+    await takeAndConfirm();
+
+    await waitFor(() => expect(toasts()).toContain(tr('trip.delivery_photo_try_later', { ns: 'driver' })), 2000);
+    expect(queryAllButtons(CONFIRM())).toHaveLength(1);
+    expect(rideChanged).not.toHaveBeenCalled();
+  });
+
+  it("any other failure keeps today's message", async () => {
+    backend.onFunction('upload-delivery-photo', () => json({ error: 'upload_failed' }, { status: 500 }));
+    await renderScreen(PickupSheet);
+
+    await takeAndConfirm();
+
+    await waitFor(() => expect(toasts()).toContain(tr('trip.delivery_photo_upload_failed', { ns: 'driver' })), 2000);
+    expect(queryAllButtons(TAKE_PHOTO())).toHaveLength(1);
+    expect(rideChanged).not.toHaveBeenCalled();
   });
 });

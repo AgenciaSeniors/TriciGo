@@ -23,8 +23,7 @@
  *
  * Behavior preserved verbatim:
  *   - All AsyncStorage keys + persistence logic unchanged.
- *   - Notification category sub-toggles still use the smaller (scale
- *     0.85) switch + tertiary icon styling for visual hierarchy.
+ *   - Notification category switches use the same size as the settings rows.
  *   - Auto-accept eligibility check + Switch wiring identical.
  *   - SMS preference Switch wiring identical.
  *   - Delete-account flow: DeleteAccountSheet, the same on iOS and Android.
@@ -32,7 +31,8 @@
  * Microcopy unification stays out of scope; PR-B3 owns it.
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Pressable, Switch, Alert, useColorScheme, Platform, AppState, Linking } from 'react-native';
+import { View, Pressable, Alert, useColorScheme, Platform, AppState, Linking } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
@@ -108,12 +108,6 @@ const MAX_DISTANCE_OPTIONS: (number | null)[] = [null, 1, 2, 3, 5];
  * by 00524 and the in-place patches after it). Change both together.
  */
 const LONG_TRIP_KM = 10;
-
-// Switch trackColor reused everywhere — extract once.
-const SWITCH_TRACK = {
-  false: midnightEmber.screen.line.default,
-  true: midnightEmber.accent[500],
-};
 
 export default function DriverSettingsScreen() {
   const { t } = useTranslation('common');
@@ -489,15 +483,7 @@ export default function DriverSettingsScreen() {
               subtitle={t('profile.voice_guidance_desc', {
                 defaultValue: 'Indicaciones habladas durante la navegación',
               })}
-              right={
-                <Switch
-                  value={voiceGuidanceEnabled}
-                  onValueChange={setVoiceGuidanceEnabled}
-                  trackColor={SWITCH_TRACK}
-                  accessibilityLabel={t('profile.voice_guidance', { defaultValue: 'Guía por voz' })}
-                  accessibilityState={{ checked: voiceGuidanceEnabled }}
-                />
-              }
+              toggle={{ value: voiceGuidanceEnabled, onValueChange: setVoiceGuidanceEnabled }}
             />
           </Card>
 
@@ -507,14 +493,7 @@ export default function DriverSettingsScreen() {
               icon="notifications-outline"
               title={t('profile.notifications_toggle')}
               subtitle={phonePermission.blocked ? t('profile.notif_phone_off') : undefined}
-              right={
-                <Switch
-                  value={notificationsOn}
-                  onValueChange={handleNotificationSwitch}
-                  trackColor={SWITCH_TRACK}
-                  accessibilityLabel={t('profile.notifications_toggle')}
-                />
-              }
+              toggle={{ value: notificationsOn, onValueChange: handleNotificationSwitch }}
             />
             {phonePermission.blocked && (
               <View style={{ marginTop: 12 }}>
@@ -566,7 +545,6 @@ export default function DriverSettingsScreen() {
                     <Switch
                       value={categoryPrefs[cat.key] !== false}
                       onValueChange={(v) => handleCategoryToggle(cat.key, v)}
-                      trackColor={SWITCH_TRACK}
                       accessibilityLabel={t(cat.labelKey)}
                     />
                   </View>
@@ -588,21 +566,7 @@ export default function DriverSettingsScreen() {
                 subtitle={t('profile.marketing_settings_subtitle', {
                   defaultValue: 'Promociones y avisos de TriciGo fuera de la app',
                 })}
-                right={
-                  <Switch
-                    value={marketingEnabled}
-                    disabled={marketingLoading}
-                    onValueChange={handleMarketingToggle}
-                    trackColor={SWITCH_TRACK}
-                    accessibilityLabel={t('profile.marketing_settings_title', {
-                      defaultValue: 'Novedades por WhatsApp, SMS y correo',
-                    })}
-                    accessibilityState={{
-                      checked: marketingEnabled,
-                      disabled: marketingLoading,
-                    }}
-                  />
-                }
+                toggle={{ value: marketingEnabled, onValueChange: handleMarketingToggle, disabled: marketingLoading }}
               />
             </Card>
           )}
@@ -675,16 +639,7 @@ export default function DriverSettingsScreen() {
                 km: LONG_TRIP_KM,
                 defaultValue: 'Si lo apagas, no vas a recibir viajes de más de {{km}} km',
               })}
-              right={
-                <Switch
-                  value={acceptsLongTrips}
-                  disabled={prefsSaving}
-                  onValueChange={handleLongTripsToggle}
-                  trackColor={SWITCH_TRACK}
-                  accessibilityLabel={t('profile.accepts_long_trips', { defaultValue: 'Aceptar viajes largos' })}
-                  accessibilityState={{ checked: acceptsLongTrips, disabled: prefsSaving }}
-                />
-              }
+              toggle={{ value: acceptsLongTrips, onValueChange: handleLongTripsToggle, disabled: prefsSaving }}
             />
           </Card>
 
@@ -696,21 +651,7 @@ export default function DriverSettingsScreen() {
               // The only SMS a driver can get is "El pasajero cancelo el viaje"
               // (notify_ride_status_sms): the shared rider text promised more.
               subtitle={t('profile.notif_sms_desc_driver')}
-              right={
-                <Switch
-                  value={smsEnabled}
-                  disabled={smsLoading}
-                  onValueChange={handleSmsToggle}
-                  trackColor={SWITCH_TRACK}
-                  accessibilityLabel={t('profile.notif_sms')}
-                  // V3 — same as auto-accept above: mirror loading/disabled
-                  // visual state in the a11y tree.
-                  accessibilityState={{
-                    checked: smsEnabled,
-                    disabled: smsLoading,
-                  }}
-                />
-              }
+              toggle={{ value: smsEnabled, onValueChange: handleSmsToggle, disabled: smsLoading }}
             />
           </Card>
         </SettingsGroup>

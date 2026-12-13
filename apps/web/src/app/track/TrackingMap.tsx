@@ -41,6 +41,12 @@ export interface TrackingMapProps {
    * pickup→dropoff path even if the driver takes a different street.
    */
   rideStatus?: string | null;
+  /**
+   * The line the driver really drove (an ended ride's GPS trail, already cut and
+   * framed by buildRideDetailRoute). With two points or more it is drawn instead
+   * of the planned route; without, the map asks for the planned route as before.
+   */
+  trail?: ReadonlyArray<{ latitude: number; longitude: number }> | null;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -134,6 +140,7 @@ export default function TrackingMap({
   nearbyVehicles,
   waypoints,
   rideStatus,
+  trail,
   className,
   style: styleProp,
 }: TrackingMapProps) {
@@ -379,9 +386,27 @@ export default function TrackingMap({
   // effect below takes over and the static effect is a no-op.
   const isLivePhase = rideStatus === 'in_progress' || rideStatus === 'arrived_at_destination';
 
+  // The real trail, when there is one to draw (two finite points at least).
+  const drivenTrail = (trail ?? []).filter(
+    (p) => Number.isFinite(p.latitude) && Number.isFinite(p.longitude),
+  );
+  const hasTrail = drivenTrail.length >= 2;
+  const trailKey = hasTrail ? drivenTrail.map((p) => `${p.latitude},${p.longitude}`).join('|') : '';
+
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
     if (isLivePhase) return; // live effect handles the polyline now
+
+    // An ended ride with its GPS trail: draw what was driven, not a planned route.
+    if (hasTrail) {
+      currentRouteRef.current = drivenTrail.map((p) => ({ latitude: p.latitude, longitude: p.longitude }));
+      appearanceRef.current?.setSourceData('route', {
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'LineString', coordinates: drivenTrail.map((p) => [p.longitude, p.latitude] as [number, number]) },
+      });
+      return;
+    }
 
     let cancelled = false;
 
@@ -437,7 +462,8 @@ export default function TrackingMap({
     })();
 
     return () => { cancelled = true; };
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase, trailKey]);
 
   /* ── BUG-279-web: LIVE route during in_progress/arrived_at_destination ──
      Refetches OSRM whenever the driver deviates >50 m from the cached
@@ -649,7 +675,7 @@ export default function TrackingMap({
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    const rideKey = `${pickupLat},${pickupLng}|${dropoffLat},${dropoffLng}`;
+    const rideKey = `${pickupLat},${pickupLng}|${dropoffLat},${dropoffLng}|${trailKey}`;
     if (hasFittedRef.current && rideKey === lastFitRideKeyRef.current) return;
 
     try {
@@ -664,6 +690,7 @@ export default function TrackingMap({
           bounds.extend([w.longitude, w.latitude]);
         }
       }
+      for (const p of drivenTrail) bounds.extend([p.longitude, p.latitude]);
       map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 800 });
       hasFittedRef.current = true;
       lastFitRideKeyRef.current = rideKey;
@@ -671,7 +698,7 @@ export default function TrackingMap({
       console.error('[TrackingMap] fitBounds failed:', err);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey]);
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, trailKey]);
 
   // ── Nearby vehicle markers (green dots during search) ──
   // NOTE: this hook MUST stay above the early `if (!hasValidCoords) return` below.

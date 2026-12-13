@@ -36,9 +36,10 @@
 // URL is recorded by record_delivery_photo (00720), which checks the driver, the
 // delivery and the step again with the ride locked, in the same transaction as
 // the write: a ride completed or canceled while the file was uploading is seen
-// there and keeps its proof. A refused upload's file is removed. Until 00720 is
-// applied the RPC does not exist (PGRST202) and the function writes the URL as
-// before, logging it.
+// there and keeps its proof. A refused upload's file is removed. Without the RPC
+// (PGRST202: 00720 not applied, or PostgREST has not seen it yet) nothing is
+// recorded: 503 temporarily_unavailable, and the driver can try again. So 00720
+// goes first and this function after it.
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
@@ -209,18 +210,17 @@ Deno.serve(async (req: Request) => {
       p_url: publicUrl,
       p_user_id: user.id,
     });
-    if (rpcErr && rpcErr.code === 'PGRST202') {
-      // 00720 not applied yet: the write of before, without the lock.
-      console.warn('[upload-delivery-photo] record_delivery_photo is missing (apply 00720): writing the URL directly');
-      const column = phase === 'pickup' ? 'pickup_photo_url' : 'delivery_photo_url';
-      const { error: updErr } = await admin
-        .from('delivery_details')
-        .update({ [column]: publicUrl })
-        .eq('ride_id', rideId);
-      if (updErr) {
-        throw new Error(`update_failed: ${updErr.message}`);
+    const removeUpload = async () => {
+      const { error: rmErr } = await admin.storage.from('delivery-photos').remove([storagePath]);
+      if (rmErr) {
+        console.error('[upload-delivery-photo] could not remove a refused upload:', storagePath, rmErr.message);
       }
-      return jsonResponse(req, { ok: true, publicUrl }, 200);
+    };
+    if (rpcErr && rpcErr.code === 'PGRST202') {
+      // Writing the URL without the lock could replace the proof of a delivery that just ended.
+      console.error('[upload-delivery-photo] record_delivery_photo is missing (apply 00720): photo not recorded');
+      await removeUpload();
+      return jsonResponse(req, { error: 'temporarily_unavailable' }, 503);
     }
     if (rpcErr) {
       throw new Error(`record_failed: ${rpcErr.message}`);
@@ -228,10 +228,7 @@ Deno.serve(async (req: Request) => {
     if (outcome !== 'ok') {
       // Refused after the upload: the ride changed while the file was uploading.
       // The file is not the proof of anything, so it goes.
-      const { error: rmErr } = await admin.storage.from('delivery-photos').remove([storagePath]);
-      if (rmErr) {
-        console.error('[upload-delivery-photo] could not remove a refused upload:', storagePath, rmErr.message);
-      }
+      await removeUpload();
       const status = REFUSAL_STATUS[String(outcome)] ?? 500;
       return jsonResponse(req, { error: status === 500 ? 'upload_failed' : String(outcome) }, status);
     }

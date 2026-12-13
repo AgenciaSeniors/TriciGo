@@ -11,7 +11,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { getOnlineStatus } from '@tricigo/api';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { paymentService } from '@tricigo/api/services/payment';
+import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
 import {
   formatTriciCoin,
   formatTriciCoinNumber,
@@ -47,7 +47,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
 import { colors, darkColors } from '@tricigo/theme';
-import { Platform, useColorScheme, Linking, AppState } from 'react-native';
+import { Platform, useColorScheme, Linking, AppState, Alert } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
@@ -149,6 +149,8 @@ function WebWalletScreen() {
     anchorUsdCents: null,
   });
   const [accountId, setAccountId] = useState<string | null>(null);
+  const [balanceRead, setBalanceRead] = useState(false);
+  const noGiftBalance = balanceRead && balance.available <= 0;
   const [transactions, setTransactions] = useState<TransactionWithAmount[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<TxnFilter>('all');
@@ -199,6 +201,7 @@ function WebWalletScreen() {
         exchangeRateService.getUsdCupRate().catch(() => null),
       ]);
       setBalance(balanceData);
+      setBalanceRead(true);
       setAccountId(account?.id ?? null);
       if (rate) setExchangeRate(rate);
 
@@ -491,7 +494,7 @@ function WebWalletScreen() {
               <EmptyState
                 icon="receipt-outline"
                 title={t('wallet.no_transactions', { defaultValue: 'No hay movimientos aún' })}
-                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Compra TriciCoin o pide un viaje para ver movimientos aquí.' })}
+                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Aquí verás tus recargas, regalos y viajes pagados con TriciCoin. Los viajes en efectivo no aparecen aquí.' })}
                 action={{
                   label: t('wallet.request_ride_cta', { defaultValue: 'Pide tu primer viaje' }),
                   onPress: () => router.push('/(tabs)'),
@@ -617,10 +620,16 @@ function WebWalletScreen() {
               title={t('wallet.gift', { defaultValue: 'Regalar' })}
               size="lg"
               fullWidth
+              disabled={noGiftBalance}
               onPress={() => router.push('/wallet/gift')}
               variant="primary"
               className="mt-3"
             />
+            {noGiftBalance && (
+              <Text variant="bodySmall" color="secondary" className="mt-2">
+                {t('wallet.gift_requires_balance', { defaultValue: 'Recarga TriciCoin para regalar.' })}
+              </Text>
+            )}
           </View>
 
         </View>
@@ -695,6 +704,7 @@ function NativeWalletScreen() {
   // empty history: the balance is the last one read on this phone (`cached`) or
   // "—" (`unknown`), and the history says it could not be loaded.
   const [balanceKind, setBalanceKind] = useState<'unknown' | 'cached' | 'live'>('unknown');
+  const noGiftBalance = balanceKind !== 'unknown' && balance.available <= 0;
   const [movementsRead, setMovementsRead] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -1162,7 +1172,13 @@ function NativeWalletScreen() {
       }
     } catch (err) {
       logger.error('netopia_recharge_failed', { error: String(err) });
-      Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      // A card paid from Cuba: the function's own text is English, and a toast shows one line,
+      // so the reason and where a relative can pay go in a dialog.
+      if (isCardRegionRefusal(err)) {
+        Alert.alert(t('wallet.recharge_failed'), t('wallet.recharge_error_region'));
+      } else {
+        Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      }
     } finally {
       setPreparingPayment(false);
       setRechargeSubmitting(false);
@@ -1585,9 +1601,11 @@ function NativeWalletScreen() {
 
                   <Pressable
                     onPress={() => router.push('/wallet/gift')}
+                    disabled={noGiftBalance}
                     accessibilityRole="button"
+                    accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={{ width: quickActionHalf }}
+                    style={{ width: quickActionHalf, opacity: noGiftBalance ? 0.45 : 1 }}
                     android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                   >
                     {({ pressed }) => (
@@ -1613,6 +1631,11 @@ function NativeWalletScreen() {
                     )}
                   </Pressable>
                 </View>
+                {noGiftBalance && (
+                  <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginTop: 8 }}>
+                    {t('wallet.gift_requires_balance', { defaultValue: 'Recarga TriciCoin para regalar.' })}
+                  </Text>
+                )}
               </View>
 
               {/* BUG-280 — "Este mes" now hides when there are no rides this month
@@ -1785,7 +1808,7 @@ function NativeWalletScreen() {
               <EmptyState
                 icon="wallet-outline"
                 title={t('wallet.no_transactions')}
-                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Compra TriciCoin o pide un viaje para ver movimientos aquí.' })}
+                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Aquí verás tus recargas, regalos y viajes pagados con TriciCoin. Los viajes en efectivo no aparecen aquí.' })}
                 action={{
                   label: t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' }),
                   onPress: () => { triggerHaptic('light'); setRechargeSheetVisible(true); },
@@ -1888,6 +1911,21 @@ function NativeWalletScreen() {
                 defaultValue: 'Pagas con tarjeta de forma segura sin salir de la app.',
               })}
             </Text>
+            {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
+                "Pagar con tarjeta", not after it. */}
+            <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309', marginTop: 6 }}>
+              {t('wallet.recharge_cuba_notice')}
+            </Text>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => { void Linking.openURL('https://tricigo.com/recargar'); }}
+              hitSlop={8}
+              style={{ marginTop: 4, alignSelf: 'flex-start' }}
+            >
+              <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309', fontWeight: '700', textDecorationLine: 'underline' }}>
+                {t('wallet.recharge_cuba_link')}
+              </Text>
+            </Pressable>
           </View>
           {/* Apple Guideline 3.1.1 defense: explicit disclaimer that wallet
               credit redeems only for physical transportation services. This

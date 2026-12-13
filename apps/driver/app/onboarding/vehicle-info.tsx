@@ -19,7 +19,7 @@ import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
-import { OnboardingSwitch } from '@/components/onboarding/OnboardingSwitch';
+import { Switch } from '@tricigo/ui/Switch';
 import { isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
 import { PlateField, plateErrorText } from '@/components/vehicle/PlateField';
 import { canHaveNoPlate, isPlateAcceptable, plateFormState, platePayload } from '@/lib/vehiclePlate';
@@ -437,7 +437,7 @@ export default function VehicleInfoScreen() {
                           </Text>
                         </View>
                       </View>
-                      <OnboardingSwitch
+                      <Switch
                         value={acceptsCargo}
                         onValueChange={setAcceptsCargo}
                         accessibilityLabel={t('onboarding.accepts_deliveries')}

@@ -155,7 +155,7 @@ export function VehicleFields({
           label={t('onboarding.vehicle_make', { defaultValue: 'Marca' })}
           value={value.make}
           onChangeText={(make) => onChange({ make })}
-          placeholder="Custom"
+          placeholder={t('onboarding.vehicle_make_placeholder')}
           variant="light"
         />
         <FieldError message={errors.make} />

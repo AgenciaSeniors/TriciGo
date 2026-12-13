@@ -13,9 +13,9 @@
 // chat's message hook is replaced (realtime channels need a socket).
 // ============================================================
 
-import type { ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -345,6 +345,30 @@ describe('web blocked users page', () => {
   const LUIS = { blocked_id: '66666666-7777-4888-9999-000000000000', full_name: 'Luis Gómez', avatar_url: null, reason: null, created_at: '2026-11-29T10:00:00Z' };
   const UNBLOCK = tr('block.unblock');
 
+  it.each([0, 1])('R2: a stale successful read followed by the current failure offers retry (stale read %s)', async (staleIndex) => {
+    const finish: Array<(response: Response) => void> = [];
+    backend.onPath('/rest/v1/rpc/get_blocked_users', () => new Promise<Response>((resolve) => { finish.push(resolve); }));
+    await renderScreen(BlockedUsersPage);
+    await waitFor(() => expect(finish).toHaveLength(1));
+    // Cover a stale initial load and a stale focus refresh.
+    for (let i = 0; i <= staleIndex; i++) {
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      await waitFor(() => expect(finish).toHaveLength(i + 2));
+    }
+    await act(async () => {
+      for (let i = 0; i <= staleIndex; i++) finish[i]!(json([ANA]));
+    });
+    await flush();
+    await act(async () => { finish[staleIndex + 1]!(json({ message: 'Read unavailable' }, { status: 503 })); });
+    await flush();
+    expect(screenText()).toContain(tr('blocked_users.load_error', { ns: 'web' }));
+    expect(getButton(tr('blocked_users.retry', { ns: 'web' }))).toBeTruthy();
+    expect(screenText()).not.toContain(ANA.full_name);
+    backend.onPath('/rest/v1/rpc/get_blocked_users', () => json([ANA]));
+    await press(getButton(tr('blocked_users.retry', { ns: 'web' })));
+    await waitFor(() => expect(screenText()).toContain(ANA.full_name));
+  });
+
   it('lists the blocked people and unblocks one after asking', async () => {
     backend.onPath('/rest/v1/rpc/get_blocked_users', () => json([ANA, LUIS]));
     backend.onPath('/rest/v1/rpc/unblock_user', () => new Response(null, { status: 204 }));
@@ -410,5 +434,69 @@ describe('web blocked users page', () => {
     await waitFor(() => {
       if (!screenText().includes('Ana López')) throw new Error('list not shown after retry');
     });
+  });
+
+  // TG-18 (reserve P2 of #1392): someone blocked in another tab or on the phone
+  // showed "No bloqueaste a nadie" until a reload.
+  const comeBack = (event: 'focus' | 'visibilitychange') =>
+    act(async () => {
+      if (event === 'focus') window.dispatchEvent(new Event('focus'));
+      else document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+  it.each(['focus', 'visibilitychange'] as const)('reads the list again on %s', async (event) => {
+    let list: unknown[] = [];
+    backend.onPath('/rest/v1/rpc/get_blocked_users', () => json(list));
+    await renderScreen(BlockedUsersPage);
+    await waitFor(() => {
+      if (!screenText().includes(tr('block.no_blocked'))) throw new Error('no empty state yet');
+    });
+    list = [ANA];
+    await comeBack(event);
+    await waitFor(() => {
+      if (!screenText().includes('Ana López')) throw new Error('not read again');
+    });
+    expect(screenText()).not.toContain(tr('block.no_blocked'));
+  });
+
+  it('a failed read on coming back keeps the list, with no error', async () => {
+    let fail = false;
+    backend.onPath('/rest/v1/rpc/get_blocked_users', () => (fail ? json({ message: 'boom' }, { status: 500 }) : json([ANA])));
+    await renderScreen(BlockedUsersPage);
+    await waitFor(() => getButton(`${UNBLOCK}: Ana López`));
+    fail = true;
+    const before = posts('/rest/v1/rpc/get_blocked_users').length;
+    await comeBack('focus');
+    await waitFor(() => {
+      if (posts('/rest/v1/rpc/get_blocked_users').length === before) throw new Error('not read again');
+    });
+    expect(screenText()).toContain('Ana López');
+    expect(screenText()).not.toContain(tr('blocked_users.load_error', { ns: 'web' }));
+  });
+
+  it('a read that answers after an unblock does not bring the person back, and the focus stays on the title', async () => {
+    let answer: ((r: Response) => void) | null = null;
+    let calls = 0;
+    backend.onPath('/rest/v1/rpc/get_blocked_users', () => {
+      calls += 1;
+      return calls === 1 ? json([ANA, LUIS]) : new Promise<Response>((resolve) => { answer = resolve; });
+    });
+    backend.onPath('/rest/v1/rpc/unblock_user', () => new Response(null, { status: 204 }));
+    await renderScreen(BlockedUsersPage);
+    await waitFor(() => getButton(`${UNBLOCK}: Ana López`));
+    // Not awaited inside act: the read stays unanswered until the test says so.
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => {
+      if (!answer) throw new Error('second read not sent yet');
+    });
+    await press(getButton(`${UNBLOCK}: Ana López`));
+    await waitFor(() => {
+      if (screenText().includes('Ana López')) throw new Error('still listed');
+    });
+    expect(document.activeElement?.tagName).toBe('H1');
+    await act(async () => { answer!(json([ANA, LUIS])); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screenText()).not.toContain('Ana López');
+    expect(document.activeElement?.tagName).toBe('H1');
   });
 });

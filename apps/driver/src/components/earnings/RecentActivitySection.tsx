@@ -167,7 +167,7 @@ export function RecentActivitySection({
                       variant="badge"
                       style={{ color: midnightEmber.screen.text.secondary }}
                     >
-                      {new Date(tx.created_at).toLocaleDateString('es', { timeZone: cubaTimeZone(tx.created_at) })}
+                      {new Date(tx.created_at).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: cubaTimeZone(tx.created_at) })}
                     </Text>
                   </View>
                   <Text

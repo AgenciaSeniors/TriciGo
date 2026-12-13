@@ -31,7 +31,6 @@ import type { User, DriverProfile } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useDriverStore } from '@/stores/driver.store';
-import { SWITCH_OFF_THUMB } from '@/components/onboarding/OnboardingSwitch';
 import PersonalInfoScreen from '../../../app/onboarding/personal-info';
 import VehicleInfoScreen from '../../../app/onboarding/vehicle-info';
 import PendingScreen from '../../../app/onboarding/pending';
@@ -237,12 +236,12 @@ describe('personal info: texts and the criminal-record switch', () => {
     const thumb = () => input.parentElement!.children[1] as HTMLElement;
 
     expect(input.checked).toBe(false);
-    expect(thumb().style.backgroundColor).toBe(rgb(SWITCH_OFF_THUMB));
+    expect(thumb().style.backgroundColor).toBe('rgb(82, 82, 82)');
 
     await press(input);
 
     expect(input.checked).toBe(true);
-    expect(thumb().style.backgroundColor).not.toBe(rgb(SWITCH_OFF_THUMB));
+    expect(thumb().style.backgroundColor).not.toBe('rgb(82, 82, 82)');
   });
 });
 

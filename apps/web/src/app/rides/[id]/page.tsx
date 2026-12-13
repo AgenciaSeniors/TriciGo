@@ -4,9 +4,10 @@ import { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, getSupabaseClient, notificationService, deliveryService, disputeService, lostItemService, useFeatureFlag } from '@tricigo/api';
+import { rideService, getSupabaseClient, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
+import type { RideReceiptErrorReason } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc } from '@tricigo/utils';
+import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, type DetailPoint } from '@tricigo/utils';
 import type { RideWithDriver, RideSplit, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { RateDriverCard } from '@/components/RateDriverCard';
@@ -100,6 +101,7 @@ export default function RideDetailPage() {
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [receiptEmailed, setReceiptEmailed] = useState(false);
+  const [receiptEmailError, setReceiptEmailError] = useState<RideReceiptErrorReason | null>(null);
 
   // ── Cargo/delivery details (only for ride_mode='cargo') ──
   const [cargo, setCargo] = useState<CargoDetails | null>(null);
@@ -110,6 +112,11 @@ export default function RideDetailPage() {
   // ── Pricing snapshot (base/per-km/per-min) for the CUP fare breakdown,
   //    parity con el desglose del detalle móvil (rideService.getPricingSnapshot). ──
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
+
+  // ── The line the driver really drove, for an ended ride (TG-18, point 9, like
+  //    the app's detail: TG-82). Null without a usable trail: the map draws the
+  //    planned route as before. ──
+  const [trail, setTrail] = useState<{ rideId: string; points: DetailPoint[] | null } | null>(null);
 
   // ── Dispute + lost-item status for completed/disputed rides ──
   const [dispute, setDispute] = useState<RideDispute | null>(null);
@@ -177,6 +184,21 @@ export default function RideDetailPage() {
       .catch(() => { /* non-critical */ });
   }, [ride?.is_split, ride?.id]);
 
+  // The GPS trail of an ended ride (rl_select, 00703: the rider reads the points
+  // of the ride's current driver). Optional: a failed read keeps the planned route.
+  useEffect(() => {
+    setTrail(null);
+    if (!ride || ride.id !== rideId || !['completed', 'canceled', 'disputed'].includes(ride.status)) return;
+    let cancelled = false;
+    locationService.getRideLocationEvents(ride.id)
+      .then((events) => {
+        if (!cancelled) setTrail({ rideId: ride.id, points: buildRideDetailRoute(ride.pickup_location, ride.dropoff_location, events) });
+      })
+      .catch(() => { /* non-critical: the map keeps the planned route */ });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rideId, ride?.id, ride?.status]);
+
   // Fetch the pricing snapshot for the per-km/per-min CUP breakdown.
   useEffect(() => {
     if (!ride) { setPricing(null); return; }
@@ -239,11 +261,13 @@ export default function RideDetailPage() {
   const handleEmailReceipt = async () => {
     if (!userId || !rideId || sendingEmail) return;
     setSendingEmail(true);
+    setReceiptEmailError(null);
     try {
-      await notificationService.sendRideReceipt(rideId, userId);
+      await notificationService.sendRideReceipt(rideId);
       setReceiptEmailed(true);
-    } catch {
-      alert(t('web:track.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' }));
+    } catch (err) {
+      // TG-3: "Enviado" only when the receipt went out; otherwise say why, next to the button.
+      setReceiptEmailError(rideReceiptErrorReason(err));
     } finally {
       setSendingEmail(false);
     }
@@ -376,6 +400,7 @@ export default function RideDetailPage() {
                       dropoffLng={dLng}
                       vehicleType={ride.vehicle_type ?? undefined}
                       rideStatus={ride.status}
+                      trail={trail?.rideId === ride.id && ride.id === rideId ? trail.points : null}
                       style={{ width: '100%', height: '100%', borderRadius: 0 }}
                     />
                   </div>
@@ -729,6 +754,15 @@ export default function RideDetailPage() {
                           : t('web:track.receipt_email', { defaultValue: 'Enviar por email' })}
                     </button>
                   </div>
+{receiptEmailError && (
+                    <p role="alert" data-testid="receipt-email-error" style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: 'var(--error)' }}>
+                      {receiptEmailError === 'no_proven_email'
+                        ? t('web:track.receipt_email_no_proven', { defaultValue: 'Confirma tu correo para recibir el recibo.' })
+                        : receiptEmailError === 'rate_limited'
+                          ? t('web:track.receipt_email_rate_limited', { defaultValue: 'Ya pediste varios recibos. Espera un rato y vuelve a intentarlo.' })
+                          : t('web:track.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' })}
+                    </p>
+                  )}
                 </div>
               )}
 
