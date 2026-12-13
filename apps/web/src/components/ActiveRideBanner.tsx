@@ -17,10 +17,10 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { rideService, useGuestRidesEnabled } from '@tricigo/api';
+import { rideService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride } from '@tricigo/types';
-import { startActiveRidePoller, startActiveRidesPoller, type PollerWakeSignals } from '@tricigo/utils/activeRidePoller';
+import { startActiveRidesPoller, type PollerWakeSignals } from '@tricigo/utils/activeRidePoller';
 import { useAuth } from '@/app/providers';
 import { useRiderLocationSharing } from '@/hooks/useRiderLocationSharing';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -65,7 +65,6 @@ export function ActiveRideBanner() {
   const { user } = useAuth();
   const pathname = usePathname() ?? '';
   const userId = user?.id ?? null;
-  const guestRidesEnabled = useGuestRidesEnabled();
   const [rides, setRides] = useState<Ride[]>([]);
 
   useEffect(() => {
@@ -73,35 +72,31 @@ export function ActiveRideBanner() {
       setRides([]);
       return;
     }
-    if (guestRidesEnabled) {
-      return startActiveRidesPoller<Ride>({
-        fetchActiveRides: () => rideService.getActiveRides(userId),
-        onChange: (active) => {
-          setRides(active);
-          for (const ride of active) {
-            if (ride.status === 'searching') void rideService.touchSearchingRide(ride.id);
+    return startActiveRidesPoller<Ride>({
+      fetchActiveRides: () => rideService.getActiveRides(userId),
+      onChange: (active) => {
+        setRides(active);
+        for (const ride of active) {
+          if (ride.status === 'searching' && pathname !== '/track/' + ride.id) {
+            void rideService.touchSearchingRide(ride.id);
           }
-        },
-        signals: browserSignals,
-      });
-    }
-    return startActiveRidePoller<Ride>({
-      fetchActiveRide: () => rideService.getActiveRide(userId),
-      onChange: (ride) => setRides(ride ? [ride] : []),
+        }
+      },
       signals: browserSignals,
     });
-  }, [userId, pathname, guestRidesEnabled]);
+  }, [userId, pathname]);
 
-  const ownRide = guestRidesEnabled && pathname.startsWith('/track/')
-    ? rides.find((ride) => ride.customer_id === userId && ride.requester_rides_along !== false) : undefined;
+  const ownRide = pathname.startsWith('/track/')
+    ? rides.find((ride) => ride.customer_id === userId && ride.requester_rides_along !== false
+      && pathname !== '/track/' + ride.id) : undefined;
   useRiderLocationSharing(ownRide?.id, ownRide?.status, userId);
 
   if (!userId || HIDDEN_ON.some((p) => pathname === p || pathname.startsWith(p + '/'))) return null;
-  const visible = rides.filter((ride) => ride.customer_id === userId
-    && (guestRidesEnabled ? pathname !== '/track/' + ride.id && pathname !== '/chat/' + ride.id
-      : !pathname.split('/').includes(ride.id)));
+  const owned = rides.filter((ride) => ride.customer_id === userId);
+  const identify = owned.some((ride) => ride.requester_rides_along === false);
+  const visible = owned.filter((ride) => !pathname.split('/').includes(ride.id));
   return <>{visible.map((ride) => (
-    <RideBanner key={ride.id} ride={ride} identify={guestRidesEnabled} />
+    <RideBanner key={ride.id} ride={ride} identify={identify} />
   ))}</>;
 }
 

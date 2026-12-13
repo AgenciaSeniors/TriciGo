@@ -237,6 +237,36 @@ describe('isLiveActiveRide', () => {
     expect(isLiveActiveRide(dispatched, NOW)).toBe(true);
   });
 
+  it('a scheduled ride a driver already has stays live even if the dispatch flag was never set', () => {
+    // Support can assign an overdue scheduled ride (admin_assign_ride_to_driver) without setting
+    // scheduled_notified; the banner must keep showing it so the rider can get back to it.
+    for (const status of ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress']) {
+      const assigned = ride({
+        status,
+        is_scheduled: true,
+        scheduled_notified: false,
+        scheduled_at: '2026-11-16T15:00:00Z',
+      });
+      expect(isLiveActiveRide(assigned, NOW)).toBe(true);
+    }
+  });
+
+  it('the poller keeps a scheduled ride support assigned', async () => {
+    const assigned = ride({
+      status: 'accepted',
+      is_scheduled: true,
+      scheduled_notified: false,
+      scheduled_at: '2026-11-16T15:00:00Z',
+    });
+    const fetchActiveRide = vi.fn().mockResolvedValue(assigned);
+    const onChange = vi.fn();
+    const stop = startActiveRidePoller({ fetchActiveRide, onChange, signals: fakeTab().signals });
+    await flush();
+
+    expect(onChange).toHaveBeenLastCalledWith(assigned);
+    stop();
+  });
+
   it('a ride on now is live', () => {
     expect(isLiveActiveRide(ride({ status: 'searching' }), NOW)).toBe(true);
     expect(isLiveActiveRide(ride({ status: 'in_progress' }), NOW)).toBe(true);

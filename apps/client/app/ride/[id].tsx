@@ -6,6 +6,7 @@ import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
@@ -379,10 +380,8 @@ export default function RideDetailScreen() {
           <Card variant="filled" padding="md" className="mb-4">
             <Text variant="label" className="mb-2">{t('ride.driver_info', { defaultValue: 'Información del conductor' })}</Text>
             <View className="flex-row items-center" accessible={true} accessibilityLabel={t('a11y.driver_info', { ns: 'common', name: ride.driver_name, rating: ride.driver_rating != null ? Number(ride.driver_rating).toFixed(1) : '—', vehicle: `${ride.vehicle_make ?? ''} ${ride.vehicle_model ?? ''} ${ride.vehicle_plate ?? ''}`.trim() })}>
-              <View className="w-10 h-10 rounded-full bg-primary-500 items-center justify-center mr-3">
-                <Text variant="body" color="inverse" className="font-bold">
-                  {ride.driver_name.charAt(0)}
-                </Text>
+              <View className="mr-3">
+                <Avatar uri={ride.driver_avatar_url} name={ride.driver_name} size={40} decorative />
               </View>
               <View className="flex-1">
                 <Text variant="body" className="font-semibold">{ride.driver_name}</Text>

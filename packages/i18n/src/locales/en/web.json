@@ -174,6 +174,7 @@
     "category_account_issue": "My account",
     "category_app_bug": "App bug",
     "category_other": "Other",
+    "ride_attached": "This ticket includes your ride.",
     "contact_intro": "Our support team reads every message and will reply as soon as possible.",
     "contact_email_label": "Support email",
     "contact_phone_label": "Phone",
@@ -545,6 +546,7 @@
     "error_incomplete": "The ride details are incomplete. Check the origin and the destination.",
     "swap_aria": "Swap origin and destination",
     "map_reset_aria": "Reset the map selection",
+    "map_unavailable_browser": "We couldn't show the map in this browser. You can still enter your pickup and destination.",
     "stop_number": "Stop {{n}}:",
     "remove_stop_aria": "Remove stop {{n}}",
     "phone_placeholder": "+53 5XXXXXXX or 6XXXXXXX",
@@ -780,6 +782,8 @@
     "add_stop_failed": "Couldn't add the stop. Try again.",
     "receipt_error": "Couldn't generate the receipt. Try again in a moment.",
     "receipt_email_failed": "Couldn't send the receipt",
+    "receipt_email_rate_limited": "You've asked for several receipts. Wait a while and try again.",
+    "receipt_email_no_proven": "Confirm your email to get the receipt.",
     "eta_to_dest": "to destination",
     "eta_to_pickup": "to pickup",
     "drivers_reviewing_one": "{{count}} driver reviewing your request",
@@ -1355,6 +1359,8 @@
     "send_failed": "Couldn't send the message."
   },
   "map_unavailable": {
+    "browser": "We couldn't show the map in this browser. Try another browser or update this one.",
+    "browser_stop_picker": "We couldn't show the map in this browser, so you can't pick the stop here. Try another browser or the app.",
     "missing_config": "The map isn't set up. Try again later."
   },
   "app_bridge": {

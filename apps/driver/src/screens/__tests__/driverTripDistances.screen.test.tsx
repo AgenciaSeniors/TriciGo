@@ -1000,8 +1000,8 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     useDriverRideStore.setState({ activeTrip: ride('accepted', { requester_rides_along: false }) });
   }
 
-  it('dials the two contacts for the assigned guest ride and clears when assignment is lost', async () => {
-    enableGuestPickup(true);
+  it('dials both guest contacts with booking off and clears them when assignment is lost', async () => {
+    enableGuestPickup(false);
     const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined as never);
     await renderScreen(DriverTripView);
     await waitFor(() => expect(screenText()).toContain(tr('guest_ride.pickup', { ...D, name: 'Mara P.' })));
@@ -1016,13 +1016,5 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     }); });
     expect(screenText()).not.toContain('Mara P.');
     expect(screenText()).not.toContain(label('call_requester'));
-  });
-
-  it('leaves guest contacts hidden while the flag is off', async () => {
-    enableGuestPickup(false);
-    await renderScreen(DriverTripView);
-    await waitFor(() => expect(backend.requests.some((req) => req.path.includes('key=eq.guest_rides_enabled'))).toBe(true));
-    expect(screenText()).not.toContain('Mara P.');
-    expect(backend.requests.some((req) => req.path.startsWith('/rest/v1/rpc/get_ride_guest_details'))).toBe(false);
   });
 });

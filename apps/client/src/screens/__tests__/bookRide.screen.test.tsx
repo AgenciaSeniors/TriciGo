@@ -33,6 +33,7 @@ import type { Ride } from '@tricigo/types';
 import { i18n } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { useRideInit } from '@/hooks/useRide';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -93,6 +94,8 @@ beforeEach(async () => {
   });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useRideStore.setState({ guestRidesEnabled: false });
   useAuthStore.getState().setUser(RIDER as never);
@@ -254,7 +257,7 @@ describe('rider books a ride from the home screen', () => {
     await waitFor(() => getByText('Datos del envío'));
     await press(getButton('Moto'));
     await typeInto(getField('Nombre'), 'Ana Pérez');
-    await typeInto(getField('+53 5...'), '+5355551234');
+    await typeInto(getField('Teléfono del destinatario'), '+5355551234');
     await typeInto(getField('Descripción del paquete'), 'Un sobre con papeles');
     await typeInto(getField('Peso estimado (kg)'), '1,5');
     return waitFor(() => getButton(/^Solicitar/));
@@ -441,7 +444,7 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
     expect(rideInserts()[0]!.path).not.toContain('passenger_phone');
   });
 
-  it('switches rides and sends cancellation to the selected ID only', async () => {
+  it('discovers both rides with guest booking off and cancels the selected ID only', async () => {
     const guestId = '44444444-4444-4444-8444-444444444444';
     const own = {
       id: RIDE_ID, customer_id: RIDER.id, status: 'searching', service_type: 'triciclo_basico',
@@ -451,11 +454,32 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
       created_at: new Date().toISOString(), ride_mode: 'passenger',
     } as Ride;
     const guest: Ride = { ...own, id: guestId, requester_rides_along: false, dropoff_address: 'Destino invitado' };
-    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true, status: 'canceled' }));
-    useRideStore.setState({ guestRidesEnabled: true, activeRidesById: { [own.id]: own, [guest.id]: guest } });
-    useRideStore.getState().selectRide(own.id);
+    backend.onPath('/rest/v1/rpc/cancel_ride', (req) => {
+      const ride = (req.body as { p_ride_id: string }).p_ride_id === guestId ? guest : own;
+      ride.status = 'canceled';
+      return json({ success: true, status: 'canceled' });
+    });
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.path.includes('id=eq.' + guestId)) return restRowsResponse(req, [guest]);
+      if (req.path.includes('id=eq.' + own.id)) return restRowsResponse(req, [own]);
+      return restRowsResponse(req, (req.path.includes('limit=1') ? [own] : [own, guest])
+        .filter((ride) => ride.status !== 'canceled'));
+    });
+    useAuthStore.setState({ isInitialized: true });
+    function HomeWithWatcher() {
+      useRideInit();
+      return <HomeScreen />;
+    }
 
-    await renderScreen(HomeScreen);
+    await renderScreen(HomeWithWatcher);
+    await waitFor(() => getButton(new RegExp(label('guest_ride'))));
+    own.dropoff_address = 'Destino propio actualizado';
+    await waitFor(() => expect(screenText()).toContain(own.dropoff_address), 7000);
+    const heartbeats = backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/touch_searching_ride'));
+    expect(heartbeats.map((req) => req.body)).toEqual(expect.arrayContaining([
+      { p_ride_id: own.id }, { p_ride_id: guestId },
+    ]));
     await press(getButton(new RegExp(label('guest_ride'))));
     expect(useRideStore.getState().selectedRideId).toBe(guestId);
     await press(getButton(tr('ride.cancel_ride', rider)));
@@ -464,7 +488,12 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
     await waitFor(() => expect(useRideStore.getState().selectedRideId).toBe(own.id));
     expect(backend.requests.find((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'))?.body)
       .toMatchObject({ p_ride_id: guestId });
-    expect(screenText()).toContain(label('own_ride'));
     expect(screenText()).not.toContain(label('guest_ride'));
+    await press(getButton(tr('ride.cancel_ride', rider)));
+    const ownButtons = vi.mocked(Alert.alert).mock.lastCall?.[2];
+    await act(async () => { ownButtons?.find((button) => button.style === 'destructive')?.onPress?.(); });
+    await waitFor(() => expect(useRideStore.getState().activeRide).toBeNull());
+    expect(backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'))
+      .map((req) => (req.body as { p_ride_id: string }).p_ride_id)).toEqual([guestId, own.id]);
   });
 });

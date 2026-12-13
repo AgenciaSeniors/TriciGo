@@ -1476,6 +1476,68 @@ const INSURANCE_CONFIG = {
   updated_at: '2024-01-01',
 };
 
+// TG-106: the booking shows how much "Compartir viaje" saves with the server's own terms (00559).
+describe('rideService.getShareRideTerms', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  // The other describes count on the default chain.
+  afterEach(() => {
+    mockFrom.mockImplementation(() => createMockQueryChain());
+  });
+
+  /** Each table's chain, to see what it was asked for. */
+  let chains: Record<string, ReturnType<typeof createMockQueryChain>>;
+  function answer(config: { data: unknown; error: unknown }, capacity: { data: unknown; error: unknown }) {
+    chains = {};
+    mockFrom.mockImplementation(((table: string) => {
+      chains[table] = createMockQueryChain((table === 'platform_config' ? config : capacity) as { data: any; error: any });
+      return chains[table];
+    }) as never);
+  }
+
+  it("reads the setting and the triciclo's capacity, the rows the server reads", async () => {
+    answer({ data: { value: 5 }, error: null }, { data: { max_passengers: 5 }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 5, capacity: 5 });
+    // The fallbacks are 7 and 4, so a wrong key or slug would read nothing and look right.
+    expect(chains.platform_config!.eq).toHaveBeenCalledWith('key', 'shared_ride_discount_per_seat_pct');
+    expect(chains.service_type_configs!.eq).toHaveBeenCalledWith('slug', 'triciclo_basico');
+  });
+
+  it('a setting of 0 or less, or a capacity under 2, saves nothing: no terms', async () => {
+    answer({ data: { value: 0 }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    // With a negative setting the server adds to the fare; the booking must not show a saving.
+    answer({ data: { value: -5 }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    answer({ data: { value: 7 }, error: null }, { data: { max_passengers: 1 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+  });
+
+  it('a setting written as a string counts, like get_platform_config_numeric', async () => {
+    answer({ data: { value: '6.5' }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 6.5, capacity: 4 });
+  });
+
+  it("a missing or non-numeric setting and a missing capacity are the server's fallbacks: 7 and 4", async () => {
+    answer({ data: null, error: null }, { data: null, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
+    answer({ data: { value: 'mucho' }, error: null }, { data: { max_passengers: null }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
+    answer({ data: { value: true }, error: null }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toEqual({ pctPerSeat: 7, capacity: 4 });
+  });
+
+  it('a read that fails gives no terms: nothing is guessed', async () => {
+    answer({ data: null, error: { message: 'offline' } }, { data: { max_passengers: 4 }, error: null });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    answer({ data: { value: 7 }, error: null }, { data: null, error: { message: 'offline' } });
+    expect(await rideService.getShareRideTerms()).toBeNull();
+    mockFrom.mockImplementation((() => { throw new Error('network'); }) as never);
+    expect(await rideService.getShareRideTerms()).toBeNull();
+  });
+});
+
 describe('rideService.getInsuranceConfig', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -3810,5 +3872,65 @@ describe('rideService.getScheduledRides (R9-04: the database clock decides, not 
 
     expect(chain.gt).toHaveBeenCalledTimes(1);
     expect(chain.gt).toHaveBeenCalledWith('scheduled_at', 'now');
+  });
+});
+
+
+describe('TG-65 passenger cancellation version', () => {
+  const expected = Object.freeze({ status: 'accepted' as const, driver_id: 'driver-a', driver_redispatch_at: null });
+  beforeEach(() => mockRpc.mockReset());
+  it('sends all five named fields, including explicit nulls', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+    await rideService.cancelRide('ride-1', undefined, 'changed_plans', expected);
+    expect(mockRpc).toHaveBeenCalledExactlyOnceWith('cancel_ride', {
+      p_ride_id: 'ride-1', p_reason: 'changed_plans', p_expected_status: 'accepted',
+      p_expected_driver_id: 'driver-a', p_expected_driver_redispatch_at: null,
+    });
+  });
+  it('passes the server timestamp unchanged for an unassigned search', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
+    await rideService.cancelRide('ride-1', undefined, undefined, {
+      status: 'searching', driver_id: null, driver_redispatch_at: '2026-12-12T18:30:00.123456+00:00',
+    });
+    expect(mockRpc.mock.calls[0]?.[1]).toMatchObject({ p_expected_driver_id: null,
+      p_expected_driver_redispatch_at: '2026-12-12T18:30:00.123456+00:00' });
+  });
+  it('throws a typed conflict and never falls back or retries', async () => {
+    mockRpc.mockResolvedValueOnce({ data: { error: 'ride_cancel_version_changed', status: 'searching',
+      driver_id: null, driver_redispatch_at: '2026-12-12T18:30:00Z', redispatched: true }, error: null });
+    await expect(rideService.cancelRide('ride-1', undefined, 'other', expected))
+      .rejects.toMatchObject({ code: 'RIDE_CANCEL_VERSION_CHANGED', statusCode: 409 });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+  it('falls back once only when the five-argument overload is explicitly missing', async () => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message:
+      'Could not find the function public.cancel_ride(p_expected_driver_id, p_expected_driver_redispatch_at, p_expected_status, p_reason, p_ride_id) in the schema cache' } })
+      .mockResolvedValueOnce({ data: { success: true }, error: null });
+    await rideService.cancelRide('ride-1', undefined, 'other', expected);
+    expect(mockRpc).toHaveBeenCalledTimes(2);
+    expect(mockRpc).toHaveBeenLastCalledWith('cancel_ride', { p_ride_id: 'ride-1', p_reason: 'other' });
+  });
+  it.each([{ code: 'PGRST000', message: 'Connection lost' }, { code: '42501', message: 'Forbidden' },
+    { code: 'PGRST202', message: 'Could not find some unrelated function' }])('never retries an uncertain or unrelated error %j', async (error) => {
+    mockRpc.mockResolvedValueOnce({ data: null, error });
+    await expect(rideService.cancelRide('ride-1', undefined, 'other', expected)).rejects.toEqual(error);
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('TG-65 optional notice readers', () => {
+  it.each(['getActiveRide', 'getRideWithDriver'] as const)('%s preserves the redispatch timestamp in the guest-safe projection', async (reader) => {
+    const chain = createMockQueryChain({ data: { id: 'ride-1', status: 'searching', driver_id: null,
+      driver_redispatch_at: '2026-12-12T18:30:00.123456+00:00', pickup_lat: 23.13, pickup_lng: -82.36 }, error: null });
+    mockFrom.mockReturnValue(chain);
+    const result = await rideService[reader]('ride-1');
+    expect(result?.driver_redispatch_at).toBe('2026-12-12T18:30:00.123456+00:00');
+    const columns = (chain.select.mock.calls[0][0] as string).split(',').map((column) => column.trim());
+    expect(columns).toContain('driver_redispatch_at');
+    expect(columns).toContain('requester_rides_along');
+    expect(columns).not.toContain('*');
+    expect(columns).not.toContain('passenger_name');
+    expect(columns).not.toContain('passenger_phone');
   });
 });

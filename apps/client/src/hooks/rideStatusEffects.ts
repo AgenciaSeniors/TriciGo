@@ -16,6 +16,7 @@ import { scheduleLocalNotification } from '@/services/push.service';
 import { useRideStore } from '@/stores/ride.store';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import type { Ride } from '@tricigo/types';
+import type { RideWithRedispatch } from '@tricigo/api/services/ride';
 
 
 /**
@@ -89,6 +90,10 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
   const isDelivery = isDeliveryRide(ride);
   const copy = (key: string) => i18next.t(rideCopyKey(key, isDelivery), { ns: 'rider' });
 
+  if (status === 'searching' && !ride.driver_id && (ride as RideWithRedispatch).driver_redispatch_at) {
+    Toast.show({ type: 'info', text1: i18next.t('ride.driver_redispatch_notice', { ns: 'rider' }) });
+  }
+
   if (status === 'accepted') {
     triggerHaptic('success');
     playSound('ride_accepted');
@@ -101,7 +106,10 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     // photo, plate and rating instead of an empty shell.
     if (ride.driver_id) {
       rideService.getRideWithDriver(ride.id).then((rwd) => {
-        if (rwd) useRideStore.getState().setRideWithDriver(rwd);
+        const held = useRideStore.getState().activeRide;
+        if (rwd && held?.id === ride.id && held.driver_id === ride.driver_id && held.updated_at === ride.updated_at) {
+          useRideStore.getState().setRideWithDriver(rwd);
+        }
       }).catch(() => { /* retried on the next watcher tick */ });
     }
   }

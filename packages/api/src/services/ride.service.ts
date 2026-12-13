@@ -84,7 +84,11 @@ interface PostgrestLikeError {
 
 // An uncertain insert is retried with the same primary key, including if it
 // completed while the rider was offline. Only its owner and slot can recover it.
-const uncertainBookingIds = new Map<string, string>();
+const pendingBookings = new Map<string, {
+  id: string;
+  params: ReturnType<typeof createRideSchema.parse>;
+  waypointIds: string[];
+}>();
 
 function newBookingId(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
@@ -441,14 +445,29 @@ const DRIVER_CANCEL_ERRORS: Record<string, string> = {
 };
 
 /** The answer of cancel_ride / driver_cancel_ride; a refusal becomes an error. */
-function parseCancelRideResult(data: unknown): {
+/** Optional metadata: SELECT * remains compatible before 00753 is installed. */
+export type RideWithRedispatch<T = Ride> = T & { driver_redispatch_at?: string | null };
+
+/** The version displayed when the passenger opened the confirmation. Keep timestamps verbatim. */
+export interface RideCancelExpectation {
+  status: RideStatus;
+  driver_id: string | null;
+  driver_redispatch_at: string | null;
+}
+
+interface CancelRideResult {
   ratingImpact: CancellationRatingImpact;
   driverCancellation: DriverCancellationResult | null;
-} {
+  status?: RideStatus;
+  redispatched?: boolean;
+}
+
+function parseCancelRideResult(data: unknown): CancelRideResult {
   const result = data as {
     success?: boolean;
     error?: string;
-    status?: string;
+    status?: RideStatus;
+    redispatched?: boolean;
     rating_penalized?: boolean;
     is_grace?: boolean;
     cancel_count_24h?: number;
@@ -474,6 +493,11 @@ function parseCancelRideResult(data: unknown): {
     }
     // The consequence the sheet showed is not the verdict the server applies now (00726): nothing
     // was cancelled. The details carry the verdict now; the sheet asks again and shows it whole.
+    if (code === 'ride_cancel_version_changed') {
+      throw new AppError('The displayed ride changed before cancellation', 'RIDE_CANCEL_VERSION_CHANGED', 409, {
+        ...(result as Record<string, unknown>),
+      });
+    }
     if (code === 'verdict_changed') {
       const r = result as Record<string, unknown> | null;
       throw new AppError(`driver_cancel_ride refused: ${code}`, 'DRIVER_CANCEL_VERDICT_CHANGED', 409, {
@@ -508,7 +532,10 @@ function parseCancelRideResult(data: unknown): {
     }
     : null;
 
-  return { ratingImpact, driverCancellation };
+  return { ratingImpact, driverCancellation,
+    ...(result.status ? { status: result.status } : {}),
+    ...(typeof result.redispatched === 'boolean' ? { redispatched: result.redispatched } : {}),
+  };
 }
 
 export const rideService = {
@@ -982,18 +1009,19 @@ export const rideService = {
     const guest = validParams.requester_rides_along === false;
     const recoveryKey = guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
       ? user.id + '/' + (guest ? 'guest' : 'standard') : null;
-    const previousId = recoveryKey ? uncertainBookingIds.get(recoveryKey) : undefined;
-    if (previousId && recoveryKey) {
-      const existing = await this.getRideById(previousId, user.id);
-      if (existing) {
-        uncertainBookingIds.delete(recoveryKey);
-        return existing;
-      }
-    }
-    const bookingId = recoveryKey ? previousId ?? newBookingId() : undefined;
+    const previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
+    const recovered = previous ? await this.getRideById(previous.id, user.id) : null;
+    // Resume with the original quote and stops if a request in this slot was interrupted.
+    if (previous) validParams = previous.params;
+    const booking = recoveryKey ? previous ?? {
+      id: newBookingId(),
+      params: validParams,
+      waypointIds: (validParams.waypoints ?? []).map(() => newBookingId()),
+    } : undefined;
+    const bookingId = booking?.id;
 
     // Snapshot exchange rate at ride creation for consistent pricing
-    const exchangeRate = await exchangeRateService.getUsdCupRate();
+    const exchangeRate = recovered?.exchange_rate_usd_cup ?? await exchangeRateService.getUsdCupRate();
     // 00633: a quote with stops includes the detour surcharge the server adds
     // when the stops are inserted below. The ride is created without it, so
     // the surcharge is charged once and the total is the price the rider saw.
@@ -1004,9 +1032,10 @@ export const rideService = {
     const rideFareCup = quotedFareCup != null ? Math.max(quotedFareCup - stopsSurchargeCup, 0) : undefined;
     const estimatedFareTrc = rideFareCup ? cupToTrc(rideFareCup) : 0;
 
-    // Corporate ride validation (on the whole price, stops included)
+    // Validate a new corporate booking against the whole price, stops included.
+    // A recovered ride already passed the corporate check on the server.
     let paymentMethod = validParams.payment_method;
-    if (validParams.corporate_account_id) {
+    if (!recovered && validParams.corporate_account_id) {
       const validation = await corporateService.validateCorporateRide(
         validParams.corporate_account_id,
         user.id,
@@ -1082,7 +1111,7 @@ export const rideService = {
       location: `POINT(${wp.longitude} ${wp.latitude})`,
       address: wp.address,
     }));
-    let data: unknown = null;
+    let data: unknown = recovered;
     let error: PostgrestLikeError | null = null;
     let deliverySaved = false;
     let insertedAtomically = false;
@@ -1105,7 +1134,12 @@ export const rideService = {
         }
       }
     }
-    if (!insertedAtomically) {
+    if (!insertedAtomically && !recovered) {
+      if (recoveryKey && booking) {
+        const pending = pendingBookings.get(recoveryKey);
+        if (pending && pending !== booking) throw new NetworkError();
+        pendingBookings.set(recoveryKey, booking);
+      }
       const columns = guest ? RIDE_COLUMNS_WITH_GUEST : RIDE_COLUMNS;
       const insertRideRow = (row: Record<string, unknown>, projection = columns) =>
         supabase.from('rides').insert(row).select(projection).single();
@@ -1115,21 +1149,18 @@ export const rideService = {
         const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
         ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
       }
-      if (recoveryKey && bookingId) {
-        if (error && (isPostgrestTransportError(error) || (previousId && error.code === '23505'))) {
-          uncertainBookingIds.set(recoveryKey, bookingId);
-          const existing = await this.getRideById(bookingId, user.id).catch(() => null);
+      if (recoveryKey && bookingId && error) {
+        if (isPostgrestTransportError(error) || (previous && error.code === '23505')) {
+          const existing = await this.getRideById(bookingId, user.id).catch(() => undefined);
           if (existing) {
-            uncertainBookingIds.delete(recoveryKey);
-            // The insert committed. On the first attempt, complete the normal follow-up.
-            if (previousId) return existing;
             data = existing;
             error = null;
-          } else if (previousId && error.code === '23505' && error.message.includes('"rides_pkey"')) {
-            throw new NetworkError();
+          } else if (error.code === '23505') {
+            if (existing === undefined || error.message.includes('"rides_pkey"')) throw new NetworkError();
+            if (pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
           }
-        } else {
-          uncertainBookingIds.delete(recoveryKey);
+        } else if (pendingBookings.get(recoveryKey) === booking) {
+          pendingBookings.delete(recoveryKey);
         }
       }
     }
@@ -1291,6 +1322,7 @@ export const rideService = {
         // no se aplicó en prod, el INSERT falla con "columna desconocida"
         // y el catch externo deja todo en best-effort (sin romper el ride).
         await supabase.from('ride_pricing_snapshots').insert({
+          ...(bookingId && { id: bookingId }),
           ride_id: rideData.id,
           snapshot_type: 'estimate',
           base_fare: validParams.base_fare_cup,
@@ -1321,10 +1353,30 @@ export const rideService = {
     }
 
     // The stops of a delivery already went in with it (create_ride_with_delivery).
+    let bookedRide = rideData;
     if (waypointRows.length > 0 && !insertedAtomically) {
-      await supabase.from('ride_waypoints').insert(
-        waypointRows.map((wp) => ({ ride_id: rideData.id, ...wp })),
+      const { error: waypointError } = await supabase.from('ride_waypoints').insert(
+        waypointRows.map((wp, index) => ({
+          ride_id: rideData.id,
+          ...(booking && { id: booking.waypointIds[index] }),
+          ...wp,
+        })),
       );
+      if (booking) {
+        if (waypointError) {
+          // The primary keys prevent duplicates. A replay can be rejected by the
+          // waypoint guard before the PK check, so confirm every original stop.
+          const saved = await this.getRideWaypoints(rideData.id).catch(() => null);
+          if (!saved || !booking.waypointIds.every((id) => saved.some((stop) => stop.id === id))) {
+            if (!saved || isPostgrestTransportError(waypointError)) throw new NetworkError();
+            throw waypointError;
+          }
+        }
+        // The waypoint trigger computes the surcharge in the same transaction.
+        const priced = await this.getRideById(rideData.id, user.id);
+        if (!priced) throw new NetworkError();
+        bookedRide = priced;
+      }
     }
 
     // Create delivery details if cargo ride.
@@ -1390,7 +1442,8 @@ export const rideService = {
       logger.error('ride_creation_failed', { error: (err as Error).message, rideId: rideData.id });
     });
 
-    return rideData;
+    if (recoveryKey && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
+    return bookedRide;
   },
 
   /**
@@ -1424,7 +1477,7 @@ export const rideService = {
   /**
    * Get a ride with driver details (manual join).
    */
-  async getRideWithDriver(rideId: string): Promise<RideWithDriver | null> {
+  async getRideWithDriver(rideId: string): Promise<RideWithRedispatch<RideWithDriver> | null> {
     const supabase = getSupabaseClient();
 
     // Fetch ride — pickup_lat/lng and dropoff_lat/lng columns are auto-synced
@@ -1438,7 +1491,7 @@ export const rideService = {
     if (!ride) return null;
 
     const rideData = transformRideCoordinates(ride);
-    const result: RideWithDriver = {
+    const result: RideWithRedispatch<RideWithDriver> = {
       ...rideData,
       driver_user_id: null,
       driver_name: null,
@@ -1691,7 +1744,7 @@ export const rideService = {
     return result.status ?? (confirm ? 'confirmed' : 'rejected');
   },
 
-  async getRideById(rideId: string, customerId?: string): Promise<Ride | null> {
+  async getRideById(rideId: string, customerId?: string): Promise<RideWithRedispatch | null> {
     const supabase = getSupabaseClient();
     const { data, error } = await readRideWithGuest((columns) => {
       const query = supabase.from('rides').select<string, ProjectedRide>(columns).eq('id', rideId);
@@ -1732,7 +1785,6 @@ export const rideService = {
       .select<string, ProjectedRide>(columns)
       .eq('customer_id', customerId)
       .in('status', ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'])
-      .or('is_scheduled.is.null,is_scheduled.is.false,scheduled_notified.is.true')
       .order('created_at', { ascending: false })
       .order('id', { ascending: true }));
     if (error) throw error;
@@ -1746,7 +1798,7 @@ export const rideService = {
     return active.find((ride) => (ride.requester_rides_along === false) === guest) ?? null;
   },
 
-  async getActiveRide(userId: string): Promise<Ride | null> {
+  async getActiveRide(userId: string): Promise<RideWithRedispatch | null> {
     const supabase = getSupabaseClient();
     // UX: `arrived_at_destination` was missing — if the driver tapped
     // "Llegué al destino" and the client reloaded during that window, the
@@ -1801,13 +1853,22 @@ export const rideService = {
     rideId: string,
     _userId?: string,
     reason?: string,
-  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null } | null> {
+    expected?: RideCancelExpectation,
+  ): Promise<CancelRideResult | null> {
     const supabase = getSupabaseClient();
-
-    const { data, error } = await supabase.rpc('cancel_ride', {
-      p_ride_id: rideId,
-      p_reason: reason ?? null,
-    });
+    // Copy all values before the first await. A polling update cannot change the confirmation.
+    const args = { p_ride_id: rideId, p_reason: reason ?? null };
+    let { data, error } = await supabase.rpc('cancel_ride', expected ? {
+      ...args, p_expected_status: expected.status, p_expected_driver_id: expected.driver_id,
+      p_expected_driver_redispatch_at: expected.driver_redispatch_at,
+    } : args);
+    // Only an explicit missing signature proves the server never executed the versioned call.
+    // A conflict, permission failure or lost response must never retry the cancellation.
+    if (expected && error && ['PGRST202', '42883'].includes(error.code ?? '')
+      && /cancel_ride/.test(error.message ?? '') && /p_expected_status/.test(error.message ?? '')
+      && /could not find|does not exist|schema cache/i.test(error.message ?? '')) {
+      ({ data, error } = await supabase.rpc('cancel_ride', args));
+    }
     if (error) throw error;
     return parseCancelRideResult(data);
   },
@@ -1825,7 +1886,7 @@ export const rideService = {
     reason: CancellationReasonCode,
     note?: string | null,
     expected?: DriverCancellationExpectation | null,
-  ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null }> {
+  ): Promise<CancelRideResult> {
     const supabase = getSupabaseClient();
     const text = note?.trim() ? note.trim() : null;
     let { data, error } = await supabase.rpc('driver_cancel_ride', {
@@ -3201,6 +3262,38 @@ export const rideService = {
         estimated_fare_trc: row.estimated_fare_trc,
       },
     }));
+  },
+
+  /**
+   * TG-106: the terms the server uses for "Compartir viaje" (00559), so the
+   * booking can say how much it saves before the ride exists:
+   * `shared_ride_discount_per_seat_pct` (a public platform_config key) and the
+   * triciclo's `max_passengers`. Read like get_platform_config_numeric and the
+   * trigger read them: a missing or non-numeric setting is 7 and a missing
+   * capacity is 4, the server's own fallbacks. `null` when a read fails, and
+   * for a setting of 0 or less or a capacity under 2 (sharing saves nothing,
+   * or the server adds to the fare): the booking then shows no amount and
+   * subtracts nothing.
+   */
+  async getShareRideTerms(): Promise<{ pctPerSeat: number; capacity: number } | null> {
+    const supabase = getSupabaseClient();
+    try {
+      const [cfg, svc] = await Promise.all([
+        supabase.from('platform_config').select('value').eq('key', 'shared_ride_discount_per_seat_pct').maybeSingle(),
+        supabase.from('service_type_configs').select('max_passengers').eq('slug', 'triciclo_basico').maybeSingle(),
+      ]);
+      if (cfg.error || svc.error) return null;
+      const raw = (cfg.data as { value?: unknown } | null)?.value;
+      let pctPerSeat = 7;
+      if (typeof raw === 'number' && Number.isFinite(raw)) pctPerSeat = raw;
+      else if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw.trim()))) pctPerSeat = Number(raw.trim());
+      const cap = (svc.data as { max_passengers?: unknown } | null)?.max_passengers;
+      const capacity = typeof cap === 'number' && Number.isFinite(cap) ? cap : 4;
+      if (pctPerSeat <= 0 || capacity < 2) return null;
+      return { pctPerSeat, capacity };
+    } catch {
+      return null;
+    }
   },
 
   // ============================================================

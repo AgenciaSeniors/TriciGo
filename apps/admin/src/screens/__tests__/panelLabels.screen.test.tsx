@@ -35,11 +35,16 @@ vi.mock('next/link', () => ({
 // Maps are loaded with next/dynamic. They stay out, but what a page puts inside a marker is drawn.
 vi.mock('next/dynamic', () => ({ default: () => ({ children }: { children?: ReactNode }) => <div>{children}</div> }));
 
-const panel = vi.hoisted(() => ({ role: 'super_admin' as string, csv: [] as Record<string, unknown>[][] }));
+const panel = vi.hoisted(() => ({
+  role: 'super_admin' as string,
+  csv: [] as Record<string, unknown>[][],
+  csvHeaders: [] as string[][],
+}));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: panel.role, loading: false }) }));
 vi.mock('@/lib/exportCsv', () => ({
-  exportToCsv: (rows: Record<string, unknown>[], columns: { key: string }[]) => {
+  exportToCsv: (rows: Record<string, unknown>[], columns: { key: string; label: string }[]) => {
     panel.csv.push(rows.map((r) => Object.fromEntries(columns.map((c) => [c.key, r[c.key]]))));
+    panel.csvHeaders.push(columns.map((column) => column.label));
   },
 }));
 
@@ -127,6 +132,7 @@ function tables(): Record<string, unknown[]> {
     platform_config: [
       { key: 'active_payment_provider', value: 'netopia' },
       { key: 'netopia_fee_type', value: 'fixed' },
+      { key: 'shared_ride_discount_per_seat_pct', value: 7 },
       { key: 'weather_surge_multiplier', value: 1 },
       { key: 'weather_last_check', value: JSON.stringify({ condition: 'clear', description: 'few clouds', temp: 27, checked_at: AT }) },
     ],
@@ -166,6 +172,7 @@ beforeEach(() => {
   vi.spyOn(backend.client, 'removeChannel').mockImplementation(async () => 'ok');
   panel.role = 'super_admin';
   panel.csv = [];
+  panel.csvHeaders = [];
   const rows = tables();
   backend.onPath('/rest/v1/', (req) => {
     const name = req.path.replace(/^\/rest\/v1\//, '').split('?')[0]!;
@@ -208,7 +215,10 @@ const CASES: Case[] = [
   ['/fraud', FraudPage, ['Transferencias en la última hora: 7', 'Alta', 'Otro'], ['transfers_last_hour', '{']],
   ['/cancellations', CancellationsPage, ['Sancionado'], ['sanctioned']],
   ['/cancellations/[id]', CancellationCasePage, ['GPS: sin señal', 'Sancionado', 'Reputación bajada'], ['unavailable', 'sanctioned']],
-  ['/settings/platform-config', PlatformConfigPage, ['Proveedor de pagos activo', 'Con qué proveedor se cobran', 'Tipo de cargo de NETOPIA'], ['platform_config.']],
+  ['/settings/platform-config', PlatformConfigPage, [
+    'Proveedor de pagos activo', 'Con qué proveedor se cobran', 'Tipo de cargo de NETOPIA',
+    'Descuento por asiento libre en viajes compartidos', 'Descuento por asiento libre cuando el pasajero comparte el viaje',
+  ], ['platform_config.', 'shared ride discount per seat pct']],
   ['/settings/weather', WeatherPage, ['Pocas nubes'], ['few clouds']],
   ['/settings/pricing', PricingPage, ['Triciclo'], ['triciclo_basico']],
   ['/settings/experiments', ExperimentsPage, ['Borrador', 'Servicio: Auto'], ['DRAFT', 'auto_standard']],
@@ -280,5 +290,30 @@ describe('panel pages show labels, not stored codes', () => {
     await show(WalletPage);
     await press(getButton(/libro mayor/i));
     await expectLabels(['Otro'], []);
+  });
+
+  it('/wallet exports the ledger labels and keeps an unknown movement code', async () => {
+    const rows = [
+      { id: ID, type: 'ride_payment', status: 'posted', description: 'Viaje de prueba', created_at: AT, ledger_entries: [] },
+      { id: USER, type: 'commission', status: 'posted', description: 'Comisión de prueba', created_at: AT, ledger_entries: [] },
+      { id: '44444444-4444-4444-8444-444444444444', type: 'some_future_code', status: 'posted', description: 'Movimiento de prueba', created_at: AT, ledger_entries: [] },
+    ];
+    backend.onPath('/rest/v1/ledger_transactions', (req) => restRowsResponse(req, rows));
+    await show(WalletPage);
+    await press(getButton(/libro mayor/i));
+    await expectLabels(['Pago de viaje', 'Comisión', 'Otro'], ['ride_payment', 'commission']);
+    await press(getButton('Exportar CSV'));
+    expect(panel.csvHeaders[0]).toEqual(['Descripción', 'Tipo', 'Monto', 'Referencia', 'Fecha']);
+    expect(panel.csv[0]?.map((row) => row.type)).toEqual(['Pago de viaje', 'Comisión', 'some_future_code']);
+  });
+
+  it('/wallet exports pending recharges with a Spanish status and headers', async () => {
+    const row = { id: ID, user_id: USER, status: 'pending', amount: 250, created_at: AT, users: person };
+    backend.onPath('/rest/v1/wallet_recharge_requests', (req) => restRowsResponse(req, [row]));
+    await show(WalletPage);
+    await waitFor(() => expect(screenText()).toContain(person.full_name), PATIENCE_MS);
+    await press(getButton('Exportar CSV'));
+    expect(panel.csvHeaders[0]).toEqual(['Usuario', 'Monto', 'Estado', 'Creado']);
+    expect(panel.csv[0]).toEqual([{ user_name: person.full_name, amount: 250, status: 'Pendiente', created_at: AT }]);
   });
 });

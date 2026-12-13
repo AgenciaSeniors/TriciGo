@@ -518,6 +518,18 @@ describe('web /track/[id]: stop sharing the ride (point 7)', () => {
     expect(localStorage.getItem(SHARED_KEY)).toBe('1');
   });
 
+  it('revokes an existing guest link without a manual share or trusted contacts', async () => {
+    rideRow = activeRide({ requester_rides_along: false });
+    await openTrack();
+    const button = await waitFor(() => getButton(STOP_SHARING));
+    expect(screenText()).not.toContain(tr('track.trip_shared', { ns: 'web' }));
+    await press(button);
+    const patch = backend.requests.find((req) => req.method === 'PATCH' && req.path.includes('id=eq.' + RIDE_ID));
+    expect(patch?.body).toEqual({ share_token: null, share_token_expires_at: null });
+    await waitFor(() => expect(screenText()).toContain(SHARE_REVOKED));
+    expect(screenText()).not.toContain(tr('track.trip_shared', { ns: 'web' }));
+  });
+
   it('is not offered once the ride is over', async () => {
     localStorage.setItem(SHARED_KEY, '1');
     rideRow = activeRide({ status: 'completed', completed_at: '2026-12-08T15:20:00Z', final_fare_cup: 1250 });

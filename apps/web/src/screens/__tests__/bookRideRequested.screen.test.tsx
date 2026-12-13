@@ -272,8 +272,8 @@ describe('guest rides on the web', () => {
     expect(screenText()).not.toContain(label('guest'));
   });
 
-  it('keeps the sibling tracking link while the other trip is open', async () => {
-    flag(true);
+  it('keeps the sibling tracking link with guest booking off', async () => {
+    flag(false);
     const guestId = '11111111-1111-4111-8111-111111111110';
     navigation.pathname = '/chat/' + RIDE_ID;
     backend.onPath('/rest/v1/rides', (req) => {

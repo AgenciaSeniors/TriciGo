@@ -35,6 +35,13 @@ export function missingGuestColumn(error: { code?: string; message?: string } | 
 export async function readRideWithGuest<T extends { error: { code?: string; message?: string } | null }>(
   read: (columns: string) => PromiseLike<T>,
 ): Promise<T> {
-  const result = await read(RIDE_COLUMNS_WITH_GUEST);
-  return missingGuestColumn(result.error) ? await read(RIDE_COLUMNS) : result;
+  const readWithRedispatch = async (columns: string) => {
+    const result = await read(columns + ', driver_redispatch_at');
+    const error = result.error;
+    if ((error?.code === '42703' || error?.code === 'PGRST204')
+      && /driver_redispatch_at/.test(error.message ?? '')) return await read(columns);
+    return result;
+  };
+  const result = await readWithRedispatch(RIDE_COLUMNS_WITH_GUEST);
+  return missingGuestColumn(result.error) ? await readWithRedispatch(RIDE_COLUMNS) : result;
 }

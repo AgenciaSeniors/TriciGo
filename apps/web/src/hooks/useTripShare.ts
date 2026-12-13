@@ -7,9 +7,8 @@ import { contactsRetryDelayMs, forgetRideShared, rememberRideShared, wasRideShar
  * "Viaje compartido · Dejar de compartir" on the web's ride screen, as in the
  * app's RideActiveView (TG-18, point 7).
  *
- * - `tripShared` follows the app's rule (`isTripShared`): there is a link, and
- *   the rider shared it from this browser or has trusted contacts who get it
- *   automatically.
+ * - A guest link can be revoked as soon as it exists. Regular links can be
+ *   revoked after a manual share or when trusted contacts get them automatically.
  * - `markShared` records a share (the "Compartir viaje" copy, the delivery
  *   "link + code").
  * - `revoke` clears the link with `rideService.revokeShareToken`, the same call
@@ -136,7 +135,8 @@ export function useTripShare(input: {
   const sharedByRider = !!rideId && mark !== null && mark.rideId === rideId && mark.shared;
   return {
     shareToken: liveToken,
-    tripShared: isTripShared({ shareToken: liveToken, sharedByRider, autoShareContacts: autoShareContacts ?? 0 }),
+    tripShared: guestRide ? !!liveToken
+      : isTripShared({ shareToken: liveToken, sharedByRider, autoShareContacts: autoShareContacts ?? 0 }),
     markShared,
     revoke,
     revoking,

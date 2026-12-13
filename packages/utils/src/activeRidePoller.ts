@@ -41,9 +41,13 @@ export interface ActiveRideLike {
  * the rides list of the passenger app (apps/client/app/(tabs)/rides.tsx).
  */
 export function isLiveActiveRide(ride: ActiveRideLike, now: number): boolean {
-  if (!ride.is_scheduled) return true;
+  // Only a scheduled ride still searching can be "for later". Once a driver has it (accepted,
+  // in progress...) it is live, whatever scheduled_notified says: support can assign an overdue
+  // scheduled ride (admin_assign_ride_to_driver, 00628) without setting the flag, and the cron
+  // only activates rides that are still searching.
+  if (!ride.is_scheduled || ride.status !== 'searching') return true;
   if (typeof ride.scheduled_notified === 'boolean') return ride.scheduled_notified;
-  if (!ride.scheduled_at || ride.status !== 'searching') return true;
+  if (!ride.scheduled_at) return true;
   const at = Date.parse(ride.scheduled_at);
   return Number.isNaN(at) || at <= now;
 }

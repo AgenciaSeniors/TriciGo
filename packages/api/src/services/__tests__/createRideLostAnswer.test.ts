@@ -25,6 +25,7 @@ const server = {
   /** create_ride_with_delivery (00733) is deployed. */
   hasAtomicFunction: true,
   hasGuestColumn: true,
+  hasRedispatchColumn: true,
   /** Requests whose answer is lost after the server committed them. */
   loseAnswerOf: new Set<string>(),
   requests: [] as string[],
@@ -32,7 +33,7 @@ const server = {
 
 const LOST = { data: null, error: { code: '', message: 'TypeError: Network request failed', details: '', hint: '' }, status: 0 };
 
-function answer(request: string, data: Row) {
+function answer(request: string, data: Row | Row[]) {
   return server.loseAnswerOf.has(request) ? LOST : { data, error: null, status: 201 };
 }
 
@@ -80,6 +81,10 @@ const fakeSupabase = {
             if (columns.includes('requester_rides_along') && !server.hasGuestColumn) {
               return { data: null, error: { code: '42703', message: 'column rides.requester_rides_along does not exist' } };
             }
+            if (columns.includes('driver_redispatch_at') && !server.hasRedispatchColumn) {
+              return { data: null, error: { code: '42703', message: 'column rides.driver_redispatch_at does not exist' } };
+            }
+            if (server.loseAnswerOf.has('read:' + table)) return LOST;
             const row = server.rides.get(filters.id as string);
             return { data: row && (!filters.customer_id || row.customer_id === filters.customer_id) ? row : null, error: null };
           },
@@ -90,7 +95,11 @@ const fakeSupabase = {
         if (table === 'ride_waypoints') {
           const rows = row as Row[];
           server.requests.push('insert:ride_waypoints');
-          insertStops(rows[0]!.ride_id as string, rows);
+          const rideId = rows[0]!.ride_id as string;
+          if (rows.some((row) => row.id && server.stops.get(rideId)?.some((stop) => stop.id === row.id))) {
+            return Promise.resolve({ data: null, error: { code: '23505', message: 'violates "ride_waypoints_pkey"' } });
+          }
+          insertStops(rideId, rows);
           return Promise.resolve(answer('insert:ride_waypoints', {}));
         }
         return {
@@ -99,7 +108,14 @@ const fakeSupabase = {
               async single() {
                 const request = `insert:${table}`;
                 server.requests.push(request);
-                if (table === 'rides') return answer(request, insertRide(row as Row));
+                if (table === 'rides') {
+                  const candidate = row as Row;
+                  if ([...server.rides.values()].some((ride) => ride.customer_id === candidate.customer_id
+                    && ride.requester_rides_along === false && candidate.requester_rides_along === false)) {
+                    return { data: null, error: { code: '23505', message: 'violates "rides_one_active_per_customer_slot"' } };
+                  }
+                  return answer(request, insertRide(candidate));
+                }
                 if (table === 'delivery_details') {
                   const details = insertDetails(row as Row);
                   if (!details) return { data: null, error: { code: '23503', message: 'violates foreign key constraint' }, status: 409 };
@@ -127,6 +143,9 @@ const fakeSupabase = {
       if (stops.length > 0) insertStops(ride.id as string, stops.map((s) => ({ ...s, ride_id: ride.id })));
       insertDetails({ ...(args.p_delivery as Row), ride_id: ride.id });
       return answer(request, ride);
+    }
+    if (name === 'get_ride_waypoints_with_coords') {
+      return answer(request, server.stops.get(args.p_ride_id as string) ?? []);
     }
     if (name === 'cancel_ride') {
       const ride = server.rides.get(args.p_ride_id as string);
@@ -178,6 +197,7 @@ beforeEach(() => {
   server.loseAnswerOf.clear();
   server.requests = [];
   server.hasAtomicFunction = true;
+  server.hasRedispatchColumn = true;
 });
 
 describe('createRide for a delivery when an answer is lost (TG-117)', () => {
@@ -262,6 +282,46 @@ describe('guest booking and narrowly scoped recovery', () => {
     expect(server.rides.get(guest.id)).toMatchObject({ passenger_name: 'Mara Prueba', passenger_phone: '+5350000100' });
     expect(server.requests.filter((request) => request === 'insert:rides')).toHaveLength(1);
     expect(server.requests).toContain('read:rides');
+  });
+
+  it.each([false, true])('recovers booking stops and fare after a lost insert and read (also lose stop reply: %s)', async (loseStopReply) => {
+    const { delivery_details: _details, ...base } = DELIVERY;
+    const booking = {
+      ...base, ride_mode: 'passenger' as const, requester_rides_along: false,
+      passenger_name: 'Mara Prueba', passenger_phone: '+5350000100',
+      estimated_fare_cup: 2500, stops_surcharge_cup: 500,
+      waypoints: [{ sort_order: 0, latitude: 23.137, longitude: -82.37, address: 'Parada' }],
+    };
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(rideService.createRide(booking)).rejects.toThrow();
+    server.loseAnswerOf.clear();
+
+    // The stop also commits before a lost response. Fail the confirmation read
+    // so the next attempt must reconcile the exact same waypoint ID.
+    if (loseStopReply) {
+      server.loseAnswerOf.add('insert:ride_waypoints');
+      server.loseAnswerOf.add('rpc:get_ride_waypoints_with_coords');
+      await expect(rideService.createRide(booking)).rejects.toThrow();
+      server.loseAnswerOf.clear();
+    }
+    const recovered = await rideService.createRide(booking);
+    expect(server.rides.size).toBe(1);
+    expect(server.stops.get(recovered.id)).toHaveLength(1);
+    expect(recovered.estimated_fare_cup).toBe(2500);
+    expect(server.rides.get(recovered.id)?.estimated_fare_cup).toBe(2500);
+    await expect(rideService.createRide(booking)).rejects.toMatchObject({ code: 'CUSTOMER_HAS_ACTIVE_RIDE' });
+    expect(server.rides.size).toBe(1);
+    expect(server.stops.get(recovered.id)).toHaveLength(1);
+  });
+
+  it('reads a guest ride in a deployment without the redispatch column', async () => {
+    server.hasRedispatchColumn = false;
+    const row = insertRide({ id: 'legacy-redispatch', customer_id: 'user-1', requester_rides_along: false });
+    expect(await rideService.getRideById(row.id as string, 'user-1')).toMatchObject({
+      id: row.id, requester_rides_along: false,
+    });
+    expect(server.requests.filter((request) => request === 'read:rides')).toHaveLength(2);
   });
 
   it('reads the old projection when 00769 has not been applied', async () => {
