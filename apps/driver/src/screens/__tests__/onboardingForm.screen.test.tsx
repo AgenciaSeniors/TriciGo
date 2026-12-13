@@ -32,7 +32,6 @@ import type { User, DriverProfile } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { useDriverStore } from '@/stores/driver.store';
-import { SWITCH_OFF_THUMB } from '@/components/onboarding/OnboardingSwitch';
 import PersonalInfoScreen from '../../../app/onboarding/personal-info';
 import VehicleInfoScreen from '../../../app/onboarding/vehicle-info';
 import PendingScreen from '../../../app/onboarding/pending';
@@ -238,12 +237,12 @@ describe('personal info: texts and the criminal-record switch', () => {
     const thumb = () => input.parentElement!.children[1] as HTMLElement;
 
     expect(input.checked).toBe(false);
-    expect(thumb().style.backgroundColor).toBe(rgb(SWITCH_OFF_THUMB));
+    expect(thumb().style.backgroundColor).toBe('rgb(82, 82, 82)');
 
     await press(input);
 
     expect(input.checked).toBe(true);
-    expect(thumb().style.backgroundColor).not.toBe(rgb(SWITCH_OFF_THUMB));
+    expect(thumb().style.backgroundColor).not.toBe('rgb(82, 82, 82)');
   });
 });
 
@@ -284,6 +283,23 @@ describe('vehicle info', () => {
     await waitFor(() => expect(document.activeElement).toBe(year));
     expect(scrolls.length).toBeGreaterThan(0);
     expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('a filler plate is the error: "Siguiente" focuses it, and "Mi vehículo no tiene chapa" lets a moto go on (00745)', async () => {
+    useOnboardingStore.getState().setVehicle({ make: 'Suzuki', model: 'GN 125', year: '2015', color: 'Rojo', capacity: '1' });
+    await renderScreen(VehicleInfoScreen);
+    await press(document.querySelector<HTMLElement>('[data-testid="vehicle-type-moto"]')!);
+    const plate = getField(tr('onboarding.plate_number', { ns: 'driver' }));
+    await typeInto(plate, 'P123456');
+
+    await press(getButton('Siguiente'));
+    await waitFor(() => expect(document.activeElement).toBe(plate));
+    expect(router.push).not.toHaveBeenCalled();
+
+    await press(document.querySelector<HTMLElement>('[role="checkbox"]')!); // "Mi vehículo no tiene chapa"
+    await press(getButton('Siguiente'));
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+    expect(useOnboardingStore.getState().vehicle).toMatchObject({ type: 'moto', has_plate: false });
   });
 });
 
