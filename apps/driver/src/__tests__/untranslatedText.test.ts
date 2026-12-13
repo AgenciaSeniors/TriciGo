@@ -18,7 +18,6 @@ import {
 const ALLOWED: Allowed[] = [
   { text: 'min', reason: 'a unit, the same in every language (trip detail, trip summary and wait timer)' },
   { text: 'min)', reason: 'a unit, the same in every language (trip detail and wait timer)' },
-  { text: 'P123456', reason: 'an example Cuban plate number, the same in every language (onboarding and edit vehicle)' },
   { text: 'SOS activado por conductor durante viaje', reason: 'the SOS description sent to the server; the team reads it in Spanish (profile/safety and the trip screen)' },
   { text: 'Cuba +53', file: 'app/(auth)/login.tsx', reason: 'a country\'s name and its dialing code, the same in every language' },
   { text: 'TriciGo', file: 'app/(auth)/login.tsx', reason: 'the brand name, the label of the logo' },

@@ -194,6 +194,66 @@ function isMissingColumn(error: { code?: string; message?: string } | null | und
   return !!error && error.code === 'PGRST204' && (error.message ?? '').includes(`'${column}'`);
 }
 
+/**
+ * The row an insert left, when the app chose its id. An insert can land and its answer get lost
+ * (Cuban connections): the retry, with the same id, then fails on the taken id or on a limit the
+ * first one filled. Whatever the error was, a row with that id means it is saved. RLS shows a
+ * driver only his own rows, so an id taken by someone else finds nothing.
+ */
+async function savedRow<T>(table: 'vehicles' | 'driver_documents', id: string | undefined): Promise<T | null> {
+  if (!id) return null;
+  const { data } = await getSupabaseClient().from(table).select('*').eq('id', id).maybeSingle();
+  return (data as T | null) ?? null;
+}
+
+/** uploadDocument's one attempt: the file, then its row. */
+async function saveDocument(
+  driverId: string,
+  documentType: string,
+  filePath: string,
+  fileName: string,
+  mimeType: string,
+  vehicleId: string | undefined,
+  documentId: string | undefined,
+): Promise<DriverDocument> {
+  const supabase = getSupabaseClient();
+
+  // Upload file to Supabase Storage (RN-safe via FormData — see _storage-upload.ts).
+  // Every upload gets its own object: keyed by the bare file name, a re-upload
+  // of the same photo replaced the object behind a row the admin had already
+  // approved. storage-upload ignores upsert under driver-docs/ (create-only,
+  // TG-25) and answers a retry of this same call that finds its own object
+  // with success; older functions still need the flag for that retry.
+  // The key's file part is cleaned (storageSafeFileName); the row keeps the original name.
+  const storagePath = `driver-docs/${driverId}/${documentType}/${documentId ?? Date.now()}-${storageSafeFileName(fileName)}`;
+  await uploadFileFromUri('driver-documents', storagePath, filePath, {
+    fileName,
+    mimeType,
+    upsert: true,
+  });
+
+  // Create document record
+  const row = {
+    ...(documentId ? { id: documentId } : {}),
+    driver_id: driverId,
+    document_type: documentType,
+    storage_path: storagePath,
+    file_name: fileName,
+    mime_type: mimeType,
+  };
+  let { data, error } = await supabase
+    .from('driver_documents')
+    .insert(vehicleId ? { ...row, vehicle_id: vehicleId } : row)
+    .select()
+    .single();
+  if (error && vehicleId && isMissingColumn(error, 'vehicle_id')) {
+    // 00745 not applied yet: the server ties the document to the vehicle once it is.
+    ({ data, error } = await supabase.from('driver_documents').insert(row).select().single());
+  }
+  if (error) throw driverGuardError(error) ?? error;
+  return data as DriverDocument;
+}
+
 /** The vehicle choice and removal (00745): the server's reason, or "not deployed yet". */
 function vehicleRpcError(error: { code?: string; message?: string; details?: string | null }): Error {
   if (isMissingRpc(error)) {
@@ -339,42 +399,19 @@ export const driverService = {
     mimeType: string = 'image/jpeg',
     /** 00745: the vehicle of a registration, a vehicle photo or an operating license. */
     vehicleId?: string,
+    /**
+     * The id of the new document, chosen by the caller: the same in every retry of one photo, which
+     * then has one object and one row even if an answer got lost. Without it, every call is new.
+     */
+    documentId?: string,
   ): Promise<DriverDocument> {
-    const supabase = getSupabaseClient();
-
-    // Upload file to Supabase Storage (RN-safe via FormData — see _storage-upload.ts).
-    // Every upload gets its own object: keyed by the bare file name, a re-upload
-    // of the same photo replaced the object behind a row the admin had already
-    // approved. storage-upload ignores upsert under driver-docs/ (create-only,
-    // TG-25) and answers a retry of this same call that finds its own object
-    // with success; older functions still need the flag for that retry.
-    // The key's file part is cleaned (storageSafeFileName); the row keeps the original name.
-    const storagePath = `driver-docs/${driverId}/${documentType}/${Date.now()}-${storageSafeFileName(fileName)}`;
-    await uploadFileFromUri('driver-documents', storagePath, filePath, {
-      fileName,
-      mimeType,
-      upsert: true,
-    });
-
-    // Create document record
-    const row = {
-      driver_id: driverId,
-      document_type: documentType,
-      storage_path: storagePath,
-      file_name: fileName,
-      mime_type: mimeType,
-    };
-    let { data, error } = await supabase
-      .from('driver_documents')
-      .insert(vehicleId ? { ...row, vehicle_id: vehicleId } : row)
-      .select()
-      .single();
-    if (error && vehicleId && isMissingColumn(error, 'vehicle_id')) {
-      // 00745 not applied yet: the server ties the document to the vehicle once it is.
-      ({ data, error } = await supabase.from('driver_documents').insert(row).select().single());
+    try {
+      return await saveDocument(driverId, documentType, filePath, fileName, mimeType, vehicleId, documentId);
+    } catch (err) {
+      const saved = await savedRow<DriverDocument>('driver_documents', documentId);
+      if (saved) return saved;
+      throw err;
     }
-    if (error) throw driverGuardError(error) ?? error;
-    return data as DriverDocument;
   },
 
   /**
@@ -455,9 +492,13 @@ export const driverService = {
 
   /**
    * Register a vehicle for the driver. After approval it waits for its own
-   * review and is not chosen (00745).
+   * review and is not chosen (00745). With an `id` chosen by the caller, a retry
+   * after an answer that got lost returns the vehicle already registered, with
+   * the fields it was registered with.
    */
-  async registerVehicle(vehicle: Omit<Vehicle, 'id' | 'created_at' | 'updated_at'>): Promise<Vehicle> {
+  async registerVehicle(
+    vehicle: Omit<Vehicle, 'id' | 'created_at' | 'updated_at'> & { id?: string },
+  ): Promise<Vehicle> {
     const supabase = getSupabaseClient();
     let { data, error } = await supabase
       .from('vehicles')
@@ -469,7 +510,11 @@ export const driverService = {
       const { has_plate: _hasPlate, ...withoutHasPlate } = vehicle;
       ({ data, error } = await supabase.from('vehicles').insert(withoutHasPlate).select().single());
     }
-    if (error) throw driverGuardError(error) ?? error;
+    if (error) {
+      const saved = await savedRow<Vehicle>('vehicles', vehicle.id);
+      if (saved) return saved;
+      throw driverGuardError(error) ?? error;
+    }
     return data as Vehicle;
   },
 

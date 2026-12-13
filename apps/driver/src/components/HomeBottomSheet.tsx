@@ -106,6 +106,10 @@ export interface HomeBottomSheetProps {
   /** "HH:mm" when the pause of offers after cancelling a ride ends (00726), or null. */
   offerPauseTime?: string | null;
 
+  // ── The vehicle he works with (00745) ──
+  /** "Moto · P481516" ("Sin chapa" without a plate); null while unknown or with none chosen. */
+  workVehicleLabel?: string | null;
+
   // ── Callbacks ──
   onToggleOnline: () => void;
   onToggleBreak: () => void;
@@ -126,6 +130,8 @@ export interface HomeBottomSheetProps {
   onResendEmailLink?: () => void;
   /** "Ahora no": hide the e-mail banner for a while (persisted by the parent). */
   onDismissEmailNotice?: () => void;
+  /** Open "Mis vehículos" to choose another vehicle (offered only while offline). */
+  onChangeVehicle?: () => void;
 
   // ── Animations ──
   ctaScaleAnim: Animated.Value;
@@ -269,6 +275,8 @@ function SheetContent({
   whatsappGroupUrl,
   emailNotice,
   systemDropTime,
+  workVehicleLabel,
+  onChangeVehicle,
   offerPauseTime,
   onToggleOnline,
   onToggleBreak,
@@ -610,6 +618,10 @@ function SheetContent({
           </Pressable>
         </Animated.View>
 
+        {!!workVehicleLabel && (
+          <WorkVehicleLine label={workVehicleLabel} onChange={onChangeVehicle} t={t} palette={palette} />
+        )}
+
         {/* Yesterday recap */}
         {yesterdayEarnings && yesterdayEarnings.amount > 0 && (
           <RNText
@@ -650,6 +662,8 @@ function SheetContent({
         }
         palette={palette}
       />
+      {/* Online: the vehicle without "Cambiar" (it changes only offline). */}
+      {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} t={t} palette={palette} />}
 
       {/* Hero earnings card — Cuban gradient + orange glow corner */}
       <View
@@ -934,6 +948,45 @@ function SheetContent({
 }
 
 // ─── Subcomponents ─────────────────────────────────────────────────────────────
+
+/** 00745: "Trabajas con: Moto · P481516", and "Cambiar" while offline. */
+function WorkVehicleLine({
+  label,
+  onChange,
+  t,
+  palette,
+}: {
+  label: string;
+  onChange?: () => void;
+  t: SheetContentProps['t'];
+  palette: Palette;
+}) {
+  return (
+    <View
+      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 12, marginBottom: 4 }}
+    >
+      <Ionicons name="car-outline" size={15} color={palette.ink.secondary} />
+      <RNText
+        numberOfLines={1}
+        style={{ flexShrink: 1, fontSize: 13, color: palette.ink.secondary, marginLeft: 6 }}
+      >
+        {t('home.working_with', { defaultValue: 'Trabajas con: {{vehicle}}', vehicle: label })}
+      </RNText>
+      {onChange ? (
+        <Pressable
+          onPress={() => { triggerHaptic('light'); onChange(); }}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.change_vehicle_a11y', { defaultValue: 'Cambiar el vehículo con el que trabajas' })}
+        >
+          <RNText style={{ fontSize: 13, fontWeight: '700', color: colors.brand.orange, marginLeft: 10 }}>
+            {t('home.change_vehicle', { defaultValue: 'Cambiar' })}
+          </RNText>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
 
 interface BannerProps {
   variant: 'danger' | 'warning' | 'info';

@@ -5,7 +5,7 @@
  *
  * Surfaces the team's actionable queues:
  *   - Open SOS incidents, realtime, via useSosAlerts (shared with the dashboard banner).
- *   - The counts of waitingQueues (incidents, drivers to approve, tickets, businesses, places),
+ *   - The counts of waitingQueues (incidents, drivers to approve, vehicles to review, tickets, businesses, places),
  *     from the same get_admin_dashboard_metrics RPC the dashboard polls. Only the queues whose page
  *     the role can open.
  *
