@@ -19,7 +19,7 @@
  *   - Net earnings value: `accent[500]` to match the IncomingRideCard
  *     hero color so "Ganas" reads consistently across screens.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
@@ -30,17 +30,20 @@ import { Button } from '@tricigo/ui/Button';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { formatCUP, formatTRC, generateReceiptHTML, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, rideService } from '@tricigo/api';
+import { walletService, rideService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideWithRider } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useDriverRideActions } from '@/hooks/useDriverRide';
 import { useDriverStore } from '@/stores/driver.store';
 import { midnightEmber } from '@tricigo/theme';
+import { isPaidTrip } from '@/utils/tripHistoryStatus';
 import { RiderRatingSheet } from '../RiderRatingSheet';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
 
 export function TripCompleteView() {
   const { t } = useTranslation('driver');
+  const [sendingReceipt, setSendingReceipt] = useState(false);
+  const receiptInFlight = useRef(false);
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const driverProfile = useDriverStore((s) => s.profile);
   const { clearCompletedTrip } = useDriverRideActions();
@@ -112,6 +115,27 @@ export function TripCompleteView() {
     }, 6000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [activeTrip?.id, activeTrip?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function handleEmailReceipt() {
+    if (!activeTrip || receiptInFlight.current) return;
+    receiptInFlight.current = true;
+    setSendingReceipt(true);
+    try {
+      await notificationService.sendRideReceipt(activeTrip.id, 'driver');
+      Toast.show({ type: 'success', text1: t('trip.email_receipt_sent') });
+    } catch (err) {
+      const reason = rideReceiptErrorReason(err);
+      const message = reason === 'no_proven_email'
+        ? t('trip.email_receipt_no_proven_email')
+        : reason === 'rate_limited'
+          ? t('trip.email_receipt_rate_limited')
+          : t('trip.email_receipt_failed');
+      Toast.show({ type: 'error', text1: message });
+    } finally {
+      receiptInFlight.current = false;
+      setSendingReceipt(false);
+    }
+  }
 
   if (!activeTrip) return null;
 
@@ -463,6 +487,20 @@ export function TripCompleteView() {
             onPress={handleDownloadReceipt}
             loading={downloadingReceipt}
             disabled={downloadingReceipt}
+            className="mb-3"
+          />
+        )}
+
+        {isPaidTrip(activeTrip) && (
+          <Button
+            title={sendingReceipt ? t('trip.email_receipt_sending') : t('trip.email_receipt')}
+            variant="outline"
+            size="lg"
+            fullWidth
+            forceDark
+            onPress={handleEmailReceipt}
+            loading={sendingReceipt}
+            disabled={sendingReceipt}
             className="mb-3"
           />
         )}
