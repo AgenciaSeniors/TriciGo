@@ -1,5 +1,7 @@
 'use client';
 
+import { allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
+import { GuestRideForm } from '@/components/GuestRideForm';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -10,7 +12,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, completeAddress, reverseGeocodeStructured, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
-import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
+import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, useGuestRidesEnabled, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDestinationPredictions } from '../../hooks/useDestinationPredictions';
@@ -869,7 +871,25 @@ export default function BookPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promoCode, signupPromo, promoResult, promoValidating, signupPromoFareCup, signupPromoEligible]);
 
+  const guestRidesEnabled = useGuestRidesEnabled();
+  const [guest, setGuest] = useState<GuestRideContact | null>(null);
+  const showGuestRideForm = guestRidesEnabled && allowsGuestRide({
+    cargo: serviceType === 'mensajeria' || serviceType === 'triciclo_cargo',
+    scheduled: isScheduled,
+    shared: serviceType === 'triciclo_basico' && shareRide,
+    corporate: !!selectedCorporateId,
+    paymentMethod,
+  });
+  useEffect(() => { if (!showGuestRideForm) setGuest(null); }, [showGuestRideForm, user?.id]);
+  useEffect(() => setGuest(null), [user?.id]);
+
   async function handleRequest() {
+    const contact = showGuestRideForm ? guest : null;
+    const problem = contact && guestRideContactError(contact);
+    if (problem) {
+      setError(t(problem === 'invalid_name' ? 'guest_ride.invalid_name' : 'guest_ride.invalid_phone'));
+      return;
+    }
     if (!pickup || !dropoff || !selectedEstimate) return;
 
     // Double-submit guard — sync refs (state updates are async). Mirrors client useRide.
@@ -1028,6 +1048,7 @@ export default function BookPage() {
       }
 
       const ride = await rideService.createRide({
+        ...guestRideFields(contact),
         service_type: activeSlug,
         ride_mode: isDelivery ? 'cargo' : 'passenger',
         payment_method: paymentMethod,
@@ -1100,7 +1121,7 @@ export default function BookPage() {
             delivery_vehicle_type: serviceTypeToVehicleType(deliveryVehicle) ?? undefined,
           },
         }),
-      });
+      }, { recoverResponse: guestRidesEnabled, expectedCustomerId: guestRidesEnabled ? user?.id : undefined });
 
       // Like the app (useRide.ts): counted once the ride is booked, its delivery
       // details included, and a delivery as 'mensajeria', not its vehicle.
@@ -1119,7 +1140,13 @@ export default function BookPage() {
       const msg = err instanceof Error ? err.message : String(err);
 
       const code = (err as { code?: string } | null)?.code;
-      if (code === 'DELIVERY_DETAILS_INVALID') {
+      if (code === 'GUEST_RIDES_DISABLED') {
+        setError(t('guest_ride.unavailable'));
+      } else if (guestRidesEnabled && msg.includes('customer_has_active_ride') && user?.id) {
+        const occupied = await rideService.getActiveRideInSlot(user.id, !!contact).catch(() => null);
+        if (occupied) router.push('/track/' + occupied.id);
+        else setError(t('guest_ride.slot_busy'));
+      } else if (code === 'DELIVERY_DETAILS_INVALID') {
         // The package details were refused (TG-117): nothing was created, and
         // the rider reads what to fix in the page's language.
         setError(deliveryDetailsErrorText(err, (key, options) => t(key, options)));
@@ -2374,6 +2401,10 @@ export default function BookPage() {
                 />
               )}
             </div>
+          )}
+
+          {showGuestRideForm && (
+            <GuestRideForm value={guest} onChange={setGuest} disabled={isRequesting} />
           )}
 
           {/* A phone shows the bar fixed at the bottom instead (I24). */}

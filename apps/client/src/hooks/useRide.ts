@@ -1,9 +1,9 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
-import { rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { useGuestRidesEnabled, rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
-import { trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
+import { allowsGuestRide, guestRideContactError, guestRideFields, trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
 import { isDeliveryDraftComplete } from '@/lib/bookingCta';
 import { promoNeedsRevalidation } from '@/lib/promoRefresh';
 import { RIDE_CONFIG } from '@/config/ride';
@@ -12,7 +12,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
-import { startRideWatcher } from '@/hooks/rideWatcher';
+import { startGuestRideWatcher, startRideWatcher } from '@/hooks/rideWatcher';
 import { isNetworkError, walletCoversFare } from '@tricigo/utils';
 import { getOnlineStatus } from '@tricigo/api';
 const SEARCH_TIMEOUT_MS = RIDE_CONFIG.SEARCH_TIMEOUT_MS;
@@ -33,13 +33,15 @@ function promoEstimateOf(state: ReturnType<typeof useRideStore.getState>) {
  * Checks for an active ride and restores flow state.
  */
 export function useRideInit() {
-  const user = useAuthStore((s) => s.user);
+  const userId = useAuthStore((s) => s.user?.id);
   const isInitialized = useAuthStore((s) => s.isInitialized);
+  const guestRidesEnabled = useGuestRidesEnabled();
 
   useEffect(() => {
-    if (!isInitialized || !user) return;
-    return startRideWatcher(user.id);
-  }, [isInitialized, user]);
+    if (!isInitialized || !userId) return;
+    useRideStore.setState({ guestRidesEnabled });
+    return guestRidesEnabled ? startGuestRideWatcher(userId) : startRideWatcher(userId);
+  }, [isInitialized, userId, guestRidesEnabled]);
 }
 
 /** Numbers each fare request, across every mount of the hook: only the newest may write. */
@@ -404,6 +406,23 @@ export function useRideActions() {
     // keeps `fareEstimate` as the selected vehicle's price for this trip, or null,
     // and a null one has no `fareEstimatedAt`, so it was refused above (TG-79).
     const { draft: d, fareEstimate: selectedFare, promoResult } = useRideStore.getState();
+    const dual = useRideStore.getState().guestRidesEnabled;
+    const contact = dual && allowsGuestRide({
+      cargo: d.serviceType === 'mensajeria' || d.serviceType === 'triciclo_cargo',
+      scheduled: !!d.scheduledAt,
+      shared: d.serviceType === 'triciclo_basico' && d.shareRide,
+      corporate: !!d.corporateAccountId,
+      paymentMethod: d.paymentMethod,
+    }) ? d.guest : null;
+    const contactProblem = contact && guestRideContactError(contact);
+    if (contactProblem) {
+      isSubmittingRef.current = false;
+      pendingRequestIdRef.current = null;
+      const message = i18next.t(contactProblem === 'invalid_name' ? 'rider:guest_ride.invalid_name' : 'rider:guest_ride.invalid_phone');
+      setError(message);
+      Toast.show({ type: 'error', text1: message });
+      return;
+    }
     // Mensajería (cargo): el precio = el del VEHÍCULO elegido, no el config plano.
     // El ride se despacha a ese vehículo (effectiveServiceType) y la tarifa
     // persistida/cobrada sale de su estimado. Alinea con la web
@@ -612,6 +631,7 @@ export function useRideActions() {
       ]);
 
       const ride = await rideService.createRide({
+        ...guestRideFields(contact),
         service_type: effectiveServiceType,
         ride_mode: isDelivery ? 'cargo' : 'passenger',
         payment_method: d.paymentMethod,
@@ -696,13 +716,23 @@ export function useRideActions() {
               delivery_vehicle_type: d.delivery.deliveryVehicleType ?? undefined,
             }
           : undefined,
-      });
+      }, { recoverResponse: dual, expectedCustomerId: dual ? user?.id : undefined });
 
       // Save pickup & dropoff as recent addresses (fire-and-forget)
       recentAddressService.add(d.pickup.address, d.pickup.location.latitude, d.pickup.location.longitude, d.pickup.notes).catch(() => {});
       recentAddressService.add(d.dropoff.address, d.dropoff.location.latitude, d.dropoff.location.longitude, d.dropoff.notes).catch(() => {});
 
+      if (useAuthStore.getState().user?.id !== user?.id) return;
       setActiveRide(ride);
+      if (dual) {
+        useRideStore.setState({ bookingStep: null });
+        const store = useRideStore.getState();
+        store.setGuestContact(null);
+        if (ride.status !== 'searching') {
+          store.updateRideFromRealtime(ride);
+          return;
+        }
+      }
       setFlowStep('searching');
       trackEvent('ride_requested', {
         ride_id: ride.id,
@@ -733,7 +763,7 @@ export function useRideActions() {
       const scheduleSearchTimeout = () => {
         timeoutRef.current = setTimeout(async () => {
           const { flowStep, activeRide: ar } = useRideStore.getState();
-          if (flowStep !== 'searching' || !ar) return; // search ended → stop loop
+          if (flowStep !== 'searching' || ar?.id !== ride.id) return; // search ended → stop loop
 
           // Ride was accepted during the search → move to the active flow.
           if (ar.status !== 'searching') {
@@ -779,9 +809,16 @@ export function useRideActions() {
       // re-syncing local state from the server — the user's previous
       // ride is real and pinned correctly. Don't drop them back to
       // 'selecting' (that would lose context).
-      if (errMsg.includes('customer_has_active_ride')) {
+      if ((err as { code?: string })?.code === 'GUEST_RIDES_DISABLED') {
+        const message = i18next.t('rider:guest_ride.unavailable');
+        setError(message);
+        Toast.show({ type: 'error', text1: message });
+      } else if ((err as { code?: string })?.code === 'CUSTOMER_HAS_ACTIVE_RIDE' || errMsg.includes('customer_has_active_ride')) {
         try {
-          const existing = await rideService.getActiveRide(user?.id ?? '');
+          const existing = dual
+            ? await rideService.getActiveRideInSlot(user?.id ?? '', !!contact)
+            : await rideService.getActiveRide(user?.id ?? '');
+          if (useAuthStore.getState().user?.id !== user?.id) return;
           if (existing) {
             useRideStore.getState().setActiveRide(existing);
             const hasDriver = !!existing.driver_id;
@@ -888,19 +925,26 @@ export function useRideActions() {
     }
   }, [setActiveRide, setFlowStep, setLoading, setError, user?.id, clearFares, refreshEstimate]);
 
+  const selectedRide = useRideStore((s) => s.activeRide);
   const cancelRide = useCallback(async (reason?: string) => {
     // QA 2026-05-13: ride got auto-canceled at insert — trace the caller.
     // eslint-disable-next-line no-console
     console.log('[QA-DEBUG cancelRide] CALLED', { reason, stack: new Error().stack?.split('\n').slice(1, 8).join('\n') });
-    const { activeRide } = useRideStore.getState();
+    const activeRide = selectedRide;
     if (!activeRide) return;
+    const dual = useRideStore.getState().guestRidesEnabled;
+    const dismiss = () => {
+      if (useAuthStore.getState().user?.id !== user?.id) return;
+      if (dual) useRideStore.getState().dismissRide(activeRide.id);
+      else resetAll();
+    };
 
     setLoading(true);
     // Mute the watcher's "your trip was canceled" announcement for the next
     // few seconds — the rider asked for this one, and cancelRide reports the
     // outcome itself below. The watcher polls every 3s and would otherwise
     // race us to the news.
-    muteCancelAnnouncementFor(15_000);
+    muteCancelAnnouncementFor(15_000, dual ? activeRide.id : undefined);
     try {
       const result = await rideService.cancelRide(activeRide.id, user?.id, reason);
       channelRef.current?.unsubscribe();
@@ -913,7 +957,7 @@ export function useRideActions() {
         rating_penalized: impact?.rating_penalized ?? false,
         stars_after: impact?.stars_after ?? null,
       });
-      resetAll();
+      dismiss();
 
       // Cancelling no longer charges money — inform the rider about the
       // reputation impact instead (only when their rating actually moved).
@@ -935,11 +979,28 @@ export function useRideActions() {
       // or manually closed from another session), treat it as a successful cancel:
       // client state is out of sync and resetting is the right recovery.
       const msg = getErrorMessage(err);
-      if (msg.includes('ride_already_closed') || msg.includes('already_closed')) {
+      if ((err as { code?: string })?.code === 'RIDE_ALREADY_CLOSED'
+        || msg.includes('ride_already_closed') || msg.includes('already_closed')) {
+        if (dual) {
+          const final = await rideService.getRideWithDriver(activeRide.id).catch(() => undefined);
+          if (useAuthStore.getState().user?.id !== user?.id || final === undefined) return;
+          if (final?.status === 'completed') {
+            const state = useRideStore.getState();
+            const active = { ...state.activeRidesById };
+            delete active[activeRide.id];
+            state.replaceActiveRides(active);
+            state.queueRideReview(final);
+            if (state.selectedRideId === final.id) {
+              state.updateRideFromRealtime(final);
+              state.setRideWithDriver(final);
+            }
+            return;
+          }
+        }
         channelRef.current?.unsubscribe();
         channelRef.current = null;
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        resetAll();
+        dismiss();
         Toast.show({
           type: 'info',
           text1: i18next.t('rider:ride.already_closed_title', { defaultValue: 'El viaje ya se había cerrado' }),
@@ -951,7 +1012,7 @@ export function useRideActions() {
     } finally {
       setLoading(false);
     }
-  }, [user, setLoading, setError, resetAll]);
+  }, [selectedRide, user, setLoading, setError, resetAll]);
 
   return { requestEstimate, refreshEstimate, confirmRide, cancelRide, validatePromo, validatingPromo };
 }

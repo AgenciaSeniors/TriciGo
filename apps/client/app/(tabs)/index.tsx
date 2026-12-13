@@ -1,3 +1,5 @@
+import { GuestRideForm, NativeGuestRideForm } from '@/components/GuestRideForm';
+import { allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -1006,8 +1008,24 @@ function WebHomeScreen() {
     }
   };
 
+  const guestRidesEnabled = useRideStore((state) => state.guestRidesEnabled);
+  const [guest, setGuest] = useState<GuestRideContact | null>(null);
+  const showGuestRideForm = guestRidesEnabled && allowsGuestRide({
+    cargo: serviceType === 'mensajeria' || serviceType === 'triciclo_cargo',
+    scheduled: isScheduled,
+    paymentMethod,
+  });
+  useEffect(() => { if (!showGuestRideForm) setGuest(null); }, [showGuestRideForm]);
+  useEffect(() => setGuest(null), [user?.id]);
+
   // Request ride handler
   const handleRequest = async () => {
+    const contact = showGuestRideForm ? guest : null;
+    const problem = contact && guestRideContactError(contact);
+    if (problem) {
+      setError(t(problem === 'invalid_name' ? 'guest_ride.invalid_name' : 'guest_ride.invalid_phone'));
+      return;
+    }
     if (!pickup || !dropoff || !selectedEstimate) return;
 
     // Validate TriciCoin balance
@@ -1066,6 +1084,7 @@ function WebHomeScreen() {
       } catch { /* proceed with original */ }
 
       const ride = await rideService.createRide({
+        ...guestRideFields(contact),
         service_type: activeSlug,
         payment_method: paymentMethod,
         // Only meaningful for 'mixed'; the completion RPCs multiply the fare
@@ -1114,10 +1133,15 @@ function WebHomeScreen() {
             delivery_vehicle_type: deliveryVehicle,
           },
         }),
-      });
+      }, { recoverResponse: guestRidesEnabled, expectedCustomerId: guestRidesEnabled ? user?.id : undefined });
       // Store the ride and subscribe to realtime updates so status changes propagate
+      if (useAuthStore.getState().user?.id !== user?.id) return;
       useRideStore.getState().setActiveRide(ride);
       useRideStore.getState().setFlowStep('searching');
+      if (guestRidesEnabled) {
+        useRideStore.setState({ bookingStep: null });
+        setGuest(null);
+      }
 
       // Subscribe to ride updates for status transitions (searching → accepted → etc)
       const channel = rideService.subscribeToRide(ride.id, (updated) => {
@@ -1129,7 +1153,16 @@ function WebHomeScreen() {
       setRequestSuccess(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
+      if ((err as { code?: string } | null)?.code === 'GUEST_RIDES_DISABLED') {
+        setError(t('guest_ride.unavailable'));
+      } else if (guestRidesEnabled && msg.includes('customer_has_active_ride') && user?.id) {
+        const existing = await rideService.getActiveRideInSlot(user.id, !!contact).catch(() => null);
+        if (existing && useAuthStore.getState().user?.id === user.id) {
+          const store = useRideStore.getState();
+          store.setActiveRide(existing);
+          store.selectRide(existing.id);
+        } else setError(t('guest_ride.slot_busy'));
+      } else if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         setError(msg);
         void motoDeportivaService.getStatus().then((st) => useMotoDeportivaStore.getState().setStatus(st));
       } else if ((err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID') {
@@ -1190,8 +1223,28 @@ function WebHomeScreen() {
 
   // Moto Deportiva fallback: cancel (free while searching) and go back to the
   // selection with the same trip and the regular moto preselected.
+  const handleCancelWebSearch = async () => {
+    if (!guestRidesEnabled) {
+      handleReset();
+      return;
+    }
+    if (!activeRideId) return;
+    try {
+      await rideService.cancelRide(activeRideId, user?.id, 'rider_canceled');
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code !== 'RIDE_ALREADY_CLOSED') {
+        setError(t('home.web_cancel_failed'));
+        return;
+      }
+    }
+    if (useAuthStore.getState().user?.id !== user?.id) return;
+    const store = useRideStore.getState();
+    store.dismissRide(activeRideId);
+    if (!store.bookingStep) handleReset();
+  };
+
   const handleSwitchToMoto = async () => {
-    const rideId = useRideStore.getState().activeRide?.id;
+    const rideId = activeRideId;
     try {
       if (rideId) await rideService.cancelRide(rideId, user?.id, 'moto_deportiva_fallback');
     } catch (err) {
@@ -1205,7 +1258,11 @@ function WebHomeScreen() {
         return;
       }
     }
-    useRideStore.getState().resetAll();
+    const store = useRideStore.getState();
+    if (guestRidesEnabled && rideId) {
+      store.dismissRide(rideId);
+      store.resumeBooking();
+    } else store.resetAll();
     setRequestSuccess(false);
     setServiceType('moto_standard');
     setAllEstimates({});
@@ -1260,33 +1317,33 @@ function WebHomeScreen() {
   // touchSearchingRide swallows its own errors, and a missed beat only costs
   // us one of many before the threshold.
   useEffect(() => {
-    if (flowStep !== 'searching' || !activeRideId) return;
+    if (guestRidesEnabled || flowStep !== 'searching' || !activeRideId) return;
     rideService.touchSearchingRide(activeRideId).catch(() => {});
     const heartbeat = setInterval(() => {
       rideService.touchSearchingRide(activeRideId).catch(() => {});
     }, 10_000);
     return () => clearInterval(heartbeat);
-  }, [flowStep, activeRideId]);
+  }, [flowStep, activeRideId, guestRidesEnabled]);
 
   // Reset requestSuccess when ride completes or is canceled
   useEffect(() => {
-    if (requestSuccess && (flowStep === 'completed' || flowStep === 'idle')) {
+    if (requestSuccess && (flowStep === 'completed' || flowStep === 'idle' || (guestRidesEnabled && flowStep === 'selecting'))) {
       setRequestSuccess(false);
     }
-  }, [flowStep, requestSuccess]);
+  }, [flowStep, requestSuccess, guestRidesEnabled]);
 
   // Show completed view (rating)
   if (flowStep === 'completed') {
-    return <WebActiveRideView onReset={handleReset} />;
+    return <WebActiveRideView key={activeRideId} onReset={handleReset} />;
   }
 
   if (flowStep === 'active') {
-    return <WebActiveRideView onReset={handleReset} />;
+    return <WebActiveRideView key={activeRideId} onReset={handleReset} />;
   }
 
   // Success state — Premium searching UI
-  if (requestSuccess) {
-    return <WebSearchingState
+  if (guestRidesEnabled ? flowStep === 'searching' : requestSuccess) {
+    return <WebSearchingState key={activeRideId}
       pickup={pickup}
       dropoff={dropoff}
       pickupAddress={pickupAddress}
@@ -1294,7 +1351,7 @@ function WebHomeScreen() {
       routeCoords={routeCoords}
       selectedEstimate={selectedEstimate}
       serviceType={activeRideServiceType ?? serviceType}
-      onReset={handleReset}
+      onReset={handleCancelWebSearch}
       onSwitchToMoto={handleSwitchToMoto}
       font={font}
       paymentMethod={paymentMethod}
@@ -1837,6 +1894,8 @@ function WebHomeScreen() {
               )}
             </div>
 
+            {showGuestRideForm && <GuestRideForm value={guest} onChange={setGuest} />}
+
             {/* Error */}
             {error && (
               /* UX: plain-text error got lost between the promo + schedule
@@ -2004,6 +2063,7 @@ function NativeHomeScreen() {
   useRiderLocationSharing();
 
   const flowStep = useRideStore((s) => s.flowStep);
+  const selectedRideId = useRideStore((s) => s.selectedRideId);
   const draft = useRideStore((s) => s.draft);
   const setPickup = useRideStore((s) => s.setPickup);
   const setDropoff = useRideStore((s) => s.setDropoff);
@@ -2136,9 +2196,9 @@ function NativeHomeScreen() {
         <Screen bg="cuban" padded scroll={enableScroll} edges={rideFlowScreenEdges(flowStep)}>
           <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
             {flowStep === 'reviewing' && <ReviewingView />}
-            {flowStep === 'searching' && <SearchingView />}
-            {flowStep === 'active' && <RideActiveView />}
-            {flowStep === 'completed' && <RideCompleteView />}
+            {flowStep === 'searching' && <SearchingView key={selectedRideId ?? undefined} />}
+            {flowStep === 'active' && <RideActiveView key={selectedRideId ?? undefined} />}
+            {flowStep === 'completed' && <RideCompleteView key={selectedRideId ?? undefined} />}
           </Animated.View>
           {showOnboarding && (
             <OnboardingOverlay onComplete={completeOnboarding} />
@@ -4599,6 +4659,8 @@ function SelectingView({ openPicker }: {
               </View>
             )}
 
+            <NativeGuestRideForm />
+
             {/* Passenger count selector. Hidden when the nested "Compartir
                 viaje" seats stepper is showing (tricycle + sharing on) so the
                 rider is asked the passenger count only once. */}
@@ -5251,6 +5313,7 @@ function ReviewingView() {
       )}
 
       {/* Bug 29: Disable confirm button while promo is validating */}
+      <NativeGuestRideForm />
       <Button
         title={confirmLabel}
         size="lg"
@@ -5728,13 +5791,13 @@ function SearchingView() {
   const onProposalDone = useCallback(
     async (proposalId: string, accepted: boolean) => {
       dismissProposal(proposalId);
-      if (!accepted || !customerId) return;
+      if (!accepted || !customerId || !activeRide) return;
       // Show the new type and price now, not at the next 3 s poll. Only while still searching:
       // a status change belongs to the poll, which fires its sounds and notices.
-      const fresh = await rideService.getActiveRide(customerId).catch(() => null);
+      const fresh = await rideService.getRideById(activeRide.id, customerId).catch(() => null);
       if (fresh?.status === 'searching') useRideStore.getState().updateRideFromRealtime(fresh);
     },
-    [dismissProposal, customerId],
+    [dismissProposal, customerId, activeRide],
   );
 
   // Live countdown based on earliest_expires_at. Ticks every 500ms.
@@ -5841,12 +5904,24 @@ function SearchingView() {
     const saved = useRideStore.getState().draft;
     // Rebuild the trip from the ride itself: the stored draft can be empty
     // (cold start while searching), and the ride always has both endpoints.
-    const ride = useRideStore.getState().activeRide;
+    const ride = activeRide;
+    if (!ride) return;
     const fromRide = {
       ...(ride?.pickup_location ? { pickup: { ...saved.pickup, address: ride.pickup_address ?? saved.pickup?.address ?? '', location: ride.pickup_location } } : {}),
       ...(ride?.dropoff_location ? { dropoff: { ...saved.dropoff, address: ride.dropoff_address ?? saved.dropoff?.address ?? '', location: ride.dropoff_location } } : {}),
     };
     await cancelRide('moto_deportiva_fallback');
+    const state = useRideStore.getState();
+    if (state.guestRidesEnabled) {
+      if (state.activeRidesById[ride.id]) return;
+      state.setActiveRide(null);
+      useRideStore.setState({ draft: {
+        ...saved, ...fromRide, serviceType: 'moto_standard', paymentMethod: ride.payment_method,
+        guest: ride.requester_rides_along === false ? { name: '', phone: '' } : null,
+      } });
+      state.setFlowStep('selecting');
+      return;
+    }
     // cancelRide resets the store only when the cancel went through.
     if (useRideStore.getState().activeRide) return;
     const restore = () => useRideStore.setState({ draft: { ...saved, ...fromRide, serviceType: 'moto_standard' }, flowStep: 'selecting' });
@@ -5856,7 +5931,7 @@ function SearchingView() {
       const d = useRideStore.getState().draft;
       if (!d.pickup || !d.dropoff) restore();
     }, 0);
-  }, [cancelRide]);
+  }, [activeRide, cancelRide]);
 
   // UBER-2.1: Progress bar over the TYPICAL wait (79 % of accepted rides land
   // inside it). Once it is full the wait is simply slower than most — not
@@ -6069,7 +6144,7 @@ function SearchingView() {
               ride={activeRide}
               onRaised={() => {
                 if (!customerId) return;
-                void rideService.getActiveRide(customerId).then((fresh) => {
+                void rideService.getRideById(activeRide.id, customerId).then((fresh) => {
                   if (fresh?.status === 'searching') useRideStore.getState().updateRideFromRealtime(fresh);
                 }).catch(() => {});
               }}
@@ -6242,7 +6317,42 @@ function SearchingView() {
   );
 }
 
+function RideChoices() {
+  const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
+  const { activeRidesById, pendingReviewsById, selectRide, resumeBooking, selectedRideId, bookingStep, flowStep, isLoading } = useRideStore();
+  const userId = useAuthStore((state) => state.user?.id);
+  const rides = Object.values(activeRidesById).filter((ride) => ride.customer_id === userId);
+  const reviews = Object.values(pendingReviewsById).filter((ride) => ride.customer_id === userId);
+  if (!rides.length && !reviews.length) return null;
+  const booking = flowStep === 'selecting' || flowStep === 'reviewing';
+  return (
+    <View className="flex-row flex-wrap gap-2 px-3 py-2">
+      {[...rides, ...reviews].map((ride) => (
+        <Pressable key={ride.id} accessibilityRole="button" disabled={isLoading}
+          accessibilityState={{ selected: ride.id === selectedRideId }}
+          className="rounded-lg border border-neutral-300 px-3 py-2"
+          onPress={() => selectRide(ride.id)}>
+          <Text color={selectedRideId === ride.id ? 'accent' : 'secondary'}>
+            {t(ride.status === 'completed' ? 'guest_ride.rate'
+              : ride.requester_rides_along === false ? 'guest_ride.guest_ride' : 'guest_ride.own_ride')}
+          </Text>
+          <Text variant="caption" color="secondary" numberOfLines={1}>{shownAddress(ride.dropoff_address)}</Text>
+          {ride.status !== 'completed' && <Text variant="caption" color="secondary">
+            {t(ride.status === 'searching' ? 'ride.searching_driver' : 'ride.status_' + ride.status)}
+          </Text>}
+        </Pressable>
+      ))}
+      {!booking && rides.length < 2 && <Pressable accessibilityRole="button" disabled={isLoading}
+        className="rounded-lg border border-neutral-300 px-3 py-2" onPress={resumeBooking}>
+        <Text color="accent">{t(bookingStep ? 'guest_ride.resume' : 'guest_ride.book_another')}</Text>
+      </Pressable>}
+    </View>
+  );
+}
+
 export default function HomeScreen() {
-  if (Platform.OS === 'web') return <WebHomeScreen />;
-  return <NativeHomeScreen />;
+  const enabled = useRideStore((state) => state.guestRidesEnabled);
+  const content = Platform.OS === 'web' ? <WebHomeScreen /> : <NativeHomeScreen />;
+  return <>{enabled && <RideChoices />}{content}</>;
 }

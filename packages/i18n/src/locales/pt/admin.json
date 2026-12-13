@@ -1,4 +1,8 @@
 {
+  "guest_ride": {
+    "title": "Viagem para outra pessoa",
+    "requester": "Quem pediu a viagem"
+  },
   "moto_deportiva": {
     "activate": "Ativar",
     "activate_message": "Será possível pedir enquanto o piloto estiver conectado. Se houver um piloto online, as pessoas inscritas ({{n}}) serão avisadas.",

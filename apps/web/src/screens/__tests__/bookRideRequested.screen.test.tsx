@@ -8,12 +8,14 @@
 //   refused or not saved, nothing is counted: the app skips its event too.
 // ============================================================
 
+import { tr } from '@tricigo/screen-test/i18n';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 
 const navigation = vi.hoisted(() => ({
+  pathname: '/book',
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
 }));
 
@@ -26,7 +28,7 @@ vi.mock('@tricigo/utils/analytics', async (importOriginal) => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => navigation.router,
   useSearchParams: () => new URLSearchParams(window.location.search),
-  usePathname: () => '/book',
+  usePathname: () => navigation.pathname,
 }));
 
 vi.mock('next/link', () => ({
@@ -43,6 +45,7 @@ vi.mock('@/app/providers', () => ({
 }));
 
 import BookPage from '@/app/book/page';
+import { ActiveRideBanner } from '@/components/ActiveRideBanner';
 
 // The whole /book page, over several requests: slow on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -96,6 +99,7 @@ function openBook(service: string) {
 }
 
 beforeEach(async () => {
+  navigation.pathname = '/book';
   analytics.trackEvent.mockReset();
   navigation.router.push.mockReset();
   backend = installFakeSupabase();
@@ -220,5 +224,66 @@ describe('web /book, ride_requested', () => {
     expect(rideRequested()).toEqual([
       { ride_id: RIDE_ID, service_type: 'moto_standard', payment_method: 'cash', has_promo: false },
     ]);
+  });
+});
+
+describe('guest rides on the web', () => {
+  const label = (key: string) => tr('guest_ride.' + key, { ns: 'web' });
+  const flag = (value: boolean) => backend.onPath('/rest/v1/platform_config', (req) =>
+    restRowsResponse(req, req.path.includes('key=eq.guest_rides_enabled') ? [{ value }] : []),
+  );
+
+  it('keeps the passenger booking payload and view unchanged when disabled', async () => {
+    flag(false);
+    openBook('moto_standard');
+    await press(await requestButton());
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/track/' + RIDE_ID));
+    expect(screenText()).not.toContain(label('guest'));
+    expect(posts('/rest/v1/rides')[0]!.body).not.toHaveProperty('passenger_phone');
+    expect(posts('/rest/v1/rides')[0]!.body).not.toHaveProperty('requester_rides_along');
+  });
+
+  it('validates the guest number and tracks the booked trip by ID', async () => {
+    flag(true);
+    openBook('moto_standard');
+    const request = await requestButton();
+    await press(await waitFor(() => getButton(label('guest'))));
+    await typeInto(getField(label('name')), '  Mara   Prueba  ');
+    await typeInto(getField(label('phone')), '+51234567');
+    await press(request);
+    expect(screenText()).toContain(label('invalid_phone'));
+    expect(posts('/rest/v1/rides')).toHaveLength(0);
+
+    await typeInto(getField(label('phone')), '+1 (202) 555-0100');
+    await press(request);
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/track/' + RIDE_ID));
+    expect(posts('/rest/v1/rides')[0]!.body).toMatchObject({
+      requester_rides_along: false, passenger_name: 'Mara Prueba', passenger_phone: '+12025550100',
+    });
+    expect(posts('/rest/v1/rides')[0]!.path).not.toContain('passenger_name');
+    expect(rideRequested()[0]).not.toHaveProperty('passenger_phone');
+  });
+
+  it('hides the selector for a delivery even when enabled', async () => {
+    flag(true);
+    openBook('mensajeria');
+    await requestButton();
+    await waitFor(() => expect(backend.requests.some((req) => req.path.includes('key=eq.guest_rides_enabled'))).toBe(true));
+    expect(screenText()).not.toContain(label('guest'));
+  });
+
+  it('keeps the sibling tracking link while the other trip is open', async () => {
+    flag(true);
+    const guestId = '11111111-1111-4111-8111-111111111110';
+    navigation.pathname = '/chat/' + RIDE_ID;
+    backend.onPath('/rest/v1/rides', (req) => {
+      const own = { id: RIDE_ID, customer_id: RIDER.id, status: 'accepted', dropoff_address: 'Destino propio' };
+      const guest = { id: guestId, customer_id: RIDER.id, status: 'accepted', requester_rides_along: false, dropoff_address: 'Destino invitado' };
+      return restRowsResponse(req, req.path.includes('limit=1') ? [own] : [own, guest]);
+    });
+    await renderScreen(ActiveRideBanner);
+    await waitFor(() => expect(screenText()).toContain(label('guest_ride')));
+    expect(document.querySelector('a[href="/track/' + guestId + '"]')).not.toBeNull();
+    expect(document.querySelector('a[href="/track/' + RIDE_ID + '"]')).toBeNull();
   });
 });

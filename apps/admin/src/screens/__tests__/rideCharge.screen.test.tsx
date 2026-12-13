@@ -5,6 +5,7 @@
 // Support settles charge complaints with these pages.
 // ============================================================
 
+import { tr } from '@tricigo/screen-test/i18n';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -175,5 +176,30 @@ describe('panel rides list', () => {
     const text = await show(RidesPage, COMPLETED, FINAL);
     expect(text).toContain('5,691 CUP');
     expect(text).not.toContain('No se cobró nada');
+  });
+});
+
+describe('panel guest ride detail', { timeout: 30_000 }, () => {
+  const title = tr('guest_ride.title', { ns: 'admin' });
+  const setupGuest = (value: boolean) => {
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value }]));
+    backend.onPath('/rest/v1/rpc/get_ride_guest_details', (req) =>
+      restRowsResponse(req, [{ passenger_display_name: 'Mara P.', requester_phone: null }]),
+    );
+  };
+
+  it('displays the guest separately from the requester using the detail RPC', async () => {
+    setupGuest(true);
+    await show(RideDetailPage, { ...COMPLETED, requester_rides_along: false }, FINAL);
+    await waitFor(() => expect(screenText()).toContain('Mara P.'));
+    expect(screenText()).toContain(title);
+    expect(backend.requests.find((req) => req.path.startsWith('/rest/v1/rpc/get_ride_guest_details'))?.body)
+      .toMatchObject({ p_ride_id: RIDE_ID });
+  });
+
+  it('keeps the new labels and contact read hidden while disabled', async () => {
+    setupGuest(false);
+    expect(await show(RideDetailPage, { ...COMPLETED, requester_rides_along: false }, FINAL)).not.toContain(title);
+    expect(backend.requests.some((req) => req.path.startsWith('/rest/v1/rpc/get_ride_guest_details'))).toBe(false);
   });
 });

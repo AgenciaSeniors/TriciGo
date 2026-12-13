@@ -1,3 +1,4 @@
+import type { GuestRideContact } from '@tricigo/utils';
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
@@ -75,6 +76,7 @@ const defaultDelivery: DeliveryDraft = {
 };
 
 interface RideRequestDraft {
+  guest: GuestRideContact | null;
   pickup: LocationDraft | null;
   dropoff: LocationDraft | null;
   serviceType: ServiceTypeSlug;
@@ -95,6 +97,7 @@ interface RideRequestDraft {
 }
 
 const defaultDraft: RideRequestDraft = {
+  guest: null,
   pickup: null,
   dropoff: null,
   serviceType: 'triciclo_basico',
@@ -200,6 +203,17 @@ interface RideState {
   fareEstimate: FareEstimate | null;
   fareEstimatedAt: number | null;
   activeRide: Ride | null;
+  guestRidesEnabled: boolean;
+  activeRidesById: Record<string, Ride>;
+  pendingReviewsById: Record<string, Ride>;
+  selectedRideId: string | null;
+  bookingStep: 'selecting' | 'reviewing' | null;
+  setGuestContact: (guest: GuestRideContact | null) => void;
+  replaceActiveRides: (rides: Record<string, Ride>) => void;
+  queueRideReview: (ride: Ride) => void;
+  selectRide: (rideId: string) => void;
+  dismissRide: (rideId: string) => void;
+  resumeBooking: () => void;
   rideWithDriver: RideWithDriver | null;
   isLoading: boolean;
   /** Vehicles whose price for the current route is still on its way (TG-79).
@@ -302,6 +316,8 @@ interface RideState {
   setAcceptAnimating: (val: boolean) => void;
   clearSearchState: () => void;
   setWalletRatio: (ratio: number) => void;
+  guestRatingReminders: Record<string, string>;
+  clearRideReview: (rideId: string) => void;
   setRatingReminderId: (id: string | null) => void;
   resetServiceSelection: () => void;
   resetDraft: () => void;
@@ -316,6 +332,11 @@ export const useRideStore = create<RideState>((set, get) => {
   fareEstimate: null,
   fareEstimatedAt: null,
   activeRide: null,
+  guestRidesEnabled: false,
+  activeRidesById: {},
+  pendingReviewsById: {},
+  selectedRideId: null,
+  bookingStep: null,
   rideWithDriver: null,
   isLoading: false,
   pendingFares: [],
@@ -334,8 +355,72 @@ export const useRideStore = create<RideState>((set, get) => {
   acceptedDriverBroadcast: null,
   isAcceptAnimating: false,
   ratingReminderId: null,
+  guestRatingReminders: {},
 
-  setFlowStep: (flowStep) => set({ flowStep }),
+  setFlowStep: (flowStep) => set((s) => ({
+    flowStep,
+    bookingStep: !s.guestRidesEnabled ? null
+      : flowStep === 'selecting' || flowStep === 'reviewing' ? flowStep
+      : flowStep === 'idle' ? null : s.bookingStep,
+  })),
+
+  setGuestContact: (guest) => set((s) => ({ draft: { ...s.draft, guest } })),
+
+  replaceActiveRides: (activeRidesById) => set({ activeRidesById }),
+
+  queueRideReview: (ride) => set((s) => ({
+    pendingReviewsById: { ...s.pendingReviewsById, [ride.id]: ride },
+  })),
+
+  selectRide: (rideId) => {
+    const s = get();
+    const ride = s.activeRidesById[rideId] ?? s.pendingReviewsById[rideId];
+    if (!ride) return;
+    s.setActiveRide(ride);
+    set({ flowStep: ride.status === 'completed' ? 'completed'
+      : ride.status === 'searching' && !ride.driver_id ? 'searching' : 'active' });
+  },
+
+  clearRideReview: (rideId) => {
+    const { pendingReviewsById, guestRatingReminders } = get();
+    const reviews = { ...pendingReviewsById };
+    const reminders = { ...guestRatingReminders };
+    const reminderId = reminders[rideId];
+    if (reminderId) void Notifications.cancelScheduledNotificationAsync(reminderId).catch(() => {});
+    delete reviews[rideId];
+    delete reminders[rideId];
+    set({ pendingReviewsById: reviews, guestRatingReminders: reminders });
+  },
+
+  dismissRide: (rideId) => {
+    const s = get();
+    const activeRidesById = { ...s.activeRidesById };
+    delete activeRidesById[rideId];
+    s.clearRideReview(rideId);
+    set({ activeRidesById });
+    if (s.selectedRideId !== rideId) return;
+    const remaining = Object.values(activeRidesById);
+    const next = remaining.find((ride) => ride.requester_rides_along !== false) ?? remaining[0];
+    if (next) s.selectRide(next.id);
+    else {
+      s.setActiveRide(null);
+      set({ flowStep: s.bookingStep ?? 'idle' });
+    }
+  },
+
+  resumeBooking: () => {
+    const s = get();
+    if (!s.bookingStep) {
+      s.resetDraft();
+      const rides = Object.values(s.activeRidesById);
+      if (rides.some((ride) => ride.requester_rides_along !== false)) {
+        get().setGuestContact({ name: '', phone: '' });
+        if (get().draft.paymentMethod === 'mixed') get().setPaymentMethod('cash');
+      }
+    }
+    s.setActiveRide(null);
+    s.setFlowStep(s.bookingStep ?? 'selecting');
+  },
 
   // BUG-253 (Capa 3.4): refuse to mutate pickup/dropoff while a ride is
   // pinned. The user must explicitly cancel the active ride first via
@@ -428,17 +513,33 @@ export const useRideStore = create<RideState>((set, get) => {
 
   setActiveRide: (activeRide) => {
     if (get().activeRide?.id !== activeRide?.id) splitReader.invalidate();
-    set({ activeRide });
+    set((s) => s.guestRidesEnabled ? {
+      activeRide,
+      selectedRideId: activeRide?.id ?? null,
+      rideWithDriver: s.rideWithDriver?.id === activeRide?.id ? s.rideWithDriver : null,
+      ...(s.activeRide?.id !== activeRide?.id && {
+        splits: [], searchingDrivers: [], acceptedDriverBroadcast: null, isAcceptAnimating: false,
+      }),
+      activeRidesById: activeRide && activeRide.status !== 'completed'
+        && activeRide.status !== 'canceled' && activeRide.status !== 'disputed'
+        ? { ...s.activeRidesById, [activeRide.id]: activeRide } : s.activeRidesById,
+    } : { activeRide });
   },
 
   addConfirmedTip: (rideId, amount) =>
     set((s) => ({ activeRide: withConfirmedTip(s.activeRide, rideId, amount) })),
 
-  setRideWithDriver: (rideWithDriver) => set({ rideWithDriver }),
+  setRideWithDriver: (rideWithDriver) => {
+    const s = get();
+    if (!s.guestRidesEnabled || !rideWithDriver || (s.activeRide?.id === rideWithDriver.id
+      && s.activeRide.driver_id === rideWithDriver.driver_id)) set({ rideWithDriver });
+  },
 
   updateRideFromRealtime: (ride) => {
     const { activeRide } = get();
     if (!activeRide || activeRide.id !== ride.id) return;
+    if (get().guestRidesEnabled && ride.version != null && activeRide.version != null
+      && ride.version < activeRide.version) return;
 
     // X2.2: Validate forward-only status transitions
     if (ride.status !== activeRide.status) {
@@ -466,6 +567,22 @@ export const useRideStore = create<RideState>((set, get) => {
       }
     }
 
+    if (get().guestRidesEnabled) {
+      if (ride.status === 'canceled' || ride.status === 'disputed') {
+        get().dismissRide(ride.id);
+        return;
+      }
+      get().setActiveRide(ride);
+      if (ride.status === 'completed') {
+        const activeRidesById = { ...get().activeRidesById };
+        delete activeRidesById[ride.id];
+        set({ activeRidesById, flowStep: 'completed' });
+        get().queueRideReview(ride);
+      } else {
+        set({ flowStep: ride.status === 'searching' && !ride.driver_id ? 'searching' : 'active' });
+      }
+      return;
+    }
     set({ activeRide: ride });
 
     // Advance flowStep based on status
@@ -669,7 +786,10 @@ export const useRideStore = create<RideState>((set, get) => {
 
   resetAll: () => {
     splitReader.invalidate();
-    const { ratingReminderId } = get();
+    const { ratingReminderId, guestRatingReminders } = get();
+    for (const id of Object.values(guestRatingReminders)) {
+      void Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+    }
     if (ratingReminderId) {
       Notifications.cancelScheduledNotificationAsync(ratingReminderId).catch(() => {});
     }
@@ -680,6 +800,10 @@ export const useRideStore = create<RideState>((set, get) => {
       draft: freshDraft(s.defaultPaymentMethod),
       ...NO_FARES,
       activeRide: null,
+      activeRidesById: {},
+      pendingReviewsById: {},
+      selectedRideId: null,
+      bookingStep: null,
       rideWithDriver: null,
       isLoading: false,
       error: null,
@@ -694,6 +818,7 @@ export const useRideStore = create<RideState>((set, get) => {
       acceptedDriverBroadcast: null,
       isAcceptAnimating: false,
       ratingReminderId: null,
+      guestRatingReminders: {},
     }));
   },
   };

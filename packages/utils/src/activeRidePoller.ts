@@ -66,6 +66,22 @@ export interface ActiveRidePollerOptions<T extends ActiveRideLike> {
 /** Start watching. Returns the function that stops it. */
 export function startActiveRidePoller<T extends ActiveRideLike>(options: ActiveRidePollerOptions<T>): () => void {
   const { fetchActiveRide, onChange, signals } = options;
+  return startActiveRidesPoller({
+    fetchActiveRides: async () => {
+      const ride = await fetchActiveRide();
+      return ride ? [ride] : [];
+    },
+    onChange: (rides) => onChange(rides[0] ?? null),
+    signals,
+  });
+}
+
+/** Watch both slots with the same wake, visibility and retry behavior. */
+export function startActiveRidesPoller<T extends ActiveRideLike>({ fetchActiveRides, onChange, signals }: {
+  fetchActiveRides: () => Promise<T[]>;
+  onChange: (rides: T[]) => void;
+  signals: PollerWakeSignals;
+}): () => void {
   let stopped = false;
   let inFlight = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -85,9 +101,9 @@ export function startActiveRidePoller<T extends ActiveRideLike>(options: ActiveR
     inFlight = true;
     let failed = false;
     try {
-      const ride = await fetchActiveRide();
+      const rides = await fetchActiveRides();
       if (stopped) return;
-      onChange(ride && isLiveActiveRide(ride, Date.now()) ? ride : null);
+      onChange(rides.filter((ride) => isLiveActiveRide(ride, Date.now())));
     } catch {
       // Keep whatever is on screen: one failed request is not "no ride".
       failed = true;

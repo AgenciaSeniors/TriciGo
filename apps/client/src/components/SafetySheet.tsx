@@ -16,6 +16,7 @@ interface SafetySheetProps {
   visible: boolean;
   onClose: () => void;
   rideId: string;
+  guestRide?: boolean;
   driverId: string | null;
   userId: string;
   driverPhone?: string | null;
@@ -32,6 +33,7 @@ export function SafetySheet({
   visible,
   onClose,
   rideId,
+  guestRide = false,
   driverId,
   userId,
   driverPhone,
@@ -61,7 +63,7 @@ export function SafetySheet({
     // the tracking link — deliberate redundancy for emergencies.
     // Without a position none is sent (never 0,0): the SMS says it is not known.
     const at = usablePosition(latitude, longitude);
-    trustedContactService.broadcastEmergency({
+    if (!guestRide) void trustedContactService.broadcastEmergency({
       rideId,
       latitude: at?.latitude ?? null,
       longitude: at?.longitude ?? null,
@@ -84,9 +86,9 @@ export function SafetySheet({
     // Show confirmation toast
     Toast.show({
       type: 'success',
-      text1: tr('ride.sos_activated'),
+      text1: tr(guestRide ? 'guest_ride.sos_started' : 'ride.sos_activated'),
     });
-  }, [onClose, rideId, userId, driverId, latitude, longitude, driverName, vehiclePlate, riderName, tr]);
+  }, [onClose, rideId, userId, driverId, latitude, longitude, driverName, vehiclePlate, riderName, guestRide, tr]);
 
   // ── SOS long-press state (2s hold to activate) ──
   const [sosHolding, setSosHolding] = useState(false);

@@ -1,3 +1,4 @@
+import { useGuestRidesEnabled, useRideGuestLabel } from '@tricigo/api';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { View, Pressable, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -59,6 +60,8 @@ export default function RideDetailScreen() {
   const lostFoundEnabled = useFeatureFlag('lost_and_found_enabled');
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);
+  const guestEnabled = useGuestRidesEnabled();
+  const guest = useRideGuestLabel(ride, userId, guestEnabled);
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
@@ -271,6 +274,10 @@ export default function RideDetailScreen() {
             />
           }
         />
+
+        {guest.isGuest && <Text color="secondary">
+          {t('guest_ride.guest_ride')}{guest.name ? ' ' + guest.name : ''}
+        </Text>}
 
         {/* Ride ID with copy */}
         <View className="flex-row items-center mb-2">

@@ -24,6 +24,7 @@ const server = {
   offers: new Map<string, { fare: number; stops: number }>(),
   /** create_ride_with_delivery (00733) is deployed. */
   hasAtomicFunction: true,
+  hasGuestColumn: true,
   /** Requests whose answer is lost after the server committed them. */
   loseAnswerOf: new Set<string>(),
   requests: [] as string[],
@@ -36,7 +37,7 @@ function answer(request: string, data: Row) {
 }
 
 function insertRide(row: Row): Row {
-  const ride = { ...row, id: crypto.randomUUID(), status: 'searching', dispatch_round: 0 };
+  const ride = { ...row, id: row.id ?? crypto.randomUUID(), status: 'searching', dispatch_round: 0 };
   server.rides.set(ride.id as string, ride);
   return ride;
 }
@@ -67,6 +68,24 @@ const fakeSupabase = {
   auth: { getUser: async () => ({ data: { user: { id: 'user-1' } }, error: null }) },
   from(table: string) {
     return {
+      select(columns: string) {
+        const filters: Row = {};
+        const query = {
+          eq(field: string, value: unknown) {
+            filters[field] = value;
+            return query;
+          },
+          async maybeSingle() {
+            server.requests.push('read:' + table);
+            if (columns.includes('requester_rides_along') && !server.hasGuestColumn) {
+              return { data: null, error: { code: '42703', message: 'column rides.requester_rides_along does not exist' } };
+            }
+            const row = server.rides.get(filters.id as string);
+            return { data: row && (!filters.customer_id || row.customer_id === filters.customer_id) ? row : null, error: null };
+          },
+        };
+        return query;
+      },
       insert(row: Row | Row[]) {
         if (table === 'ride_waypoints') {
           const rows = row as Row[];
@@ -226,5 +245,33 @@ describe('createRide for a delivery when an answer is lost (TG-117)', () => {
       recipient_phone: '+5355551234',
       package_description: 'Sobre',
     }));
+  });
+});
+
+describe('guest booking and narrowly scoped recovery', () => {
+  it('recovers the exact guest ride when its insert commits but the answer is lost', async () => {
+    const { delivery_details: _details, ...base } = DELIVERY;
+    server.hasGuestColumn = true;
+    server.loseAnswerOf.add('insert:rides');
+    const guest = await rideService.createRide({
+      ...base, ride_mode: 'passenger', requester_rides_along: false,
+      passenger_name: '  Mara   Prueba ', passenger_phone: '5 000 0100',
+    });
+    expect(guest.requester_rides_along).toBe(false);
+    expect(guest).not.toHaveProperty('passenger_phone');
+    expect(server.rides.get(guest.id)).toMatchObject({ passenger_name: 'Mara Prueba', passenger_phone: '+5350000100' });
+    expect(server.requests.filter((request) => request === 'insert:rides')).toHaveLength(1);
+    expect(server.requests).toContain('read:rides');
+  });
+
+  it('reads the old projection when 00769 has not been applied', async () => {
+    server.hasGuestColumn = false;
+    const row = insertRide({ id: 'old-ride', customer_id: 'user-1' });
+    try {
+      expect(await rideService.getRideById(row.id as string, 'user-1')).toMatchObject({ id: row.id });
+      expect(server.requests.filter((request) => request === 'read:rides')).toHaveLength(2);
+    } finally {
+      server.hasGuestColumn = true;
+    }
   });
 });

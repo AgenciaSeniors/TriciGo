@@ -17,11 +17,12 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { rideService } from '@tricigo/api';
+import { rideService, useGuestRidesEnabled } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride } from '@tricigo/types';
-import { startActiveRidePoller, type PollerWakeSignals } from '@tricigo/utils/activeRidePoller';
+import { startActiveRidePoller, startActiveRidesPoller, type PollerWakeSignals } from '@tricigo/utils/activeRidePoller';
 import { useAuth } from '@/app/providers';
+import { useRiderLocationSharing } from '@/hooks/useRiderLocationSharing';
 import { useShownAddress } from '@/lib/useShownAddress';
 
 /** Sign-in and onboarding: the rider is not in the site yet, the notice would be noise. */
@@ -61,33 +62,52 @@ function statusKey(ride: Ride): string {
 }
 
 export function ActiveRideBanner() {
-  const { t } = useTranslation('web');
-  const { shownAddress } = useShownAddress();
   const { user } = useAuth();
   const pathname = usePathname() ?? '';
   const userId = user?.id ?? null;
-  const [ride, setRide] = useState<Ride | null>(null);
+  const guestRidesEnabled = useGuestRidesEnabled();
+  const [rides, setRides] = useState<Ride[]>([]);
 
   useEffect(() => {
     if (!userId) {
-      setRide(null);
+      setRides([]);
       return;
     }
-    // Restarted on every page change, so leaving /track/<id> after the ride
-    // ended, or after booking one, does not show a stale notice for 20 s.
+    if (guestRidesEnabled) {
+      return startActiveRidesPoller<Ride>({
+        fetchActiveRides: () => rideService.getActiveRides(userId),
+        onChange: (active) => {
+          setRides(active);
+          for (const ride of active) {
+            if (ride.status === 'searching') void rideService.touchSearchingRide(ride.id);
+          }
+        },
+        signals: browserSignals,
+      });
+    }
     return startActiveRidePoller<Ride>({
       fetchActiveRide: () => rideService.getActiveRide(userId),
-      onChange: setRide,
+      onChange: (ride) => setRides(ride ? [ride] : []),
       signals: browserSignals,
     });
-  }, [userId, pathname]);
+  }, [userId, pathname, guestRidesEnabled]);
 
-  // The ride of another account (a sign-in switch whose first lookup failed) is not shown.
-  if (!userId || !ride || ride.customer_id !== userId) return null;
-  // Already looking at this ride (/track/<id>, /chat/<id>…), or not signed in yet.
-  if (pathname.split('/').includes(ride.id)) return null;
-  if (HIDDEN_ON.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
+  const ownRide = guestRidesEnabled && pathname.startsWith('/track/')
+    ? rides.find((ride) => ride.customer_id === userId && ride.requester_rides_along !== false) : undefined;
+  useRiderLocationSharing(ownRide?.id, ownRide?.status, userId);
 
+  if (!userId || HIDDEN_ON.some((p) => pathname === p || pathname.startsWith(p + '/'))) return null;
+  const visible = rides.filter((ride) => ride.customer_id === userId
+    && (guestRidesEnabled ? pathname !== '/track/' + ride.id && pathname !== '/chat/' + ride.id
+      : !pathname.split('/').includes(ride.id)));
+  return <>{visible.map((ride) => (
+    <RideBanner key={ride.id} ride={ride} identify={guestRidesEnabled} />
+  ))}</>;
+}
+
+function RideBanner({ ride, identify }: { ride: Ride; identify: boolean }) {
+  const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const delivery = ride.ride_mode === 'cargo';
   const status = t(statusKey(ride));
   const destination = ride.dropoff_address
@@ -107,7 +127,9 @@ export function ActiveRideBanner() {
         </span>
         <div className="active-ride-banner__text">
           <p className="active-ride-banner__title">
-            {t(delivery ? 'active_ride_banner.title_delivery' : 'active_ride_banner.title')}
+            {t(identify && !delivery
+              ? (ride.requester_rides_along === false ? 'guest_ride.guest_ride' : 'guest_ride.own_ride')
+              : delivery ? 'active_ride_banner.title_delivery' : 'active_ride_banner.title')}
           </p>
           <p className="active-ride-banner__detail" title={detail}>{detail}</p>
         </div>

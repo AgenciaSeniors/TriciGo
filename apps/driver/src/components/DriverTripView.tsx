@@ -56,6 +56,7 @@ import {
   trustedContactService,
   getSupabaseClient,
   serverNowMs,
+  useGuestRidesEnabled,
 } from '@tricigo/api';
 import Toast from 'react-native-toast-message';
 import type { DeliveryDetails } from '@tricigo/api';
@@ -158,7 +159,7 @@ export function useActiveTripMapData() {
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const isPickupPhase = activeTrip?.status === 'accepted' || activeTrip?.status === 'driver_en_route';
   const isOnTripPhase = activeTrip?.status === 'in_progress' || activeTrip?.status === 'arrived_at_destination';
-  const riderLocation = useRiderLocation(activeTrip?.id, isPickupPhase);
+  const riderLocation = useRiderLocation(activeTrip?.id, isPickupPhase && activeTrip?.requester_rides_along !== false);
   const driverLatMap = useLocationStore((s) => s.latitude);
   const driverLngMap = useLocationStore((s) => s.longitude);
   // A position without numbers (or 0,0) is no position: haversineDistance answers 0 to it.
@@ -340,7 +341,7 @@ export function DriverTripView() {
   // the trip view is mounted; the returned location is also fetched
   // independently by `useActiveTripMapData` for the parent's map.
   const isPickupPhase = activeTrip?.status === 'accepted' || activeTrip?.status === 'driver_en_route';
-  useRiderLocation(activeTrip?.id, isPickupPhase);
+  useRiderLocation(activeTrip?.id, isPickupPhase && activeTrip?.requester_rides_along !== false);
 
   // ── Local waypoint state (subscribe + initial fetch) ──
   type LocalWaypoint = {
@@ -641,6 +642,34 @@ export function DriverTripView() {
   // it is still the current one.
   const activeTripId = activeTrip?.id;
   const activeTripStatus = activeTrip?.status;
+  const guestRidesEnabled = useGuestRidesEnabled();
+  const isGuestTrip = activeTrip?.requester_rides_along === false;
+  const guestContactKey = guestRidesEnabled && isGuestTrip && activeTripId && driverProfile?.id
+    && activeTrip?.driver_id === driverProfile.id && activeTripStatus
+    && ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'].includes(activeTripStatus)
+    ? [activeTripId, driverProfile.id, activeTripStatus].join('/') : null;
+  const [guestPickup, setGuestPickup] = useState<{
+    key: string;
+    contact: NonNullable<Awaited<ReturnType<typeof rideService.getGuestPickupContact>>>;
+  } | null>(null);
+  const guestRequest = useRef(0);
+  const liveGuestKey = useRef(guestContactKey);
+  liveGuestKey.current = guestContactKey;
+  const loadGuestPickup = useCallback(async () => {
+    const request = ++guestRequest.current;
+    setGuestPickup(null);
+    if (!guestContactKey || !activeTripId) return;
+    const contact = await rideService.getGuestPickupContact(activeTripId).catch(() => null);
+    if (contact && request === guestRequest.current && liveGuestKey.current === guestContactKey) {
+      setGuestPickup({ key: guestContactKey, contact });
+    }
+  }, [activeTripId, guestContactKey]);
+  useEffect(() => {
+    void loadGuestPickup();
+    return () => { guestRequest.current++; };
+  }, [loadGuestPickup]);
+  useRefreshOnFocus(loadGuestPickup);
+  const guestContact = guestPickup?.key === guestContactKey ? guestPickup?.contact : null;
   const riderInfoTripIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -651,7 +680,7 @@ export function DriverTripView() {
   }, [activeTripId]);
 
   const loadRiderInfo = useCallback(async () => {
-    if (!activeTripId) return;
+    if (!activeTripId || isGuestTrip) return;
     try {
       const data = await rideService.getRideWithRider(activeTripId);
       if (!data) return;
@@ -670,7 +699,7 @@ export function DriverTripView() {
     } catch {
       /* keep whatever we already have; focus or the next status change retries */
     }
-  }, [activeTripId]);
+  }, [activeTripId, isGuestTrip]);
 
   useEffect(() => { void loadRiderInfo(); }, [loadRiderInfo, activeTripStatus]);
   useRefreshOnFocus(loadRiderInfo);
@@ -1143,7 +1172,26 @@ export function DriverTripView() {
 
       {/* Who am I picking up? Passenger identity + quick chat. Hidden until
           the rider profile resolves (best-effort fetch). */}
-      {riderInfo ? (
+      {guestContact && (
+        <View style={{ gap: 8, padding: 12, marginBottom: 12 }}>
+          <Text variant="body" style={{ color: midnightEmber.map.text.primary }}>
+            {t('guest_ride.pickup', { name: guestContact.name })}
+          </Text>
+          {guestContact.passengerPhone && <Button
+            title={t('guest_ride.call_passenger')}
+            variant="outline"
+            forceDark
+            onPress={() => Linking.openURL('tel:' + guestContact.passengerPhone).catch(() => {})}
+          />}
+          {guestContact.requesterPhone && <Button
+            title={t('guest_ride.call_requester')}
+            variant="outline"
+            forceDark
+            onPress={() => Linking.openURL('tel:' + guestContact.requesterPhone).catch(() => {})}
+          />}
+        </View>
+      )}
+      {!isGuestTrip && riderInfo ? (
         <RiderInfoCard
           riderName={riderInfo.name}
           riderAvatarUrl={riderInfo.avatarUrl}
@@ -1224,7 +1272,7 @@ export function DriverTripView() {
         }
         onSOS={handleSOS}
         rideId={activeTrip.id}
-        riderPhone={riderInfo?.phone ?? null}
+        riderPhone={isGuestTrip ? null : riderInfo?.phone ?? null}
         onCallPassenger={handleCallPassenger}
       />
 

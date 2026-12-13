@@ -147,6 +147,8 @@ export { translateNetopiaError } from './netopia-errors';
 export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
 export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult, DeliveryVehicleOption } from './delivery';
 export { hasOwnCountryCode, isValidContactPhone, normalizeContactPhone, withoutCubanCode } from './contactPhone';
+export { allowsGuestRide, guestRideContactError, guestRideFields, normalizeGuestRideName } from './guestRide';
+export type { GuestRideContact } from './guestRide';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
 export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide } from './corporatePolicy';
@@ -291,6 +293,7 @@ export {
   ACTIVE_RIDE_RETRY_MS,
   isLiveActiveRide,
   startActiveRidePoller,
+  startActiveRidesPoller,
 } from './activeRidePoller';
 export type { ActiveRideLike, ActiveRidePollerOptions, PollerWakeSignals } from './activeRidePoller';
 export { assistOwnership, sortWaitingForViewer } from './supportOwnership';

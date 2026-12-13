@@ -6,6 +6,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
+import { useGuestRidesEnabled } from '@tricigo/api';
 import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
@@ -91,6 +92,7 @@ function webGroupRidesByDate(
 const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
 
 function WebRidesScreen() {
+  const guestRidesEnabled = useGuestRidesEnabled();
   const { shownAddress } = useShownAddress();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
@@ -331,6 +333,7 @@ function WebRidesScreen() {
                         ? formatTRC(rTrc)
                         : formatCUP(rCup ?? 0);
                     const serviceType = ride.service_type ?? '';
+                    const guestLabel = guestRidesEnabled && ride.requester_rides_along === false ? t('rider:guest_ride.guest_ride') : null;
                     const isCompleted = ride.status === 'completed';
 
                     return (
@@ -349,6 +352,7 @@ function WebRidesScreen() {
                         onMouseLeave={(e) => { e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.transform = 'translateY(0)'; }}
                       >
                         {/* Header */}
+                        {guestLabel && <div style={{ color: c.textMuted, marginBottom: 8 }}>{guestLabel}</div>}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                           <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                             <div style={{
@@ -474,6 +478,7 @@ function WebRidesScreen() {
 }
 
 function NativeRidesScreen() {
+  const guestRidesEnabled = useGuestRidesEnabled();
   const { t } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
@@ -697,7 +702,8 @@ function NativeRidesScreen() {
       ? (isDelivery ? t('delivery_trip.list_delivered') : t('rides_history.completed'))
       : t('rides_history.canceled');
     const dayLabel = getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'));
-    const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}` : dayLabel;
+    const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}`
+      : guestRidesEnabled && item.requester_rides_along === false ? dayLabel + ' ' + t('guest_ride.guest_ride') : dayLabel;
     const statusColor = isCompleted ? '#22C55E' : '#EF4444';
     const statusDarker = isCompleted ? '#16A34A' : '#DC2626';
     const pickupShown = shownAddress(item.pickup_address);

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { rideService, getSupabaseClient } from '@tricigo/api';
+import { rideService, getSupabaseClient, useGuestRidesEnabled } from '@tricigo/api';
 import { formatTRC, formatCUP, getRelativeDay, formatTime, rideCharge, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -45,6 +45,7 @@ type TabFilter = 'all' | 'completed' | 'canceled';
 /* ── Page Component ── */
 export default function RidesPage() {
   const { t } = useTranslation('web');
+  const enabled = useGuestRidesEnabled();
   const { shownAddress } = useShownAddress();
   const router = useRouter();
 
@@ -460,7 +461,7 @@ export default function RidesPage() {
                             </div>
                             <div className="ride-card-meta-text">
                               <span className="ride-card-service-label">
-                                {SERVICE_LABELS[serviceType] ?? serviceType}
+                                {enabled && ride.requester_rides_along === false ? t('guest_ride.guest_ride') : SERVICE_LABELS[serviceType] ?? serviceType}
                               </span>
                               <span className="ride-card-time">
                                 {formatTime(ride.created_at)}

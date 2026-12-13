@@ -52,11 +52,14 @@ import {
   fetchRoute,
   fetchMultiStopRoute,
   trimNotes,
+  guestRideFields,
+  isLiveActiveRide,
   applyMotoDeportivaOffset,
   MOTO_DEPORTIVA_OFFSET_KEY,
   MOTO_DEPORTIVA_DEFAULT_OFFSET_CUP,
 } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
+import { RIDE_COLUMNS, RIDE_COLUMNS_WITH_GUEST, missingGuestColumn, readRideWithGuest, type ProjectedRide } from './_ride-projection';
 import { transformRideCoordinates } from './_ride-coordinates';
 import { exchangeRateService } from './exchange-rate.service';
 import { currentCallerId, requireCallerId } from './_caller';
@@ -77,6 +80,18 @@ interface PostgrestLikeError {
   message: string;
   details?: string | null;
   hint?: string | null;
+}
+
+// An uncertain insert is retried with the same primary key, including if it
+// completed while the rider was offline. Only its owner and slot can recover it.
+const uncertainBookingIds = new Map<string, string>();
+
+function newBookingId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (digit) => {
+    const random = Math.floor(Math.random() * 16);
+    return (digit === 'x' ? random : (random & 3) | 8).toString(16);
+  });
 }
 
 type CargoDeliveryInput = NonNullable<CreateRideParams['delivery_details']>;
@@ -189,6 +204,9 @@ export interface CreateRideParams {
   rider_preferences?: RidePreferences;
   wallet_ratio?: number;
   ride_mode?: 'passenger' | 'cargo';
+  requester_rides_along?: boolean;
+  passenger_name?: string;
+  passenger_phone?: string;
   /** "Compartir viaje": rider allows the driver to fill empty seats. */
   share_ride?: boolean;
   /** Seats the rider occupies (incl. themselves); drives the free-seat discount. */
@@ -917,7 +935,7 @@ export const rideService = {
   /**
    * Request a new ride.
    */
-  async createRide(params: CreateRideParams): Promise<Ride> {
+  async createRide(params: CreateRideParams, options?: { recoverResponse: boolean; expectedCustomerId?: string }): Promise<Ride> {
     // Validate coordinates are within Cuba (skipped in demo mode for testing abroad).
     //
     // This MUST run before validate(): createRideSchema bounds the coordinates
@@ -958,6 +976,21 @@ export const rideService = {
     // GoTrue confirms the rider (a revoked session stops here), and a call
     // that got no answer is "Sin conexión", not "Sesión expirada" (TG-91).
     const user = { id: await requireCallerId(supabase) };
+    if (options?.expectedCustomerId && options.expectedCustomerId !== user.id) {
+      throw new ForbiddenError('The rider changed while booking');
+    }
+    const guest = validParams.requester_rides_along === false;
+    const recoveryKey = guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
+      ? user.id + '/' + (guest ? 'guest' : 'standard') : null;
+    const previousId = recoveryKey ? uncertainBookingIds.get(recoveryKey) : undefined;
+    if (previousId && recoveryKey) {
+      const existing = await this.getRideById(previousId, user.id);
+      if (existing) {
+        uncertainBookingIds.delete(recoveryKey);
+        return existing;
+      }
+    }
+    const bookingId = recoveryKey ? previousId ?? newBookingId() : undefined;
 
     // Snapshot exchange rate at ride creation for consistent pricing
     const exchangeRate = await exchangeRateService.getUsdCupRate();
@@ -992,6 +1025,8 @@ export const rideService = {
     // insert is retried WITHOUT them on the precise PostgREST error for
     // those columns; any other missing column still fails loudly.
     const rideRow: Record<string, unknown> = {
+        ...(bookingId && { id: bookingId }),
+        ...(guest && guestRideFields({ name: validParams.passenger_name!, phone: validParams.passenger_phone! })),
         customer_id: user.id,
         service_type: validParams.service_type,
         payment_method: paymentMethod,
@@ -1071,16 +1106,40 @@ export const rideService = {
       }
     }
     if (!insertedAtomically) {
-      const insertRideRow = (row: Record<string, unknown>) =>
-        supabase.from('rides').insert(row).select().single();
+      const columns = guest ? RIDE_COLUMNS_WITH_GUEST : RIDE_COLUMNS;
+      const insertRideRow = (row: Record<string, unknown>, projection = columns) =>
+        supabase.from('rides').insert(row).select(projection).single();
       ({ data, error } = await insertRideRow(rideRow));
       if (error && isMissingNotesColumn(error)) {
         console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
         const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
-        ({ data, error } = await insertRideRow(withoutNotes));
+        ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
+      }
+      if (recoveryKey && bookingId) {
+        if (error && (isPostgrestTransportError(error) || (previousId && error.code === '23505'))) {
+          uncertainBookingIds.set(recoveryKey, bookingId);
+          const existing = await this.getRideById(bookingId, user.id).catch(() => null);
+          if (existing) {
+            uncertainBookingIds.delete(recoveryKey);
+            // The insert committed. On the first attempt, complete the normal follow-up.
+            if (previousId) return existing;
+            data = existing;
+            error = null;
+          } else if (previousId && error.code === '23505' && error.message.includes('"rides_pkey"')) {
+            throw new NetworkError();
+          }
+        } else {
+          uncertainBookingIds.delete(recoveryKey);
+        }
       }
     }
     if (error) {
+      if (guest && (missingGuestColumn(error) || error.message.includes('guest_rides_disabled'))) {
+        throw new AppError('Guest ride booking is unavailable', 'GUEST_RIDES_DISABLED', 400);
+      }
+      if (error.code === '23505' && error.message.includes('"rides_one_active_per_customer_slot"')) {
+        throw new AppError('customer_has_active_ride', 'CUSTOMER_HAS_ACTIVE_RIDE', 409);
+      }
       // The server refused the package details (00733): nothing was created.
       // It does not say which field, so the screens ask to check the package
       // and the recipient, in the rider's language. A retryable failure
@@ -1164,7 +1223,10 @@ export const rideService = {
     }
 
     // Insert waypoints if provided
-    const rideData = data as Ride;
+    const { passenger_name: _guestName, passenger_phone: _guestPhone, ...rideData } = data as Ride & {
+      passenger_name?: string;
+      passenger_phone?: string;
+    };
 
     // BUG-fare-audit B1: persistir el breakdown del estimate como snapshot
     // canónico. `complete_ride_and_pay` lo lee al cobrar (via
@@ -1367,19 +1429,15 @@ export const rideService = {
 
     // Fetch ride — pickup_lat/lng and dropoff_lat/lng columns are auto-synced
     // by a trigger from the geography columns, so we read them directly.
-    const { data: ride, error: rideError } = await supabase
+    const { data: ride, error: rideError } = await readRideWithGuest((columns) => supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(columns)
       .eq('id', rideId)
-      .maybeSingle();
+      .maybeSingle());
     if (rideError) throw rideError;
     if (!ride) return null;
 
-    const rideData: Ride = {
-      ...(ride as Ride),
-      pickup_location: { latitude: ride.pickup_lat ?? 0, longitude: ride.pickup_lng ?? 0 },
-      dropoff_location: { latitude: ride.dropoff_lat ?? 0, longitude: ride.dropoff_lng ?? 0 },
-    };
+    const rideData = transformRideCoordinates(ride);
     const result: RideWithDriver = {
       ...rideData,
       driver_user_id: null,
@@ -1528,15 +1586,15 @@ export const rideService = {
   async getRideWithRider(rideId: string): Promise<RideWithRider | null> {
     const supabase = getSupabaseClient();
 
-    const { data: ride, error: rideError } = await supabase
+    const { data: ride, error: rideError } = await readRideWithGuest((columns) => supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(columns)
       .eq('id', rideId)
-      .maybeSingle();
+      .maybeSingle());
     if (rideError) throw rideError;
     if (!ride) return null;
 
-    const rideData = ride as Ride;
+    const rideData = transformRideCoordinates(ride);
 
     // BUG-250: RLS on public.users blocks the driver from SELECTing the rider's
     // row. Direct query silently returned null and the rating sheet fell back
@@ -1556,13 +1614,15 @@ export const rideService = {
     // failure (RPC missing, not authorized, terminal ride) simply leaves the
     // phone null → the call button renders disabled.
     let riderPhone: string | null = null;
-    try {
-      const { data: contact } = await supabase
-        .rpc('get_ride_contact_info', { p_ride_id: rideId })
-        .maybeSingle<{ rider_phone: string | null; driver_phone: string | null }>();
-      riderPhone = contact?.rider_phone ?? null;
-    } catch {
-      /* RPC unavailable or not authorized — leave phone null (button disabled) */
+    if (rideData.requester_rides_along !== false) {
+      try {
+        const { data: contact } = await supabase
+          .rpc('get_ride_contact_info', { p_ride_id: rideId })
+          .maybeSingle<{ rider_phone: string | null; driver_phone: string | null }>();
+        riderPhone = contact?.rider_phone ?? null;
+      } catch {
+        /* RPC unavailable or not authorized — leave phone null (button disabled) */
+      }
     }
 
     return {
@@ -1631,6 +1691,61 @@ export const rideService = {
     return result.status ?? (confirm ? 'confirmed' : 'rejected');
   },
 
+  async getRideById(rideId: string, customerId?: string): Promise<Ride | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await readRideWithGuest((columns) => {
+      const query = supabase.from('rides').select<string, ProjectedRide>(columns).eq('id', rideId);
+      if (customerId) query.eq('customer_id', customerId);
+      return query.maybeSingle();
+    });
+    if (error) throw error;
+    return data ? transformRideCoordinates(data as Record<string, unknown>) : null;
+  },
+
+  async getRideGuestDetails(rideId: string) {
+    const { data, error } = await getSupabaseClient()
+      .rpc('get_ride_guest_details', { p_ride_id: rideId })
+      .maybeSingle<{ passenger_display_name: string; requester_phone: string | null }>();
+    return error ? null : data;
+  },
+
+  async getGuestPickupContact(rideId: string) {
+    const details = await this.getRideGuestDetails(rideId);
+    if (!details) return null;
+    const { data, error } = await getSupabaseClient()
+      .rpc('get_ride_contact_info', { p_ride_id: rideId })
+      .maybeSingle<{ rider_phone: string | null }>();
+    // A guest in the contact window always has a phone. A null contact can
+    // mean the ride closed or was reassigned between the two RPCs.
+    if (error || !data?.rider_phone) return null;
+    return {
+      name: details.passenger_display_name,
+      passengerPhone: data.rider_phone,
+      requesterPhone: details.requester_phone,
+    };
+  },
+
+  async getActiveRides(customerId: string): Promise<Ride[]> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await readRideWithGuest((columns) => supabase
+      .from('rides')
+      .select<string, ProjectedRide>(columns)
+      .eq('customer_id', customerId)
+      .in('status', ['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'])
+      .or('is_scheduled.is.null,is_scheduled.is.false,scheduled_notified.is.true')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true }));
+    if (error) throw error;
+    return (data ?? []).map((row) => transformRideCoordinates(row as Record<string, unknown>))
+      .filter((ride) => isLiveActiveRide(ride, Date.now()))
+      .sort((a, b) => Number(a.requester_rides_along === false) - Number(b.requester_rides_along === false));
+  },
+
+  async getActiveRideInSlot(customerId: string, guest: boolean): Promise<Ride | null> {
+    const active = await this.getActiveRides(customerId);
+    return active.find((ride) => (ride.requester_rides_along === false) === guest) ?? null;
+  },
+
   async getActiveRide(userId: string): Promise<Ride | null> {
     const supabase = getSupabaseClient();
     // UX: `arrived_at_destination` was missing — if the driver tapped
@@ -1643,14 +1758,14 @@ export const rideService = {
       'arrived_at_pickup', 'in_progress', 'arrived_at_destination',
     ];
 
-    const { data, error } = await supabase
+    const { data, error } = await readRideWithGuest((columns) => supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(columns)
       .eq('customer_id', userId)
       .in('status', activeStatuses)
       .order('created_at', { ascending: false })
       .limit(1)
-      .maybeSingle();
+      .maybeSingle());
     if (error) throw error;
     if (!data) return null;
     // BUG-228: transform PostGIS geometry into the GeoPoint shape the rest
@@ -1855,7 +1970,7 @@ export const rideService = {
 
     const { data, error } = await supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(RIDE_COLUMNS)
       .eq('customer_id', userId)
       .in('status', ['completed', 'canceled'])
       .order('created_at', { ascending: false })
@@ -1884,41 +1999,44 @@ export const rideService = {
     const from = page * pageSize;
     const to = from + pageSize - 1;
 
-    let query = supabase
-      .from('rides')
-      .select('*')
-      .eq('customer_id', params.userId);
+    const read = (columns: string) => {
+      let query = supabase
+        .from('rides')
+        .select<string, ProjectedRide>(columns)
+        .eq('customer_id', params.userId);
 
-    // Status filter
-    const statuses = params.status ?? ['completed', 'canceled'];
-    query = query.in('status', statuses);
+      // Status filter
+      const statuses = params.status ?? ['completed', 'canceled'];
+      query = query.in('status', statuses);
 
-    // Service type filter. A delivery is stored with the chosen vehicle's slug
-    // and ride_mode 'cargo' (see isCargoRide in @tricigo/utils), so
-    // "Mensajería" filters by ride_mode (plus any legacy row stored as
-    // 'mensajeria'), and a vehicle filter leaves deliveries out.
-    if (params.serviceType === 'mensajeria') {
-      query = query.or('ride_mode.eq.cargo,service_type.eq.mensajeria');
-    } else if (params.serviceType) {
-      query = query.eq('service_type', params.serviceType).eq('ride_mode', 'passenger');
-    }
+      // Service type filter. A delivery is stored with the chosen vehicle's slug
+      // and ride_mode 'cargo' (see isCargoRide in @tricigo/utils), so
+      // "Mensajería" filters by ride_mode (plus any legacy row stored as
+      // 'mensajeria'), and a vehicle filter leaves deliveries out.
+      if (params.serviceType === 'mensajeria') {
+        query = query.or('ride_mode.eq.cargo,service_type.eq.mensajeria');
+      } else if (params.serviceType) {
+        query = query.eq('service_type', params.serviceType).eq('ride_mode', 'passenger');
+      }
 
-    // Payment method filter
-    if (params.paymentMethod) {
-      query = query.eq('payment_method', params.paymentMethod);
-    }
+      // Payment method filter
+      if (params.paymentMethod) {
+        query = query.eq('payment_method', params.paymentMethod);
+      }
 
-    // Date range filters
-    if (params.dateFrom) {
-      query = query.gte('created_at', params.dateFrom);
-    }
-    if (params.dateTo) {
-      query = query.lte('created_at', params.dateTo);
-    }
+      // Date range filters
+      if (params.dateFrom) {
+        query = query.gte('created_at', params.dateFrom);
+      }
+      if (params.dateTo) {
+        query = query.lte('created_at', params.dateTo);
+      }
 
-    const { data, error } = await query
-      .order('created_at', { ascending: false })
-      .range(from, to);
+      return query
+        .order('created_at', { ascending: false })
+        .range(from, to);
+    };
+    const { data, error } = await readRideWithGuest(read);
     if (error) throw error;
     // Geography columns come back as WKB hex. "¿Volver a [destino]?" hands
     // dropoff_location to the ride draft, so it must be a GeoPoint (R3-01).
@@ -1936,7 +2054,7 @@ export const rideService = {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(RIDE_COLUMNS)
       .eq('customer_id', userId)
       .eq('is_scheduled', true)
       .eq('status', 'searching')
@@ -1948,7 +2066,7 @@ export const rideService = {
       .gt('scheduled_at', 'now')
       .order('scheduled_at', { ascending: true });
     if (error) throw error;
-    return (data ?? []) as Ride[];
+    return (data ?? []).map(transformRideCoordinates);
   },
 
   /**
@@ -1997,7 +2115,7 @@ export const rideService = {
     const nowIso = new Date(serverNowMs()).toISOString();
     const { data, error } = await supabase
       .from('ride_offers')
-      .select('expires_at, rides!inner(*)')
+      .select('expires_at, rides!inner(' + RIDE_COLUMNS + ')')
       .eq('status', 'pending')
       .gt('expires_at', nowIso)
       .order('offered_at', { ascending: false });
@@ -2248,7 +2366,7 @@ export const rideService = {
           if (offer.status !== 'pending') return;
           const { data: ride, error } = await supabase
             .from('rides')
-            .select('*')
+            .select<string, ProjectedRide>(RIDE_COLUMNS)
             .eq('id', offer.ride_id)
             .maybeSingle();
           if (error || !ride) return;
@@ -2282,7 +2400,7 @@ export const rideService = {
             if (!onRearm) return;
             const { data: ride, error } = await supabase
               .from('rides')
-              .select('*')
+              .select<string, ProjectedRide>(RIDE_COLUMNS)
               .eq('id', offer.ride_id)
               .maybeSingle();
             if (error || !ride) return;
@@ -2317,13 +2435,13 @@ export const rideService = {
     const supabase = getSupabaseClient();
     const { data: ride, error } = await supabase
       .from('rides')
-      .select('*')
+      .select('id')
       .eq('share_token', token)
       .maybeSingle();
     if (error) throw error;
     if (!ride) return null;
 
-    return this.getRideWithDriver((ride as Ride).id);
+    return this.getRideWithDriver(ride.id);
   },
 
   /**
@@ -2855,11 +2973,16 @@ export const rideService = {
     const supabase = getSupabaseClient();
 
     // Validate payment method is tricicoin
-    const { data: ride } = await supabase
+    const read = (includeGuest: boolean) => supabase
       .from('rides')
-      .select('payment_method, is_split')
+      .select<string, { payment_method: string; is_split: boolean; requester_rides_along?: boolean }>(
+        includeGuest ? 'payment_method, is_split, requester_rides_along' : 'payment_method, is_split',
+      )
       .eq('id', rideId)
       .single();
+    const initial = await read(true);
+    const { data: ride } = missingGuestColumn(initial.error) ? await read(false) : initial;
+    if (ride?.requester_rides_along === false) throw new ValidationError('SPLIT_NOT_ALLOWED');
     if (ride?.payment_method !== 'tricicoin') {
       throw new ValidationError('SPLIT_ONLY_TRICICOIN');
     }

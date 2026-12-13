@@ -3,6 +3,7 @@
 // Driver-specific operations: onboarding, status, trips.
 // ============================================================
 
+import { RIDE_COLUMNS, readRideWithGuest, type ProjectedRide } from './_ride-projection';
 import type {
   DriverProfile,
   DriverMatchPreferences,
@@ -711,11 +712,11 @@ export const driverService = {
     }
 
     // Fetch the updated ride to return (RLS now passes because driver_id = self)
-    const { data: updatedRide, error: fetchErr } = await supabase
+    const { data: updatedRide, error: fetchErr } = await readRideWithGuest((columns) => supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(columns)
       .eq('id', rideId)
-      .single();
+      .single());
     if (fetchErr) throw fetchErr;
 
     // Convert PostGIS geography (WKB hex) to { latitude, longitude } GeoPoint
@@ -962,14 +963,14 @@ export const driverService = {
       'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination',
     ];
 
-    const { data, error } = await supabase
+    const { data, error } = await readRideWithGuest((columns) => supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(columns)
       .eq('driver_id', driverId)
       .in('status', activeStatuses)
       .order('created_at', { ascending: false })
       .limit(1)
-      .maybeSingle();
+      .maybeSingle());
     if (error) throw error;
     if (!data) return null;
     return transformRideCoordinates(data as Record<string, unknown>);
@@ -982,11 +983,11 @@ export const driverService = {
    */
   async getTripById(rideId: string): Promise<Ride | null> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    const { data, error } = await readRideWithGuest((columns) => supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(columns)
       .eq('id', rideId)
-      .maybeSingle();
+      .maybeSingle());
     if (error) throw error;
     if (!data) return null;
     return transformRideCoordinates(data as Record<string, unknown>);
@@ -1006,7 +1007,7 @@ export const driverService = {
 
     const { data, error } = await supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(RIDE_COLUMNS)
       .eq('driver_id', driverId)
       // Disputed: a completed trip under review (createDispute sets it,
       // resolving the dispute sets it back to completed).
@@ -1094,7 +1095,7 @@ export const driverService = {
     // (line 640) which already does this for the home earnings counter.
     let query = supabase
       .from('rides')
-      .select('*, ride_pricing_snapshots(snapshot_type, commission_amount)')
+      .select<string, ProjectedRide>(RIDE_COLUMNS + ', ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', params.driverId);
 
     // Status filter. A disputed trip is a completed one under review: without

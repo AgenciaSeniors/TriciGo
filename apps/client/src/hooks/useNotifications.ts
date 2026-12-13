@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
-import { notificationService } from '@tricigo/api';
+import { getGuestRidesEnabled, notificationService, rideService } from '@tricigo/api';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
 import {
   classifyPushPermission,
   describePushError,
@@ -174,6 +176,29 @@ Notifications.setNotificationHandler({
   },
 });
 
+let rideNavigationRequest = 0;
+async function selectNotificationRide(rideId: string) {
+  const request = ++rideNavigationRequest;
+  const userId = useAuthStore.getState().user?.id;
+  if (!userId || (!useRideStore.getState().guestRidesEnabled && !await getGuestRidesEnabled())) return;
+  const ride = await rideService.getRideById(rideId, userId).catch(() => null);
+  if (!ride || ride.customer_id !== userId || useAuthStore.getState().user?.id !== userId
+    || request !== rideNavigationRequest) return;
+  useRideStore.setState({ guestRidesEnabled: true });
+  const state = useRideStore.getState();
+  if (ride.status === 'completed') {
+    state.queueRideReview(ride);
+  } else if (ride.status === 'canceled' || ride.status === 'disputed') {
+    state.dismissRide(ride.id);
+    return;
+  } else if (ride.is_scheduled && ride.scheduled_notified === false) {
+    return;
+  } else {
+    state.replaceActiveRides({ ...state.activeRidesById, [ride.id]: ride });
+  }
+  state.selectRide(ride.id);
+}
+
 /** Navigate to the appropriate screen based on notification data */
 function handleNotificationNavigation(data: Record<string, unknown> | undefined) {
   // A support alert sent to an operator: open the ride in the panel, not this app's home.
@@ -201,8 +226,8 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
     case 'ride':
     case 'ride_matching':
     case 'proximity':
-      // Home tab shows active ride automatically
       router.push('/(tabs)');
+      if (typeof data.ride_id === 'string') void selectNotificationRide(data.ride_id);
       break;
     case 'chat':
       if (data.ride_id) {

@@ -12,6 +12,7 @@ import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { rideService } from '@tricigo/api';
 import { triggerHaptic, trackEvent, logger } from '@tricigo/utils';
+import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { shouldSendSearchHeartbeat } from '@/hooks/searchHeartbeat';
 import { fireRideStatusEffects } from '@/hooks/rideStatusEffects';
@@ -468,5 +469,138 @@ export function startRideWatcher(userId: string): () => void {
     clearInterval(watcherInterval);
     appStateSub.remove();
     channel?.unsubscribe();
+  };
+}
+
+/** Keep one owner list fresh while the app shows a ride, a review or a booking draft. */
+export function startGuestRideWatcher(userId: string): () => void {
+  let running = false;
+  let stopped = false;
+  let lastLookupAt = -Infinity;
+  let lastLookupFailed = false;
+  let reviewIdsRestored = false;
+  const heartbeatAt = new Map<string, number>();
+  const reviewKey = '@tricigo/pending_ride_reviews/' + userId;
+  let reviewWrites = Promise.resolve();
+
+  const unsubscribe = useRideStore.subscribe((state, previous) => {
+    if (state.selectedRideId !== previous.selectedRideId && state.selectedRideId) void check(true);
+    if (!reviewIdsRestored || state.pendingReviewsById === previous.pendingReviewsById
+      || useAuthStore.getState().user?.id !== userId) return;
+    const ids = Object.values(state.pendingReviewsById)
+      .filter((ride) => ride.customer_id === userId).map((ride) => ride.id);
+    reviewWrites = reviewWrites.then(() => AsyncStorage.setItem(reviewKey, JSON.stringify(ids))).catch(() => {});
+  });
+
+  async function check(foreground = false) {
+    if (running || stopped || AppState.currentState === 'background') return;
+    const before = useRideStore.getState();
+    const previous = before.activeRidesById;
+    if (!foreground && Object.keys(previous).length === 0
+      && !isActiveRideLookupDue(lastLookupAt, lastLookupFailed, Date.now())) return;
+    running = true;
+    lastLookupAt = Date.now();
+    for (const ride of Object.values(previous)) {
+      if (ride.status === 'searching' && shouldSendSearchHeartbeat('searching', heartbeatAt.get(ride.id) ?? 0, Date.now())) {
+        heartbeatAt.set(ride.id, Date.now());
+        void rideService.touchSearchingRide(ride.id);
+      }
+    }
+    try {
+      const rows = await rideService.getActiveRides(userId);
+      if (stopped) return;
+      lastLookupFailed = false;
+      const incoming = Object.fromEntries(rows.map((ride) => [ride.id, ride]));
+      const current = useRideStore.getState();
+      const merged: Record<string, Ride> = {};
+      for (const ride of rows) {
+        const local = current.activeRidesById[ride.id];
+        // A local dismiss that happened while the read was in flight wins.
+        if (!local && previous[ride.id]) continue;
+        merged[ride.id] = local && (local.version ?? 0) > (ride.version ?? 0) ? local : ride;
+      }
+      for (const ride of Object.values(current.activeRidesById)) {
+        // Keep a just-booked ride and retain a missing ride until its exact outcome is known.
+        if (!incoming[ride.id]) merged[ride.id] = ride;
+      }
+      current.replaceActiveRides(merged);
+      const selected = current.activeRide;
+      const fresh = selected && incoming[selected.id] ? merged[selected.id] : undefined;
+      if (selected && fresh) {
+        if ((fresh.version ?? 0) >= (selected.version ?? 0)) {
+          current.updateRideFromRealtime(fresh);
+          if (fresh.status !== selected.status && useRideStore.getState().activeRide?.status === fresh.status) {
+            fireRideStatusEffects(selected.status, fresh);
+          }
+        }
+      } else if (!selected && current.flowStep === 'idle' && !current.isLoading && rows[0] && merged[rows[0].id]) {
+        current.selectRide(rows[0].id);
+      }
+
+      const checked = Object.values(previous).filter((ride) => !incoming[ride.id] && merged[ride.id]);
+      await Promise.all(checked.map(async (ride) => {
+        const exact = await rideService.getRideWithDriver(ride.id).catch(() => undefined);
+        if (stopped || exact === undefined) return;
+        const state = useRideStore.getState();
+        const local = state.activeRidesById[ride.id];
+        if (!local || (exact?.version != null && exact.version < (local.version ?? 0))) return;
+        if (exact?.status === 'completed') {
+          state.queueRideReview(exact);
+          const next = { ...state.activeRidesById };
+          delete next[ride.id];
+          state.replaceActiveRides(next);
+          if (state.selectedRideId === ride.id) {
+            state.updateRideFromRealtime(exact);
+            state.setRideWithDriver(exact);
+            fireRideStatusEffects(ride.status, exact);
+          }
+        } else if (!exact || exact.status === 'canceled' || exact.status === 'disputed') {
+          if (exact?.status === 'canceled' && state.selectedRideId === ride.id) fireRideStatusEffects(ride.status, exact);
+          state.dismissRide(ride.id);
+        }
+        if (!useRideStore.getState().activeRidesById[ride.id]) heartbeatAt.delete(ride.id);
+      }));
+
+      if (!reviewIdsRestored) {
+        const stored = await AsyncStorage.getItem(reviewKey);
+        let ids: unknown;
+        try { ids = stored ? JSON.parse(stored) : []; } catch { ids = []; }
+        const legacy = await AsyncStorage.getItem('@tricigo/pending_review_ride_id');
+        const reviewIds = new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []);
+        if (legacy) reviewIds.add(legacy);
+        const results = await Promise.all([...reviewIds].map((id) => rideService.getRideById(id, userId)));
+        if (stopped) return;
+        reviewIdsRestored = true;
+        for (const review of results) {
+          if (review?.status === 'completed') useRideStore.getState().queueRideReview(review);
+        }
+        if (legacy && results.some((ride) => ride?.id === legacy && ride.status === 'completed')) {
+          await AsyncStorage.removeItem('@tricigo/pending_review_ride_id');
+        }
+      }
+
+      const state = useRideStore.getState();
+      const ride = state.activeRide;
+      if (!stopped && ride?.driver_id && (state.rideWithDriver?.id !== ride.id
+        || state.rideWithDriver?.driver_id !== ride.driver_id)) {
+        const detail = await rideService.getRideWithDriver(ride.id).catch(() => null);
+        if (!stopped && detail) useRideStore.getState().setRideWithDriver(detail);
+      }
+    } catch {
+      lastLookupFailed = true;
+    } finally {
+      running = false;
+    }
+  }
+  void check(true);
+  const timer = setInterval(() => { void check(); }, 3_000);
+  const foreground = AppState.addEventListener('change', (state) => {
+    if (state === 'active') void check(true);
+  });
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    foreground.remove();
+    unsubscribe();
   };
 }

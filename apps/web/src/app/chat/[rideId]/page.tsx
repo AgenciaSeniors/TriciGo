@@ -14,6 +14,7 @@
  *
  * Mirrors mobile `apps/client/app/chat/[rideId].tsx`.
  */
+import { useRidePageSession } from '@/hooks/useRidePageSession';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -29,11 +30,18 @@ const CHAR_WARN = 400;
 
 export default function ChatPage() {
   const { rideId } = useParams<{ rideId: string }>();
+  const session = useRidePageSession();
+  return <RideChat key={rideId + '/' + (session.userId ?? '')} rideId={rideId} {...session} />;
+}
+
+function RideChat({ rideId, userId, authLoading }: {
+  rideId: string;
+  userId: string | null;
+  authLoading: boolean;
+}) {
   const router = useRouter();
   const { t } = useTranslation();
 
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
   // The driver's first name; until it loads, the header says "Conductor".
   const [driverName, setDriverName] = useState<string | null>(null);
   const [driverSubtitle, setDriverSubtitle] = useState<string | null>(null);
@@ -66,13 +74,6 @@ export default function ChatPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Auth guard
-  useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-      setAuthLoading(false);
-    });
-  }, []);
-
   useEffect(() => {
     if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);

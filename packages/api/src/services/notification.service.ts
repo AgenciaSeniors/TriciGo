@@ -1,3 +1,4 @@
+import { RIDE_COLUMNS, type ProjectedRide } from './_ride-projection';
 import { getSupabaseClient } from '../client';
 import type { AppNotification, NotificationType } from '@tricigo/types';
 import { realtimeStatusLogger } from './_realtime-status';
@@ -526,7 +527,7 @@ export const notificationService = {
       const supabase = getSupabaseClient();
       const { data: ride } = await supabase
         .from('rides')
-        .select('*')
+        .select<string, ProjectedRide>(RIDE_COLUMNS)
         .eq('id', rideId)
         .single();
       if (!ride) return;

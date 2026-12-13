@@ -24,6 +24,7 @@ export function useTripShare(input: {
   rideId: string | undefined;
   shareToken: string | null | undefined;
   userId: string | null;
+  guestRide?: boolean;
   /**
    * Called as soon as a revoke finished, before anything else runs: the page
    * drops the link from the ride it holds, marks its reads in flight as stale
@@ -38,7 +39,7 @@ export function useTripShare(input: {
   revoke: () => Promise<boolean>;
   revoking: boolean;
 } {
-  const { rideId, shareToken, userId, onRevoked } = input;
+  const { rideId, shareToken, userId, guestRide = false, onRevoked } = input;
   const [mark, setMark] = useState<{ rideId: string; shared: boolean } | null>(null);
   /** Trusted contacts who get the link automatically; null while not known yet. */
   const [autoShareContacts, setAutoShareContacts] = useState<number | null>(null);
@@ -63,7 +64,7 @@ export function useTripShare(input: {
   // contacts without "Dejar de compartir" until the page was reloaded.
   useEffect(() => {
     setAutoShareContacts(null);
-    if (!userId) return;
+    if (!userId || guestRide) return;
     let cancelled = false;
     let known = false;
     let inFlight = false;
@@ -104,7 +105,7 @@ export function useTripShare(input: {
       window.removeEventListener('online', load);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [userId]);
+  }, [userId, guestRide]);
 
   const markShared = useCallback(() => {
     if (!rideId) return;
