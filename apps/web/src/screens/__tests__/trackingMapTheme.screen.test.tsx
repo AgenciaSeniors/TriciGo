@@ -59,7 +59,7 @@ vi.mock('mapbox-gl', () => {
   }
   class Control {}
   class LngLatBounds { extend() { return this; } }
-  return { default: { accessToken: '', Map: FakeMap, Marker, NavigationControl: Control, AttributionControl: Control, LngLatBounds } };
+  return { default: { supported: () => true, accessToken: '', Map: FakeMap, Marker, NavigationControl: Control, AttributionControl: Control, LngLatBounds } };
 });
 
 import TrackingMap from '@/app/track/TrackingMap';

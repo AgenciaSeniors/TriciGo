@@ -9,6 +9,7 @@ import { DEMO_MODE, getMapFallbackCoordLngLat } from '@/config/demo';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { createWebMap } from '@/lib/createWebMap';
 import { followPageAppearance, pageMapStyle, type MapAppearance } from '@/lib/mapAppearance';
 import type { LocationPreset } from '@tricigo/utils';
 import type { NearbyVehicle, ServiceTypeSlug } from '@tricigo/types';
@@ -27,6 +28,7 @@ export interface BookingMapProps {
   onSetDropoff: (loc: LocationPreset) => void;
   onRequestLocation: () => void;
   onConfirmLocation: (loc: LocationPreset) => void;
+  onMapUnavailable?: () => void;
   locationLoading: boolean;
   locationError: string | null;
   selectionStep: SelectionStep;
@@ -245,6 +247,7 @@ export default function BookingMap({
   onSetDropoff,
   onRequestLocation,
   onConfirmLocation,
+  onMapUnavailable,
   locationLoading,
   locationError,
   selectionStep,
@@ -272,6 +275,7 @@ export default function BookingMap({
   const presetMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const animFrameRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
   const appearanceRef = useRef<MapAppearance | null>(null);
   // Goes up when the theme changed the map style: what changed while the style
   // downloaded is drawn again.
@@ -281,7 +285,7 @@ export default function BookingMap({
 
   /* ── Initialize map ── */
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
+    if (!mapContainerRef.current || mapRef.current || mapUnavailable) return;
 
     // When the user gives us a starting GPS coord, use it. Otherwise:
     //   - Demo mode → center on the chosen demo city (São Paulo / Rio /
@@ -296,7 +300,11 @@ export default function BookingMap({
       : fallbackCenter;
     const zoom = initialCenter ? 13 : CUBA_DEFAULT_ZOOM;
 
-    const map = new mapboxgl.Map({
+    const handleUnavailable = () => {
+      setMapUnavailable(true);
+      onMapUnavailable?.();
+    };
+    const created = createWebMap({
       container: mapContainerRef.current,
       style: pageMapStyle(),
       center,
@@ -306,7 +314,9 @@ export default function BookingMap({
       // the map can pan to São Paulo / Rio / Brasília / etc. without
       // snapping back into the Cuban rectangle.
       maxBounds: DEMO_MODE ? undefined : [[-85.5, 19.5], [-73.5, 23.8]],
-    });
+    }, handleUnavailable);
+    if (!created) return;
+    const { map, stopWatching } = created;
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
@@ -386,6 +396,7 @@ export default function BookingMap({
     mapRef.current = map;
 
     return () => {
+      stopWatching();
       appearanceRef.current?.stop();
       appearanceRef.current = null;
       if (animFrameRef.current) {
@@ -395,7 +406,9 @@ export default function BookingMap({
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+    // initialCenter seeds the map once; later movement uses flyToTarget.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapUnavailable, onMapUnavailable]);
 
   /* ── Map move tracking for pin bounce ── */
   useEffect(() => {
@@ -605,6 +618,7 @@ export default function BookingMap({
     : 'var(--primary)';
 
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
+  if (mapUnavailable) return <MapUnavailable message={t('book.map_unavailable_browser')} />;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
