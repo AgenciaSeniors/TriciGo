@@ -219,6 +219,13 @@ const WEB_SEARCH_MESSAGES = [
   { msgKey: 'home.few_drivers', defaultMsg: 'Ningún conductor aceptó todavía. Seguimos buscando...' },
 ];
 
+/** A ride's point, when it has one: a row read without its coordinates maps them to 0, 0. */
+function knownPoint(point: { latitude: number; longitude: number } | null | undefined): LocationPreset | null {
+  if (!point || !Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)) return null;
+  if (point.latitude === 0 && point.longitude === 0) return null;
+  return { latitude: point.latitude, longitude: point.longitude };
+}
+
 /* ── Premium Web Searching State ── */
 function WebSearchingState({
   pickup, dropoff, pickupAddress, dropoffAddress, routeCoords,
@@ -753,6 +760,11 @@ function WebHomeScreen() {
 
   // Route
   const [routeCoords, setRouteCoords] = useState<[number, number][]>([]);
+  /** The points and route of each ride booked from this form, by ride ID. The insert answer has no
+   *  readable coordinates, and the form may hold another booking by the time its search is shown. */
+  const bookedRoutesRef = useRef<Record<string, {
+    pickup: LocationPreset | null; dropoff: LocationPreset | null; routeCoords: [number, number][];
+  }>>({});
   const [routeInfo, setRouteInfo] = useState<{ distance_m: number; duration_s: number } | null>(null);
 
   // Promo
@@ -1148,12 +1160,19 @@ function WebHomeScreen() {
       }, { recoverResponse: guestRidesEnabled, expectedCustomerId: guestRidesEnabled ? user?.id : undefined });
       // Store the ride and subscribe to realtime updates so status changes propagate
       if (useAuthStore.getState().user?.id !== user?.id) return;
+      // The searching panel draws the route of the ride this form booked (TG-10 review v6, B1).
+      bookedRoutesRef.current[ride.id] = { pickup, dropoff, routeCoords };
       useRideStore.getState().setActiveRide(ride);
-      useRideStore.getState().setFlowStep('searching');
-      if (guestRidesEnabled) {
-        useRideStore.setState({ bookingStep: null });
-        setGuest(null);
-      }
+      // The booking is sent: no paused form is left to resume, with guest rides on or with two rides
+      // followed (TG-10 review v6, R1).
+      if (guestRidesEnabled || useRideStore.getState().trackingRideSlots) useRideStore.setState({ bookingStep: null });
+      if (guestRidesEnabled) setGuest(null);
+      // A lost answer can bring back a ride that already moved on: it opens where it is, a completed
+      // one on its rating and a canceled one closed, never on the search (TG-10 review v6, B2).
+      if (guestRidesEnabled && ride.status !== 'searching') {
+        useRideStore.getState().updateRideFromRealtime(ride);
+        if (['completed', 'canceled', 'disputed'].includes(ride.status)) return;
+      } else useRideStore.getState().setFlowStep('searching');
 
       // Subscribe to ride updates for status transitions (searching → accepted → etc)
       const channel = rideService.subscribeToRide(ride.id, (updated) => {
@@ -1372,6 +1391,29 @@ function WebHomeScreen() {
   }
 
   // Success state — Premium searching UI
+  if ((trackingSlots || guestRidesEnabled) && flowStep === 'searching' && displayedRide) {
+    // With several rides the form may hold another booking, paused: the panel shows the ride the
+    // cancel button cancels, never the form (TG-10 review v6, B1).
+    const booked = bookedRoutesRef.current[displayedRide.id];
+    return <WebSearchingState key={activeRideId}
+      pickup={knownPoint(displayedRide.pickup_location) ?? booked?.pickup ?? null}
+      dropoff={knownPoint(displayedRide.dropoff_location) ?? booked?.dropoff ?? null}
+      pickupAddress={displayedRide.pickup_address ?? ''}
+      dropoffAddress={displayedRide.dropoff_address ?? ''}
+      routeCoords={booked?.routeCoords ?? []}
+      selectedEstimate={{
+        estimated_fare_cup: displayedRide.estimated_fare_cup,
+        estimated_fare_trc: displayedRide.estimated_fare_trc ?? undefined,
+        estimated_distance_m: displayedRide.estimated_distance_m,
+        estimated_duration_s: displayedRide.estimated_duration_s,
+      }}
+      serviceType={displayedRide.service_type}
+      onReset={handleCancelWebSearch}
+      onSwitchToMoto={handleSwitchToMoto}
+      font={font}
+      paymentMethod={displayedRide.payment_method}
+    />;
+  }
   if ((trackingSlots || guestRidesEnabled) ? flowStep === 'searching' : requestSuccess) {
     return <WebSearchingState key={activeRideId}
       pickup={pickup}

@@ -806,8 +806,10 @@ export function useRideActions() {
 
       if (useAuthStore.getState().user?.id !== user?.id) return;
       setActiveRide(ride);
+      // The booking is sent: no paused form is left to resume, with guest rides on or with two rides
+      // followed (TG-10 review v6, R1).
+      if (dual || useRideStore.getState().trackingRideSlots) useRideStore.setState({ bookingStep: null });
       if (dual) {
-        useRideStore.setState({ bookingStep: null });
         const store = useRideStore.getState();
         store.setGuestContact(null);
         if (ride.status !== 'searching') {

@@ -769,4 +769,38 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
     await waitFor(() => getButton(new RegExp(label('rate'))), 15_000);
     expect(Object.keys(useRideStore.getState().pendingReviewsById)).toEqual([GUEST_ID]);
   }, 60_000);
+
+  it('a ride booked beside a guest ride, with the switch off, leaves no form to resume (review v6, R1)', async () => {
+    const guest: Ride = { ...ownRide(), id: GUEST_ID, requester_rides_along: false, dropoff_address: 'Destino invitado' };
+    const booked: Ride[] = [];
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method === 'POST') {
+        const ride = { ...(req.body as Ride), id: SECOND_ID, created_at: new Date().toISOString() };
+        booked.push(ride);
+        return json(ride, { status: 201 });
+      }
+      const rows = [guest, ...booked];
+      const byId = rows.filter((ride) => req.path.includes('id=eq.' + ride.id));
+      if (byId.length) return restRowsResponse(req, byId);
+      return restRowsResponse(req, req.path.includes('limit=1') ? booked : rows);
+    });
+    useAuthStore.setState({ isInitialized: true });
+    await renderScreen(HomeWithWatcher);
+    await waitFor(() => getButton(label('book_another')), 15_000);
+    expect(useRideStore.getState().trackingRideSlots).toBe(true);
+    expect(useRideStore.getState().guestRidesEnabled).toBe(false);
+    await press(getButton(label('book_another')));
+    await waitFor(() => getByText('Lugares populares'), 15_000);
+    await press(getByText('Hotel Nacional'));
+    await waitFor(() => getButton(request), 15_000);
+    await press(getButton(request));
+    await waitFor(() => expect(booked).toHaveLength(1), 15_000);
+    await waitFor(() => expect(useRideStore.getState().selectedRideId).toBe(SECOND_ID), 15_000);
+
+    // The booking was sent: no paused form is left, so nothing offers to resume it.
+    expect(useRideStore.getState().bookingStep).toBeNull();
+    await flush();
+    expect(screenText()).not.toContain(label('resume'));
+  }, 60_000);
 });
