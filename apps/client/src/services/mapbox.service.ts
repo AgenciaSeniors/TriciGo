@@ -3,6 +3,8 @@ const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN || '';
 interface RouteETA {
   durationMinutes: number;
   distanceKm: number;
+  /** First leg only, when the route visits a stop. Null without a leg. */
+  nextStopMinutes: number | null;
 }
 
 let etaCache: { key: string; result: RouteETA; timestamp: number } | null = null;
@@ -33,6 +35,9 @@ export async function getRouteETA(
     const result: RouteETA = {
       durationMinutes: Math.ceil(route.duration / 60),
       distanceKm: Math.round(route.distance / 100) / 10,
+      nextStopMinutes: stops.length > 0 && Number.isFinite(route.legs?.[0]?.duration)
+        ? (route.legs[0].duration < 60 ? 0 : Math.round(route.legs[0].duration / 60))
+        : null,
     };
 
     etaCache = { key: cacheKey, result, timestamp: Date.now() };
