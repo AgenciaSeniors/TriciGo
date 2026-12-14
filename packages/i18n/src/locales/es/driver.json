@@ -5,6 +5,7 @@
     "call_requester": "Llamar a quien pidi? el viaje"
   },
   "errors": {
+    "upload_file_missing": "Vuelve a elegir la foto.",
     "generic": "Ocurrió un error. Inténtalo de nuevo."
   },
 
@@ -1493,6 +1494,7 @@
     "submit": "Enviar a revisión",
     "submitted": "Tu vehículo quedó en revisión. Te avisaremos cuando lo aprobemos.",
     "upload_failed": "No se pudo subir: {{doc}}. Vuelve a intentarlo.",
+    "upload_file_missing": "No se pudo subir: {{doc}}. Vuelve a elegir la foto.",
     "unavailable": "Esta función todavía no está disponible.",
     "plate_no_plate_hint": "Si no tiene chapa, marca «Mi vehículo no tiene chapa».",
     "change_offline_hint": "Desconéctate antes de cambiar el tipo o la chapa del vehículo con el que trabajas.",

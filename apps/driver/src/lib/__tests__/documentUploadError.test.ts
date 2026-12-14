@@ -4,6 +4,7 @@ import { AppError, setSupabaseClient, uploadFileFromUri } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { bootI18n } from '../i18nStartup';
 import { documentUploadErrorMessage } from '../documentUploadError';
+import { vehicleErrorText } from '../vehicleLabel';
 
 // TG-25 (cross-review R2): storage-upload refuses a driver document a row already points at with
 // 409 document_locked. The real upload helper turns it into AppError DOCUMENT_LOCKED with a Spanish
@@ -41,6 +42,24 @@ async function refusedUpload(): Promise<unknown> {
 
 describe('documentUploadErrorMessage', () => {
   it.each([
+    new Error('ENOENT: open failed'),
+    new Error('java.io.FileNotFoundException: photo.jpg'),
+    'open failed: No such file or directory',
+    { code: 'ENOENT' },
+    { message: 'Failed to send a request to the Edge Function', context: new Error('ENOENT') },
+  ])('asks to pick the photo again for a missing local file: %o', (err) => {
+    expect(documentUploadErrorMessage(err, i18n.getFixedT('es', 'common'))).toBe('Vuelve a elegir la foto.');
+    expect(vehicleErrorText(err, i18n.getFixedT('es', 'driver'))).toBe('Vuelve a elegir la foto.');
+  });
+
+  it.each([
+    ['en', 'Choose the photo again.'],
+    ['pt', 'Escolha a foto de novo.'],
+  ])('translates the missing-file action in %s', (lng, text) => {
+    expect(documentUploadErrorMessage(new Error('ENOENT'), i18n.getFixedT(lng, 'common'))).toBe(text);
+  });
+
+  it.each([
     ['en', "This file is already registered and can't be replaced. Upload the document again."],
     ['es', 'Este archivo ya está registrado y no se puede reemplazar. Vuelve a subir el documento.'],
     ['pt', 'Este arquivo já está registrado e não pode ser substituído. Envie o documento de novo.'],
@@ -63,6 +82,7 @@ describe('documentUploadErrorMessage', () => {
     const tc = i18n.getFixedT('en', 'common');
     const other = new Error('db_error: connection failure');
     expect(documentUploadErrorMessage(other, tc)).toBe(getErrorMessage(other));
+    expect(vehicleErrorText(other, tc)).toBe(getErrorMessage(other));
     const forbidden = new AppError('forbidden', 'FORBIDDEN', 403);
     expect(documentUploadErrorMessage(forbidden, tc)).toBe(getErrorMessage(forbidden));
   });

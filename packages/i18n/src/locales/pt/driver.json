@@ -5,6 +5,7 @@
     "call_requester": "Ligar para quem pediu a viagem"
   },
   "errors": {
+    "upload_file_missing": "Escolha a foto de novo.",
     "generic": "Ocorreu um erro. Tente novamente."
   },
 
@@ -1493,6 +1494,7 @@
     "submit": "Enviar para análise",
     "submitted": "Seu veículo está em análise. Avisaremos quando o aprovarmos.",
     "upload_failed": "Não foi possível enviar: {{doc}}. Tente de novo.",
+    "upload_file_missing": "Não foi possível enviar: {{doc}}. Escolha a foto de novo.",
     "unavailable": "Esta função ainda não está disponível.",
     "plate_no_plate_hint": "Se não tiver placa, marque “Meu veículo não tem placa”.",
     "change_offline_hint": "Fique offline antes de mudar o tipo ou a placa do veículo com que você trabalha.",

@@ -5,6 +5,7 @@
     "call_requester": "Call the person who booked"
   },
   "errors": {
+    "upload_file_missing": "Choose the photo again.",
     "generic": "Something went wrong. Please try again."
   },
 
@@ -1493,6 +1494,7 @@
     "submit": "Send for review",
     "submitted": "Your vehicle is in review. We will let you know when we approve it.",
     "upload_failed": "Could not upload: {{doc}}. Try again.",
+    "upload_file_missing": "Could not upload: {{doc}}. Choose the photo again.",
     "unavailable": "This feature is not available yet.",
     "plate_no_plate_hint": "If it has no plate, tick “My vehicle has no license plate”.",
     "change_offline_hint": "Go offline before changing the type or the plate of the vehicle you work with.",

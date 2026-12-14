@@ -13,7 +13,7 @@
 // ============================================================
 
 import * as ImageManipulator from 'expo-image-manipulator';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 
 export interface CompressResult {
@@ -29,6 +29,57 @@ export interface CompressResult {
 
 const MAX_DIMENSION = 1600;
 const JPEG_QUALITY = 0.7;
+
+const PENDING_UPLOAD_MAX_AGE_SECONDS = 24 * 60 * 60;
+let uploadSequence = 0;
+
+/** Best-effort housekeeping, deliberately not awaited by compression. */
+async function cleanPendingUploads(directory: string, currentUri: string): Promise<void> {
+  try {
+    const cutoff = Date.now() / 1000 - PENDING_UPLOAD_MAX_AGE_SECONDS;
+    const names = await FileSystem.readDirectoryAsync(directory);
+    for (const name of names) {
+      const uri = directory + name;
+      if (uri === currentUri) continue;
+      try {
+        const info = await FileSystem.getInfoAsync(uri);
+        if (info.exists && !info.isDirectory && info.modificationTime < cutoff) {
+          await FileSystem.deleteAsync(uri, { idempotent: true });
+        }
+      } catch {
+        // A missing or busy entry must not prevent cleaning the others.
+      }
+    }
+  } catch {
+    // The directory may not exist yet, or the disk may be unavailable.
+  }
+}
+
+function startPendingUploadCleanup(currentUri: string): void {
+  if (Platform.OS !== 'web' && FileSystem.documentDirectory) {
+    void cleanPendingUploads(`${FileSystem.documentDirectory}pending-uploads/`, currentUri);
+  }
+}
+
+/** Android may evict cache while the user fills the form. Keep uploads in documents. */
+async function retainPendingUpload(uri: string): Promise<string> {
+  if (
+    Platform.OS === 'web' || !FileSystem.documentDirectory || !FileSystem.cacheDirectory ||
+    !uri.startsWith(FileSystem.cacheDirectory)
+  ) return uri;
+  try {
+    const directory = `${FileSystem.documentDirectory}pending-uploads/`;
+    await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+    // Preserve the extension, with a fresh name even for simultaneous picks of the same photo.
+    const extension = /\.[a-z0-9]{1,10}$/i.exec(uri)?.[0] ?? '';
+    const target = `${directory}${Date.now()}-${uploadSequence++}-${Math.random().toString(36).slice(2)}${extension}`;
+    await FileSystem.moveAsync({ from: uri, to: target });
+    return target;
+  } catch {
+    // Keeping cache is better than blocking the upload if the disk is full.
+    return uri;
+  }
+}
 
 async function getFileSize(uri: string): Promise<number> {
   try {
@@ -51,6 +102,7 @@ async function getFileSize(uri: string): Promise<number> {
  * proceed rather than blocking the user.
  */
 export async function compressImage(uri: string): Promise<CompressResult> {
+  startPendingUploadCleanup(uri);
   const originalBytes = await getFileSize(uri);
   try {
     const manipulated = await ImageManipulator.manipulateAsync(
@@ -60,11 +112,21 @@ export async function compressImage(uri: string): Promise<CompressResult> {
     );
     const compressedBytes = await getFileSize(manipulated.uri);
     if (compressedBytes > 0 && originalBytes > 0 && compressedBytes >= originalBytes) {
-      return { uri, originalBytes, compressedBytes: originalBytes, wasCompressed: false };
+      return {
+        uri: await retainPendingUpload(uri),
+        originalBytes,
+        compressedBytes: originalBytes,
+        wasCompressed: false,
+      };
     }
-    return { uri: manipulated.uri, originalBytes, compressedBytes, wasCompressed: true };
+    return { uri: await retainPendingUpload(manipulated.uri), originalBytes, compressedBytes, wasCompressed: true };
   } catch {
-    return { uri, originalBytes, compressedBytes: originalBytes, wasCompressed: false };
+    return {
+      uri: await retainPendingUpload(uri),
+      originalBytes,
+      compressedBytes: originalBytes,
+      wasCompressed: false,
+    };
   }
 }
 
