@@ -101,7 +101,7 @@ export function DeliveryVehiclePicker({ selected, onSelect, options, lang, price
                 padding: '0.45rem 0.7rem', borderRadius: '0.6rem', fontSize: '0.75rem', fontWeight: 600,
                 border: isSel ? '2px solid var(--primary)' : '1px solid var(--border)',
                 background: isSel ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                color: isSel ? 'var(--primary)' : 'var(--text-secondary)',
+                color: isSel ? 'var(--primary-text)' : 'var(--text-secondary)',
                 cursor: reason ? 'not-allowed' : 'pointer', opacity: reason ? 0.45 : 1, transition: 'all 0.15s',
               }}
             >

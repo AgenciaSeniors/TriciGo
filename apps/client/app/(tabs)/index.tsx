@@ -14,7 +14,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
+import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba, rideDriverMarkerType } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -23,7 +23,7 @@ import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooC
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -111,6 +111,7 @@ import { bookingMapPadding, deliverySheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
+import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
@@ -2246,15 +2247,14 @@ function IdleView({ online }: { online: boolean }) {
   const [userCenter, setUserCenter] = useState<[number, number] | null>(null);
   const userLocationSet = useRef(false);
   // TG-91: the last known balance, or "sin datos", never a made-up 0. Read on
-  // focus and on return to the app. The USD anchor (00443/00458) makes the home
-  // card show the same dollar value as the wallet screen (QA R2-09).
+  // focus and on return to the app. Dollars represent the whole balance at
+  // the current rate, as on the wallet screen (TG-111).
   const homeBalance = useHomeBalance(user?.id);
   const walletBalance = homeBalance.available;
   const walletAnchorUsdCents = homeBalance.anchorUsdCents;
-  // BUG-wallet-desync Cambio 4: usar exchange rate live en lugar del
-  // hardcode /500 del BalanceHeroCard. Si el fetch falla, mantiene 500
-  // (comportamiento previo) → sin regresión.
-  const [usdCupRate, setUsdCupRate] = useState(500);
+  // Read with the balance (focus, foreground, reconnect); no dollars until a
+  // rate is read, never the built-in constant (TG-111).
+  const usdCupRate = useConfirmedUsdCupRate();
   // Home content feed — promotions + blog posts + campañas shown on idle view
   // (after recents, before services). See docs/superpowers/specs/
   // 2026-04-29-home-content-cards-design.md.
@@ -2378,13 +2378,6 @@ function IdleView({ online }: { online: boolean }) {
       try {
         await walletService.ensureAccount(user.id);
       } catch (err) { logger.warn('Failed to load wallet', { error: String(err) }); }
-      // BUG-wallet-desync Cambio 4: traer exchange rate vigente para
-      // que el USD mostrado debajo del balance refleje el rate real
-      // (antes hardcoded /500). Best-effort: si falla, queda el default 500.
-      try {
-        const rate = await exchangeRateService.getUsdCupRate();
-        if (!cancelled && rate > 0) setUsdCupRate(rate);
-      } catch { /* best-effort, queda en 500 */ }
       if (!cancelled) setInitialLoading(false);
     })();
     return () => { cancelled = true; };
@@ -2685,7 +2678,13 @@ function IdleView({ online }: { online: boolean }) {
               >
                 <Ionicons name={unreadCount > 0 ? 'notifications' : 'notifications-outline'} size={16} color={tokens.ink.primary} />
                 {unreadCount > 0 && (
-                  <View style={{ position: 'absolute', top: 8, right: 8, width: 7, height: 7, borderRadius: 4, backgroundColor: tokens.accent.orange }} />
+                  // primary[700] (#BF3800), not accent.orange: the 10 px cream count
+                  // reaches 5.4:1 on it and only 3.2:1 on #FF4D00 (TG-84).
+                  <View style={{ position: 'absolute', top: -5, right: -5, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: colors.primary[700], alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontFamily: 'BricolageGrotesque_700Bold', fontSize: 10, lineHeight: 12, color: '#FFFBF5' }}>
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </Text>
+                  </View>
                 )}
               </Pressable>
             )}
@@ -2721,7 +2720,7 @@ function IdleView({ online }: { online: boolean }) {
         {/* ── Balance ── */}
         <BalanceHeroCard
           balanceTc={walletBalance}
-          balanceUsd={walletBalance === null ? null : balanceUsdValue(walletBalance, walletAnchorUsdCents, usdCupRate)}
+          balanceUsd={walletBalance === null || usdCupRate === null ? null : walletUsdBreakdown({ balanceCup: walletBalance, usdCupRate, anchorUsdCents: walletAnchorUsdCents, unbackedCup: null }).equivalentUsd}
           mode={mode}
           label={t('home.balance_label', { defaultValue: 'Saldo disponible' })}
           note={
@@ -6224,8 +6223,10 @@ function SearchingView() {
             acceptedDriverLocation={acceptedDriver?.location ?? null}
             // BUG-218: pass driver vehicle type so the map shows the
             // correct vehicle icon (almendrón / moto / triciclo / confort)
-            // instead of the generic blue dot fallback.
-            vehicleType={acceptedDriver?.vehicleType ?? undefined}
+            // instead of the generic blue dot fallback. TG-66: a Moto
+            // Deportiva ride shows its pilots as the moto over the orange
+            // glow, before and after one accepts.
+            vehicleType={rideDriverMarkerType(activeRide.service_type, acceptedDriver?.vehicleType)}
             height={mapHeight}
           />
           <View className="h-3" />

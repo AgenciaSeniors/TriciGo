@@ -44,7 +44,7 @@ export default function ContactPage() {
           Para dudas, incidencias o solicitudes, escríbenos a{' '}
           <a
             href={`mailto:${SUPPORT_EMAIL}`}
-            style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}
+            style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
           >
             {SUPPORT_EMAIL}
           </a>
@@ -58,7 +58,7 @@ export default function ContactPage() {
             También puedes comunicarte con nosotros por teléfono al{' '}
             <a
               href={`tel:${CONTACT_PHONE}`}
-              style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}
+              style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
             >
               {CONTACT_PHONE}
             </a>

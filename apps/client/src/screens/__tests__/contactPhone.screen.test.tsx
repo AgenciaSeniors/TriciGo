@@ -5,13 +5,12 @@
 
 import { Alert } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor, getByText } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddContactSheet } from '@/components/AddContactSheet';
 import TrustedContactsScreen from '../../../app/profile/trusted-contacts';
 import { useAuthStore } from '@/stores/auth.store';
-import EmergencyContactScreen from '../../../app/profile/emergency-contact';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const PHONE = '+53 5XXXXXXX o 6XXXXXXX';
@@ -20,7 +19,6 @@ let backend: FakeSupabase;
 
 beforeEach(async () => {
   backend = installFakeSupabase();
-  backend.onPath('/rest/v1/customer_profiles', (req) => restRowsResponse(req, [{ id: ID, user_id: ID, emergency_contact: null }]));
   backend.onPath('/rest/v1/trusted_contacts', (req) =>
     req.method === 'POST' ? json({ id: ID, ...(req.body as object) }, { status: 201 }) : emptyRestResponse(req));
   await backend.signIn({ id: ID });
@@ -77,18 +75,5 @@ describe('contact phones from abroad', () => {
     await typeInto(getField(PHONE), '+34 612 345 678');
     await press(getButton(tr('save')));
     await waitFor(() => expect(added()[0]).toMatchObject({ phone: '+34612345678' }));
-  });
-
-  it('emergency contact: saves a number from abroad', async () => {
-    useAuthStore.getState().setUser({ id: ID, full_name: 'Ana', phone: '+5350000001' } as never);
-    await renderScreen(EmergencyContactScreen);
-    await typeInto(await waitFor(() => getField('Juan Pérez')), 'Luis');
-    await typeInto(getField(PHONE), '612345678');
-    await press(getButton(tr('save')));
-    expect(added()).toHaveLength(0);
-
-    await typeInto(getField(PHONE), '+34 612 345 678');
-    await press(getButton(tr('save')));
-    await waitFor(() => expect(added()[0]).toMatchObject({ phone: '+34612345678', is_emergency: true }));
   });
 });

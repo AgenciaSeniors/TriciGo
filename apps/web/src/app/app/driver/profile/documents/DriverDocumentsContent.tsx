@@ -38,7 +38,7 @@ export function DriverDocumentsContent() {
           }}
         >
           <span>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </span>
           <span
             style={{
@@ -47,7 +47,7 @@ export function DriverDocumentsContent() {
               padding: '0.15rem 0.45rem',
               borderRadius: '999px',
               background: 'var(--primary-alpha-10)',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               textTransform: 'uppercase',
               letterSpacing: '0.06em',
             }}
@@ -114,7 +114,7 @@ export function DriverDocumentsContent() {
           }}
         >
           {t('app_bridge.documents_questions', { defaultValue: '¿Preguntas sobre tu documento? Escríbenos a' })}{' '}
-          <a href="mailto:soporte@tricigo.com" style={{ color: 'var(--primary)' }}>
+          <a href="mailto:soporte@tricigo.com" style={{ color: 'var(--primary-text)' }}>
             soporte@tricigo.com
           </a>
           .

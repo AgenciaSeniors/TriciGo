@@ -156,7 +156,7 @@ export default function CompleteProfilePage() {
 
           <div>
             <label htmlFor="cp-email" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '0.25rem' }}>
-              {t('profile.email_optional', { defaultValue: 'Email (opcional)' })}
+              {t('profile.email_optional', { defaultValue: 'Correo (opcional)' })}
             </label>
             <input
               id="cp-email"
@@ -208,7 +208,7 @@ export default function CompleteProfilePage() {
                 style={{ marginTop: '0.2rem', flexShrink: 0 }}
               />
               <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                {t('profile.marketing_opt_in_label', { defaultValue: 'Quiero recibir novedades y promociones de TriciGo por SMS y correo.' })}
+                {t('profile.marketing_opt_in_label', { defaultValue: 'Quiero recibir novedades y promociones de TriciGo por correo.' })}
               </span>
             </label>
             <p style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', margin: '0.25rem 0 0', paddingLeft: '1.5rem' }}>
@@ -224,7 +224,7 @@ export default function CompleteProfilePage() {
             style={{
               width: '100%', padding: '0.875rem', borderRadius: 'var(--radius-md)', border: 'none',
               background: fullName.trim().length >= 2 && !saving ? 'var(--primary)' : 'var(--border)',
-              color: fullName.trim().length >= 2 && !saving ? 'white' : 'var(--text-tertiary)',
+              color: fullName.trim().length >= 2 && !saving ? 'var(--on-primary)' : 'var(--text-tertiary)',
               fontSize: '1rem', fontWeight: 600, fontFamily: 'inherit',
               cursor: fullName.trim().length >= 2 && !saving ? 'pointer' : 'not-allowed',
             }}

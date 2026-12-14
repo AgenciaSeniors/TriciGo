@@ -97,12 +97,15 @@ function textComponentColors(): Record<string, { light: string; dark: string }> 
 function inputPlaceholderCase(scheme: 'light' | 'dark'): TextCase {
   const src = readFileSync(join(REPO, 'packages/ui/src/Input.tsx'), 'utf8');
   const placeholder = /const placeholderColor = isDark \? '([^']+)' : colors.text.tertiary;/.exec(src);
-  const background = /const bgColor = isDark \? 'bg-\[(#[0-9a-fA-F]{6})\]' : 'bg-white';/.exec(src);
+  // The dark field is either an arbitrary hex (bg-[#141418]) or a cuban-dark preset token (bg-cuban-dark-elev1).
+  const background = /const bgColor = isDark \? 'bg-(?:\[(#[0-9a-fA-F]{6})\]|cuban-dark-([\w-]+))' : 'bg-white';/.exec(src);
   if (!placeholder || !background) throw new Error('Input palette not found');
+  const darkBg = background[1] ?? presetColors['cuban-dark'][background[2]!];
+  if (!darkBg) throw new Error(`Unknown Input background bg-cuban-dark-${background[2]}`);
   return {
     token: `<Input> ${scheme} placeholder`,
     fg: scheme === 'dark' ? placeholder[1]! : colors.text.tertiary,
-    surfaces: { inputBg: scheme === 'dark' ? background[1]! : colors.brand.white },
+    surfaces: { inputBg: scheme === 'dark' ? darkBg : colors.brand.white },
   };
 }
 
@@ -179,7 +182,6 @@ const DARK: TextCase[] = [
  * worst ratio measured on 2026-12-09: a change may raise it, never lower it.
  */
 const DARK_KNOWN_BELOW_AA: Record<string, number> = {
-  '<Input> dark placeholder': 3.87,
   'cubanDark.ink.subtle': 3.87,
   'preset.cuban-dark.ink-3': 3.87,
   'darkColors.text.tertiary': 4.29,

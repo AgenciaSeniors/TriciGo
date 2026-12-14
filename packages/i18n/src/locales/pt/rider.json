@@ -1,4 +1,8 @@
 {
+  "wallet": {
+    "usd_protected_part": "{{amount}} com valor protegido",
+    "usd_protected_all": "com valor protegido"
+  },
   "moto_deportiva": {
     "busy": "Ocupada · em uma viagem",
     "unavailable": "Indisponível agora",
@@ -575,6 +579,7 @@
     "cancel_fee_driver_compensated": "O motorista receberá uma compensação pelo seu tempo",
     "split_fare": "Dividir tarifa",
     "split_your_share": "Sua parte",
+    "split_invite_amount_at_end": "O valor final é calculado ao terminar a viagem.",
     "split_explanation": "A tarifa é dividida em partes iguais. A outra pessoa precisa aceitar o convite. Cada pessoa paga sua parte com seu próprio TriciCoin.",
     "split_wallet_charge": "Cobrado em TriciCoin",
     "split_estimated_share": "Sua parte estimada",
@@ -586,6 +591,7 @@
     "split_accepted": "Aceito",
     "split_pending": "Pendente",
     "split_user_not_found": "Usuário não encontrado",
+    "split_phone_invalid": "Esse número não é válido. Escreva um celular cubano ou, se for de outro país, + e o código do país.",
     "split_cant_invite_self": "Você não pode convidar a si mesmo",
     "split_only_tricicoin": "Dividir tarifa disponível apenas com TriciCoin",
     "split_with_count_one": "Dividido com {{count}} pessoa",

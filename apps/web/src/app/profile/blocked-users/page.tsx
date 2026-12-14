@@ -227,7 +227,7 @@ export default function BlockedUsersPage() {
                   />
                 ) : (
                   <div style={{
-                    width: 40, height: 40, borderRadius: '50%', background: 'var(--bg-page)', color: 'var(--primary)',
+                    width: 40, height: 40, borderRadius: '50%', background: 'var(--bg-page)', color: 'var(--primary-text)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: '0.9rem', flexShrink: 0,
                   }}>
                     <PersonIcon />

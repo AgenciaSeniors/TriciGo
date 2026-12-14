@@ -141,7 +141,7 @@ export default function EmpresasPage() {
           display: 'inline-block',
           padding: '0.85rem 1.75rem',
           background: 'var(--primary)',
-          color: '#fff',
+          color: 'var(--on-primary)',
           borderRadius: '0.75rem',
           fontSize: '0.95rem',
           fontWeight: 700,
@@ -211,7 +211,7 @@ export default function EmpresasPage() {
             <strong>Solicitas tu cuenta</strong> llenando el{' '}
             <Link
               href="/empresas/registro"
-              style={{ color: 'var(--primary)' }}
+              style={{ color: 'var(--primary-text)' }}
             >
               formulario de registro
             </Link>
@@ -299,7 +299,7 @@ export default function EmpresasPage() {
         </h3>
         <p>
           Si tu empresa quiere convertirse en operador de flota, contáctanos a{' '}
-          <Link href="/contact" style={{ color: 'var(--primary)' }}>
+          <Link href="/contact" style={{ color: 'var(--primary-text)' }}>
             soporte
           </Link>{' '}
           y evaluamos el caso. Una vez aprobada como{' '}
@@ -344,7 +344,7 @@ export default function EmpresasPage() {
             display: 'inline-block',
             padding: '0.85rem 1.75rem',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',
             fontWeight: 700,

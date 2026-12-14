@@ -38,7 +38,6 @@ const ALLOWED: Allowed[] = [
   { text: 'USD', file: 'app/wallet/recharge.tsx', reason: 'a currency code, the same in every language' },
   { text: 'Juan Pérez', file: 'src/components/AddContactSheet.tsx', reason: 'a person\'s name used as a placeholder' },
   { text: '(CUP)', file: 'src/components/earnings/EarningsGoalCard.tsx', reason: 'a currency code, the same in every language' },
-  { text: '/h', file: 'src/components/earnings/EarningsStatsCards.tsx', reason: 'a unit (per hour), the same in every language' },
   { text: 'sin detalle', file: 'src/components/ExcessDistanceSheet.tsx', reason: 'goes into the excess-distance reason sent to the server; the team reads it in Spanish' },
   { text: 'LA HABANA', file: 'src/components/RideMapView.tsx', reason: 'a place name, the watermark of the fallback map' },
   { text: 'SOS', file: 'src/components/trip/TripActionToolbar.tsx', reason: 'the emergency signal, the same in every language' },

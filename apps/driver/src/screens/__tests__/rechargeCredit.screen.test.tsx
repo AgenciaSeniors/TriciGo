@@ -13,7 +13,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { getField, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getField, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -24,6 +24,7 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
+import { useDriverStore } from '@/stores/driver.store';
 import RechargeScreen from '../../../app/wallet/recharge';
 import { colors } from '@tricigo/theme';
 
@@ -95,7 +96,27 @@ beforeEach(async () => {
 });
 
 describe('driver recharge: CUP for each amount', () => {
+  it('shows how many commissions each preset covers under its CUP equivalent', async () => {
+    useDriverStore.setState({ profile: { id: 'tg111-recharge-profile', user_id: DRIVER.id } as never });
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+      id: 'ride-tg111-recharge', status: 'completed',
+      ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: 123 }],
+    }]));
+    await renderScreen(RechargeScreen);
+
+    await waitFor(() => expect(screenText()).toContain('≈ 113 viajes'), WAIT);
+    for (const [cup, trips] of [['13,900', 113], ['34,750', 282], ['69,500', 565], ['139,000', 1130]] as const) {
+      const line = queryAllByText(`≈ ${trips} viajes`);
+      expect(line).toHaveLength(1);
+      expect(line[0]!.previousElementSibling?.textContent).toBe(`≈ ${cup} CUP`);
+    }
+    await typeInto(getField(AMOUNT_FIELD), '25');
+    expect(queryAllByText('≈ 141 viajes')[0]!.previousElementSibling?.textContent).toBe(estimate('17,375 CUP'));
+  });
+
   it('shows the CUP under every preset, from the current rate', async () => {
+    useDriverStore.setState({ profile: { id: 'tg111-empty-profile', user_id: DRIVER.id } as never });
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [rateRow(695)]));
     await renderScreen(RechargeScreen);
 
@@ -103,6 +124,7 @@ describe('driver recharge: CUP for each amount', () => {
     for (const cup of ['13,900', '34,750', '69,500', '139,000']) {
       expect(screenText()).toContain(`≈ ${cup} CUP`);
     }
+    expect(screenText()).not.toMatch(/≈ \d+ viajes/);
     // Only the current row is read, like the server.
     expect(rateReads()[0]!.path).toContain('is_current=eq.true');
   });

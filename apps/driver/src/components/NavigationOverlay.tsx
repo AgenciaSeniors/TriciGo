@@ -37,7 +37,8 @@ const TEXT = {
   remaining: colors.primary[400],
   next: colors.neutral[400],
   rerouting: colors.warning.DEFAULT,
-  stop: colors.error.DEFAULT,
+  /** On the red tint of the exit pill: error.DEFAULT is 3.2:1 there, error.light passes 4.5:1. */
+  stop: colors.error.light,
 } as const;
 
 function NavigationOverlayInner({

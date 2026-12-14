@@ -202,7 +202,7 @@ export default function SettingsPage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('web.login_required', { defaultValue: 'Inicia sesión para ver la configuración' })}</p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -285,6 +285,9 @@ export default function SettingsPage() {
             {t('web.language_download_failed', { language: failedLanguage })}
           </p>
         )}
+        <p style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', margin: '0.5rem 0 0' }}>
+          {t('web.language_hint')}
+        </p>
       </div>
 
       {/* Default payment method (parity con el selector del settings móvil —
@@ -309,7 +312,7 @@ export default function SettingsPage() {
                 style={{
                   flex: 1, padding: '0.875rem 0.5rem',
                   background: on ? 'var(--primary)' : 'transparent',
-                  color: on ? '#fff' : 'var(--text-primary)',
+                  color: on ? 'var(--on-primary)' : 'var(--text-primary)',
                   border: 'none', cursor: customerProfile ? 'pointer' : 'not-allowed',
                   fontWeight: on ? 600 : 400, fontSize: '0.875rem', transition: 'all 0.2s',
                 }}
@@ -340,7 +343,7 @@ export default function SettingsPage() {
                 flex: 1,
                 padding: '0.875rem 0.5rem',
                 background: darkMode === mode ? 'var(--primary)' : 'transparent',
-                color: darkMode === mode ? 'white' : 'var(--text-primary)',
+                color: darkMode === mode ? 'var(--on-primary)' : 'var(--text-primary)',
                 border: 'none',
                 cursor: 'pointer',
                 fontWeight: darkMode === mode ? 600 : 400,
@@ -421,7 +424,7 @@ export default function SettingsPage() {
             </button>
           </div>
 
-          {/* Marketing consent (WhatsApp, SMS and email outside the app) */}
+          {/* Marketing consent: only the campaign emails read it (TG-93) */}
           {marketingOptIn !== undefined && (
             <div style={{
               display: 'flex',
@@ -430,8 +433,8 @@ export default function SettingsPage() {
               padding: '1rem 1.25rem',
             }}>
               <div>
-                <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('profile.marketing_settings_title', { defaultValue: 'Novedades por SMS y correo' })}</p>
-                <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('profile.marketing_settings_subtitle', { defaultValue: 'Promociones y avisos de TriciGo fuera de la app' })}</p>
+                <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}</p>
+                <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('profile.marketing_settings_subtitle', { defaultValue: 'Las campañas de TriciGo con promociones y novedades' })}</p>
               </div>
               <button type="button" role="switch" aria-checked={marketingOptIn === true} aria-label={t('profile.marketing_settings_title')} onClick={handleToggleMarketing} disabled={marketingSaving} style={toggleStyle(marketingOptIn === true)}>
                 <div style={toggleKnobStyle(marketingOptIn === true)} />

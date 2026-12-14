@@ -13,6 +13,8 @@ import type { Ride, RideSplit } from '@tricigo/types';
  * of any invite left unanswered.
  */
 
+import { riderExpectedFareTrc } from './farePresentation';
+
 /** The share (%) each invitee gets when `participants` people split, requester included. */
 export function equalSplitSharePct(participants: number): number {
   if (!Number.isFinite(participants) || participants < 1) return 100;
@@ -26,6 +28,34 @@ export function splitAmountTrc(fareTrc: number, sharePct: number | string): numb
   const hundredths = Math.round(Number(sharePct) * 100);
   if (!Number.isFinite(hundredths) || hundredths <= 0) return 0;
   return Math.floor((fare * hundredths + 5000) / 10000);
+}
+
+/** The invite-card fields that can tell what the guest pays. */
+export interface InviteeFareInput {
+  estimated_fare_trc: number | null;
+  estimated_fare_cup?: number | null;
+  /** Absent when the server sent only the gross estimate. */
+  discount_amount_cup?: number | null;
+}
+
+/**
+ * What the guest of an invite pays, or null when the card cannot know it.
+ *
+ * complete_ride_and_pay takes the discount off the fare before it splits it
+ * (00537), so the amount comes only from a net estimate:
+ * ROUND((estimate − discount) × share / 100). get_my_split_invites (00616)
+ * returns just the gross estimate; from it alone this gives null, because
+ * the gross amount is more than the guest pays on any ride with a promo.
+ */
+export function inviteeShareTrc(
+  ride: InviteeFareInput | null | undefined,
+  sharePct: number | string,
+): number | null {
+  if (!ride || ride.discount_amount_cup == null) return null;
+  // No estimate yet is unknown; a discount that takes a known estimate to 0 is a known 0.
+  if (ride.estimated_fare_trc == null || ride.estimated_fare_trc <= 0) return null;
+  const fareTrc = riderExpectedFareTrc(ride);
+  return fareTrc == null ? null : splitAmountTrc(fareTrc, sharePct);
 }
 
 /** What the requester pays: the fare minus every invitee's part, counting pending invites as accepted. */
@@ -60,6 +90,31 @@ export function canInviteToSplit(
 ): boolean {
   if (!ride) return false;
   return ride.payment_method === 'tricicoin' && SPLIT_INVITE_STATUSES.has(ride.status ?? '');
+}
+
+/**
+ * Ride statuses in which withdraw_split_invite (00620) lets the requester
+ * withdraw an invite: before pickup. Afterwards it answers `too_late`.
+ */
+const SPLIT_WITHDRAW_STATUSES: ReadonlySet<string> = new Set([
+  'searching',
+  'accepted',
+  'driver_en_route',
+  'arrived_at_pickup',
+]);
+
+/**
+ * Whether the requester's screen offers "Quitar" for a split, by the rule of
+ * withdraw_split_invite (00620): the ride has not started (otherwise
+ * `too_late`) and the split is neither paid nor being charged (otherwise
+ * `kept`). An accepted invite can still be withdrawn before pickup.
+ */
+export function canWithdrawSplit(
+  rideStatus: string | null | undefined,
+  split: { paid_at?: string | null; payment_status?: string | null },
+): boolean {
+  if (!SPLIT_WITHDRAW_STATUSES.has(rideStatus ?? '')) return false;
+  return !split.paid_at && split.payment_status === 'pending';
 }
 
 /**

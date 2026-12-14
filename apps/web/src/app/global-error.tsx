@@ -38,7 +38,7 @@ export default function GlobalError({
             onClick={reset}
             style={{
               background: '#FF4D00',
-              color: 'white',
+              color: 'var(--on-primary)',
               border: 'none',
               padding: '0.75rem 2rem',
               borderRadius: '0.5rem',

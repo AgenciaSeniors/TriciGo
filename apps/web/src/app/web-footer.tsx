@@ -12,7 +12,7 @@ export function WebFooter() {
       <div className="footer-grid">
         <div>
           <div className="footer-brand-name">
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p className="footer-brand-desc">
             {t('footer.location')}

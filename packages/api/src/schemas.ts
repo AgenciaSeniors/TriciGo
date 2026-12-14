@@ -274,11 +274,6 @@ export const updateProfileSchema = z.object({
     kind: z.enum(['home', 'work', 'other']).optional(),
     details: z.string().trim().max(200).optional().nullable(),
   })).max(20).optional(),
-  emergency_contact: z.object({
-    name: z.string().min(1).max(200),
-    phone: contactPhoneSchema,
-    relationship: z.string().max(50).optional(),
-  }).optional(),
 });
 
 // Referral schema

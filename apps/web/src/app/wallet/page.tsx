@@ -7,6 +7,8 @@ import { walletService, exchangeRateService, paymentService, getSupabaseClient, 
 import {
   formatTriciCoin,
   formatCUP,
+  formatUSD,
+  walletUsdBreakdown,
   DEFAULT_EXCHANGE_RATE,
   getRelativeDay,
   formatTime,
@@ -150,7 +152,8 @@ export default function WalletPage() {
     availableUsdCents: number | null; heldUsdCents: number | null;
     migrationRate: number | null; migrationBonusPct: number | null;
     anchorUsdCents: number | null;
-  }>({ available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null });
+    unbackedCup: number | null;
+  }>({ available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null, unbackedCup: null });
   const [balanceLoading, setBalanceLoading] = useState(true);
 
   // Wallet v2 migration banner (one-time, dismissible — parity con WalletMigrationBanner).
@@ -193,6 +196,36 @@ export default function WalletPage() {
   // payment is very likely fine and the user should get the receipt link
   // either way — but only the settled case may claim the balance moved.
   const [exchangeRate, setExchangeRate] = useState<number>(DEFAULT_EXCHANGE_RATE);
+  // TG-111: the dollar line needs a rate read, never DEFAULT_EXCHANGE_RATE.
+  const [usdRateRead, setUsdRateRead] = useState(false);
+  // The rate is read again with the balance (first load, focus, back from a
+  // recharge), so the dollars never mix a fresh balance with an old rate. Only
+  // the newest read is applied, and a failed read (null) never clears a rate
+  // already shown; with none shown yet, the next refresh tries again.
+  const rateReadSeq = useRef(0);
+  const refreshUsdRate = useCallback(() => {
+    const seq = ++rateReadSeq.current;
+    exchangeRateService.getConfirmedUsdCupRate()
+      .then((rate) => {
+        if (seq !== rateReadSeq.current || rate === null) return;
+        setExchangeRate(rate);
+        setUsdRateRead(true);
+      })
+      .catch(() => {});
+  }, []);
+  const usd = usdRateRead
+    ? walletUsdBreakdown({
+      balanceCup: balance.available, usdCupRate: exchangeRate,
+      anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
+    })
+    : null;
+  const balanceUsdLine = usd && `≈ ${formatUSD(usd.equivalentUsd)} USD${
+    usd.allProtected
+      ? ` · ${t('wallet.usd_protected_all', { defaultValue: 'con valor protegido' })}`
+      : usd.protectedUsd != null
+        ? ` · ${t('wallet.usd_protected_part', { amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
+        : ''
+  }`;
 
   // ── Auth effect ──
   useEffect(() => {
@@ -211,17 +244,16 @@ export default function WalletPage() {
       setBalanceLoading(true);
       try {
         await walletService.ensureAccount(userId!);
-        const [bal, acct, rate, activeProvider] = await Promise.all([
+        refreshUsdRate();
+        const [bal, acct, activeProvider] = await Promise.all([
           walletService.getBalance(userId!),
           walletService.getAccount(userId!),
-          exchangeRateService.getUsdCupRate(),
           paymentService.getActivePaymentProvider(),
         ]);
         const config = await paymentService.getPaymentProviderConfig(activeProvider);
         if (!cancelled) {
           setBalance(bal);
           setAccount(acct);
-          setExchangeRate(rate);
           setProviderConfig(config);
         }
       } catch (err) {
@@ -233,7 +265,7 @@ export default function WalletPage() {
 
     loadWallet();
     return () => { cancelled = true; };
-  }, [userId]);
+  }, [userId, refreshUsdRate]);
 
   // ── Load transactions ──
   const loadTransactions = useCallback(async (acctId: string, page: number) => {
@@ -310,6 +342,7 @@ export default function WalletPage() {
       // (not the captured state): the account may load after this runs.
       const uid = userIdRef.current;
       if (uid) {
+        refreshUsdRate();
         void (async () => {
           try {
             const bal = await walletService.getBalance(uid);
@@ -369,6 +402,7 @@ export default function WalletPage() {
     const refresh = () => {
       if (document.hidden) return;
       walletService.getBalance(userId).then(setBalance).catch(() => {});
+      refreshUsdRate();
       if (account) {
         walletService.getTransactions(account.id, 0, 20)
           .then((d) => { setTxFailed(false); setTransactions(d); setTxPage(0); setTxHasMore(d.length >= 20); })
@@ -381,7 +415,7 @@ export default function WalletPage() {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [userId, account]);
+  }, [userId, account, refreshUsdRate]);
 
   // "Ir a recargar" in /wallet/receipts links to #wallet-recharge, which does
   // not exist yet when the browser looks for it (the page waits for the session
@@ -400,7 +434,7 @@ export default function WalletPage() {
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>{t('wallet.loading', { defaultValue: 'Cargando...' })}</p>
         </div>
@@ -535,7 +569,7 @@ export default function WalletPage() {
     <>
     <main className="page-main">
       <div className="page-container">
-        <Link href="/" aria-label={t('wallet.back_home', { defaultValue: 'Volver al inicio' })} style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: '0.875rem' }}>
+        <Link href="/" aria-label={t('wallet.back_home', { defaultValue: 'Volver al inicio' })} style={{ color: 'var(--primary-text)', textDecoration: 'none', fontSize: '0.875rem' }}>
           {t('wallet.back_home_link', { defaultValue: '← Inicio' })}
         </Link>
 
@@ -565,7 +599,7 @@ export default function WalletPage() {
               </p>
               <button
                 onClick={() => { localStorage.setItem('tricigo_wallet_migration_ack', '1'); setMigrationDismissed(true); }}
-                style={{ background: '#ea580c', color: '#fff', border: 'none', borderRadius: '999px', padding: '0.4rem 1rem', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
+                style={{ background: '#ea580c', color: 'var(--on-primary)', border: 'none', borderRadius: '999px', padding: '0.4rem 1rem', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
               >
                 {t('wallet.migration_ack', { defaultValue: 'Entendido' })}
               </button>
@@ -585,14 +619,13 @@ export default function WalletPage() {
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2" /><line x1="1" y1="10" x2="23" y2="10" /></svg>
                 {t('wallet.available_balance', { defaultValue: 'Saldo disponible' })}
               </p>
-              {/* 00443: CUP is the primary figure (Cuban-first). When the wallet
-                  is USD-anchored, show its protected dollar value as subtitle. */}
+              {/* The whole balance at today's rate, followed by its protected part (TG-111). */}
               <p style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 0.1rem' }}>
                 {formatTriciCoin(balance.available)}
               </p>
-              {balance.anchorUsdCents != null && (
+              {balanceUsdLine && (
                 <p style={{ fontSize: '0.8rem', opacity: 0.85, margin: 0 }}>
-                  &asymp; ${(balance.anchorUsdCents / 100).toFixed(2)} USD &middot; {t('wallet.protected_value', { defaultValue: 'valor protegido' })}
+                  {balanceUsdLine}
                 </p>
               )}
               {balance.held > 0 && (
@@ -621,7 +654,7 @@ export default function WalletPage() {
           <span style={{
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             width: '2.6rem', height: '2.6rem', borderRadius: '0.7rem', flexShrink: 0,
-            background: 'rgba(255,77,0,0.16)', color: 'var(--primary)',
+            background: 'rgba(255,77,0,0.16)', color: 'var(--primary-text)',
           }}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 12 20 22 4 22 4 12" /><rect x="2" y="7" width="20" height="5" /><line x1="12" y1="22" x2="12" y2="7" /><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" /><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" /></svg>
           </span>
@@ -650,7 +683,7 @@ export default function WalletPage() {
                 style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', background: 'var(--bg-hover)', borderRadius: '0.6rem', padding: '0.6rem 0.75rem', margin: '0 0 0.75rem', lineHeight: 1.45 }}
               >
                 {t('wallet.recharge_cuba_notice')}{' '}
-                <Link href="/recargar" style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                <Link href="/recargar" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
                   {t('wallet.recharge_cuba_link')}
                 </Link>
               </p>
@@ -666,7 +699,7 @@ export default function WalletPage() {
                       padding: '0.4rem 0.8rem',
                       fontSize: '0.8rem',
                       background: rechargeAmount === String(amt) ? 'var(--primary)' : 'var(--bg-hover)',
-                      color: rechargeAmount === String(amt) ? '#fff' : 'var(--text-secondary)',
+                      color: rechargeAmount === String(amt) ? 'var(--on-primary)' : 'var(--text-secondary)',
                       cursor: 'pointer',
                       borderRadius: '2rem',
                       border: 'none',
@@ -745,7 +778,7 @@ export default function WalletPage() {
                 style={{
                   width: 56, height: 56, borderRadius: '50%',
                   background: 'var(--primary-alpha-10)',
-                  color: 'var(--primary)',
+                  color: 'var(--primary-text)',
                   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                   marginBottom: '0.75rem',
                 }}
@@ -900,7 +933,7 @@ export default function WalletPage() {
               alcanzable tras una recarga; ahora siempre desde el wallet. */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0 0 0.75rem' }}>
             <p style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>{t('wallet.history_title', { defaultValue: 'Historial de transacciones' })}</p>
-            <Link href="/wallet/receipts" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--primary)', textDecoration: 'none', flexShrink: 0 }}>
+            <Link href="/wallet/receipts" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--primary-text)', textDecoration: 'none', flexShrink: 0 }}>
               {t('wallet.view_receipts', { defaultValue: 'Ver recibos →' })}
             </Link>
           </div>
@@ -920,7 +953,7 @@ export default function WalletPage() {
                   borderRadius: 'var(--radius-full)',
                   border: 'none',
                   background: filter === tabKey ? 'var(--primary)' : 'var(--bg-hover)',
-                  color: filter === tabKey ? 'white' : 'var(--text-secondary)',
+                  color: filter === tabKey ? 'var(--on-primary)' : 'var(--text-secondary)',
                   fontWeight: filter === tabKey ? 600 : 500,
                   fontSize: 'var(--text-sm)',
                   cursor: 'pointer',

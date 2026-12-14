@@ -322,7 +322,7 @@ function SecondaryButton({ busy, disabled, onClick, children }: ButtonProps) {
 }
 
 const BADGE_TONES: Record<'brand' | 'success' | 'warning', CSSProperties> = {
-  brand: { background: 'var(--primary-alpha-10)', color: 'var(--primary)' },
+  brand: { background: 'var(--primary-alpha-10)', color: 'var(--primary-text)' },
   success: { background: 'rgba(34, 197, 94, 0.12)', color: 'var(--success)' },
   warning: { background: 'var(--warning-bg)', color: 'var(--warning-text)' },
 };
@@ -422,6 +422,6 @@ const textButtonStyle: CSSProperties = {
 };
 
 const linkStyle: CSSProperties = {
-  color: 'var(--primary)',
+  color: 'var(--primary-text)',
   fontWeight: 600,
 };

@@ -28,8 +28,10 @@ export interface User {
   is_active: boolean;
   sms_notifications_enabled: boolean;
   /**
-   * 00618: consent to marketing by WhatsApp, SMS and email. `null` = never asked
-   * (users who registered before the question existed). Optional because a cached
+   * 00618: consent to marketing. `null` = never asked (users who registered
+   * before the question existed). Up to 1.8.1 the question named WhatsApp, SMS
+   * and email; since TG-93 only email, the one channel that reads it, so a yes
+   * given after that does not cover WhatsApp or SMS. Optional because a cached
    * user, or a database without 00618, has no such field.
    */
   marketing_opt_in?: boolean | null;
@@ -56,18 +58,11 @@ export interface SavedLocation {
   details?: string | null;
 }
 
-export interface EmergencyContact {
-  name: string;
-  phone: string;
-  relationship: string;
-}
-
 export interface CustomerProfile {
   id: string;
   user_id: string;
   default_payment_method: PaymentMethod;
   saved_locations: SavedLocation[];
-  emergency_contact: EmergencyContact | null;
   /** Average rating from drivers (1-5), default 5.00 */
   rating_avg: number;
   /** Rider default trip preferences */

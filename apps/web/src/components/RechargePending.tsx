@@ -86,7 +86,7 @@ export function RechargePending({ intentId, recharge }: { intentId: string; rech
         <a
           href={whatsApp ?? `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(message)}`}
           {...(whatsApp ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-          style={{ color: 'var(--primary)', fontWeight: 600 }}
+          style={{ color: 'var(--primary-text)', fontWeight: 600 }}
         >
           {t('recharge_check.support')}
         </a>

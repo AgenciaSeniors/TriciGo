@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
+import { colors, midnightEmberScreen } from '@tricigo/theme';
 
 interface QuickReply {
   id: string;
@@ -80,7 +81,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
       <View style={styles.inputRow}>
         {/* Mic icon placeholder */}
         <Pressable style={styles.micBtn} accessibilityLabel={t('chat.audio_message_a11y', { defaultValue: 'Mensaje de audio' })}>
-          <Ionicons name="mic-outline" size={22} color={isDark ? '#6B7280' : '#9CA3AF'} />
+          <Ionicons name="mic-outline" size={22} color={isDark ? '#6B7280' : midnightEmberScreen.text.tertiary} />
         </Pressable>
 
         <TextInput
@@ -91,7 +92,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
           value={text}
           onChangeText={setText}
           placeholder={placeholder}
-          placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+          placeholderTextColor={isDark ? '#6B7280' : colors.text.tertiary}
           multiline
           maxLength={500}
           onSubmitEditing={handleSend}

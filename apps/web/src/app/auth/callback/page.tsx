@@ -106,7 +106,7 @@ export default function AuthCallbackPage() {
     >
       <div style={{ textAlign: 'center' }}>
         <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-          Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+          Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
         </h1>
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>{t('auth.authenticating', { defaultValue: 'Autenticando...' })}</p>
       </div>
