@@ -81,8 +81,14 @@ it.each(['light', 'dark'] as const)('gives native wallet actions equal width and
         const [r, g, b, a] = parseColour(getComputedStyle(label).color);
         const painted = over(`rgba(${r}, ${g}, ${b}, ${a * opacity})`, background);
         expect.soft(contrast(painted, background), `${label.textContent} pressed in ${scheme}`).toBeGreaterThanOrEqual(4.5);
-        // iOS has no ripple: the pressed action must still show it was touched.
-        expect.soft(getComputedStyle(button).transform, `${label.textContent} pressed feedback`).toContain('scale(0.96)');
+        // iOS has no ripple: the pressed action must still show it was touched. The content
+        // scales, from the children function; the button's box stays put (TG-150).
+        let scaled = '';
+        for (let node: HTMLElement | null = label; node && node !== button; node = node.parentElement) {
+          scaled += ` ${getComputedStyle(node).transform}`;
+        }
+        expect.soft(scaled, `${label.textContent} pressed feedback`).toContain('scale(0.96)');
+        expect.soft(getComputedStyle(button).transform, `${label.textContent} box`).not.toContain('scale');
       } finally {
         await act(async () => {
           button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));

@@ -101,8 +101,14 @@ it.each(['light', 'dark'] as const)('keeps pressed gift and recharge labels at A
       const color = parseColor(getComputedStyle(label).color)!;
       const painted = over({ ...color, a: color.a * opacity }, background);
       expect.soft(contrast(painted, background), `${key} pressed in ${scheme}`).toBeGreaterThanOrEqual(4.5);
-      // iOS has no ripple: the pressed action must still show it was touched.
-      expect.soft(getComputedStyle(button).transform, `${key} pressed feedback`).toContain('scale(0.96)');
+      // iOS has no ripple: the pressed action must still show it was touched. The content
+      // scales, from the children function; the button's box stays put (TG-150).
+      let scaled = '';
+      for (let node: HTMLElement | null = label; node && node !== button; node = node.parentElement) {
+        scaled += ` ${getComputedStyle(node).transform}`;
+      }
+      expect.soft(scaled, `${key} pressed feedback`).toContain('scale(0.96)');
+      expect.soft(getComputedStyle(button).transform, `${key} box`).not.toContain('scale');
     } finally {
       await act(async () => {
         button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));

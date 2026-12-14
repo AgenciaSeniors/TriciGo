@@ -93,6 +93,9 @@ const QUICK_ACTION_STYLE = {
 /**
  * Pressed feedback for the quick actions. android_ripple only paints on Android, so iOS
  * needs its own; a slight scale keeps the label's opacity, and so its contrast (TG-103).
+ * It scales the content, from the Pressable's children function: the button's box stays in a
+ * plain style object, because on iPhone a style function lost the size, border and fill of
+ * other buttons (TG-150; pressableShape.test.ts).
  */
 const QUICK_ACTION_PRESSED_SCALE = 0.96;
 
@@ -1637,28 +1640,34 @@ function NativeWalletScreen() {
                     onPress={handleRecharge}
                     accessibilityRole="button"
                     accessibilityLabel={t('wallet.recharge')}
-                    style={({ pressed }) => ({
+                    style={{
                       ...QUICK_ACTION_STYLE,
                       backgroundColor: colors.brand.orange,
-                      transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
-                    })}
+                    }}
                     android_ripple={{ color: tokens.line, foreground: true }}
                   >
-                    <View style={{ alignItems: 'center' }}>
-                      <Ionicons name="add-circle" size={28} color={colors.brand.black} />
-                      <Text
+                    {({ pressed }) => (
+                      <View
                         style={{
-                          color: colors.brand.black,
-                          fontFamily: 'Montserrat_700Bold',
-                          fontSize: 15,
-                          marginTop: 8,
-                          letterSpacing: 0.3,
-                          textAlign: 'center',
+                          alignItems: 'center',
+                          transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
                         }}
                       >
-                        {t('wallet.recharge')}
-                      </Text>
-                    </View>
+                        <Ionicons name="add-circle" size={28} color={colors.brand.black} />
+                        <Text
+                          style={{
+                            color: colors.brand.black,
+                            fontFamily: 'Montserrat_700Bold',
+                            fontSize: 15,
+                            marginTop: 8,
+                            letterSpacing: 0.3,
+                            textAlign: 'center',
+                          }}
+                        >
+                          {t('wallet.recharge')}
+                        </Text>
+                      </View>
+                    )}
                   </Pressable>
 
                   <Pressable
@@ -1667,29 +1676,35 @@ function NativeWalletScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={({ pressed }) => ({
+                    style={{
                       ...QUICK_ACTION_STYLE,
                       backgroundColor: tokens.bg.elev2,
                       opacity: noGiftBalance ? 0.45 : 1,
-                      transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
-                    })}
+                    }}
                     android_ripple={{ color: tokens.line, foreground: true }}
                   >
-                    <View style={{ alignItems: 'center' }}>
-                      <Ionicons name="gift" size={28} color={giftLabelColor} />
-                      <Text
+                    {({ pressed }) => (
+                      <View
                         style={{
-                          color: giftLabelColor,
-                          fontFamily: 'Montserrat_700Bold',
-                          fontSize: 15,
-                          marginTop: 8,
-                          letterSpacing: 0.3,
-                          textAlign: 'center',
+                          alignItems: 'center',
+                          transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
                         }}
                       >
-                        {t('wallet.gift', { defaultValue: 'Regalar' })}
-                      </Text>
-                    </View>
+                        <Ionicons name="gift" size={28} color={giftLabelColor} />
+                        <Text
+                          style={{
+                            color: giftLabelColor,
+                            fontFamily: 'Montserrat_700Bold',
+                            fontSize: 15,
+                            marginTop: 8,
+                            letterSpacing: 0.3,
+                            textAlign: 'center',
+                          }}
+                        >
+                          {t('wallet.gift', { defaultValue: 'Regalar' })}
+                        </Text>
+                      </View>
+                    )}
                   </Pressable>
                 </View>
                 {noGiftBalance && (

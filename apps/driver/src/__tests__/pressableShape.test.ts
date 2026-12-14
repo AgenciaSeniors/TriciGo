@@ -28,6 +28,8 @@ it.each([
   ['app/profile/settings.tsx', "name=\"trash-outline\" size={18}"],
   ['src/components/MapRoundButton.tsx', '{children}'],
   ['src/components/chat/ChatInput.tsx', 'styles.quickReplyText,'],
+  ['app/(tabs)/wallet.tsx', "accessibilityLabel={t('wallet.recharge_a11y'"],
+  ['app/(tabs)/wallet.tsx', "accessibilityLabel={t('wallet.gift'"],
 ])('%s: %s has its layout in a plain style object', (file, marker) => {
   expect(buttonTag(file, marker)).not.toMatch(/style=\{\(/);
 });
