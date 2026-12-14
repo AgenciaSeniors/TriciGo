@@ -13,13 +13,17 @@
 
 import { act, createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
 import { renderScreen } from '@tricigo/screen-test/dom';
+import { POI_LAYER_ID } from '@tricigo/utils';
 
 type Camera = { bounds?: { ne: number[]; sw: number[]; paddingTop: number; paddingBottom: number }; centerCoordinate?: number[] };
 const mapbox = vi.hoisted(() => ({
   cameras: [] as Record<string, unknown>[],
   touch: undefined as undefined | (() => void),
   drag: {} as Record<string, (payload: unknown) => void>,
+  localizeLabels: undefined as { locale: string } | undefined,
+  placesTextField: undefined as unknown,
 }));
 
 vi.mock('@/lib/mapbox', async (importOriginal) => {
@@ -33,8 +37,13 @@ vi.mock('@/lib/mapbox', async (importOriginal) => {
     return createElement('div', { 'data-stop-pin': id, 'data-coordinate': coordinate.join(',') }, bitmap);
   };
   const parts: Record<string, unknown> = {
-    MapView: ({ children, onTouchStart }: { children?: ReactNode; onTouchStart?: () => void }) => {
+    MapView: ({ children, onTouchStart, localizeLabels }: {
+      children?: ReactNode;
+      onTouchStart?: () => void;
+      localizeLabels?: { locale: string };
+    }) => {
       mapbox.touch = onTouchStart;
+      mapbox.localizeLabels = localizeLabels;
       return createElement('div', null, children);
     },
     Camera: (props: Record<string, unknown>) => {
@@ -45,12 +54,18 @@ vi.mock('@/lib/mapbox', async (importOriginal) => {
       if (props.onDragEnd) mapbox.drag[props.id] = props.onDragEnd;
       return props.id.startsWith('waypoint-') ? createElement(StopPin, props) : null;
     },
+    SymbolLayer: ({ id, style }: { id: string; style?: { textField?: unknown } }) => {
+      if (id === POI_LAYER_ID) mapbox.placesTextField = style?.textField;
+      return null;
+    },
     StyleURL: {},
   };
   const MapboxGL = new Proxy(parts, { get: (target, key: string) => (key in target ? target[key] : Nothing) });
   return { ...original, getMapboxGL: () => MapboxGL, ensureMapboxToken: () => undefined };
 });
 
+import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
+import { PlacesLayer } from '@/components/PlacesLayer';
 import { RideMapView } from '@/components/RideMapView';
 
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
@@ -79,6 +94,32 @@ beforeEach(() => {
   mapbox.cameras.length = 0;
   mapbox.touch = undefined;
   mapbox.drag = {};
+  mapbox.localizeLabels = undefined;
+  mapbox.placesTextField = undefined;
+});
+
+describe('rider map label language (TG-84)', () => {
+  it('updates the mounted ride map when the app language changes', async () => {
+    await renderMap({});
+    expect(mapbox.localizeLabels).toEqual({ locale: 'es' });
+
+    await act(async () => { await i18n.changeLanguage('en'); });
+    expect(mapbox.localizeLabels).toEqual({ locale: 'en' });
+  });
+
+  it('passes the app language to the location picker map', async () => {
+    await i18n.changeLanguage('pt');
+    await renderScreen(() => <ConfirmLocationScreen mode="pickup" onConfirm={vi.fn()} onClose={vi.fn()} />);
+
+    expect(mapbox.localizeLabels).toEqual({ locale: 'pt' });
+  });
+
+  it('prefers the Portuguese place name and falls back to the default name', async () => {
+    await renderScreen(() => <PlacesLayer isDark={false} />);
+    await act(async () => { await i18n.changeLanguage('pt'); });
+
+    expect(mapbox.placesTextField).toEqual(['coalesce', ['get', 'name_pt'], ['get', 'name']]);
+  });
 });
 
 describe('how wide the map is', () => {

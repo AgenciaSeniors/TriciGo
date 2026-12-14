@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate } from '@tricigo/utils';
+import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, mapLabelLocale } from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
@@ -732,7 +732,7 @@ function RideMapViewInner(
   const { ready: mapboxReady, error: mapboxNetError, retry: retryMapboxReady } = useMapboxReady();
   const [mapInstanceKey, setMapInstanceKey] = useState(0);
 
-  const { t } = useTranslation('driver');
+  const { t, i18n } = useTranslation('driver');
   const cameraRef = useRef<any>(null);
 
   const [markerImageError, setMarkerImageError] = useState(false);
@@ -1323,6 +1323,7 @@ function RideMapViewInner(
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         styleURL={mapStyle}
+        localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
         attributionEnabled={false}
         logoEnabled={false}
         compassEnabled={false}
