@@ -43,6 +43,9 @@ import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { formatCUP, formatUSD, walletUsdBreakdown, DEFAULT_EXCHANGE_RATE, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
+import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
+import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
+import { walletRidePresentation } from '@/utils/walletRidePresentation';
 import type { LedgerTransaction, WalletSummary } from '@tricigo/types';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -53,8 +56,13 @@ const PAGE_SIZE = 20;
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
 
 export default function WalletScreen() {
-  const { t } = useTranslation('driver');
   const userId = useAuthStore((s) => s.user?.id);
+  return <WalletView key={userId} userId={userId} />;
+}
+
+function WalletView({ userId }: { userId?: string }) {
+  const { t } = useTranslation('driver');
+  const averageCommission = useRecentCommission();
 
   // Cuban Modern palette — warm cream light / navy profundo dark
   const colorScheme = useColorScheme();
@@ -94,7 +102,11 @@ export default function WalletScreen() {
   };
 
   const [summary, setSummary] = useState<WalletSummary | null>(null);
-  const [transactions, setTransactions] = useState<LedgerTransaction[]>([]);
+  const [{ accountId: transactionAccountId, rows: transactions }, setTransactionPage] = useState<{
+    accountId: string | null;
+    rows: LedgerTransaction[];
+  }>({ accountId: null, rows: [] });
+  const rides = useDriverWalletRides(userId, transactionAccountId, transactions);
   const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
   // 00444: USD anchor (cents) for the tricicoin wallet — the part of the balance
   // with a protected dollar value. Null until the anchor is set. unbacked_cup
@@ -146,15 +158,18 @@ export default function WalletScreen() {
       }
 
       if (reset) {
-        setTransactions(txData);
+        setTransactionPage({ accountId: summaryData.account_id, rows: txData });
         pageRef.current = 1;
       } else {
         // Dedup by id when appending: a focus-refetch or page overlap can
         // re-deliver rows already in state, which would collide on the
         // FlatList key (item.id) → "two children with the same key".
-        setTransactions((prev) => {
-          const seen = new Set(prev.map((tx) => tx.id));
-          return [...prev, ...txData.filter((tx) => !seen.has(tx.id))];
+        setTransactionPage((prev) => {
+          if (prev.accountId !== summaryData.account_id) {
+            return { accountId: summaryData.account_id, rows: txData };
+          }
+          const seen = new Set(prev.rows.map((tx) => tx.id));
+          return { ...prev, rows: [...prev.rows, ...txData.filter((tx) => !seen.has(tx.id))] };
         });
         pageRef.current += 1;
       }
@@ -320,7 +335,7 @@ export default function WalletScreen() {
     // entry — e.g. a received tip rendered as "Ajuste −778" instead of
     // "Propina +778", and a mixed ride showed "+0". Sum the signed entries
     // that belong to THIS account.
-    const view = classifyWalletTxn(item, summary?.account_id);
+    const view = classifyWalletTxn(item, transactionAccountId);
     const { signedAmount, isCredit } = view;
     const txColor = isCredit ? colors.success.DEFAULT : colors.error.DEFAULT;
     const txLabel = driverTxLabel(view);
@@ -330,9 +345,18 @@ export default function WalletScreen() {
       ? receiptByPiId.get(item.reference_id)
       : null;
     const canDownload = !!receipt?.pdf_storage_path;
+    const ride = view.kind === 'commission' && item.reference_type === 'ride' && item.reference_id
+      ? rides?.get(item.reference_id)
+      : undefined;
+    const details = ride ? walletRidePresentation(ride, t) : undefined;
+    const title = details ? `${txLabel} · ${details.label}` : txLabel;
+    const amount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(signedAmount))}`;
+    const Row = ride ? Pressable : View;
 
     return (
-      <View
+      <Row
+        onPress={ride ? () => router.push(`/trip/${ride.id}`) : undefined}
+        accessibilityRole={ride ? 'button' : undefined}
         style={{
           marginHorizontal: 16,
           marginBottom: 8,
@@ -341,7 +365,7 @@ export default function WalletScreen() {
           ...CARD_SHADOW,
         }}
         accessible
-        accessibilityLabel={`${txLabel}: ${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(signedAmount))}`}
+        accessibilityLabel={details ? [title, details.cashLabel, amount].filter(Boolean).join('. ') : `${title}: ${amount}`}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}>
           <View
@@ -359,14 +383,18 @@ export default function WalletScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: palette.ink.primary, fontWeight: '600', fontSize: 14 }}>
-              {txLabel}
+              {title}
             </Text>
-            <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 2 }}>
-              {new Date(item.created_at).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: cubaTimeZone(item.created_at) })}
-            </Text>
+            {(!details || details.cashLabel) && (
+              <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 2 }}>
+                {details?.cashLabel ?? new Date(item.created_at).toLocaleString('es', {
+                  day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: cubaTimeZone(item.created_at),
+                })}
+              </Text>
+            )}
           </View>
           <Text style={{ color: txColor, fontWeight: '700', fontSize: 15, ...TABULAR }}>
-            {view.isZero ? '' : isCredit ? '+' : '−'}{formatCUP(Math.abs(signedAmount))}
+            {amount}
           </Text>
         </View>
         {canDownload && receipt && (
@@ -409,7 +437,7 @@ export default function WalletScreen() {
             </View>
           </Pressable>
         )}
-      </View>
+      </Row>
     );
   };
 
@@ -471,6 +499,7 @@ export default function WalletScreen() {
   }
 
   const balance = summary?.available_balance ?? 0;
+  const tripsCovered = balance > 0 ? coveredTrips(balance, averageCommission) : null;
   const held = summary?.held_balance ?? 0;
   const totalEarned = summary?.total_earned ?? 0;
   const totalSpent = summary?.total_spent ?? 0;
@@ -601,6 +630,13 @@ export default function WalletScreen() {
                       {balanceUsdLine}
                     </Text>
                   </View>
+                  {tripsCovered != null && (
+                    <Text style={{ color: palette.ink.secondary, marginTop: 8 }}>
+                      {tripsCovered === 0
+                        ? t('wallet.coverage_top_up')
+                        : t('wallet.coverage_trips', { count: tripsCovered })}
+                    </Text>
+                  )}
                   {held > 0 && (
                     <View
                       style={{

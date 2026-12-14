@@ -35,6 +35,7 @@ import {
   DEFAULT_EXCHANGE_RATE,
   generateHistoryCSV,
   getRelativeDay,
+  formatTime,
   riderChargedTotal,
   getErrorMessage,
 } from '@tricigo/utils';
@@ -279,6 +280,8 @@ function NativeTripsScreen() {
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
     const statusLabel = tripStatusLabel(rowStatus);
+    const dayLabel = getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'));
+    const timeLabel = formatTime(item.created_at).replace(/^0(?=\d:)/, '');
 
     return (
       <Pressable
@@ -288,7 +291,7 @@ function NativeTripsScreen() {
           isCompleted
             ? t('trips_history.you_earned', { defaultValue: 'Ganaste' }) + ' ' + formatCUP(netEarningsCup)
             : formatCUP(chargedCup)
-        }`}
+        }, ${dayLabel} · ${timeLabel}`}
         style={({ pressed }) => [
           {
             marginHorizontal: 16,
@@ -313,7 +316,7 @@ function NativeTripsScreen() {
           }}
         >
           <Text style={{ color: palette.ink.secondary, fontSize: 12, fontWeight: '600', flex: 1 }}>
-            {getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'))}
+            {dayLabel} · {timeLabel}
           </Text>
           <View
             style={{

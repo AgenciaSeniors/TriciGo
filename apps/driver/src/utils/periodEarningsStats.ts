@@ -2,8 +2,7 @@ import type { Ride } from '@tricigo/types';
 import type { PeriodStats } from '@/components/earnings/EarningsStatsCards';
 
 /**
- * The period figures of the driver earnings tab (main figure, per-hour,
- * commission card, trend), derived from the trips of the period.
+ * The driver earnings breakdown and trip metrics for the selected period.
  *
  * `netEarnings` is fare − commission + tip, the same as `tripNetEarnings`,
  * so the main figure, the bar chart, the goal card and the previous period
@@ -37,16 +36,15 @@ export function periodEarningsStats(
   const netEarnings = totalEarnings - totalCommission + totalTips;
   const totalHours = totalDurationSec / 3600;
   const ridesPerHour = totalHours > 0 ? completedCount / totalHours : 0;
-  const earningsPerHour = totalHours > 0 ? Math.round(netEarnings / totalHours) : 0;
 
   return {
     totalEarnings,
     totalCommission,
+    totalTips,
     netEarnings,
     completedCount,
     avgPerTrip,
     totalHours,
     ridesPerHour,
-    earningsPerHour,
   };
 }

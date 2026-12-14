@@ -27,6 +27,7 @@ import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaC
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
 import { rechargeCreditCup } from '@/lib/rechargeCredit';
 import { useRechargeRate } from '@/hooks/useRechargeRate';
+import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
 
 // RECARGA V2: presets in USD. Driver-quota uses the same customer
 // defaults (rounds 1-4). User picks NET amount; fee is additive 3%
@@ -104,9 +105,13 @@ export default function RechargeScreen() {
   // the rate again when the payment starts. No usable rate (loading, missing,
   // stale or failed) shows no number, never a default rate.
   const rechargeRate = useRechargeRate();
+  const averageCommission = useRecentCommission();
   const creditRate = rechargeRate.status === 'ready' ? rechargeRate.rate : null;
   const selectedInRange = selectedAmount >= MIN_RECHARGE_USD && selectedAmount <= MAX_RECHARGE_USD;
   const selectedCreditCup = selectedInRange ? rechargeCreditCup(selectedAmount, creditRate) : null;
+  const customTripsCovered = PRESET_AMOUNTS_USD.some((preset) => amount === String(preset))
+    ? null
+    : coveredTrips(selectedCreditCup, averageCommission);
 
   // RECARGA V2 PARITY: open the just-generated PDF via signed URL.
   const openSuccessReceipt = useCallback(async () => {
@@ -502,6 +507,8 @@ export default function RechargeScreen() {
           {PRESET_AMOUNTS_USD.map((preset) => {
             const isSelected = amount === String(preset);
             const presetCreditCup = rechargeCreditCup(preset, creditRate);
+            const tripsCovered = coveredTrips(presetCreditCup, averageCommission);
+            const coverageLabel = tripsCovered == null ? undefined : t('wallet.recharge_coverage_trips', { count: tripsCovered });
             return (
               <Pressable
                 key={preset}
@@ -511,6 +518,7 @@ export default function RechargeScreen() {
                 style={{ flex: 1, minWidth: '45%' }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: isSelected }}
+                accessibilityHint={coverageLabel}
                 accessibilityLabel={
                   presetCreditCup != null
                     ? t('wallet.recharge_preset_a11y', {
@@ -551,6 +559,11 @@ export default function RechargeScreen() {
                         }}
                       >
                         ≈ {formatCUP(presetCreditCup)}
+                      </Text>
+                    )}
+                    {coverageLabel && (
+                      <Text variant="caption" style={{ color: isSelected ? colors.brand.orange : midnightEmber.map.text.secondary, marginTop: 2 }}>
+                        {coverageLabel}
                       </Text>
                     )}
                   </View>
@@ -594,6 +607,11 @@ export default function RechargeScreen() {
                       cup: formatCUP(selectedCreditCup),
                     })}
                   </Text>
+                  {customTripsCovered != null && (
+                    <Text variant="caption" style={{ color: DARK_PAGE_TERTIARY, marginTop: 2 }}>
+                      {t('wallet.recharge_coverage_trips', { count: customTripsCovered })}
+                    </Text>
+                  )}
                   <Text variant="caption" color="tertiary" style={{ marginTop: 2, color: DARK_PAGE_TERTIARY }}>
                     {t('wallet.recharge_credit_rate_note', {
                       defaultValue:

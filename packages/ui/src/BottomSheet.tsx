@@ -72,9 +72,12 @@ export function BottomSheet({
 
         {/* Content — capped at 88% height so a tall sheet (search results,
             long forms) never exceeds the viewport, and padded for the bottom
-            safe area / gesture bar so the last button isn't on the edge. */}
+            safe area / gesture bar so the last button isn't on the edge.
+            Dark: the brand's navy page color (cubanDark paper, TG-101), darker
+            than the #171717 it replaces, so every text on it gains contrast and
+            a Card inside it (elev1) still stands out. */}
         <View
-          className={`bg-white dark:bg-neutral-900 rounded-t-2xl px-5 pt-4 ${className ?? ''}`}
+          className={`bg-white dark:bg-cuban-dark-paper rounded-t-2xl px-5 pt-4 ${className ?? ''}`}
           style={{ maxHeight: '88%', paddingBottom: Math.max(insets.bottom, 16) + 12 }}
         >
           {/* Handle bar */}

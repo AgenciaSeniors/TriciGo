@@ -1,4 +1,8 @@
 {
+  "wallet": {
+    "usd_protected_part": "{{amount}} con valor protegido",
+    "usd_protected_all": "con valor protegido"
+  },
   "moto_deportiva": {
     "busy": "Ocupada · en un viaje",
     "unavailable": "No disponible ahora",
@@ -1146,7 +1150,7 @@
     "form_intro": "Completa los datos de tu empresa para solicitar una cuenta corporativa. Te contactaremos en 1–2 días hábiles.",
     "form_name_label": "Nombre comercial *",
     "form_name_placeholder": "Ej: Hotel Palmares S.A.",
-    "form_tax_id_label": "RUC / Tax ID",
+    "form_tax_id_label": "NIT",
     "form_optional": "Opcional",
     "form_sector_label": "Sector *",
     "form_size_label": "Tamaño (empleados) *",
@@ -1159,7 +1163,7 @@
     "sector_other": "Otro",
     "form_contact_name_label": "Nombre del responsable",
     "form_phone_label": "Teléfono *",
-    "form_email_label": "Email",
+    "form_email_label": "Correo",
     "form_operation_section": "Operación",
     "form_estimated_rides_label": "Viajes estimados por mes",
     "form_estimated_rides_placeholder": "Ej: 200",

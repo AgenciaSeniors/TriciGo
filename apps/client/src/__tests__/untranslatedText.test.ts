@@ -43,7 +43,6 @@ const ALLOWED: Allowed[] = [
   { text: 'TriciGo logo', file: 'app/profile/about.tsx', reason: 'the brand name with \'logo\', the same in es, en and pt' },
   { text: 'PDF', file: 'app/profile/corporate.tsx', reason: 'file format name' },
   { text: 'Período: ${}', file: 'app/profile/corporate.tsx', reason: 'line of the corporate invoice PDF, a Spanish document for a Cuban company (all its text and its es-CU dates are Spanish)' },
-  { text: 'Juan Pérez', file: 'app/profile/emergency-contact.tsx', reason: 'a person\'s name used as a placeholder' },
   { text: 'Español', file: 'app/profile/settings.tsx', reason: 'a language in its own language' },
   { text: 'Ticket', file: 'app/profile/ticket-detail.tsx', reason: 'the same word in es, en and pt (the app\'s own keys say ticket in all three)' },
   { text: 'ID:', file: 'app/ride/[id].tsx', reason: 'abbreviation, the same in es, en and pt' },
