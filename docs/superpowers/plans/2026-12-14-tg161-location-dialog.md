@@ -39,9 +39,11 @@ later, the "No vas a recibir viajes" notice offers a button the driver taps.
    - `takeSettingsDialogTurn(): boolean`: true the first time in the session, false after.
    - `settingsDialogRefused(err: unknown): boolean`: true when `err.code === 'ERR_LOCATION_SETTINGS_UNSATISFIED'`.
    - `__resetSettingsDialogForTests()`.
-   The four calls pass `mayShowUserSettingsDialog: takeSettingsDialogTurn()`. The first automatic call of the
-   session, whichever it is, may show the dialog; every later one passes `false`. iOS ignores the option (Android-only
-   in expo-location), so iOS behaviour does not change.
+   The three foreground calls (`_layout.tsx`, `acquirePosition`, the watcher) pass
+   `mayShowUserSettingsDialog: takeSettingsDialogTurn()`: the first of them in the session may show the dialog, every
+   later one passes `false`. The background offer task (`rideOfferLaunchTask.ts`) always passes `false` and never
+   takes the turn (plan review R1): it has no screen in front, so a dialog there is lost and would use up the turn.
+   iOS ignores the option (Android-only in expo-location), so iOS behaviour does not change.
 2. **`acquirePosition`**: a call refused by settings (`settingsDialogRefused`) is retried at once in the same attempt
    with `false` (GPS only), instead of burning the attempt and the 2 s pause. TG-77's 20 s cycles never ask (the turn
    is gone after the first call).
@@ -54,7 +56,10 @@ later, the "No vas a recibir viajes" notice offers a button the driver taps.
      the window is longer. Fix: after each await, `if (cancelled) { sub.remove(); return; }` before storing it.
 4. **On-demand button.** When the «No vas a recibir viajes» notice (`HomeBottomSheet.tsx` ~388, `locationMissing`,
    button «Reintentar» → `onRetryLocation`) is visible, on Android only, the screen reads
-   `Location.getProviderStatusAsync()` once per time the notice appears. With `networkAvailable === false`, the notice
+   `Location.getProviderStatusAsync()` when the notice appears, again each time the screen regains focus or the app
+   comes back to the foreground while the notice is visible (`apps/driver/src/hooks/useRefreshOnFocus.ts`), and after
+   the driver accepts the manual dialog (plan review R2: the driver can turn accuracy off in Settings and come back
+   with the notice still up). With `networkAvailable === false`, the notice
    adds «Activar precisión», which calls `Location.enableNetworkProviderAsync()` (the dialog, by the driver's tap; it
    does not use the automatic turn). Accepted, it runs the same retry as «Reintentar». Refused or failed, nothing else
    happens (no toast, no loop). On iOS, or with the network provider available, the notice stays as it is.
@@ -68,25 +73,29 @@ accuracies and intervals.
 
 ## Acceptance
 
-1. Network provider off, one session: the first automatic call (any of the four) passes
-   `mayShowUserSettingsDialog: true`; every later call of the four passes `false`.
+1. Network provider off, one session: the first foreground call (any of the three) passes
+   `mayShowUserSettingsDialog: true`; every later foreground call passes `false`. The background offer task always
+   passes `false` and does not use the turn: task first, then two foreground calls, gives `false`, `true`, `false`.
 2. Watcher refused by settings: `watchPositionAsync` is called again with `false`, and positions from that
    subscription are processed as before.
 3. A subscription that resolves after the effect was cleaned up is removed and not stored.
 4. TG-77's retries never ask for the dialog.
 5. «Activar precisión» shows only on Android with `networkAvailable === false`; tapping it calls
-   `enableNetworkProviderAsync` once, and on success retries the location like «Reintentar».
+   `enableNetworkProviderAsync` once, and on success retries the location like «Reintentar». With the notice up,
+   the provider changing outside the app shows or hides the button when the screen regains focus.
 6. Driver `tsc` at 0; touched tests green; the new tests fail on `origin/master`.
 
 ## Tests
 
 - `locationSettingsDialog.test.ts`: first turn true, then false; reset; `settingsDialogRefused` true only for the code.
+- `rideOfferLaunchTask`: always `false`; run before two foreground calls, they get `true` then `false` (R1).
 - `currentPosition` tests: with the turn used, the three attempts pass `false`; a call refused by settings is retried
   in the same attempt with `false` and its fix is returned; other errors keep today's path.
 - `useDriverLocation` (hook or driver home screen test): watcher refused by settings is started again with `false` and
   keeps receiving positions; a late subscription after cleanup is removed; a second TG-77 cycle does not ask.
 - `HomeBottomSheet` / home location banner screen test (`homeLocationBanner.screen.test.tsx` exists): button shown
-  and calling `enableNetworkProviderAsync` on Android with the network off; absent on iOS and with the network on.
+  and calling `enableNetworkProviderAsync` on Android with the network off; absent on iOS and with the network on;
+  with the notice up, the provider going from on to off (and back) shows (hides) the button on focus (R2).
 - The `expo-location` stub of `packages/screen-test/src/stubs/expo-location.ts` gets `getProviderStatusAsync` and
   `enableNetworkProviderAsync` if missing.
 
@@ -94,9 +103,8 @@ accuracies and intervals.
 
 - A driver who refuses keeps GPS only: indoors it may take longer to get a fix. That is the case today too, minus the
   loop; the button lets them turn accuracy on.
-- If the first automatic call is the background offer task (`rideOfferLaunchTask`), the dialog could be requested
-  while the app is not in front. `startResolutionForResult` needs an activity; expo-location rejects when there is
-  none, and the gate has then been used. Mitigation: the task always passes `false` and does not take the turn.
+- The background offer task could run first, with no screen in front: it always passes `false` and does not take
+  the turn (R1).
 - Moving the callback to a local function must not change what it captures (`cancelled`, refs, `activeRideId`).
 
 ## Validation
@@ -117,3 +125,15 @@ sed -n 780,800p apps/driver/src/hooks/useDriverLocation.ts
 sed -n 980,995p apps/driver/src/hooks/useDriverLocation.ts
 (cd apps/driver && node ../../node_modules/vitest/vitest.mjs run src/screens/__tests__/homeLocationBanner.screen.test.tsx --maxWorkers=1)
 ```
+
+## Plan review
+
+`tg161-plan`, round 1 (Codex): APROVADO_COM_RESSALVAS. Codex checked the expo-location premises, and the existing
+tests (56), the driver's TypeScript and i18n passed. Two P2 reservations, both applied above:
+
+- R1: the plan said both that the four calls take the turn and that the background task never does. Now only the
+  three foreground calls take it; the background task always passes `false`, with a test for task-first order.
+- R2: the provider status was read once per appearance of the notice. Now it is read again on focus/foreground while
+  the notice is visible and after the manual dialog is accepted, with a test.
+
+Outside the review: the real fix after refusing the dialog (GPS only) has not been seen on an Android device yet.
