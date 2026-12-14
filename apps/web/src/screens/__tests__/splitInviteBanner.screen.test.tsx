@@ -50,7 +50,7 @@ describe('web split invite banner: the guest amount (TG-84)', () => {
   it('with a net estimate, shows the amount the server charges: 851 of 2,000 with 299 off at 50 %', async () => {
     await openBanner([{ ...INVITE_ROW, estimated_fare_cup: 2000, discount_amount_cup: 299 }]);
 
-    expect(screenText()).toContain('~851 TRC');
+    expect(screenText()).toContain('851 CUP');
     expect(screenText()).not.toContain('1,000');
   });
 
@@ -60,6 +60,7 @@ describe('web split invite banner: the guest amount (TG-84)', () => {
     const text = screenText();
     expect(text).toMatch(/50\s?%/);
     expect(text).not.toContain('TRC');
-    expect(text).toContain(tr('web:split.amount_at_end'));
+    expect(text).not.toContain('CUP');
+    expect(text).toContain(tr('rider:ride.split_invite_amount_at_end'));
   });
 });

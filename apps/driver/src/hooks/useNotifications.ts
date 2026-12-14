@@ -1,16 +1,18 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
+import i18next from 'i18next';
 import { notificationService } from '@tricigo/api';
 import {
   classifyPushPermission,
-  shouldSpendPushPrompt,
   describePushError,
   isRetryablePushTokenError,
   shouldFallbackToProxy,
   pushTokenRetryDelayMs,
   PUSH_TOKEN_MAX_ATTEMPTS,
   isSilentPush,
+  RIDES_CHANNEL_ID,
+  RIDE_OFFERS_CHANNEL_ID,
 } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 import { Platform, AppState } from 'react-native';
@@ -21,6 +23,7 @@ import { emitRideAssignedPush, isRideAssignedPush } from '@/utils/rideAssignedPu
 import { claimNotificationResponse } from '@/utils/notificationResponses';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
+import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 
 const NOTIF_PREF_KEY = '@tricigo/notifications_enabled';
 
@@ -107,6 +110,12 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
     router.push(fleetRoute);
     return;
   }
+  // Support answered the person's ticket or changed its status (00732): open the ticket.
+  const ticketRoute = supportTicketRoute(data);
+  if (ticketRoute) {
+    router.push(ticketRoute);
+    return;
+  }
 
   switch (data.type) {
     case 'ride':
@@ -157,20 +166,53 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
 }
 
 /**
- * Android: ensure the high-importance 'rides' channel exists so
- * killed-app pushes (the server sends channelId:'rides') make sound +
- * heads-up. Creating a channel needs no permission and is idempotent,
- * so it runs before the pref/permission gates — a device whose channel
- * is missing stays silent even after the user re-enables everything.
- * Mirrors the client (apps/client/src/services/push.service.ts).
+ * Vibration of the ride offers channel: three long pulses, against the short
+ * double buzz of 'rides', so a driver can tell an offer from any other notice
+ * with the phone in a pocket.
  */
-async function ensureAndroidRidesChannel() {
+const RIDE_OFFER_VIBRATION = [0, 600, 300, 600, 300, 600];
+
+/**
+ * Android: ensure the high-importance channels exist so killed-app pushes
+ * make sound + heads-up. send-push names one on every push
+ * (supabase/functions/_shared/push-channels.ts): 'ride_offers' for an offer,
+ * 'rides' for everything else. Creating a channel needs no permission and is
+ * idempotent, so it runs before the pref/permission gates — a device whose
+ * channel is missing stays silent even after the user re-enables everything.
+ *
+ * TG-40: offers get their own channel so a driver who mutes the other notices
+ * keeps hearing the offers. Android freezes a channel's sound, vibration and
+ * importance the first time it is created: calling this again only updates the
+ * name and the description. That is why 'rides' could be renamed from "Viajes y ofertas", and why a
+ * custom offer sound will need a new channel id.
+ *
+ * The names show in the phone's settings, in the app's language: changing the
+ * language runs this again (see useNotificationSetup).
+ *
+ * The client app creates 'rides' too (apps/client/src/lib/appNotifications.ts).
+ */
+async function ensureAndroidChannels() {
   if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync('rides', {
-    name: 'Viajes y ofertas',
+  await Notifications.setNotificationChannelAsync(RIDES_CHANNEL_ID, {
+    name: i18next.t('driver:notifications.channel_rides', { defaultValue: 'Viajes y avisos' }),
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 250, 250],
   });
+  try {
+    await Notifications.setNotificationChannelAsync(RIDE_OFFERS_CHANNEL_ID, {
+      name: i18next.t('driver:notifications.channel_offers', { defaultValue: 'Ofertas de viaje' }),
+      description: i18next.t('driver:notifications.channel_offers_desc', {
+        defaultValue: 'Suena cuando te llega un viaje para aceptar.',
+      }),
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: RIDE_OFFER_VIBRATION,
+    });
+  } catch {
+    // Never block the token registration that runs after this: without the
+    // channel an offer still arrives, but on a fallback channel, and with the
+    // app in the background or closed it does not pop up. The next start tries
+    // again.
+  }
 }
 
 /**
@@ -235,6 +277,101 @@ export async function resolveExpoPushToken(): Promise<string | undefined> {
   }
 }
 
+/**
+ * The user this phone's token is registered for, as far as this process knows,
+ * or null when it may be missing.
+ *
+ * Module state, not a ref of useNotificationSetup, because the settings switch
+ * deletes the token too and the foreground retry has to know. As a ref it stayed
+ * "registered" after the switch deleted the token: switching it on while the
+ * phone blocked notifications and then allowing them in system Settings left the
+ * switch on and the phone with no token (PR #1466).
+ *
+ * Set when a registration lands. Cleared by anything after which the row may be
+ * gone: the switch turned off, a refusal, a failure, the phone blocking
+ * notifications, a new device token (see useNotificationSetup).
+ */
+let registeredFor: string | null = null;
+
+/** This phone's token may be gone: the next foreground registers it again. */
+export function forgetPushRegistration(): void {
+  registeredFor = null;
+}
+
+/** The person turned the notifications switch off in this app's settings. */
+export async function notificationsSwitchedOff(): Promise<boolean> {
+  return (await AsyncStorage.getItem(NOTIF_PREF_KEY).catch(() => null)) === 'false';
+}
+
+/**
+ * The person asked for notifications outside the settings switch ("Activar" in
+ * NotificationPermissionSheet): the switch follows. Otherwise the token they
+ * get now, or once they allow them in system Settings, would be taken back out.
+ */
+export async function switchNotificationsOn(): Promise<void> {
+  await AsyncStorage.setItem(NOTIF_PREF_KEY, 'true').catch(() => {});
+}
+
+/**
+ * After a registration lands: if the switch was turned off meanwhile, its delete
+ * may have run before this write, so take the token back out. Never throws.
+ */
+async function settleRegistration(userId: string, token: string, generation: number): Promise<void> {
+  const switchedOff = await notificationsSwitchedOff();
+  if (notificationService.pushRegistrationGeneration(userId) !== generation) return;
+  if (!switchedOff) {
+    registeredFor = userId;
+    return;
+  }
+  registeredFor = null;
+  try {
+    await notificationService.removePushToken(userId, token);
+  } catch {
+    // The row stays, as when the switch's own delete fails.
+  }
+}
+
+/**
+ * Delete this phone's token for `userId`: the settings switch was turned off.
+ *
+ * Throws if the token cannot be deleted. If the switch is back on by the time the
+ * delete lands, its registration may have landed first: this puts the token back.
+ */
+export async function unregisterPushTokenForUser(userId: string): Promise<void> {
+  const generation = notificationService.pushRegistrationGeneration(userId);
+  if (generation === null) return;
+  registeredFor = null;
+  // Through the proxy when Expo will not answer this phone: otherwise the
+  // token cannot be resolved, the row is never deleted, and the person
+  // keeps receiving pushes after switching them off.
+  const token = await resolveExpoPushToken();
+  if (!token || notificationService.pushRegistrationGeneration(userId) !== generation) return;
+  await notificationService.removePushToken(userId, token);
+  if (!(await notificationsSwitchedOff()) && notificationService.pushRegistrationGeneration(userId) === generation) {
+    await registerPushTokenForUser(userId);
+  }
+}
+
+/** Logout never changes the switch and never re-registers after deleting. */
+export async function removePushTokenBeforeLogout(userId: string | null | undefined): Promise<void> {
+  registeredFor = null;
+  if (!userId) return;
+  await notificationService.removeDevicePushTokenForLogout(userId, resolveExpoPushToken);
+}
+
+/** A failed sign-out may retain the live session: allow push recovery for it. */
+export function restorePushRegistrationAfterLogoutFailure(userId: string | null | undefined): void {
+  if (!userId) return;
+  registeredFor = null;
+  notificationService.resumePushRegistration(userId);
+  const generation = notificationService.pushRegistrationGeneration(userId);
+  void notificationsSwitchedOff().then((switchedOff) => {
+    if (!switchedOff && notificationService.pushRegistrationGeneration(userId) === generation) {
+      return registerPushTokenForUser(userId);
+    }
+  }).catch(() => {});
+}
+
 /** Outcome of a push-token registration attempt. */
 export type PushRegistrationResult = 'registered' | 'denied' | 'error';
 
@@ -264,6 +401,9 @@ export async function registerPushTokenForUser(
   userId: string,
   opts?: { promptIfNeeded?: boolean },
 ): Promise<PushRegistrationResult> {
+  const generation = notificationService.pushRegistrationGeneration(userId);
+  if (generation === null) return 'error';
+
   // Telemetry ONLY. Deliberately fire-and-forget and deliberately unable to
   // throw (see notificationService.recordPushRegistration): this function's
   // return value and timing must stay exactly what they were, or measuring the
@@ -285,7 +425,7 @@ export async function registerPushTokenForUser(
   };
 
   try {
-    await ensureAndroidRidesChannel();
+    await ensureAndroidChannels();
 
     const permissions = await Notifications.getPermissionsAsync();
     let state = classifyPushPermission(permissions);
@@ -293,6 +433,7 @@ export async function registerPushTokenForUser(
     if (state !== 'granted') {
       // Never burn the one-shot OS prompt from an unattended code path.
       if (!opts?.promptIfNeeded) {
+        registeredFor = null;
         report(state);
         return 'denied';
       }
@@ -300,6 +441,9 @@ export async function registerPushTokenForUser(
     }
 
     if (state !== 'granted') {
+      // The phone blocks them, and send-push drops a token Expo calls
+      // DeviceNotRegistered: once they are allowed again, register again.
+      registeredFor = null;
       report(state);
       return 'denied';
     }
@@ -338,9 +482,9 @@ export async function registerPushTokenForUser(
             }
           }
           // Rethrow to the outer catch, which reports 'error' — NOT 'denied'.
-          // The settings screens read 'denied' as "the OS refused" and turn the
-          // switch off with a go-to-Settings alert, which cannot help someone
-          // whose network is the problem.
+          // The settings screens read 'denied' as "the OS refused" and answer
+          // with a go-to-Settings alert, which cannot help someone whose
+          // network is the problem.
           throw err;
         }
         await new Promise((resolve) => setTimeout(resolve, pushTokenRetryDelayMs(attempt)));
@@ -348,16 +492,20 @@ export async function registerPushTokenForUser(
     }
     if (!tokenData) throw new Error('Expo push token unavailable after retries');
 
+    if (notificationService.pushRegistrationGeneration(userId) !== generation) return 'error';
     await notificationService.registerPushToken(
       userId,
       tokenData.data,
       Platform.OS,
     );
+    if (notificationService.pushRegistrationGeneration(userId) !== generation) return 'error';
     // 'via=' rides in detail rather than becoming a new `outcome` value: the
     // column has a CHECK and the driver_push_reachability view reads it.
     report('registered', via);
+    await settleRegistration(userId, tokenData.data, generation);
     return 'registered';
   } catch (err) {
+    registeredFor = null;
     report('error', describePushError(err));
     return 'error';
   }
@@ -365,42 +513,84 @@ export async function registerPushTokenForUser(
 
 export function useNotificationSetup(userId: string | null | undefined) {
   const responseListenerRef = useRef<Notifications.EventSubscription | null>(null);
-  const registeredRef = useRef(false);
 
   useEffect(() => {
     if (!userId) return;
+    notificationService.resumePushRegistration(userId);
 
     let cancelled = false;
-    registeredRef.current = false;
 
     async function register() {
       try {
-        // Before the pref gate on purpose — see ensureAndroidRidesChannel.
-        await ensureAndroidRidesChannel();
+        // Before the pref gate on purpose — see ensureAndroidChannels.
+        await ensureAndroidChannels();
 
         const pref = await AsyncStorage.getItem(NOTIF_PREF_KEY);
         if (pref === 'false') return;
 
-        // Ask again (2026-09-10). Measured: the share of people holding a
-        // token within 7 days of signing up fell from 24 % (July, n=302) to
-        // 7 % (August, n=209) when the app stopped asking and left it all to
-        // the soft-ask sheet. So we ask — but signed in, not at cold mount
-        // like July did, so the person has already seen what TriciGo is.
-        // shouldSpendPushPrompt spends the one-shot prompt only while the
-        // permission is undetermined; a denial goes to the sheet's Settings
-        // deep-link instead, since re-requesting it there shows nothing.
-        const promptIfNeeded = shouldSpendPushPrompt(await Notifications.getPermissionsAsync());
-        if (cancelled) return;
-
-        const result = await registerPushTokenForUser(userId!, { promptIfNeeded });
-        if (cancelled) return;
-        if (result === 'registered') registeredRef.current = true;
+        // Never spend the OS prompt from here (TG-74, 2026-12-09). The
+        // 2026-09-10 change asked from this effect while the permission was
+        // undetermined, so the system dialog appeared on top of our own
+        // "Activa las notificaciones" sheet (and, in the client, on top of the
+        // tour): a refusal there made the sheet useless. The one-shot prompt
+        // is now spent only by an explicit tap: "Activar" in
+        // NotificationPermissionSheet (or the settings switch / "Avísame").
+        // This path still registers the token whenever permission is already
+        // granted, retries on foreground, and reports the permission state
+        // (never_asked / denied / blocked) to push_registration_status, so the
+        // measurement keeps working.
+        await registerPushTokenForUser(userId!, { promptIfNeeded: false });
       } catch {
         // Silent — notifications are best-effort
       }
     }
 
     register();
+
+    // Back to the front: register again unless this phone's token is known to be
+    // in place for this user. That covers coming back from system Settings with
+    // the permission (the only recovery after a denial), a registration that
+    // failed, and the settings switch turned off and on again in between
+    // (PR #1466). register() reads the switch first, so nothing registers while
+    // it is off; once the token is in place this only reads the permission.
+    const registerIfMissing = async () => {
+      if (registeredFor !== userId) {
+        register();
+        return;
+      }
+      // In place, but the phone may have blocked notifications while the app was
+      // away. Forget it, so it is registered again once they are allowed.
+      try {
+        const { granted } = await Notifications.getPermissionsAsync();
+        if (!granted && registeredFor === userId) registeredFor = null;
+      } catch {
+        // The next start registers it anyway.
+      }
+    };
+
+    // A new device token: FCM or APNs rotated it. Expo follows the change by
+    // itself only on the direct path; through our proxy it keeps the old one,
+    // send-push gets DeviceNotRegistered and drops the row. So register again.
+    // Every read of the token fires this too (getExpoPushTokenAsync reads it,
+    // PushTokenModule.kt), so only a token different from the last one counts.
+    let deviceToken: string | null = null;
+    const tokenSubscription = Notifications.addPushTokenListener(({ data }) => {
+      const next = String(data);
+      const changed = deviceToken !== null && deviceToken !== next;
+      deviceToken = next;
+      if (!changed) return;
+      registeredFor = null;
+      register();
+    });
+
+    // The saved language is applied after the app starts, and the driver can
+    // change it in Settings: the channel names follow it.
+    const renameChannels = () => {
+      ensureAndroidChannels().catch(() => {
+        // Only the names stay in the previous language.
+      });
+    };
+    i18next.on('languageChanged', renameChannels);
 
     // Handle notification taps (app in background). Claimed by identifier, so the
     // cold-start read below (which runs again whenever userId changes) cannot replay it.
@@ -433,11 +623,7 @@ export function useNotificationSetup(userId: string | null | undefined) {
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void clearAppBadge();
-        // R-1: retry registration if the user just enabled notifications from
-        // system Settings (the only recovery after an initial OS denial).
-        // register() re-checks permission and is a silent no-op once we've
-        // registered this session, so this won't spam.
-        if (!registeredRef.current) register();
+        void registerIfMissing();
       }
     });
 
@@ -446,8 +632,10 @@ export function useNotificationSetup(userId: string | null | undefined) {
 
     return () => {
       cancelled = true;
+      i18next.off('languageChanged', renameChannels);
       responseListenerRef.current?.remove();
       receivedListener.remove();
+      tokenSubscription.remove();
       appStateSubscription.remove();
     };
   }, [userId]);

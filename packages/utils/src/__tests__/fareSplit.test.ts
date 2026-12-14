@@ -7,7 +7,9 @@ import {
   canWithdrawSplit,
   completedSplitBreakdown,
   inviteeShareTrc,
+  requesterOwnPayment,
 } from '../fareSplit';
+import type { Ride, RideSplit } from '@tricigo/types';
 
 describe('equalSplitSharePct — the share the server gives each invitee (00613)', () => {
   it('splits evenly among the requester and the invitees, rounded down to 0.01 %', () => {
@@ -261,5 +263,41 @@ describe('inviteeShareTrc — what the guest pays, from the invite card data (TG
   it('gives nothing without a TRC fare', () => {
     expect(inviteeShareTrc({ estimated_fare_trc: null, discount_amount_cup: 0 }, 50)).toBeNull();
     expect(inviteeShareTrc(null, 50)).toBeNull();
+  });
+});
+
+describe('requesterOwnPayment — the wallet and cash the requester paid (TG-111)', () => {
+  const ride = (over: Partial<Ride> = {}) => ({
+    status: 'completed', payment_method: 'mixed', is_split: true,
+    final_fare_cup: 4569, final_fare_trc: 4569, tip_amount: 0,
+    wallet_amount_cup: 3285, cash_amount_cup: 1284, ...over,
+  }) as Ride;
+  const split = (over: Partial<RideSplit> = {}) => ({
+    id: 's1', share_pct: 50, amount_trc: 2285, payment_status: 'paid',
+    accepted_at: '2026-12-13T10:00:00Z', ...over,
+  }) as RideSplit;
+
+  it('is the ride\'s own figures on a ride that was not split', () => {
+    expect(requesterOwnPayment(ride({ is_split: false }), null)).toEqual({ walletCup: 3285, cashCup: 1284 });
+  });
+
+  it('is unknown until the splits load', () => {
+    expect(requesterOwnPayment(ride(), null)).toBeNull();
+  });
+
+  it('leaves out the cash of nobody else: the invitee paid 2,285 from the wallet', () => {
+    expect(requesterOwnPayment(ride(), [split()])).toEqual({ walletCup: 1000, cashCup: 1284 });
+  });
+
+  it('is the ride\'s own figures when no invitee is left', () => {
+    const pending = split({ accepted_at: null, payment_status: 'pending', amount_trc: null });
+    expect(requesterOwnPayment(ride({ wallet_amount_cup: 1000, cash_amount_cup: 3569 }), [pending]))
+      .toEqual({ walletCup: 1000, cashCup: 3569 });
+    expect(requesterOwnPayment(ride({ wallet_amount_cup: 1000, cash_amount_cup: 3569 }), []))
+      .toEqual({ walletCup: 1000, cashCup: 3569 });
+  });
+
+  it('is unknown while an invitee accepted and was not charged yet', () => {
+    expect(requesterOwnPayment(ride(), [split({ payment_status: 'pending', amount_trc: null })])).toBeNull();
   });
 });

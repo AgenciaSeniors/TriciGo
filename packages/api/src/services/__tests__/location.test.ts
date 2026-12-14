@@ -170,3 +170,68 @@ describe('locationService', () => {
     });
   });
 });
+
+// ------------------------------------------------------------------
+// getRideLocationEvents (TG-82)
+// ------------------------------------------------------------------
+describe('locationService.getRideLocationEvents', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function selectChain(rows: unknown[]) {
+    const chain = {
+      select: vi.fn(() => chain),
+      eq: vi.fn(() => chain),
+      order: vi.fn().mockResolvedValue({ data: rows, error: null }),
+    };
+    return chain;
+  }
+
+  it('turns the geography column (EWKB hex) into latitude/longitude', async () => {
+    mockFrom.mockReturnValueOnce(
+      selectChain([
+        {
+          id: 'e1',
+          ride_id: 'ride-1',
+          driver_id: 'd1',
+          location: '0101000020E6100000C2172653059754C0516B9A779C223740',
+          heading: null,
+          speed: null,
+          accuracy: null,
+          recorded_at: '2026-12-06T15:00:00Z',
+        },
+        {
+          id: 'e2',
+          ride_id: 'ride-1',
+          driver_id: 'd1',
+          location: '0101000020E6100000E3361AC05B9854C0A3923A014D243740',
+          heading: 90,
+          speed: 5,
+          accuracy: 4,
+          recorded_at: '2026-12-06T15:00:05Z',
+        },
+      ]),
+    );
+
+    const events = await locationService.getRideLocationEvents('ride-1');
+
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({ id: 'e1', latitude: 23.1352, longitude: -82.3597 });
+    expect(events[1]).toMatchObject({ id: 'e2', latitude: 23.1418, longitude: -82.3806, heading: 90 });
+    expect(events[0]).not.toHaveProperty('location');
+  });
+
+  it('drops a row whose point cannot be read instead of handing undefined to the map', async () => {
+    mockFrom.mockReturnValueOnce(
+      selectChain([
+        { id: 'bad', ride_id: 'ride-1', driver_id: 'd1', location: null, recorded_at: '2026-12-06T15:00:00Z' },
+        { id: 'ok', ride_id: 'ride-1', driver_id: 'd1', location: 'POINT(-82.3597 23.1352)', recorded_at: '2026-12-06T15:00:05Z' },
+      ]),
+    );
+
+    const events = await locationService.getRideLocationEvents('ride-1');
+
+    expect(events.map((e) => e.id)).toEqual(['ok']);
+  });
+});

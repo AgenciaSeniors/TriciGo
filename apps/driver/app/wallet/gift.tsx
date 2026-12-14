@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Pressable, ScrollView, Share, useColorScheme, Platform } from 'react-native';
+import { View, ActivityIndicator, Pressable, ScrollView, Share, useColorScheme, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import Toast from 'react-native-toast-message';
@@ -9,13 +9,15 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { GiftLoadError } from '@tricigo/ui/gift/GiftLoadError';
+import { useGiftWallet } from '@tricigo/ui/gift/useGiftWallet';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { referralService } from '@tricigo/api';
 import { walletService } from '@tricigo/api/services/wallet';
 import { formatCUP, getErrorMessage, triggerHaptic, newGiftIdempotencyKey } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { GiftQrScanner } from '@/components/GiftQrScanner';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 // QR generation is native-only (uses react-native-svg). On web we fall
 // back to the text code + copy/share.
@@ -40,8 +42,20 @@ export default function DriverGiftScreen() {
   const palette = isDark ? cubanDark : cubanLight;
   const { code: codeParam } = useLocalSearchParams<{ code?: string }>();
 
-  const [balance, setBalance] = useState(0);
-  const [myCode, setMyCode] = useState('');
+  // null is unknown (loading, or the read failed), never 0.
+  const {
+    balance: { value: balance, failed: balanceFailed },
+    code: { value: myCode, failed: codeFailed },
+    reload,
+  } = useGiftWallet(userId, 'tricicoin');
+  const firstFocus = useRef(true);
+  useRefreshOnFocus(useCallback(() => {
+    // useGiftWallet owns the initial read and account changes. Later returns
+    // must read again after a recharge, including one paid outside the app.
+    if (firstFocus.current) firstFocus.current = false;
+    else void reload();
+  }, [reload]));
+  const noBalance = balance !== null && balance <= 0;
 
   const [mode, setMode] = useState<LookupMode>('code');
   const [query, setQuery] = useState('');
@@ -52,24 +66,6 @@ export default function DriverGiftScreen() {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const fetchData = useCallback(async () => {
-    if (!userId) return;
-    try {
-      const [bal, code] = await Promise.all([
-        walletService.getBalance(userId, 'tricicoin'),
-        referralService.getOrCreateReferralCode(userId).catch(() => ''),
-      ]);
-      setBalance(bal.available);
-      setMyCode(code);
-    } catch {
-      /* non-critical — balance defaults to 0, code hidden */
-    }
-  }, [userId]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
 
   const applyFound = useCallback((found: Recipient | null) => {
     if (!found) {
@@ -130,7 +126,9 @@ export default function DriverGiftScreen() {
   }, [resolveByCode]);
 
   const numericAmount = parseInt(amount, 10);
-  const amountValid = Number.isFinite(numericAmount) && numericAmount > 0 && numericAmount <= balance;
+  const amountValid = Number.isFinite(numericAmount) && numericAmount > 0;
+  // With an unknown balance nothing can be sent.
+  const canSend = amountValid && balance !== null && numericAmount <= balance;
 
   // One key per attempt (00518). It survives a retry — this send has no
   // timeout, so an error can surface long after the RPC already committed,
@@ -144,7 +142,7 @@ export default function DriverGiftScreen() {
   }, [recipient?.id, amount, note]);
 
   const handleSend = async () => {
-    if (!userId || !recipient || !amountValid) return;
+    if (!userId || !recipient || !canSend) return;
     if (!idempotencyKeyRef.current) idempotencyKeyRef.current = newGiftIdempotencyKey();
     setSubmitting(true);
     try {
@@ -211,15 +209,55 @@ export default function DriverGiftScreen() {
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4">
         <ScreenHeader title={t('gift.title', { defaultValue: 'Enviar regalo' })} onBack={() => router.back()} />
 
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           {/* Balance */}
-          <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white flex-row items-center justify-between">
-            <Text variant="bodySmall" color="primary" className="opacity-60">{t('gift.your_balance', { defaultValue: 'Tu saldo' })}</Text>
-            <Text variant="h4" color="accent">{formatCUP(balance)}</Text>
+          <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
+            <View className="flex-row items-center justify-between">
+              <Text variant="bodySmall" color="primary" className="opacity-60">{t('gift.your_balance', { defaultValue: 'Tu saldo' })}</Text>
+              {balance !== null ? (
+                <Text variant="h4" color="accent">{formatCUP(balance)}</Text>
+              ) : !balanceFailed ? (
+                <ActivityIndicator color={colors.primary[500]} />
+              ) : null}
+            </View>
+            {balanceFailed ? (
+              <GiftLoadError
+                message={
+                  balance === null
+                    ? t('gift.balance_load_error', { defaultValue: 'No pudimos cargar tu saldo. Inténtalo de nuevo.' })
+                    : t('gift.balance_last_known', { defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
+                }
+                onRetry={reload}
+              />
+            ) : null}
           </Card>
 
+          {noBalance ? (
+            <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
+              <View className="flex-row items-center mb-2">
+                <Ionicons name="wallet-outline" size={20} color={colors.primary[500]} />
+                <Text variant="body" color="primary" className="ml-2 font-semibold flex-1">
+                  {t('gift.no_balance_title', { defaultValue: 'No tienes saldo para regalar' })}
+                </Text>
+              </View>
+              <Text variant="bodySmall" color="primary" className="opacity-60">
+                {t('gift.no_balance_desc', {
+                  defaultValue: 'Recarga TriciCoin para enviar un regalo. Puedes seguir recibiendo regalos con tu código.',
+                })}
+              </Text>
+              <Button
+                title={t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' })}
+                variant="primary"
+                size="md"
+                fullWidth
+                onPress={() => router.push('/wallet/recharge')}
+                className="mt-3"
+              />
+            </Card>
+          ) : null}
+
           {/* Recipient lookup */}
-          {!recipient ? (
+          {noBalance ? null : !recipient ? (
             <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
               <Text variant="body" color="primary" className="font-semibold mb-3">
                 {t('gift.find_recipient', { defaultValue: '¿A quién le regalas?' })}
@@ -287,7 +325,7 @@ export default function DriverGiftScreen() {
           )}
 
           {/* Amount + message */}
-          {recipient ? (
+          {!noBalance && recipient ? (
             <Card theme="light" variant="filled" padding="md" className="mb-4 bg-white">
               <Text variant="body" color="primary" className="font-semibold mb-3">{t('gift.amount', { defaultValue: 'Monto del regalo' })}</Text>
               <Input
@@ -297,9 +335,9 @@ export default function DriverGiftScreen() {
                 onChangeText={(v) => setAmount(v.replace(/[^0-9]/g, ''))}
                 keyboardType="number-pad"
               />
-              {amount.length > 0 && !amountValid ? (
+              {amount.length > 0 && (!amountValid || (balance !== null && !canSend)) ? (
                 <Text variant="caption" style={{ color: colors.error.DEFAULT }} className="mt-1">
-                  {numericAmount > balance
+                  {amountValid
                     ? t('gift.insufficient', { defaultValue: 'Saldo insuficiente' })
                     : t('gift.invalid_amount', { defaultValue: 'Monto inválido' })}
                 </Text>
@@ -321,7 +359,7 @@ export default function DriverGiftScreen() {
                 fullWidth
                 onPress={handleSend}
                 loading={submitting}
-                disabled={!amountValid || submitting}
+                disabled={!canSend || submitting}
                 className="mt-4"
               />
             </Card>
@@ -332,12 +370,18 @@ export default function DriverGiftScreen() {
             <Text variant="bodySmall" color="primary" className="mb-2 opacity-60">
               {t('gift.my_code', { defaultValue: 'Tu código para recibir regalos' })}
             </Text>
-            <Pressable onPress={handleCopyCode} className="flex-row items-center mb-3">
-              <Text variant="h2" color="accent" className="tracking-widest">{myCode || '...'}</Text>
-              {myCode ? (
+            {myCode ? (
+              <Pressable onPress={handleCopyCode} className="flex-row items-center mb-3">
+                <Text variant="h2" color="accent" className="tracking-widest">{myCode}</Text>
                 <Ionicons name="copy-outline" size={20} color={colors.primary[500]} style={{ marginLeft: 8 }} />
-              ) : null}
-            </Pressable>
+              </Pressable>
+            ) : codeFailed ? (
+              <View className="mb-3">
+                <GiftLoadError message={t('gift.code_load_error', { defaultValue: 'No pudimos cargar tu código. Inténtalo de nuevo.' })} onRetry={reload} />
+              </View>
+            ) : (
+              <ActivityIndicator color={colors.primary[500]} style={{ marginBottom: 12 }} />
+            )}
             {QRCode && myCode ? (
               <View className="mb-3 p-3 bg-white rounded-2xl">
                 <QRCode value={`tricigo-driver://gift/${myCode}`} size={160} />

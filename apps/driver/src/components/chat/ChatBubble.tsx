@@ -1,17 +1,35 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import type { ChatDelivery } from '@/lib/chatDelivery';
 
 interface ChatBubbleProps {
   message: string;
   timestamp: string;
   isOwn: boolean;
-  isRead?: boolean;
+  /** Own messages: still on the phone (clock), on the server (check) or read by the rider (double check). */
+  delivery?: ChatDelivery;
+  /** What a screen reader says for `delivery` ("En cola", "Enviado", "Leído"). */
+  deliveryLabel?: string;
   senderName?: string;
   theme?: 'light' | 'dark';
 }
 
-export function ChatBubble({ message, timestamp, isOwn, isRead, senderName, theme = 'dark' }: ChatBubbleProps) {
+const DELIVERY_ICON = {
+  queued: 'time-outline',
+  sent: 'checkmark',
+  read: 'checkmark-done',
+} as const;
+
+export function ChatBubble({
+  message,
+  timestamp,
+  isOwn,
+  delivery = 'sent',
+  deliveryLabel,
+  senderName,
+  theme = 'dark',
+}: ChatBubbleProps) {
   const isDark = theme === 'dark';
 
   return (
@@ -30,13 +48,17 @@ export function ChatBubble({ message, timestamp, isOwn, isRead, senderName, them
           <Text style={[styles.timestamp, isOwn ? styles.ownTimestamp : (isDark ? styles.otherTimestampDark : styles.otherTimestampLight)]}>
             {timestamp}
           </Text>
+          {/* A message still on the phone (sending, or in the offline queue)
+              showed the "sent" check (TG-113): it gets a clock until the
+              server row replaces it. */}
           {isOwn && (
-            <Ionicons
-              name={isRead ? 'checkmark-done' : 'checkmark'}
-              size={14}
-              color={isRead ? '#BFDBFE' : 'rgba(255,255,255,0.8)'}
-              style={{ marginLeft: 4 }}
-            />
+            <View accessible={!!deliveryLabel} accessibilityLabel={deliveryLabel} style={{ marginLeft: 4 }}>
+              <Ionicons
+                name={DELIVERY_ICON[delivery]}
+                size={14}
+                color={delivery === 'read' ? '#BFDBFE' : 'rgba(255,255,255,0.8)'}
+              />
+            </View>
           )}
         </View>
       </View>

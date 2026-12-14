@@ -262,6 +262,11 @@ export function CreateRecurringRideSheet({ visible, onClose, onCreated }: Create
         onPress={handleSave}
         loading={saving}
         disabled={!canSave || saving}
+        disabledReason={[
+          !pickupLocation && t('recurring.pickup_missing'),
+          !dropoffLocation && t('recurring.dropoff_missing'),
+          selectedDays.length === 0 && t('recurring.days_missing'),
+        ].filter(Boolean).join(' ')}
         className="mb-2"
       />
       <Button

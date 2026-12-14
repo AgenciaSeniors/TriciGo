@@ -20,7 +20,13 @@ type Item = {
 };
 
 const ITEMS: Item[] = [
-  { href: '/', labelKey: 'sidebar.dashboard', defaultLabel: 'Pulso', icon: LayoutDashboard },
+  {
+    href: '/',
+    labelKey: 'sidebar.dashboard',
+    defaultLabel: 'Pulso general',
+    shortLabelKey: 'sidebar.dashboard_short',
+    icon: LayoutDashboard,
+  },
   { href: '/rides', labelKey: 'sidebar.rides', defaultLabel: 'Viajes', icon: Map, matchPrefix: true },
   { href: '/live-map', labelKey: 'sidebar.live_map', defaultLabel: 'Mapa', icon: MapPin, matchPrefix: true },
   { href: '/support', labelKey: 'sidebar.support', defaultLabel: 'Soporte', icon: Headphones, matchPrefix: true },

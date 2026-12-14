@@ -28,6 +28,8 @@ import {
   restRowsResponse,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
+import { canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc } from '@tricigo/utils';
+import type { Ride, RideSplit } from '@tricigo/types';
 import { FareSplitCard } from '@/app/track/[id]/FareSplitCard';
 
 const REQUESTER_ID = '11111111-1111-4111-8111-111111111111';
@@ -59,14 +61,22 @@ function ride(status: string, extra: Record<string, unknown> = {}) {
     final_fare_trc: null,
     final_fare_cup: null,
     ...extra,
-  } as never;
+  } as Ride;
 }
 
 let backend: FakeSupabase;
 let splits: Record<string, unknown>[];
 
 async function openCard(r: ReturnType<typeof ride>) {
-  await renderScreen(FareSplitCard, { ride: r, userId: REQUESTER_ID } as never);
+  await renderScreen(FareSplitCard, {
+    rideId: r.id,
+    rideStatus: r.status,
+    userId: REQUESTER_ID,
+    estimatedFareTrc: riderExpectedFareTrc(r) ?? riderExpectedFareCup(r),
+    canInvite: canInviteToSplit(r),
+    splits: splits.map((split) => ({ ...split, user_name: 'QA Pasajero' })) as unknown as RideSplit[],
+    reload: () => {},
+  });
   await waitFor(() => getByText('QA Pasajero'));
 }
 
@@ -82,19 +92,20 @@ beforeEach(() => {
 });
 
 describe('web fare split card: the amounts (TG-84)', () => {
-  it("shows the guest's amount next to the share, as the server charges it", async () => {
+  it("shows the guest's amount separately from the status, as the server charges it", async () => {
     await openCard(ride('accepted'));
 
-    expect(screenText()).toMatch(/Aceptado — 50\s?%\s*·\s*~851 TRC/);
-    expect(screenText()).toContain('Tu parte ~850 TRC');
+    expect(screenText()).toContain('Aceptado');
+    expect(screenText()).toContain('~851 CUP');
+    expect(screenText()).toContain('Tu parte estimada 850 CUP');
   });
 
   it('works the parts out on the fare the rider pays, with the promo taken off', async () => {
     // 2,000 estimated, 299 promo: the server charges the split on 1,701.
     await openCard(ride('accepted', { estimated_fare_trc: 2000, estimated_fare_cup: 2000, discount_amount_cup: 299 }));
 
-    expect(screenText()).toMatch(/50\s?%\s*·\s*~851 TRC/);
-    expect(screenText()).toContain('Tu parte ~850 TRC');
+    expect(screenText()).toContain('~851 CUP');
+    expect(screenText()).toContain('Tu parte estimada 850 CUP');
   });
 });
 
@@ -107,7 +118,7 @@ describe('web fare split card: "Quitar" and "Invitar" (TG-84)', () => {
       expect(queryAllButtons('Quitar')).toHaveLength(0);
       expect(queryAllButtons('Invitar')).toHaveLength(0);
       // The parts stay on the card.
-      expect(screenText()).toMatch(/50\s?%\s*·\s*~851 TRC/);
+      expect(screenText()).toContain('~851 CUP');
     },
   );
 

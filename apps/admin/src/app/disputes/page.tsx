@@ -14,6 +14,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
+import { otherLabel } from '@/lib/labels';
 
 type Filter = DisputeStatus | 'all';
 
@@ -91,7 +92,7 @@ export default function DisputesPage() {
       lost_item: 'Objeto perdido',
       other: 'Otro',
     };
-    return t(key, { defaultValue: fallbacks[r] ?? r });
+    return t(key, { defaultValue: fallbacks[r] ?? otherLabel(t) });
   }, [t]);
 
   const resolutionLabel = useCallback((r: string): string => {
@@ -103,7 +104,7 @@ export default function DisputesPage() {
       no_action: 'Sin acción / denegar',
       warning_issued: 'Advertencia emitida',
     };
-    return t(key, { defaultValue: fallbacks[r] ?? r });
+    return t(key, { defaultValue: fallbacks[r] ?? otherLabel(t) });
   }, [t]);
 
   // Resolution form state

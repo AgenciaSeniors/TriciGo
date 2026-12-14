@@ -9,28 +9,12 @@ import { getErrorMessage } from '@tricigo/utils';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar } from '@/components/data/FilterBar';
 import { formatAdminDate } from '@/lib/formatDate';
+import { AUDIT_ACTION_LABEL, AUDIT_TARGET_LABEL, labelFor } from '@/lib/labels';
 
 const PAGE_SIZE = 20;
 
 export default function AuditPage() {
   const { t } = useTranslation('admin');
-  const actionLabel = (a: string): string => {
-    const fallbacks: Record<string, string> = {
-      approve_driver: 'Aprobó conductor', reject_driver: 'Rechazó conductor',
-      suspend_driver: 'Suspendió conductor', approve_redemption: 'Aprobó retiro',
-      reject_redemption: 'Rechazó retiro', approve_recharge: 'Aprobó recarga',
-      reject_recharge: 'Rechazó recarga', incident_investigating: 'Pasó incidente a investigación',
-      incident_resolved: 'Resolvió incidente',
-    };
-    return t(`audit.action_${a}`, { defaultValue: fallbacks[a] ?? a.replace(/_/g, ' ') });
-  };
-  const targetLabel = (tgt: string): string => {
-    const fallbacks: Record<string, string> = {
-      driver_profile: 'Conductor', wallet_redemption: 'Retiro',
-      wallet_recharge_request: 'Recarga', incident_report: 'Incidente',
-    };
-    return t(`audit.target_${tgt}`, { defaultValue: fallbacks[tgt] ?? tgt });
-  };
   const [actions, setActions] = useState<AdminAction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +53,7 @@ export default function AuditPage() {
         header: t('audit.col_action', { defaultValue: 'Acción' }),
         cell: (a) => (
           <span className="inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-400">
-            {actionLabel(a.action)}
+            {labelFor(t, AUDIT_ACTION_LABEL, a.action)}
           </span>
         ),
         primary: true,
@@ -79,7 +63,7 @@ export default function AuditPage() {
         header: t('audit.col_target', { defaultValue: 'Sobre' }),
         cell: (a) => (
           <span className="flex flex-col">
-            <span className="text-ink">{targetLabel(a.target_type)}</span>
+            <span className="text-ink">{labelFor(t, AUDIT_TARGET_LABEL, a.target_type)}</span>
             {a.target_id && (
               <span className="font-mono text-[10px] text-ink-subtle">{a.target_id.slice(0, 10)}…</span>
             )}
@@ -118,7 +102,6 @@ export default function AuditPage() {
         width: '170px',
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [t],
   );
 

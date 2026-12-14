@@ -3,23 +3,23 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { getSupabaseClient, authService, referralService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
+import { getSupabaseClient, authService, referralService, isForeignCodesUsedUp, isRateLimitError, isSmsPausedError, type RateLimitError } from '@tricigo/api';
 import {
   createOtpSendGate,
   formatOtpCountdown,
-  isValidCubanPhone,
-  normalizeCubanPhone,
+  isValidContactPhone,
+  normalizeContactPhone,
   otpCountdownLeft,
   otpResendSeconds,
-  otpWait,
-  safeInternalPath,
   startOtpCountdown,
   tickOtpCountdown,
 } from '@tricigo/utils';
 import { PENDING_LOGIN_STORAGE_KEY, serializePendingLogin } from '@tricigo/utils/authCallback';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '../providers';
 import { registerWebLoginDevice } from '@/lib/webDevice';
+import { otpWaitText } from '@/lib/otpWaitText';
+import { loginSubtitleKey, peekReturnTo, popReturnTo, rememberReturnTo } from '@/lib/loginReturn';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';
 
 type Step = 'phone' | 'otp';
@@ -33,28 +33,6 @@ const PENDING_REFERRAL_KEY = 'tricigo_pending_referral';
 // was approved and the Apple OAuth provider is enabled in Supabase (Services ID
 // com.tricigo.signin, verified 302 -> appleid.apple.com on 2026-06-27).
 const APPLE_SIGN_IN_ENABLED = true;
-
-// sessionStorage key shared with /auth/callback: page guards send users here
-// with ?return=<path> (e.g. /empresas/registro) and the user must land back
-// on their original destination after authenticating — including across the
-// OAuth round-trip, hence sessionStorage and not React state.
-const RETURN_TO_KEY = 'tricigo_return_to';
-
-/** Same-site paths only. safeInternalPath also refuses "/\host", which browsers read as "//host". */
-function sanitizeReturnTo(value: string | null): string | null {
-  return safeInternalPath(value?.trim());
-}
-
-/** Read + consume the stored return destination. */
-function popReturnTo(): string | null {
-  try {
-    const v = sanitizeReturnTo(sessionStorage.getItem(RETURN_TO_KEY));
-    sessionStorage.removeItem(RETURN_TO_KEY);
-    return v;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Lets the Google/Apple redirect sign this browser in. The client takes a
@@ -77,6 +55,7 @@ export default function LoginPage() {
   // sign in from. Web.docx 2026-05-08: "que el mensaje de registro se
   // aplique en todos lados".
   const { t } = useTranslation('common');
+  const { t: tw } = useTranslation('web');
   const { isAuthenticated, isLoading } = useAuth();
   const [step, setStep] = useState<Step>('phone');
   // Demo mode: local number + dial-code picker (CU/BR). Prod: prefilled +53.
@@ -86,6 +65,12 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendConfirm, setResendConfirm] = useState(false);
+  // True from the moment a code is checked until the page moves on. The session
+  // arrives before routeAfterAuth ends; without this, the "already logged in"
+  // effect used up the ?return= destination and routeAfterAuth went to /book.
+  const [finishingSignIn, setFinishingSignIn] = useState(false);
+  // Where the person was going, for the subtitle. Null on the server and first render.
+  const [returnTo, setReturnTo] = useState<string | null>(null);
   const [pendingReferralCode, setPendingReferralCode] = useState<string | null>(null);
   // The resend button counts down to a deadline, not by ticks: a background tab runs its
   // timers late (Chrome, once a minute after 5 min), and after a 429 the wait can be hours.
@@ -100,8 +85,17 @@ export default function LoginPage() {
   // is out (typing in the field, "Cambiar número" during a resend); a late answer for the old number
   // must not hold the resend of the new one, nor restart its clock (same gate as the apps).
   const [sendGate] = useState(createOtpSendGate);
-  // Phone normalized to E.164 (+53…) — what we actually send/verify against.
+  // Phone normalized to E.164 (+53…, +34…) — what we actually send/verify against.
   const [normalizedPhone, setNormalizedPhone] = useState('');
+  // The day's codes for other countries ran out: the page stays on the number, and offers
+  // the code step for a code that arrived before the page was reloaded.
+  const [offerCode, setOfferCode] = useState(false);
+  // True after a 429 for the number on screen: "Enviar código" stays off until the server's
+  // wait ends, as "Reenviar código" does on the code step. Editing the number turns it back on
+  // (as in the apps' login): the per-number limits are the ones that trip, and if another number
+  // hits a cap too, its own 429 shows its own wait.
+  const [sendBlocked, setSendBlocked] = useState(false);
+  const sendHeld = sendBlocked && resendCounting;
 
   // Resend countdown (parity con verify-otp móvil): one tick a second while it runs.
   useEffect(() => {
@@ -133,11 +127,13 @@ export default function LoginPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const searchParams = new URLSearchParams(window.location.search);
-    const ret = sanitizeReturnTo(searchParams.get('return'));
-    if (ret) {
-      try { sessionStorage.setItem(RETURN_TO_KEY, ret); } catch { /* ignore */ }
-    }
-    if (searchParams.get('error') === 'oauth') {
+    const oauthError = searchParams.get('error') === 'oauth';
+    // A login opened without ?return= forgets the destination of an earlier,
+    // abandoned visit. Coming back from a failed Google/Apple sign-in keeps it.
+    const ret = searchParams.get('return');
+    if (ret !== null || !oauthError) rememberReturnTo(ret);
+    setReturnTo(peekReturnTo());
+    if (oauthError) {
       setError(t('auth.oauth_provider_error', { defaultValue: 'No se completó el inicio de sesión con el proveedor. Intenta de nuevo.' }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -186,10 +182,10 @@ export default function LoginPage() {
 
   // Redirect if already logged in — honoring a pending ?return= destination.
   useEffect(() => {
-    if (!isLoading && isAuthenticated) {
+    if (!isLoading && isAuthenticated && !finishingSignIn) {
       router.replace(popReturnTo() ?? '/book');
     }
-  }, [isLoading, isAuthenticated, router]);
+  }, [isLoading, isAuthenticated, finishingSignIn, router]);
 
   // Only a session hides the form. While the session is still being checked
   // the form shows: the check waits for the JavaScript, which on a slow phone
@@ -218,24 +214,34 @@ export default function LoginPage() {
   // A 429 from send-sms-otp (00705 caps): hold the resend for the server's wait, cleaned
   // (a broken or zero value gives 60 s, nothing waits more than a day), and say that wait.
   // The day cap can be almost 24 h, so "unos minutos" was wrong there.
-  function showRateLimited(retryAfterSec: number) {
-    const sec = otpResendSeconds(retryAfterSec);
-    holdResend(sec);
-    const wait = otpWait(sec);
-    setError(
-      t(wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes', {
-        count: wait.count,
-      }),
-    );
+  function showRateLimited(err: RateLimitError) {
+    holdResend(otpResendSeconds(err.retryAfterSec));
+    setSendBlocked(true);
+    setError(otpWaitText(t, err));
+  }
+
+  // The number or its dial code changed: answers still out belong to the old number, and its
+  // block does not hold the new one.
+  function numberChanged() {
+    sendGate.edit();
+    setSendBlocked(false);
+  }
+
+  function changePhone(value: string) {
+    setPhone(value);
+    setOfferCode(false);
+    setError(null);
+    numberChanged();
   }
 
   async function handleSendOtp() {
-    const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone);
+    if (sendHeld) return;
+    const valid = DEMO_MODE ? isValidDemoPhone(phone) : isValidContactPhone(phone);
     if (!valid) {
-      setError(t('auth.invalid_phone', { defaultValue: 'Número de teléfono inválido' }));
+      setError(t(DEMO_MODE ? 'auth.invalid_phone' : 'errors.contact_phone_invalid'));
       return;
     }
-    const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeCubanPhone(phone);
+    const normalized = DEMO_MODE ? normalizeDemoPhone(phone, dialCode) : normalizeContactPhone(phone);
     setNormalizedPhone(normalized);
     const ticket = sendGate.send();
     setLoading(true);
@@ -246,6 +252,7 @@ export default function LoginPage() {
       if (!sendGate.current(ticket)) return;
       setStep('otp');
       setCodeJustSent(true);
+      setSendBlocked(false);
       holdResend(60);
     } catch (err) {
       if (isRateLimitError(err)) {
@@ -253,9 +260,12 @@ export default function LoginPage() {
         // to 30 min) — advance to the OTP step, which asks for the last code that arrived.
         // Null when the number changed while this send was out.
         if (sendGate.rateLimited(ticket, err.retryAfterSec, Date.now())) {
-          setStep('otp');
+          // The cap for other countries is everybody's: most people who hit it never got a
+          // code, so they stay here, where they can write a Cuban mobile.
+          if (isForeignCodesUsedUp(err)) setOfferCode(true);
+          else setStep('otp');
           setCodeJustSent(false);
-          showRateLimited(err.retryAfterSec);
+          showRateLimited(err);
         }
       } else if (isSmsPausedError(err)) {
         // While login-code SMS are paused (00705). Not "use Google or Apple": for an
@@ -275,14 +285,16 @@ export default function LoginPage() {
     const code = codeArg ?? otp;
     if (code.length < 6 || loading) return;
     setLoading(true);
+    setFinishingSignIn(true);
     setError(null);
     try {
-      const data = await authService.verifyOTP(normalizedPhone || normalizeCubanPhone(phone), code);
+      const data = await authService.verifyOTP(normalizedPhone || normalizeContactPhone(phone), code);
       if (data?.error) throw new Error(data.error);
       const uid = data?.session?.user?.id as string | undefined;
       if (uid) await routeAfterAuth(uid);
-      else router.push('/book');
+      else router.push(popReturnTo() ?? '/book');
     } catch (err) {
+      setFinishingSignIn(false);
       // Distinguish "expired" from "wrong digits" via the EF's stable reason code
       // (set by authService.verifyOTP) instead of a blanket "invalid" message.
       const reason = (err as { code?: string } | null)?.code;
@@ -307,17 +319,18 @@ export default function LoginPage() {
     setError(null);
     const ticket = sendGate.send();
     try {
-      await authService.sendOTP(normalizedPhone || normalizeCubanPhone(phone));
+      await authService.sendOTP(normalizedPhone || normalizeContactPhone(phone));
       // "Cambiar número" was tapped while this resend was out: it belongs to the old number.
       if (!sendGate.current(ticket)) return;
       setCodeJustSent(true);
+      setSendBlocked(false);
       holdResend(60);
       // Inline confirmation (parity con el toast "Código reenviado" móvil).
       setResendConfirm(true);
       setTimeout(() => setResendConfirm(false), 3000);
     } catch (err) {
       if (isRateLimitError(err)) {
-        if (sendGate.rateLimited(ticket, err.retryAfterSec, Date.now())) showRateLimited(err.retryAfterSec);
+        if (sendGate.rateLimited(ticket, err.retryAfterSec, Date.now())) showRateLimited(err);
       } else if (isSmsPausedError(err)) {
         setError(t('auth.sms_paused_resend'));
       } else {
@@ -415,12 +428,12 @@ export default function LoginPage() {
       <div style={{ maxWidth: 400, width: '100%' }}>
         {/* Brand */}
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <h1 style={{ fontSize: '2.5rem', fontWeight: 800, margin: 0 }}>
+          <div style={{ fontSize: '2.5rem', fontWeight: 800, lineHeight: 1.2 }}>
             Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+          </div>
+          <h1 style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', fontWeight: 400, margin: '0.5rem 0 0' }}>
+            {t(loginSubtitleKey(returnTo))}
           </h1>
-          <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', marginTop: '0.5rem' }}>
-            {t('auth.subtitle')}
-          </p>
         </div>
 
         {/* Social Login Buttons */}
@@ -437,7 +450,7 @@ export default function LoginPage() {
 
           {APPLE_SIGN_IN_ENABLED && (
           <button onClick={handleAppleLogin} disabled={loading} style={socialBtnStyle}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="#000">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
             </svg>
             {t('auth.continue_with_apple')}
@@ -464,7 +477,7 @@ export default function LoginPage() {
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <select
                     value={dialCode}
-                    onChange={(e) => { setDialCode(e.target.value); sendGate.edit(); }}
+                    onChange={(e) => { setDialCode(e.target.value); numberChanged(); }}
                     className="input-base"
                     style={{ width: 'auto', fontSize: '1rem', fontWeight: 600 }}
                     aria-label={t('auth.dial_code', { defaultValue: 'Código de país' })}
@@ -477,31 +490,49 @@ export default function LoginPage() {
                     id="login-phone"
                     type="tel"
                     value={phone}
-                    onChange={(e) => { setPhone(e.target.value); setError(null); sendGate.edit(); }}
+                    onChange={(e) => changePhone(e.target.value)}
                     placeholder="999999999"
                     className="input-base"
                     style={{ flex: 1, fontSize: '1.125rem', letterSpacing: '0.05em' }}
                   />
                 </div>
               ) : (
-                <input
-                  id="login-phone"
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => { setPhone(e.target.value); setError(null); sendGate.edit(); }}
-                  placeholder="+53 5XXXXXXX o 6XXXXXXX"
-                  className="input-base"
-                  style={{ fontSize: '1.125rem', letterSpacing: '0.05em' }}
-                />
+                <>
+                  <input
+                    id="login-phone"
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => changePhone(e.target.value)}
+                    placeholder={tw('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
+                    className="input-base"
+                    aria-describedby="login-phone-hint"
+                    style={{ fontSize: '1.125rem', letterSpacing: '0.05em' }}
+                  />
+                  <p id="login-phone-hint" style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.5, margin: '0.5rem 0 0' }}>
+                    {t('auth.phone_abroad_login_hint')}
+                  </p>
+                </>
               )}
             </div>
-            <button
-              onClick={handleSendOtp}
-              disabled={(DEMO_MODE ? !isValidDemoPhone(phone) : !isValidCubanPhone(phone)) || loading}
-              style={btnStyle((DEMO_MODE ? isValidDemoPhone(phone) : isValidCubanPhone(phone)) && !loading)}
-            >
-              {loading ? t('auth.sending') : t('auth.send_code')}
+            {/* Never off because of what the number says: a tap says what is wrong with it.
+                Off only while a 429 for this same number holds it. */}
+            <button onClick={handleSendOtp} disabled={loading || sendHeld} style={btnStyle(!loading && !sendHeld)}>
+              {loading
+                ? t('auth.sending')
+                : sendHeld
+                  ? `${t('auth.send_code')} (${formatOtpCountdown(resendTimer)})`
+                  : t('auth.send_code')}
             </button>
+            {offerCode && (
+              <button
+                type="button"
+                onClick={() => { setStep('otp'); setError(null); }}
+                disabled={loading}
+                style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem', textAlign: 'center', fontFamily: 'inherit' }}
+              >
+                {t('auth.have_code_enter_it')}
+              </button>
+            )}
 
             {/* Legal notice (parity con el aviso de términos del login móvil). */}
             <p style={{ color: 'var(--text-tertiary)', fontSize: '0.78rem', textAlign: 'center', lineHeight: 1.5, margin: 0 }}>
@@ -524,12 +555,12 @@ export default function LoginPage() {
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', textAlign: 'center' }}>
               {codeJustSent ? (
                 <>
-                  {t('auth.otp_sent_to')} <strong>{phone}</strong>
+                  {t('auth.otp_sent_to')} <strong>{normalizedPhone}</strong>
                 </>
               ) : (
                 // After a 429 nothing was sent just now. "El último": an older SMS can carry a
                 // code that was replaced (00705), and only the newest one is checked.
-                t('auth.otp_subtitle_existing_code', { phone })
+                t('auth.otp_subtitle_existing_code', { phone: normalizedPhone })
               )}
             </p>
             <input
@@ -577,7 +608,7 @@ export default function LoginPage() {
             </button>
             {resendConfirm && (
               <p style={{ color: 'var(--success, #16a34a)', fontSize: '0.8rem', textAlign: 'center', margin: 0 }}>
-                {t('auth.resend_success_body', { defaultValue: 'Código reenviado. Revisa tus mensajes.' })}
+                {t('auth.resend_success_body', { defaultValue: 'Revisa los mensajes del teléfono.' })}
               </p>
             )}
             <button

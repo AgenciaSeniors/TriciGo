@@ -3,7 +3,7 @@
  * `apps/client/src/components/AddContactSheet.tsx`.
  *
  * Same backing service (`trustedContactService.addContact`) and same
- * validation (`isValidCubanPhone`, MAX_CONTACTS=5 cap, duplicate-phone
+ * validation (`isValidContactPhone`, MAX_CONTACTS=5 cap, duplicate-phone
  * detection via Postgres 23505). Themed with Midnight Ember tokens to
  * match the driver's screen palette.
  *
@@ -11,15 +11,15 @@
  * had the "Agregar" CTA wired to a "Próximamente" toast.
  */
 import React, { useState } from 'react';
-import { View, Switch, Alert } from 'react-native';
+import { View, Alert } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber } from '@tricigo/theme';
 import { trustedContactService } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, triggerHaptic } from '@tricigo/utils';
+import { isValidContactPhone, normalizeContactPhone, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 
 interface AddContactSheetProps {
@@ -50,8 +50,8 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
 
   const handleSave = async () => {
     if (!name.trim() || !phone.trim()) return;
-    if (!isValidCubanPhone(phone)) {
-      Alert.alert(t('error'), t('errors.invalid_phone'));
+    if (!isValidContactPhone(phone)) {
+      Alert.alert(t('error'), t('errors.contact_phone_invalid'));
       return;
     }
     // Email is optional; when provided it must be valid (trip updates go
@@ -65,8 +65,8 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
       await trustedContactService.addContact({
         user_id: userId,
         name: name.trim(),
-        // E.164 (+53...) — D7 can't deliver raw local 8-digit numbers.
-        phone: normalizeCubanPhone(phone.trim()),
+        // E.164: D7 can't deliver raw local 8-digit numbers.
+        phone: normalizeContactPhone(phone),
         email: email.trim(),
         relationship: relationship.trim(),
         auto_share: autoShare,
@@ -114,7 +114,8 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         value={phone}
         onChangeText={setPhone}
         keyboardType="phone-pad"
-        placeholder="+53 5XXXXXXX o 6XXXXXXX"
+        placeholder={t('contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
+        hint={t('trusted_contacts.phone_abroad_hint')}
       />
       <Input
         label={t('trusted_contacts.email_optional', { defaultValue: 'Email (opcional)' })}
@@ -122,13 +123,13 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         onChangeText={setEmail}
         keyboardType="email-address"
         autoCapitalize="none"
-        placeholder="ejemplo@correo.com"
+        placeholder={t('contact_sheet.email_placeholder', { defaultValue: 'ejemplo@correo.com' })}
       />
       <Input
         label={t('trusted_contacts.relationship')}
         value={relationship}
         onChangeText={setRelationship}
-        placeholder="Familiar, Amigo..."
+        placeholder={t('web.relationship_placeholder', { defaultValue: 'Familiar, Amigo...' })}
       />
 
       <View className="flex-row items-center justify-between py-3">
@@ -140,11 +141,8 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         </View>
         <Switch
           value={autoShare}
+          accessibilityLabel={t('trusted_contacts.auto_share')}
           onValueChange={setAutoShare}
-          trackColor={{
-            true: midnightEmber.accent[500],
-            false: midnightEmber.screen.line.default,
-          }}
         />
       </View>
 
@@ -157,11 +155,8 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         </View>
         <Switch
           value={isEmergency}
+          accessibilityLabel={t('trusted_contacts.is_emergency')}
           onValueChange={setIsEmergency}
-          trackColor={{
-            true: midnightEmber.accent[500],
-            false: midnightEmber.screen.line.default,
-          }}
         />
       </View>
 
@@ -172,6 +167,10 @@ export function AddContactSheet({ visible, onClose, userId, onAdded }: AddContac
         fullWidth
         size="lg"
         disabled={!name.trim() || !phone.trim()}
+        disabledReason={[
+          !name.trim() && t('trusted_contacts.name_required'),
+          !phone.trim() && t('trusted_contacts.phone_required'),
+        ].filter(Boolean).join(' ')}
       />
     </BottomSheet>
   );

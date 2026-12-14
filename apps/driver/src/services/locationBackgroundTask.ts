@@ -65,9 +65,11 @@ import { AppState } from 'react-native';
 import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import * as SecureStore from 'expo-secure-store';
+import i18next from 'i18next';
 import { driverService, locationService, getSupabaseClient, didAuthStorageReadFail } from '@tricigo/api';
 import { bufferLocation, newClientEventId, type BufferedLocation } from './locationBuffer';
 import { SECURE_STORE_SERVICE } from '@/lib/secureStoreService';
+import { bootI18n } from '@/lib/i18nStartup';
 
 export const LOCATION_TASK = 'tricigo-driver-location-bg';
 const CTX_KEY = 'tricigo_bg_location_ctx';
@@ -212,13 +214,33 @@ export async function clearBgTaskContext(): Promise<void> {
 //     waiting for offers. The heartbeat (below) is what keeps the driver
 //     matchable; the foreground service keeps the JS runtime alive so the
 //     hook's setInterval heartbeats also keep firing in background.
+/**
+ * The notification's text, in the driver's language. It must never throw: on a switch between
+ * online and ride the service is stopped before these options are built for its restart, so an
+ * error here would leave the driver offline. On one, the notification goes without a body (its
+ * title names the app).
+ */
+function serviceNotificationBody(mode: BgTaskMode): string {
+  try {
+    // The screens boot i18n before they start the service; this covers a start with no screen
+    // (it boots in Spanish, as the app does).
+    bootI18n();
+    return mode === 'ride'
+      ? i18next.t('driver:location_service.ride_body', {
+          defaultValue: 'Compartiendo tu ubicación con el pasajero durante el viaje activo.',
+        })
+      : i18next.t('driver:location_service.online_body', {
+          defaultValue: 'Estás en línea. Puedes recibir viajes con la app en segundo plano.',
+        });
+  } catch {
+    return '';
+  }
+}
+
 function updateOptionsForMode(mode: BgTaskMode) {
   const foregroundService = {
     notificationTitle: 'TriciGo Conductor',
-    notificationBody:
-      mode === 'ride'
-        ? 'Compartiendo tu ubicación con el pasajero durante el viaje activo.'
-        : 'Estás en línea. Puedes recibir viajes con la app en segundo plano.',
+    notificationBody: serviceNotificationBody(mode),
     notificationColor: '#111111',
   };
   if (mode === 'ride') {
@@ -422,9 +444,28 @@ async function readSessionPresence(): Promise<'present' | 'absent' | 'unknown'> 
   return didAuthStorageReadFail() ? 'unknown' : 'absent';
 }
 
+/** kCLErrorLocationUnknown (kCLErrorDomain Code=0): transient, CoreLocation keeps trying. */
+export function isLocationUnknownError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  const text = typeof message === 'string' ? message : '';
+  if (/kCLErrorDomain\s*(error\s*)?(Code=)?0\b/i.test(text)) return true;
+  return (code === 0 || code === '0') && (text === '' || /kCLErrorDomain/i.test(text));
+}
+
 TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   if (error) {
-    console.error('[bg-location-task] error:', error);
+    // A location error skips THIS callback only. It never stops the updates:
+    // CoreLocation keeps trying after kCLErrorLocationUnknown (kCLErrorDomain
+    // Code=0, the usual one while the GPS warms up or the driver is indoors),
+    // and expo-location only forwards the error (EXLocationTaskConsumer
+    // didFailWithError), so the next batch arrives and is handled as usual
+    // (TG-77). The transient one is a warning, not a red error in dev.
+    if (isLocationUnknownError(error)) {
+      console.warn('[bg-location-task] location not known yet, waiting for the next fix');
+    } else {
+      console.error('[bg-location-task] error:', error);
+    }
     return;
   }
 

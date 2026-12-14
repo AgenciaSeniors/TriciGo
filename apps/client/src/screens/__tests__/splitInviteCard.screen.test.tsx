@@ -71,7 +71,7 @@ describe('split invite card: the guest amount (TG-84)', () => {
     await openCard();
 
     // ROUND((2000 − 299) × 50 / 100) = ROUND(850.5) = 851.
-    expect(screenText()).toContain('~851 TRC');
+    expect(screenText()).toContain('851 CUP');
     expect(screenText()).not.toContain('1,000');
   });
 
@@ -79,7 +79,7 @@ describe('split invite card: the guest amount (TG-84)', () => {
     invitesAre([{ ...INVITE_ROW, estimated_fare_cup: 2000, discount_amount_cup: 0 }]);
     await openCard();
 
-    expect(screenText()).toContain('~1,000 TRC');
+    expect(screenText()).toContain('1,000 CUP');
   });
 
   it('with only the gross estimate (00616 today), shows no amount, only the share and when it is worked out', async () => {
@@ -89,6 +89,7 @@ describe('split invite card: the guest amount (TG-84)', () => {
     const text = screenText();
     expect(text).toMatch(/50\s?%/);
     expect(text).not.toContain('TRC');
+    expect(text).not.toContain('CUP');
     expect(text).toContain(tr('rider:ride.split_invite_amount_at_end'));
   });
 });

@@ -67,7 +67,7 @@ async function pushPromptOwnsSession(): Promise<boolean> {
 
 /**
  * One-time question for drivers who registered before the marketing-consent
- * checkbox existed: may we send news and promotions by WhatsApp, SMS and
+ * checkbox existed: may we send news and promotions by SMS and
  * email? Shown only while `users.marketing_opt_in` is exactly `null` (never
  * asked). `undefined` means a cached user or a database without the column
  * yet — never ask then. Opens 4s after those conditions hold while the
@@ -185,7 +185,7 @@ export function MarketingConsentSheet() {
         <Text variant="body" color="secondary" className="text-center mb-6 leading-6">
           {t('profile.marketing_prompt_body', {
             defaultValue:
-              'Promociones, descuentos y novedades de TriciGo por WhatsApp, SMS y correo. Puedes cambiarlo cuando quieras en Ajustes.',
+              'Promociones, descuentos y novedades de TriciGo por SMS y correo. Puedes cambiarlo cuando quieras en Ajustes.',
           })}
         </Text>
 

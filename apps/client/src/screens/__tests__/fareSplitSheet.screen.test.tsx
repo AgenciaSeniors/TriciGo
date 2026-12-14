@@ -153,13 +153,14 @@ describe('fare split sheet: "Quitar" (TG-84)', () => {
   });
 });
 
-describe('fare split sheet: each part in TRC (TG-84)', () => {
-  it('shows the guest their amount next to the share, as the server charges it', async () => {
+describe('fare split sheet: each part in CUP (TG-84)', () => {
+  it('shows the guest their amount separately from the status, as the server charges it', async () => {
     rideIn('accepted');
     await openSheet();
 
     // complete_ride_and_pay: ROUND(1701 × 50 / 100) = 851 for the guest, the rest (850) for the requester.
-    expect(screenText()).toMatch(/50\s?%\s*·\s*~851 TRC/);
-    expect(screenText()).toContain('~850 TRC');
+    expect(screenText()).toContain('Aceptado');
+    expect(screenText()).toContain('~851 CUP');
+    expect(screenText()).toContain('850 CUP');
   });
 });

@@ -7,6 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRideStore } from '@/stores/ride.store';
 import { triggerSelection } from '@tricigo/utils';
+import { tabBarHidden } from '@/lib/tabBar';
 
 export default function TabLayout() {
   const { t } = useTranslation('rider');
@@ -15,16 +16,16 @@ export default function TabLayout() {
   const insets = useSafeAreaInsets();
   // BUG-235: hide tabs during active ride so the customer focuses on the
   // map + driver tracking. Tabs aren't useful mid-trip.
+  // TG-106: and on the home tab while booking (tabBarHidden).
   const flowStep = useRideStore((s) => s.flowStep);
-  const inActiveRide = flowStep === 'active' || flowStep === 'searching' || flowStep === 'reviewing';
 
   return (
     <Tabs
-      screenOptions={{
+      screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: colors.brand.orange,
         tabBarInactiveTintColor: isDark ? darkColors.text.secondary : colors.neutral[500],
-        tabBarStyle: inActiveRide
+        tabBarStyle: tabBarHidden(flowStep, route.name)
           ? { display: 'none' }
           : {
               backgroundColor: isDark ? darkColors.background.primary : colors.background.primary,
@@ -39,7 +40,7 @@ export default function TabLayout() {
           fontWeight: '600',
         },
         animation: 'fade',
-      }}
+      })}
     >
       <Tabs.Screen
         name="index"

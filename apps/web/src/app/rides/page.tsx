@@ -1,14 +1,16 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { rideService, getSupabaseClient } from '@tricigo/api';
-import { formatTRC, formatCUP, getRelativeDay, formatTime, riderChargedTotal, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { formatTRC, formatCUP, getRelativeDay, formatTime, rideCharge, riderChargedTotalTrc, generateHistoryCSV, cubaTimeZone, rideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 /* ── Constants ── */
 const PAGE_SIZE = 20;
@@ -43,6 +45,7 @@ type TabFilter = 'all' | 'completed' | 'canceled';
 /* ── Page Component ── */
 export default function RidesPage() {
   const { t } = useTranslation('web');
+  const { shownAddress } = useShownAddress();
   const router = useRouter();
 
   // Service / payment labels (i18n). Slug → translated label, falling back
@@ -100,6 +103,10 @@ export default function RidesPage() {
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Reads overlap: a refresh on focus next to "load more", or another filter. `query` changes
+  // with the user and the filters, and an answer to an earlier one is dropped. `page` is the last
+  // page on screen: the next one goes in only right after it.
+  const listRef = useRef({ query: 0, page: -1 });
 
   // Filters
   const [activeTab, setActiveTab] = useState<TabFilter>('all');
@@ -123,6 +130,7 @@ export default function RidesPage() {
   // rides móvil).
   type LoadOpts = { tab: TabFilter; serviceType: string; paymentMethod: string; dateFrom: string; dateTo: string };
   const loadRides = useCallback(async (uid: string, pg: number, append: boolean, opts: LoadOpts) => {
+    const query = listRef.current.query;
     if (!append) { setLoading(true); setError(null); }
     else setLoadingMore(true);
 
@@ -142,25 +150,35 @@ export default function RidesPage() {
         ...(opts.dateFrom && { dateFrom: new Date(`${opts.dateFrom}T00:00:00-04:00`).toISOString() }),
         ...(opts.dateTo && { dateTo: new Date(`${opts.dateTo}T23:59:59-04:00`).toISOString() }),
       });
-      // History (completed/canceled) comes from getRideHistoryFiltered. Upcoming
+      if (query !== listRef.current.query) return;
+      // A refresh landed meanwhile and cut the list back: the pages in between would be missing.
+      if (append && listRef.current.page !== pg - 1) return;
+      // History (completed, canceled, disputed) comes from getRideHistoryFiltered. Upcoming
       // scheduled rides are status='searching', which that query CANNOT return,
       // so fetch them via the dedicated getScheduledRides (page 0 owns the list).
       if (append) {
-        setRides((prev) => [...prev, ...data]);
+        // A ride that lands on top between two pages shifts the next one:
+        // keep the first copy (hasMore below counts the page as it came).
+        setRides((prev) => appendNewById(prev, data));
       } else {
         setRides(data);
         rideService.getScheduledRides(uid).then(setScheduledRides).catch(() => setScheduledRides([]));
       }
       setHasMore(data.length >= PAGE_SIZE);
+      listRef.current.page = pg;
       setPage(pg);
     } catch (err) {
       console.error('Failed to load rides:', err);
+      if (query !== listRef.current.query) return;
       // Surface the failure (parity con el ErrorState + retry del rides móvil)
       // en vez de mostrar un "sin viajes" engañoso.
       if (!append) setError(t('rides.error_loading', { defaultValue: 'No se pudieron cargar tus viajes. Revisa tu conexión e intenta de nuevo.' }));
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      // Each read ends its own wait: a refresh does not free "load more" with its page pending.
+      if (query === listRef.current.query) {
+        if (append) setLoadingMore(false);
+        else setLoading(false);
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -169,6 +187,8 @@ export default function RidesPage() {
 
   useEffect(() => {
     if (!userId) return;
+    listRef.current = { query: listRef.current.query + 1, page: -1 };
+    setLoadingMore(false);
     loadRides(userId, 0, false, { tab: activeTab, serviceType: serviceFilter, paymentMethod: paymentFilter, dateFrom, dateTo });
   }, [userId, activeTab, serviceFilter, paymentFilter, dateFrom, dateTo, loadRides]);
 
@@ -187,7 +207,7 @@ export default function RidesPage() {
 
   // Redirect if not authenticated
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   // Auth gate
@@ -221,7 +241,7 @@ export default function RidesPage() {
   // En web descargamos el archivo en vez de compartirlo.
   const handleExportCsv = () => {
     if (rides.length === 0) return;
-    const csv = generateHistoryCSV(rides, 'es');
+    const csv = generateHistoryCSV(rides.map((r) => ({ ...r, pickup_address: shownAddress(r.pickup_address), dropoff_address: shownAddress(r.dropoff_address) })), 'es');
     // BOM so Excel-Windows decodes the UTF-8 accents (Método, direcciones
     // cubanas) — same as the admin's exportCsv helper.
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
@@ -392,11 +412,11 @@ export default function RidesPage() {
                       <div className="ride-route-addresses">
                         <div>
                           <div className="ride-address-label">{t('rides.route_from', { defaultValue: 'Desde' })}</div>
-                          <div className="ride-address">{ride.pickup_address}</div>
+                          <div className="ride-address">{shownAddress(ride.pickup_address)}</div>
                         </div>
                         <div>
                           <div className="ride-address-label">{t('rides.route_to', { defaultValue: 'Hasta' })}</div>
-                          <div className="ride-address">{ride.dropoff_address}</div>
+                          <div className="ride-address">{shownAddress(ride.dropoff_address)}</div>
                         </div>
                       </div>
                     </div>
@@ -432,10 +452,15 @@ export default function RidesPage() {
                 <div className="rides-list">
                   {group.rides.map((ride) => {
                     const cardIdx = globalCardIdx++;
-                    const statusClass = ride.status === 'completed' ? 'ride-status-badge--completed' : 'ride-status-badge--canceled';
-                    const statusLabel = ride.status === 'completed'
+                    // A disputed ride was completed and is under review: its
+                    // own badge, not the cancelled one.
+                    const rowStatus = rideHistoryStatus(ride.status);
+                    const statusClass = `ride-status-badge--${rowStatus}`;
+                    const statusLabel = rowStatus === 'completed'
                       ? t('rides.status_completed', { defaultValue: 'Completado' })
-                      : t('rides.status_canceled', { defaultValue: 'Cancelado' });
+                      : rowStatus === 'disputed'
+                        ? t('rides.status_disputed', { defaultValue: 'En disputa' })
+                        : t('rides.status_canceled', { defaultValue: 'Cancelado' });
                     const serviceType = (ride as any).service_type ?? '';
 
                     return (
@@ -445,7 +470,7 @@ export default function RidesPage() {
                         role="button"
                         tabIndex={0}
                         style={{ animationDelay: `${Math.min(cardIdx * 0.05, 0.4)}s` }}
-                        aria-label={t('rides.card_aria', { pickup: ride.pickup_address, dropoff: ride.dropoff_address, defaultValue: 'Ver viaje de {{pickup}} a {{dropoff}}' })}
+                        aria-label={t('rides.card_aria', { pickup: shownAddress(ride.pickup_address), dropoff: shownAddress(ride.dropoff_address), defaultValue: 'Ver viaje de {{pickup}} a {{dropoff}}' })}
                         onClick={() => router.push(`/rides/${ride.id}`)}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') router.push(`/rides/${ride.id}`); }}
                       >
@@ -479,27 +504,39 @@ export default function RidesPage() {
                           <div className="ride-route-addresses">
                             <div>
                               <div className="ride-address-label">{t('rides.route_from', { defaultValue: 'Desde' })}</div>
-                              <div className="ride-address">{ride.pickup_address}</div>
+                              <div className="ride-address">{shownAddress(ride.pickup_address)}</div>
                             </div>
                             <div>
                               <div className="ride-address-label">{t('rides.route_to', { defaultValue: 'Hasta' })}</div>
-                              <div className="ride-address">{ride.dropoff_address}</div>
+                              <div className="ride-address">{shownAddress(ride.dropoff_address)}</div>
                             </div>
                           </div>
                         </div>
 
                         {/* Footer */}
                         <div className="ride-card-footer">
-                          <span className="ride-fare">
-                            {(() => {
-                              // Currency-aware + tip-inclusive (parity con riderChargedTotal del
-                              // rides móvil): efectivo/mixto/corporativo en CUP, tricicoin en TRC.
-                              // Antes mostraba TRC para todos (incl. efectivo) y omitía la propina.
-                              const cup = riderChargedTotal(ride);
-                              const trc = riderChargedTotalTrc(ride);
-                              return ride.payment_method === 'tricicoin' ? formatTRC(trc ?? cup) : formatCUP(cup);
-                            })()}
-                          </span>
+                          {(() => {
+                            // TG-123: only a charged ride shows a bold price.
+                            const charge = rideCharge(ride);
+                            if (charge.kind === 'not_charged') {
+                              return <span className="ride-fare-note">{t('common:ride_charge.not_charged')}</span>;
+                            }
+                            if (charge.kind !== 'charged') {
+                              return (
+                                <span className="ride-fare-note">
+                                  {t(`common:ride_charge.${charge.kind}`)}: {formatCUP(charge.cup)}
+                                </span>
+                              );
+                            }
+                            // Tip included. Cash, mixed and corporate in CUP, tricicoin in TRC.
+                            return (
+                              <span className="ride-fare">
+                                {ride.payment_method === 'tricicoin'
+                                  ? formatTRC(riderChargedTotalTrc(ride) ?? charge.cup)
+                                  : formatCUP(charge.cup)}
+                              </span>
+                            );
+                          })()}
                           <div className="ride-card-footer-right">
                             {ride.estimated_distance_m != null && ride.estimated_distance_m > 0 && (
                               <span className="ride-distance">

@@ -15,23 +15,38 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { getInitials, logger, triggerHaptic } from '@tricigo/utils';
-import { reviewService } from '@tricigo/api';
+import { logger, triggerHaptic } from '@tricigo/utils';
+import { reviewService, rideService, pastDriverProfileService, type PastDriverProfile } from '@tricigo/api';
+import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { colors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
 import { useTokens, type Tokens } from '@/hooks/useTokens';
-import type { ReviewSummary, ReviewWithReviewer, ReviewTagSentiment } from '@tricigo/types';
+import type { ReviewSummary, ReviewWithReviewer, ReviewTagSentiment, RideWithDriver } from '@tricigo/types';
 
 interface DriverProfileScreenProps {
   driverUserId: string;
+  rideId?: string;
 }
 
-export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) {
+export function DriverProfileScreen({ driverUserId, rideId }: DriverProfileScreenProps) {
   const { t } = useTranslation('rider');
   const router = useRouter();
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
+  const activeRide = useRideStore((s) => s.activeRide);
+  const userId = useAuthStore((s) => s.user?.id);
+  const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
+  const sourceRideId = rideId ?? (rideWithDriver?.driver_user_id === driverUserId ? rideWithDriver.id : undefined);
+  const [profileRide, setProfileRide] = useState<RideWithDriver | null>(null);
+  const [pastProfile, setPastProfile] = useState<{ rideId: string; data: PastDriverProfile } | null>(null);
+  const [profileError, setProfileError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const refreshProfile = useCallback(() => setReload((value) => value + 1), []);
+  useRefreshOnFocus(refreshProfile);
   // Theme-aware styles — refactored from a static StyleSheet.create
   // because the previous version hardcoded #FFFFFF, #1F2937, etc.,
   // which made every text invisible on a dark background. Now the
@@ -45,6 +60,39 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setSummary(null);
+    setReviews([]);
+    setProfileRide(null);
+    setPastProfile(null);
+    setProfileError(false);
+    // Read the selected ride again. A store entry is only a pointer, never profile data.
+    // Legacy links without rideId can still resolve this driver's ride from the rider's history.
+    const readRide = async () => {
+      if (!userId) return;
+      const candidates = sourceRideId
+        ? [{ id: sourceRideId }]
+        : [await rideService.getActiveRide(userId), ...await rideService.getRideHistory(userId)]
+          .filter((ride): ride is NonNullable<typeof ride> => !!ride?.driver_id);
+      for (const candidate of candidates) {
+        if (cancelled) return;
+        const data = await rideService.getRideWithDriver(candidate.id);
+        if (data?.customer_id === userId && data.driver_user_id === driverUserId) {
+          if (!cancelled) setProfileRide(data);
+          // Keep the active/recent read intact. Older rides get only the newly authorized fields.
+          const outsideWindow = new Date(data.created_at).getTime() <= Date.now() - 86_400_000;
+          if (data.driver_id && (outsideWindow || data.driver_total_rides == null)) {
+            const past = await pastDriverProfileService.getProfile(data.driver_id);
+            if (!cancelled && past) setPastProfile({ rideId: data.id, data: past });
+          }
+          return;
+        }
+      }
+    };
+    readRide().catch((err) => {
+      logger.warn('Failed to read profile ride', { error: String(err) });
+      if (!cancelled) setProfileError(true);
+    });
     (async () => {
       try {
         const result = await reviewService.getDriverPublicProfile(driverUserId);
@@ -53,50 +101,50 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
         setReviews(result.recentReviews);
       } catch (err) {
         logger.error('Failed to load driver profile', { error: String(err) });
+        if (!cancelled) setProfileError(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [driverUserId]);
+  }, [driverUserId, sourceRideId, userId, reload]);
+
+  const data = profileRide?.driver_user_id === driverUserId && profileRide.customer_id === userId
+    && (!sourceRideId || profileRide.id === sourceRideId) ? profileRide : null;
+  const activeStatuses = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
+  const canContact = !!data && activeStatuses.includes(data.status)
+    && activeRide?.id === data.id && activeRide.driver_id === data.driver_id && activeStatuses.includes(activeRide.status);
+  const phone = canContact ? data?.driver_phone : null;
 
   const handleCall = useCallback(() => {
-    const phone = rideWithDriver?.driver_masked_phone ?? rideWithDriver?.driver_phone;
-    if (phone) {
-      // UX: match the consistent pattern from R2/R5/R6 — a light haptic
-      // confirms the tap landed before the phone app hand-off.
-      triggerHaptic('light');
-      Linking.openURL(`tel:${phone}`);
-    }
-  }, [rideWithDriver]);
+    if (!phone) return;
+    triggerHaptic('light');
+    Linking.openURL(`tel:${phone}`);
+  }, [phone]);
 
   const handleChat = useCallback(() => {
-    const rideId = rideWithDriver?.id;
-    if (rideId) {
-      triggerHaptic('light');
-      router.push(`/chat/${rideId}`);
-    }
-  }, [rideWithDriver, router]);
+    if (!canContact || !data) return;
+    triggerHaptic('light');
+    router.push(`/chat/${data.id}`);
+  }, [canContact, data, router]);
 
   const handleReport = useCallback(() => {
-    const rideId = rideWithDriver?.id;
-    if (!rideId) return;
+    if (!data) return;
     triggerHaptic('warning');
-    router.push(`/ride/dispute/${rideId}`);
-  }, [rideWithDriver, router]);
+    if (disputesEnabled) router.push(`/ride/dispute/${data.id}`);
+    else router.push({ pathname: '/profile/help', params: { newTicket: 'ride_issue', rideId: data.id } });
+  }, [data, disputesEnabled, router]);
 
-  // Derive data from rideWithDriver (already in store)
-  const driverName = rideWithDriver?.driver_name ?? '—';
-  const avatarUrl = rideWithDriver?.driver_avatar_url;
-  const rating = summary?.average_rating ?? rideWithDriver?.driver_rating ?? 0;
-  const totalRides = rideWithDriver?.driver_total_rides ?? 0;
-  const vehicleMake = rideWithDriver?.vehicle_make;
-  const vehicleModel = rideWithDriver?.vehicle_model;
-  const vehicleColor = rideWithDriver?.vehicle_color;
-  const vehiclePlate = rideWithDriver?.vehicle_plate;
-  const vehicleYear = rideWithDriver?.vehicle_year;
-  const vehiclePhotoUrl = rideWithDriver?.vehicle_photo_url;
-  const initials = getInitials(driverName);
+  const past = data && pastProfile?.rideId === data.id ? pastProfile.data : null;
+  const driverName = past?.driver_display_name ?? data?.driver_name ?? '';
+  const avatarUrl = data?.driver_avatar_url;
+  const rating = summary && summary.total_reviews > 0 ? summary.average_rating : data?.driver_rating;
+  const totalRides = past?.total_rides_completed ?? data?.driver_total_rides;
+  const vehicleMake = past ? past.vehicle_make : data?.vehicle_make;
+  const vehicleModel = past ? past.vehicle_model : data?.vehicle_model;
+  const vehicleColor = past ? past.vehicle_color : data?.vehicle_color;
+  const vehicleYear = past ? null : data?.vehicle_year;
+  const vehiclePhotoUrl = past ? null : data?.vehicle_photo_url;
 
   return (
     <View style={styles.container}>
@@ -107,40 +155,31 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
           style={styles.backButton}
           hitSlop={12}
           accessibilityRole="button"
-          accessibilityLabel={t('common.back', { defaultValue: 'Back', ns: 'rider' })}
+          accessibilityLabel={t('common.back', { defaultValue: 'Volver', ns: 'rider' })}
         >
           <Ionicons name="arrow-back" size={24} color={tokens.ink.primary} />
         </Pressable>
         <Text style={styles.headerTitle}>
-          {t('ride.driver_profile_title', { defaultValue: 'Driver profile' })}
+          {t('ride.driver_profile_title', { defaultValue: 'Perfil del conductor' })}
         </Text>
         <View style={{ width: 40 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Avatar — UX: while summary + reviews fetch, the rest of the
-             page used to render with placeholder zeros (rating 0.0, 0
-             trips) that looked broken. Wrap the ratings area in a
-             lightweight loading guard so numbers only surface once
-             they're real. Avatar + name come from the ride store and
-             are available immediately, so they stay visible. */}
         <View style={styles.avatarSection}>
-          {avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={styles.avatar} />
-          ) : (
-            <View style={[styles.avatar, styles.avatarPlaceholder]}>
-              {/* Decorative initials in a fixed-size circle — lock font
-                  scaling so max accessibility text size can't clip them. */}
-              <Text style={styles.initialsText} allowFontScaling={false}>{initials}</Text>
-            </View>
+          <Avatar uri={avatarUrl} name={driverName || undefined} size={120} decorative />
+          {!!driverName && <Text style={styles.driverName}>{driverName}</Text>}
+          {profileError && (
+            <Pressable onPress={refreshProfile} accessibilityRole="button" accessibilityLabel={t('common:retry')}>
+              <Text>{t('common:load_error')} {t('common:retry')}</Text>
+            </Pressable>
           )}
-          <Text style={styles.driverName}>{driverName}</Text>
           {loading && !summary ? (
             /* Subtle skeleton instead of "0.0 ★" which reads as failed. */
             <View style={[styles.ratingRow, { opacity: 0.5 }]}>
               <View style={{ width: 80, height: 18, borderRadius: 4, backgroundColor: '#E5E7EB' }} />
             </View>
-          ) : (
+          ) : rating != null ? (
             <View style={styles.ratingRow}>
               <Ionicons name="star" size={18} color="#F59E0B" />
               <Text style={styles.ratingText}>{rating.toFixed(1)}</Text>
@@ -151,36 +190,28 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
                 <Text style={styles.reviewCountText}>
                   {t('ride.driver_profile_review_count', {
                     count: summary.total_reviews,
-                    defaultValue: `· ${summary.total_reviews} reseñas`,
                   })}
                 </Text>
               )}
             </View>
-          )}
+          ) : null}
         </View>
 
         {/* Stats row */}
-        <View style={styles.statsRow}>
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>{totalRides}</Text>
-            <Text style={styles.statLabel}>
-              {t('ride.driver_profile_trips', { count: totalRides })}
-            </Text>
+        {totalRides != null && (
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Text style={styles.statValue}>{totalRides}</Text>
+              <Text style={styles.statLabel}>{t('ride.driver_profile_trips', { count: totalRides })}</Text>
+            </View>
           </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Ionicons name="shield-checkmark-outline" size={20} color="#16A34A" />
-            <Text style={styles.statLabel}>
-              {t('ride.driver_profile_verified', { defaultValue: 'Verified' })}
-            </Text>
-          </View>
-        </View>
+        )}
 
         {/* Vehicle section */}
         {(vehicleMake || vehicleModel) && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
-              {t('ride.driver_profile_vehicle', { defaultValue: 'Vehicle' })}
+              {t('ride.driver_profile_vehicle', { defaultValue: 'Vehículo' })}
             </Text>
             <View style={styles.vehicleCard}>
               {vehiclePhotoUrl ? (
@@ -197,53 +228,45 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
                 {vehicleColor && (
                   <Text style={styles.vehicleSubtitle}>{vehicleColor}</Text>
                 )}
-                {vehiclePlate && (
-                  <Text style={styles.vehiclePlate}>{vehiclePlate}</Text>
-                )}
               </View>
             </View>
           </View>
         )}
 
         {/* Contact buttons */}
-        <View style={styles.contactRow}>
+        {canContact && <View style={styles.contactRow}>
           <Pressable
-            style={styles.contactButton}
             onPress={handleCall}
+            disabled={!phone}
+            style={[styles.contactButton, !phone && { opacity: 0.4 }]}
             accessibilityRole="button"
-            accessibilityLabel={t('common.call', { defaultValue: 'Call', ns: 'rider' })}
+            accessibilityLabel={t('ride.call_driver')}
           >
             <Ionicons name="call-outline" size={20} color="#0EA5E9" />
             <Text style={styles.contactButtonText}>
-              {t('common.call', { defaultValue: 'Call', ns: 'rider' })}
+              {t('ride.call_driver')}
             </Text>
           </Pressable>
           <Pressable
             style={styles.contactButton}
             onPress={handleChat}
             accessibilityRole="button"
-            accessibilityLabel={t('common.chat', { defaultValue: 'Chat', ns: 'rider' })}
+            accessibilityLabel={t('ride.driver_profile_chat')}
           >
             <Ionicons name="chatbubble-outline" size={20} color="#0EA5E9" />
             <Text style={styles.contactButtonText}>
-              {t('common.chat', { defaultValue: 'Chat', ns: 'rider' })}
+              {t('ride.driver_profile_chat')}
             </Text>
           </Pressable>
-        </View>
+        </View>}
 
-        {/* UX: the dispute path (/ride/dispute/[rideId]) existed but was
-             only reachable from deep menus. Riders rarely find it when
-             they need it most — mid-trip they opened the driver profile
-             instinctively. A muted ghost button right below the Call/Chat
-             row gives them a clear path to report issues without
-             dominating the visual hierarchy. Only shows when there's an
-             active ride to dispute. */}
-        {rideWithDriver?.id && (
+        {/* Reports use the same feature flag as the ride detail and direct-link screen. */}
+        {data?.id && (
           <Pressable
             style={styles.reportButton}
             onPress={handleReport}
             accessibilityRole="button"
-            accessibilityLabel={t('ride.report_driver', { defaultValue: 'Reportar un problema con el conductor' })}
+            accessibilityLabel={t('ride.report_driver_a11y', { defaultValue: 'Reportar un problema con el conductor' })}
           >
             <Ionicons name="flag-outline" size={16} color="#9CA3AF" />
             <Text style={styles.reportButtonText}>
@@ -255,14 +278,14 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
         {/* Reviews section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
-            {t('ride.driver_profile_reviews', { defaultValue: 'Recent reviews' })}
+            {t('ride.driver_profile_reviews', { defaultValue: 'Últimas reseñas' })}
           </Text>
 
           {loading ? (
             <ActivityIndicator style={{ marginTop: 16 }} color="#0EA5E9" />
           ) : reviews.length === 0 ? (
             <Text style={styles.noReviews}>
-              {t('ride.driver_profile_no_reviews', { defaultValue: 'No reviews yet' })}
+              {t('ride.driver_profile_no_reviews', { defaultValue: 'Sin reseñas aún' })}
             </Text>
           ) : (
             reviews.map((review) => (
@@ -298,15 +321,7 @@ function ReviewCard({ review }: { review: ReviewWithReviewer }) {
   return (
     <View style={styles.reviewCard}>
       <View style={styles.reviewHeader}>
-        {review.reviewer_avatar_url ? (
-          <Image source={{ uri: review.reviewer_avatar_url }} style={styles.reviewerAvatar} />
-        ) : (
-          <View style={[styles.reviewerAvatar, styles.reviewerAvatarPlaceholder]}>
-            <Text style={styles.reviewerInitial}>
-              {review.reviewer_first_name?.[0]?.toUpperCase() ?? '?'}
-            </Text>
-          </View>
-        )}
+        <Avatar uri={review.reviewer_avatar_url} name={review.reviewer_first_name ?? undefined} size={32} decorative />
         <View style={styles.reviewerInfo}>
           <Text style={styles.reviewerName}>{review.reviewer_first_name}</Text>
           <View style={styles.starsRow}>{stars}</View>
@@ -357,11 +372,11 @@ function getRelativeDate(iso: string, t: (key: string, opts?: any) => string): s
   const days = Math.floor(diff / 86_400_000);
   if (days === 0) return t('common.today', { defaultValue: 'Hoy' });
   if (days === 1) return t('common.yesterday', { defaultValue: 'Ayer' });
-  if (days < 7) return t('common.days_ago', { count: days, defaultValue: `Hace ${days} días` });
+  if (days < 7) return t('common.days_ago', { count: days });
   const weeks = Math.floor(days / 7);
-  if (weeks < 5) return t('common.weeks_ago', { count: weeks, defaultValue: `Hace ${weeks} sem` });
+  if (weeks < 5) return t('common.weeks_ago', { count: weeks });
   const months = Math.floor(days / 30);
-  return t('common.months_ago', { count: months, defaultValue: `Hace ${months} mes${months > 1 ? 'es' : ''}` });
+  return t('common.months_ago', { count: months });
 }
 
 // ── Styles ──────────────────────────────────────────────────
@@ -406,21 +421,6 @@ function makeStyles(tokens: Tokens) {
       alignItems: 'center',
       paddingTop: 24,
       paddingBottom: 16,
-    },
-    avatar: {
-      width: 120,
-      height: 120,
-      borderRadius: 60,
-    },
-    avatarPlaceholder: {
-      backgroundColor: tokens.accent.orangeGlow,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    initialsText: {
-      fontSize: 40,
-      fontWeight: '700',
-      color: tokens.accent.orange,
     },
     driverName: {
       marginTop: 12,
@@ -590,21 +590,6 @@ function makeStyles(tokens: Tokens) {
     reviewHeader: {
       flexDirection: 'row',
       alignItems: 'center',
-    },
-    reviewerAvatar: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-    },
-    reviewerAvatarPlaceholder: {
-      backgroundColor: tokens.accent.orangeGlow,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    reviewerInitial: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: tokens.accent.orange,
     },
     reviewerInfo: {
       flex: 1,

@@ -16,7 +16,7 @@ import { Skeleton } from '@tricigo/ui/Skeleton';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { referralService, walletService } from '@tricigo/api';
-import { formatTriciCoinName, getErrorMessage, triggerHaptic } from '@tricigo/utils';
+import { cubaTimeZone, formatTriciCoinName, getErrorMessage, triggerHaptic } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -148,6 +148,8 @@ export default function ReferralScreen() {
                 day: 'numeric',
                 month: 'short',
                 year: 'numeric',
+                // The Cuba day, not the phone's (TG-102).
+                timeZone: cubaTimeZone(item.created_at),
               })}
               {' · '}
               {t('profile.referral_bonus', { amount: formatTriciCoinName(item.bonus_amount) })}
@@ -162,7 +164,7 @@ export default function ReferralScreen() {
     );
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchData(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />;
 
   return (
     <Screen bg="cuban" padded>
@@ -233,6 +235,7 @@ export default function ReferralScreen() {
                     onPress={handleApplyCode}
                     loading={submitting}
                     disabled={!inputCode.trim() || submitting}
+                    disabledReason={inputCode.trim() ? '' : t('profile.referral_code_missing')}
                     className="mt-2"
                   />
                 </Card>

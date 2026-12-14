@@ -3,6 +3,6 @@ import { useLocalSearchParams } from 'expo-router';
 import { DriverProfileScreen } from '@/components/DriverProfileScreen';
 
 export default function DriverProfilePage() {
-  const { userId } = useLocalSearchParams<{ userId: string }>();
-  return <DriverProfileScreen driverUserId={userId} />;
+  const { userId, rideId } = useLocalSearchParams<{ userId: string; rideId?: string }>();
+  return <DriverProfileScreen driverUserId={userId} rideId={rideId} />;
 }

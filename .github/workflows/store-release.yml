@@ -1,0 +1,267 @@
+# Publish the passenger and driver apps to Google Play and the App Store.
+#
+# Runs only by hand, from master or release/<version>. Builds come from EAS (a finished
+# production build of the same commit is reused), then the publish job waits for
+# Eduardo's approval in the `stores` environment, the only place the store keys live.
+# A pull_request run has GITHUB_REF refs/pull/N/merge, which the environment rejects.
+#
+# Modes: check (read the stores, write nothing), draft (leave everything loaded in both
+# consoles), review (send to review). Release notes: apps/<app>/store-metadata/es/release-notes.txt.
+# Setup and how to run it: docs/runbooks/store-release.md.
+
+name: Publish to the stores
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: 'Which app'
+        type: choice
+        options: [both, client, driver]
+        default: both
+      platform:
+        description: 'Which platform'
+        type: choice
+        options: [all, ios, android]
+        default: all
+      mode:
+        description: 'check = read only; draft = load everything without sending; review = send to review'
+        type: choice
+        options: [check, draft, review]
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Read the `stores` environment: its reviewers and the branches it accepts.
+      actions: read
+    outputs:
+      version: ${{ steps.pre.outputs.version }}
+      legs: ${{ steps.pre.outputs.legs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # A release branch must publish with the workflow and scripts that master has, so a
+      # branch that changed them (by mistake or not) stops here.
+      - name: Same workflow and scripts as master
+        run: |
+          git fetch --no-tags --depth=1 origin master
+          if ! git diff --quiet FETCH_HEAD -- .github/workflows/store-release.yml scripts/release; then
+            echo "::error::store-release.yml or scripts/release differ from master: merge master into this branch first"
+            git diff --stat FETCH_HEAD -- .github/workflows/store-release.yml scripts/release
+            exit 1
+          fi
+      - id: pre
+        name: Branch, stores environment, versions and release notes
+        env:
+          APP: ${{ inputs.app }}
+          PLATFORM: ${{ inputs.platform }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/preflight.mjs "$APP" "$PLATFORM"
+
+  build:
+    name: Build ${{ matrix.app }} ${{ matrix.platform }}
+    needs: preflight
+    if: inputs.mode != 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.preflight.outputs.legs) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@v4
+        with:
+          # 22, not 20: eas-cli 24.7.0 needs node >= 22 (see eas-build.yml).
+          node-version: 22
+          cache: pnpm
+      - name: Setup Expo & EAS
+        uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e # 8.2.1
+        with:
+          # Exact version, as in eas-build.yml and eas-update.yml. Bump it on purpose.
+          eas-version: 24.7.0
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: pnpm install --frozen-lockfile
+      - name: Reuse or build
+        working-directory: apps/${{ matrix.app }}
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          SHA: ${{ github.sha }}
+        run: |
+          eas build:list --platform "$PLATFORM" --status finished --git-commit-hash "$SHA" \
+            --app-version "$VERSION" --limit 10 --json --non-interactive > "$RUNNER_TEMP/builds.json"
+          set +e
+          node ../../scripts/release/lib/eas.mjs pick --platform "$PLATFORM" --version "$VERSION" --commit "$SHA" \
+            < "$RUNNER_TEMP/builds.json" > "$RUNNER_TEMP/build.json"
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            echo "Reusing EAS build $(node -p "require(process.env.RUNNER_TEMP + '/build.json').id")"
+          elif [ "$rc" -eq 3 ]; then
+            eas build --platform "$PLATFORM" --profile production --non-interactive --wait --json > "$RUNNER_TEMP/new.json"
+            node ../../scripts/release/lib/eas.mjs pick --platform "$PLATFORM" --version "$VERSION" --commit "$SHA" \
+              < "$RUNNER_TEMP/new.json" > "$RUNNER_TEMP/build.json"
+          else
+            exit "$rc"
+          fi
+          # The id and number only: the artifact URL downloads the binary, and this log is public.
+          node -e "const b = require(process.env.RUNNER_TEMP + '/build.json'); console.log('Build ' + b.id + ', ' + b.platform + ' ' + b.version + ' (' + b.buildNumber + ')')"
+
+  publish:
+    name: Publish ${{ matrix.app }} ${{ matrix.platform }}
+    needs: [preflight, build]
+    # Only when every build leg succeeded (the four binaries come from one commit), or in
+    # check mode, where the build job is skipped.
+    if: >-
+      always() && needs.preflight.result == 'success' &&
+      (needs.build.result == 'success' || (inputs.mode == 'check' && needs.build.result == 'skipped'))
+    runs-on: ubuntu-latest
+    environment: stores
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.preflight.outputs.legs) }}
+    env:
+      APP: ${{ matrix.app }}
+      PLATFORM: ${{ matrix.platform }}
+      MODE: ${{ inputs.mode }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      SHA: ${{ github.sha }}
+      NOTES: apps/${{ matrix.app }}/store-metadata/es/release-notes.txt
+    # This job holds the store keys, so it does not install the repository's dependencies, whose
+    # install scripts could rewrite scripts/release before the steps that get the keys. The build
+    # is found from a minimal EAS project folder. Only the iOS upload installs them, with
+    # --ignore-scripts, because `eas submit` reads the app's config (docs/runbooks/store-release.md).
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Setup Expo & EAS
+        if: inputs.mode != 'check'
+        uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e # 8.2.1
+        with:
+          eas-version: 24.7.0
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Find the build
+        id: build
+        if: inputs.mode != 'check'
+        run: |
+          node scripts/release/lib/eas.mjs project --app "$APP" --out "$RUNNER_TEMP/eas-project"
+          (cd "$RUNNER_TEMP/eas-project" && eas build:list --platform "$PLATFORM" --status finished \
+            --git-commit-hash "$SHA" --app-version "$VERSION" --limit 10 --json --non-interactive) > "$RUNNER_TEMP/builds.json"
+          node scripts/release/lib/eas.mjs pick --platform "$PLATFORM" --version "$VERSION" --commit "$SHA" \
+            < "$RUNNER_TEMP/builds.json" > "$RUNNER_TEMP/build.json" \
+            || { echo "::error::No finished EAS production build of $SHA for $PLATFORM $VERSION"; exit 1; }
+          node -e "
+            const b = require(process.env.RUNNER_TEMP + '/build.json');
+            console.log('::add-mask::' + b.archiveUrl);
+            console.log('Build ' + b.id + ', ' + b.platform + ' ' + b.version + ' (' + b.buildNumber + ')');
+            require('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'id=' + b.id + '\nnumber=' + b.buildNumber + '\nurl=' + b.archiveUrl + '\n');
+          "
+
+      - name: Setup pnpm (iOS upload only)
+        if: matrix.platform == 'ios' && inputs.mode != 'check'
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Upload to App Store Connect
+        if: matrix.platform == 'ios' && inputs.mode != 'check'
+        working-directory: apps/${{ matrix.app }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          BUILD_ID: ${{ steps.build.outputs.id }}
+          BUILD_NUMBER: ${{ steps.build.outputs.number }}
+        run: |
+          set +e
+          (cd ../.. && node scripts/release/app-store.mjs has-build --app "$APP" --version "$VERSION" --build-number "$BUILD_NUMBER")
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then exit 0; fi
+          if [ "$rc" -ne 3 ]; then exit "$rc"; fi
+          # `eas submit` reads the app's config, and the config plugins live in node_modules.
+          # Install scripts do not run, and the key file is written only after the install.
+          pnpm install --frozen-lockfile --ignore-scripts
+          umask 077
+          printf '%s' "$ASC_API_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+          # eas-cli 24.7.0 takes the App Store key for `submit` only from eas.json or from EAS
+          # (IosSubmitCommand.resolveAscApiKeySource), not from EXPO_ASC_* variables. This edits
+          # the runner's copy only; nothing is committed.
+          node -e "
+            const fs = require('fs');
+            const j = JSON.parse(fs.readFileSync('eas.json', 'utf8'));
+            Object.assign(j.submit.production.ios, {
+              ascApiKeyPath: process.env.RUNNER_TEMP + '/asc.p8',
+              ascApiKeyId: process.env.ASC_KEY_ID,
+              ascApiKeyIssuerId: process.env.ASC_ISSUER_ID,
+            });
+            fs.writeFileSync('eas.json', JSON.stringify(j, null, 2));
+          "
+          eas submit -p ios --profile production --id "$BUILD_ID" --non-interactive --no-auto-testflight-setup
+
+      - name: Delete the App Store key file
+        if: always() && matrix.platform == 'ios'
+        run: rm -f "$RUNNER_TEMP/asc.p8"
+
+      - name: App Store version, notes and review
+        if: matrix.platform == 'ios'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          BUILD_NUMBER: ${{ steps.build.outputs.number }}
+        run: >-
+          node scripts/release/app-store.mjs publish --app "$APP" --mode "$MODE" --version "$VERSION"
+          --build-number "$BUILD_NUMBER" --notes-file "$NOTES"
+
+      - name: Google Play upload, notes and review
+        if: matrix.platform == 'android'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          VERSION_CODE: ${{ steps.build.outputs.number }}
+          AAB_URL: ${{ steps.build.outputs.url }}
+        run: >-
+          node scripts/release/google-play.mjs --app "$APP" --mode "$MODE" --version "$VERSION"
+          --version-code "$VERSION_CODE" --aab-url "$AAB_URL" --notes-file "$NOTES"
+
+  summary:
+    name: Summary
+    needs: [preflight, publish]
+    if: always() && needs.preflight.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: What is left by hand
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          MODE: ${{ inputs.mode }}
+          RESULT: ${{ needs.publish.result }}
+        run: |
+          {
+            echo "## Store release $VERSION ($MODE): publish $RESULT"
+            echo
+            echo "Each publish job's summary has the store state. Left by hand:"
+            echo "- In draft mode, look at both consoles and send each app to review."
+            echo "- After both stores publish: raise client_latest_version and driver_latest_version (admin, Settings > Platform config)."
+            echo "- Then merge the version bump into master, so OTA updates target $VERSION."
+          } >> "$GITHUB_STEP_SUMMARY"
