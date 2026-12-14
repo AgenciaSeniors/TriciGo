@@ -810,7 +810,7 @@ export const rideService = {
     //     preserved without time penalising the slow option.
     // TG-106: a road route shorter than the straight line through its points
     // (~0 m when the router snaps both points onto one segment) is lifted to
-    // the straight-line estimate through the same points, stops included, and
+    // the straight line through the same points, stops included, and
     // keeps the larger duration (plausibleRoute, @tricigo/utils). The fare only
     // grows from such an answer, never shrinks. A plausible route is unchanged.
     const toGeo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng });

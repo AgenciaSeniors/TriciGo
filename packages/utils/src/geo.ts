@@ -162,20 +162,25 @@ export const ROUTE_SNAP_TOLERANCE_M = 100;
  * (a one-way street, swapped points) and answer ~0 m: "0.0 km · ~1 min" for a
  * trip that read "0.5 km" the other way round.
  *
- * Such an answer is lifted, never dropped: its distance becomes the
- * straight-line estimate through the same points (stops included), and its
- * duration the larger of the router's and the estimate's. Both only grow, so
- * a fare computed from the result is never lower than from the router's
- * answer. A plausible route comes back unchanged.
+ * Such an answer is lifted, never dropped: its distance becomes the straight
+ * line through the same points (stops included), and its duration the larger
+ * of the router's and the estimate for that distance. Both only grow, so a
+ * fare computed from the result is never lower than from the router's answer.
+ * The lift goes to the straight line itself and not to the 1.3x road estimate,
+ * so crossing the tolerance moves the distance by at most the tolerance: a
+ * real route 101 m short of the line is not quoted 30 % longer (zone review of
+ * #1462). A plausible route, or one through a point that is not a usable
+ * position (0,0, out of range, NaN), comes back unchanged.
  */
 export function plausibleRoute<R extends { distance_m: number; duration_s: number }>(
   route: R,
   points: { latitude: number; longitude: number }[],
 ): R & { lifted: boolean } {
+  if (points.some((p) => !usablePosition(p.latitude, p.longitude))) return { ...route, lifted: false };
   let lineM = 0;
   for (let i = 0; i < points.length - 1; i++) lineM += haversineDistance(points[i]!, points[i + 1]!);
   if (route.distance_m + ROUTE_SNAP_TOLERANCE_M >= lineM) return { ...route, lifted: false };
-  const distance_m = Math.max(route.distance_m, estimateRoadDistance(lineM));
+  const distance_m = Math.max(route.distance_m, lineM);
   const duration_s = Math.max(route.duration_s, estimateDuration(distance_m, 'auto_standard'));
   return { ...route, distance_m, duration_s, lifted: true };
 }

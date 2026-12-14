@@ -149,7 +149,8 @@ describe('rideService.getLocalFareEstimate', () => {
   });
 
   // TG-106: the router answered ~0 m for a trip that read 0.5 km the other way
-  // round ("0.0 km · ~1 min"). A route shorter than the straight line is dropped.
+  // round ("0.0 km · ~1 min"). A route shorter than the straight line is lifted
+  // to it (plausibleRoute), never taken as is.
   describe('a route shorter than the straight line', () => {
     // Own coordinates: rideService dedupes routes by their points for 20 s.
     const TRIP = { pickup_lat: 23.1401, pickup_lng: -82.3801, dropoff_lat: 23.1441, dropoff_lng: -82.3801 };
@@ -179,8 +180,10 @@ describe('rideService.getLocalFareEstimate', () => {
     it('never lowers the fare: the router duration is kept when it is longer', async () => {
       mockFetchRoute.mockImplementation(() => Promise.resolve({ coordinates: [], distance_m: 340, duration_s: 360 }));
       const estimate = await rideService.getLocalFareEstimate({ ...TRIP, dropoff_lng: -82.3803, service_type: 'triciclo_basico' });
-      // base 2000 + 0.34 km × 1000 + 6 min × 500: the fare on the router's answer.
-      expect(estimate.estimated_fare_cup).toBeGreaterThanOrEqual(5340);
+      // base 2000 + 0.34 km × 1000 + 6 min × 500 = 5340: the fare on the router's
+      // answer. The fare uses the lifted route (zone review of #1462): its 445 m
+      // put it at 2000 + 445 + 3000 = 5445 or more, so the fare rose.
+      expect(estimate.estimated_fare_cup).toBeGreaterThanOrEqual(5445);
       expect(estimate.estimated_distance_m).toBeGreaterThanOrEqual(STRAIGHT_M);
     });
 
@@ -3632,7 +3635,7 @@ describe('getLocalFareEstimate — a booking with stops is the direct fare + the
     const d = { latitude: NACIONAL.lat, longitude: NACIONAL.lng };
     const legsM = haversineDistance(p, s) + haversineDistance(s, d);
     expect(legsM).toBeGreaterThan(1100);
-    expect(withStop.estimated_distance_m).toBe(Math.round(legsM * 1.3));
+    expect(withStop.estimated_distance_m).toBe(Math.round(legsM));
     // The fare is the direct route's (4000 m, plausible) plus the server's surcharge.
     expect(withStop.estimated_fare_cup).toBe(direct.estimated_fare_cup + 1516);
   });
