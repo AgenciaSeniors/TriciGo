@@ -9,19 +9,22 @@
  * Visual contract — preserves the dominant pattern in those 22 files
  * verbatim (w-11 h-11 / rounded-xl / bg-neutral-100 / icon color
  * neutral-800) so the migration is zero-visual-change for the
- * vast majority of callers.
+ * vast majority of callers. On a dark page the button is navy with a
+ * cream arrow instead, like `<ScreenHeader>` (TG-101).
  *
  * `<ScreenHeader>` already lives in `@tricigo/ui` but uses a different
- * shape (rounded-full) + smaller touch target (w-10 h-10) suited for
+ * shape (rounded-full) + smaller button (a 40 pt circle) suited for
  * in-app screens (chat, etc.). `<ProfileScreenHeader>` is the profile
  * sub-screen variant; both coexist intentionally.
  */
 import React from 'react';
 import { View, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useColorScheme } from 'nativewind';
 import { Text } from './Text';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
+import { darkBackButton } from './headerColors';
 
 export interface ProfileScreenHeaderProps {
   title: string;
@@ -48,17 +51,19 @@ export function ProfileScreenHeader({
   className,
 }: ProfileScreenHeaderProps) {
   const { t } = useTranslation('common');
+  const { colorScheme } = useColorScheme();
+  const isDark = colorScheme === 'dark';
   return (
     <View className={`flex-row items-center mb-6 ${className ?? ''}`}>
       <Pressable
         onPress={onBack}
         hitSlop={8}
         className="mr-3 w-11 h-11 rounded-xl items-center justify-center"
-        style={{ backgroundColor: colors.neutral[100] }}
+        style={{ backgroundColor: isDark ? darkBackButton.face : colors.neutral[100] }}
         accessibilityRole="button"
         accessibilityLabel={backAccessibilityLabel ?? t('back', { defaultValue: 'Volver' })}
       >
-        <Ionicons name="arrow-back" size={20} color={colors.neutral[800]} />
+        <Ionicons name="arrow-back" size={20} color={isDark ? darkBackButton.icon : colors.neutral[800]} />
       </Pressable>
       <View className="flex-1">
         <Text variant="h3" color="primary">

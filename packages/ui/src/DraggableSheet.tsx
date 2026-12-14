@@ -8,6 +8,7 @@ import BottomSheetLib, {
   type BottomSheetBackdropProps,
   type BottomSheetFooterProps,
 } from '@gorhom/bottom-sheet';
+import { cubanDark } from '@tricigo/theme';
 import { onKeyboardShown, revealFocusedField, withFocusedField, type ShownKeyboard } from './useRevealFocusedField';
 
 /** Left free under a field of the sheet: the button that sends it (the delivery code's "Validar código"). */
@@ -115,7 +116,8 @@ export function DraggableSheet({
   const bottomPad = bottomSafeArea ? insets.bottom : 0;
 
   const isDark = theme === 'dark';
-  const sheetColor = isDark ? '#141418' : '#FFFFFF';
+  // Dark: the brand's navy page color (cubanDark, TG-101), also under the footer.
+  const sheetColor = isDark ? cubanDark.bg.paper : '#FFFFFF';
   const withFooter = hasContent(footer);
   const [footerHeight, setFooterHeight] = useState(0);
   // The footer covers the bottom of the sheet (safe area included): the content
@@ -126,13 +128,17 @@ export function DraggableSheet({
     [footer, sheetColor, bottomPad],
   );
 
+  // Dark: the brand's navy page color and its opaque border (cubanDark, TG-101).
+  // Paper, not elev1: it is darker than the #141418 it replaces, so the trip
+  // texts on it gain contrast (the map tertiary text #6B7F8F goes from 4.42 to
+  // 4.64:1; on elev1 it would drop to 4.29:1), and the cards on it stand out.
   const backgroundStyle = useMemo(
     () => ({
       backgroundColor: sheetColor,
       borderTopLeftRadius: 20,
       borderTopRightRadius: 20,
       ...(isDark
-        ? { borderColor: 'rgba(255,255,255,0.08)', borderWidth: StyleSheet.hairlineWidth }
+        ? { borderColor: cubanDark.border, borderWidth: StyleSheet.hairlineWidth }
         : { shadowColor: '#000', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.08, shadowRadius: 12, elevation: 8 }),
     }),
     [isDark, sheetColor],
@@ -201,8 +207,8 @@ export function DraggableSheet({
         style={[
           styles.webSheet,
           {
-            backgroundColor: isDark ? '#141418' : '#FFFFFF',
-            borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0',
+            backgroundColor: isDark ? cubanDark.bg.paper : '#FFFFFF',
+            borderColor: isDark ? cubanDark.border : '#E2E8F0',
           },
           style,
         ]}
