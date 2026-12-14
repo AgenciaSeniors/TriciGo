@@ -110,7 +110,7 @@ export default function NotificationsScreen() {
     // The badge is optional: a failed or slow count must not hide a received page.
     const request = startUnreadCountRequest();
     void notificationService.getUnreadSnapshot(user.id)
-      .then(({ count, ids }) => setUnreadCount(count, request, ids))
+      .then((snapshot) => setUnreadCount(snapshot.count, request, snapshot))
       .catch((err) => console.warn('Error fetching unread count:', err));
     try {
       const offset = reset ? 0 : notifications.length;

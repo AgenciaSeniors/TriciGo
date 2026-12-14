@@ -7,6 +7,20 @@ import { startUnreadCountRequest, useNotificationStore } from '@/stores/notifica
 const RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000, 30_000];
 
 /**
+ * Whether the total applied already has this notification: its id came with the count or was added
+ * since, or the count had more unread than ids and this one is no newer than the oldest of them
+ * (TG-116 review v6, R1). A time that does not read says no: the next count fixes the total.
+ */
+function alreadyCounted(notification: AppNotification): boolean {
+  const { unreadCountedIds, unreadCountedBefore } = useNotificationStore.getState();
+  if (unreadCountedIds.includes(notification.id)) return true;
+  if (!unreadCountedBefore || !notification.created_at) return false;
+  const createdAt = Date.parse(notification.created_at);
+  const edge = Date.parse(unreadCountedBefore);
+  return Number.isFinite(createdAt) && Number.isFinite(edge) && createdAt <= edge;
+}
+
+/**
  * Keep the home bell current without letting late responses overwrite newer totals.
  *
  * A notification that arrives shows on the bell at once (once per id, so a repeated delivery does
@@ -35,10 +49,10 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
       const mine = ++latestCount;
       const request = startUnreadCountRequest();
       try {
-        const { count, ids } = await notificationService.getUnreadSnapshot(userId);
+        const snapshot = await notificationService.getUnreadSnapshot(userId);
         if (cancelled) return;
         failures = 0;
-        setUnreadCount(count, request, ids);
+        setUnreadCount(snapshot.count, request, snapshot);
       } catch (err) {
         console.warn('[Notif] Failed to load unread count:', err);
         // Only the newest count retries: an older one failing after it started says nothing new.
@@ -57,9 +71,9 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
       (notification: AppNotification | undefined) => {
         if (cancelled) return;
         const id = notification?.id;
-        if (id) {
-          // Repeated, or late after a count that already had it (review v5, R1): the total has it.
-          if (counted.has(id) || useNotificationStore.getState().unreadCountedIds.includes(id)) return;
+        if (notification && id) {
+          // Repeated, or late after a count that already had it (reviews v5 and v6, R1): the total has it.
+          if (counted.has(id) || alreadyCounted(notification)) return;
           counted.add(id);
         }
         if (notification?.read !== true) incrementUnread(id);

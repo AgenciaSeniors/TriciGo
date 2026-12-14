@@ -6,7 +6,7 @@ import { installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useNotificationStore } from '@/stores/notification.store';
-import { isUnreadCount, unreadCountResponse as countResponse } from './unreadCountFake';
+import { isUnreadCount, sampledAt, unreadCountResponse as countResponse } from './unreadCountFake';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 function HomeBell() {
@@ -138,5 +138,27 @@ describe('a notification that arrives while the count fails (TG-116 review v4, R
     await flush();
     expect(useNotificationStore.getState().unreadCount).toBe(2);
     expect(getButton('Notificaciones, 2').textContent).toBe('2');
+  });
+
+  it('with more unread than the count brings ids, a late delivery of one left out adds nothing (review v6, R1)', async () => {
+    // 51 unread; the count brings the newest 50, so n51 is in the total but not among the ids.
+    const sample = Array.from({ length: 50 }, (_, index) => `n${index + 1}`);
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(51, sample)
+      : new Response(JSON.stringify({ message: 'Count unavailable' }), { status: 503 })));
+    await waitFor(() => expect(getButton('Notificaciones, 51').textContent).toBe('51'), 2000);
+
+    // n51 is a minute older than the oldest id brought; its delivery comes after the count.
+    await home.deliver({ id: 'n51', read: false, created_at: sampledAt(50) });
+    await flush();
+    expect(useNotificationStore.getState().unreadCount).toBe(51);
+    expect(getButton('Notificaciones, 51').textContent).toBe('51');
+
+    // One created after the count still shows at once, with its count failing.
+    await home.deliver({ id: 'n52', read: false, created_at: new Date(Date.parse(sampledAt(0)) + 60_000).toISOString() });
+    await waitFor(() => expect(home.heads()).toBe(2), 2000);
+    await flush();
+    expect(useNotificationStore.getState().unreadCount).toBe(52);
+    expect(getButton('Notificaciones, 52').textContent).toBe('52');
   });
 });
