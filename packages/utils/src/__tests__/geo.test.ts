@@ -2,6 +2,8 @@ import { pinConfidence } from '../mapPicker';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   haversineDistance,
+  plausibleRoute,
+  ROUTE_SNAP_TOLERANCE_M,
   estimateRoadDistance,
   estimateDuration,
   calculateTripDuration,
@@ -1544,5 +1546,52 @@ describe('bareStreetName — a street with no corner is an unfinished address', 
     expect(bareStreetName('')).toBeNull();
     expect(bareStreetName('   ')).toBeNull();
     expect(bareStreetName(', Vedado')).toBeNull();
+  });
+});
+
+// TG-106: a road route shorter than the straight line through its points is
+// lifted to that line, never further (zone review of #1462).
+describe('plausibleRoute', () => {
+  const A = { latitude: 23.1401, longitude: -82.3801 };
+  const B = { latitude: 23.1851, longitude: -82.3801 }; // ~5 km north of A
+  const line = haversineDistance(A, B);
+
+  it('keeps a route that is not shorter than the line by more than the tolerance', () => {
+    const route = { distance_m: line - ROUTE_SNAP_TOLERANCE_M + 1, duration_s: 600 };
+    expect(plausibleRoute(route, [A, B])).toEqual({ ...route, lifted: false });
+  });
+
+  it('lifts a ~0 m answer to the straight line, with a duration for that distance', () => {
+    const out = plausibleRoute({ distance_m: 3, duration_s: 1 }, [A, B]);
+    expect(out.lifted).toBe(true);
+    expect(out.distance_m).toBeCloseTo(line, 6);
+    expect(out.duration_s).toBe(estimateDuration(line, 'auto_standard'));
+  });
+
+  it('moves the distance by at most the tolerance when it crosses it', () => {
+    const kept = plausibleRoute({ distance_m: line - ROUTE_SNAP_TOLERANCE_M, duration_s: 600 }, [A, B]);
+    const lifted = plausibleRoute({ distance_m: line - ROUTE_SNAP_TOLERANCE_M - 1, duration_s: 600 }, [A, B]);
+    expect(kept.lifted).toBe(false);
+    expect(lifted.lifted).toBe(true);
+    expect(lifted.distance_m - kept.distance_m).toBeLessThanOrEqual(ROUTE_SNAP_TOLERANCE_M);
+  });
+
+  it('never shortens the duration the router gave', () => {
+    const out = plausibleRoute({ distance_m: 3, duration_s: 99_999 }, [A, B]);
+    expect(out.duration_s).toBe(99_999);
+  });
+
+  it('measures the line through every stop', () => {
+    const stop = { latitude: 23.1626, longitude: -82.3501 };
+    const legs = haversineDistance(A, stop) + haversineDistance(stop, B);
+    const out = plausibleRoute({ distance_m: line, duration_s: 600 }, [A, stop, B]);
+    expect(out.lifted).toBe(true);
+    expect(out.distance_m).toBeCloseTo(legs, 6);
+  });
+
+  it('leaves the route alone when a point is not a usable position', () => {
+    const route = { distance_m: 3, duration_s: 1 };
+    expect(plausibleRoute(route, [{ latitude: 0, longitude: 0 }, B])).toEqual({ ...route, lifted: false });
+    expect(plausibleRoute(route, [A, { latitude: Number.NaN, longitude: -82.38 }])).toEqual({ ...route, lifted: false });
   });
 });

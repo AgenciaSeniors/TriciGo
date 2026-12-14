@@ -8,7 +8,7 @@ import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, completeAddress, reverseGeocodeStructured, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
+import { formatTRC, formatTRCasUSD, formatCUP, fetchMultiStopRoute, serviceTypeToVehicleType, fetchETAsToPickup, enrichWithCrossStreets, adjustETAForVehicle, RIDE_CONFIG, haversineDistance, plausibleRoute, getErrorMessage, trimNotes, discountBaseCup, isSignupPromoCode, signupPromoAction, signupPromoPrefill, deliveryVehicleOptions, deliveryFormProblems, deliveryAmount, isValidRecipientPhone, normalizeRecipientPhone, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, completeAddress, reverseGeocodeStructured, usableStoredAddress, estimateForRideMode } from '@tricigo/utils';
 import type { DeliveryFormProblem, LocationPreset, VehicleCargoCapabilities } from '@tricigo/utils';
 import { rideService, nearbyService, customerService, corporateService, walletService, deliveryService, motoDeportivaService, useFeatureFlag, type SignupPromotion } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug, PaymentMethod, NearbyVehicle, VehicleType, CorporateAccount, PackageCategory, RidePreferences } from '@tricigo/types';
@@ -611,7 +611,9 @@ export default function BookPage() {
       .then((result) => {
         if (!current || !result) return;
         setRouteCoords(result.coordinates);
-        setRouteInfo({ distance_m: result.distance_m, duration_s: result.duration_s });
+        // TG-106: the fare's rule (plausibleRoute), so the summary never reads "0.0 km".
+        const shown = plausibleRoute(result, [pickup, ...waypoints, dropoff]);
+        setRouteInfo({ distance_m: shown.distance_m, duration_s: shown.duration_s });
       })
       .catch(() => { /* the map draws straight lines */ })
       .finally(() => { if (current) setRouteLoading(false); });

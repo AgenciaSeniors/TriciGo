@@ -14,7 +14,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
+import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -845,7 +845,9 @@ function WebHomeScreen() {
         );
         if (!cancelled && result) {
           setRouteCoords(result.coordinates);
-          setRouteInfo({ distance_m: result.distance_m, duration_s: result.duration_s });
+          // TG-106: the fare's rule (plausibleRoute), so the summary never reads "0.0 km".
+          const shown = plausibleRoute(result, [pickup, dropoff]);
+          setRouteInfo({ distance_m: shown.distance_m, duration_s: shown.duration_s });
         }
       } catch { /* ignore */ }
     })();
@@ -3637,7 +3639,7 @@ function SelectingView({ openPicker }: {
       .map((w) => ({ latitude: w.location.latitude, longitude: w.location.longitude })),
     [draft.waypoints],
   );
-  const { coordinates: routeCoordinates, distanceM: routeDistanceM, durationS: routeDurationS } = useRoutePolyline(draft.pickup?.location, draft.dropoff?.location, waypointPoints);
+  const { coordinates: routeCoordinates } = useRoutePolyline(draft.pickup?.location, draft.dropoff?.location, waypointPoints);
   // ── Which vehicles can actually carry this package ──
   // Dispatch filters cargo offers fail-closed on accepts_cargo, weight and
   // category (00326 wired up by 00512). A rider who picks a vehicle that
@@ -4503,17 +4505,22 @@ function SelectingView({ openPicker }: {
           per-route surcharge. BUG-221: also was using routeDurationS (OSRM
           default ~40 km/h ≈ 15 min for 9.9 km) which never matched any
           card below (triciclo 64, moto 25, auto 30, confort 28). Now uses
-          the SELECTED service's estimated_duration_s, falling back to
-          routeDurationS only if no estimate is available yet. */}
+          the SELECTED service's estimated_duration_s (and, since TG-106, its
+          estimated_distance_m too). */}
       {/* `> 0` twice over: a 0-metre route (dropoff == pickup) deserves no
           pill, and a bare numeric 0 in a JSX `&&` chain renders as a text
           node — a LogBox toast in dev, an Invariant CRASH in release. */}
       {/* TG-83: not for a trip that is too short to price ("0.0 km · ~1 min"); the sheet says why. */}
-      {!searchingField && !tooClose && (routeDistanceM ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) > 0 && (
+      {/* TG-106 (cross-review TG106-01): distance and time both come from the
+          quote of the current trip. The map's route is asked for apart and
+          keeps the previous trip's answer while it loads, so after swapping
+          the points it could read another distance than the quote. No quote
+          for this trip yet, no pill: the store drops another trip's prices. */}
+      {!searchingField && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0 && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
         <View style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
-            {((routeDistanceM ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) / 60)} min
+            {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>
         </View>
       )}

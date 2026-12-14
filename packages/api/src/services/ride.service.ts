@@ -36,6 +36,7 @@ import type { PackageCategory, PaymentMethod, RideStatus, ServiceTypeSlug, Vehic
 import {
   cubaTimeZone,
   haversineDistance,
+  plausibleRoute,
   estimateRoadDistance,
   estimateDuration,
   adjustRouteDuration,
@@ -807,11 +808,22 @@ export const rideService = {
     //     blows up the fare. Rates per service still differ (triciclo has
     //     lower per_km/per_min than auto), so the relative ordering is
     //     preserved without time penalising the slow option.
+    // TG-106: a road route shorter than the straight line through its points
+    // (~0 m when the router snaps both points onto one segment) is lifted to
+    // the straight line through the same points, stops included, and
+    // keeps the larger duration (plausibleRoute, @tricigo/utils). The fare only
+    // grows from such an answer, never shrinks. A plausible route is unchanged.
+    const toGeo = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng });
+    const route = routeResult ? plausibleRoute(routeResult, allRoutePoints.map(toGeo)) : null;
+    const directRoute = directRouteResult
+      ? plausibleRoute(directRouteResult, [toGeo(allRoutePoints[0]!), toGeo(allRoutePoints[allRoutePoints.length - 1]!)])
+      : null;
+
     let roadDistance: number;
     let displayDuration: number;
-    if (routeResult) {
-      roadDistance = routeResult.distance_m;
-      displayDuration = calculateTripDuration(routeResult.distance_m, params.service_type);
+    if (route) {
+      roadDistance = route.distance_m;
+      displayDuration = calculateTripDuration(route.distance_m, params.service_type);
     } else {
       const straightLine = haversineDistance(pickup, dropoff);
       roadDistance = estimateRoadDistance(straightLine);
@@ -819,7 +831,7 @@ export const rideService = {
     }
 
     // The fare's route: the direct one when there are stops (00633).
-    const fareRoute = hasStops ? directRouteResult : routeResult;
+    const fareRoute = hasStops ? directRoute : route;
     let fareDistance: number;
     let fareDuration: number;
     if (fareRoute) {

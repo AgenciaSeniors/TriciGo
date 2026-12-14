@@ -148,6 +148,52 @@ describe('rideService.getLocalFareEstimate', () => {
     expect(estimate.estimated_fare_cup).toBeGreaterThanOrEqual(TRICICLO_CONFIG.min_fare_cup);
   });
 
+  // TG-106: the router answered ~0 m for a trip that read 0.5 km the other way
+  // round ("0.0 km · ~1 min"). A route shorter than the straight line is lifted
+  // to it (plausibleRoute), never taken as is.
+  describe('a route shorter than the straight line', () => {
+    // Own coordinates: rideService dedupes routes by their points for 20 s.
+    const TRIP = { pickup_lat: 23.1401, pickup_lng: -82.3801, dropoff_lat: 23.1441, dropoff_lng: -82.3801 };
+    const STRAIGHT_M = 445; // ~0.004° of latitude
+
+    let actual: unknown;
+    beforeEach(() => {
+      const chain = createMockQueryChain();
+      chain.single.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
+      chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+      mockFrom.mockImplementation(() => chain);
+      actual = mockFetchRoute.getMockImplementation();
+    });
+    afterEach(() => {
+      mockFetchRoute.mockImplementation(actual as never);
+    });
+
+    it('is not taken: the distance is the straight-line estimate', async () => {
+      mockFetchRoute.mockImplementation(() => Promise.resolve({ coordinates: [], distance_m: 3, duration_s: 1 }));
+      const estimate = await rideService.getLocalFareEstimate({ ...TRIP, service_type: 'triciclo_basico' });
+      expect(estimate.estimated_distance_m).toBeGreaterThanOrEqual(STRAIGHT_M);
+      expect(estimate.estimated_duration_s).toBeGreaterThan(60);
+    });
+
+    // Cross-review TG106-02: dropping the route also dropped its duration, and
+    // the per-minute part of the fare fell (5340 → 3687 CUP for 340 m / 360 s).
+    it('never lowers the fare: the router duration is kept when it is longer', async () => {
+      mockFetchRoute.mockImplementation(() => Promise.resolve({ coordinates: [], distance_m: 340, duration_s: 360 }));
+      const estimate = await rideService.getLocalFareEstimate({ ...TRIP, dropoff_lng: -82.3803, service_type: 'triciclo_basico' });
+      // base 2000 + 0.34 km × 1000 + 6 min × 500 = 5340: the fare on the router's
+      // answer. The fare uses the lifted route (zone review of #1462): its 445 m
+      // put it at 2000 + 445 + 3000 = 5445 or more, so the fare rose.
+      expect(estimate.estimated_fare_cup).toBeGreaterThanOrEqual(5445);
+      expect(estimate.estimated_distance_m).toBeGreaterThanOrEqual(STRAIGHT_M);
+    });
+
+    it('a real route, even a bit shorter than the line, is kept', async () => {
+      mockFetchRoute.mockImplementation(() => Promise.resolve({ coordinates: [], distance_m: 400, duration_s: 90 }));
+      const estimate = await rideService.getLocalFareEstimate({ ...TRIP, dropoff_lng: -82.3802, service_type: 'triciclo_basico' });
+      expect(estimate.estimated_distance_m).toBe(400);
+    });
+  });
+
   describe('moto_deportiva', () => {
     const TRIP = {
       pickup_lat: 23.1352,
@@ -3570,6 +3616,28 @@ describe('getLocalFareEstimate — a booking with stops is the direct fare + the
       p_stops: [{ lat: PLAZA.lat, lng: PLAZA.lng }],
       p_surge: 1,
     });
+  });
+
+  // Cross-review TG106-03: a route through the stop shorter than its straight
+  // legs was replaced by the direct straight line, losing the stop.
+  it('a route through the stops that is too short is lifted with the stops, and the fare stays the direct one', async () => {
+    mockRpc.mockImplementation((fn: string) =>
+      Promise.resolve(fn === 'preview_stops_surcharge' ? { data: 1516, error: null } : { data: null, error: null }),
+    );
+    // Its own stop: routes are deduped by their points for 20 s.
+    const STOP = { lat: PLAZA.lat + 0.002, lng: PLAZA.lng };
+    mockFetchMultiStopRoute.mockImplementation(() => Promise.resolve({ distance_m: 1000, duration_s: 300 }));
+    const direct = await rideService.getLocalFareEstimate(base);
+    const withStop = await rideService.getLocalFareEstimate({ ...base, waypoints: [STOP] });
+
+    const p = { latitude: CAPITOLIO.lat, longitude: CAPITOLIO.lng };
+    const s = { latitude: STOP.lat, longitude: STOP.lng };
+    const d = { latitude: NACIONAL.lat, longitude: NACIONAL.lng };
+    const legsM = haversineDistance(p, s) + haversineDistance(s, d);
+    expect(legsM).toBeGreaterThan(1100);
+    expect(withStop.estimated_distance_m).toBe(Math.round(legsM));
+    // The fare is the direct route's (4000 m, plausible) plus the server's surcharge.
+    expect(withStop.estimated_fare_cup).toBe(direct.estimated_fare_cup + 1516);
   });
 
   it("falls back to the same formula on the device while 00633 is not applied", async () => {
