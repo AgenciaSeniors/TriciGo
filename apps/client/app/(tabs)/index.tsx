@@ -1252,6 +1252,24 @@ function WebHomeScreen() {
     setRequestSuccess(false);
   };
 
+  // A cancel answered "already closed" may hide a ride that completed: it goes to the rides to rate,
+  // the other ride stays, and a failed read keeps the ride on screen (TG-10 review v7, B2).
+  const settleClosedWebRide = async (rideId: string): Promise<'completed' | 'closed' | 'unknown'> => {
+    const final = await rideService.getRideWithDriver(rideId).catch(() => undefined);
+    if (useAuthStore.getState().user?.id !== user?.id || final === undefined) return 'unknown';
+    if (final?.status !== 'completed') return 'closed';
+    const state = useRideStore.getState();
+    const active = { ...state.activeRidesById };
+    delete active[rideId];
+    state.replaceActiveRides(active);
+    state.queueRideReview(final);
+    if (state.selectedRideId === rideId) {
+      state.updateRideFromRealtime(final);
+      state.setRideWithDriver(final);
+    }
+    return 'completed';
+  };
+
   // Moto Deportiva fallback: cancel (free while searching) and go back to the
   // selection with the same trip and the regular moto preselected.
   const handleCancelWebSearch = async () => {
@@ -1275,6 +1293,12 @@ function WebHomeScreen() {
         setError(t('home.web_cancel_failed'));
         return;
       }
+      const settled = await settleClosedWebRide(id);
+      if (settled === 'unknown') {
+        if (useAuthStore.getState().user?.id === user?.id) setError(t('home.web_cancel_failed'));
+        return;
+      }
+      if (settled === 'completed') return;
     }
     if (useAuthStore.getState().user?.id !== user?.id) return;
     const store = useRideStore.getState();
@@ -1304,6 +1328,17 @@ function WebHomeScreen() {
           }),
         );
         return;
+      }
+      // With several rides, one that completed goes to its rating instead (TG-10 review v7, B2).
+      if ((trackingSlots || guestRidesEnabled) && rideId) {
+        const settled = await settleClosedWebRide(rideId);
+        if (settled === 'unknown') {
+          window.alert(t('home.web_cancel_failed', {
+            defaultValue: 'No se pudo cancelar el viaje. Verifica tu conexión e intenta de nuevo.',
+          }));
+          return;
+        }
+        if (settled === 'completed') return;
       }
     }
     const store = useRideStore.getState();
@@ -1374,6 +1409,18 @@ function WebHomeScreen() {
     return () => clearInterval(heartbeat);
   }, [flowStep, activeRideId, trackingSlots]);
 
+  // The rating needs the driver of the finished ride on screen (TG-10 review v7, B1).
+  useEffect(() => {
+    if (flowStep !== 'completed' || !(trackingSlots || guestRidesEnabled) || !activeRideId) return;
+    const { activeRide: shown, rideWithDriver: loaded } = useRideStore.getState();
+    if (!shown?.driver_id || loaded?.id === shown.id) return;
+    let live = true;
+    void rideService.getRideWithDriver(shown.id).then((detail) => {
+      if (live && detail) useRideStore.getState().setRideWithDriver(detail);
+    }).catch(() => { /* the ride watcher retries */ });
+    return () => { live = false; };
+  }, [flowStep, activeRideId, trackingSlots, guestRidesEnabled]);
+
   // Reset requestSuccess when ride completes or is canceled
   useEffect(() => {
     if (requestSuccess && (flowStep === 'completed' || flowStep === 'idle' || ((trackingSlots || guestRidesEnabled) && flowStep === 'selecting'))) {
@@ -1381,8 +1428,16 @@ function WebHomeScreen() {
     }
   }, [flowStep, requestSuccess, guestRidesEnabled, trackingSlots]);
 
-  // Show completed view (rating)
+  // Show completed view (rating). With several rides a finished one is rated here, on the same
+  // screen as on the phone, for the ride chosen (TG-10 review v7, B1).
   if (flowStep === 'completed') {
+    if (trackingSlots || guestRidesEnabled) {
+      return (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
+          <RideCompleteView key={activeRideId ?? undefined} />
+        </ScrollView>
+      );
+    }
     return <WebActiveRideView key={activeRideId} onReset={handleReset} />;
   }
 

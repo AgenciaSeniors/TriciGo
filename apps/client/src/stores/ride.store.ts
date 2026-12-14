@@ -418,6 +418,11 @@ export const useRideStore = create<RideState>((set, get) => {
     delete reviews[rideId];
     delete reminders[rideId];
     set({ pendingReviewsById: reviews, guestRatingReminders: reminders });
+    // The one-ride restore reads this key: a closed rating must not come back on the next start,
+    // and another ride's saved rating stays (TG-10 review v7, R1).
+    void AsyncStorage.getItem('@tricigo/pending_review_ride_id').then((saved) => {
+      if (saved === rideId) return AsyncStorage.removeItem('@tricigo/pending_review_ride_id');
+    }).catch(() => {});
   },
 
   dismissRide: (rideId) => {

@@ -1,5 +1,5 @@
 // ============================================================
-// Expo Web home with two rides (TG-10 review v6, B1 and B2).
+// Expo Web home with two rides (TG-10 review v6, B1 and B2; review v7, B1, B2 and R1).
 //
 // With guest rides on, the form can hold a booking while another ride searches,
 // and a booking whose answer was lost comes back as the ride the server kept.
@@ -14,7 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
-import { getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import type { Ride } from '@tricigo/types';
 
@@ -42,6 +42,27 @@ const CONFIG = {
   per_minute_rate_cup: 10, min_fare_cup: 1250, max_passengers: 4,
 };
 const REQUEST = /^Solicitar .+ · /;
+const DRIVER_PROFILE = '77777777-7777-4777-8777-777777777777';
+const DRIVER_USER = '88888888-8888-4888-8888-888888888888';
+
+function ride(id: string, status: string, dropoff: string, extra: Record<string, unknown> = {}): Ride {
+  return {
+    id, customer_id: RIDER.id, status, service_type: 'triciclo_basico', payment_method: 'cash',
+    ride_mode: 'passenger', pickup_address: 'Parque Central, Habana Vieja', dropoff_address: dropoff,
+    pickup_location: { latitude: 23.1371, longitude: -82.3586 },
+    dropoff_location: { latitude: 23.1426, longitude: -82.381 },
+    estimated_fare_cup: 1250, estimated_distance_m: 2500, estimated_duration_s: 600,
+    created_at: new Date(Date.now() - 900_000).toISOString(), updated_at: new Date().toISOString(),
+    ...extra,
+  } as Ride;
+}
+
+/** The driver of a finished ride, as the rider's reads return it. */
+function serveDriver() {
+  backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () => json([
+    { user_id: DRIVER_USER, rating_avg: 4.8, total_rides_completed: 12 },
+  ]));
+}
 const phone = Platform.OS;
 let backend: FakeSupabase;
 
@@ -168,4 +189,104 @@ describe('Expo Web home with two rides (TG-10)', () => {
     await waitFor(() => expect(useRideStore.getState().flowStep).toBe('searching'), 15000);
     expect(useRideStore.getState().bookingStep).toBeNull();
   }, 30000);
+
+  it('a finished ride chosen among the rides opens its rating, sends it for that ride and keeps the other (review v7, B1)', async () => {
+    const searching = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar');
+    const done = ride('66666666-6666-4666-8666-666666666666', 'completed', 'Hotel Nacional', {
+      driver_id: DRIVER_PROFILE, final_fare_cup: 1250, completed_at: new Date().toISOString(),
+    });
+    backend.onPath('/rest/v1/rides', (req) => req.path.includes(`id=eq.${done.id}`)
+      ? restRowsResponse(req, [{ ...done, pickup_lat: 23.1371, pickup_lng: -82.3586, dropoff_lat: 23.1426, dropoff_lng: -82.381 }])
+      : emptyRestResponse(req));
+    serveDriver();
+    const reviews: Record<string, unknown>[] = [];
+    backend.onPath('/rest/v1/reviews', (req) => {
+      if (req.method !== 'POST') return emptyRestResponse(req);
+      reviews.push(req.body as Record<string, unknown>);
+      return json({ ...(req.body as object), id: '99999999-9999-4999-8999-999999999999' }, { status: 201 });
+    });
+    useRideStore.setState({ activeRidesById: { [searching.id]: searching }, pendingReviewsById: { [done.id]: done } });
+    useRideStore.getState().setActiveRide(searching);
+    useRideStore.getState().setFlowStep('searching');
+
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton(/Calificar el viaje/)));
+
+    // The rating of the finished ride is on screen, not the trip in progress.
+    const fiveStars = await waitFor(() => {
+      const star = document.querySelector<HTMLElement>('[role="radio"][aria-label="5 estrellas"]');
+      expect(star).not.toBeNull();
+      return star!;
+    }, 15000);
+    expect(screenText()).not.toContain('Tu conductor está en camino');
+    await press(fiveStars);
+    await press(await waitFor(() => getButton('Enviar calificación')));
+
+    await waitFor(() => expect(reviews).toHaveLength(1), 15000);
+    expect(reviews[0]).toMatchObject({ ride_id: done.id, reviewee_id: DRIVER_USER, rating: 5 });
+    await waitFor(() => expect(useRideStore.getState().pendingReviewsById[done.id]).toBeUndefined(), 15000);
+    // The other ride goes on searching.
+    expect(useRideStore.getState().activeRidesById[searching.id]).toBeDefined();
+  }, 30000);
+
+  it('a cancel answered "already closed" for a ride that completed sends it to the ratings and keeps the other (review v7, B2)', async () => {
+    const shown = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar');
+    const other = ride('44444444-4444-4444-8444-444444444444', 'searching', 'Destino invitado', { requester_rides_along: false });
+    // The server finished the ride on screen while this tab still showed it searching.
+    const finished = { ...shown, status: 'completed', driver_id: DRIVER_PROFILE, final_fare_cup: 1250,
+      completed_at: new Date().toISOString(), updated_at: new Date(Date.now() + 60_000).toISOString(), pickup_lat: 23.1371, pickup_lng: -82.3586, dropoff_lat: 23.1426, dropoff_lng: -82.381 };
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ error: 'ride_already_closed', status: 'completed' }));
+    backend.onPath('/rest/v1/rides', (req) => req.path.includes(`id=eq.${shown.id}`)
+      ? restRowsResponse(req, [finished]) : emptyRestResponse(req));
+    serveDriver();
+    useRideStore.setState({ activeRidesById: { [shown.id]: shown, [other.id]: other } });
+    useRideStore.getState().setActiveRide(shown);
+    useRideStore.getState().setFlowStep('searching');
+
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton(/Cancelar búsqueda/), 15000));
+
+    await waitFor(() => expect(useRideStore.getState().pendingReviewsById[shown.id]).toBeDefined(), 15000);
+    expect(useRideStore.getState().pendingReviewsById[shown.id]?.status).toBe('completed');
+    expect(useRideStore.getState().activeRidesById[shown.id]).toBeUndefined();
+    expect(useRideStore.getState().flowStep).toBe('completed');
+    expect(useRideStore.getState().activeRidesById[other.id]).toBeDefined();
+    expect(backend.requests.some((r) => r.path.includes(`id=eq.${shown.id}`))).toBe(true);
+  }, 30000);
+
+  it('a failed read after "already closed" keeps the ride on screen (review v7, B2)', async () => {
+    const shown = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar');
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ error: 'ride_already_closed', status: 'completed' }));
+    backend.onPath('/rest/v1/rides', () => { throw new TypeError('Network request failed'); });
+    useRideStore.setState({ activeRidesById: { [shown.id]: shown } });
+    useRideStore.getState().setActiveRide(shown);
+    useRideStore.getState().setFlowStep('searching');
+
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton(/Cancelar búsqueda/), 15000));
+
+    await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/rides'))).toBe(true), 15000);
+    await flush();
+    // Nothing is known about how it closed: the ride stays where it was, searching on screen.
+    expect(screenText()).toContain('Playa Santa María del Mar');
+    expect(useRideStore.getState().flowStep).toBe('searching');
+    expect(useRideStore.getState().activeRidesById[shown.id]).toBeDefined();
+    expect(useRideStore.getState().pendingReviewsById[shown.id]).toBeUndefined();
+  }, 30000);
+
+  it('a rating closed without sending it does not come back on the next start, and another saved one stays (review v7, R1)', async () => {
+    const done = ride('66666666-6666-4666-8666-666666666666', 'completed', 'Hotel Nacional');
+    const kept = ride('33333333-3333-4333-8333-333333333333', 'completed', 'Malecón');
+    useRideStore.getState().queueRideReview(done);
+    await AsyncStorage.setItem('@tricigo/pending_review_ride_id', done.id);
+    await act(async () => { useRideStore.getState().dismissRide(done.id); });
+    await flush();
+    expect(await AsyncStorage.getItem('@tricigo/pending_review_ride_id')).toBeNull();
+
+    useRideStore.getState().queueRideReview(done);
+    await AsyncStorage.setItem('@tricigo/pending_review_ride_id', kept.id);
+    await act(async () => { useRideStore.getState().dismissRide(done.id); });
+    await flush();
+    expect(await AsyncStorage.getItem('@tricigo/pending_review_ride_id')).toBe(kept.id);
+  });
 });
