@@ -261,6 +261,98 @@ function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   return promise;
 }
 
+// ─── Riders the server already told us about (TG-96) ───
+// The driver chat opens with the name the trip screen loaded, also with no connection. They are
+// one account's: two drivers can share a phone, and after A signs out B must not see the name or
+// the photo of a passenger only A could see. So the riders belong to the account that asked
+// (the session when the call started), a read gives them only to that account, the app empties
+// them on sign-out (forgetKnownRiders, in the driver's SIGNED_OUT handler), and an answer that
+// arrives after a sign-out is dropped: `_knownRidersEpoch` moves on each one.
+// Each read takes a ticket when it starts. About one ride and one account, the newest answer wins:
+// an older answer arriving late never puts back a rider a newer read was refused (or replaces a
+// newer one). Another account signing in without a sign-out is told apart by the tickets too: its
+// answer takes the riders over only when its read started after the owner's newest answer applied,
+// and every account's earlier answers keep their order through the changes (TG-96 reviews v4 and v5).
+
+/** What identifies the rider of a ride on the driver's screens. */
+export interface KnownRider {
+  customer_id: string;
+  rider_name: string;
+  rider_avatar_url: string | null;
+  rider_rating: number;
+}
+
+const _knownRiders = new Map<string, KnownRider>();
+let _knownRidersOwner: string | null = null;
+let _knownRidersEpoch = 0;
+const KNOWN_RIDERS_MAX = 20;
+let _knownRiderTicket = 0;
+/** The newest ticket among the owner's answers applied. */
+let _knownRidersOwnerTicket = 0;
+/** Per account and ride (`account:ride`), the ticket of the newest read whose answer was applied. */
+const _knownRiderAnswered = new Map<string, number>();
+const KNOWN_RIDER_ANSWERS_MAX = 100;
+
+function forgetKnownRiders(): void {
+  _knownRiders.clear();
+  _knownRiderAnswered.clear();
+  _knownRidersOwner = null;
+  _knownRidersOwnerTicket = 0;
+  _knownRidersEpoch += 1;
+}
+
+/** True, and recorded, when no read of this ride by this account that started later has had its answer applied. */
+function isNewestRiderAnswer(ownerId: string, rideId: string, ticket: number): boolean {
+  const key = ownerId + ':' + rideId;
+  if ((_knownRiderAnswered.get(key) ?? 0) > ticket) return false;
+  _knownRiderAnswered.delete(key);
+  _knownRiderAnswered.set(key, ticket);
+  if (_knownRiderAnswered.size > KNOWN_RIDER_ANSWERS_MAX) {
+    _knownRiderAnswered.delete(_knownRiderAnswered.keys().next().value as string);
+  }
+  if (ownerId === _knownRidersOwner) _knownRidersOwnerTicket = Math.max(_knownRidersOwnerTicket, ticket);
+  return true;
+}
+
+/**
+ * `epoch` is `_knownRidersEpoch` and `ticket` the read's ticket (`++_knownRiderTicket`) when the
+ * call that learned the rider started.
+ */
+function rememberRider(
+  ownerId: string,
+  epoch: number,
+  ticket: number,
+  rideId: string,
+  rider: KnownRider,
+): void {
+  if (epoch !== _knownRidersEpoch) return; // asked before a sign-out
+  if (_knownRidersOwner !== ownerId) {
+    // Another account, without a sign-out. Asked before the owner's newest answer: that account was
+    // replaced since, so the answer is late. Otherwise it takes over: the previous account's riders
+    // go. Every account's answers stay: they only order reads of that same account and ride, so a
+    // refusal still holds through any number of changes in between (TG-96 review v5, R1).
+    if (_knownRidersOwner !== null && ticket < _knownRidersOwnerTicket) return;
+    _knownRiders.clear();
+    _knownRidersOwner = ownerId;
+    _knownRidersOwnerTicket = ticket;
+    for (const [key, answered] of _knownRiderAnswered) {
+      if (key.startsWith(ownerId + ':')) _knownRidersOwnerTicket = Math.max(_knownRidersOwnerTicket, answered);
+    }
+  }
+  // A newer read of this ride already answered (perhaps that this account cannot see it).
+  if (!isNewestRiderAnswer(ownerId, rideId, ticket)) return;
+  _knownRiders.delete(rideId);
+  _knownRiders.set(rideId, rider);
+  if (_knownRiders.size > KNOWN_RIDERS_MAX) {
+    _knownRiders.delete(_knownRiders.keys().next().value as string);
+  }
+}
+
+function knownRiderFor(viewerId: string | null | undefined, rideId: string): KnownRider | null {
+  if (!viewerId || viewerId !== _knownRidersOwner) return null;
+  return _knownRiders.get(rideId) ?? null;
+}
+
 /** One row of the get_my_split_invites RPC (migration 00616). */
 interface SplitInviteRow {
   id: string;
@@ -1545,11 +1637,29 @@ export const rideService = {
   },
 
   /**
+   * The rider of a ride that getRideWithRider already answered for, without asking again: the
+   * chat opens with the name the trip screen has, also with no connection (TG-96). Only for the
+   * account that loaded it: `viewerId` is the signed-in user, and any other account gets null.
+   */
+  getKnownRider(rideId: string, viewerId: string | null | undefined): KnownRider | null {
+    return knownRiderFor(viewerId, rideId);
+  },
+
+  /** Empty the riders getRideWithRider remembered. The driver app calls it on sign-out. */
+  forgetKnownRiders(): void {
+    forgetKnownRiders();
+  },
+
+  /**
    * Get a ride with rider details (for driver display).
    * Joins user info + customer_profiles for name, avatar, and rating.
    */
   async getRideWithRider(rideId: string): Promise<RideWithRider | null> {
     const supabase = getSupabaseClient();
+    // Which account this call may remember the rider for, and when it started (see rememberRider).
+    const epoch = _knownRidersEpoch;
+    const ticket = ++_knownRiderTicket;
+    const ownerId = await currentCallerId(supabase);
 
     const { data: ride, error: rideError } = await supabase
       .from('rides')
@@ -1557,7 +1667,18 @@ export const rideService = {
       .eq('id', rideId)
       .maybeSingle();
     if (rideError) throw rideError;
-    if (!ride) return null;
+    if (!ride) {
+      // The server says this account does not see the ride: nothing about its rider stays, and an
+      // older read of it still on the way may not put the rider back (see isNewestRiderAnswer).
+      // The refusal is recorded even before this account remembers any rider.
+      if (
+        ownerId && epoch === _knownRidersEpoch && isNewestRiderAnswer(ownerId, rideId, ticket)
+        && ownerId === _knownRidersOwner
+      ) {
+        _knownRiders.delete(rideId);
+      }
+      return null;
+    }
 
     const rideData = ride as Ride;
 
@@ -1572,6 +1693,17 @@ export const rideService = {
         rider_avatar_url: string | null;
         rider_rating: number;
       }>();
+    if (ownerId && parties?.rider_name) {
+      rememberRider(ownerId, epoch, ticket, rideId, {
+        customer_id: rideData.customer_id,
+        rider_name: parties.rider_name,
+        rider_avatar_url: parties.rider_avatar_url ?? null,
+        rider_rating: parties.rider_rating ?? 5.0,
+      });
+    }
+    // The profile call failed but an earlier one answered for this same account: keep that rider,
+    // not "Pasajero". Another account's rider never fills in.
+    const rider = parties ?? (epoch === _knownRidersEpoch ? knownRiderFor(ownerId, rideId) : null);
 
     // Phone for the in-ride "Llamar al pasajero" button. Best-effort + tolerant:
     // get_ride_contact_info is a membership + active-trip-window gated
@@ -1590,9 +1722,9 @@ export const rideService = {
 
     return {
       ...rideData,
-      rider_name: parties?.rider_name ?? 'Pasajero',
-      rider_avatar_url: parties?.rider_avatar_url ?? null,
-      rider_rating: parties?.rider_rating ?? 5.0,
+      rider_name: rider?.rider_name ?? 'Pasajero',
+      rider_avatar_url: rider?.rider_avatar_url ?? null,
+      rider_rating: rider?.rider_rating ?? 5.0,
       rider_phone: riderPhone,
       rider_masked_phone: riderPhone ? maskPhone(riderPhone) : null,
     };

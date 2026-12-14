@@ -29,7 +29,7 @@ import {
   emailNoticeVisible,
   formatTime,
 } from '@tricigo/utils';
-import { systemDropNotice } from '@/lib/systemDropNotice';
+import { useSystemDropNotice } from '@/hooks/useSystemDropNotice';
 import { openNavigation } from '@/utils/navigation';
 import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
 import { homeEarnings } from '@/utils/tripNetEarnings';
@@ -51,7 +51,7 @@ import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripVie
 import { HomeBottomSheet } from '@/components/HomeBottomSheet';
 import { MapRoundButton } from '@/components/MapRoundButton';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
-import { useDriverLocationTracking } from '@/hooks/useDriverLocation';
+import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
 import { useOverlayBubble } from '@/hooks/useOverlayBubble';
 import { isDriverOverlayAvailable } from '../../modules/driver-overlay';
@@ -749,9 +749,9 @@ function NativeDriverHomeScreen() {
   const [whatsappGroupUrl, setWhatsappGroupUrl] = useState<string | null>(null);
   const [whatsappBannerDismissed, setWhatsappBannerDismissed] = useState(false);
   // The phone stopped the app and the system took the driver offline: say so
-  // above "Conectarme" (lib/systemDropNotice). Closing it lasts until the next drop.
+  // under "Conectarme" (lib/systemDropNotice). Closing it lasts until the next drop.
   const [dismissedDropAt, setDismissedDropAt] = useState<string | null>(null);
-  const systemDrop = systemDropNotice(profile, isOnline, serverNowMs(), dismissedDropAt);
+  const systemDrop = useSystemDropNotice(profile, isOnline, dismissedDropAt);
   // 00726 (TG-64): no offers until this time after cancelling a ride.
   const offerPausedUntil = useOfferPause();
   useEffect(() => {
@@ -1013,31 +1013,11 @@ function NativeDriverHomeScreen() {
 
   // ── Handlers ──────────────────────────────────────────────────────────────────
   const handleToggleOnline = useCallback(async () => {
-    if (toggling) return;
+    if (useDriverStore.getState().shiftChangeInFlight) return;
     if (!profile) {
       Toast.show({ type: 'error', text1: t('common.error'), text2: t('common.status_change_failed', { defaultValue: 'No se pudo cambiar el estado' }) });
       logger.warn('[Toggle] No driver profile loaded');
       return;
-    }
-    if (!isOnline && Platform.OS !== 'web') {
-      // On native, request location permission before going online
-      let { status } = await Location.getForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        // Permission not granted yet — request it
-        const res = await Location.requestForegroundPermissionsAsync();
-        status = res.status;
-      }
-      if (status !== 'granted') {
-        // A toast was a dead end here: Android never re-prompts after a
-        // denial, so the driver could tap this button forever and nothing
-        // would happen. Eight approved drivers had never been online once
-        // for exactly this reason (prod, 2026-07-31). The sheet explains the
-        // cost and deep-links to Settings, then resumes this toggle when the
-        // permission comes back.
-        setShowLocationSheet(true);
-        logger.warn('[GPS] Permission denied, blocking online');
-        return;
-      }
     }
     if (isOnline && activeTrip) {
       Toast.show({ type: 'error', text1: t('driver.cannot_offline_active_ride', { defaultValue: 'No puedes desconectarte durante un viaje activo' }) });
@@ -1050,6 +1030,26 @@ function NativeDriverHomeScreen() {
     // is always the last one.
     setShiftChangeInFlight(true);
     try {
+      if (!isOnline && Platform.OS !== 'web') {
+        // On native, request location permission before going online
+        let { status } = await Location.getForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          // Permission not granted yet — request it
+          const res = await Location.requestForegroundPermissionsAsync();
+          status = res.status;
+        }
+        if (status !== 'granted') {
+          // A toast was a dead end here: Android never re-prompts after a
+          // denial, so the driver could tap this button forever and nothing
+          // would happen. Eight approved drivers had never been online once
+          // for exactly this reason (prod, 2026-07-31). The sheet explains the
+          // cost and deep-links to Settings, then resumes this toggle when the
+          // permission comes back.
+          setShowLocationSheet(true);
+          logger.warn('[GPS] Permission denied, blocking online');
+          return;
+        }
+      }
       await offlineRecovery?.idle();
       const newStatus = !isOnline;
       // Don't write a fallback location on toggle — the real GPS from
@@ -1058,7 +1058,7 @@ function NativeDriverHomeScreen() {
       // would persist stale/wrong coords if GPS permission is denied or
       // the first fix is slow, making the driver discoverable at a
       // location they aren't actually at.
-      await driverService.setOnlineStatus(profile.id, newStatus, undefined);
+      await setDriverAvailability(profile.id, newStatus);
       setOnline(newStatus);
       trackEvent(newStatus ? 'driver_went_online' : 'driver_went_offline');
       // UX: positive confirmation closes the loop after the toggle. Without
