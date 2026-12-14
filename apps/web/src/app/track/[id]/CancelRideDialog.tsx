@@ -80,7 +80,7 @@ export function CancelRideDialog({ rideId, userId, status, expected, onVersionCh
 
   const notice = searching ? null : cancelPenaltyNotice({ reason, ratingImpact: impact, previewLoading });
   // Nothing is sent before the rider could read what it does to her rating.
-  const canConfirm = !busy && (searching || notice !== null);
+  const canConfirm = !busy && (searching || (reason !== null && notice !== null));
 
   const confirm = async () => {
     if (!canConfirm) return;

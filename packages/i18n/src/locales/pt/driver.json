@@ -291,6 +291,8 @@
     "cancel_reason_no_show": "O passageiro não apareceu",
     "cancel_reason_breakdown": "Avaria / problema mecânico",
     "cancel_reason_safety": "Segurança / desconforto",
+    "cancel_emergency_action": "Tenho uma emergência",
+    "cancel_success": "Você cancelou a viagem",
     "cancel_reason_emergency": "Emergência",
     "cancel_reason_changed_plans": "Mudança de planos",
     "cancel_reason_other": "Outro motivo",

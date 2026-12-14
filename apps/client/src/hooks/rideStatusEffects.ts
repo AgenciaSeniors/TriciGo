@@ -26,9 +26,13 @@ import type { RideWithRedispatch } from '@tricigo/api/services/ride';
  */
 let riderCancelInFlightUntil = 0;
 
-/** Mute the watcher's cancellation announcement for the next `ms`. */
+/** The ride whose cancellation the watcher kept quiet while the rider's own cancel was in flight. */
+let mutedCancelRideId: string | null = null;
+
+/** Per ride, until when the watcher keeps quiet about its cancellation (several rides, TG-10). */
 const mutedCancellationByRide = new Map<string, number>();
 
+/** Mute the watcher's cancellation announcement for the next `ms`, for every ride or just `rideId`. */
 export function muteCancelAnnouncementFor(ms: number, rideId?: string): void {
   if (!rideId) {
     riderCancelInFlightUntil = Date.now() + ms;
@@ -38,6 +42,16 @@ export function muteCancelAnnouncementFor(ms: number, rideId?: string): void {
   setTimeout(() => {
     if ((mutedCancellationByRide.get(rideId) ?? 0) <= Date.now()) mutedCancellationByRide.delete(rideId);
   }, ms);
+}
+
+/**
+ * True once, when the watcher saw this ride canceled while the rider's own cancel was in flight and
+ * kept quiet: the cancel then has to say it itself (TG-114, UX-04), or nobody does.
+ */
+export function takeMutedCancelAnnouncement(rideId: string): boolean {
+  if (mutedCancelRideId !== rideId) return false;
+  mutedCancelRideId = null;
+  return true;
 }
 
 /** True while the rider's own cancel is still in flight. */
@@ -189,7 +203,10 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
   if (status === 'canceled') {
     // The rider's own cancel already reports itself (rating impact toast in
     // cancelRide) — don't tell them their trip "was canceled" twice.
-    if (isRiderCancelInFlight() || (mutedCancellationByRide.get(ride.id) ?? 0) > Date.now()) return;
+    if (isRiderCancelInFlight() || (mutedCancellationByRide.get(ride.id) ?? 0) > Date.now()) {
+      mutedCancelRideId = ride.id;
+      return;
+    }
     // TG-80: an old cancellation is no longer news; the watcher just clears the screen.
     if (!isFreshCancellation(ride)) return;
 

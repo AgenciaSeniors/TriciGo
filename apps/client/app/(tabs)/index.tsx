@@ -1,6 +1,7 @@
 import { GuestRideForm, NativeGuestRideForm } from '@/components/GuestRideForm';
 import { allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -100,6 +101,8 @@ import { useServiceProposal } from '@/hooks/useServiceProposal';
 import { WebActiveRideView } from '@/components/WebActiveRideView';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } from '@/lib/userLocation';
+import { CancelSearchSheet } from '@/components/CancelSearchSheet';
+import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
@@ -2093,6 +2096,12 @@ function NativeHomeScreen() {
   // BUG-253 (Capa 3.1): useRideInit moved up to app/_layout.tsx so the
   // watcher stays alive across tab navigations. Removed from here to
   // avoid running it twice and creating duplicate channels.
+
+  // TG-114: the store's rating sheet waits for a calm moment on this screen, not on another tab.
+  useFocusEffect(useCallback(() => {
+    setHomeFocusedForStoreReview(true);
+    return () => setHomeFocusedForStoreReview(false);
+  }, []));
 
   // Share rider location during pickup phase (G1)
   useRiderLocationSharing();
@@ -5991,6 +6000,9 @@ function SearchingView() {
   const { isTablet, screenHeight } = useResponsive();
   const { isLoading, error, activeRide } = useRideStore();
   const { cancelRide } = useRideActions();
+  const [cancelSearchId, setCancelSearchId] = useState<string | null>(null);
+  const [cancelSearchTried, setCancelSearchTried] = useState(false);
+  const [cancelSearchDisplayed, setCancelSearchDisplayed] = useState<RideCancelExpectation | null>(null);
   const { coordinates: routeCoordinates } = useRoutePolyline(
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
@@ -6524,28 +6536,33 @@ function SearchingView() {
         size="lg"
         fullWidth
         onPress={() => {
-          // QA R2-02: this used to warn about a cancellation fee. Cancelling
-          // costs nothing (00372–00374): a late cancel lowers the rating, and
-          // a cancel before any driver accepted does not even do that.
-          const displayedRideId = activeRide?.id;
-          const displayed = activeRide && { status: activeRide.status, driver_id: activeRide.driver_id,
-            driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
-          Alert.alert(
-            t('ride.cancel_search_title', { defaultValue: '¿Cancelar la búsqueda?' }),
-            t('ride.cancel_search_msg', { defaultValue: 'Todavía no hay conductor asignado, así que cancelar ahora no baja tu calificación.' }),
-            [
-              { text: t('ride.keep_searching', { defaultValue: 'Seguir buscando' }), style: 'cancel' },
-              {
-                text: t('ride.cancel_search_confirm', { defaultValue: 'Cancelar búsqueda' }),
-                style: 'destructive',
-                onPress: () => cancelRide(t('ride.canceled_by_passenger', { defaultValue: 'Cancelado por el pasajero' }), displayed ?? undefined, displayedRideId),
-              },
-            ],
-          );
+          // TG-114: our own sheet instead of an Alert. It keeps what was on screen when it opened, so
+          // the server refuses the cancel if the ride changed meanwhile (master: displayed + id).
+          setCancelSearchTried(false);
+          setCancelSearchId(activeRide?.id ?? null);
+          setCancelSearchDisplayed(activeRide
+            ? { status: activeRide.status, driver_id: activeRide.driver_id ?? null, driver_redispatch_at: activeRide.driver_redispatch_at ?? null }
+            : null);
         }}
         loading={isLoading}
       />
       </View>
+      <CancelSearchSheet
+        /* TG-65: the sheet shows only the search it was opened on. A redispatch while it is open (or a
+             refusal that brings the new search) closes it: the rider sees the notice and taps again. */
+        visible={!!cancelSearchId && activeRide?.id === cancelSearchId && isSameSearch(cancelSearchDisplayed, activeRide)}
+        isLoading={isLoading}
+        error={cancelSearchTried && !isLoading ? error : null}
+        onClose={() => setCancelSearchId(null)}
+        onConfirm={() => {
+          // Acceptance or a new search can arrive while this sheet is open (it slides out). An assigned
+          // ride has its own sheet; a new search needs a new tap.
+          const current = useRideStore.getState();
+          if (current.isLoading || current.activeRide?.id !== cancelSearchId || !isSameSearch(cancelSearchDisplayed, current.activeRide)) return;
+          setCancelSearchTried(true);
+          void cancelRide(t('ride.canceled_by_passenger'), cancelSearchDisplayed ?? undefined, cancelSearchId);
+        }}
+      />
     </View>
   );
 }
@@ -6585,6 +6602,15 @@ function RideChoices() {
       </Pressable>}
     </View>
   );
+}
+
+/** TG-65: the search a cancel sheet was opened on is still the one on screen. */
+function isSameSearch(
+  shown: RideCancelExpectation | null,
+  ride: { status: string; driver_id?: string | null; driver_redispatch_at?: string | null } | null | undefined,
+): boolean {
+  return !!shown && !!ride && ride.status === 'searching' && shown.status === ride.status
+    && shown.driver_id === (ride.driver_id ?? null) && shown.driver_redispatch_at === (ride.driver_redispatch_at ?? null);
 }
 
 export default function HomeScreen() {

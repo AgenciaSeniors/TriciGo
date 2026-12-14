@@ -16,7 +16,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
-import { Alert, AppState, findNodeHandle, UIManager } from 'react-native';
+import { AppState, findNodeHandle, UIManager } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
 import { flush, getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
@@ -513,16 +513,15 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
     ]));
     await press(getButton(new RegExp(label('guest_ride'))));
     expect(useRideStore.getState().selectedRideId).toBe(guestId);
+    // TG-114: a search is canceled from the app's own sheet, not an Alert.
     await press(getButton(tr('ride.cancel_ride', rider)));
-    const buttons = vi.mocked(Alert.alert).mock.lastCall?.[2];
-    await act(async () => { buttons?.find((button) => button.style === 'destructive')?.onPress?.(); });
+    await press(await waitFor(() => getButton(tr('ride.cancel_search_confirm', rider))));
     await waitFor(() => expect(useRideStore.getState().selectedRideId).toBe(own.id));
     expect(backend.requests.find((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'))?.body)
       .toMatchObject({ p_ride_id: guestId });
     expect(screenText()).not.toContain(label('guest_ride'));
     await press(getButton(tr('ride.cancel_ride', rider)));
-    const ownButtons = vi.mocked(Alert.alert).mock.lastCall?.[2];
-    await act(async () => { ownButtons?.find((button) => button.style === 'destructive')?.onPress?.(); });
+    await press(await waitFor(() => getButton(tr('ride.cancel_search_confirm', rider))));
     await waitFor(() => expect(useRideStore.getState().activeRide).toBeNull());
     expect(backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'))
       .map((req) => (req.body as { p_ride_id: string }).p_ride_id)).toEqual([guestId, own.id]);
@@ -674,9 +673,9 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
   const cancelCalls = () => backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'));
 
   async function confirmCancel() {
+    // TG-114: a search is canceled from the app's own sheet, not an Alert.
     await press(getButton(tr('ride.cancel_ride', rider)));
-    const buttons = vi.mocked(Alert.alert).mock.lastCall?.[2];
-    await act(async () => { buttons?.find((button) => button.style === 'destructive')?.onPress?.(); });
+    await press(await waitFor(() => getButton(tr('ride.cancel_search_confirm', rider))));
   }
 
   it('frees the controls when the cancel answer is lost after the screen moved to the other ride (review v3, B1)', async () => {
