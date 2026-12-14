@@ -639,4 +639,106 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
     expect(useRideStore.getState().selectedRideId).toBe(GUEST_ID);
     expect(useRideStore.getState().activeRide?.id).toBe(GUEST_ID);
   }, 60_000);
+
+  // TG-10 review v3: a lost cancel answer with two rides, and the rides to rate across a restart.
+  const reviewKey = '@tricigo/pending_ride_reviews/' + RIDER.id;
+  const cancelCalls = () => backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'));
+
+  async function confirmCancel() {
+    await press(getButton(tr('ride.cancel_ride', rider)));
+    const buttons = vi.mocked(Alert.alert).mock.lastCall?.[2];
+    await act(async () => { buttons?.find((button) => button.style === 'destructive')?.onPress?.(); });
+  }
+
+  it('frees the controls when the cancel answer is lost after the screen moved to the other ride (review v3, B1)', async () => {
+    const own = ownRide();
+    const guest: Ride = { ...own, id: GUEST_ID, requester_rides_along: false, dropoff_address: 'Destino invitado' };
+    let lose: (error: Error) => void = () => {};
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => new Promise<Response>((_, reject) => { lose = reject; }));
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', (req) => {
+      const rows = [own, guest];
+      const byId = rows.filter((ride) => req.path.includes('id=eq.' + ride.id));
+      if (byId.length) return restRowsResponse(req, byId);
+      return restRowsResponse(req, (req.path.includes('limit=1') ? [own] : rows)
+        .filter((ride) => ride.status !== 'canceled'));
+    });
+    useAuthStore.setState({ isInitialized: true });
+    await renderScreen(HomeWithWatcher);
+    await waitFor(() => getButton(new RegExp(label('guest_ride'))), 15_000);
+    expect(useRideStore.getState().selectedRideId).toBe(own.id);
+
+    await confirmCancel();
+    await waitFor(() => expect(cancelCalls()).toHaveLength(1), 15_000);
+    expect(useRideStore.getState().isLoading).toBe(true);
+    // The server canceled it; the watcher reads that and puts the guest ride on screen.
+    own.status = 'canceled';
+    await waitFor(() => expect(useRideStore.getState().selectedRideId).toBe(GUEST_ID), 15_000);
+    // Then the answer to the cancel is lost.
+    await act(async () => { lose(new TypeError('Network request failed')); });
+    await waitFor(() => expect(useRideStore.getState().isLoading).toBe(false), 15_000);
+
+    // The guest ride stays selectable and can be canceled in turn.
+    expect(getButton(new RegExp(label('guest_ride'))).getAttribute('aria-disabled')).not.toBe('true');
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => {
+      guest.status = 'canceled';
+      return json({ success: true, status: 'canceled' });
+    });
+    await confirmCancel();
+    await waitFor(() => expect(useRideStore.getState().activeRide).toBeNull(), 15_000);
+    expect(cancelCalls().map((req) => (req.body as { p_ride_id: string }).p_ride_id)).toEqual([own.id, GUEST_ID]);
+    expect(useRideStore.getState().isLoading).toBe(false);
+  }, 60_000);
+
+  it.each([
+    ['with only the own ride active', true],
+    ['with no ride active', false],
+  ])('brings back a saved guest rating after a restart %s (review v3, R1)', async (_case, ownActive) => {
+    const own = ownRide();
+    const rated: Ride = { ...own, id: GUEST_ID, requester_rides_along: false, status: 'completed', dropoff_address: 'Destino invitado' };
+    await AsyncStorage.setItem(reviewKey, JSON.stringify([GUEST_ID]));
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.path.includes('id=eq.' + GUEST_ID)) return restRowsResponse(req, [rated]);
+      if (req.path.includes('id=eq.' + own.id)) return restRowsResponse(req, [own]);
+      return restRowsResponse(req, ownActive ? [own] : []);
+    });
+    useAuthStore.setState({ isInitialized: true });
+    await renderScreen(HomeWithWatcher);
+    await waitFor(() => getButton(new RegExp(label('rate'))), 15_000);
+    expect(Object.keys(useRideStore.getState().pendingReviewsById)).toEqual([GUEST_ID]);
+    if (ownActive) {
+      await waitFor(() => getButton(new RegExp(label('own_ride'))), 15_000);
+      expect(useRideStore.getState().activeRide?.id).toBe(own.id);
+    }
+  }, 60_000);
+
+  it('saves a ride the first plural read saw complete, and brings it back after a restart (review v3, R2)', async () => {
+    const own = ownRide();
+    const guest: Ride = { ...own, id: GUEST_ID, requester_rides_along: false, dropoff_address: 'Destino invitado' };
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', (req) => {
+      // The guest ride ended: the list leaves it out, the exact read says completed.
+      if (req.path.includes('id=eq.' + GUEST_ID)) return restRowsResponse(req, [{ ...guest, status: 'completed' }]);
+      if (req.path.includes('id=eq.' + own.id)) return restRowsResponse(req, [own]);
+      return restRowsResponse(req, [own]);
+    });
+    // Both rides were followed and a second booking is open: the plural watcher starts at once.
+    useRideStore.setState({ activeRidesById: { [own.id]: own, [GUEST_ID]: guest }, flowStep: 'selecting' });
+    useAuthStore.setState({ isInitialized: true });
+    const first = await renderScreen(HomeWithWatcher);
+    await waitFor(() => expect(Object.keys(useRideStore.getState().pendingReviewsById)).toEqual([GUEST_ID]), 15_000);
+    expect(useRideStore.getState().selectedRideId).not.toBe(GUEST_ID);
+    const read = ridesReads();
+    await waitFor(() => expect(ridesReads()).toBeGreaterThan(read + 1), 15_000);
+    await flush();
+    expect(JSON.parse((await AsyncStorage.getItem(reviewKey)) ?? 'null')).toEqual([GUEST_ID]);
+
+    // A restart: the store starts empty, the rating comes back.
+    await first.unmount();
+    await act(async () => { useRideStore.getState().resetAll(); });
+    await renderScreen(HomeWithWatcher);
+    await waitFor(() => getButton(new RegExp(label('rate'))), 15_000);
+    expect(Object.keys(useRideStore.getState().pendingReviewsById)).toEqual([GUEST_ID]);
+  }, 60_000);
 });

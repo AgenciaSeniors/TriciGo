@@ -488,6 +488,19 @@ export function startRideWatcher(userId: string): () => void {
 }
 
 /** Keep one owner list fresh while the app shows a ride, a review or a booking draft. */
+/** Where the plural watcher keeps the rides this account still has to rate (one key per account). */
+export function pendingRideReviewsKey(userId: string): string {
+  return '@tricigo/pending_ride_reviews/' + userId;
+}
+
+/** Whether this account saved rides to rate: only the plural watcher restores and shows them. */
+export async function hasSavedRideReviews(userId: string): Promise<boolean> {
+  const stored = await AsyncStorage.getItem(pendingRideReviewsKey(userId)).catch(() => null);
+  let ids: unknown;
+  try { ids = stored ? JSON.parse(stored) : []; } catch { ids = []; }
+  return Array.isArray(ids) && ids.some((id) => typeof id === 'string');
+}
+
 export function startGuestRideWatcher(userId: string): () => void {
   let running = false;
   let stopped = false;
@@ -502,16 +515,18 @@ export function startGuestRideWatcher(userId: string): () => void {
     announced.set(ride.id, ride.status);
     fireRideStatusEffects(previousStatus, ride);
   };
-  const reviewKey = '@tricigo/pending_ride_reviews/' + userId;
+  const reviewKey = pendingRideReviewsKey(userId);
   let reviewWrites = Promise.resolve();
+  const saveReviews = () => {
+    if (useAuthStore.getState().user?.id !== userId) return;
+    const ids = Object.values(useRideStore.getState().pendingReviewsById)
+      .filter((ride) => ride.customer_id === userId).map((ride) => ride.id);
+    reviewWrites = reviewWrites.then(() => AsyncStorage.setItem(reviewKey, JSON.stringify(ids))).catch(() => {});
+  };
 
   const unsubscribe = useRideStore.subscribe((state, previous) => {
     if (state.selectedRideId !== previous.selectedRideId && state.selectedRideId) void check(true);
-    if (!reviewIdsRestored || state.pendingReviewsById === previous.pendingReviewsById
-      || useAuthStore.getState().user?.id !== userId) return;
-    const ids = Object.values(state.pendingReviewsById)
-      .filter((ride) => ride.customer_id === userId).map((ride) => ride.id);
-    reviewWrites = reviewWrites.then(() => AsyncStorage.setItem(reviewKey, JSON.stringify(ids))).catch(() => {});
+    if (reviewIdsRestored && state.pendingReviewsById !== previous.pendingReviewsById) saveReviews();
   });
 
   async function check(foreground = false) {
@@ -602,6 +617,9 @@ export function startGuestRideWatcher(userId: string): () => void {
         for (const review of results) {
           if (review?.status === 'completed') useRideStore.getState().queueRideReview(review);
         }
+        // A ride this first read saw complete was queued before the restore, when nothing was saved:
+        // save the whole queue now, even if nothing changes after (TG-10 review v3, R2).
+        saveReviews();
         if (legacy && results.some((ride) => ride?.id === legacy && ride.status === 'completed')) {
           await AsyncStorage.removeItem('@tricigo/pending_review_ride_id');
         }

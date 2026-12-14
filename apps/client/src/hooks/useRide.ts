@@ -15,7 +15,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
 import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
-import { ACTIVE_RIDE_LOOKUP_MS, startGuestRideWatcher, startRideWatcher } from '@/hooks/rideWatcher';
+import { ACTIVE_RIDE_LOOKUP_MS, hasSavedRideReviews, startGuestRideWatcher, startRideWatcher } from '@/hooks/rideWatcher';
 import { isNetworkError, walletCoversFare } from '@tricigo/utils';
 import { getOnlineStatus } from '@tricigo/api';
 const SEARCH_TIMEOUT_MS = RIDE_CONFIG.SEARCH_TIMEOUT_MS;
@@ -88,6 +88,9 @@ export function useRideInit() {
     // A notification tap can select a guest ride before this runs (B2): start with both rides then.
     if (needsSlots(useRideStore.getState())) followSlots();
     else stopWatcher = startRideWatcher(userId);
+    // Only the plural watcher restores and shows the rides to rate: a saved one starts it, whatever
+    // rides exist now (TG-10 review v3, R1).
+    void hasSavedRideReviews(userId).then((saved) => { if (saved) followSlots(); });
     const foreground = AppState.addEventListener('change', (state) => {
       if (state === 'active') void discover();
     });
@@ -106,6 +109,13 @@ export function useRideInit() {
 
 /** Numbers each fare request, across every mount of the hook: only the newest may write. */
 let fareRequestSeq = 0;
+
+/**
+ * The store's isLoading belongs to the newest booking or cancel that took it: each one releases it
+ * only if no other took it since. With two rides the screen can move to the other ride while a
+ * cancel waits, so "the same ride on screen" no longer says whose loading it is (TG-10 review v3, B1).
+ */
+let rideLoadingHolder = 0;
 
 /**
  * Ride actions for the customer flow.
@@ -662,6 +672,7 @@ export function useRideActions() {
       return;
     }
 
+    const loadingHold = ++rideLoadingHolder;
     setLoading(true);
     setError(null);
     try {
@@ -989,7 +1000,7 @@ export function useRideActions() {
         });
       }
     } finally {
-      setLoading(false);
+      if (rideLoadingHolder === loadingHold) setLoading(false);
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
     }
@@ -1010,10 +1021,12 @@ export function useRideActions() {
     const codeToCarry = resultBefore?.valid ? codeBefore.trim() : '';
     const state = useRideStore.getState();
     const dual = state.trackingRideSlots || state.guestRidesEnabled;
+    const loadingHold = ++rideLoadingHolder;
+    const release = () => { if (rideLoadingHolder === loadingHold) setLoading(false); };
     const dismiss = () => {
       if (useAuthStore.getState().user?.id !== user?.id) return;
       if (dual) {
-        setLoading(false);
+        release();
         useRideStore.getState().dismissRide(requestedRideId);
       } else resetAll();
     };
@@ -1090,7 +1103,7 @@ export function useRideActions() {
             delete active[activeRide.id];
             state.replaceActiveRides(active);
             state.queueRideReview(final);
-            setLoading(false);
+            release();
             if (state.selectedRideId === final.id) {
               state.updateRideFromRealtime(final);
               state.setRideWithDriver(final);
@@ -1115,8 +1128,8 @@ export function useRideActions() {
         return false;
       }
     } finally {
-      const current = useRideStore.getState().activeRide;
-      if (!current || current.id === requestedRideId) setLoading(false);
+      // Also when the screen moved to another ride meanwhile: a lost answer must not lock its controls.
+      release();
     }
     return true;
   }, [user, setLoading, setError, resetAll]);
