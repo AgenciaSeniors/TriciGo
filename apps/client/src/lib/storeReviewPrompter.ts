@@ -124,7 +124,10 @@ export interface AppStateLike {
  * Store changes notify `subscribe`; activity or leaving the app cancels the wait. The visit
  * cutoff stays fixed when calm restarts, so a rating from this visit never qualifies. Activity
  * while `ask` is still running ends that attempt (its `stillCalm` turns false), and the visit
- * gets another chance after a new full calm wait.
+ * gets another chance after a new full calm wait. A visit whose wait ends while an attempt of
+ * an earlier visit is still running waits for that attempt to finish and then for a new full
+ * calm wait: the store is never asked twice at once, and the old attempt does not use up the
+ * new visit's chance.
  */
 export function watchCalmMoments({
   appState,
@@ -143,6 +146,8 @@ export function watchCalmMoments({
   let stopped = false;
   // The attempt `ask` is running, if any. Activity or leaving the app ends it.
   let current: { ended: boolean } | null = null;
+  // Settles when the last `ask` call has finished, even one of an earlier visit.
+  let inFlight: Promise<void> | null = null;
   const endCurrent = () => {
     if (current) current.ended = true;
     current = null;
@@ -162,11 +167,19 @@ export function watchCalmMoments({
     timer = setTimeout(() => {
       timer = null;
       if (appState.currentState !== 'active' || !isCalm()) return;
+      if (inFlight) {
+        // An attempt of an earlier visit is still asking the store (TG-114 UX-03). This visit
+        // keeps its chance: once that attempt ends, it waits for a full calm time again.
+        void inFlight.then(() => {
+          if (!stopped && !attempted && visitStartedAt === cutoff) update();
+        });
+        return;
+      }
       attempted = true;
       const attempt = { ended: false };
       current = attempt;
       const stillCalm = () => !attempt.ended && appState.currentState === 'active' && isCalm();
-      void Promise.resolve(ask(cutoff, stillCalm)).then(
+      const run: Promise<void> = Promise.resolve(ask(cutoff, stillCalm)).then(
         (asked) => {
           if (current === attempt) current = null;
           // Ended by activity before the store was asked: this visit waits for calm again.
@@ -179,6 +192,11 @@ export function watchCalmMoments({
           if (current === attempt) current = null;
         },
       );
+      inFlight = run;
+      // Registered first, so it runs before any visit that waits for this attempt.
+      void run.then(() => {
+        if (inFlight === run) inFlight = null;
+      });
     }, STORE_REVIEW_CALM_MS);
   };
   const onAppState = (state: string) => {

@@ -391,4 +391,44 @@ describe('watchCalmMoments', () => {
     vi.advanceTimersByTime(STORE_REVIEW_CALM_MS * 2);
     expect(ask).not.toHaveBeenCalled();
   });
+  // TG-114 review v3 (UX-03): an attempt of an earlier visit that is still waiting for the
+  // store made the new visit's attempt return at once, and the new visit never asked.
+  it('gives a new visit its own attempt while an earlier one is still asking the store', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const { d, store, requestReview } = deps();
+    store.set(STORE_REVIEW_PENDING_KEY, new Date(NOW.getTime() - 3_600_000).toISOString());
+    let answerFirst: ((available: boolean) => void) | undefined;
+    let availabilityChecks = 0;
+    d.loadStoreReview = () => ({
+      isAvailableAsync: () => {
+        availabilityChecks += 1;
+        if (availabilityChecks > 1) return Promise.resolve(true);
+        return new Promise<boolean>((resolve) => { answerFirst = resolve; });
+      },
+      hasAction: async () => true,
+      requestReview,
+    });
+    const prompter = createStoreReviewPrompter(d);
+    const appState = fakeAppState('active');
+    const stop = watchCalmMoments({ appState, isCalm: () => true, subscribe: () => () => {}, ask: prompter.askIfDue });
+
+    await vi.advanceTimersByTimeAsync(STORE_REVIEW_CALM_MS);
+    expect(availabilityChecks).toBe(1);
+    appState.set('background');
+    appState.set('active');
+    await vi.advanceTimersByTimeAsync(STORE_REVIEW_CALM_MS);
+    // The earlier visit's store answer comes late; leaving the app ended that attempt.
+    answerFirst?.(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requestReview).not.toHaveBeenCalled();
+    expect(store.has(STORE_REVIEW_PENDING_KEY)).toBe(true);
+    await vi.advanceTimersByTimeAsync(STORE_REVIEW_CALM_MS - 1);
+    expect(requestReview).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(requestReview).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(STORE_REVIEW_CALM_MS * 3);
+    expect(requestReview).toHaveBeenCalledTimes(1);
+    stop();
+  });
 });
