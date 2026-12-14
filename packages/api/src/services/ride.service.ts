@@ -1140,14 +1140,42 @@ export const rideService = {
         if (pending && pending !== booking) throw new NetworkError();
         pendingBookings.set(recoveryKey, booking);
       }
-      const columns = guest ? RIDE_COLUMNS_WITH_GUEST : RIDE_COLUMNS;
-      const insertRideRow = (row: Record<string, unknown>, projection = columns) =>
-        supabase.from('rides').insert(row).select(projection).single();
-      ({ data, error } = await insertRideRow(rideRow));
-      if (error && isMissingNotesColumn(error)) {
-        console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
-        const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
-        ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
+      // A ride with stops is created with them in one call (00773, TG-10 cross-review B1).
+      // Written as two requests, a lost answer to the first one left the ride searching
+      // without its stops and at the fare without their surcharge, and only this process's
+      // memory (pendingBookings) could finish it: a restarted app followed the half booking.
+      // The stops keep the ids of the booking, so a retry after a lost answer finds them.
+      // A delivery is never created here: create_ride_with_delivery (00733) or its fallback.
+      if (waypointRows.length > 0 && validParams.ride_mode !== 'cargo') {
+        const res = await supabase.rpc('create_ride_with_stops', {
+          p_ride: rideRow,
+          p_waypoints: waypointRows.map((wp, index) => ({
+            ...(booking && { id: booking.waypointIds[index] }),
+            ...wp,
+          })),
+        });
+        if (res.error && isMissingRpc(res.error)) {
+          // 00773 not applied yet: fall back to the two requests below.
+          logger.warn('create_ride_with_stops_missing', { error: res.error.message });
+        } else {
+          insertedAtomically = true;
+          error = res.error;
+          data = Array.isArray(res.data) ? (res.data[0] ?? null) : res.data;
+          if (!error && !data) {
+            throw new Error('createRide failed: create_ride_with_stops returned no ride');
+          }
+        }
+      }
+      if (!insertedAtomically) {
+        const columns = guest ? RIDE_COLUMNS_WITH_GUEST : RIDE_COLUMNS;
+        const insertRideRow = (row: Record<string, unknown>, projection = columns) =>
+          supabase.from('rides').insert(row).select(projection).single();
+        ({ data, error } = await insertRideRow(rideRow));
+        if (error && isMissingNotesColumn(error)) {
+          console.warn('[rideService] rides.pickup_notes/dropoff_notes missing (00578 not applied) — retrying without notes');
+          const { pickup_notes: _pn, dropoff_notes: _dn, ...withoutNotes } = rideRow;
+          ({ data, error } = await insertRideRow(withoutNotes, columns.replace('pickup_notes, ', '').replace('dropoff_notes, ', '')));
+        }
       }
       if (recoveryKey && bookingId && error) {
         if (isPostgrestTransportError(error) || (previous && error.code === '23505')) {
@@ -1352,7 +1380,9 @@ export const rideService = {
       }
     }
 
-    // The stops of a delivery already went in with it (create_ride_with_delivery).
+    // The stops already went in with the ride (create_ride_with_delivery or
+    // create_ride_with_stops), and a ride recovered after a lost answer to one of
+    // those calls has them too: the call is one transaction.
     let bookedRide = rideData;
     if (waypointRows.length > 0 && !insertedAtomically) {
       const { error: waypointError } = await supabase.from('ride_waypoints').insert(

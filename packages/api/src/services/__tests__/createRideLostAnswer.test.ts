@@ -24,6 +24,8 @@ const server = {
   offers: new Map<string, { fare: number; stops: number }>(),
   /** create_ride_with_delivery (00733) is deployed. */
   hasAtomicFunction: true,
+  /** create_ride_with_stops (00773) is deployed. */
+  hasStopsFunction: true,
   hasGuestColumn: true,
   hasRedispatchColumn: true,
   /** Requests whose answer is lost after the server committed them. */
@@ -144,6 +146,23 @@ const fakeSupabase = {
       insertDetails({ ...(args.p_delivery as Row), ride_id: ride.id });
       return answer(request, ride);
     }
+    if (name === 'create_ride_with_stops') {
+      if (!server.hasStopsFunction) {
+        return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.create_ride_with_stops' }, status: 404 };
+      }
+      const candidate = args.p_ride as Row;
+      if (candidate.id && server.rides.has(candidate.id as string)) {
+        return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "rides_pkey"' } };
+      }
+      if ([...server.rides.values()].some((ride) => ride.customer_id === candidate.customer_id
+        && ride.requester_rides_along === false && candidate.requester_rides_along === false)) {
+        return { data: null, error: { code: '23505', message: 'violates "rides_one_active_per_customer_slot"' } };
+      }
+      // One transaction (00773): the ride and its stops, or nothing.
+      const ride = insertRide(candidate);
+      insertStops(ride.id as string, (args.p_waypoints as Row[]).map((s) => ({ ...s, ride_id: ride.id })));
+      return answer(request, ride);
+    }
     if (name === 'get_ride_waypoints_with_coords') {
       return answer(request, server.stops.get(args.p_ride_id as string) ?? []);
     }
@@ -198,6 +217,7 @@ beforeEach(() => {
   server.loseAnswerOf.clear();
   server.requests = [];
   server.hasAtomicFunction = true;
+  server.hasStopsFunction = true;
   server.hasRedispatchColumn = true;
   resetRideProjectionSchemaCache();
 });
@@ -286,7 +306,8 @@ describe('guest booking and narrowly scoped recovery', () => {
     expect(server.requests).toContain('read:rides');
   });
 
-  it.each([false, true])('recovers booking stops and fare after a lost insert and read (also lose stop reply: %s)', async (loseStopReply) => {
+  it.each([false, true])('without 00773, recovers booking stops and fare after a lost insert and read (also lose stop reply: %s)', async (loseStopReply) => {
+    server.hasStopsFunction = false;
     const { delivery_details: _details, ...base } = DELIVERY;
     const booking = {
       ...base, ride_mode: 'passenger' as const, requester_rides_along: false,
@@ -338,5 +359,87 @@ describe('guest booking and narrowly scoped recovery', () => {
     } finally {
       server.hasGuestColumn = true;
     }
+  });
+});
+
+// Cross-review of PR #1502, B1: the stops lived in this process's memory between the two
+// requests, so a lost answer could leave a ride searching without its stop (2000 CUP of a
+// 2500 CUP quote), and an app that restarted followed that half booking. With 00773 the ride
+// and its stops are one call: what the server holds is whole whatever answer is lost.
+describe('a ride with stops when an answer is lost (00773, TG-10 cross-review B1)', () => {
+  const { delivery_details: _details, ...base } = DELIVERY;
+  const GUEST_WITH_STOP = {
+    ...base, ride_mode: 'passenger' as const, requester_rides_along: false,
+    passenger_name: 'Mara Prueba', passenger_phone: '+5350000100',
+    estimated_fare_cup: 2500, stops_surcharge_cup: 500,
+    waypoints: [{ sort_order: 0, latitude: 23.137, longitude: -82.37, address: 'Parada' }],
+  };
+
+  // createRide remembers an interrupted booking for this process: each test starts a new one.
+  let svc: typeof rideService;
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ rideService: svc } = await import('../ride.service'));
+  });
+
+  /** What any reader of the server sees: the app's active ride after a restart included. */
+  function heldRides() {
+    return [...server.rides.values()].map((ride) => ({
+      fare: ride.estimated_fare_cup,
+      stops: (server.stops.get(ride.id as string) ?? []).length,
+    }));
+  }
+
+  it('one request creates the ride with its stop, at the quoted price', async () => {
+    const ride = await svc.createRide(GUEST_WITH_STOP);
+
+    expect(server.requests.filter((r) => r.startsWith('insert:') || r.startsWith('rpc:create'))).toEqual(['rpc:create_ride_with_stops']);
+    expect(ride.estimated_fare_cup).toBe(2500);
+    expect(heldRides()).toEqual([{ fare: 2500, stops: 1 }]);
+  });
+
+  it('losing the answer and the next read leaves a whole booking, and the retry recovers it', async () => {
+    // The answer to whichever request creates the ride is lost, and so is the next read.
+    server.loseAnswerOf.add('rpc:create_ride_with_stops');
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(GUEST_WITH_STOP)).rejects.toThrow();
+
+    // Before any retry: the server holds the ride with its stop and its full fare.
+    expect(heldRides()).toEqual([{ fare: 2500, stops: 1 }]);
+
+    server.loseAnswerOf.clear();
+    const recovered = await svc.createRide(GUEST_WITH_STOP);
+    expect(recovered.estimated_fare_cup).toBe(2500);
+    expect(heldRides()).toEqual([{ fare: 2500, stops: 1 }]);
+    expect(server.stops.get(recovered.id)).toHaveLength(1);
+  });
+
+  it('control: on the two-request path the same losses leave the ride without its stop', async () => {
+    // Without 00773: the bug the function removes, so the tests above do not pass by accident.
+    server.hasStopsFunction = false;
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(GUEST_WITH_STOP)).rejects.toThrow();
+
+    expect(heldRides()).toEqual([{ fare: 2000, stops: 0 }]);
+  });
+
+  it('after the app restarts (no memory of the booking) the server still holds one whole booking', async () => {
+    // The answer to whichever request creates the ride is lost, and so is the next read.
+    server.loseAnswerOf.add('rpc:create_ride_with_stops');
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(GUEST_WITH_STOP)).rejects.toThrow();
+    server.loseAnswerOf.clear();
+
+    // A new process: createRide's memory of the interrupted booking is gone.
+    vi.resetModules();
+    const { rideService: restarted } = await import('../ride.service');
+    await expect(restarted.createRide(GUEST_WITH_STOP)).rejects.toMatchObject({ code: 'CUSTOMER_HAS_ACTIVE_RIDE' });
+
+    expect(heldRides()).toEqual([{ fare: 2500, stops: 1 }]);
+    const [rideId] = [...server.rides.keys()];
+    expect(await restarted.getRideById(rideId!, 'user-1')).toMatchObject({ estimated_fare_cup: 2500 });
   });
 });
