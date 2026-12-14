@@ -17,6 +17,7 @@ import { vehiclePlateLabel } from '@/lib/vehicleLabel';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
+import { DOC_LABELS } from '@/utils/onboardingProgress';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import type { VehicleType } from '@tricigo/types';
 
@@ -69,42 +70,34 @@ export default function ReviewScreen() {
   // never silently flips it to "no".
   const [marketingOptIn, setMarketingOptIn] = useState(() => user?.marketing_opt_in === true);
 
-  // Submit gates on REQUIRED docs only — optional ones (drivers_license) never
-  // block. (Also why we never compare against a hardcoded count: CC-04 reduced
-  // docs 5→4 and a hardcoded 5 left Submit permanently disabled — see #620.)
-  const requiredDocs = documents.filter((d) => !d.optional);
-  const requiredUploaded = requiredDocs.filter((d) => d.uploaded).length;
+  // The wizard only saves validated steps. A direct entry to Review can still have an empty draft.
+  const missingPersonal = [
+    !personalInfo.full_name.trim() && t('onboarding.full_name'),
+    !personalInfo.phone.trim() && t('onboarding.phone'),
+    !personalInfo.identity_number.trim() && t('onboarding.identity_number'),
+    !personalInfo.province.trim() && t('onboarding.province'),
+    !personalInfo.municipality.trim() && t('onboarding.municipality'),
+    !personalInfo.address.trim() && t('onboarding.address'),
+  ].filter(Boolean);
+  const missingVehicle = [
+    !vehicle.type && t('onboarding.vehicle_type'),
+    !vehicle.make.trim() && t('onboarding.vehicle_make'),
+    !vehicle.model.trim() && t('onboarding.vehicle_model'),
+    !vehicle.year.trim() && t('onboarding.vehicle_year'),
+    !vehicle.color.trim() && t('onboarding.vehicle_color'),
+    !vehicle.plate_number.trim() && t('onboarding.plate_number'),
+    !vehicle.capacity.trim() && t('onboarding.max_passengers'),
+  ].filter(Boolean);
+  const personalComplete = missingPersonal.length === 0;
+  const vehicleComplete = missingVehicle.length === 0;
+  const requiredDocs = documents.filter((doc) => !doc.optional);
+  const missingDocs = requiredDocs.filter((doc) => !doc.uploaded);
   const requiredTotal = requiredDocs.length;
+  const requiredUploaded = requiredTotal - missingDocs.length;
+  const canSubmit = personalComplete && vehicleComplete && missingDocs.length === 0 && termsAccepted;
 
   const handleSubmit = async () => {
-    if (!user || !driverProfileId) return;
-
-    // Guard against submitting an EMPTY draft. The onboarding store is in-memory,
-    // so it starts blank whenever the Documents step is reached WITHOUT walking
-    // steps 1–2 first — most notably a rejected driver tapping "Volver a subir
-    // documentos" (pending.tsx), which jumps straight here. Submitting blank would
-    // (a) overwrite users.full_name with '' — silent data loss — and then
-    // (b) hard-fail in registerVehicle (vehicles.type is NOT NULL, year = NaN).
-    // Bounce them to the earliest incomplete step instead. On the normal wizard
-    // path both steps are already filled, so this never trips.
-    if (!personalInfo.full_name.trim()) {
-      Toast.show({
-        type: 'info',
-        text1: t('onboarding.complete_personal_first', { defaultValue: 'Primero completa tus datos personales.' }),
-        visibilityTime: 3000,
-      });
-      router.replace('/onboarding/personal-info');
-      return;
-    }
-    if (!vehicle.type || !vehicle.make.trim() || !vehicle.model.trim() || !vehicle.plate_number.trim() || !vehicle.year.trim()) {
-      Toast.show({
-        type: 'info',
-        text1: t('onboarding.complete_vehicle_first', { defaultValue: 'Primero completa los datos de tu vehículo.' }),
-        visibilityTime: 3000,
-      });
-      router.replace('/onboarding/vehicle-info');
-      return;
-    }
+    if (submitting || !user || !driverProfileId || !canSubmit) return;
 
     setSubmitting(true);
     setError('');
@@ -226,7 +219,7 @@ export default function ReviewScreen() {
   );
 
   return (
-    <Screen scroll bg="dark" statusBarStyle="light-content" padded>
+    <Screen edges={['left', 'right', 'bottom']} scroll bg="dark" statusBarStyle="light-content" padded>
       <View className="pt-4">
         <StatusStepper steps={STEPS} currentStep="review" className="mb-6" />
 
@@ -245,7 +238,12 @@ export default function ReviewScreen() {
             </Text>
             <EditLink step="personal-info" />
           </View>
-          <Text variant="body" color="inverse">{personalInfo.full_name}</Text>
+          {personalInfo.full_name.trim() ? <Text variant="body" color="inverse">{personalInfo.full_name}</Text> : null}
+          {!personalComplete && (
+            <Text variant="bodySmall" style={{ color: midnightEmber.state.warning }}>
+              {t('onboarding.complete_personal_first')} {missingPersonal.join(', ')}
+            </Text>
+          )}
           <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>{personalInfo.phone || user?.phone}</Text>
           {personalInfo.email ? (
             <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>{personalInfo.email}</Text>
@@ -260,62 +258,70 @@ export default function ReviewScreen() {
             </Text>
             <EditLink step="vehicle-info" />
           </View>
-          <View className="flex-row items-center mb-3">
-            {vehicle.service_type_slug && VEHICLE_IMAGES[vehicle.service_type_slug] && (
-              <Image
-                source={VEHICLE_IMAGES[vehicle.service_type_slug]}
-                style={{ width: 64, height: 64, marginRight: 12 }}
-                resizeMode="contain"
-              />
-            )}
-            <View className="flex-1">
-              <Text variant="body" color="inverse" className="font-bold">
-                {(() => {
-                  const label = VEHICLE_TYPE_LABELS[vehicle.service_type_slug === 'auto_confort' ? 'confort' : vehicle.type ?? ''];
-                  return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : '';
-                })()}
-              </Text>
-              <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
-                {vehicle.make} {vehicle.model} ({vehicle.year})
-              </Text>
-            </View>
-          </View>
-          <View className="flex-row flex-wrap gap-2 mb-2">
-            <View
-              className="px-3 py-1.5 rounded-full"
-              style={{ backgroundColor: midnightEmber.map.bg.elevated }}
-            >
-              <Text variant="caption" color="inverse">{vehicle.color}</Text>
-            </View>
-            <View
-              className="px-3 py-1.5 rounded-full"
-              style={{ backgroundColor: midnightEmber.map.bg.elevated }}
-            >
-              <Text variant="caption" color="inverse">
-                {vehiclePlateLabel({ plate_number: vehicle.plate_number, has_plate: vehicle.has_plate }, t)}
-              </Text>
-            </View>
-            <View
-              className="px-3 py-1.5 rounded-full flex-row items-center gap-1"
-              style={{ backgroundColor: midnightEmber.map.bg.elevated }}
-            >
-              <Ionicons name="people" size={12} color={midnightEmber.map.text.tertiary} />
-              <Text variant="caption" color="inverse">{t('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
-            </View>
-          </View>
-          {vehicle.accepts_cargo && (
-            <View
-              className="flex-row items-center rounded-lg px-3 py-2 mt-1"
-              style={{ backgroundColor: midnightEmber.accent.glow }}
-            >
-              <Ionicons name="cube" size={14} color={midnightEmber.accent[500]} />
-              <Text variant="caption" color="accent" className="ml-2">
-                {t('onboarding.accepts_deliveries_max', {
-                  defaultValue: 'Acepta envíos — Máx. {{kg}} kg',
-                  kg: vehicle.max_cargo_weight_kg,
-                })}
-              </Text>
-            </View>
+          {vehicleComplete ? (
+            <>
+              <View className="flex-row items-center mb-3">
+                {vehicle.service_type_slug && VEHICLE_IMAGES[vehicle.service_type_slug] && (
+                  <Image
+                    source={VEHICLE_IMAGES[vehicle.service_type_slug]}
+                    style={{ width: 64, height: 64, marginRight: 12 }}
+                    resizeMode="contain"
+                  />
+                )}
+                <View className="flex-1">
+                  <Text variant="body" color="inverse" className="font-bold">
+                    {(() => {
+                      const label = VEHICLE_TYPE_LABELS[vehicle.service_type_slug === 'auto_confort' ? 'confort' : vehicle.type ?? ''];
+                      return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : '';
+                    })()}
+                  </Text>
+                  <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
+                    {vehicle.make} {vehicle.model} ({vehicle.year})
+                  </Text>
+                </View>
+              </View>
+              <View className="flex-row flex-wrap gap-2 mb-2">
+                <View
+                  className="px-3 py-1.5 rounded-full"
+                  style={{ backgroundColor: midnightEmber.map.bg.elevated }}
+                >
+                  <Text variant="caption" color="inverse">{vehicle.color}</Text>
+                </View>
+                <View
+                  className="px-3 py-1.5 rounded-full"
+                  style={{ backgroundColor: midnightEmber.map.bg.elevated }}
+                >
+                  <Text variant="caption" color="inverse">
+                    {vehiclePlateLabel({ plate_number: vehicle.plate_number, has_plate: vehicle.has_plate }, t)}
+                  </Text>
+                </View>
+                <View
+                  className="px-3 py-1.5 rounded-full flex-row items-center gap-1"
+                  style={{ backgroundColor: midnightEmber.map.bg.elevated }}
+                >
+                  <Ionicons name="people" size={12} color={midnightEmber.map.text.tertiary} />
+                  <Text variant="caption" color="inverse">{t('onboarding.vehicle_capacity', { count: Number(vehicle.capacity) || 0, defaultValue: '{{count}} pasajeros' })}</Text>
+                </View>
+              </View>
+              {vehicle.accepts_cargo && (
+                <View
+                  className="flex-row items-center rounded-lg px-3 py-2 mt-1"
+                  style={{ backgroundColor: midnightEmber.accent.glow }}
+                >
+                  <Ionicons name="cube" size={14} color={midnightEmber.accent[500]} />
+                  <Text variant="caption" color="accent" className="ml-2">
+                    {t('onboarding.accepts_deliveries_max', {
+                      defaultValue: 'Acepta envíos — Máx. {{kg}} kg',
+                      kg: vehicle.max_cargo_weight_kg,
+                    })}
+                  </Text>
+                </View>
+              )}
+            </>
+          ) : (
+            <Text variant="bodySmall" style={{ color: midnightEmber.state.warning }}>
+              {t('onboarding.complete_vehicle_first')} {missingVehicle.join(', ')}
+            </Text>
           )}
         </Card>
 
@@ -337,6 +343,11 @@ export default function ReviewScreen() {
               {t('onboarding.documents_count', { count: requiredUploaded, total: requiredTotal })}
             </Text>
           </View>
+          {missingDocs.length > 0 && (
+            <Text variant="bodySmall" style={{ color: midnightEmber.state.warning }} className="mt-2">
+              {missingDocs.map((doc) => t(DOC_LABELS[doc.document_type])).join(', ')}
+            </Text>
+          )}
         </Card>
 
         {/* OFAC defense disclaimer: clarify the legal nature of the
@@ -399,7 +410,7 @@ export default function ReviewScreen() {
           </Pressable>
         </Card>
 
-        {/* Optional marketing consent (WhatsApp, SMS, email). Unchecked by
+        {/* Optional marketing consent (SMS and email). Unchecked by
             default and never gates Submit — it is saved alongside the
             profile in handleSubmit and can be changed later in Settings. */}
         <Card forceDark variant="surface" padding="md" className="mb-4">
@@ -409,7 +420,7 @@ export default function ReviewScreen() {
             accessibilityState={{ checked: marketingOptIn }}
             accessibilityLabel={t('profile.marketing_opt_in_label', {
               ns: 'common',
-              defaultValue: 'Quiero recibir novedades y promociones de TriciGo por WhatsApp, SMS y correo.',
+              defaultValue: 'Quiero recibir novedades y promociones de TriciGo por SMS y correo.',
             })}
             hitSlop={8}
             className="flex-row items-start gap-2"
@@ -424,7 +435,7 @@ export default function ReviewScreen() {
               <Text variant="bodySmall" color="inverse">
                 {t('profile.marketing_opt_in_label', {
                   ns: 'common',
-                  defaultValue: 'Quiero recibir novedades y promociones de TriciGo por WhatsApp, SMS y correo.',
+                  defaultValue: 'Quiero recibir novedades y promociones de TriciGo por SMS y correo.',
                 })}
               </Text>
               <Text variant="caption" style={{ color: midnightEmber.map.text.secondary, marginTop: 4 }}>
@@ -447,20 +458,20 @@ export default function ReviewScreen() {
           fullWidth
           onPress={handleSubmit}
           loading={submitting}
-          disabled={submitting || requiredUploaded < requiredTotal || !driverProfileId || !termsAccepted}
+          disabled={submitting || !driverProfileId || !canSubmit}
           forceDark
         />
         {/* UX: when Submit is disabled because docs are missing, say so
              explicitly. Previously the button just looked grayed out with
              no explanation — drivers thought the app was broken. */}
-        {!submitting && requiredUploaded < requiredTotal && (
+        {!submitting && missingDocs.length > 0 && (
           <Text variant="caption" style={{ color: midnightEmber.state.warning, textAlign: 'center', marginTop: 8 }}>
             {t('onboarding.submit_disabled_docs', {
-              count: requiredTotal - requiredUploaded,
+              count: missingDocs.length,
             })}
           </Text>
         )}
-        {!submitting && requiredUploaded >= requiredTotal && !termsAccepted && (
+        {!submitting && personalComplete && vehicleComplete && missingDocs.length === 0 && !termsAccepted && (
           <Text variant="caption" style={{ color: midnightEmber.state.warning, textAlign: 'center', marginTop: 8 }}>
             {t('onboarding.submit_disabled_terms', {
               defaultValue: 'Debes aceptar los Términos y Condiciones para enviar.',

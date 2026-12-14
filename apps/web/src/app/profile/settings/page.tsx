@@ -430,7 +430,7 @@ export default function SettingsPage() {
               padding: '1rem 1.25rem',
             }}>
               <div>
-                <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}</p>
+                <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{t('profile.marketing_settings_title', { defaultValue: 'Novedades por SMS y correo' })}</p>
                 <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>{t('profile.marketing_settings_subtitle', { defaultValue: 'Promociones y avisos de TriciGo fuera de la app' })}</p>
               </div>
               <button type="button" role="switch" aria-checked={marketingOptIn === true} aria-label={t('profile.marketing_settings_title')} onClick={handleToggleMarketing} disabled={marketingSaving} style={toggleStyle(marketingOptIn === true)}>

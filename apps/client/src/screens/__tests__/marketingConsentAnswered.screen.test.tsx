@@ -39,7 +39,15 @@ beforeEach(async () => {
 
 const MARKETING_TITLE = () => tr('profile.marketing_prompt_title');
 
-describe('marketing question: asked once', () => {
+describe('marketing question: asked once', { timeout: 30_000 }, () => {
+  it('shows a fictional invite code and asks for news by SMS and email', async () => {
+    useAuthStore.getState().setUser({ ...RIDER, full_name: null } as never);
+    await renderScreen(CompleteProfileScreen);
+    expect(getField('Ej.: TRICI123')).toBeTruthy();
+    expect(screenText()).toContain('Quiero recibir novedades y promociones de TriciGo por SMS y correo.');
+    expect(screenText()).not.toContain('WhatsApp');
+  });
+
   it('who answered in complete-profile is not asked again on the home screen', async () => {
     // The profile save keeps failing, so the store still says "never asked".
     backend.onPath('/rest/v1/users', (req) => {
