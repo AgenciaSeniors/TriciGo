@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -42,6 +43,7 @@ import { RideActiveView } from '@/components/RideActiveView';
 import { RideCompleteView } from '@/components/RideCompleteView';
 import { rideFlowScreenEdges } from '@/lib/rideFlowLayout';
 import { RideMapView } from '@/components/RideMapView';
+import { AddStopRow, BookingStopRows, canAddStop, needsNewStopSlot } from '@/components/BookingStopRows';
 import type { RideMapViewHandle } from '@/components/RideMapView';
 import { useLocateMe } from '@/hooks/useLocateMe';
 import { useAndroidBack } from '@/hooks/useAndroidBack';
@@ -49,6 +51,8 @@ import { usePickupFromGps } from '@/hooks/usePickupFromGps';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
+import { isDeliveryRide } from '@/lib/deliveryCopy';
+import { getHomeBadgeCount } from '@/lib/notificationBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
 import { Skeleton, SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -61,7 +65,6 @@ import {
   ServiceIconButton,
   RecentPlacesList,
   CapitolioDivider,
-  StopsList,
   WeatherChip,
 } from '@tricigo/ui';
 import { useWeather } from '@/hooks/useWeather';
@@ -96,6 +99,8 @@ import { useServiceProposal } from '@/hooks/useServiceProposal';
 import { WebActiveRideView } from '@/components/WebActiveRideView';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { LAST_KNOWN_LOCATION_KEY, readCachedLocation, useTwoStageUserCenter } from '@/lib/userLocation';
+import { CancelSearchSheet } from '@/components/CancelSearchSheet';
+import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
@@ -2023,6 +2028,12 @@ function NativeHomeScreen() {
   // watcher stays alive across tab navigations. Removed from here to
   // avoid running it twice and creating duplicate channels.
 
+  // TG-114: the store's rating sheet waits for a calm moment on this screen, not on another tab.
+  useFocusEffect(useCallback(() => {
+    setHomeFocusedForStoreReview(true);
+    return () => setHomeFocusedForStoreReview(false);
+  }, []));
+
   // Share rider location during pickup phase (G1)
   useRiderLocationSharing();
 
@@ -2461,12 +2472,12 @@ function IdleView({ online }: { online: boolean }) {
     let cancelled = false;
     (async () => {
       try {
-        const count = await notificationService.getUnreadCount(user.id);
+        const count = await getHomeBadgeCount(user.id);
         if (!cancelled) setUnreadCount(count);
       } catch (err) { logger.warn('Failed to load unread count', { error: String(err) }); }
     })();
-    const subscription = notificationService.subscribeToNotifications(user.id, () => {
-      if (!cancelled) incrementUnread();
+    const subscription = notificationService.subscribeToNotifications(user.id, (notification) => {
+      if (!cancelled) incrementUnread(notification);
     });
     return () => {
       cancelled = true;
@@ -4331,6 +4342,8 @@ function SelectingView({ openPicker }: {
               )}
             </View>
             <View style={{ height: 1, backgroundColor: colors.neutral[100], marginHorizontal: 12 }} />
+            {/* TG-87: the stops, in order, between the pickup and the destination. */}
+            <BookingStopRows waypoints={draft.waypoints} onRemove={removeWaypoint} />
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Pressable onPress={() => setSearchingField('dropoff')} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 8, paddingVertical: 12, minHeight: 44 }}>
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand.orange, marginRight: 10 }} />
@@ -4366,6 +4379,15 @@ function SelectingView({ openPicker }: {
                 </Pressable>
               )}
             </View>
+            {/* TG-87: next to the addresses, not under every vehicle. */}
+            {canAddStop(draft.waypoints) && (
+              <AddStopRow
+                onPress={() => {
+                  if (needsNewStopSlot(draft.waypoints)) addWaypoint();
+                  setSearchingField('waypoint');
+                }}
+              />
+            )}
           </View>
 
           {/* Swap button — 40px + hitSlop for 56px touch area */}
@@ -4835,63 +4857,6 @@ function SelectingView({ openPicker }: {
               </View>
             )}
 
-            {/* Paradas — Cuban Modern, StopsList + add-stop CTA on-brand */}
-            <View style={{ marginBottom: 12 }}>
-              <StopsList
-                mode={mode}
-                stops={draft.waypoints
-                  .filter(wp => wp.address)
-                  .map((wp, i) => ({
-                    sort_order: i + 1,
-                    address: shownAddress(wp.address),
-                  }))}
-                onRemove={(idx) => {
-                  // StopsList shows only waypoints that have an address;
-                  // map back to the real draft index using the address.
-                  const wp = draft.waypoints.filter(x => x.address)[idx];
-                  if (!wp) return;
-                  const realIdx = draft.waypoints.findIndex(x => x === wp);
-                  if (realIdx >= 0) removeWaypoint(realIdx);
-                }}
-              />
-              {draft.waypoints.filter(wp => wp.address).length < 3 && (
-                <Pressable
-                  onPress={() => { addWaypoint(); setSearchingField('waypoint' as any); }}
-                  // The box is in the View: from a style function iOS dropped it (TG-150).
-                  style={{ marginTop: draft.waypoints.filter(wp => wp.address).length > 0 ? 10 : 0 }}
-                  accessibilityRole="button"
-                >
-                  {({ pressed }) => (
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 8,
-                        paddingVertical: 12,
-                        paddingHorizontal: 16,
-                        borderRadius: 14,
-                        borderWidth: 1,
-                        borderStyle: 'dashed',
-                        borderColor: tokens.accent.orange,
-                        backgroundColor: pressed ? tokens.accent.orangeGlow : 'transparent',
-                      }}
-                    >
-                      {/* Plus built from two rotated lines — sticks to the
-                          design language (no Ionicons). */}
-                      <View style={{ width: 16, height: 16, alignItems: 'center', justifyContent: 'center' }}>
-                        <View style={{ position: 'absolute', width: 14, height: 1.8, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
-                        <View style={{ position: 'absolute', width: 1.8, height: 14, backgroundColor: tokens.accent.orange, borderRadius: 2 }} />
-                      </View>
-                      <Text style={{ fontFamily: 'JetBrainsMono_500Medium', fontSize: 11, letterSpacing: 2, color: tokens.accent.orange }}>
-                        {t('ride.add_stop_counter', { current: draft.waypoints.filter(wp => wp.address).length, max: 3, defaultValue: 'AGREGAR PARADA · {{current}}/{{max}}' })}
-                      </Text>
-                    </View>
-                  )}
-                </Pressable>
-              )}
-            </View>
-
             {/* Paso 4: Fare estimate summary box. Never for a trip too short to
                 price (TG-83), even if a late answer for the previous trip lands. */}
             {selectedEstimate && !tooClose && (
@@ -4922,6 +4887,14 @@ function SelectingView({ openPicker }: {
                       amount: formatFare(selectedEstimate.stops_surcharge_cup ?? 0),
                       defaultValue: '+{{amount}} por las paradas',
                     })}
+                  </Text>
+                )}
+                {/* TG-88: a minimum fare says so (it is not a price per km). */}
+                {!selectedEstimate.pricing_zone_name
+                  && (selectedEstimate.min_fare_applied
+                    || (selectedEstimate.min_fare_cup != null && selectedEstimate.estimated_fare_cup <= selectedEstimate.min_fare_cup)) && (
+                  <Text variant="caption" color="tertiary" style={{ marginTop: 4 }}>
+                    {t('ride.min_fare_note')}
                   </Text>
                 )}
                 {promoDiscountCup > 0 && (
@@ -5956,6 +5929,9 @@ function SearchingView() {
   const { isTablet, screenHeight } = useResponsive();
   const { isLoading, error, activeRide } = useRideStore();
   const { cancelRide } = useRideActions();
+  const [cancelSearchId, setCancelSearchId] = useState<string | null>(null);
+  const [cancelSearchTried, setCancelSearchTried] = useState(false);
+  const [cancelSearchDisplayed, setCancelSearchDisplayed] = useState<RideCancelExpectation | null>(null);
   const { coordinates: routeCoordinates } = useRoutePolyline(
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
@@ -6479,35 +6455,49 @@ function SearchingView() {
       <Button
         /* TG-70: no clock here. "Cancelar viaje · 1:02" read as a countdown;
              the elapsed time has its own label under the progress bar. */
-        title={t('ride.cancel_ride')}
+        title={t(isDeliveryRide(activeRide) ? 'delivery_trip.cancel' : 'ride.cancel_ride')}
         variant="outline"
         size="lg"
         fullWidth
         onPress={() => {
-          // QA R2-02: this used to warn about a cancellation fee. Cancelling
-          // costs nothing (00372–00374): a late cancel lowers the rating, and
-          // a cancel before any driver accepted does not even do that.
-          const displayedRideId = activeRide?.id;
-          const displayed = activeRide && { status: activeRide.status, driver_id: activeRide.driver_id,
-            driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
-          Alert.alert(
-            t('ride.cancel_search_title', { defaultValue: '¿Cancelar la búsqueda?' }),
-            t('ride.cancel_search_msg', { defaultValue: 'Todavía no hay conductor asignado, así que cancelar ahora no baja tu calificación.' }),
-            [
-              { text: t('ride.keep_searching', { defaultValue: 'Seguir buscando' }), style: 'cancel' },
-              {
-                text: t('ride.cancel_search_confirm', { defaultValue: 'Cancelar búsqueda' }),
-                style: 'destructive',
-                onPress: () => cancelRide(t('ride.canceled_by_passenger', { defaultValue: 'Cancelado por el pasajero' }), displayed ?? undefined, displayedRideId),
-              },
-            ],
-          );
+          // TG-114: our own sheet instead of an Alert. It keeps what was on screen when it opened, so
+          // the server refuses the cancel if the ride changed meanwhile (master: displayed + id).
+          setCancelSearchTried(false);
+          setCancelSearchId(activeRide?.id ?? null);
+          setCancelSearchDisplayed(activeRide
+            ? { status: activeRide.status, driver_id: activeRide.driver_id ?? null, driver_redispatch_at: activeRide.driver_redispatch_at ?? null }
+            : null);
         }}
         loading={isLoading}
       />
       </View>
+      <CancelSearchSheet
+        /* TG-65: the sheet shows only the search it was opened on. A redispatch while it is open (or a
+             refusal that brings the new search) closes it: the rider sees the notice and taps again. */
+        visible={!!cancelSearchId && activeRide?.id === cancelSearchId && isSameSearch(cancelSearchDisplayed, activeRide)}
+        isLoading={isLoading}
+        error={cancelSearchTried && !isLoading ? error : null}
+        onClose={() => setCancelSearchId(null)}
+        onConfirm={() => {
+          // Acceptance or a new search can arrive while this sheet is open (it slides out). An assigned
+          // ride has its own sheet; a new search needs a new tap.
+          const current = useRideStore.getState();
+          if (current.isLoading || current.activeRide?.id !== cancelSearchId || !isSameSearch(cancelSearchDisplayed, current.activeRide)) return;
+          setCancelSearchTried(true);
+          void cancelRide(t('ride.canceled_by_passenger'), cancelSearchDisplayed ?? undefined, cancelSearchId);
+        }}
+      />
     </View>
   );
+}
+
+/** TG-65: the search a cancel sheet was opened on is still the one on screen. */
+function isSameSearch(
+  shown: RideCancelExpectation | null,
+  ride: { status: string; driver_id?: string | null; driver_redispatch_at?: string | null } | null | undefined,
+): boolean {
+  return !!shown && !!ride && ride.status === 'searching' && shown.status === ride.status
+    && shown.driver_id === (ride.driver_id ?? null) && shown.driver_redispatch_at === (ride.driver_redispatch_at ?? null);
 }
 
 export default function HomeScreen() {

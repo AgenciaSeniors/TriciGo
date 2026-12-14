@@ -25,6 +25,12 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import RechargeScreen from '../../../app/wallet/recharge';
+import { colors } from '@tricigo/theme';
+
+const darkPageTertiary = (() => {
+  const n = parseInt(colors.neutral[400].slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+})();
 
 vi.mock('@/components/NetopiaCheckout', () => ({
   useNetopiaCheckout: () => ({ present: vi.fn(), prewarm: vi.fn(), checkoutElement: null }),
@@ -111,6 +117,13 @@ describe('driver recharge: CUP for each amount', () => {
     // 20.01 × 662.5 = 13,256.625 → 13,257
     expect(screenText()).toContain(estimate('13,257 CUP'));
     expect(screenText()).toContain(tr('wallet.recharge_credit_rate_note', { ns: 'driver', rate: '662.5' }));
+
+    // TG-100: the note sits on the fixed dark card (#1a1a2e). The light tertiary (#666666) was 2.97:1
+    // there; the page's dark tertiary keeps it readable.
+    const note = Array.from(document.querySelectorAll<HTMLElement>('*')).find(
+      (el) => el.textContent === tr('wallet.recharge_credit_rate_note', { ns: 'driver', rate: '662.5' }) && !el.children.length,
+    );
+    expect(note && getComputedStyle(note).color).toBe(darkPageTertiary);
   });
 
   it('an amount the server would refuse (below $20) gets no CUP', async () => {

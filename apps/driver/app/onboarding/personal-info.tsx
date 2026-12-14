@@ -871,6 +871,7 @@ export default function PersonalInfoScreen() {
                 onPress={handleNext}
                 loading={sendingCode}
                 disabled={sendingCode}
+                forceDark
                 className="mt-2 mb-8"
               />
             </AnimatedCard>
@@ -956,6 +957,7 @@ export default function PersonalInfoScreen() {
               onPress={handleVerifyOtp}
               loading={otpLoading}
               disabled={otpCode.length !== 6 || otpLoading}
+              forceDark
               fullWidth
               size="lg"
               className="mt-1"

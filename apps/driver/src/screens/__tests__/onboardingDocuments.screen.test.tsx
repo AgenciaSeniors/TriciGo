@@ -98,7 +98,8 @@ describe('onboarding documents: required files and camera', { timeout: 30_000 },
   it('explains why Next is disabled and offers the rear camera for identity documents', async () => {
     await renderScreen(DocumentsScreen);
     expect(isDisabled(getButton(tr('next')))).toBe(true);
-    expect(screenText()).toContain('Faltan 5 documentos por subir.');
+    // TG-100: the reason sits under the disabled button and names the documents.
+    expect(screenText()).toContain('Falta subir: Carné de identidad, Selfie de verificación, Licencia de conducción, Matrícula del vehículo, Foto del vehículo.');
 
     await pickNationalId('camera');
     await waitFor(() => expect(ImagePicker.launchCameraAsync).toHaveBeenCalledWith(

@@ -1,7 +1,7 @@
 // ============================================================
 // Driver onboarding (TG-72): what the driver sees when the form is wrong,
 // the phone confirmed by SMS, the vehicle selection and the waiting screen.
-// - personal-info.tsx: "Siguiente" with an error scrolls to
+// - personal-info.tsx / vehicle-info.tsx: "Siguiente" with an error scrolls to
 //   the first field with the error and focuses it (it looked like a dead
 //   button when the error was above the fold).
 // - personal-info.tsx: the confirmed phone is fixed data; changing it is a
@@ -262,45 +262,41 @@ describe('vehicle info', { timeout: 30_000 }, () => {
     expect(() => getField(tr('onboarding.vehicle_make_placeholder', { ns: 'driver' }))).not.toThrow();
   });
 
-  it('explains what is missing and enables Next after the required fields are valid', async () => {
+  it('"Siguiente" focuses the first invalid field when all required fields are filled', async () => {
+    useOnboardingStore.getState().setVehicle({
+      make: 'Minerva',
+      model: 'M1',
+      year: '1899',
+      color: 'Rojo',
+      plate_number: '123456',
+    });
     await renderScreen(VehicleInfoScreen);
-    const next = getButton('Siguiente');
-    expect(isDisabled(next)).toBe(true);
-    expect(screenText()).toContain(tr('onboarding.error_vehicle_type_required', { ns: 'driver' }));
-
     await press(document.querySelector<HTMLElement>('[data-testid="vehicle-type-auto"]')!);
-    expect(screenText()).toContain(tr('onboarding.error_make_required', { ns: 'driver' }));
+    const year = getField(tr('onboarding.vehicle_year', { ns: 'driver' }));
+    const next = getButton('Siguiente');
 
-    const fields = [
-      ['vehicle_make', 'Marca Prueba'],
-      ['vehicle_model', 'M1'],
-      ['vehicle_year', '2020'],
-      ['vehicle_color', 'Rojo'],
-      // A real plate: P123456 is a filler the form refuses (00745).
-      ['plate_number', 'P372819'],
-    ] as const;
-    for (const [field, value] of fields) {
-      await typeInto(getField(tr('onboarding.' + field, { ns: 'driver' })), value);
-    }
     expect(isDisabled(next)).toBe(false);
     await press(next);
-    expect(router.push).toHaveBeenCalledWith('/onboarding/documents');
+
+    expect(screenText()).toContain(tr('onboarding.error_year_invalid', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.error_plate_invalid', { ns: 'driver' }));
+    await waitFor(() => expect(document.activeElement).toBe(year));
+    expect(scrolls.length).toBeGreaterThan(0);
+    expect(router.push).not.toHaveBeenCalled();
   });
 
-  it('a filler plate is the error: "Siguiente" stays off and says so, and "Mi vehículo no tiene chapa" lets a moto go on (00745)', async () => {
+  it('a filler plate is the error: "Siguiente" focuses it, and "Mi vehículo no tiene chapa" lets a moto go on (00745)', async () => {
     useOnboardingStore.getState().setVehicle({ make: 'Suzuki', model: 'GN 125', year: '2015', color: 'Rojo', capacity: '1' });
     await renderScreen(VehicleInfoScreen);
     await press(document.querySelector<HTMLElement>('[data-testid="vehicle-type-moto"]')!);
-    await typeInto(getField(tr('onboarding.plate_number', { ns: 'driver' })), 'P123456');
+    const plate = getField(tr('onboarding.plate_number', { ns: 'driver' }));
+    await typeInto(plate, 'P123456');
 
-    // TG-115: "Siguiente" turns on once the step is complete; until then the screen says what is wrong.
-    expect(isDisabled(getButton('Siguiente'))).toBe(true);
-    expect(screenText()).toContain(tr('onboarding.error_plate_invalid', { ns: 'driver' }));
     await press(getButton('Siguiente'));
+    await waitFor(() => expect(document.activeElement).toBe(plate));
     expect(router.push).not.toHaveBeenCalled();
 
     await press(document.querySelector<HTMLElement>('[role="checkbox"]')!); // "Mi vehículo no tiene chapa"
-    expect(isDisabled(getButton('Siguiente'))).toBe(false);
     await press(getButton('Siguiente'));
     await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
     expect(useOnboardingStore.getState().vehicle).toMatchObject({ type: 'moto', has_plate: false });

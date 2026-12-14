@@ -102,6 +102,18 @@ export default function LostItemReportScreen() {
     );
   }
 
+  // What the person still has to fill in, shown under the disabled button.
+  const missingCategory = !category;
+  const missingDescription = !description.trim();
+  const missingReason =
+    missingCategory && missingDescription
+      ? t('lost_found.missing_category_and_description')
+      : missingCategory
+        ? t('lost_found.missing_category')
+        : missingDescription
+          ? t('lost_found.missing_description')
+          : '';
+
   return (
     <Screen scroll bg="cuban" padded>
       <View className="pt-4 pb-8">
@@ -159,7 +171,8 @@ export default function LostItemReportScreen() {
           size="lg"
           fullWidth
           onPress={handleSubmit}
-          disabled={!category || !description.trim() || submitting}
+          disabled={missingCategory || missingDescription || submitting}
+          disabledReason={missingReason}
         />
       </View>
     </Screen>

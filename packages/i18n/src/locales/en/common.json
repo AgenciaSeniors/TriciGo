@@ -243,7 +243,10 @@
     "no_results_title": "No results",
     "no_results_desc": "No transactions match this filter.",
     "show_all": "Show all",
-    "no_transactions_first_desc": "Your top-ups, gifts and rides paid with TriciCoin will show here. Cash rides don't appear here.",
+    "no_transactions_first_desc": "Your top-ups, gifts, and TriciCoin payments appear here. You can find cash rides in My rides.",
+    "ride_history": "My rides",
+    "ride_partial_payment": "Your share (TriciCoin) of a {{fare}} ride",
+    "ride_full_payment": "TriciCoin payment for a {{fare}} ride",
     "recharge_cta": "Top up balance",
     "recharge_amount_usd": "Amount (USD)",
     "recharge_preview_charge": "You pay ${{charge}} USD (includes a ${{fee}} fee)",
@@ -266,6 +269,11 @@
   },
 
   "profile": {
+    "login_required_edit": "Sign in to edit your profile.",
+    "location_address_missing": "Select an address.",
+    "location_name_missing": "Enter a name for the place.",
+    "referral_code_missing": "Enter the referral code.",
+    "save_no_changes": "Make a change to save.",
     "logout": "Sign out",
     "no_blog_posts": "No posts yet",
     "no_blog_posts_desc": "Blog posts will show up here.",
@@ -594,6 +602,8 @@
   },
 
   "trusted_contacts": {
+    "name_required": "Enter the contact’s name.",
+    "phone_required": "Enter the contact’s phone number.",
     "phone_abroad_hint": "If it is from another country, type + and the country code.",
     "title": "Trusted Contacts",
     "desc": "Add people who will automatically receive a link to track your rides in real time",

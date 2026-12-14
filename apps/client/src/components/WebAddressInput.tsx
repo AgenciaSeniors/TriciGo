@@ -2,6 +2,9 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { View, TextInput, Pressable, ScrollView, ActivityIndicator, Platform } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
 import {
+  mapOsmCategoryToTricigo,
+  categoryQueryCategories,
+  filterCategoryQueryResults,
   searchAddressUnified,
   newSessionToken,
   searchPoisSupabase,
@@ -103,6 +106,7 @@ async function searchNominatimEnhanced(
       place_name: item.namedetails?.name || item.display_name.split(',')[0],
       full_address: item.display_name,
       category: item.type || item.class,
+      tricigoCategory: mapOsmCategoryToTricigo(item.class, item.type),
       source: 'nominatim' as const,
       specificity: 0.5,
     }));
@@ -172,6 +176,9 @@ export function WebAddressInput({
   const { shownAddress, shownName } = useShownAddress();
   const [query, setQuery] = useState(value ?? '');
   const [results, setResults] = useState<SearchBoxResult[]>([]);
+  // TOS attribution for Google/Mapbox follows the rows on screen: an edit that keeps a
+  // provider's row keeps its label (TG-105 R1-01).
+  const attribution = inferAttributionSource(results);
   const [crossStreets, setCrossStreets] = useState<string[]>([]);
   const [cubanContext, setCubanContext] = useState<CubanParsed | null>(null);
   const [loading, setLoading] = useState(false);
@@ -182,7 +189,6 @@ export function WebAddressInput({
   // PR 4 of POI parity — when external search (Google/Mapbox) contributes
   // results, render "Powered by Google" / "© Mapbox" at the bottom of the
   // dropdown per TOS. Null when the dropdown contains only local sources.
-  const [attribution, setAttribution] = useState<'google' | 'mapbox' | 'mixed' | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const searchIdRef = useRef(0);
@@ -278,7 +284,7 @@ export function WebAddressInput({
   const hasSavedOrRecent = (savedLocations?.length ?? 0) > 0 || (recentAddresses?.length ?? 0) > 0;
 
   // Show "no results" state
-  const showNoResults = query.length >= 8 && !loading && results.length === 0 && crossStreets.length === 0 && showDropdown;
+  const showNoResults = (query.length >= 8 || categoryQueryCategories(query) !== null) && !loading && results.length === 0 && crossStreets.length === 0 && showDropdown;
 
   const search = useCallback(
     (text: string) => {
@@ -291,7 +297,6 @@ export function WebAddressInput({
         setCubanContext(null);
         setShowDropdown(false);
         setShowSaved(false);
-        setAttribution(null);
         // Empty/short input ends the typeahead session.
         sessionTokenRef.current = null;
         return;
@@ -312,7 +317,8 @@ export function WebAddressInput({
 
         try {
           // Check for Cuban address pattern
-          const cuban = parseCubanAddress(text);
+          const categorySearch = categoryQueryCategories(text) !== null;
+          const cuban = categorySearch ? null : parseCubanAddress(text);
 
           if (cuban && !cuban.partial && cuban.cross1 && cuban.cross2) {
             // PATH 1: Complete Cuban address → resolve intersection via Supabase (~5ms)
@@ -338,7 +344,6 @@ export function WebAddressInput({
               };
               setResults([r]);
               setCrossStreets([]);
-              setAttribution(null);
               setShowDropdown(true);
               setLoading(false);
               return;
@@ -357,7 +362,6 @@ export function WebAddressInput({
 
             setCrossStreets(streets);
             setResults([]);
-            setAttribution(null);
             setShowDropdown(streets.length > 0);
             setLoading(false);
             return;
@@ -378,13 +382,14 @@ export function WebAddressInput({
           const cacheKey = searchQuery.toLowerCase().trim();
           let external: SearchBoxResult[];
           if (searchCacheRef.current.has(cacheKey)) {
-            external = searchCacheRef.current.get(cacheKey)!;
+            external = filterCategoryQueryResults(searchCacheRef.current.get(cacheKey)!, text);
           } else {
             const externalRes = await searchAddressUnified(searchQuery, getSupabaseClient(), proximity ?? null, controller.signal, 10, sessionTokenRef.current ?? undefined)
               .catch(() => [] as SearchBoxResult[]);
             if (searchIdRef.current !== thisId || controller.signal.aborted) { setLoading(false); return; }
-            external = externalRes;
-            searchCacheRef.current.set(cacheKey, external);
+            // Cache raw provider rows: an address fallback and a category can share the same key.
+            searchCacheRef.current.set(cacheKey, externalRes);
+            external = filterCategoryQueryResults(externalRes, text);
           }
 
           // Supabase + Nominatim in parallel (external may have been cached)
@@ -395,8 +400,8 @@ export function WebAddressInput({
 
           if (searchIdRef.current !== thisId || controller.signal.aborted) { setLoading(false); return; }
 
-          const supabase = supabaseRes.status === 'fulfilled' ? supabaseRes.value : [];
-          const nominatim = nominatimRes.status === 'fulfilled' ? nominatimRes.value : [];
+          const supabase = filterCategoryQueryResults(supabaseRes.status === 'fulfilled' ? supabaseRes.value : [], text);
+          const nominatim = filterCategoryQueryResults(nominatimRes.status === 'fulfilled' ? nominatimRes.value : [], text);
 
           // Merge, dedup, rank
           const merged = [...external, ...supabase, ...nominatim];
@@ -410,10 +415,7 @@ export function WebAddressInput({
           );
 
           setResults(scored);
-          // PR 4 of POI parity — derive attribution from external sources
-          // (Google/Mapbox). Local-only results clear the label.
-          setAttribution(inferAttributionSource(scored));
-          setShowDropdown(scored.length > 0 || searchQuery.length >= 8);
+          setShowDropdown(scored.length > 0 || categorySearch || searchQuery.length >= 8);
           setLoading(false);
 
           // Background enrichment (fire-and-forget): the street line of the
@@ -445,6 +447,8 @@ export function WebAddressInput({
   );
 
   const handleChange = (text: string) => {
+    ++searchIdRef.current;
+    setResults((previous) => filterCategoryQueryResults(previous, text));
     setQuery(text);
     setSelected(false);
     setShowSaved(false);
@@ -471,7 +475,6 @@ export function WebAddressInput({
     setResults([]);
     setCrossStreets([]);
     setCubanContext(null);
-    setAttribution(null);
     // Session ends on selection — drop the token so the next search opens
     // a fresh billable session.
     sessionTokenRef.current = null;
@@ -549,7 +552,6 @@ export function WebAddressInput({
     setCubanContext(null);
     setShowDropdown(false);
     setShowSaved(false);
-    setAttribution(null);
     sessionTokenRef.current = null;
     onClear?.();
     ref.current?.focus();
@@ -765,7 +767,7 @@ export function WebAddressInput({
               </View>
             )}
             {/* PR 4 of POI parity — TOS attribution for external providers */}
-            {attribution && results.length > 0 && (
+            {attribution && (
               <SourceAttribution source={attribution} isDark={isDark} />
             )}
           </ScrollView>

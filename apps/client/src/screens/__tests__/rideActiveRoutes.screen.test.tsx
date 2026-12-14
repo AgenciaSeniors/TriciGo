@@ -186,13 +186,28 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function open(position: GeoPoint) {
+async function open(position: GeoPoint, ride = RIDE) {
   driver.current = position;
-  useRideStore.getState().setActiveRide(RIDE as never);
-  useRideStore.getState().setRideWithDriver({ ...RIDE, driver_name: 'QA Auto', vehicle_type: 'auto' } as never);
+  useRideStore.getState().setActiveRide(ride as never);
+  useRideStore.getState().setRideWithDriver({ ...ride, driver_name: 'QA Auto', vehicle_type: 'auto' } as never);
   useRideStore.getState().setFlowStep('active');
   await renderScreen(RideActiveView);
 }
+
+it('keeps the split estimates in CUP visible during the ride', { timeout: 30_000 }, async () => {
+  backend.onPath('/rest/v1/ride_splits', () => json([{
+    id: 'split', ride_id: RIDE.id, user_id: 'participant',
+    share_pct: 50, accepted_at: RIDE.accepted_at, payment_status: 'pending',
+  }]));
+  const splitRide = {
+    ...RIDE, is_split: true, payment_method: 'tricicoin',
+    estimated_fare_cup: 4569, estimated_fare_trc: 4569,
+  };
+  await open(PICKUP, splitRide);
+  await waitFor(() => expect(screenText()).toContain('2,284 CUP'));
+  expect(screenText()).toContain('Tu parte estimada');
+  expect(screenText()).toContain('2,285 CUP');
+});
 async function drive(position: GeoPoint) {
   clockMs += 10_000;
   await act(async () => {

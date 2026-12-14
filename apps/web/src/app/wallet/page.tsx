@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { walletService, exchangeRateService, paymentService, getSupabaseClient, isCardRegionRefusal } from '@tricigo/api';
 import {
   formatTriciCoin,
+  formatCUP,
   DEFAULT_EXCHANGE_RATE,
   getRelativeDay,
   formatTime,
@@ -18,6 +19,7 @@ import {
   translateNetopiaError,
   classifyWalletTxn,
 } from '@tricigo/utils';
+import { useWalletRideLinks, walletRideId, walletRideFare } from '@tricigo/utils/walletRideLinks';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { LedgerTransaction, WalletAccount, PaymentProviderConfig } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
@@ -162,7 +164,9 @@ export default function WalletPage() {
 
   // ── Transactions state ──
   const [transactions, setTransactions] = useState<LedgerTransaction[]>([]);
+  const linkedRides = useWalletRideLinks(userId && account ? `${userId}:${account.id}` : null, transactions, walletService.getTransactionRides);
   const [txLoading, setTxLoading] = useState(true);
+  const [txFailed, setTxFailed] = useState(false);
   const [txPage, setTxPage] = useState(0);
   const [txHasMore, setTxHasMore] = useState(true);
   const [txLoadingMore, setTxLoadingMore] = useState(false);
@@ -246,11 +250,13 @@ export default function WalletPage() {
       try {
         const data = await loadTransactions(account!.id, 0);
         if (!cancelled) {
+          setTxFailed(false);
           setTransactions(data);
           setTxPage(0);
           setTxHasMore(data.length >= 20);
         }
       } catch (err) {
+        if (!cancelled) setTxFailed(true);
         console.error('Failed to load transactions:', err);
       } finally {
         if (!cancelled) setTxLoading(false);
@@ -311,7 +317,10 @@ export default function WalletPage() {
             const acct = accountRef.current;
             if (acct) {
               const txns = await walletService.getTransactions(acct.id, 0, 20);
-              if (!cancelled) setTransactions(txns as LedgerTransaction[]);
+              if (!cancelled) {
+                setTxFailed(false);
+                setTransactions(txns);
+              }
             }
           } catch { /* ignore: visual refresh, not critical */ }
         })();
@@ -362,7 +371,7 @@ export default function WalletPage() {
       walletService.getBalance(userId).then(setBalance).catch(() => {});
       if (account) {
         walletService.getTransactions(account.id, 0, 20)
-          .then((d) => { setTransactions(d as LedgerTransaction[]); setTxPage(0); setTxHasMore(d.length >= 20); })
+          .then((d) => { setTxFailed(false); setTransactions(d); setTxPage(0); setTxHasMore(d.length >= 20); })
           .catch(() => {});
       }
     };
@@ -929,16 +938,25 @@ export default function WalletPage() {
 
           {txLoading && <WebSkeletonList count={4} />}
 
-          {!txLoading && filteredTx.length === 0 && (
+          {!txLoading && txFailed && transactions.length === 0 && (
+            <WebEmptyState
+              title={t('common:wallet.movements_load_failed')}
+              description={t('common:wallet.movements_load_failed_desc')}
+            />
+          )}
+
+          {!txLoading && filteredTx.length === 0 && (!txFailed || transactions.length > 0) && (
             <WebEmptyState
               icon="💰"
               title={filter !== 'all'
                 ? t('wallet.empty_category_title', { defaultValue: 'Sin transacciones en esta categoría' })
                 : t('wallet.empty_title', { defaultValue: 'Sin transacciones' })}
-              description={t('wallet.empty_description', { defaultValue: 'Tus movimientos de TriciCoin aparecerán aquí.' })}
+              description={filter !== 'all'
+                ? t('common:wallet.no_results_desc')
+                : t('common:wallet.no_transactions_first_desc')}
               action={filter !== 'all'
                 ? { label: t('wallet.show_all', { defaultValue: 'Mostrar todos' }), onClick: () => setFilter('all') }
-                : { label: t('wallet.recharge_balance', { defaultValue: 'Recargar saldo' }), onClick: () => document.getElementById('wallet-recharge')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
+                : { label: t('common:wallet.ride_history'), href: '/rides' }}
             />
           )}
 
@@ -948,8 +966,15 @@ export default function WalletPage() {
                 const view = classifyTx(tx);
                 const isCredit = view.isCredit;
                 const amount = getTxAmount(tx);
-                return (
-                  <div key={tx.id} className="wallet-tx-item">
+                const ride = linkedRides?.get(walletRideId(tx) ?? '');
+                const fare = walletRideFare(tx, amount, ride);
+                const description = fare
+                  ? fare.partial
+                    ? t('common:wallet.ride_partial_payment', { fare: formatCUP(fare.cup) })
+                    : t('common:wallet.ride_full_payment', { fare: formatCUP(fare.cup) })
+                  : tx.description;
+                const content = (
+                  <>
                     <span style={{
                       width: 8, height: 8, borderRadius: '50%', flexShrink: 0,
                       background: isCredit ? 'var(--success)' : 'var(--error)',
@@ -959,9 +984,9 @@ export default function WalletPage() {
                       <p style={{ fontSize: 'var(--text-sm)', fontWeight: 600, margin: 0, color: 'var(--text-primary)' }}>
                         {webTxLabel(view, t)}
                       </p>
-                      {tx.description && (
-                        <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {tx.description}
+                      {description && (
+                        <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: fare ? 'normal' : 'nowrap' }}>
+                          {description}
                         </p>
                       )}
                       <p style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', margin: '0.15rem 0 0' }}>
@@ -994,8 +1019,14 @@ export default function WalletPage() {
                         })()}
                       </div>
                     )}
-                  </div>
+                  </>
                 );
+                return ride ? (
+                  <Link key={tx.id} href={`/rides/${ride.id}`} className="wallet-tx-item" style={{ textDecoration: 'none' }}>
+                    {content}
+                    <span aria-hidden="true" style={{ marginLeft: '0.5rem', color: 'var(--text-secondary)' }}>›</span>
+                  </Link>
+                ) : <div key={tx.id} className="wallet-tx-item">{content}</div>;
               })}
 
               {txHasMore && (
