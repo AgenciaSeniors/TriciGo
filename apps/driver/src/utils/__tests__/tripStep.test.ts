@@ -64,6 +64,14 @@ describe('stepButtonLook', () => {
 });
 
 describe('stepEmphasis', () => {
+  it('keeps arrival available but outlined outside the arrival radius, including an unknown position', () => {
+    expect(stepEmphasis({ finishBannerShown: false, status: 'in_progress', withinArrivalRadius: false })).toBe('secondary');
+    expect(stepEmphasis({ finishBannerShown: false, status: 'in_progress' })).toBe('secondary');
+    expect(stepEmphasis({ finishBannerShown: false, status: 'in_progress', withinArrivalRadius: true })).toBe('primary');
+    expect(stepEmphasis({ finishBannerShown: true, status: 'in_progress', withinArrivalRadius: true })).toBe('secondary');
+    expect(stepEmphasis({ finishBannerShown: false, status: 'arrived_at_destination' })).toBe('primary');
+  });
+
   it('steps the button back only while the finish banner leads', () => {
     expect(stepEmphasis({ finishBannerShown: true })).toBe('secondary');
     expect(stepEmphasis({ finishBannerShown: false })).toBe('primary');
