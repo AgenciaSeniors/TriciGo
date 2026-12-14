@@ -14,7 +14,7 @@ import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
-import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
+import { muteCancelAnnouncementFor, takeMutedCancelAnnouncement } from '@/hooks/rideStatusEffects';
 import { startRideWatcher } from '@/hooks/rideWatcher';
 import { isNetworkError, walletCoversFare } from '@tricigo/utils';
 import { getOnlineStatus } from '@tricigo/api';
@@ -918,7 +918,14 @@ export function useRideActions() {
     muteCancelAnnouncementFor(15_000);
     try {
       const result = await rideService.cancelRide(requestedRideId, user?.id, reason, expected);
-      if (useRideStore.getState().activeRide?.id !== requestedRideId) return true;
+      const watcherKeptQuiet = takeMutedCancelAnnouncement(requestedRideId);
+      const shownNow = useRideStore.getState().activeRide;
+      if (shownNow?.id !== requestedRideId) {
+        // Another ride on the screen, or a reset (sign-out, another account): nothing to say. But
+        // when the watcher saw this same cancellation first, cleared the screen and kept quiet for
+        // us, the rider still hears it once, now that the server confirmed it (UX-04).
+        if (shownNow || !watcherKeptQuiet || useAuthStore.getState().user?.id !== user?.id) return true;
+      }
       channelRef.current?.unsubscribe();
       channelRef.current = null;
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -929,7 +936,8 @@ export function useRideActions() {
         rating_penalized: impact?.rating_penalized ?? false,
         stars_after: impact?.stars_after ?? null,
       });
-      resetAll();
+      // The watcher already cleared the screen; a reset now could wipe a booking started since.
+      if (shownNow) resetAll();
       if (codeToCarry) useRideStore.getState().carryPromoCode(codeToCarry);
 
       // Cancelling no longer charges money — inform the rider about the

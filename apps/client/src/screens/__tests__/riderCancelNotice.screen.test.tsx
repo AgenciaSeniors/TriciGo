@@ -13,15 +13,16 @@
 import { act } from 'react';
 import { i18n } from '@tricigo/i18n';
 import { Alert } from 'react-native';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { advance, flush, getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useRideActions } from '@/hooks/useRide';
+import { startRideWatcher } from '@/hooks/rideWatcher';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -271,5 +272,68 @@ describe('the rider cancels with a driver on the way', () => {
 
     expect(toastTitles()).not.toContain(RIDE_CANCELED);
     expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
+  });
+
+  // TG-114 review v4, UX-04: the 3 s watcher can see the cancellation before cancel_ride answers. It
+  // clears the screen and keeps quiet (the rider's own cancel is in flight); the cancel then has to
+  // say it, once, when the server confirms. The watcher and the stores are real, on fake timers.
+  describe('when the watcher sees the cancellation first', { timeout: 30_000 }, () => {
+    let stop: (() => void) | undefined;
+    let row: Record<string, unknown>;
+    let answer: (response: Response) => void;
+    afterEach(() => { stop?.(); stop = undefined; vi.useRealTimers(); });
+
+    /** The pending cancel goes in an object: an async function returning it would wait for it. */
+    async function cancelWhileTheWatcherClears(): Promise<{ pending: Promise<boolean> }> {
+      row = { ...DRIVER_ON_THE_WAY };
+      backend.onPath('/rest/v1/rides', (req) => {
+        // getActiveRide asks only for active statuses; the watcher then reads the ride by id.
+        const status = new URL(req.path, 'https://screen.test').searchParams.get('status') ?? '';
+        return restRowsResponse(req, status.startsWith('in.') && !status.includes(String(row.status)) ? [] : [row]);
+      });
+      backend.onPath('/rest/v1/rpc/cancel_ride', () => new Promise<Response>((resolve) => { answer = resolve; }));
+      vi.useFakeTimers();
+      useRideStore.setState({ activeRide: DRIVER_ON_THE_WAY as never, flowStep: 'active' });
+      await renderScreen(RideActions);
+      stop = startRideWatcher(RIDER.id);
+      let pending!: Promise<boolean>;
+      await act(async () => { pending = actions.cancelRide('changed_plans'); });
+      await flush();
+      expect(cancelRequests()).toHaveLength(1);
+      // The server already canceled it; the answer is still on its way.
+      row = { ...row, status: 'canceled', canceled_at: new Date().toISOString(), cancellation_reason: 'changed_plans' };
+      await advance(3100);
+      expect(useRideStore.getState().activeRide).toBeNull();
+      return { pending };
+    }
+
+    it('says it once, after the server confirms', async () => {
+      const { pending } = await cancelWhileTheWatcherClears();
+      expect(toastTitles()).not.toContain(RIDE_CANCELED);
+
+      // The answer goes through the app's fetch, whose timers are fake here.
+      await act(async () => { answer(json(NO_PENALTY)); });
+      await advance(1000);
+      expect(await pending).toBe(true);
+      expect(toastTitles().filter((title) => title === RIDE_CANCELED)).toHaveLength(1);
+      expect(useRideStore.getState().activeRide).toBeNull();
+    });
+
+    it('stays quiet when the cancel did not go through', async () => {
+      const { pending } = await cancelWhileTheWatcherClears();
+      await act(async () => { answer(json({ error: 'unknown' })); });
+      await advance(1000);
+      expect(await pending).toBe(false);
+      expect(toastTitles()).not.toContain(RIDE_CANCELED);
+    });
+
+    it('stays quiet for an account that signed in since', async () => {
+      const { pending } = await cancelWhileTheWatcherClears();
+      await act(async () => { useAuthStore.getState().setUser({ ...RIDER, id: '22222222-2222-4222-8222-222222222222' } as never); });
+      await act(async () => { answer(json(NO_PENALTY)); });
+      await advance(1000);
+      expect(await pending).toBe(true);
+      expect(toastTitles()).not.toContain(RIDE_CANCELED);
+    });
   });
 });
