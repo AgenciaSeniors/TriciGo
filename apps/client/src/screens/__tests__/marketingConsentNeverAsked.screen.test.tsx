@@ -39,7 +39,7 @@ describe('marketing question', () => {
     await AsyncStorage.setItem('@tricigo/notification_prompt_last_shown', String(Date.now() - 60 * 60 * 1000));
     await renderScreen(MarketingConsentSheet);
     await waitFor(() => getByText(tr('profile.marketing_prompt_title')), 10000);
-    expect(screenText()).toContain('Promociones, descuentos y novedades de TriciGo por SMS y correo.');
+    expect(screenText()).toContain('Promociones, descuentos y novedades de TriciGo por correo.');
     expect(screenText()).not.toContain('WhatsApp');
   }, 15000);
 });

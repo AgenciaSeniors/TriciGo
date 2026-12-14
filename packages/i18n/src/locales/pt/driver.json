@@ -662,7 +662,13 @@
     "tx_tip_received": "Gorjeta recebida",
     "tx_tip_sent": "Gorjeta enviada",
     "tx_ride_earning": "Ganho de viagem",
+    "breakdown_net": "Você fica com",
+    "breakdown_fares": "Valor recebido",
+    "breakdown_tips": "Gorjetas",
     "tx_commission": "Comissão",
+    "tx_ride_to": "Viagem para {{destination}}, {{date}}",
+    "tx_ride_on": "Viagem de {{date}}",
+    "tx_cash_collected": "Recebido em dinheiro {{amount}}",
     "tx_transfer_in": "Transferência recebida",
     "tx_transfer_out": "Transferência enviada",
     "tx_promo_credit": "Crédito promocional",
@@ -941,28 +947,6 @@
     "export_dialog_title": "Exportar histórico"
   },
 
-  "pricing": {
-    "title": "Minha tarifa por km",
-    "explanation": "Configure quanto você cobra por quilômetro. Os passageiros verão sua tarifa ao solicitar uma viagem.",
-    "default_rate": "Tarifa padrão",
-    "max_rate": "Tarifa máxima",
-    "current_rate": "Sua tarifa atual",
-    "custom_label": "Personalizada",
-    "set_rate": "Nova tarifa (CUP/km)",
-    "trc_equivalent": "~ ${{amount}} USD/km",
-    "save": "Salvar tarifa",
-    "saving": "Salvando...",
-    "saved": "Tarifa salva com sucesso",
-    "reset_default": "Restaurar tarifa padrão",
-    "error_loading": "Não foi possível carregar a configuração",
-    "error_saving": "Não foi possível salvar a tarifa",
-    "error_invalid": "Digite um número válido",
-    "error_below_min": "A tarifa não pode ser menor que {{min}}",
-    "error_above_max": "A tarifa não pode ultrapassar {{max}}",
-    "saved_title": "Tarifa atualizada",
-    "saved_sub": "{{rate}}/km passa a valer na sua próxima viagem",
-    "preview_10km": "Uma viagem de 10 km: {{amount}}"
-  },
 
   "offline": {
     "syncing": "Sincronizando {{current}}/{{total}}: {{action}}...",
@@ -1234,7 +1218,14 @@
     "export_dialog_title": "Exportar movimentações",
     "recharge_credit_estimate": "Você recebe aprox. {{cup}} em TriciCoin",
     "recharge_credit_rate_note": "Aproximado, com a taxa atual: 1 USD = {{rate}} CUP. O valor exato é definido ao iniciar o pagamento.",
-    "recharge_preset_a11y": "{{usd}} USD, você recebe aprox. {{cup}}"
+    "recharge_preset_a11y": "{{usd}} USD, você recebe aprox. {{cup}}",
+    "coverage_top_up": "Recarregue para a próxima viagem",
+    "coverage_trips_one": "Dá para 1 viagem",
+    "coverage_trips_many": "Dá para cerca de {{count}} viagens",
+    "coverage_trips_other": "Dá para cerca de {{count}} viagens",
+    "recharge_coverage_trips_one": "≈ 1 viagem",
+    "recharge_coverage_trips_many": "≈ {{count}} viagens",
+    "recharge_coverage_trips_other": "≈ {{count}} viagens"
   },
 
   "map": {
@@ -1371,7 +1362,7 @@
     "request_fleet": "Frota",
     "request_fleet_name": "Nome da frota *",
     "request_fleet_name_placeholder": "Ex.: TaxiHabana",
-    "request_tax_id": "Identificação fiscal (Tax ID)",
+    "request_tax_id": "Identificação fiscal (NIT)",
     "request_city": "Cidade / município principal *",
     "request_city_placeholder": "Ex.: Havana",
     "request_responsible": "Responsável (nome)",

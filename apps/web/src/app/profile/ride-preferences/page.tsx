@@ -184,7 +184,7 @@ export default function RidePreferencesPage() {
       </div>
 
       <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', lineHeight: 1.5 }}>
-        {t('web.ride_preferences_desc', { defaultValue: 'El conductor verá tus preferencias al aceptar tu viaje.' })}
+        {t('preferences.desc')}
       </p>
 
       {!enabled ? (

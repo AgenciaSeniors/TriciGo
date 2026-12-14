@@ -78,6 +78,33 @@ export function shouldSpendPushPrompt(snapshot: PushPermissionSnapshot): boolean
   return classifyPushPermission(snapshot) === 'never_asked';
 }
 
+/** How long our sheet stays away once the system has asked. */
+export const PUSH_SHEET_RESHOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Is our own notifications sheet due? `lastAnsweredRaw` is the stored time (ms)
+ * of the last answer to it, or null.
+ *
+ * While the system has never asked, "Ahora no" lasts until the next day: our
+ * sheet is the only thing that leads to the system's question, and with a week
+ * between tries 7 % of the people had notifications a week after signing up
+ * (Eduardo, 2026-12-10, TG-74). After the system's question a refusal is an
+ * answer, and it stays away for PUSH_SHEET_RESHOW_MS.
+ */
+export function isPushSheetDue(
+  state: PushPermissionState,
+  lastAnsweredRaw: string | null,
+  now: number = Date.now(),
+): boolean {
+  if (state === 'granted') return false;
+  const last = lastAnsweredRaw ? parseInt(lastAnsweredRaw, 10) : 0;
+  if (!last || !Number.isFinite(last)) return true;
+  // A day of the phone's calendar, not 24 hours: who said no at 9:05 is asked
+  // again the next morning at 9:00.
+  if (state === 'never_asked') return new Date(last).toDateString() !== new Date(now).toDateString();
+  return now - last >= PUSH_SHEET_RESHOW_MS;
+}
+
 /**
  * How much of an error message survives into `push_registration_status.detail`.
  *

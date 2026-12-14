@@ -94,6 +94,7 @@ module.exports = {
           warm: '#FFB547',
           dusk: '#4A6278',      // Darker dusk for dark bg
           line: 'rgba(244, 240, 234, 0.08)',
+          border: '#232839',    // Opaque border for cards, sheets — line over elev1
         },
         // Semantic surface tokens (driven by CSS vars — see globals.css)
         surface: {

@@ -11,7 +11,7 @@
  *     - EarningsHeader (sin uso ahora — reemplazado por hero card Cuban)
  *     - PeriodTabs                — Hoy / Semana / Mes pill row
  *     - EarningsGoalCard          — daily goal + milestone toasts
- *     - EarningsStatsCards        — 6 stat cards (3 × 2)
+ *     - EarningsStatsCards        — rating and trip metrics
  *     - PerformanceMetricsSection — driver KPIs (acceptance, etc.)
  *     - QuestsSection             — quest progress list
  *     - RecentActivitySection     — collapsible txn list
@@ -22,7 +22,7 @@
  *   Hook (intacto):
  *     - useEarningsData — fetch (critical / deferred / trend / tx pagination)
  */
-import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react';
+import React, { useMemo, useState, useRef, useEffect } from 'react';
 import {
   View,
   ScrollView,
@@ -39,9 +39,7 @@ import { Text } from '@tricigo/ui/Text';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { cubanLight, cubanDark, colors, midnightEmber } from '@tricigo/theme';
-import { formatCUP, formatUSD, trcToUsd, DEFAULT_EXCHANGE_RATE } from '@tricigo/utils';
-import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import type { Ride } from '@tricigo/types';
+import { formatCUP } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { EarningsBarChart } from '@/components/EarningsBarChart';
@@ -64,9 +62,8 @@ import { RecentActivitySection } from '@/components/earnings/RecentActivitySecti
 // Tabular-nums style for number alignment
 const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
 
-function NativeEarningsScreen() {
+function NativeEarningsScreen({ userId }: { userId?: string }) {
   const { t } = useTranslation('driver');
-  const userId = useAuthStore((s) => s.user?.id);
   const driverProfileId = useDriverStore((s) => s.profile?.id);
 
   // Cuban Modern palette — warm cream / navy profundo
@@ -84,24 +81,6 @@ function NativeEarningsScreen() {
 
   const [period, setPeriod] = useState<Period>('day');
   const [txExpanded, setTxExpanded] = useState(false);
-
-  // Live USD/CUP rate for the "≈ $X" hint. The DEFAULT_EXCHANGE_RATE constant is
-  // 520 while the real rate is ~665, so the hint overstated earnings by ~28%
-  // (100,000 TC displayed as $192.31 instead of $150.38). Seed with the constant
-  // so there is never a blank, then replace it with the live rate.
-  //
-  // Refetched on focus, not just on mount: Expo tabs do NOT unmount, so a plain
-  // useEffect([]) would freeze this at whatever the rate was when the app booted
-  // — the stale-on-mount class in CLAUDE.md. wallet.tsx re-reads the rate inside
-  // its useFocusEffect for the same reason.
-  const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
-  const refetchRate = useCallback(() => {
-    exchangeRateService
-      .getUsdCupRate()
-      .then(setExchangeRate)
-      .catch(() => { /* keep the previous value; the hint is an approximation */ });
-  }, []);
-  useRefreshOnFocus(refetchRate);
 
   // N2 — personal peak hours
   const { data: peakHours, loading: peakHoursLoading } = useDriverPeakHours({
@@ -214,12 +193,16 @@ function NativeEarningsScreen() {
   });
 
   // ── Hero copy by period ────────────────────────────────────────────
-  const heroLabel =
-    period === 'day'
-      ? t('earnings.hero_today', { defaultValue: 'Ganaste hoy' })
-      : period === 'week'
-        ? t('earnings.hero_week', { defaultValue: 'Ganaste esta semana' })
-        : t('earnings.hero_month', { defaultValue: 'Ganaste este mes' });
+  const breakdown = [
+    { label: t('earnings.breakdown_fares'), amount: formatCUP(periodStats.totalEarnings) },
+    {
+      label: t('earnings.tx_commission'),
+      amount: periodStats.totalCommission ? `−${formatCUP(periodStats.totalCommission)}` : formatCUP(0),
+    },
+  ];
+  if (periodStats.totalTips > 0) {
+    breakdown.push({ label: t('earnings.breakdown_tips'), amount: `+${formatCUP(periodStats.totalTips)}` });
+  }
 
   const tripsCountLabel =
     periodStats.completedCount === 1
@@ -272,7 +255,7 @@ function NativeEarningsScreen() {
                   marginBottom: 10,
                 }}
               >
-                {heroLabel}
+                {t('earnings.breakdown_net')}
               </Text>
               <Text
                 style={{
@@ -288,6 +271,16 @@ function NativeEarningsScreen() {
               >
                 {loading ? '—' : formatCUP(periodStats.netEarnings)}
               </Text>
+              {!loading && (
+                <View style={{ marginTop: 12, gap: 4 }}>
+                  {breakdown.map(({ label, amount }) => (
+                    <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={{ color: palette.ink.secondary }}>{label}</Text>
+                      <Text style={{ color: palette.ink.primary, ...TABULAR }}>{amount}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
               {!loading && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
                   <View
@@ -307,7 +300,7 @@ function NativeEarningsScreen() {
                       ...TABULAR,
                     }}
                   >
-                    {tripsCountLabel} · ≈ {formatUSD(trcToUsd(periodStats.netEarnings, exchangeRate))}
+                    {tripsCountLabel}
                   </Text>
                 </View>
               )}
@@ -386,10 +379,8 @@ function NativeEarningsScreen() {
                     )}
                     <EarningsStatsCards
                       stats={periodStats}
-                      trendPct={trendPct}
                       avgRating={avgRating}
                       totalReviews={totalReviews}
-                      period={period}
                     />
                     {periodTrips.length > 0 && (
                       <HourlyHeatmap trips={periodTrips} theme={isDark ? 'dark' : 'light'} />
@@ -407,6 +398,7 @@ function NativeEarningsScreen() {
                   <PerformanceMetricsSection stats={driverStats} />
                   <RecentActivitySection
                     transactions={transactions}
+                    userId={userId}
                     accountId={txAccountId}
                     loading={txLoading}
                     hasMore={txHasMore}
@@ -424,7 +416,8 @@ function NativeEarningsScreen() {
 }
 
 export default function EarningsScreen() {
-  return <NativeEarningsScreen />;
+  const userId = useAuthStore((s) => s.user?.id);
+  return <NativeEarningsScreen key={userId} userId={userId} />;
 }
 
 // Reference: midnightEmber kept imported for potential subcomponent override
