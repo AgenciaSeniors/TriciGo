@@ -586,15 +586,25 @@ export function estimateDuration(
  * - suburban: wider avenues, fewer stops, less congestion
  * - intercity: highways and main roads between cities
  * - null means vehicle type is not available for that tier (falls back to suburban)
+ *
+ * TG-107: the urban speeds of triciclo, moto and auto come from 35 completed rides
+ * (2026-08-16 to 2026-12-14, test accounts left out, road distance over the duration the
+ * server measured): median 16.3 km/h triciclo (12 rides), 19.0 moto (17), 23.3 auto (6).
+ * Each urban figure is that median times TRAFFIC_DELAY_FACTOR, so a city trip comes out
+ * at the measured speed. They were 10, 25 and 20: the triciclo took about half the time
+ * promised and the moto a quarter more. Confort and Moto Deportiva follow their vehicle;
+ * cargo and mensajeria had no rides to measure and keep their figures. The rider sees these
+ * minutes when booking and, from the same function, during the trip (`vehicleTripMinutes`).
+ * They never set the fare: that uses the router's neutral duration.
  */
 export const SPEED_PROFILES: Record<ServiceTypeSlug, { urban: number; suburban: number; intercity: number | null }> = {
-  triciclo_basico:  { urban: 10, suburban: 12, intercity: null },
-  triciclo_premium: { urban: 10, suburban: 12, intercity: null },
+  triciclo_basico:  { urban: 18, suburban: 20, intercity: null },
+  triciclo_premium: { urban: 18, suburban: 20, intercity: null },
   triciclo_cargo:   { urban: 8,  suburban: 10, intercity: null },
-  moto_standard:    { urban: 25, suburban: 40, intercity: 55 },
-  moto_deportiva:   { urban: 25, suburban: 40, intercity: 55 },
-  auto_standard:    { urban: 20, suburban: 35, intercity: 50 },
-  auto_confort:     { urban: 22, suburban: 38, intercity: 55 },
+  moto_standard:    { urban: 21, suburban: 40, intercity: 55 },
+  moto_deportiva:   { urban: 21, suburban: 40, intercity: 55 },
+  auto_standard:    { urban: 26, suburban: 35, intercity: 50 },
+  auto_confort:     { urban: 26, suburban: 38, intercity: 55 },
   mensajeria:       { urban: 15, suburban: 25, intercity: 40 },
 };
 
@@ -647,6 +657,24 @@ export function calculateTripDuration(
   }
 
   return Math.round(totalSeconds * TRAFFIC_DELAY_FACTOR);
+}
+
+/**
+ * Whole minutes a vehicle takes to cover a road distance, with the booking's speed model
+ * (`calculateTripDuration`), rounded up like the booking card. Under a minute is 0, shown as
+ * "less than a minute". Null without a usable distance.
+ *
+ * TG-107: the rider's trip shows these minutes in every state, so booking and the trip in
+ * progress give the same figure for the same distance. A router's own driving time is a
+ * car's; a triciclo or a moto does not go at that speed.
+ */
+export function vehicleTripMinutes(
+  distanceM: number | null | undefined,
+  serviceType: ServiceTypeSlug,
+): number | null {
+  if (distanceM == null || !Number.isFinite(distanceM) || distanceM < 0) return null;
+  const seconds = calculateTripDuration(distanceM, serviceType);
+  return seconds < 60 ? 0 : Math.ceil(seconds / 60);
 }
 
 /** Assumed average speed (km/h) of Mapbox/OSRM driving profile in urban Havana */

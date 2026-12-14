@@ -56,7 +56,7 @@ import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
-import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops, tripLeftGuessM } from '@tricigo/utils';
+import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
 import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 
 /** The status title is the panel's second child (index 1); see the ScrollView below. */
@@ -222,6 +222,8 @@ export function RideActiveView() {
     rideStatus: activeRide?.status ?? null,
     estimatedDurationS: activeRide?.estimated_duration_s,
     pendingStops: pendingWaypointPoints,
+    // TG-107: the vehicle's minutes, as at booking, not the router's car time.
+    serviceType: activeRide?.service_type ?? null,
   });
 
   // Arrival banner states
@@ -301,13 +303,14 @@ export function RideActiveView() {
       { lat: driverPosition.latitude, lng: driverPosition.longitude },
       target,
       stops.map((s) => ({ lat: s.latitude, lng: s.longitude })),
+      activeRide.service_type,
     ).then((result) => {
       if (!cancelled && etaReqIdRef.current === reqId) {
         setRouteETA(result ? { ...result, phase, stops, origin, rideId, measuredAt } : null);
       }
     });
     return () => { cancelled = true; };
-  }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.id, activeRide?.status, pendingWaypointPoints]);
+  }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.id, activeRide?.status, activeRide?.service_type, pendingWaypointPoints]);
 
   // One arrival figure per status (TG-71): Mapbox first, then the useETA hook,
   // each only when it measured this status's leg, through the stops still
@@ -324,11 +327,12 @@ export function RideActiveView() {
     { phase: etaPhase, minutes: etaMinutes, stops: etaStops },
   ], pendingWaypointPoints);
   const nextStop = activeRide?.status === 'in_progress' ? visibleWaypoints[0] : undefined;
-  const nextStopGuess = driverPosition && nextStop
-    ? tripLeftGuessM(driverPosition, [], nextStop) / (20_000 / 3600) / 60
+  // Without a route, the same vehicle model as every other figure here (TG-107).
+  const nextStopGuess = driverPosition && nextStop && activeRide
+    ? vehicleTripMinutes(tripLeftGuessM(driverPosition, [], nextStop), activeRide.service_type)
     : null;
   const nextStopMinutes = nextStop
-    ? nextStop.arrived_at ? 0 : currentRouteETA?.nextStopMinutes ?? (nextStopGuess == null ? null : nextStopGuess < 1 ? 0 : Math.round(nextStopGuess))
+    ? nextStop.arrived_at ? 0 : currentRouteETA?.nextStopMinutes ?? nextStopGuess
     : null;
   const displayDistanceKm = currentRouteETA?.distanceKm ?? (
     driverPosition && activeRide?.pickup_location

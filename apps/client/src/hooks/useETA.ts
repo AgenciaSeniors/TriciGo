@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { fetchMultiStopRoute, fetchRoute, haversineDistance, rideEtaPhase, tripLeftGuessM } from '@tricigo/utils';
+import { fetchMultiStopRoute, fetchRoute, haversineDistance, rideEtaPhase, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
+import type { ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { etaNeedsRecalc } from './etaRecalc';
 
@@ -54,6 +55,11 @@ interface UseETAParams {
   estimatedDurationS?: number | null;
   /** The stops the driver has not marked yet, in visit order */
   pendingStops?: GeoPoint[];
+  /**
+   * The ride's vehicle. With it, the minutes are the vehicle's over the distance left, the
+   * booking card's model (TG-107); without it, the router's driving time (a car's).
+   */
+  serviceType?: ServiceTypeSlug | null;
 }
 
 /**
@@ -68,6 +74,7 @@ export function useETA({
   rideStatus,
   estimatedDurationS,
   pendingStops = NO_STOPS,
+  serviceType = null,
 }: UseETAParams): ETAResult {
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
   const [etaPhase, setEtaPhase] = useState<RideEtaPhase | null>(null);
@@ -152,7 +159,8 @@ export function useETA({
 
     // Fallback: the same guess as the distance left, at an average speed
     const guess = () => {
-      setEtaMinutes(toMinutes(tripLeftGuessM(driverLocation, stops, destination) / FALLBACK_SPEED_MS));
+      const guessM = tripLeftGuessM(driverLocation, stops, destination);
+      setEtaMinutes(serviceType ? vehicleTripMinutes(guessM, serviceType) : toMinutes(guessM / FALLBACK_SPEED_MS));
       setEtaPhase(phase);
       setEtaStops(stops);
     };
@@ -166,7 +174,7 @@ export function useETA({
       if (!mountedRef.current || seq !== requestSeqRef.current) return;
 
       if (route) {
-        setEtaMinutes(toMinutes(route.duration_s));
+        setEtaMinutes(serviceType ? vehicleTripMinutes(route.distance_m, serviceType) : toMinutes(route.duration_s));
         setEtaPhase(phase);
         setEtaStops(stops);
         setDistanceRemainingM(route.distance_m);
@@ -179,7 +187,7 @@ export function useETA({
     } finally {
       if (mountedRef.current && seq === requestSeqRef.current) setIsCalculating(false);
     }
-  }, [driverLocation, pickupLocation, dropoffLocation, rideStatus, pendingStops]);
+  }, [driverLocation, pickupLocation, dropoffLocation, rideStatus, pendingStops, serviceType]);
 
   // Calculate on mount and when dependencies change
   useEffect(() => {

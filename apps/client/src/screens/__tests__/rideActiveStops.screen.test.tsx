@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import type { GeoPoint } from '@tricigo/utils';
+import { tripLeftGuessM, vehicleTripMinutes, type GeoPoint } from '@tricigo/utils';
 import { rideService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -328,7 +328,8 @@ describe('the ride in progress with stops', { timeout: 30_000 }, () => {
     await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
     await waitFor(() => expect(screenText()).toContain('5.5 km restantes'));
     expect(screenText()).toContain('Próxima parada: Plaza de la Revolución');
-    expect(screenText()).toContain('Llegas a la parada en ~11 min');
+    // TG-107: the guess to the stop goes at the triciclo's speed, like every figure here.
+    expect(screenText()).toContain(`Llegas a la parada en ~${vehicleTripMinutes(tripLeftGuessM(DRIVER_AT, [], PLAZA_REVOLUCION), 'triciclo_basico')} min`);
   });
 
   it('without either route estimates the remaining kilometers through the stop', async () => {
@@ -336,7 +337,8 @@ describe('the ride in progress with stops', { timeout: 30_000 }, () => {
     router.unavailable = true;
     await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
     await waitFor(() => expect(screenText()).toContain('7.1 km restantes'));
-    expect(screenText()).toContain('Llegas a la parada en ~11 min');
+    // TG-107: the guess to the stop goes at the triciclo's speed, like every figure here.
+    expect(screenText()).toContain(`Llegas a la parada en ~${vehicleTripMinutes(tripLeftGuessM(DRIVER_AT, [], PLAZA_REVOLUCION), 'triciclo_basico')} min`);
     expect(mapStops()).toBe('1');
   });
 

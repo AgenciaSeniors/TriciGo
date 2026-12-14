@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { vehicleTripMinutes } from '@tricigo/utils';
 import { getRouteETA } from '../mapbox.service';
 
 // TG-71: the minutes to the dropoff go through the stops still pending.
@@ -18,7 +19,7 @@ beforeEach(() => {
     const viaStop = points.split(';').length > 2;
     return {
       ok: true,
-      json: async () => ({ routes: [{ duration: viaStop ? 1500 : 600, distance: viaStop ? 4900 : 2700, legs: viaStop ? [{ duration: 250 }, { duration: 1250 }] : [{ duration: 600 }] }] }),
+      json: async () => ({ routes: [{ duration: viaStop ? 1500 : 600, distance: viaStop ? 4900 : 2700, legs: viaStop ? [{ duration: 250, distance: 900 }, { duration: 1250, distance: 4000 }] : [{ duration: 600, distance: 2700 }] }] }),
     };
   }));
 });
@@ -60,4 +61,30 @@ describe('getRouteETA', () => {
     });
   });
 
+  // TG-107: with the ride's vehicle, the minutes are that vehicle's over Mapbox's distance,
+  // the model the booking card used, not Mapbox's driving time (a car's).
+  it('gives the vehicle minutes over the route distance when it knows the vehicle', async () => {
+    const triciclo = await getRouteETA(DRIVER, DROPOFF, [STOP], 'triciclo_basico');
+    expect(triciclo).toEqual({
+      durationMinutes: vehicleTripMinutes(4900, 'triciclo_basico'),
+      distanceKm: 4.9,
+      nextStopMinutes: vehicleTripMinutes(900, 'triciclo_basico'),
+    });
+    expect(triciclo?.durationMinutes).not.toBe(25);
+
+    // The same route for a moto is not answered from the triciclo's figure.
+    const moto = await getRouteETA(DRIVER, DROPOFF, [STOP], 'moto_standard');
+    expect(moto?.durationMinutes).toBe(vehicleTripMinutes(4900, 'moto_standard'));
+    expect(moto?.durationMinutes).not.toBe(triciclo?.durationMinutes);
+  });
+
+  it('keeps the first leg unknown when Mapbox gives no leg distance', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ routes: [{ duration: 1200, distance: 5500, legs: [{ duration: 300 }, { duration: 900 }] }] }),
+    })));
+    expect(await getRouteETA({ lat: 23.16, lng: -82.36 }, DROPOFF, [STOP], 'auto_standard')).toEqual({
+      durationMinutes: vehicleTripMinutes(5500, 'auto_standard'), distanceKm: 5.5, nextStopMinutes: null,
+    });
+  });
 });
