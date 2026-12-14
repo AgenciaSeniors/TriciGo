@@ -38,6 +38,9 @@ describe('formatPhoneForDisplay', () => {
   it('reads the 00 international prefix as +', () => {
     expect(formatPhoneForDisplay('0053 5123 4567')).toBe('+53 5123 4567');
     expect(formatPhoneForDisplay('0012025550146')).toBe('+1 202 555 0146');
+    // 00 already brings the country code: 8 digits after it are not Cuban.
+    expect(formatPhoneForDisplay('0024123456')).toBe('+241 23456');
+    expect(formatPhoneForDisplay('0078123456')).toBe('+7 812 3456');
   });
 
   it('reads a number that already has spaces, dashes or parentheses', () => {

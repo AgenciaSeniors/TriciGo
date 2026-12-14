@@ -214,8 +214,10 @@ export function formatPhoneForDisplay(phone: string | null | undefined): string 
   const trimmed = phone.trim();
   if (/[^\d\s\-().+]/.test(trimmed)) return trimmed;
   let digits = trimmed.replace(/\D/g, '');
+  // "+" or "00" means the country code is already there: never add +53 then.
+  const international = trimmed.startsWith('+') || digits.startsWith('00');
   if (!trimmed.startsWith('+') && digits.startsWith('00')) digits = digits.slice(2);
-  if (!trimmed.startsWith('+') && digits.length === 8) digits = `53${digits}`;
+  if (!international && digits.length === 8) digits = `53${digits}`;
   if (digits.length < 8 || digits.length > 15) return trimmed;
   const codeLength = digits[0] === '1' || digits[0] === '7' ? 1 : TWO_DIGIT_COUNTRY_CODES.has(digits.slice(0, 2)) ? 2 : 3;
   return `+${digits.slice(0, codeLength)} ${groupSubscriberDigits(digits.slice(codeLength))}`;
