@@ -177,6 +177,27 @@ Notifications.setNotificationHandler({
 });
 
 let rideNavigationRequest = 0;
+
+/** The rating of a completed ride with one ride followed, as `checkActive` restores it after a restart. */
+async function openSingleRideReview(rideId: string, userId: string, request: number) {
+  const detail = await rideService.getRideWithDriver(rideId).catch(() => null);
+  if (!detail || detail.status !== 'completed' || detail.customer_id !== userId
+    || useAuthStore.getState().user?.id !== userId || request !== rideNavigationRequest) return;
+  const state = useRideStore.getState();
+  if (state.closedReviewIds[detail.id]) return;
+  if (state.guestRidesEnabled || state.trackingRideSlots) {
+    // The rides were read meanwhile and now several are followed: the rating waits with the others.
+    state.queueRideReview(detail);
+    state.selectRide(detail.id);
+    return;
+  }
+  state.setActiveRide(detail);
+  state.setRideWithDriver(detail);
+  state.setFlowStep('completed');
+  // Kept across a restart, and read by the restore if a guest ride turns up (rideWatcher).
+  await AsyncStorage.setItem('@tricigo/pending_review_ride_id', detail.id).catch(() => {});
+}
+
 async function selectNotificationRide(rideId: string) {
   const request = ++rideNavigationRequest;
   const userId = useAuthStore.getState().user?.id;
@@ -191,7 +212,13 @@ async function selectNotificationRide(rideId: string) {
     // A ride the rider rides in, with one ride followed: that watcher shows it, unless the switch is on
     // and the store has not read it yet. A guest ride goes on: selecting it starts both (useRideInit).
     const switchOn = await getGuestRidesEnabled();
-    if (!switchOn || useAuthStore.getState().user?.id !== userId || request !== rideNavigationRequest) return;
+    if (useAuthStore.getState().user?.id !== userId || request !== rideNavigationRequest) return;
+    if (!switchOn) {
+      // The watcher shows an active ride, not one that ended before it saw it: a completed ride
+      // opens its rating the way the one-ride restore does (TG-10 review v8, B1).
+      if (ride.status === 'completed') await openSingleRideReview(ride.id, userId, request);
+      return;
+    }
     useRideStore.setState({ guestRidesEnabled: true });
   }
   const state = useRideStore.getState();

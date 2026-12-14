@@ -222,6 +222,8 @@ interface RideState {
   trackingRideSlots: boolean;
   activeRidesById: Record<string, Ride>;
   pendingReviewsById: Record<string, Ride>;
+  /** Rides whose rating the rider gave or closed in this session: a late read never queues them again. */
+  closedReviewIds: Record<string, true>;
   selectedRideId: string | null;
   bookingStep: 'selecting' | 'reviewing' | null;
   setGuestContact: (guest: GuestRideContact | null) => void;
@@ -362,6 +364,7 @@ export const useRideStore = create<RideState>((set, get) => {
   trackingRideSlots: false,
   activeRidesById: {},
   pendingReviewsById: {},
+  closedReviewIds: {},
   selectedRideId: null,
   bookingStep: null,
   rideWithDriver: null,
@@ -396,7 +399,9 @@ export const useRideStore = create<RideState>((set, get) => {
 
   replaceActiveRides: (activeRidesById) => set({ activeRidesById }),
 
-  queueRideReview: (ride) => set((s) => ({
+  // A rating already given or closed stays closed: a read that started before it closed (the restart
+  // restore, a late exact read) must not bring it back (TG-10 review v8, R1).
+  queueRideReview: (ride) => set((s) => (s.closedReviewIds[ride.id] ? {} : {
     pendingReviewsById: { ...s.pendingReviewsById, [ride.id]: ride },
   })),
 
@@ -417,7 +422,10 @@ export const useRideStore = create<RideState>((set, get) => {
     if (reminderId) void Notifications.cancelScheduledNotificationAsync(reminderId).catch(() => {});
     delete reviews[rideId];
     delete reminders[rideId];
-    set({ pendingReviewsById: reviews, guestRatingReminders: reminders });
+    set((s) => ({
+      pendingReviewsById: reviews, guestRatingReminders: reminders,
+      closedReviewIds: { ...s.closedReviewIds, [rideId]: true },
+    }));
     // The one-ride restore reads this key: a closed rating must not come back on the next start,
     // and another ride's saved rating stays (TG-10 review v7, R1).
     void AsyncStorage.getItem('@tricigo/pending_review_ride_id').then((saved) => {
@@ -886,6 +894,7 @@ export const useRideStore = create<RideState>((set, get) => {
       activeRide: null,
       activeRidesById: {},
       pendingReviewsById: {},
+      closedReviewIds: {},
       selectedRideId: null,
       bookingStep: null,
       rideWithDriver: null,

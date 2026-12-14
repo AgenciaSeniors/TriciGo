@@ -668,6 +668,42 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
     expect(useRideStore.getState().activeRide?.id).toBe(GUEST_ID);
   }, 60_000);
 
+  it('opens the rating of a finished own ride from its notification with the switch off, before the rides are read (review v8, B1)', async () => {
+    const own: Ride = { ...ownRide(), status: 'completed', updated_at: new Date().toISOString() };
+    const guest: Ride = { ...ownRide(), id: GUEST_ID, requester_rides_along: false, dropoff_address: 'Destino invitado' };
+    let release = () => {};
+    const listsHeld = new Promise<void>((resolve) => { release = resolve; });
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', async (req) => {
+      if (req.path.includes('id=eq.' + own.id)) return restRowsResponse(req, [own]);
+      if (req.path.includes('id=eq.' + GUEST_ID)) return restRowsResponse(req, [guest]);
+      // Every first read is late; the own ride ended, so the lists hold only the guest ride.
+      await listsHeld;
+      return restRowsResponse(req, [guest]);
+    });
+    useAuthStore.setState({ isInitialized: true });
+    function App() {
+      useRideInit();
+      useNotificationSetup(RIDER.id);
+      return <HomeScreen />;
+    }
+    try {
+      await renderScreen(App);
+      const tap = vi.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0];
+      await act(async () => {
+        tap?.({ notification: { request: { content: { data: { type: 'ride', ride_id: own.id } } } } } as never);
+      });
+      await waitFor(() => expect(useRideStore.getState().activeRide?.id).toBe(own.id), 15_000);
+      expect(useRideStore.getState().flowStep).toBe('completed');
+      expect(await AsyncStorage.getItem('@tricigo/pending_review_ride_id')).toBe(own.id);
+    } finally {
+      release();
+    }
+    // The guest ride turns up: the rating is not lost on the way to following several rides.
+    await waitFor(() => expect(useRideStore.getState().activeRidesById[GUEST_ID]).toBeDefined(), 15_000);
+    await waitFor(() => expect(Object.keys(useRideStore.getState().pendingReviewsById)).toEqual([own.id]), 15_000);
+  }, 60_000);
+
   // TG-10 review v3: a lost cancel answer with two rides, and the rides to rate across a restart.
   const reviewKey = '@tricigo/pending_ride_reviews/' + RIDER.id;
   const cancelCalls = () => backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'));
@@ -768,6 +804,41 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
     await renderScreen(HomeWithWatcher);
     await waitFor(() => getButton(new RegExp(label('rate'))), 15_000);
     expect(Object.keys(useRideStore.getState().pendingReviewsById)).toEqual([GUEST_ID]);
+  }, 60_000);
+
+  it('a rating closed while the restart restore reads it does not come back (review v8, R1)', async () => {
+    const DONE_ID = '99999999-9999-4999-8999-999999999999';
+    const own = ownRide();
+    const guest: Ride = { ...own, id: GUEST_ID, requester_rides_along: false, dropoff_address: 'Destino invitado' };
+    const done: Ride = { ...own, id: DONE_ID, status: 'completed', updated_at: new Date().toISOString() };
+    let release = () => {};
+    const doneHeld = new Promise<void>((resolve) => { release = resolve; });
+    let doneAsked = false;
+    await AsyncStorage.setItem(reviewKey, JSON.stringify([DONE_ID]));
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', async (req) => {
+      if (req.path.includes('id=eq.' + DONE_ID)) {
+        doneAsked = true;
+        await doneHeld;
+        return restRowsResponse(req, [done]);
+      }
+      const rows = [own, guest];
+      const byId = rows.filter((ride) => req.path.includes('id=eq.' + ride.id));
+      if (byId.length) return restRowsResponse(req, byId);
+      return restRowsResponse(req, req.path.includes('limit=1') ? [own] : rows);
+    });
+    useRideStore.setState({ activeRidesById: { [own.id]: own, [GUEST_ID]: guest }, flowStep: 'selecting' });
+    useAuthStore.setState({ isInitialized: true });
+    await renderScreen(HomeWithWatcher);
+    await waitFor(() => expect(doneAsked).toBe(true), 15_000);
+    // Rated or closed on another screen while the read is on its way.
+    await act(async () => { useRideStore.getState().clearRideReview(DONE_ID); });
+    release();
+    const read = ridesReads();
+    await waitFor(() => expect(ridesReads()).toBeGreaterThan(read + 1), 15_000);
+    await flush();
+    expect(useRideStore.getState().pendingReviewsById[DONE_ID]).toBeUndefined();
+    expect(JSON.parse((await AsyncStorage.getItem(reviewKey)) ?? '[]')).not.toContain(DONE_ID);
   }, 60_000);
 
   it('a ride booked beside a guest ride, with the switch off, leaves no form to resume (review v6, R1)', async () => {
