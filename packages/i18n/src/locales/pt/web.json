@@ -964,6 +964,8 @@
     "migration_ack": "Entendi",
     "loading_balance": "Carregando saldo...",
     "available_balance": "Saldo disponível",
+    "usd_protected_part": "{{amount}} com valor protegido",
+    "usd_protected_all": "com valor protegido",
     "protected_value": "valor protegido",
     "held": "Retido: {{amount}}",
     "gift_aria": "Enviar um presente de TriciCoin",

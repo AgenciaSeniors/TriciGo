@@ -7,6 +7,8 @@ import { walletService, exchangeRateService, paymentService, getSupabaseClient, 
 import {
   formatTriciCoin,
   formatCUP,
+  formatUSD,
+  walletUsdBreakdown,
   DEFAULT_EXCHANGE_RATE,
   getRelativeDay,
   formatTime,
@@ -150,7 +152,8 @@ export default function WalletPage() {
     availableUsdCents: number | null; heldUsdCents: number | null;
     migrationRate: number | null; migrationBonusPct: number | null;
     anchorUsdCents: number | null;
-  }>({ available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null });
+    unbackedCup: number | null;
+  }>({ available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null, unbackedCup: null });
   const [balanceLoading, setBalanceLoading] = useState(true);
 
   // Wallet v2 migration banner (one-time, dismissible — parity con WalletMigrationBanner).
@@ -193,6 +196,36 @@ export default function WalletPage() {
   // payment is very likely fine and the user should get the receipt link
   // either way — but only the settled case may claim the balance moved.
   const [exchangeRate, setExchangeRate] = useState<number>(DEFAULT_EXCHANGE_RATE);
+  // TG-111: the dollar line needs a rate read, never DEFAULT_EXCHANGE_RATE.
+  const [usdRateRead, setUsdRateRead] = useState(false);
+  // The rate is read again with the balance (first load, focus, back from a
+  // recharge), so the dollars never mix a fresh balance with an old rate. Only
+  // the newest read is applied, and a failed read (null) never clears a rate
+  // already shown; with none shown yet, the next refresh tries again.
+  const rateReadSeq = useRef(0);
+  const refreshUsdRate = useCallback(() => {
+    const seq = ++rateReadSeq.current;
+    exchangeRateService.getConfirmedUsdCupRate()
+      .then((rate) => {
+        if (seq !== rateReadSeq.current || rate === null) return;
+        setExchangeRate(rate);
+        setUsdRateRead(true);
+      })
+      .catch(() => {});
+  }, []);
+  const usd = usdRateRead
+    ? walletUsdBreakdown({
+      balanceCup: balance.available, usdCupRate: exchangeRate,
+      anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
+    })
+    : null;
+  const balanceUsdLine = usd && `≈ ${formatUSD(usd.equivalentUsd)} USD${
+    usd.allProtected
+      ? ` · ${t('wallet.usd_protected_all', { defaultValue: 'con valor protegido' })}`
+      : usd.protectedUsd != null
+        ? ` · ${t('wallet.usd_protected_part', { amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
+        : ''
+  }`;
 
   // ── Auth effect ──
   useEffect(() => {
@@ -211,17 +244,16 @@ export default function WalletPage() {
       setBalanceLoading(true);
       try {
         await walletService.ensureAccount(userId!);
-        const [bal, acct, rate, activeProvider] = await Promise.all([
+        refreshUsdRate();
+        const [bal, acct, activeProvider] = await Promise.all([
           walletService.getBalance(userId!),
           walletService.getAccount(userId!),
-          exchangeRateService.getUsdCupRate(),
           paymentService.getActivePaymentProvider(),
         ]);
         const config = await paymentService.getPaymentProviderConfig(activeProvider);
         if (!cancelled) {
           setBalance(bal);
           setAccount(acct);
-          setExchangeRate(rate);
           setProviderConfig(config);
         }
       } catch (err) {
@@ -233,7 +265,7 @@ export default function WalletPage() {
 
     loadWallet();
     return () => { cancelled = true; };
-  }, [userId]);
+  }, [userId, refreshUsdRate]);
 
   // ── Load transactions ──
   const loadTransactions = useCallback(async (acctId: string, page: number) => {
@@ -310,6 +342,7 @@ export default function WalletPage() {
       // (not the captured state): the account may load after this runs.
       const uid = userIdRef.current;
       if (uid) {
+        refreshUsdRate();
         void (async () => {
           try {
             const bal = await walletService.getBalance(uid);
@@ -369,6 +402,7 @@ export default function WalletPage() {
     const refresh = () => {
       if (document.hidden) return;
       walletService.getBalance(userId).then(setBalance).catch(() => {});
+      refreshUsdRate();
       if (account) {
         walletService.getTransactions(account.id, 0, 20)
           .then((d) => { setTxFailed(false); setTransactions(d); setTxPage(0); setTxHasMore(d.length >= 20); })
@@ -381,7 +415,7 @@ export default function WalletPage() {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [userId, account]);
+  }, [userId, account, refreshUsdRate]);
 
   // "Ir a recargar" in /wallet/receipts links to #wallet-recharge, which does
   // not exist yet when the browser looks for it (the page waits for the session
@@ -585,14 +619,13 @@ export default function WalletPage() {
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2" /><line x1="1" y1="10" x2="23" y2="10" /></svg>
                 {t('wallet.available_balance', { defaultValue: 'Saldo disponible' })}
               </p>
-              {/* 00443: CUP is the primary figure (Cuban-first). When the wallet
-                  is USD-anchored, show its protected dollar value as subtitle. */}
+              {/* The whole balance at today's rate, followed by its protected part (TG-111). */}
               <p style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 0.1rem' }}>
                 {formatTriciCoin(balance.available)}
               </p>
-              {balance.anchorUsdCents != null && (
+              {balanceUsdLine && (
                 <p style={{ fontSize: '0.8rem', opacity: 0.85, margin: 0 }}>
-                  &asymp; ${(balance.anchorUsdCents / 100).toFixed(2)} USD &middot; {t('wallet.protected_value', { defaultValue: 'valor protegido' })}
+                  {balanceUsdLine}
                 </p>
               )}
               {balance.held > 0 && (
