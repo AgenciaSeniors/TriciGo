@@ -26,7 +26,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
   };
 });
 
-import { polylineLengthM } from '@tricigo/utils';
+import { polylineLengthM, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
 import { useETA } from '../useETA';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -223,5 +223,66 @@ describe('useETA counts the stops still pending', () => {
     show({ stops: [stop], withDriver: false, estimatedDurationS: 1500 });
     expect(latest?.etaMinutes).toBe(25);
     expect(latest?.etaStops).toEqual([stop]);
+  });
+});
+
+// TG-107: the minutes come from the vehicle's speed over the distance, the same model the
+// booking card used, never from the router's own driving time, which is a car's.
+describe('useETA uses the vehicle speed model', () => {
+  let shown: ReturnType<typeof useETA> | null = null;
+  function VehicleProbe(props: { serviceType: 'triciclo_basico' | 'moto_standard' }) {
+    shown = useETA({
+      driverLocation: driver, pickupLocation: pickup, dropoffLocation: dropoff,
+      rideStatus: 'in_progress', serviceType: props.serviceType,
+    });
+    return null;
+  }
+
+  it('turns the route distance into the vehicle minutes', async () => {
+    act(() => root.render(React.createElement(VehicleProbe, { serviceType: 'triciclo_basico' })));
+    pending[0]!.resolve({ duration_s: 600, distance_m: 4400 }); // a car: 10 min
+    await flush();
+    expect(shown?.etaMinutes).toBe(vehicleTripMinutes(4400, 'triciclo_basico'));
+    expect(shown?.etaMinutes).not.toBe(10);
+  });
+
+  it('gives a moto its own minutes for the same route', async () => {
+    act(() => root.render(React.createElement(VehicleProbe, { serviceType: 'moto_standard' })));
+    pending[0]!.resolve({ duration_s: 600, distance_m: 4400 });
+    await flush();
+    expect(shown?.etaMinutes).toBe(vehicleTripMinutes(4400, 'moto_standard'));
+  });
+
+  it('without a route, the guess goes at the vehicle speed too', async () => {
+    act(() => root.render(React.createElement(VehicleProbe, { serviceType: 'triciclo_basico' })));
+    pending[0]!.resolve(null);
+    await flush();
+    const guessM = tripLeftGuessM(driver, [], dropoff);
+    expect(shown?.etaMinutes).toBe(vehicleTripMinutes(guessM, 'triciclo_basico'));
+  });
+});
+
+// Dispatch review of the speed change (P3): a new vehicle alone asks again, without waiting
+// for the 30 s throttle or a 50 m move.
+describe('useETA asks again when only the vehicle changes', () => {
+  function VehicleProbe(props: { serviceType: 'triciclo_basico' | 'auto_standard' }) {
+    latest = useETA({
+      driverLocation: driver, pickupLocation: pickup, dropoffLocation: dropoff,
+      rideStatus: 'in_progress', serviceType: props.serviceType,
+    });
+    return null;
+  }
+
+  it('measures again for the new vehicle', async () => {
+    act(() => root.render(React.createElement(VehicleProbe, { serviceType: 'triciclo_basico' })));
+    pending[0]!.resolve({ duration_s: 600, distance_m: 4400 });
+    await flush();
+    expect(latest?.etaMinutes).toBe(vehicleTripMinutes(4400, 'triciclo_basico'));
+
+    act(() => root.render(React.createElement(VehicleProbe, { serviceType: 'auto_standard' })));
+    expect(pending).toHaveLength(2);
+    pending[1]!.resolve({ duration_s: 600, distance_m: 4400 });
+    await flush();
+    expect(latest?.etaMinutes).toBe(vehicleTripMinutes(4400, 'auto_standard'));
   });
 });

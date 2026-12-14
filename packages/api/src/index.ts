@@ -1,8 +1,10 @@
+export { pastDriverProfileService } from './services/past-driver-profile.service';
+export type { PastDriverProfile } from './services/past-driver-profile.service';
 export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client';
 export * from './schemas';
 export * from './errors';
 export type { SupabaseClient } from './client';
-export { authService, isAccountDeletionRefusal, isRateLimitError, isSmsPausedError } from './services/auth.service';
+export { authService, isAccountDeletionRefusal, isForeignCodesUsedUp, isRateLimitError, isSmsPausedError } from './services/auth.service';
 export type { RateLimitError, SmsPausedError } from './services/auth.service';
 export { poiService, TRICIGO_CATEGORIES } from './services/poi.service';
 export type { Poi, PoiInput, PoiSource, TriciGoCategory, PoiListFilters, PoiListResult } from './services/poi.service';
@@ -10,6 +12,7 @@ export { walletService } from './services/wallet.service';
 export { rideService } from './services/ride.service';
 export type { SignupPromotion } from './services/ride.service';
 export { driverService, ACCEPT_PREFLIGHT_TIMEOUT_MS } from './services/driver.service';
+export type { CurrentVehicleChange, VehicleRemoval } from './services/driver.service';
 export { reviewService } from './services/review.service';
 export { adminService } from './services/admin.service';
 export type { PendingAccountSummary, PendingAccountDeletability, AdminRideMessage } from './services/admin.service';
@@ -24,14 +27,15 @@ export { createStorageAdapter } from './storage';
 export type { StorageAdapter, StorageAdapterOptions } from './storage';
 export { configureStorage, didAuthStorageReadFail, AUTH_STORAGE_KEY } from './client';
 export { setNetworkFailureListener } from './client';
-export { serverNowMs, serverClockOffsetMs, installServerClock } from './serverClock';
+export { serverNowMs, serverClockOffsetMs } from './serverClock';
 export { completeAuthCallback } from './authCallback';
 export type { AuthCallbackHooks, AuthCallbackOutcome } from './authCallback';
 export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-upload';
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
 export { incidentService } from './services/incident.service';
-export { notificationService } from './services/notification.service';
+export { notificationService, PushBatchError, rideReceiptErrorReason } from './services/notification.service';
+export type { RideReceiptErrorReason, UnreadSnapshot } from './services/notification.service';
 export { deviceService } from './services/device.service';
 export type {
   RegisterLoginDeviceInput,
@@ -173,7 +177,8 @@ export {
   type PromoCodePerformance,
   type ReferralCodePerformance,
 } from './services/marketing-stats.service';
-export { paymentService } from './services/payment.service';
+export { paymentService, isCardRegionRefusal } from './services/payment.service';
+export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export { corporateService } from './services/corporate.service';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';
@@ -201,6 +206,7 @@ export type {
 export type {
   MissedRider, MissedRideCoupon, MissedRiderContact, MissedRiderView, MissedRiderCouponStatus, MissedRideCouponReason,
 } from './services/missed-ride.service';
+export { vehicleReviewService, VEHICLES_UNAVAILABLE, type VehicleReviewCard, type VehicleReviewDecision, type VehicleReviewDocument, type VehicleReviewDriver, type VehicleReviewLicense, type VehicleReviewResult, type VehicleSamePlate } from './services/vehicle-review.service';
 export { invoiceService } from './services/invoice.service';
 export { trustedContactService } from './services/trusted-contact.service';
 export { disputeService } from './services/dispute.service';

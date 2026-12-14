@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Check, Circle, CircleCheck } from 'lucide-react';
+import type { Session } from '@supabase/supabase-js';
+import { Check, Circle, CircleCheck, MailCheck, ShieldCheck } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
 import {
@@ -14,6 +15,12 @@ import {
   Spinner,
 } from '@/components/auth/AuthShell';
 import { authErrorKey, type AuthErrorKey } from '@/components/auth/authErrors';
+import {
+  clearPasswordRecovery,
+  isRecoverySession,
+  markPasswordRecovery,
+  watchPasswordRecovery,
+} from '@/lib/passwordRecovery';
 
 // BUG-198: admin password policy. NIST SP 800-63B leans away from
 // strict character-class rules, but for a high-privilege admin panel
@@ -52,6 +59,19 @@ type ResetError =
   | 'reset_password.error_mismatch';
 
 const ERROR_ID = 'reset-error';
+
+/** The account's real address, or '' (phone accounts carry a phone_<n>@tricigo.app one). */
+function mailableAddress(session: Session | null): string {
+  const email = session?.user?.email?.trim() ?? '';
+  return email && !/@tricigo\.app$/i.test(email) ? email : '';
+}
+
+/**
+ * 'form': no session yet (the link may still be arriving) or the session the reset link
+ * opened. 'needs_link': a session that did not come from a reset link in this tab: it
+ * cannot change the password here without proving the address again (TG-121).
+ */
+type Mode = 'form' | 'needs_link';
 const POLICY_ID = 'reset-policy';
 
 export default function ResetPasswordPage() {
@@ -62,39 +82,71 @@ export default function ResetPasswordPage() {
   const loadingRef = useRef(false);
   const [error, setError] = useState<ResetError | null>(null);
   const [success, setSuccess] = useState(false);
-  const [hasSession, setHasSession] = useState(false);
+  const [mode, setMode] = useState<Mode>('form');
+  const [account, setAccount] = useState('');
+  const [linkState, setLinkState] = useState<'idle' | 'sending' | 'sent'>('idle');
+  const [linkError, setLinkError] = useState<AuthErrorKey | null>(null);
   const supabaseRef = useRef(createBrowserClient());
 
   const checks = evaluatePassword(newPassword);
   const allChecksPass = checks.every((c) => c.ok);
 
+  /** Decides the mode from a session: only the one a reset link opened keeps the form. */
+  const evaluate = useCallback((session: Session | null) => {
+    if (!session || isRecoverySession(session)) {
+      setMode('form');
+      return;
+    }
+    setAccount(mailableAddress(session));
+    setMode('needs_link');
+  }, []);
+
   useEffect(() => {
     const supabase = supabaseRef.current;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+    // createBrowserClient already did this; again in case the page got another client.
+    watchPasswordRecovery(supabase);
+    // INITIAL_SESSION arrives once the client finished reading the link, so the
+    // first answer already knows whether this is the recovery session.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY') {
-        setHasSession(true);
+        markPasswordRecovery(session);
+        setMode('form');
+        return;
       }
+      evaluate(session);
     });
-
-    // Also check if session already exists (e.g., page refreshed after token was consumed)
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) setHasSession(true);
-    });
-
     return () => {
       subscription.unsubscribe();
     };
-  }, []);
+  }, [evaluate]);
+
+  const sendLink = async () => {
+    if (loadingRef.current || !account) return;
+    loadingRef.current = true;
+    setLinkState('sending');
+    setLinkError(null);
+    try {
+      const { error: resetError } = await supabaseRef.current.auth.resetPasswordForEmail(account, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (resetError) {
+        setLinkError(authErrorKey(resetError, 'reset_request'));
+        setLinkState('idle');
+        return;
+      }
+      setLinkState('sent');
+    } catch (err) {
+      setLinkError(authErrorKey(err, 'reset_request'));
+      setLinkState('idle');
+    } finally {
+      loadingRef.current = false;
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loadingRef.current) return;
     setError(null);
-
-    if (!hasSession) {
-      setError('reset_password.error_no_session');
-      return;
-    }
 
     if (!allChecksPass) {
       setError('reset_password.error_policy');
@@ -112,21 +164,27 @@ export default function ResetPasswordPage() {
     try {
       const supabase = supabaseRef.current;
 
+      // Checked again now, not only when the page opened: the session may have changed.
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        setError('reset_password.error_no_session');
+        return;
+      }
+      if (!isRecoverySession(session)) {
+        evaluate(session);
+        return;
+      }
+
       // Phone logins (verify-otp) keep a password the person chose only when it is marked.
       // The mark goes first: a mark without a new password only sends phone logins to the
       // magic link, while a new password without the mark is overwritten on the next one.
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        const { data: marked, error: markError } = await supabase
-          .from('users')
-          .update({ password_set_at: new Date().toISOString() })
-          .eq('id', session.user.id)
-          .select('id');
-        if (markError || !marked?.length) {
-          console.warn('[reset-password] password_set_at not saved:', markError?.message ?? 'no row updated');
-        }
-      } else {
-        console.warn('[reset-password] password_set_at not saved: no session');
+      const { data: marked, error: markError } = await supabase
+        .from('users')
+        .update({ password_set_at: new Date().toISOString() })
+        .eq('id', session.user.id)
+        .select('id');
+      if (markError || !marked?.length) {
+        console.warn('[reset-password] password_set_at not saved:', markError?.message ?? 'no row updated');
       }
 
       const { error: updateError } = await supabase.auth.updateUser({
@@ -144,6 +202,7 @@ export default function ResetPasswordPage() {
       // change, any session still held by whoever knew the old password
       // must die too.
       await supabase.auth.signOut({ scope: 'global' });
+      clearPasswordRecovery();
       setSuccess(true);
     } catch (err) {
       setError(authErrorKey(err, 'password_update'));
@@ -168,6 +227,50 @@ export default function ResetPasswordPage() {
       >
         <Link href="/login" className={BUTTON_PRIMARY}>
           {t('reset_password.go_to_login')}
+        </Link>
+      </AuthShell>
+    );
+  }
+
+  if (mode === 'needs_link') {
+    if (linkState === 'sent') {
+      return (
+        <AuthShell
+          icon={<MailCheck className="h-6 w-6" aria-hidden="true" />}
+          title={t('forgot_password.success_title')}
+          description={<p role="status">{t('reset_password.link_sent', { email: account })}</p>}
+        >
+          <Link href="/" className={BUTTON_QUIET}>
+            {t('reset_password.back_to_panel')}
+          </Link>
+        </AuthShell>
+      );
+    }
+    return (
+      <AuthShell
+        icon={<ShieldCheck className="h-6 w-6" aria-hidden="true" />}
+        title={t('reset_password.needs_link_title')}
+        description={
+          account
+            ? t('reset_password.needs_link', { email: account })
+            : t('reset_password.needs_link_no_email')
+        }
+      >
+        {linkError && <AuthAlert>{t(linkError)}</AuthAlert>}
+        {account && (
+          <button
+            type="button"
+            onClick={() => void sendLink()}
+            disabled={linkState === 'sending'}
+            aria-busy={linkState === 'sending' || undefined}
+            className={BUTTON_PRIMARY}
+          >
+            {linkState === 'sending' && <Spinner />}
+            {linkState === 'sending' ? t('reset_password.sending_link') : t('reset_password.send_link')}
+          </button>
+        )}
+        <Link href="/" className={BUTTON_QUIET}>
+          {t('reset_password.back_to_panel')}
         </Link>
       </AuthShell>
     );

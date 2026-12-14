@@ -23,6 +23,7 @@ const INVALID_REFERRAL_CODE_MESSAGE = 'Código de referido inválido';
 export default function CompleteProfilePage() {
   const router = useRouter();
   const { t } = useTranslation('common');
+  const { t: tw } = useTranslation('web');
   const { user, isLoading, isAuthenticated, signOut } = useAuth();
 
   const [fullName, setFullName] = useState('');
@@ -110,7 +111,7 @@ export default function CompleteProfilePage() {
       // sends an account without a phone to /verify-phone.
       router.push(updated && !updated.phone ? '/verify-phone' : popReturnTo() ?? '/book');
     } catch {
-      setError(t('errors.generic', { defaultValue: 'Algo salió mal. Intenta de nuevo.' }));
+      setError(t('errors.generic', { defaultValue: 'Algo salió mal. Inténtalo de nuevo.' }));
     } finally {
       setSaving(false);
     }
@@ -162,7 +163,7 @@ export default function CompleteProfilePage() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="tu@email.com"
+              placeholder={tw('complete_profile.email_placeholder', { defaultValue: 'tu@email.com' })}
               className="input-base"
               style={{ width: '100%' }}
             />
@@ -207,7 +208,7 @@ export default function CompleteProfilePage() {
                 style={{ marginTop: '0.2rem', flexShrink: 0 }}
               />
               <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                {t('profile.marketing_opt_in_label', { defaultValue: 'Quiero recibir novedades y promociones de TriciGo por WhatsApp, SMS y correo.' })}
+                {t('profile.marketing_opt_in_label', { defaultValue: 'Quiero recibir novedades y promociones de TriciGo por SMS y correo.' })}
               </span>
             </label>
             <p style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', margin: '0.25rem 0 0', paddingLeft: '1.5rem' }}>

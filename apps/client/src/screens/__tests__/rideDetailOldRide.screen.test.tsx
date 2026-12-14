@@ -152,6 +152,8 @@ describe('detail of a ride that ended 30 days ago', () => {
 
     expect(screenText()).toContain('El Capitolio');
     expect(screenText()).not.toContain('Bloquear conductor');
-    expect(screenText()).not.toContain('Objeto perdido');
+    // The formal report needs a driver, but support can still help with this ride (TG-112).
+    await press(getButton('Objeto perdido'));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/profile/help', params: { newTicket: 'lost_item', rideId: RIDE_ID } });
   }, 30000);
 });

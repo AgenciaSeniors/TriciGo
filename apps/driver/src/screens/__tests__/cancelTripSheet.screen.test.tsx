@@ -118,10 +118,24 @@ describe('driver cancel sheet', () => {
   it('lists the reasons, without "El pasajero no apareció"', async () => {
     await open();
     for (const key of ['too_far', 'accepted_by_mistake', 'rider_asked', 'cant_find_rider', 'breakdown',
-      'safety', 'emergency', 'changed_plans', 'other']) {
+      'safety', 'changed_plans', 'other']) {
       expect(getButton(tr(`trip.cancel_reason_${key}`, D))).toBeTruthy();
     }
     expect(queryAllButtons(tr('trip.cancel_reason_no_show', D))).toHaveLength(0);
+    expect(queryAllButtons(tr('trip.cancel_reason_emergency', D))).toHaveLength(0);
+    expect(getButton(tr('trip.cancel_emergency_action', D))).toBeTruthy();
+  });
+
+  it('opens the same consequence and confirmation step from the separate emergency action', async () => {
+    await open();
+    await press(getButton(tr('trip.cancel_emergency_action', D)));
+    await waitFor(() => expect(previewRequests()).toHaveLength(1));
+    expect(previewRequests()[0]?.body).toEqual({ p_ride_id: 'ride-1', p_reason: 'emergency' });
+    expect(screenText()).toContain(tr('trip.cancel_reason_emergency', D));
+    expect(onConfirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(isDisabled(getButton(tr('trip.cancel_submit', D)))).toBe(false));
+    await press(getButton(tr('trip.cancel_submit', D)));
+    expect(onConfirm).toHaveBeenCalledWith('emergency', null, { kind: 'counted', pause_minutes: 15 });
   });
 
   it('shows the pause before confirming and sends the reason, the text and the consequence it showed', async () => {

@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getSupabaseClient } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
+import { codeFromParam } from '@/lib/codeParam';
 
 // Shared with /book so the code survives the guest → login round-trip.
 const PENDING_PROMO_KEY = 'tricigo_pending_promo';
@@ -31,9 +32,9 @@ export default function PromoLandingPage() {
   const params = useParams();
   const router = useRouter();
   const { t } = useTranslation('web');
-  const code = ((params.code as string) ?? '').trim();
+  const code = codeFromParam(params.code);
 
-  const appDeepLink = `tricigo://promo/${code}`;
+  const appDeepLink = `tricigo://promo/${encodeURIComponent(code)}`;
   const [isGuest, setIsGuest] = useState(false);
   // Guard against React StrictMode's dev double-invoke.
   const ranRef = useRef(false);

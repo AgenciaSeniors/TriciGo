@@ -82,7 +82,12 @@ async function comeBackToTheScreen() {
   });
 }
 
-describe('support tickets follow the panel', () => {
+// Alone the file takes well under a second. In a full run under load the light-theme
+// case once went past vitest's default 5 s (cross-review pr1443-tg55), so these cases
+// get 30 s, like the other screen tests that mount a whole screen.
+const MOUNT_BUDGET = { timeout: 30_000 };
+
+describe('support tickets follow the panel', MOUNT_BUDGET, () => {
   it('"Mis tickets" shows the status support set when the rider comes back', async () => {
     await renderScreen(HelpScreen);
     await waitFor(() => getByText('PRUEBA QA'));

@@ -102,6 +102,8 @@ beforeEach(async () => {
   });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -122,7 +124,7 @@ async function openDeliveryToHotelNacional() {
 async function fill(fields: { description?: string; name?: string; phone?: string; weight?: string; length?: string }) {
   if (fields.description !== undefined) await typeInto(getField('Descripción del paquete'), fields.description);
   if (fields.name !== undefined) await typeInto(getField('Nombre'), fields.name);
-  if (fields.phone !== undefined) await typeInto(getField('+53 5...'), fields.phone);
+  if (fields.phone !== undefined) await typeInto(getField('Teléfono del destinatario'), fields.phone);
   if (fields.weight !== undefined) await typeInto(getField('Peso estimado (kg)'), fields.weight);
   if (fields.length !== undefined) await typeInto(getField('Largo (cm)'), fields.length);
 }
@@ -132,6 +134,18 @@ function requestButton(): HTMLElement {
 }
 
 describe('rider books a delivery from the home screen', () => {
+  it('keeps the package form and the request in the booking sheet, anchored at the bottom', async () => {
+    await openDeliveryToHotelNacional();
+    const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
+    const style = getComputedStyle(sheet);
+    // TG-106 sizes a delivery's sheet (deliverySheetMaxHeight, bookingSheetHelpers.test.ts):
+    // it grows for the long form and keeps the band where the trip shows, so it never reaches the top.
+    expect(style.bottom).toBe('0px');
+    expect(style.top).toBe('');
+    expect(sheet.contains(getField('Descripción del paquete'))).toBe(true);
+    expect(sheet.contains(requestButton())).toBe(true);
+  }, 30000);
+
   it('a phone with a digit missing gets a line under it and the request stays off', async () => {
     await openDeliveryToHotelNacional();
     await fill({ description: 'Una caja', name: 'Ana Pérez', phone: '5222334' });

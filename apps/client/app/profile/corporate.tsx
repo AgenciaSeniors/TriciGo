@@ -28,17 +28,24 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import type { CorporateAccount, CorporateEmployeeWithUser, CorporateEmployeeRole, CorporateBillingSummary, CorporateRide, EmployeeReport } from '@tricigo/types';
 
-const SERVICE_LABELS: Record<string, string> = {
-  triciclo_basico: 'Triciclo Básico',
-  triciclo_premium: 'Triciclo Premium',
-  moto_standard: 'Moto',
-  auto_standard: 'Auto',
-  auto_confort: 'Confort',
-  mensajeria: 'Mensajería',
+const SERVICE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo_basico: { labelKey: 'corporate.service_triciclo_basico', defaultLabel: 'Triciclo Básico' },
+  triciclo_premium: { labelKey: 'service_type.triciclo_premium', defaultLabel: 'Triciclo Premium' },
+  moto_standard: { labelKey: 'service_type.moto_standard', defaultLabel: 'Moto' },
+  auto_standard: { labelKey: 'service_type.auto_standard', defaultLabel: 'Auto' },
+  auto_confort: { labelKey: 'service_type.auto_confort', defaultLabel: 'Confort' },
+  mensajeria: { labelKey: 'service_type.mensajeria', defaultLabel: 'Mensajería' },
 };
+
+/** Put a word in bold inside a translated sentence: `{{name}}` is replaced by this mark, then split on it. */
+const NAME_MARK = '\u2063';
 
 export default function CorporateProfileScreen() {
   const { t } = useTranslation('rider');
+  const serviceLabel = (svc: string) => {
+    const entry = SERVICE_LABELS[svc];
+    return entry ? t(entry.labelKey, { defaultValue: entry.defaultLabel }) : svc;
+  };
   const router = useRouter();
   const userId = useAuthStore((s) => s.user?.id);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
@@ -169,7 +176,7 @@ export default function CorporateProfileScreen() {
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
       Alert.alert(
-        t('common:error', { defaultValue: 'Error' }),
+        t('common:errors.generic_title', { defaultValue: 'Error' }),
         code === 'USER_NOT_FOUND'
           ? t('corporate.employee_not_found', { defaultValue: 'No hay ninguna cuenta TriciGo con ese teléfono confirmado.' })
           : code === 'EMPLOYEE_ALREADY_EXISTS'
@@ -196,7 +203,7 @@ export default function CorporateProfileScreen() {
               await corporateService.removeEmployee(expandedAccountId, empUserId);
               await loadEmployees(expandedAccountId);
             } catch (err) {
-              Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+              Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
             }
           },
         },
@@ -292,7 +299,7 @@ export default function CorporateProfileScreen() {
         Alert.alert('PDF', t('corporate.invoice_saved', { defaultValue: 'Factura generada' }));
       }
     } catch (err) {
-      Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setGeneratingInvoice(false);
     }
@@ -328,7 +335,7 @@ export default function CorporateProfileScreen() {
     const amountUsd = parseFloat(rechargeAmount.trim());
     if (!Number.isFinite(amountUsd) || amountUsd < 100 || amountUsd > 10000) {
       Alert.alert(
-        t('common:error', { defaultValue: 'Error' }),
+        t('common:errors.generic_title', { defaultValue: 'Error' }),
         t('corporate.recharge_invalid_range', { defaultValue: 'Monto inválido (rango: $100–$10,000 USD)' }),
       );
       return;
@@ -378,7 +385,7 @@ export default function CorporateProfileScreen() {
         await refreshBilling(accountId);
       } else if (final.status === 'failed') {
         Alert.alert(
-          t('common:error', { defaultValue: 'Error' }),
+          t('common:errors.generic_title', { defaultValue: 'Error' }),
           t('corporate.recharge_failed', { defaultValue: 'El pago no se procesó.' }),
         );
       } else {
@@ -388,7 +395,7 @@ export default function CorporateProfileScreen() {
         );
       }
     } catch (err) {
-      Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setRecharging(false);
     }
@@ -497,7 +504,7 @@ export default function CorporateProfileScreen() {
       setPolicyExpanded(null);
       refetchAccounts();
     } catch (err) {
-      Alert.alert(t('common:error', { defaultValue: 'Error' }), getErrorMessage(err));
+      Alert.alert(t('common:errors.generic_title', { defaultValue: 'Error' }), getErrorMessage(err));
     } finally {
       setSavingPolicy(false);
     }
@@ -549,13 +556,30 @@ export default function CorporateProfileScreen() {
             <Card variant="outlined" padding="lg" className="mt-6">
               <View className="flex-row items-center gap-2 mb-2">
                 <Ionicons name="hourglass-outline" size={20} color={colors.primary[500]} />
-                <Text variant="h4">Solicitud en revisión</Text>
+                <Text variant="h4">
+                  {t('corporate.request_pending_title', { defaultValue: 'Solicitud en revisión' })}
+                </Text>
               </View>
               <Text variant="bodySmall" color="secondary" className="mb-3">
-                Recibimos tu solicitud para <Text className="font-semibold">{requestStatus.name}</Text>. Nuestro equipo la está revisando y te contactaremos en 1–2 días hábiles.
+                {(() => {
+                  const [before, after = ''] = t('corporate.request_received_body', {
+                    defaultValue:
+                      'Recibimos tu solicitud para {{name}}. Nuestro equipo la está revisando y te contactaremos en 1–2 días hábiles.',
+                    name: NAME_MARK,
+                  }).split(NAME_MARK);
+                  return (
+                    <>
+                      {before}
+                      <Text className="font-semibold">{requestStatus.name}</Text>
+                      {after}
+                    </>
+                  );
+                })()}
               </Text>
               <View className="border-t border-neutral-100 dark:border-neutral-800 pt-3">
-                <Text variant="caption" color="secondary">Contacto registrado</Text>
+                <Text variant="caption" color="secondary">
+                  {t('corporate.request_contact_label', { defaultValue: 'Contacto registrado' })}
+                </Text>
                 <Text variant="body">{requestStatus.contact_phone}</Text>
                 {requestStatus.contact_email && (
                   <Text variant="bodySmall" color="secondary">{requestStatus.contact_email}</Text>
@@ -573,22 +597,29 @@ export default function CorporateProfileScreen() {
               <Card variant="filled" padding="lg" className="mb-3 !bg-error-light dark:!bg-error/20">
                 <View className="flex-row items-center gap-2 mb-2">
                   <Ionicons name="close-circle-outline" size={20} color={colors.error.DEFAULT} />
-                  <Text variant="h4" color="error">Solicitud rechazada</Text>
+                  <Text variant="h4" color="error">
+                    {t('corporate.request_rejected_title', { defaultValue: 'Solicitud rechazada' })}
+                  </Text>
                 </View>
                 {requestStatus.suspended_reason && (
                   <Text variant="bodySmall" color="secondary">
-                    Motivo: {(() => {
-                      try {
-                        const parsed = JSON.parse(requestStatus.suspended_reason);
-                        return parsed?.reason ?? requestStatus.suspended_reason;
-                      } catch {
-                        return requestStatus.suspended_reason;
-                      }
-                    })()}
+                    {t('corporate.request_rejected_reason', {
+                      defaultValue: 'Motivo: {{reason}}',
+                      reason: (() => {
+                        try {
+                          const parsed = JSON.parse(requestStatus.suspended_reason);
+                          return parsed?.reason ?? requestStatus.suspended_reason;
+                        } catch {
+                          return requestStatus.suspended_reason;
+                        }
+                      })(),
+                    })}
                   </Text>
                 )}
                 <Text variant="bodySmall" color="secondary" className="mt-2">
-                  Puedes corregir los datos y volver a enviar la solicitud.
+                  {t('corporate.request_rejected_hint', {
+                    defaultValue: 'Puedes corregir los datos y volver a enviar la solicitud.',
+                  })}
                 </Text>
               </Card>
               <CorporateRequestForm
@@ -664,7 +695,7 @@ export default function CorporateProfileScreen() {
                 {t('corporate.allowed_services', { defaultValue: 'Servicios permitidos' })}
               </Text>
               <Text variant="body">
-                {corporateAllowedKinds(acc.allowed_service_types).map((svc) => SERVICE_LABELS[svc] || svc).join(', ')}
+                {corporateAllowedKinds(acc.allowed_service_types).map((svc) => serviceLabel(svc)).join(', ')}
               </Text>
             </View>
           )}
@@ -813,7 +844,7 @@ export default function CorporateProfileScreen() {
                           accessibilityState={{ checked: selected }}
                         >
                           <Text variant="caption" color={selected ? 'inverse' : 'secondary'}>
-                            {SERVICE_LABELS[svc] || svc}
+                            {serviceLabel(svc)}
                           </Text>
                         </Pressable>
                       );
@@ -1157,7 +1188,7 @@ export default function CorporateProfileScreen() {
 
         <Input
           label={t('corporate.employee_phone', { defaultValue: 'Teléfono del empleado' })}
-          placeholder="+53 5XXXXXXX o 6XXXXXXX"
+          placeholder={t('common:contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
           value={newPhone}
           onChangeText={setNewPhone}
           keyboardType="phone-pad"

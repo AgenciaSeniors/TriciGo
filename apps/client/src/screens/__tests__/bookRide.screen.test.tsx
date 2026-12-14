@@ -91,6 +91,8 @@ beforeEach(async () => {
   });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -114,7 +116,34 @@ async function reviewTripToHotelNacional(price: string | RegExp = 'Solicitar via
   await waitFor(() => getButton(price));
 }
 
-describe('rider books a ride from the home screen', () => {
+describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
+  it.each([true, false])('labels a 1.2 km minimum fare without a per-km quotient (flag %s)', async (minApplied) => {
+    await reviewTripToHotelNacional();
+    const estimate = useRideStore.getState().fareEstimate!;
+    await act(async () => {
+      useRideStore.getState().setFare('triciclo_basico', {
+        ...estimate, estimated_distance_m: 1200, estimated_fare_cup: 1250,
+        min_fare_cup: 1250, min_fare_applied: minApplied,
+      });
+    });
+    expect(screenText()).toContain('1.2 km');
+    expect(screenText()).toContain('Se aplicó tarifa mínima');
+    expect(screenText()).not.toContain('CUP por km');
+  });
+
+  it('says nothing about the minimum above it, and shows no price per km (TG-106)', async () => {
+    await reviewTripToHotelNacional();
+    const estimate = useRideStore.getState().fareEstimate!;
+    await act(async () => {
+      useRideStore.getState().setFare('triciclo_basico', {
+        ...estimate, estimated_distance_m: 3200, estimated_fare_cup: 1800,
+        min_fare_cup: 1250, min_fare_applied: false,
+      });
+    });
+    expect(screenText()).not.toContain('CUP por km');
+    expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+  });
+
   // The other tests leave the search before the first retry (600 ms) unless the
   // machine is loaded, so this one stays in it until both retries ran.
   it('asks for the keyboard again while the search field keeps the focus and no keyboard came up', async () => {
@@ -153,7 +182,8 @@ describe('rider books a ride from the home screen', () => {
       service_type: 'triciclo_basico',
       payment_method: 'cash',
       estimated_fare_cup: 1250,
-      dropoff_address: 'Calle O esq. 21, Vedado',
+      // TG-87: a popular place keeps its name before its street.
+      dropoff_address: 'Hotel Nacional, Calle O esq. 21, Vedado',
       ride_mode: 'passenger',
       status: 'searching',
     });
@@ -213,6 +243,7 @@ describe('rider books a ride from the home screen', () => {
 
     expect(screenText()).toContain('Tarifa mínima de zona: Aeropuerto José Martí');
     expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+    expect(screenText()).not.toContain('CUP por km');
     const zoneCalls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/get_zone_fare_minimums'));
     expect(zoneCalls.length).toBeGreaterThanOrEqual(1);
     expect(zoneCalls[0]!.body).toMatchObject({ p_pickup_lat: 22.9972, p_pickup_lng: -82.407 });
@@ -251,7 +282,7 @@ describe('rider books a ride from the home screen', () => {
     await waitFor(() => getByText('Datos del envío'));
     await press(getButton('Moto'));
     await typeInto(getField('Nombre'), 'Ana Pérez');
-    await typeInto(getField('+53 5...'), '+5355551234');
+    await typeInto(getField('Teléfono del destinatario'), '+5355551234');
     await typeInto(getField('Descripción del paquete'), 'Un sobre con papeles');
     await typeInto(getField('Peso estimado (kg)'), '1,5');
     return waitFor(() => getButton(/^Solicitar/));
@@ -262,9 +293,19 @@ describe('rider books a ride from the home screen', () => {
       const { p_ride } = req.body as { p_ride: Record<string, unknown> };
       return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
     });
+    backend.onPath('/rest/v1/rpc/get_delivery_details_for_ride', () =>
+      json([{ ride_id: RIDE_ID, package_description: 'Un sobre con papeles', recipient_name: 'Ana Pérez' }]));
     const request = await fillDelivery();
     await press(request);
-    await waitFor(() => getByText('Buscando conductor cercano…'));
+    // TG-107: a delivery searches as a delivery, with what goes and to whom.
+    await waitFor(() => getByText('Buscando quién lleve tu paquete…'));
+    await waitFor(() => expect(screenText()).toContain('Paquete: Un sobre con papeles'));
+    const searching = screenText();
+    expect(searching).toContain('Para: Ana Pérez');
+    expect(searching).toContain('Paquete en camino');
+    expect(searching).not.toContain('En viaje');
+    expect(getButton('Cancelar envío')).toBeTruthy();
+    expect(searching).not.toContain('Cancelar viaje');
 
     const calls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
     expect(calls).toHaveLength(1);
@@ -307,7 +348,7 @@ describe('rider books a ride from the home screen', () => {
     expect(screenText()).not.toContain('Tarifa mínima de zona');
 
     await press(request);
-    await waitFor(() => getByText('Buscando conductor cercano…'));
+    await waitFor(() => getByText('Buscando quién lleve tu paquete…'));
     const [call] = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
     expect((call!.body as { p_ride: object }).p_ride).toMatchObject({ ride_mode: 'cargo', estimated_fare_cup: own });
   }, 30000);
@@ -322,7 +363,7 @@ describe('rider books a ride from the home screen', () => {
     await waitFor(() =>
       expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text2: SENTENCE })),
     );
-    expect(screenText()).not.toContain('Buscando conductor cercano…');
+    expect(screenText()).not.toContain('Buscando quién lleve tu paquete…');
     // Nothing to cancel: the function rolled the ride back with its details.
     expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'))).toHaveLength(0);
     expect(rideInserts()).toHaveLength(0);

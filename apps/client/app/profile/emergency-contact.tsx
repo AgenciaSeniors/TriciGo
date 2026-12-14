@@ -120,7 +120,7 @@ export default function EmergencyContactScreen() {
     }
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); loadData(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadData(); }} />;
 
   if (loading) {
     return (
@@ -149,14 +149,14 @@ export default function EmergencyContactScreen() {
           value={phone}
           onChangeText={setPhone}
           keyboardType="phone-pad"
-          placeholder="+53 5XXXXXXX o 6XXXXXXX"
+          placeholder={t('contact_sheet.phone_placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
           hint={t('trusted_contacts.phone_abroad_hint')}
         />
         <Input
           label={t('profile.emergency_relationship')}
           value={relationship}
           onChangeText={setRelationship}
-          placeholder="Familiar, Amigo..."
+          placeholder={t('web.relationship_placeholder', { defaultValue: 'Familiar, Amigo...' })}
         />
 
         <Button

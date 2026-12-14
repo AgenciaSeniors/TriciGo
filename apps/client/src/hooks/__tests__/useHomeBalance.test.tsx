@@ -152,15 +152,15 @@ describe('the stored balance', () => {
   it('keeps the newer read when the older one answers last', async () => {
     const older = beginBalanceRead('reader');
     const newer = beginBalanceRead('reader');
-    await newer.save({ available: 2251, anchorUsdCents: null });
-    await older.save({ available: 100, anchorUsdCents: null });
-    expect(await loadLastBalance('reader')).toEqual({ available: 2251, anchorUsdCents: null });
+    await newer.save({ available: 2251, anchorUsdCents: null, readAt: 2000 });
+    await older.save({ available: 100, anchorUsdCents: null, readAt: 3000 });
+    expect(await loadLastBalance('reader')).toEqual({ available: 2251, anchorUsdCents: null, readAt: 2000 });
   });
 
   it('a newer read of another account does not drop this one', async () => {
     const mine = beginBalanceRead('reader');
     await beginBalanceRead('someone-else').save({ available: 7, anchorUsdCents: null });
     await mine.save({ available: 2251, anchorUsdCents: null });
-    expect(await loadLastBalance('reader')).toEqual({ available: 2251, anchorUsdCents: null });
+    expect(await loadLastBalance('reader')).toMatchObject({ available: 2251, anchorUsdCents: null });
   });
 });

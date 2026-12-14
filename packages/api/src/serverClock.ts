@@ -13,9 +13,12 @@
 // the server keeps using its own clock exactly as before, and only a clock
 // that is really wrong gets corrected. Without a readable header (a browser
 // hides `Date` unless the server exposes it) the offset stays at zero.
+//
+// The rider's arrival time, its "hace 5 min" / "Hoy" labels and the seconds of
+// its offer round do not use it: the header is as old as the answer, so after a
+// late answer, a sleep or a change of the hour the offset is wrong until the
+// next quick answer (R9-04, decided 2026-12-10). They read the phone's clock.
 // ============================================================
-
-import { setClockSource } from '@tricigo/utils/date';
 
 const SKEW_THRESHOLD_MS = 30_000;
 
@@ -39,19 +42,6 @@ export function serverClockOffsetMs(): number {
 /** The server's current time, in ms since the epoch. */
 export function serverNowMs(): number {
   return Date.now() + offsetMs;
-}
-
-/**
- * Make the date helpers of @tricigo/utils (formatArrivalTime, the "hace 5 min"
- * and "Hoy"/"Ayer" labels) read serverNowMs() for "now". Call once at startup.
- *
- * A phone whose clock was set by hand an hour forward on 2026-11-01 reads UTC
- * an hour ahead, and the passenger app said "Llegas ~2:28 a. m." with the clock
- * at 1:27 (QA R9-04). A phone with automatic time has no offset, so nothing
- * changes there (R6-05). Before the first response the offset is zero.
- */
-export function installServerClock(): void {
-  setClockSource(serverNowMs);
 }
 
 /** Test helper. */

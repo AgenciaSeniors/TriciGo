@@ -13,7 +13,9 @@ import {
   ROUTE,
 } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import { useTranslation } from '@tricigo/i18n/web';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { createWebMap } from '@/lib/createWebMap';
 import { followPageAppearance, pageMapStyle, type MapAppearance } from '@/lib/mapAppearance';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
@@ -40,6 +42,12 @@ export interface TrackingMapProps {
    * pickup→dropoff path even if the driver takes a different street.
    */
   rideStatus?: string | null;
+  /**
+   * The line the driver really drove (an ended ride's GPS trail, already cut and
+   * framed by buildRideDetailRoute). With two points or more it is drawn instead
+   * of the planned route; without, the map asks for the planned route as before.
+   */
+  trail?: ReadonlyArray<{ latitude: number; longitude: number }> | null;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -133,9 +141,11 @@ export default function TrackingMap({
   nearbyVehicles,
   waypoints,
   rideStatus,
+  trail,
   className,
   style: styleProp,
 }: TrackingMapProps) {
+  const { t } = useTranslation('web');
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const pickupMarkerRef = useRef<mapboxgl.Marker | null>(null);
@@ -144,6 +154,7 @@ export default function TrackingMap({
   const vehicleMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const waypointMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const [mapReady, setMapReady] = useState(false);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
   // The routes are drawn through it: a change of theme drops the sources for a
   // moment, and a route that arrives or ends then must not be lost.
   const appearanceRef = useRef<MapAppearance | null>(null);
@@ -171,26 +182,24 @@ export default function TrackingMap({
 
   /* ── Initialize map ── */
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current || !hasValidCoords) return;
+    if (!mapContainerRef.current || mapRef.current || !hasValidCoords || mapUnavailable) return;
 
     // Ensure container has dimensions before initializing Mapbox
     const container = mapContainerRef.current;
     const { clientWidth, clientHeight } = container;
     if (clientWidth === 0 || clientHeight === 0) return;
 
-    let map: mapboxgl.Map;
-    try {
-      map = new mapboxgl.Map({
-        container,
-        style: pageMapStyle(),
-        center: [pickupLng, pickupLat],
-        zoom: 13,
-        attributionControl: false,
-      });
-    } catch (err) {
-      console.error('[TrackingMap] Mapbox init failed:', err);
-      return;
-    }
+    const created = createWebMap({
+      container,
+      style: pageMapStyle(),
+      center: [pickupLng, pickupLat],
+      zoom: 13,
+      attributionControl: false,
+    }, () => setMapUnavailable(true), (error) => {
+      console.error('[TrackingMap] Mapbox runtime error:', error.message);
+    });
+    if (!created) return;
+    const { map, stopWatching } = created;
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
@@ -253,22 +262,19 @@ export default function TrackingMap({
       });
     });
 
-    map.on('error', (e) => {
-      console.error('[TrackingMap] Mapbox runtime error:', e.error?.message ?? e);
-    });
-
     const appearance = followPageAppearance(map, { ownSources: ['route', 'approach-route'] });
     appearanceRef.current = appearance;
     mapRef.current = map;
 
     return () => {
+      stopWatching();
       appearance.stop();
       appearanceRef.current = null;
       map.remove();
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasValidCoords]);
+  }, [hasValidCoords, mapUnavailable]);
 
   /* ── Pickup marker ── */
   useEffect(() => {
@@ -377,9 +383,27 @@ export default function TrackingMap({
   // effect below takes over and the static effect is a no-op.
   const isLivePhase = rideStatus === 'in_progress' || rideStatus === 'arrived_at_destination';
 
+  // The real trail, when there is one to draw (two finite points at least).
+  const drivenTrail = (trail ?? []).filter(
+    (p) => Number.isFinite(p.latitude) && Number.isFinite(p.longitude),
+  );
+  const hasTrail = drivenTrail.length >= 2;
+  const trailKey = hasTrail ? drivenTrail.map((p) => `${p.latitude},${p.longitude}`).join('|') : '';
+
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
     if (isLivePhase) return; // live effect handles the polyline now
+
+    // An ended ride with its GPS trail: draw what was driven, not a planned route.
+    if (hasTrail) {
+      currentRouteRef.current = drivenTrail.map((p) => ({ latitude: p.latitude, longitude: p.longitude }));
+      appearanceRef.current?.setSourceData('route', {
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'LineString', coordinates: drivenTrail.map((p) => [p.longitude, p.latitude] as [number, number]) },
+      });
+      return;
+    }
 
     let cancelled = false;
 
@@ -435,7 +459,8 @@ export default function TrackingMap({
     })();
 
     return () => { cancelled = true; };
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, isLivePhase, trailKey]);
 
   /* ── BUG-279-web: LIVE route during in_progress/arrived_at_destination ──
      Refetches OSRM whenever the driver deviates >50 m from the cached
@@ -647,7 +672,7 @@ export default function TrackingMap({
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    const rideKey = `${pickupLat},${pickupLng}|${dropoffLat},${dropoffLng}`;
+    const rideKey = `${pickupLat},${pickupLng}|${dropoffLat},${dropoffLng}|${trailKey}`;
     if (hasFittedRef.current && rideKey === lastFitRideKeyRef.current) return;
 
     try {
@@ -662,6 +687,7 @@ export default function TrackingMap({
           bounds.extend([w.longitude, w.latitude]);
         }
       }
+      for (const p of drivenTrail) bounds.extend([p.longitude, p.latitude]);
       map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 800 });
       hasFittedRef.current = true;
       lastFitRideKeyRef.current = rideKey;
@@ -669,7 +695,7 @@ export default function TrackingMap({
       console.error('[TrackingMap] fitBounds failed:', err);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey]);
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, mapReady, waypointsKey, trailKey]);
 
   // ── Nearby vehicle markers (green dots during search) ──
   // NOTE: this hook MUST stay above the early `if (!hasValidCoords) return` below.
@@ -696,14 +722,14 @@ export default function TrackingMap({
 
   if (!HAS_MAPBOX_TOKEN) return <MapUnavailable />;
 
-  if (!hasValidCoords) {
+  if (!hasValidCoords && !mapUnavailable) {
     return (
       <div style={{
         width: '100%', height: styleProp?.height ?? 300, borderRadius: styleProp?.borderRadius ?? '0.75rem', background: 'var(--bg-light)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)',
         ...styleProp,
       }}>
-        Cargando mapa...
+        {t('web.loading_map', { defaultValue: 'Cargando mapa...' })}
       </div>
     );
   }
@@ -712,7 +738,8 @@ export default function TrackingMap({
     <>
       <style>{PULSE_STYLES}</style>
       <div
-        ref={mapContainerRef}
+        key={mapUnavailable ? 'unavailable' : 'map'}
+        ref={mapUnavailable ? null : mapContainerRef}
         style={{
           width: '100%',
           height: styleProp?.height ?? '100%',
@@ -722,7 +749,9 @@ export default function TrackingMap({
           ...styleProp,
         }}
         className={className ?? 'tracking-map-container'}
-      />
+      >
+        {mapUnavailable && <MapUnavailable message={t('map_unavailable.browser')} />}
+      </div>
     </>
   );
 }

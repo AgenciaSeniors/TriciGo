@@ -266,7 +266,7 @@ export default function DocumentsScreen() {
     }
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchData(); }} />;
+  if (error) return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />;
 
   return (
     <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
@@ -285,7 +285,7 @@ export default function DocumentsScreen() {
         ) : documents.length === 0 ? (
           <EmptyState
             icon="document-text-outline"
-            title={t('verification.no_documents', { defaultValue: 'No hay documentos' })}
+            title={t('verification.no_documents', { defaultValue: 'No hay documentos cargados' })}
             description={t('verification.no_documents_desc', { defaultValue: 'Aún no has cargado documentos de verificación' })}
           />
         ) : (
@@ -344,7 +344,7 @@ export default function DocumentsScreen() {
                     <View className="flex-row items-center mt-3 rounded-lg px-3 py-2" style={{ backgroundColor: midnightEmber.screen.bg.sunken }}>
                       <Ionicons name="scan-outline" size={14} color={midnightEmber.screen.text.tertiary} />
                       <Text variant="caption" color="secondary" className="ml-2 flex-1">
-                        Face match
+                        {t('verification.face_match', { defaultValue: 'Coincidencia facial' })}
                       </Text>
                       <View className="flex-1 h-1.5 rounded-full mx-2" style={{ backgroundColor: midnightEmber.screen.line.default }}>
                         <View

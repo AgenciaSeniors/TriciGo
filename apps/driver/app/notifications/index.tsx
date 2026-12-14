@@ -11,11 +11,12 @@ import { notificationService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/stores/auth.store';
-import { useNotificationStore } from '@/stores/notification.store';
+import { startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
+import { notificationDayGroup, notificationTimeAgo } from '@/utils/notificationTime';
 import type { AppNotification } from '@tricigo/types';
 
 // Keyed by the real notification categories send-push writes to
@@ -53,25 +54,11 @@ const FALLBACK_ICON: { name: keyof typeof Ionicons.glyphMap; color: string } = {
   color: '#6b7280',
 };
 
-function timeAgo(dateStr: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return t('notifications.now', { defaultValue: 'Ahora' });
-  if (mins < 60) return `${mins}${t('notifications.minutes_short', { defaultValue: 'm' })}`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}${t('notifications.hours_short', { defaultValue: 'h' })}`;
-  const days = Math.floor(hours / 24);
-  return `${days}${t('notifications.days_short', { defaultValue: 'd' })}`;
-}
-
+// The day headers follow the calendar day in Cuba, not the phone's (TG-102).
 function getDateGroup(dateStr: string, t: (key: string, opts?: Record<string, unknown>) => string): string {
-  const d = new Date(dateStr);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = new Date(today.getTime() - 86400000);
-
-  if (d >= today) return t('notifications.today', { defaultValue: 'Hoy' });
-  if (d >= yesterday) return t('notifications.yesterday', { defaultValue: 'Ayer' });
+  const group = notificationDayGroup(dateStr);
+  if (group === 'today') return t('notifications.today', { defaultValue: 'Hoy' });
+  if (group === 'yesterday') return t('notifications.yesterday', { defaultValue: 'Ayer' });
   return t('notifications.older', { defaultValue: 'Anteriores' });
 }
 
@@ -96,7 +83,7 @@ export default function NotificationsScreen() {
   const { t } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
   const {
-    notifications, isLoading, setNotifications, appendNotifications,
+    notifications, unreadCount, isLoading, setNotifications, appendNotifications,
     markRead, markAllRead, setLoading, setUnreadCount, decrementUnread,
   } = useNotificationStore();
 
@@ -107,6 +94,11 @@ export default function NotificationsScreen() {
   const fetchNotifications = useCallback(async (reset = false) => {
     if (!user?.id) return;
     setLoading(true);
+    // The badge is optional: a failed or slow count must not hide a received page.
+    const request = startUnreadCountRequest();
+    void notificationService.getUnreadSnapshot(user.id)
+      .then((snapshot) => setUnreadCount(snapshot.count, request, snapshot))
+      .catch((err) => console.warn('Error fetching unread count:', err));
     try {
       const offset = reset ? 0 : notifications.length;
       const data = await notificationService.getInboxNotifications(user.id, {
@@ -139,10 +131,6 @@ export default function NotificationsScreen() {
   const handleRefresh = async () => {
     setRefreshing(true);
     await fetchNotifications(true);
-    if (user?.id) {
-      const count = await notificationService.getUnreadCount(user.id);
-      setUnreadCount(count);
-    }
     setRefreshing(false);
   };
 
@@ -231,7 +219,11 @@ export default function NotificationsScreen() {
     return groups;
   }, [notifications, t]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  // The bell and this badge use the account total, not just the loaded page.
+  const remainingUnread = Math.max(0, unreadCount - notifications.filter((n) => !n.read).length);
+  // A failed count leaves the total at zero: an unread notification on the page still offers the
+  // action (review v5, R2).
+  const hasUnread = unreadCount > 0 || notifications.some((n) => !n.read);
 
   const renderItem = ({ item }: { item: GroupedNotification }) => {
     if (item.type === 'header') {
@@ -283,7 +275,7 @@ export default function NotificationsScreen() {
         </View>
         <View className="items-end pt-0.5">
           <Text variant="caption" style={{ color: colors.neutral[600] }}>
-            {timeAgo(notif.created_at, t)}
+            {notificationTimeAgo(notif.created_at, t)}
           </Text>
           {!notif.read && (
             <View
@@ -319,7 +311,7 @@ export default function NotificationsScreen() {
         title={t('notifications.title')}
         onBack={() => router.back()}
         rightAction={
-          unreadCount > 0 ? (
+          hasUnread ? (
             <Pressable onPress={handleMarkAllRead} className="px-2" hitSlop={8}>
               <Text variant="caption" style={{ color: colors.brand.orange }} className="font-semibold">
                 {t('notifications.mark_all_read')}
@@ -365,27 +357,33 @@ export default function NotificationsScreen() {
         })}
       </View>
 
-      {notifications.length === 0 && !isLoading ? (
-        <EmptyState
-          icon="notifications-off-outline"
-          title={t('notifications.empty')}
-          description={t('notifications.empty_desc')}
-        />
-      ) : (
-        <FlatList
-          data={groupedData}
-          keyExtractor={(item, index) =>
-            item.type === 'header' ? `header-${index}` : `notif-${item.data.id}`
-          }
-          renderItem={renderItem}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />
-          }
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.3}
-          contentContainerStyle={{ paddingBottom: 40 }}
-        />
+      {!isLoading && remainingUnread > 0 && (
+        <Text variant="caption" color="secondary" className="px-4 pb-3">
+          {t('notifications.more_unread', { count: remainingUnread })}
+        </Text>
       )}
+
+      <FlatList
+        data={groupedData}
+        keyExtractor={(item, index) =>
+          item.type === 'header' ? `header-${index}` : `notif-${item.data.id}`
+        }
+        renderItem={renderItem}
+        ListEmptyComponent={!isLoading ? (
+          <EmptyState
+            icon="notifications-off-outline"
+            title={t('notifications.empty')}
+            description={t('notifications.empty_desc')}
+          />
+        ) : null}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />
+        }
+        alwaysBounceVertical
+        onEndReached={handleLoadMore}
+        onEndReachedThreshold={0.3}
+        contentContainerStyle={{ paddingBottom: 40, flexGrow: 1 }}
+      />
     </Screen>
   );
 }
