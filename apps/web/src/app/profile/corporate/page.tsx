@@ -647,7 +647,7 @@ export default function CorporatePage() {
                       <button
                         onClick={() => setRechargeAccountId(rechargeAccountId === acc.id ? null : acc.id)}
                         style={{
-                          padding: '0.35rem 0.75rem', background: '#16a34a', color: '#fff',
+                          padding: '0.35rem 0.75rem', background: 'var(--success-button-bg)', color: '#fff',
                           border: 'none', borderRadius: '0.4rem', fontSize: '0.78rem',
                           fontWeight: 600, cursor: 'pointer',
                         }}

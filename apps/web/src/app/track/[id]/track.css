@@ -412,11 +412,11 @@
 }
 
 .track-action-btn--whatsapp {
-  background: #25D366;
+  background: var(--success-button-bg);
   color: white;
 }
 .track-action-btn--whatsapp:hover {
-  background: #1ebe5d;
+  background: var(--success-button-hover-bg);
 }
 .track-action-btn--cancel {
   background: var(--bg-primary);
