@@ -20,6 +20,16 @@ let cacheTimestamp = 0;
 // rather than taken from the built-in DEFAULT_EXCHANGE_RATE (TG-111).
 let cachedRateConfirmed = false;
 const CACHE_TTL_MS = 60 * 1000; // 60 seconds
+// Reads can answer out of order: a slow answer can arrive after a newer one
+// (TG-111). Each read that goes to the server takes a number when it starts,
+// and the cache keeps a server answer only from a read newer than the one it
+// holds. setManualRate and invalidateCache count as writes, so a read that
+// started before them cannot put an older rate back. A read that got nothing
+// from the server answers with a local stand-in (the last confirmed rate or
+// DEFAULT_EXCHANGE_RATE): that fills the cache but never blocks an older read
+// that did get the rate from the server.
+let readSeq = 0;
+let writtenSeq = 0;
 
 // AUD-002 (pre-launch audit): sanity bound on the USD/CUP rate, mirrored by the DB CHECK
 // (migration 00445) and the sync-exchange-rate edge function. A value outside this range
@@ -106,10 +116,11 @@ export const exchangeRateService = {
     });
     if (error) throw error;
 
-    // Invalidate cache
+    // Invalidate cache: no read that started before this can overwrite it.
     cachedRate = usdCupRate;
     cacheTimestamp = Date.now();
     cachedRateConfirmed = true;
+    writtenSeq = ++readSeq;
   },
 
   /**
@@ -143,6 +154,7 @@ export const exchangeRateService = {
     cachedRate = null;
     cacheTimestamp = 0;
     cachedRateConfirmed = false;
+    writtenSeq = ++readSeq;
   },
 };
 
@@ -163,10 +175,11 @@ async function readUsdCupRate(requireConfirmed: boolean): Promise<{ rate: number
     return { rate: cachedRate, confirmed: cachedRateConfirmed };
   }
 
+  const seq = ++readSeq;
   try {
     const current = await exchangeRateService.getCurrentRate();
     const rate = Number(current?.usd_cup_rate);
-    if (isRate(rate)) return remember(rate, true, now);
+    if (isRate(rate)) return remember(rate, true, now, seq);
   } catch {
     // Fall through to the admin's fallback setting.
   }
@@ -179,19 +192,34 @@ async function readUsdCupRate(requireConfirmed: boolean): Promise<{ rate: number
       .eq('key', 'exchange_rate_fallback_cup')
       .single();
     const fallback = Number(data?.value);
-    if (!error && isRate(fallback)) return remember(fallback, true, now);
+    if (!error && isRate(fallback)) return remember(fallback, true, now, seq);
   } catch {
     // Nothing read.
   }
 
   // Nothing read now: a rate read earlier stays the best known one.
-  if (cachedRate !== null && cachedRateConfirmed) return remember(cachedRate, true, now);
-  return remember(DEFAULT_EXCHANGE_RATE, false, now);
+  if (cachedRate !== null && cachedRateConfirmed) return remember(cachedRate, true, now, seq, false);
+  return remember(DEFAULT_EXCHANGE_RATE, false, now, seq, false);
 }
 
-function remember(rate: number, confirmed: boolean, at: number): { rate: number; confirmed: boolean } {
-  cachedRate = rate;
-  cacheTimestamp = at;
-  cachedRateConfirmed = confirmed;
+/**
+ * Answers the caller with what its read got, and keeps it in the cache only
+ * when no newer server answer, setManualRate or invalidateCache has written
+ * since this read started. Only a server answer moves writtenSeq: a local
+ * stand-in leaves it, so an older read that reaches the server still writes.
+ */
+function remember(
+  rate: number,
+  confirmed: boolean,
+  at: number,
+  seq: number,
+  fromServer = true,
+): { rate: number; confirmed: boolean } {
+  if (seq > writtenSeq) {
+    if (fromServer) writtenSeq = seq;
+    cachedRate = rate;
+    cacheTimestamp = at;
+    cachedRateConfirmed = confirmed;
+  }
   return { rate, confirmed };
 }
