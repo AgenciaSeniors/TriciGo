@@ -15,6 +15,17 @@ DB="rehearsal_$(basename "$DIR")"
 # Named after the database, so two runs from different folders do not share it.
 GRANTEE="${DB}_grantee"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+# Run tests.sql. psql exits 3 when a statement of it raised an error (ON_ERROR_STOP): that is a
+# result, and run_tests returns 3. Any other failure (2: the connection was lost; 1: psql could not
+# run the file) means the rehearsal could not run, so it stops the script with exit 2 and the
+# message on stderr: exit 1 with a FAIL line is what CI takes as the expected RED. Call it
+# directly, never inside $( ), where exit only leaves the subshell.
+run_tests() {
+  local rc=0
+  db -f "$DIR/tests.sql" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 
 # A fresh database with the scaffold and the failure table.
 fresh() {
@@ -115,7 +126,7 @@ if [ "$MIG" != none ]; then
   done
   races
 fi
-db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
+run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
@@ -127,7 +138,7 @@ if [ "$MIG" != none ]; then
   sed 's/$/\r/' "$MIG" > "$tmp"
   if apply "$tmp" >/dev/null 2>&1; then
     races
-    db -f "$DIR/tests.sql" >/dev/null || fails+=$'\n'"N1 tests.sql raised an error after a CRLF copy"
+    run_tests || fails+=$'\n'"N1 tests.sql raised an error after a CRLF copy"
     crlf_fails=$(read_fails) || exit 2
     [ -n "$crlf_fails" ] && fails+=$'\n'"N1 a CRLF copy passes the tests: ${crlf_fails//$'\n'/; }"
     got=$(body_md5) || exit 2
