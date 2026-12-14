@@ -554,7 +554,7 @@ export function useDriverLocationTracking(
       });
       if (outcome !== 'sent' || !sameShift()) return;
       lastUploadRef.current = Date.now();
-      console.log('[GPS upload] current position posted', {
+      if (__DEV__) console.log('[GPS upload] current position posted', {
         lat: chosen.pos.latitude.toFixed(5),
         lng: chosen.pos.longitude.toFixed(5),
       });
@@ -763,7 +763,7 @@ export function useDriverLocationTracking(
               rideId: activeRideId,
               mode: activeRideId ? 'ride' : 'online',
             });
-            console.log('[Location] Started background task', {
+            if (__DEV__) console.log('[Location] Started background task', {
               mode: activeRideId ? 'ride' : 'online',
               rideId: activeRideId,
             });

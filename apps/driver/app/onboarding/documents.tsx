@@ -153,7 +153,7 @@ export default function DocumentsScreen() {
     setDocumentUri(docType, uri, fileName, mimeType);
     setDocumentUploading(docType, true);
     try {
-      console.log('[Documents] Uploading:', docType, 'profileId:', profileId, 'mime:', mimeType);
+      if (__DEV__) console.log('[Documents] Uploading:', docType, 'profileId:', profileId, 'mime:', mimeType);
       // Outer budget must OUTLAST uploadFileFromUri's own bound (45s/attempt ×2
       // + 2s backoff ≈ 92s worst case) or it fires mid-retry: the UI would show
       // an error while the background retry still succeeds. 100s also bounds
@@ -164,7 +164,7 @@ export default function DocumentsScreen() {
       );
       await Promise.race([uploadPromise, timeoutPromise]);
       setDocumentUploaded(docType);
-      console.log('[Documents] Upload success:', docType);
+      if (__DEV__) console.log('[Documents] Upload success:', docType);
     } catch (err) {
       const msg = documentUploadErrorMessage(err, tc);
       console.error('[Documents] Upload failed:', docType, msg);
@@ -378,6 +378,18 @@ export default function DocumentsScreen() {
   const requiredDocs = documents.filter((d) => !d.optional);
   const allUploaded = requiredDocs.every((d) => d.uploaded);
   const requiredUploadedCount = requiredDocs.filter((d) => d.uploaded).length;
+  // Said under the disabled Next button. A document being uploaded is not "missing"; while
+  // the server copy is still being checked, a document may already be there.
+  const missingDocs = requiredDocs.filter((d) => !d.uploaded && !d.uploading);
+  const nextDisabledReason = allUploaded
+    ? ''
+    : hydrating
+      ? t('onboarding.checking_uploaded')
+      : missingDocs.length > 0
+        ? t('onboarding.docs_missing', {
+            docs: missingDocs.map((d) => t(DOC_LABELS[d.document_type])).join(', '),
+          })
+        : t('onboarding.docs_still_uploading');
 
   return (
     <Screen scroll bg="dark" statusBarStyle="light-content" padded>
@@ -478,6 +490,8 @@ export default function DocumentsScreen() {
           className="mt-4"
           onPress={() => router.push('/onboarding/review')}
           disabled={!allUploaded}
+          disabledReason={nextDisabledReason}
+          forceDark
         />
 
         {/* BUG-299: escape hatch — driver can switch accounts at any

@@ -741,5 +741,5 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: PALETTE.borderSubtle,
   },
-  footerText: { color: '#9a9a9a', fontSize: 12 },
+  footerText: { color: colors.neutral[400], fontSize: 12 },
 });

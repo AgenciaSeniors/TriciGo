@@ -5,8 +5,9 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
+import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -61,16 +62,16 @@ function SkeletonRows() {
  * matter the UI language: `search_pois_smart`'s category detection speaks
  * Cuban Spanish, and the term is a query, not copy. Labels translate.
  */
-const SEARCH_CATEGORIES = [
-  { key: 'hospitals', term: 'hospital', icon: 'medkit-outline', tint: '#EF4444' },
-  { key: 'pharmacies', term: 'farmacia', icon: 'bandage-outline', tint: '#10B981' },
-  { key: 'restaurants', term: 'restaurante', icon: 'restaurant-outline', tint: '#FF4D00' },
-  { key: 'hotels', term: 'hotel', icon: 'bed-outline', tint: '#3B82F6' },
-  { key: 'parks', term: 'parque', icon: 'leaf-outline', tint: '#22C55E' },
-  { key: 'terminals', term: 'terminal de ómnibus', icon: 'bus-outline', tint: '#F59E0B' },
-  { key: 'banks', term: 'banco', icon: 'card-outline', tint: '#8B5CF6' },
-  { key: 'cafes', term: 'cafetería', icon: 'cafe-outline', tint: '#A16207' },
-] as const;
+const CATEGORY_STYLES = {
+  hospitals: { icon: 'medkit-outline', tint: '#EF4444' },
+  pharmacies: { icon: 'bandage-outline', tint: '#10B981' },
+  restaurants: { icon: 'restaurant-outline', tint: '#FF4D00' },
+  hotels: { icon: 'bed-outline', tint: '#3B82F6' },
+  parks: { icon: 'leaf-outline', tint: '#22C55E' },
+  terminals: { icon: 'bus-outline', tint: '#F59E0B' },
+  banks: { icon: 'card-outline', tint: '#8B5CF6' },
+  cafes: { icon: 'cafe-outline', tint: '#A16207' },
+} as const;
 
 interface AddressSearchInputProps {
   placeholder?: string;
@@ -683,7 +684,8 @@ function AddressSearchInputInner({
     setResults([]);
     setIsExpanded(false);
     sessionTokenRef.current = null;
-    onSelect(preset.address, { latitude: preset.latitude, longitude: preset.longitude });
+    // TG-87: with its name, not only its street.
+    onSelect(presetAddress(preset), { latitude: preset.latitude, longitude: preset.longitude });
   };
 
   const handleUseMyLocation = async () => {
@@ -1220,7 +1222,7 @@ function AddressSearchInputInner({
                     onPress={() => { setIsExpanded(false); onPickOnMap(); }}
                   >
                     <Ionicons name="map-outline" size={16} color={colors.brand.orange} />
-                    <Text variant="bodySmall" color="accent" className="ml-2 font-medium">
+                    <Text variant="bodySmall" style={{ color: isDark ? colors.brand.orange : colors.link.onLight }} className="ml-2 font-medium">
                       {t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
                     </Text>
                   </Pressable>
@@ -1241,7 +1243,7 @@ function AddressSearchInputInner({
               onPress={() => { setIsExpanded(false); onPickOnMap(); }}
             >
               <Ionicons name="map-outline" size={18} color={colors.brand.orange} />
-              <Text variant="body" color="accent" className="flex-1 ml-3">
+              <Text variant="body" style={{ color: isDark ? colors.brand.orange : colors.link.onLight }} className="flex-1 ml-3">
                 {t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
               </Text>
               <Ionicons name="chevron-forward" size={16} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
@@ -1389,7 +1391,7 @@ function AddressSearchInputInner({
                       )}
                     </View>
                     <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: 'rgba(255,77,0,0.10)' }}>
-                      <Text variant="caption" style={{ fontSize: 10, color: colors.brand.orange, fontWeight: '600' }}>{meta.chip}</Text>
+                      <Text variant="caption" style={{ fontSize: 10, color: isDark ? colors.brand.orange : colors.link.onLight, fontWeight: '600' }}>{meta.chip}</Text>
                     </View>
                   </Pressable>
                 );
@@ -1418,8 +1420,8 @@ function AddressSearchInputInner({
                 >
                   {({ pressed }) => (
                     <View style={{ alignItems: 'center', opacity: pressed ? 0.6 : 1 }}>
-                      <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: `${c.tint}1A`, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
-                        <Ionicons name={c.icon as never} size={22} color={c.tint} />
+                      <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: `${CATEGORY_STYLES[c.key].tint}1A`, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
+                        <Ionicons name={CATEGORY_STYLES[c.key].icon as never} size={22} color={CATEGORY_STYLES[c.key].tint} />
                       </View>
                       <Text variant="caption" color="secondary" style={{ fontSize: 11 }} numberOfLines={1}>
                         {t(`ride.cat_${c.key}`)}
@@ -1461,7 +1463,7 @@ function AddressSearchInputInner({
                   <Pressable
                     key={p.label}
                     className={`px-3 py-1.5 rounded-full ${
-                      selectedAddress === p.address
+                      selectedAddress === presetAddress(p)
                         ? 'bg-primary-500'
                         : 'bg-neutral-100 dark:bg-neutral-800'
                     }`}
@@ -1469,7 +1471,7 @@ function AddressSearchInputInner({
                   >
                     <Text
                       variant="caption"
-                      color={selectedAddress === p.address ? 'inverse' : 'secondary'}
+                      color={selectedAddress === presetAddress(p) ? 'inverse' : 'secondary'}
                     >
                       {p.label}
                     </Text>
