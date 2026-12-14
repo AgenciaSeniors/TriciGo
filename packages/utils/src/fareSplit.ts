@@ -52,8 +52,10 @@ export function inviteeShareTrc(
   sharePct: number | string,
 ): number | null {
   if (!ride || ride.discount_amount_cup == null) return null;
+  // No estimate yet is unknown; a discount that takes a known estimate to 0 is a known 0.
+  if (ride.estimated_fare_trc == null || ride.estimated_fare_trc <= 0) return null;
   const fareTrc = riderExpectedFareTrc(ride);
-  return fareTrc ? splitAmountTrc(fareTrc, sharePct) : null;
+  return fareTrc == null ? null : splitAmountTrc(fareTrc, sharePct);
 }
 
 /** What the requester pays: the fare minus every invitee's part, counting pending invites as accepted. */

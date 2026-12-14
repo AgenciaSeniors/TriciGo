@@ -264,6 +264,15 @@ describe('inviteeShareTrc — what the guest pays, from the invite card data (TG
     expect(inviteeShareTrc({ estimated_fare_trc: null, discount_amount_cup: 0 }, 50)).toBeNull();
     expect(inviteeShareTrc(null, 50)).toBeNull();
   });
+
+  it('a discount that covers the whole estimate leaves a known 0, not an unknown amount (review R2)', () => {
+    expect(inviteeShareTrc({ estimated_fare_trc: 1000, estimated_fare_cup: 1000, discount_amount_cup: 1000 }, 50)).toBe(0);
+    expect(inviteeShareTrc({ estimated_fare_trc: 1000, estimated_fare_cup: 1000, discount_amount_cup: 1500 }, 50)).toBe(0);
+  });
+
+  it('an estimate of 0 is not known yet', () => {
+    expect(inviteeShareTrc({ estimated_fare_trc: 0, estimated_fare_cup: 0, discount_amount_cup: 0 }, 50)).toBeNull();
+  });
 });
 
 describe('requesterOwnPayment — the wallet and cash the requester paid (TG-111)', () => {

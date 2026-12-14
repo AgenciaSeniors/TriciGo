@@ -54,6 +54,14 @@ describe('web split invite banner: the guest amount (TG-84)', () => {
     expect(screenText()).not.toContain('1,000');
   });
 
+  it('with a discount that covers the whole fare, shows 0 CUP, not "worked out at the end" (review R2)', async () => {
+    await openBanner([{ ...INVITE_ROW, estimated_fare_trc: 1000, estimated_fare_cup: 1000, discount_amount_cup: 1000 }]);
+
+    const text = screenText();
+    expect(text).toContain('0 CUP');
+    expect(text).not.toContain(tr('rider:ride.split_invite_amount_at_end'));
+  });
+
   it('with only the gross estimate (00616 today), shows no amount, only the share and when it is worked out', async () => {
     await openBanner([INVITE_ROW]);
 
