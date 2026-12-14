@@ -89,6 +89,28 @@ describe('web /profile/safety contacts', () => {
     expect(navigation.push).toHaveBeenCalledWith('/profile/trusted-contacts');
   });
 
+  it('says the contacts did not load instead of inviting to add them, and retries', async () => {
+    let down = true;
+    backend.onPath('/rest/v1/trusted_contacts', (req) =>
+      down ? json({ code: 'PGRST100', message: 'failed' }, { status: 400 }) : restRowsResponse(req, [contact('c1', 'Rosa', true)]));
+    await renderScreen(SafetyPage);
+    await waitFor(() => expect(screenText()).toContain(tr('web.trusted_contacts_load_error')));
+    expect(screenText()).not.toContain(tr('web.trusted_contacts_hint'));
+
+    down = false;
+    await press(getButton(tr('retry')));
+    await waitFor(() => expect(screenText()).toContain('Rosa'));
+    expect(screenText()).not.toContain(tr('web.trusted_contacts_load_error'));
+  });
+
+  it('invites to add contacts when there are none', async () => {
+    backend.onPath('/rest/v1/trusted_contacts', (req) => restRowsResponse(req, []));
+    await renderScreen(SafetyPage);
+    await waitFor(() => expect(screenText()).toContain(tr('web.trusted_contacts_hint')));
+    expect(getButton(tr('web.add_contact_button'))).toBeTruthy();
+    expect(screenText()).not.toContain(tr('web.trusted_contacts_load_error'));
+  });
+
   it('the old emergency contact page leads to that list', () => {
     EmergencyContactPage();
     expect(navigation.redirect).toHaveBeenCalledWith('/profile/trusted-contacts');

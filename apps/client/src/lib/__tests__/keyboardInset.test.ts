@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { keyboardInset } from '../keyboardInset';
+import { keyboardInset, keyboardOverlap } from '@tricigo/ui/keyboardInset';
 
 // R2-07 (QA round 2026-11-17): on Android the keyboard covered the ride chat:
 // the messages, the text being typed and the Send button. With edge-to-edge,
@@ -25,11 +25,27 @@ describe('keyboardInset', () => {
   });
 });
 
-describe('ride chat screen', () => {
-  const chat = readFileSync(fileURLToPath(new URL('../../../app/chat/[rideId].tsx', import.meta.url)), 'utf8');
+// TG-150 (iPhone 17, 874 points tall): iOS reports where the keyboard starts on the screen.
+describe('keyboardOverlap', () => {
+  const event = { endCoordinates: { height: 336, screenY: 538 } };
+
+  it('is what the keyboard covers of a view that ends at `viewBottom` on the screen', () => {
+    expect(keyboardOverlap(event, 840)).toBe(302);
+    expect(keyboardOverlap(event, 538)).toBe(0);
+    expect(keyboardOverlap(event, 400)).toBe(0);
+  });
+
+  it('is 0 with no keyboard, also when iOS reports an empty frame (Prefer Cross-Fade Transitions)', () => {
+    expect(keyboardOverlap(null, 840)).toBe(0);
+    expect(keyboardOverlap({ endCoordinates: { height: 0, screenY: 0 } }, 840)).toBe(0);
+  });
+});
+
+describe.each(['chat/[rideId].tsx', 'profile/ticket-detail.tsx'])('%s', (file) => {
+  const screen = readFileSync(fileURLToPath(new URL(`../../../app/${file}`, import.meta.url)), 'utf8');
 
   it('keeps its content above the keyboard with KeyboardAwareView', () => {
-    expect(chat).toMatch(/<KeyboardAwareView\b/);
-    expect(chat).not.toMatch(/<KeyboardAvoidingView\b/);
+    expect(screen).toMatch(/<KeyboardAwareView\b/);
+    expect(screen).not.toMatch(/<KeyboardAvoidingView\b/);
   });
 });

@@ -22,7 +22,7 @@
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
@@ -40,22 +40,28 @@ import {
   cancelConsequence, cancelExpectation, cancelNoteRequired, canSendCancellation, type DriverCancelOutcome,
 } from '@/utils/cancelConsequence';
 
-/** Fallback labels; i18n `trip.cancel_reason_<code>` wins when present. */
-export const DRIVER_REASON_LABELS: Record<CancellationReasonCode, string> = {
-  too_far: 'La recogida está muy lejos',
-  accepted_by_mistake: 'Acepté por error',
-  rider_asked: 'El pasajero me pidió cancelar',
-  cant_find_rider: 'No encuentro al pasajero o la dirección está mal',
-  breakdown: 'Avería / problema mecánico',
-  safety: 'Seguridad / incomodidad',
-  emergency: 'Emergencia',
-  changed_plans: 'Cambio de planes',
-  other: 'Otro motivo',
+/**
+ * The driver's own words for each reason (`trip.cancel_reason_<code>`, first person), with their
+ * Spanish defaults. common:cancel_reason.* are the third-person texts everyone else reads.
+ */
+export const DRIVER_REASON_LABELS: Record<CancellationReasonCode, { labelKey: string; defaultLabel: string }> = {
+  too_far: { labelKey: 'trip.cancel_reason_too_far', defaultLabel: 'La recogida está muy lejos' },
+  accepted_by_mistake: { labelKey: 'trip.cancel_reason_accepted_by_mistake', defaultLabel: 'Acepté por error' },
+  rider_asked: { labelKey: 'trip.cancel_reason_rider_asked', defaultLabel: 'El pasajero me pidió cancelar' },
+  cant_find_rider: {
+    labelKey: 'trip.cancel_reason_cant_find_rider',
+    defaultLabel: 'No encuentro al pasajero o la dirección está mal',
+  },
+  breakdown: { labelKey: 'trip.cancel_reason_breakdown', defaultLabel: 'Avería / problema mecánico' },
+  safety: { labelKey: 'trip.cancel_reason_safety', defaultLabel: 'Seguridad / incomodidad' },
+  emergency: { labelKey: 'trip.cancel_reason_emergency', defaultLabel: 'Emergencia' },
+  changed_plans: { labelKey: 'trip.cancel_reason_changed_plans', defaultLabel: 'Cambio de planes' },
+  other: { labelKey: 'trip.cancel_reason_other', defaultLabel: 'Otro motivo' },
   // Not in the driver's list, but typed for completeness.
-  no_show: 'El pasajero no apareció',
-  driver_delay: 'Demora',
-  wrong_price: 'Precio incorrecto',
-  passenger_gone: 'El pasajero no está',
+  no_show: { labelKey: 'trip.cancel_reason_no_show', defaultLabel: 'El pasajero no apareció' },
+  driver_delay: { labelKey: 'trip.cancel_reason_driver_delay', defaultLabel: 'Demora' },
+  wrong_price: { labelKey: 'trip.cancel_reason_wrong_price', defaultLabel: 'Precio incorrecto' },
+  passenger_gone: { labelKey: 'trip.cancel_reason_passenger_gone', defaultLabel: 'El pasajero no está' },
 };
 
 interface Props {
@@ -101,7 +107,7 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
   useEffect(() => stopRecheck, []);
 
   const label = (code: CancellationReasonCode) =>
-    t(`trip.cancel_reason_${code}`, { defaultValue: DRIVER_REASON_LABELS[code] });
+    t(DRIVER_REASON_LABELS[code].labelKey, { defaultValue: DRIVER_REASON_LABELS[code].defaultLabel });
 
   // Asks the server what cancelling with this reason does. The line goes back to "Revisando…" (and
   // the button off) until the answer comes. No answer in PREVIEW_TIMEOUT_MS counts as unknown. A
@@ -199,150 +205,165 @@ export function CancelTripSheet({ visible, rideId, initialReason = null, onClose
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-      <Pressable
-        onPress={close}
-        style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}
-      >
+      {/* iOS: the card rises with the keyboard, which covered the text and "Cancelar viaje" (TG-150). */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable
-          onPress={() => { /* swallow taps on the card */ }}
-          style={{
-            backgroundColor: c.map.bg.elevated,
-            borderTopLeftRadius: c.radius.sheet,
-            borderTopRightRadius: c.radius.sheet,
-            paddingHorizontal: 20,
-            paddingTop: 20,
-            paddingBottom: 32,
-          }}
+          onPress={close}
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}
         >
-          {!reason ? (
-            <>
-              <Text variant="h4" style={{ color: c.map.text.primary, marginBottom: 4 }}>
-                {t('trip.cancel_title', { defaultValue: 'Cancelar viaje' })}
-              </Text>
-              <Text variant="caption" style={{ color: c.map.text.secondary, marginBottom: 16 }}>
-                {t('trip.cancel_reason_label', { defaultValue: '¿Por qué cancelas el viaje?' })}
-              </Text>
-              {DRIVER_CANCELLATION_REASONS.map((code) => (
+          <Pressable
+            onPress={() => { /* swallow taps on the card */ }}
+            style={{
+              backgroundColor: c.map.bg.elevated,
+              borderTopLeftRadius: c.radius.sheet,
+              borderTopRightRadius: c.radius.sheet,
+              paddingHorizontal: 20,
+              paddingTop: 20,
+              paddingBottom: 32,
+            }}
+          >
+            {!reason ? (
+              <>
+                <Text variant="h4" style={{ color: c.map.text.primary, marginBottom: 4 }}>
+                  {t('trip.cancel_title', { defaultValue: 'Cancelar viaje' })}
+                </Text>
+                <Text variant="caption" style={{ color: c.map.text.secondary, marginBottom: 16 }}>
+                  {t('trip.cancel_reason_label', { defaultValue: '¿Por qué cancelas el viaje?' })}
+                </Text>
+                {DRIVER_CANCELLATION_REASONS.filter((code) => code !== 'emergency').map((code) => (
+                  <Pressable
+                    key={code}
+                    onPress={() => pick(code)}
+                    accessibilityRole="button"
+                    accessibilityLabel={label(code)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                      paddingHorizontal: 16,
+                      marginBottom: 6,
+                      borderRadius: c.radius.card,
+                      borderWidth: 1,
+                      borderColor: c.map.line.hairline,
+                    }}
+                  >
+                    <Ionicons name="chevron-forward" size={18} color={c.map.text.tertiary} />
+                    <Text variant="body" style={{ color: c.map.text.primary, marginLeft: 8, flex: 1 }}>
+                      {label(code)}
+                    </Text>
+                  </Pressable>
+                ))}
+                {/* A separate entry, using the same second step and server preview (TG-114). */}
                 <Pressable
-                  key={code}
-                  onPress={() => pick(code)}
+                  onPress={() => pick('emergency')}
                   accessibilityRole="button"
-                  accessibilityLabel={label(code)}
+                  style={{ flexDirection: 'row', alignItems: 'center', padding: 16, marginTop: 10,
+                    borderRadius: c.radius.card, borderWidth: 1, borderColor: c.state.danger }}
+                >
+                  <Ionicons name="warning-outline" size={18} color={c.state.danger} />
+                  <Text variant="body" style={{ color: c.state.danger, marginLeft: 8, fontWeight: '600' }}>
+                    {t('trip.cancel_emergency_action', { defaultValue: 'Tengo una emergencia' })}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={close}
+                  accessibilityRole="button"
+                  style={{ paddingVertical: 14, alignItems: 'center', marginTop: 4 }}
+                >
+                  <Text variant="body" style={{ color: c.map.text.secondary, fontWeight: '600' }}>
+                    {t('trip.cancel_dismiss', { defaultValue: 'No, volver' })}
+                  </Text>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <Text variant="h4" style={{ color: c.map.text.primary, marginBottom: 8 }}>
+                  {label(reason)}
+                </Text>
+                {changed ? (
+                  <Text
+                    variant="bodySmall"
+                    accessibilityLiveRegion="polite"
+                    style={{ color: c.state.warning, fontWeight: '600', marginBottom: 6 }}
+                  >
+                    {t('trip.cancel_verdict_changed', {
+                      defaultValue: 'Cambió lo que pasa si cancelas. Revísalo y vuelve a confirmar.',
+                    })}
+                  </Text>
+                ) : null}
+                {consequence ? (
+                  <Text
+                    variant="bodySmall"
+                    accessibilityLiveRegion="polite"
+                    style={{ color: counted ? c.state.warning : c.map.text.secondary, marginBottom: 14 }}
+                  >
+                    {consequence}
+                  </Text>
+                ) : null}
+                <TextInput
+                  value={note}
+                  onChangeText={(v) => setNote(v.slice(0, DRIVER_CANCEL_NOTE_MAX))}
+                  maxLength={DRIVER_CANCEL_NOTE_MAX}
+                  multiline
+                  accessibilityLabel={t('trip.cancel_note_label', { defaultValue: 'Qué pasó' })}
+                  placeholder={required
+                    ? t('trip.cancel_note_placeholder_required', { defaultValue: 'Cuéntanos qué pasó' })
+                    : t('trip.cancel_note_placeholder', { defaultValue: 'Cuéntanos qué pasó (opcional)' })}
+                  placeholderTextColor={c.map.text.tertiary}
                   style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingVertical: 12,
-                    paddingHorizontal: 16,
-                    marginBottom: 6,
+                    minHeight: 72,
                     borderRadius: c.radius.card,
                     borderWidth: 1,
                     borderColor: c.map.line.hairline,
+                    color: c.map.text.primary,
+                    padding: 12,
+                    textAlignVertical: 'top',
+                  }}
+                />
+                <Text variant="caption" style={{ color: c.map.text.tertiary, marginTop: 4, textAlign: 'right' }}>
+                  {`${note.length}/${DRIVER_CANCEL_NOTE_MAX}`}
+                </Text>
+                {required && !note.trim() ? (
+                  <Text variant="caption" style={{ color: c.map.text.secondary, marginTop: 4 }}>
+                    {t('trip.cancel_note_required', { defaultValue: 'Escribe qué pasó para poder cancelar.' })}
+                  </Text>
+                ) : null}
+                <Pressable
+                  onPress={confirm}
+                  disabled={!canSend}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !canSend }}
+                  style={{
+                    marginTop: 16,
+                    paddingVertical: 14,
+                    alignItems: 'center',
+                    borderRadius: c.radius.card,
+                    backgroundColor: c.state.danger,
+                    opacity: canSend ? 1 : 0.45,
                   }}
                 >
-                  <Ionicons name="chevron-forward" size={18} color={c.map.text.tertiary} />
-                  <Text variant="body" style={{ color: c.map.text.primary, marginLeft: 8, flex: 1 }}>
-                    {label(code)}
+                  <Text variant="body" style={{ color: c.map.text.onAccent, fontWeight: '700' }}>
+                    {sending
+                      ? t('trip.cancel_sending', { defaultValue: 'Cancelando…' })
+                      : t('trip.cancel_submit', { defaultValue: 'Cancelar viaje' })}
                   </Text>
                 </Pressable>
-              ))}
-              <Pressable
-                onPress={close}
-                accessibilityRole="button"
-                style={{ paddingVertical: 14, alignItems: 'center', marginTop: 4 }}
-              >
-                <Text variant="body" style={{ color: c.map.text.secondary, fontWeight: '600' }}>
-                  {t('trip.cancel_dismiss', { defaultValue: 'No, volver' })}
-                </Text>
-              </Pressable>
-            </>
-          ) : (
-            <>
-              <Text variant="h4" style={{ color: c.map.text.primary, marginBottom: 8 }}>
-                {label(reason)}
-              </Text>
-              {changed ? (
-                <Text
-                  variant="bodySmall"
-                  accessibilityLiveRegion="polite"
-                  style={{ color: c.state.warning, fontWeight: '600', marginBottom: 6 }}
+                <Pressable
+                  onPress={back}
+                  disabled={sending}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: sending }}
+                  style={{ paddingVertical: 14, alignItems: 'center', marginTop: 4, opacity: sending ? 0.45 : 1 }}
                 >
-                  {t('trip.cancel_verdict_changed', {
-                    defaultValue: 'Cambió lo que pasa si cancelas. Revísalo y vuelve a confirmar.',
-                  })}
-                </Text>
-              ) : null}
-              {consequence ? (
-                <Text
-                  variant="bodySmall"
-                  accessibilityLiveRegion="polite"
-                  style={{ color: counted ? c.state.warning : c.map.text.secondary, marginBottom: 14 }}
-                >
-                  {consequence}
-                </Text>
-              ) : null}
-              <TextInput
-                value={note}
-                onChangeText={(v) => setNote(v.slice(0, DRIVER_CANCEL_NOTE_MAX))}
-                maxLength={DRIVER_CANCEL_NOTE_MAX}
-                multiline
-                accessibilityLabel={t('trip.cancel_note_label', { defaultValue: 'Qué pasó' })}
-                placeholder={required
-                  ? t('trip.cancel_note_placeholder_required', { defaultValue: 'Cuéntanos qué pasó' })
-                  : t('trip.cancel_note_placeholder', { defaultValue: 'Cuéntanos qué pasó (opcional)' })}
-                placeholderTextColor={c.map.text.tertiary}
-                style={{
-                  minHeight: 72,
-                  borderRadius: c.radius.card,
-                  borderWidth: 1,
-                  borderColor: c.map.line.hairline,
-                  color: c.map.text.primary,
-                  padding: 12,
-                  textAlignVertical: 'top',
-                }}
-              />
-              <Text variant="caption" style={{ color: c.map.text.tertiary, marginTop: 4, textAlign: 'right' }}>
-                {`${note.length}/${DRIVER_CANCEL_NOTE_MAX}`}
-              </Text>
-              {required && !note.trim() ? (
-                <Text variant="caption" style={{ color: c.map.text.secondary, marginTop: 4 }}>
-                  {t('trip.cancel_note_required', { defaultValue: 'Escribe qué pasó para poder cancelar.' })}
-                </Text>
-              ) : null}
-              <Pressable
-                onPress={confirm}
-                disabled={!canSend}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !canSend }}
-                style={{
-                  marginTop: 16,
-                  paddingVertical: 14,
-                  alignItems: 'center',
-                  borderRadius: c.radius.card,
-                  backgroundColor: c.state.danger,
-                  opacity: canSend ? 1 : 0.45,
-                }}
-              >
-                <Text variant="body" style={{ color: c.map.text.onAccent, fontWeight: '700' }}>
-                  {sending
-                    ? t('trip.cancel_sending', { defaultValue: 'Cancelando…' })
-                    : t('trip.cancel_submit', { defaultValue: 'Cancelar viaje' })}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={back}
-                disabled={sending}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: sending }}
-                style={{ paddingVertical: 14, alignItems: 'center', marginTop: 4, opacity: sending ? 0.45 : 1 }}
-              >
-                <Text variant="body" style={{ color: c.map.text.secondary, fontWeight: '600' }}>
-                  {t('trip.cancel_other_reason', { defaultValue: 'Elegir otro motivo' })}
-                </Text>
-              </Pressable>
-            </>
-          )}
+                  <Text variant="body" style={{ color: c.map.text.secondary, fontWeight: '600' }}>
+                    {t('trip.cancel_other_reason', { defaultValue: 'Elegir otro motivo' })}
+                  </Text>
+                </Pressable>
+              </>
+            )}
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

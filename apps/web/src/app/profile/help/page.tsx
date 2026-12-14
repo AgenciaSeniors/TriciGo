@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getSupabaseClient } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 /** Lower case and without accents, so "cancelacion" finds "cancelación". */
 function searchable(text: string): string {
@@ -28,7 +28,7 @@ export default function HelpPage() {
     },
     {
       question: t('help.q2_question', { defaultValue: '¿Cuáles son los métodos de pago?' }),
-      answer: t('help.q2_answer', { defaultValue: 'Aceptamos efectivo (CUP) y TriciCoin. Puedes comprar TriciCoin con tarjeta y elegir tu método preferido en tu perfil.' }),
+      answer: t('help.q2_answer', { defaultValue: 'Aceptamos efectivo y TriciCoin. Puedes comprar TriciCoin con tarjeta y elegir tu método preferido en tu perfil.' }),
     },
     {
       question: t('help.q3_question', { defaultValue: '¿Cómo cancelo un viaje?' }),

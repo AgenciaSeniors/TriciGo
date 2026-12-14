@@ -81,9 +81,37 @@ export function plateKey(plate: string): string {
   return plate.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 }
 
+/** 00745: what a moto or triciclo without a plate shows where the plate goes. */
+export const NO_PLATE_TEXT = 'Sin chapa';
+
+/** 00745: a driver keeps at most this many vehicles that are not deleted. */
+export const MAX_VEHICLES_PER_DRIVER = 3;
+
 /**
- * Whether saving this vehicle sends an approved driver back to review
- * (00650): a new type or a different plate. Everything else saves directly.
+ * Whether the plate is a filler: empty, "Sin chapa", an example the forms used
+ * to show (X12345, P123456, P00000...) or one repeated digit. Anchored on the
+ * whole plate, so a real plate that only contains 12345 is not one. Same rule
+ * as _plate_is_placeholder in the database (00745).
+ */
+export function isPlaceholderPlate(plate: string): boolean {
+  const key = plateKey(plate);
+  return key === ''
+    || /^[A-Z]{0,2}(0+|12345|123456|1234567)$/.test(key)
+    || /^[A-Z]{0,2}([0-9])\1{4,}$/.test(key)
+    || key === 'SINCHAPA'
+    || key === 'SINPLACA';
+}
+
+/** 00745: only a moto or a triciclo can be registered without a plate. */
+export function vehicleCanHaveNoPlate(type: string): boolean {
+  return type === 'moto' || type === 'triciclo';
+}
+
+/**
+ * Whether saving this vehicle sends it back to review: a new type or a
+ * different plate (adding or removing the plate included). Everything else
+ * saves directly. Since 00745 only that vehicle goes back to review, not the
+ * driver (00650 sent the whole profile).
  */
 export function vehicleChangeNeedsReview(
   before: { type: string; plate: string },
@@ -148,6 +176,47 @@ export function maskPhone(phone: string | null | undefined): string {
     return `${cleaned.slice(0, codeEnd)} •••• ${last4}`;
   }
   return `•••• ${last4}`;
+}
+
+/** Country calling codes with two digits; 1 and 7 have one, every other code three (ITU-T E.164 is prefix-free). */
+const TWO_DIGIT_COUNTRY_CODES = new Set([
+  '20', '27', '30', '31', '32', '33', '34', '36', '39', '40', '41', '43', '44', '45', '46', '47', '48', '49',
+  '51', '52', '53', '54', '55', '56', '57', '58', '60', '61', '62', '63', '64', '65', '66',
+  '81', '82', '84', '86', '90', '91', '92', '93', '94', '95', '98',
+]);
+
+/** "51234567" → "5123 4567", "2025550146" → "202 555 0146": a last group of 4, groups of 3 before it, never a 1-digit group. */
+function groupSubscriberDigits(digits: string): string {
+  if (digits.length <= 4) return digits;
+  const groups = [digits.slice(-4)];
+  let rest = digits.slice(0, -4);
+  while (rest.length > 3) {
+    groups.unshift(rest.slice(-3));
+    rest = rest.slice(0, -3);
+  }
+  if (rest.length === 1) groups[0] = rest + groups[0];
+  else if (rest) groups.unshift(rest);
+  return groups.join(' ');
+}
+
+/**
+ * A phone number as people read it: "+53 5123 4567", "+1 202 555 0146".
+ * Display only: store and send the E.164 value. Takes E.164 with or without the
+ * "+" (GoTrue keeps auth.users.phone as digits without it), with spaces, dashes
+ * or parentheses, the 00 international prefix, and an 8-digit Cuban mobile
+ * saved without +53. Anything that is not 8 to 15 digits comes back as it was,
+ * trimmed.
+ */
+export function formatPhoneForDisplay(phone: string | null | undefined): string {
+  if (!phone) return '';
+  const trimmed = phone.trim();
+  if (/[^\d\s\-().+]/.test(trimmed)) return trimmed;
+  let digits = trimmed.replace(/\D/g, '');
+  if (!trimmed.startsWith('+') && digits.startsWith('00')) digits = digits.slice(2);
+  if (!trimmed.startsWith('+') && digits.length === 8 && /^[56]/.test(digits)) digits = `53${digits}`;
+  if (digits.length < 8 || digits.length > 15) return trimmed;
+  const codeLength = digits[0] === '1' || digits[0] === '7' ? 1 : TWO_DIGIT_COUNTRY_CODES.has(digits.slice(0, 2)) ? 2 : 3;
+  return `+${digits.slice(0, codeLength)} ${groupSubscriberDigits(digits.slice(codeLength))}`;
 }
 
 /**

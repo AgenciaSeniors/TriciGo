@@ -6,7 +6,7 @@
 // share sheet when there is one and the clipboard when there is not.
 
 import { useEffect, useState } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { buildShareUrl } from '@tricigo/utils/shareRide';
 import { shareOrCopy, type ShareOutcome } from '@/lib/rideShare';
 

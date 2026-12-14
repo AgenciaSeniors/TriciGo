@@ -122,7 +122,7 @@ describe('TG-81: the web says TriciCoin', () => {
     await renderScreen(CorporatePage);
     await waitFor(() => expect(screenText()).toMatch(/5[.,]?000 TriciCoin/), 15000);
     expect(screenText()).toContain('TriciCoin restante');
-    await waitFor(() => expect(screenText()).toMatch(/Balance corporativo12[.,]?345 TriciCoin/));
+    await waitFor(() => expect(screenText()).toMatch(/Saldo corporativo12[.,]?345 TriciCoin/));
 
     await press(getButton('Editar políticas'));
     await waitFor(() => expect(screenText()).toContain('Presupuesto mensual (TriciCoin)'));

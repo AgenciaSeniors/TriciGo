@@ -1,13 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, incidentService, rideService, trustedContactService } from '@tricigo/api';
 import type { IncidentReport, Ride, TrustedContact } from '@tricigo/types';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { formatProfileDate } from '@/lib/profileDate';
 import { rememberRideShared } from '@/lib/rideShare';
+import { supportReportHref } from '@/lib/supportReport';
 
 export default function SafetyPage() {
   const { t, i18n } = useTranslation();
@@ -15,8 +16,9 @@ export default function SafetyPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  // null = not loaded (or failed): the page does not claim there are none.
+  // null = not loaded: the page does not claim there are none.
   const [contacts, setContacts] = useState<TrustedContact[] | null>(null);
+  const [contactsFailed, setContactsFailed] = useState(false);
   const [activeRide, setActiveRide] = useState<Ride | null>(null);
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [sharing, setSharing] = useState(false);
@@ -30,15 +32,24 @@ export default function SafetyPage() {
     });
   }, []);
 
+  const loadContacts = useCallback(async () => {
+    if (!userId) return;
+    setContactsFailed(false);
+    try {
+      setContacts(await trustedContactService.getContacts(userId));
+    } catch (err) {
+      console.error('Error loading trusted contacts:', err);
+      setContactsFailed(true);
+    }
+  }, [userId]);
+
   useEffect(() => {
     if (!userId) return;
-    trustedContactService.getContacts(userId).then(setContacts).catch((err) => {
-      console.error('Error loading trusted contacts:', err);
-    });
+    loadContacts();
     // Active ride (drives the "share my trip" card) + my incident history.
     rideService.getActiveRide(userId).then(setActiveRide).catch(() => setActiveRide(null));
     incidentService.getMyIncidents(userId).then(setIncidents).catch(() => setIncidents([]));
-  }, [userId]);
+  }, [userId, loadContacts]);
 
   const handleShareTrip = async () => {
     if (!activeRide) return;
@@ -93,7 +104,7 @@ export default function SafetyPage() {
             <polyline points="15 18 9 12 15 6" />
           </svg>
         </Link>
-        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('web.safety', { defaultValue: 'Seguridad' })}</h1>
+        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('web.safety', { defaultValue: 'Centro de seguridad' })}</h1>
       </div>
 
       {/* SOS Info Section */}
@@ -159,9 +170,25 @@ export default function SafetyPage() {
                 </li>
               ))}
             </ul>
+          ) : contactsFailed ? (
+            <div style={{ textAlign: 'center' }}>
+              <p role="alert" style={{ fontSize: '0.9rem', color: 'var(--text-primary)', margin: '0 0 0.75rem' }}>
+                {t('web.trusted_contacts_load_error')}
+              </p>
+              <button
+                type="button"
+                onClick={loadContacts}
+                style={{
+                  padding: '0.6rem 1.25rem', background: 'transparent', color: 'var(--text-primary)',
+                  border: '1px solid var(--primary)', borderRadius: '0.5rem', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
+                }}
+              >
+                {t('retry')}
+              </button>
+            </div>
           ) : (
             <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: 0, textAlign: 'center' }}>
-              {t('web.trusted_contacts_hint')}
+              {contacts ? t('web.trusted_contacts_hint') : t('loading')}
             </p>
           )}
           <button
@@ -248,6 +275,23 @@ export default function SafetyPage() {
             ))
           )}
         </div>
+      </div>
+
+      {/* Report a problem: the ticket form of /support, opened with the category
+          and, during a ride, that ride (TG-18, point 8). /support checks again
+          that the ride is the rider's before attaching it. */}
+      <div style={{ marginBottom: '2rem' }}>
+        <Link
+          href={supportReportHref(activeRide?.id)}
+          style={{ display: 'block', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', padding: '1rem 1.25rem', textDecoration: 'none', color: 'var(--text-primary)' }}
+        >
+          <span style={{ display: 'block', fontSize: '0.95rem', fontWeight: 600 }}>
+            {t('web.report_problem')}
+          </span>
+          <span style={{ display: 'block', marginTop: '0.2rem', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+            {activeRide ? t('web.report_problem_desc_ride') : t('web.report_problem_desc')}
+          </span>
+        </Link>
       </div>
 
       {/* Safety Tips */}

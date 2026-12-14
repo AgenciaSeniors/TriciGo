@@ -154,6 +154,13 @@ const dlr = (fields: Record<string, string>) => {
 const base = { request_id: '0b7c4f9e-1a2b-4c3d-8e9f-0a1b2c3d4e5f', recipient: '+5355512345', originator: 'TriciGo', msg_id: 'm-1' };
 
 describe('process-sms-dlr: D7 failure statuses', () => {
+  it('acknowledges a guest acceptance receipt without recording the recipient', async () => {
+    const res = await dlr({ ...base, tag: 'guest_ride_accepted', status: 'delivered' });
+    expect(res.status).toBe(200);
+    expect(db.upserts).toEqual([]);
+    expect(logs).toEqual([]);
+  });
+
   it.each([['insufficient_credit'], ['Insufficient_credit'], ['INSUFFICIENT_CREDIT']])(
     'stores %s as insufficient_credit and asks for the credit alert',
     async (raw) => {

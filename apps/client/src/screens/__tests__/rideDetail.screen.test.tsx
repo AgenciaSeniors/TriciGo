@@ -13,8 +13,12 @@
 // the Mapbox map is replaced, by a stand-in that records what it was given.
 // ============================================================
 
+import { act } from 'react';
+import { Alert } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -23,7 +27,7 @@ import {
   type FakeRequest,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
-import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { useAuthStore } from '@/stores/auth.store';
 import RideDetailScreen from '../../../app/ride/[id]';
 
@@ -76,7 +80,8 @@ const RIDE = {
   estimated_distance_m: 3200,
   actual_distance_m: null,
   estimated_duration_s: 1920,
-  actual_duration_s: null,
+  // What the server stores since 00744 (TG-82): pickup to the arrival, 889 s on the reported ride.
+  actual_duration_s: 889,
   created_at: '2026-12-06T14:30:00Z',
   accepted_at: '2026-12-06T14:31:00Z',
   pickup_at: '2026-12-06T14:40:00Z',
@@ -141,6 +146,26 @@ async function openDetail() {
 }
 
 describe('detail of a completed ride', () => {
+  it('places the text-only block action after rating, help and sharing', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, share_token: 'screen-test-share' }]));
+    await openDetail();
+    const rating = await waitFor(() => getButton('Enviar calificación'));
+    const block = getButton(tr('block.block_driver'));
+    const safeActions = [rating, getButton('Reportar problema'), getButton('Objeto perdido'), getButton(tr('ride.share_ride', { ns: 'rider' }))];
+    for (const action of safeActions) {
+      expect(action.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(block.querySelector('[data-icon]')).toBeNull();
+    expect(window.getComputedStyle(block).minHeight).toBe('44px');
+    await press(block);
+    expect(Alert.alert).toHaveBeenCalledWith(tr('block.confirm_title'), expect.any(String), expect.any(Array));
+  }, 30000);
+
+  it('shows both driver initials on the shared orange avatar', async () => {
+    await openDetail();
+    expect(getByText('CP').parentElement?.style.backgroundColor).toBe('rgb(255, 77, 0)');
+  });
+
   it('offers the rating to a rider who has not rated, and the report and lost-item actions', async () => {
     await openDetail();
 
@@ -158,6 +183,66 @@ describe('detail of a completed ride', () => {
     // The other actions are still there.
     expect(getButton('Reportar problema')).toBeTruthy();
     expect(getButton('Objeto perdido')).toBeTruthy();
+  }, 30000);
+
+  // A failed read is not a rating: it used to hide the card until the screen
+  // was opened again (TG-131).
+  describe('when asking for an earlier rating fails', () => {
+    const CHECK_FAILED = 'No pudimos comprobar si ya calificaste al conductor.';
+    let down: boolean;
+    beforeEach(() => {
+      down = true;
+      backend.onPath('/rest/v1/reviews', (req) =>
+        (down ? json({ code: '57014', message: 'timeout' }, { status: 500 }) : restRowsResponse(req, existingReview)));
+    });
+
+    it.each([
+      ['the screen comes back', () => act(async () => { refocusScreens(); })],
+      ['the connection comes back', async () => {
+        const listeners = vi.mocked(NetInfo.addEventListener).mock.calls.map(([listener]) => listener);
+        for (const isConnected of [false, true]) {
+          await act(async () => {
+            listeners.forEach((l) => l({ type: 'wifi', isConnected, isInternetReachable: isConnected } as never));
+          });
+        }
+      }],
+      ['the rider retries', () => press(getButton('Reintentar'))],
+    ])('offers the rating once %s', async (_when, comeBack) => {
+      await openDetail();
+      await waitFor(() => getByText(CHECK_FAILED));
+      expect(screenText()).not.toContain('Calificar al conductor');
+
+      down = false;
+      await comeBack();
+      await waitFor(() => getByText('Calificar al conductor'));
+      expect(screenText()).not.toContain(CHECK_FAILED);
+    }, 30000);
+
+    it('offers nothing when the answer is that it was rated', async () => {
+      existingReview = [{ id: '77777777-7777-4777-8777-777777777777', ride_id: RIDE_ID, reviewer_id: RIDER.id, rating: 5 }];
+      await openDetail();
+      await waitFor(() => getByText(CHECK_FAILED));
+
+      down = false;
+      await act(async () => { refocusScreens(); });
+      await waitFor(() => expect(screenText()).not.toContain(CHECK_FAILED));
+      expect(screenText()).not.toContain('Calificar al conductor');
+    }, 30000);
+  });
+
+  it('offers the rating once who drove can be read again', async () => {
+    let down = true;
+    const timeout = () => json({ code: '57014', message: 'timeout' }, { status: 500 });
+    backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () =>
+      (down ? timeout() : json([{ user_id: DRIVER_USER_ID, rating_avg: 4.8, total_rides_completed: 120 }])));
+    backend.onPath('/rest/v1/rpc/get_finished_ride_driver', timeout);
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Detalle del viaje'));
+    expect(screenText()).not.toContain('Calificar al conductor');
+
+    down = false;
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => getByText('Calificar al conductor'));
   }, 30000);
 
   it('rates the driver from the detail and the card goes away', async () => {
@@ -189,6 +274,15 @@ describe('detail of a completed ride', () => {
     expect(screenText()).not.toContain('32 min');
   }, 30000);
 
+  it('when the server could not measure the duration, says it is the estimate', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, actual_duration_s: null }]));
+    await openDetail();
+
+    expect(screenText()).toContain('Tiempo estimado');
+    expect(screenText()).toContain('32 min');
+    expect(screenText()).not.toContain('Duración');
+  }, 30000);
+
   it('hands the map the trip route, with finite points, from the pickup to the dropoff', async () => {
     await openDetail();
 
@@ -202,5 +296,19 @@ describe('detail of a completed ride', () => {
     expect(route[route.length - 1]).toEqual(DROPOFF);
     // The drive to the pickup is not part of the trip.
     expect(route.some((p) => p.longitude < -82.6)).toBe(false);
+  }, 30000);
+});
+
+describe('detail of a disputed ride', () => {
+  // Opening a dispute moves a completed ride to 'disputed'. Its row in Mis viajes
+  // opens this screen, whose header showed the raw "disputed" like a canceled ride.
+  it('says "En disputa" as a warning', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, status: 'disputed' }]));
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Detalle del viaje'));
+
+    const badge = getByText('En disputa').closest('[aria-label="En disputa"]');
+    expect(badge?.querySelector('[data-icon]')?.getAttribute('data-icon')).toBe('Ionicons:alert-circle');
+    expect(screenText()).not.toContain('disputed');
   }, 30000);
 });

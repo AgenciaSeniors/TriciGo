@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, trustedContactService } from '@tricigo/api';
 import { isValidContactPhone, normalizeContactPhone } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { TrustedContact } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
@@ -15,6 +15,7 @@ const MAX_CONTACTS = 5;
 
 export default function TrustedContactsPage() {
   const { t } = useTranslation();
+  const { t: tw } = useTranslation('web');
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -128,11 +129,11 @@ export default function TrustedContactsPage() {
     } catch (err: any) {
       console.error('Error adding trusted contact:', err);
       if (err?.message === 'Maximum contacts reached') {
-        alert(t('web.max_contacts_reached', { defaultValue: 'Máximo de contactos alcanzado ({{max}}).', max: MAX_CONTACTS }));
+        alert(t('web.max_contacts_reached', { defaultValue: 'Has alcanzado el máximo de {{max}} contactos.', max: MAX_CONTACTS }));
       } else if (err?.message?.includes('duplicate')) {
         alert(t('web.duplicate_contact', { defaultValue: 'Este contacto ya existe. Verifica el número de teléfono.' }));
       } else {
-        alert(t('web.add_contact_error', { defaultValue: 'Error al agregar contacto: {{error}}', error: err?.message || t('web.unknown_error', { defaultValue: 'Error desconocido. Intenta de nuevo.' }) }));
+        alert(t('web.add_contact_error', { defaultValue: 'Error al agregar contacto: {{error}}', error: err?.message || t('web.unknown_error', { defaultValue: 'Error desconocido' }) }));
       }
     } finally {
       setAdding(false);
@@ -225,7 +226,7 @@ export default function TrustedContactsPage() {
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('web.auto_share_trip', { defaultValue: 'Compartir viaje automáticamente' })}</span>
                   <label style={{ position: 'relative', display: 'inline-block', width: 44, height: 24 }}>
                     <input type="checkbox" checked={contact.auto_share} onChange={() => handleToggleAutoShare(contact)} aria-label={t('web.auto_share_trip', { defaultValue: 'Compartir viaje automáticamente' })} style={{ opacity: 0, width: 0, height: 0 }} />
-                    <span style={{ position: 'absolute', cursor: 'pointer', inset: 0, borderRadius: 24, background: contact.auto_share ? 'var(--primary)' : 'var(--border)', transition: 'background 0.2s' }}>
+                    <span style={{ position: 'absolute', cursor: 'pointer', inset: 0, borderRadius: 24, background: contact.auto_share ? 'var(--primary)' : 'var(--switch-off)', transition: 'background 0.2s' }}>
                       <span style={{ position: 'absolute', height: 18, width: 18, left: contact.auto_share ? 22 : 3, bottom: 3, background: '#fff', borderRadius: '50%', transition: 'left 0.2s' }} />
                     </span>
                   </label>
@@ -235,7 +236,7 @@ export default function TrustedContactsPage() {
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('web.mark_emergency', { defaultValue: 'Contacto de emergencia' })}</span>
                   <label style={{ position: 'relative', display: 'inline-block', width: 44, height: 24 }}>
                     <input type="checkbox" checked={contact.is_emergency} onChange={() => handleToggleEmergency(contact)} aria-label={t('web.mark_emergency', { defaultValue: 'Contacto de emergencia' })} style={{ opacity: 0, width: 0, height: 0 }} />
-                    <span style={{ position: 'absolute', cursor: 'pointer', inset: 0, borderRadius: 24, background: contact.is_emergency ? '#e53e3e' : 'var(--border)', transition: 'background 0.2s' }}>
+                    <span style={{ position: 'absolute', cursor: 'pointer', inset: 0, borderRadius: 24, background: contact.is_emergency ? '#e53e3e' : 'var(--switch-off)', transition: 'background 0.2s' }}>
                       <span style={{ position: 'absolute', height: 18, width: 18, left: contact.is_emergency ? 22 : 3, bottom: 3, background: '#fff', borderRadius: '50%', transition: 'left 0.2s' }} />
                     </span>
                   </label>
@@ -291,7 +292,7 @@ export default function TrustedContactsPage() {
             <input
               id="tc-phone" aria-describedby="tc-phone-hint"
               type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)}
-              placeholder="+53 5XXXXXXX o 6XXXXXXX"
+              placeholder={tw('phone_field.placeholder', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
               style={{
                 width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border)',
                 fontSize: '0.95rem', background: 'var(--bg-page)', color: 'var(--text-primary)', boxSizing: 'border-box',
@@ -303,11 +304,11 @@ export default function TrustedContactsPage() {
           </div>
 
           <div style={{ marginBottom: '1rem' }}>
-            <label htmlFor="tc-email" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.email_optional', { defaultValue: 'Email (opcional)' })}</label>
+            <label htmlFor="tc-email" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>{t('web.email_optional', { defaultValue: 'Correo (opcional)' })}</label>
             <input
               id="tc-email"
               type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)}
-              placeholder="ejemplo@correo.com"
+              placeholder={tw('trusted_contacts.email_placeholder', { defaultValue: 'ejemplo@correo.com' })}
               autoCapitalize="none"
               style={{
                 width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border)',

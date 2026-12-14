@@ -15,7 +15,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { authService, driverService, reviewService, getSupabaseClient } from '@tricigo/api';
 import type { User, DriverProfile, ReviewSummary, ReviewWithReviewer } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';

@@ -16,7 +16,7 @@ import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
-import { driverService, getSupabaseClient, walletService, useFeatureFlag, notificationService, trackValidationEvent, serverNowMs } from '@tricigo/api';
+import { driverService, getSupabaseClient, walletService, useFeatureFlag, notificationService, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
 import {
   cubaTimeZone,
   HAVANA_CENTER,
@@ -33,11 +33,13 @@ import { systemDropNotice } from '@/lib/systemDropNotice';
 import { openNavigation } from '@/utils/navigation';
 import { PAID_TRIP_STATUSES } from '@/utils/tripHistoryStatus';
 import { homeEarnings } from '@/utils/tripNetEarnings';
+import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { rejectOfferInBackground } from '@/utils/rejectOffer';
 import {
   useDriverRideInit,
   useIncomingRequests,
@@ -46,8 +48,9 @@ import {
 import { IncomingRideCard } from '@/components/IncomingRideCard';
 import { DriverTripView, useActiveTripMapData } from '@/components/DriverTripView';
 import { HomeBottomSheet } from '@/components/HomeBottomSheet';
+import { MapRoundButton } from '@/components/MapRoundButton';
 import { LocationPermissionSheet } from '@/components/LocationPermissionSheet';
-import { useDriverLocationTracking } from '@/hooks/useDriverLocation';
+import { setDriverAvailability, useDriverLocationTracking } from '@/hooks/useDriverLocation';
 import { useSystemOfflineRecovery } from '@/hooks/useSystemOfflineRecovery';
 import { useOverlayBubble } from '@/hooks/useOverlayBubble';
 import { isDriverOverlayAvailable } from '../../modules/driver-overlay';
@@ -253,13 +256,19 @@ function NativeDriverHomeScreen() {
   // were being drawn as a car; now they get a neutral marker until the real
   // type resolves.
   const [ownVehicleType, setOwnVehicleType] = useState<OwnVehicleType | undefined>(undefined);
+  // 00745: "Trabajas con: Moto · P481516" under "Conectarme". null = none chosen, or not known yet.
+  const [workVehicleLabel, setWorkVehicleLabel] = useState<string | null>(null);
+  // Only the last read counts: a late answer must not put back the vehicle he worked with before.
+  const lastVehicleRead = useRef(0);
 
   // Refetch the vehicle type from the network and persist it. Stable identity
   // (keyed on profile.id) so it can be wired to focus/foreground retries.
   const refetchOwnVehicleType = useCallback(() => {
     const id = profile?.id;
     if (!id) return;
+    const read = ++lastVehicleRead.current;
     driverService.getVehicle(id).then((vehicle) => {
+      if (read !== lastVehicleRead.current) return;
       const mapped = mapOwnVehicleType(vehicle?.type);
       if (mapped) {
         setOwnVehicleType(mapped);
@@ -267,8 +276,10 @@ function NativeDriverHomeScreen() {
       }
       // On null/unknown we keep the last known value (cache) rather than
       // downgrading to the neutral marker on a transient empty read.
+      // The line under "Conectarme" follows the answer: no chosen vehicle, no line.
+      setWorkVehicleLabel(vehicle ? vehicleShortLabel(vehicle, t) : null);
     }).catch(() => { /* offline/transient → keep cached value, retry on focus */ });
-  }, [profile?.id]);
+  }, [profile?.id, t]);
 
   // BUG (driver-map): the vehicle type was fetched once with no retry and no
   // cache. If that single request failed on a flaky network, `ownVehicleType`
@@ -294,6 +305,12 @@ function NativeDriverHomeScreen() {
   // Retry when the app returns to the foreground / the Inicio tab regains focus,
   // so a fetch that failed while offline recovers without an app restart.
   useRefreshOnFocus(refetchOwnVehicleType);
+
+  // And once online: the server lets him change vehicle only offline, so this
+  // read is the one he works with, whatever a change without an answer ended in.
+  useEffect(() => {
+    if (isOnline) refetchOwnVehicleType();
+  }, [isOnline, refetchOwnVehicleType]);
 
   // Fetch service type configs once for fare calculation
   useEffect(() => {
@@ -366,7 +383,7 @@ function NativeDriverHomeScreen() {
 
       if (!failed) {
         heartbeatFailCountRef.current = 0;
-        logger.info('[Heartbeat] Sent', { driver_id: profile.id });
+        logger.debug('[Heartbeat] Sent', { driver_id: profile.id });
         return;
       }
 
@@ -440,7 +457,7 @@ function NativeDriverHomeScreen() {
         }
         // The tips go to the driver whole, on top of the net fares.
         const { amount, trips, gross } = homeEarnings(data ?? [], commissionRate);
-        console.log('[home/earnings] fetched', {
+        if (__DEV__) console.log('[home/earnings] fetched', {
           driver_id: profile.id,
           since_utc: sinceUtc.toISOString(),
           trips,
@@ -1019,31 +1036,11 @@ function NativeDriverHomeScreen() {
 
   // ── Handlers ──────────────────────────────────────────────────────────────────
   const handleToggleOnline = useCallback(async () => {
-    if (toggling) return;
+    if (useDriverStore.getState().shiftChangeInFlight) return;
     if (!profile) {
       Toast.show({ type: 'error', text1: t('common.error'), text2: t('common.status_change_failed', { defaultValue: 'No se pudo cambiar el estado' }) });
       logger.warn('[Toggle] No driver profile loaded');
       return;
-    }
-    if (!isOnline && Platform.OS !== 'web') {
-      // On native, request location permission before going online
-      let { status } = await Location.getForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        // Permission not granted yet — request it
-        const res = await Location.requestForegroundPermissionsAsync();
-        status = res.status;
-      }
-      if (status !== 'granted') {
-        // A toast was a dead end here: Android never re-prompts after a
-        // denial, so the driver could tap this button forever and nothing
-        // would happen. Eight approved drivers had never been online once
-        // for exactly this reason (prod, 2026-07-31). The sheet explains the
-        // cost and deep-links to Settings, then resumes this toggle when the
-        // permission comes back.
-        setShowLocationSheet(true);
-        logger.warn('[GPS] Permission denied, blocking online');
-        return;
-      }
     }
     if (isOnline && activeTrip) {
       Toast.show({ type: 'error', text1: t('driver.cannot_offline_active_ride', { defaultValue: 'No puedes desconectarte durante un viaje activo' }) });
@@ -1056,6 +1053,26 @@ function NativeDriverHomeScreen() {
     // is always the last one.
     setShiftChangeInFlight(true);
     try {
+      if (!isOnline && Platform.OS !== 'web') {
+        // On native, request location permission before going online
+        let { status } = await Location.getForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          // Permission not granted yet — request it
+          const res = await Location.requestForegroundPermissionsAsync();
+          status = res.status;
+        }
+        if (status !== 'granted') {
+          // A toast was a dead end here: Android never re-prompts after a
+          // denial, so the driver could tap this button forever and nothing
+          // would happen. Eight approved drivers had never been online once
+          // for exactly this reason (prod, 2026-07-31). The sheet explains the
+          // cost and deep-links to Settings, then resumes this toggle when the
+          // permission comes back.
+          setShowLocationSheet(true);
+          logger.warn('[GPS] Permission denied, blocking online');
+          return;
+        }
+      }
       await offlineRecovery?.idle();
       const newStatus = !isOnline;
       // Don't write a fallback location on toggle — the real GPS from
@@ -1064,7 +1081,7 @@ function NativeDriverHomeScreen() {
       // would persist stale/wrong coords if GPS permission is denied or
       // the first fix is slow, making the driver discoverable at a
       // location they aren't actually at.
-      await driverService.setOnlineStatus(profile.id, newStatus, undefined);
+      await setDriverAvailability(profile.id, newStatus);
       setOnline(newStatus);
       trackEvent(newStatus ? 'driver_went_online' : 'driver_went_offline');
       // UX: positive confirmation closes the loop after the toggle. Without
@@ -1096,9 +1113,11 @@ function NativeDriverHomeScreen() {
       logger.error('[Toggle] Failed to set online status', { error: rawMsg });
       // 00491: friendly message when the driver has no registered vehicle
       // (service pre-check + DB trigger). Otherwise show the raw error.
+      // 00745: an approved driver without a chosen vehicle (he deleted it, or
+      // it went back to review) chooses another one in "Mis vehículos".
       const friendly = /driver_has_no_active_vehicle/.test(rawMsg)
-        ? t('driver.online_needs_vehicle', {
-            defaultValue: 'Registra tu vehículo antes de conectarte.',
+        ? t('vehicles.online_needs_choice', {
+            defaultValue: 'Elige en «Mis vehículos» el vehículo con el que trabajas.',
           })
         : /session_expired/.test(rawMsg)
           // The app has no auth session in memory (the write would leave as
@@ -1148,8 +1167,21 @@ function NativeDriverHomeScreen() {
 
   const handleAccept = useCallback((rideId: string) => acceptRide(rideId), [acceptRide]);
   // Explicit refusal: remember it, so the 30s poll cannot hand the same
-  // offer straight back with a fresh notification.
-  const handleReject = useCallback((rideId: string) => dismissRequest(rideId), [dismissRequest]);
+  // offer straight back with a fresh notification. Then tell the server
+  // (TG-41): the offer stops being pending and the next dispatch round can
+  // start at once instead of when the offer expires. Never awaited. The
+  // card passes the expiry of the offer it rendered, which binds the refusal
+  // to the offer the driver saw (never read back from the store: see
+  // rejectOffer.ts).
+  const handleReject = useCallback(
+    (rideId: string, seenExpiresAt: string | null) =>
+      rejectOfferInBackground(rideId, seenExpiresAt, {
+        dismiss: dismissRequest,
+        reject: (id, seen) => rideOfferService.reject(id, seen),
+        onError: (id, err) => logger.warn('[Offer] refusal did not reach the server', { rideId: id, error: getErrorMessage(err) }),
+      }),
+    [dismissRequest],
+  );
   // Silent expiry (countdown hit 0, driver never touched the card): drop it
   // locally only, WITHOUT remembering it — otherwise a distracted driver's
   // un-acted offer would be suppressed for the session and the server
@@ -1367,41 +1399,20 @@ function NativeDriverHomeScreen() {
            a calm navigation surface. Visual mirrors the popular zones
            toggle: filled icon when active, outline when off. */}
       {isOnline && (
-        <Pressable
+        <MapRoundButton
+          top={insets.top + 116}
           onPress={toggleSimpleMapMode}
           accessibilityRole="switch"
-          accessibilityState={{ checked: simpleMapMode }}
+          checked={simpleMapMode}
+          active={simpleMapMode}
           accessibilityLabel={t('home.simple_map_toggle', { defaultValue: 'Modo de mapa simple' })}
-          style={({ pressed }) => ({
-            position: 'absolute',
-            top: insets.top + 116,
-            right: 12,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: simpleMapMode
-              ? '#FF4D00'
-              : 'rgba(8, 8, 12, 0.7)',
-            borderWidth: 1,
-            borderColor: simpleMapMode
-              ? '#FF4D00'
-              : 'rgba(255, 255, 255, 0.12)',
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOpacity: 0.25,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 2 },
-            elevation: 4,
-            opacity: pressed ? 0.7 : 1,
-          })}
         >
           <Ionicons
             name={simpleMapMode ? 'eye-off' : 'eye-off-outline'}
             size={20}
             color="#FFFFFF"
           />
-        </Pressable>
+        </MapRoundButton>
       )}
 
       {/* Pre-launch QA — vehicle preview toggle. Dev/demo builds only
@@ -1443,7 +1454,8 @@ function NativeDriverHomeScreen() {
            snapshot at the moment they tap so the form has stable input.
            Sits below the simple-map toggle on the right edge. */}
       {isOnline && driverLocation && (
-        <Pressable
+        <MapRoundButton
+          top={insets.top + 168}
           onPress={() => {
             setSubmitPoiCoords({
               lat: driverLocation.latitude,
@@ -1453,28 +1465,9 @@ function NativeDriverHomeScreen() {
           }}
           accessibilityRole="button"
           accessibilityLabel={t('home.suggest_poi', { defaultValue: 'Sugerir lugar nuevo' })}
-          style={({ pressed }) => ({
-            position: 'absolute',
-            top: insets.top + 168,
-            right: 12,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: 'rgba(8, 8, 12, 0.7)',
-            borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.12)',
-            alignItems: 'center',
-            justifyContent: 'center',
-            shadowColor: '#000',
-            shadowOpacity: 0.25,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 2 },
-            elevation: 4,
-            opacity: pressed ? 0.7 : 1,
-          })}
         >
           <Ionicons name="add" size={26} color="#FFFFFF" />
-        </Pressable>
+        </MapRoundButton>
       )}
 
       {/* SubmitPoiSheet — controlled by submitPoiOpen + submitPoiCoords */}
@@ -1556,6 +1549,8 @@ function NativeDriverHomeScreen() {
         sessionHours={sessionHours}
         whatsappGroupUrl={whatsappBannerDismissed ? null : whatsappGroupUrl}
         systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
+        workVehicleLabel={workVehicleLabel}
+        onChangeVehicle={() => router.push('/profile/vehicles')}
         offerPauseTime={offerPausedUntil ? formatTime(offerPausedUntil) : null}
         onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}
         emailNotice={emailNotice}
@@ -1600,7 +1595,7 @@ function NativeDriverHomeScreen() {
             <IncomingRideCard
               ride={firstRide}
               onAccept={() => handleAccept(firstRide.id)}
-              onReject={() => handleReject(firstRide.id)}
+              onReject={handleReject}
               onExpire={() => handleExpire(firstRide.id)}
               driverCustomRateCup={profile?.custom_per_km_rate_cup ?? null}
               serviceConfig={serviceConfigs[firstRide.service_type] ?? null}
@@ -1640,7 +1635,7 @@ function FloatingHeader({ isOnline, unreadCount, notifEnabled, t }: FloatingHead
           resizeMode="contain"
         />
         <View style={styles.logoDivider} />
-        <RNText numberOfLines={1} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'conductor' })}</RNText>
+        <RNText numberOfLines={1} style={styles.logoSub}>{t('common.driver_label', { defaultValue: 'Conductor' })}</RNText>
       </View>
 
       {/* Right actions */}

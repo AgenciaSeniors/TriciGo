@@ -129,7 +129,7 @@ export default function RecurringRidesScreen() {
     fetchRides();
   }, [fetchRides]);
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchRides(); }} />;
+  if (error) return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchRides(); }} />;
 
   if (!enabled) {
     return (

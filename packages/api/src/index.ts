@@ -2,7 +2,7 @@ export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client
 export * from './schemas';
 export * from './errors';
 export type { SupabaseClient } from './client';
-export { authService, isAccountDeletionRefusal, isRateLimitError, isSmsPausedError } from './services/auth.service';
+export { authService, isAccountDeletionRefusal, isForeignCodesUsedUp, isRateLimitError, isSmsPausedError } from './services/auth.service';
 export type { RateLimitError, SmsPausedError } from './services/auth.service';
 export { poiService, TRICIGO_CATEGORIES } from './services/poi.service';
 export type { Poi, PoiInput, PoiSource, TriciGoCategory, PoiListFilters, PoiListResult } from './services/poi.service';
@@ -10,6 +10,7 @@ export { walletService } from './services/wallet.service';
 export { rideService } from './services/ride.service';
 export type { SignupPromotion } from './services/ride.service';
 export { driverService, ACCEPT_PREFLIGHT_TIMEOUT_MS } from './services/driver.service';
+export type { CurrentVehicleChange, VehicleRemoval } from './services/driver.service';
 export { reviewService } from './services/review.service';
 export { adminService } from './services/admin.service';
 export type { PendingAccountSummary, PendingAccountDeletability, AdminRideMessage } from './services/admin.service';
@@ -31,7 +32,8 @@ export { uploadFileFromUri, isDocumentLockedError } from './services/_storage-up
 export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
 export { incidentService } from './services/incident.service';
-export { notificationService } from './services/notification.service';
+export { notificationService, PushBatchError, rideReceiptErrorReason } from './services/notification.service';
+export type { RideReceiptErrorReason } from './services/notification.service';
 export { deviceService } from './services/device.service';
 export type {
   RegisterLoginDeviceInput,
@@ -67,6 +69,8 @@ export type {
 export { rideAssistService, RIDE_ASSIST_UNAVAILABLE, isProposalGone } from './services/ride-assist.service';
 export { AppError } from './errors';
 export { fareRaiseService, FARE_RAISE_UNAVAILABLE } from './services/fare-raise.service';
+export { rideOfferService } from './services/ride-offer.service';
+export type { RideOfferRejectStatus } from './services/ride-offer.service';
 export type { FareRaiseResult, RideFareRaises, FareRaiseRow } from './services/fare-raise.service';
 export type {
   SupportWaitingRide,
@@ -109,6 +113,8 @@ export {
 export type { QueuedMutation, ProcessingStatus } from './lib/offlineQueue';
 export { registerAllOfflineMutations } from './lib/offlineMutations';
 export { useFeatureFlag, useFeatureFlagState } from './hooks/useFeatureFlag';
+export { useRideReviewCheck } from './hooks/useRideReviewCheck';
+export type { RideReviewState } from './hooks/useRideReviewCheck';
 export { useSupportPhones } from './hooks/useSupportPhones';
 export { cmsService, type CmsContent } from './services/cms.service';
 export { questService } from './services/quest.service';
@@ -169,13 +175,16 @@ export {
   type PromoCodePerformance,
   type ReferralCodePerformance,
 } from './services/marketing-stats.service';
-export { paymentService } from './services/payment.service';
+export { paymentService, isCardRegionRefusal } from './services/payment.service';
+export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
 export { corporateService } from './services/corporate.service';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';
 export { buildFleetRequest, createFleetRequestSubmission } from './services/fleetRequestSubmission';
 export type { FleetRequestFormValues } from './services/fleetRequestSubmission';
+export { accountOpsService } from './services/account-ops.service';
+export type { AccountAction, AccountHistoryEntry, OpenRide } from './services/account-ops.service';
 export { onboardingService, ONBOARDING_UNAVAILABLE } from './services/onboarding.service';
 export type {
   DriverDecision,
@@ -195,6 +204,7 @@ export type {
 export type {
   MissedRider, MissedRideCoupon, MissedRiderContact, MissedRiderView, MissedRiderCouponStatus, MissedRideCouponReason,
 } from './services/missed-ride.service';
+export { vehicleReviewService, VEHICLES_UNAVAILABLE, type VehicleReviewCard, type VehicleReviewDecision, type VehicleReviewDocument, type VehicleReviewDriver, type VehicleReviewLicense, type VehicleReviewResult, type VehicleSamePlate } from './services/vehicle-review.service';
 export { invoiceService } from './services/invoice.service';
 export { trustedContactService } from './services/trusted-contact.service';
 export { disputeService } from './services/dispute.service';

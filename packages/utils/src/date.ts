@@ -222,6 +222,12 @@ export function formatTimestamp(
  * time in the app. It used the phone's clock and a hand-written "AM"/"PM", so a
  * phone set to another time zone read "Llegas ~1:24 AM" while the chat of the
  * same ride said "12:27 a.m." (QA R6-05).
+ *
+ * "Now" is the device's clock. On a phone whose clock was set by hand an hour
+ * forward it reads "Llegas ~2:28 a. m." at 1:27 (QA R9-04). Correcting it by the
+ * offset guessed from the Date header of the answers was left out on 2026-12-10:
+ * after a late answer, a sleep or a change of the hour the guess moved the time
+ * until the next quick answer.
  */
 export function formatArrivalTime(etaMinutes: number, now: Date = new Date()): string {
   const arrival = new Date(now.getTime() + etaMinutes * 60_000);

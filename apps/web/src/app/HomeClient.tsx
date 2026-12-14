@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { HOME_FAQS } from '@/lib/home-faq';
 
 /* ── SVG Icons for Features ── */
@@ -468,8 +468,8 @@ export default function HomeClient() {
               <p>Pagas solo los viajes que tu empresa consume. Una factura mensual, todo el equipo en una sola cuenta.</p>
               <div className="bento-spacer" />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
-                <Link href="/empresas" className="bento-btn bento-btn--white">Conocer TriciGo Empresas</Link>
-                <Link href="/empresas/registro" className="bento-btn bento-btn--ghost">Solicitar cuenta</Link>
+                <Link href="/empresas" className="bento-btn bento-btn--white" style={{ flex: '1 1 14rem' }}>Conocer TriciGo Empresas</Link>
+                <Link href="/empresas/registro" className="bento-btn bento-btn--ghost" style={{ flex: '1 1 14rem' }}>Solicitar cuenta</Link>
               </div>
             </div>
 

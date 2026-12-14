@@ -39,7 +39,6 @@ import ReferPage from '@/app/refer/[code]/page';
 import ClientWalletPage from '@/app/app/client/wallet/page';
 import DriverWalletPage from '@/app/app/driver/wallet/page';
 import DriverProfilePage from '@/app/driver-profile/[userId]/page';
-import RideSharePage from '@/app/ride/share/[token]/page';
 import TrackSharePage from '@/app/track/share/[token]/page';
 import NotFoundPage from '@/app/not-found';
 import ClientWalletLayout from '@/app/app/client/wallet/layout';
@@ -58,7 +57,6 @@ const PAGES: [string, ComponentType, string, string][] = [
   ['/app/client/wallet', ClientWalletPage, 'Tu recarga en TriciGo', 'Tu recarga en TriciGo'],
   ['/app/driver/wallet', DriverWalletPage, 'Tu recarga en TriciGo', 'Tu recarga en TriciGo'],
   ['/driver-profile/<id>', DriverProfilePage, 'Perfil del conductor', 'Perfil del conductor'],
-  ['/ride/share/<token>', RideSharePage, 'Seguimiento de viaje', 'Viaje no encontrado'],
   ['/track/share/<token>', TrackSharePage, 'Seguimiento de viaje', 'Seguimiento de viaje'],
   ['404', NotFoundPage, 'No encontramos esta página', 'No encontramos esta página'],
 ];

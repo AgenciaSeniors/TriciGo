@@ -3,23 +3,28 @@ const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN || '';
 interface RouteETA {
   durationMinutes: number;
   distanceKm: number;
+  /** First leg only, when the route visits a stop. Null without a leg. */
+  nextStopMinutes: number | null;
 }
 
 let etaCache: { key: string; result: RouteETA; timestamp: number } | null = null;
 const CACHE_TTL = 30_000; // 30 seconds
 
+/** Minutes and distance from `origin` to `destination`, through `stops` in order. */
 export async function getRouteETA(
   origin: { lat: number; lng: number },
   destination: { lat: number; lng: number },
+  stops: ReadonlyArray<{ lat: number; lng: number }> = [],
 ): Promise<RouteETA | null> {
-  const cacheKey = `${origin.lat.toFixed(4)},${origin.lng.toFixed(4)}-${destination.lat.toFixed(4)},${destination.lng.toFixed(4)}`;
+  const points = [origin, ...stops, destination];
+  const cacheKey = points.map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('-');
 
   if (etaCache && etaCache.key === cacheKey && Date.now() - etaCache.timestamp < CACHE_TTL) {
     return etaCache.result;
   }
 
   try {
-    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?access_token=${MAPBOX_TOKEN}&overview=false`;
+    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${points.map((p) => `${p.lng},${p.lat}`).join(';')}?access_token=${MAPBOX_TOKEN}&overview=false`;
     const response = await fetch(url);
     if (!response.ok) return null;
 
@@ -30,6 +35,9 @@ export async function getRouteETA(
     const result: RouteETA = {
       durationMinutes: Math.ceil(route.duration / 60),
       distanceKm: Math.round(route.distance / 100) / 10,
+      nextStopMinutes: stops.length > 0 && Number.isFinite(route.legs?.[0]?.duration)
+        ? (route.legs[0].duration < 60 ? 0 : Math.round(route.legs[0].duration / 60))
+        : null,
     };
 
     etaCache = { key: cacheKey, result, timestamp: Date.now() };

@@ -145,7 +145,6 @@ export default function PricingPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState({
     service_type: 'triciclo_basico',
-    zone_id: '' as string,
     base_fare_cup: 0,
     per_km_rate_cup: 0,
     per_minute_rate_cup: 0,
@@ -263,7 +262,9 @@ export default function PricingPage() {
     try {
       await adminService.createPricingRule({
         service_type: createForm.service_type as ServiceTypeSlug,
-        zone_id: createForm.zone_id || null,
+        // 00725: a pricing rule never carries a zone (pricing_rules_zone_id_unused):
+        // the apps would apply it citywide. Zone minimums live in zone_fare_minimums.
+        zone_id: null,
         base_fare_cup: createForm.base_fare_cup,
         per_km_rate_cup: createForm.per_km_rate_cup,
         per_minute_rate_cup: createForm.per_minute_rate_cup,
@@ -278,7 +279,6 @@ export default function PricingPage() {
       setFormErrors({});
       setCreateForm({
         service_type: 'triciclo_basico',
-        zone_id: '',
         base_fare_cup: 0,
         per_km_rate_cup: 0,
         per_minute_rate_cup: 0,
@@ -375,19 +375,6 @@ export default function PricingPage() {
               >
                 {SERVICE_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>{opt}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-ink-muted mb-1">{t('pricing.label_zone')}</label>
-              <select
-                className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-lg text-sm"
-                value={createForm.zone_id}
-                onChange={(e) => setCreateForm((f) => ({ ...f, zone_id: e.target.value }))}
-              >
-                <option value="">Global</option>
-                {zones.map((z) => (
-                  <option key={z.id} value={z.id}>{z.name}</option>
                 ))}
               </select>
             </div>

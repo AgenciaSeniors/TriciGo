@@ -79,7 +79,8 @@ export const midnightEmberScreen = {
   text: {
     primary: '#0F172A',
     secondary: '#475569',
-    tertiary: '#94A3B8',
+    /** 4.8:1 on `sunken`, 5.3:1 on white (was #94A3B8, 2.3–2.6:1). TG-100. */
+    tertiary: '#5E6D82',
     inverse: '#FFFFFF',
     onAccent: '#FFFFFF',
   },

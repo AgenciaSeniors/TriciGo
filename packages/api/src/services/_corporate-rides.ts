@@ -12,6 +12,7 @@ const PRE_CHECK_MESSAGES: Record<string, string> = {
   EXCEEDS_RIDE_CAP: 'El viaje supera el tope por viaje que fijó la empresa.',
   EXCEEDS_MONTHLY_BUDGET: 'El viaje supera lo que le queda al presupuesto mensual de la empresa.',
   SERVICE_TYPE_NOT_ALLOWED: 'La empresa no paga viajes en este tipo de vehículo.',
+  DELIVERY_NOT_ALLOWED: 'La empresa no paga envíos.',
   OUTSIDE_ALLOWED_HOURS: 'La empresa no paga viajes a esta hora.',
 };
 

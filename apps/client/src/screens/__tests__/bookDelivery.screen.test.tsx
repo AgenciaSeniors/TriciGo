@@ -12,7 +12,9 @@
 // and services against a fake backend; only the Mapbox map is left out.
 // ============================================================
 
+import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Keyboard, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getByText, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
@@ -100,6 +102,8 @@ beforeEach(async () => {
   });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -120,7 +124,7 @@ async function openDeliveryToHotelNacional() {
 async function fill(fields: { description?: string; name?: string; phone?: string; weight?: string; length?: string }) {
   if (fields.description !== undefined) await typeInto(getField('Descripción del paquete'), fields.description);
   if (fields.name !== undefined) await typeInto(getField('Nombre'), fields.name);
-  if (fields.phone !== undefined) await typeInto(getField('+53 5...'), fields.phone);
+  if (fields.phone !== undefined) await typeInto(getField('Teléfono del destinatario'), fields.phone);
   if (fields.weight !== undefined) await typeInto(getField('Peso estimado (kg)'), fields.weight);
   if (fields.length !== undefined) await typeInto(getField('Largo (cm)'), fields.length);
 }
@@ -130,6 +134,18 @@ function requestButton(): HTMLElement {
 }
 
 describe('rider books a delivery from the home screen', () => {
+  it('keeps the package form and the request in the booking sheet, anchored at the bottom', async () => {
+    await openDeliveryToHotelNacional();
+    const sheet = document.querySelector<HTMLElement>('[data-testid="booking-sheet"]')!;
+    const style = getComputedStyle(sheet);
+    // TG-106 sizes a delivery's sheet (deliverySheetMaxHeight, bookingSheetHelpers.test.ts):
+    // it grows for the long form and keeps the band where the trip shows, so it never reaches the top.
+    expect(style.bottom).toBe('0px');
+    expect(style.top).toBe('');
+    expect(sheet.contains(getField('Descripción del paquete'))).toBe(true);
+    expect(sheet.contains(requestButton())).toBe(true);
+  }, 30000);
+
   it('a phone with a digit missing gets a line under it and the request stays off', async () => {
     await openDeliveryToHotelNacional();
     await fill({ description: 'Una caja', name: 'Ana Pérez', phone: '5222334' });
@@ -197,5 +213,41 @@ describe('rider books a delivery from the home screen', () => {
     expect(p_ride).toMatchObject({ ride_mode: 'cargo', service_type: 'moto_standard' });
     expect(posts('/rest/v1/rides')).toHaveLength(0);
     expect(posts('/rest/v1/delivery_details')).toHaveLength(0);
+  }, 30000);
+});
+
+// TG-150: on an iPhone the keyboard covered the recipient and the phone, and the list inside the sheet
+// could not scroll them into view. The sheet rises with the keyboard. jsdom has no layout: the test says
+// where the screen is (measureInWindow) and plays the keyboard event of an iPhone 17.
+describe('the delivery form and the keyboard on an iPhone', () => {
+  it('the sheet with the form sits on the keyboard while it is open', async () => {
+    const listeners = new Map<string, Array<(e: unknown) => void>>();
+    const spy = vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, l: (e: unknown) => void) => {
+      listeners.set(name, [...(listeners.get(name) ?? []), l]);
+      return { remove: () => undefined };
+    }) as never);
+    const os = Platform.OS;
+    (Platform as { OS: string }).OS = 'ios';
+    try {
+      await openDeliveryToHotelNacional();
+      const sheet = document.querySelector('[data-testid="booking-sheet"]') as HTMLElement;
+      const screen = sheet.parentElement as HTMLElement & { measureInWindow: unknown };
+      // The booking screen ends on the tab bar.
+      screen.measureInWindow = (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 0, 402, 780);
+      expect(getComputedStyle(sheet).bottom).toBe('0px');
+
+      const play = (name: string) => act(async () => {
+        listeners.get(name)?.forEach((l) => l({ duration: 250, endCoordinates: { screenY: 538, height: 336 } }));
+      });
+      await play('keyboardWillShow');
+      expect(getComputedStyle(sheet).bottom).toBe('242px');
+      // Over the address card and the map's buttons (30 at most), not under them.
+      expect(Number(getComputedStyle(sheet).zIndex)).toBeGreaterThan(30);
+      await play('keyboardWillHide');
+      expect(getComputedStyle(sheet).bottom).toBe('0px');
+    } finally {
+      (Platform as { OS: string }).OS = os;
+      spy.mockRestore();
+    }
   }, 30000);
 });

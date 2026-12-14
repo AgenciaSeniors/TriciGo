@@ -12,6 +12,8 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { authService, driverService } from '@tricigo/api';
 import { realEmail } from '@tricigo/utils';
+import { platePayload } from '@/lib/vehiclePlate';
+import { vehiclePlateLabel } from '@/lib/vehicleLabel';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
@@ -21,18 +23,19 @@ import type { VehicleType } from '@tricigo/types';
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
   ];
 }
 
-const VEHICLE_TYPE_LABELS: Record<string, string> = {
-  triciclo: 'Triciclo',
-  moto: 'Moto',
-  auto: 'Auto',
-  confort: 'Confort',
+// The vehicle's name, in the driver's language (the onboarding's own labels).
+const VEHICLE_TYPE_LABELS: Record<string, { labelKey: string; defaultLabel: string }> = {
+  triciclo: { labelKey: 'onboarding.triciclo', defaultLabel: 'Triciclo' },
+  moto: { labelKey: 'onboarding.moto', defaultLabel: 'Moto' },
+  auto: { labelKey: 'onboarding.auto', defaultLabel: 'Auto' },
+  confort: { labelKey: 'onboarding.vehicle_confort', defaultLabel: 'Confort' },
 };
 
 const VEHICLE_IMAGES: Record<string, any> = {
@@ -159,7 +162,8 @@ export default function ReviewScreen() {
         model: vehicle.model,
         year: parseInt(vehicle.year, 10),
         color: vehicle.color,
-        plate_number: vehicle.plate_number,
+        // 00745: "Sin chapa" for a moto or triciclo without a plate.
+        ...platePayload(vehicle.plate_number, vehicle.has_plate !== false, vehicle.type),
         capacity: parseInt(vehicle.capacity, 10),
         accepts_cargo: vehicle.accepts_cargo,
         max_cargo_weight_kg: vehicle.accepts_cargo && vehicle.max_cargo_weight_kg ? parseFloat(vehicle.max_cargo_weight_kg) : null,
@@ -266,7 +270,10 @@ export default function ReviewScreen() {
             )}
             <View className="flex-1">
               <Text variant="body" color="inverse" className="font-bold">
-                {vehicle.service_type_slug === 'auto_confort' ? 'Confort' : VEHICLE_TYPE_LABELS[vehicle.type ?? ''] ?? ''}
+                {(() => {
+                  const label = VEHICLE_TYPE_LABELS[vehicle.service_type_slug === 'auto_confort' ? 'confort' : vehicle.type ?? ''];
+                  return label ? t(label.labelKey, { defaultValue: label.defaultLabel }) : '';
+                })()}
               </Text>
               <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
                 {vehicle.make} {vehicle.model} ({vehicle.year})
@@ -284,7 +291,9 @@ export default function ReviewScreen() {
               className="px-3 py-1.5 rounded-full"
               style={{ backgroundColor: midnightEmber.map.bg.elevated }}
             >
-              <Text variant="caption" color="inverse">{vehicle.plate_number}</Text>
+              <Text variant="caption" color="inverse">
+                {vehiclePlateLabel({ plate_number: vehicle.plate_number, has_plate: vehicle.has_plate }, t)}
+              </Text>
             </View>
             <View
               className="px-3 py-1.5 rounded-full flex-row items-center gap-1"
@@ -301,7 +310,10 @@ export default function ReviewScreen() {
             >
               <Ionicons name="cube" size={14} color={midnightEmber.accent[500]} />
               <Text variant="caption" color="accent" className="ml-2">
-                {t('onboarding.accepts_deliveries')} — Max {vehicle.max_cargo_weight_kg} kg
+                {t('onboarding.accepts_deliveries_max', {
+                  defaultValue: 'Acepta envíos — Máx. {{kg}} kg',
+                  kg: vehicle.max_cargo_weight_kg,
+                })}
               </Text>
             </View>
           )}
@@ -436,6 +448,7 @@ export default function ReviewScreen() {
           onPress={handleSubmit}
           loading={submitting}
           disabled={submitting || requiredUploaded < requiredTotal || !driverProfileId || !termsAccepted}
+          forceDark
         />
         {/* UX: when Submit is disabled because docs are missing, say so
              explicitly. Previously the button just looked grayed out with

@@ -37,6 +37,7 @@ import { devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
 
@@ -96,7 +97,7 @@ export default function DriverDevicesScreen() {
 
   const handleRemove = (device: KnownDevice) => {
     Alert.alert(
-      t('devices.revoke_confirm_title', { defaultValue: 'Quitar dispositivo' }),
+      t('devices.revoke_confirm_title', { defaultValue: '¿Quitar dispositivo?' }),
       t('devices.revoke_confirm_msg', {
         // `device` is required: the shared string names the device. Without
         // it i18next renders the literal "{{device}}" in the dialog.
@@ -113,7 +114,7 @@ export default function DriverDevicesScreen() {
               await deviceService.revokeDevice(device.id);
               await load();
             } catch {
-              Alert.alert('Error', t('devices.revoke_error', { defaultValue: 'No se pudo quitar el dispositivo.' }));
+              Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('devices.revoke_error', { defaultValue: 'No se pudo quitar el dispositivo.' }));
             }
           },
         },
@@ -127,18 +128,15 @@ export default function DriverDevicesScreen() {
       // Global scope: this is the one action where the user explicitly
       // asked to end sessions everywhere. The plain `signOut()` is
       // local-only by design.
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOutAllDevices();
       reset();
       resetDriver();
       resetNotifications();
       router.replace('/(auth)/login');
     } catch {
-      // Mirror profile.tsx doLogout: clear local state even if the remote
-      // sign-out request fails, so the session never lingers on device.
-      reset();
-      resetDriver();
-      resetNotifications();
-      router.replace('/(auth)/login');
+      // Supabase kept the session: keep its UI and recover notifications too.
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
     } finally {
       setSigningOut(false);
     }
@@ -146,9 +144,9 @@ export default function DriverDevicesScreen() {
 
   const handleSignOutAll = () => {
     Alert.alert(
-      t('devices.sign_out_all_confirm_title', { defaultValue: 'Cerrar sesión en todos los dispositivos' }),
+      t('devices.sign_out_all_confirm_title', { defaultValue: '¿Cerrar sesión en todos los dispositivos?' }),
       t('devices.sign_out_all_confirm_msg', {
-        defaultValue: 'Se cerrará tu sesión en este y todos los demás dispositivos. Tendrás que iniciar sesión de nuevo.',
+        defaultValue: 'Se cerrará tu sesión en todos los dispositivos, incluido este. Tendrás que iniciar sesión de nuevo.',
       }),
       [
         { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
@@ -261,20 +259,14 @@ export default function DriverDevicesScreen() {
                             alignItems: 'center',
                             paddingVertical: 8,
                             paddingHorizontal: 12,
-                            borderRadius: midnightEmber.radius.input,
-                            backgroundColor: `${midnightEmber.state.danger}1F`,
-                            borderWidth: 1,
-                            borderColor: `${midnightEmber.state.danger}4D`,
                             opacity: pressed ? 0.7 : 1,
                           })}
-                          android_ripple={{ color: `${midnightEmber.state.danger}26` }}
                           accessibilityRole="button"
                           accessibilityLabel={t('devices.revoke', { defaultValue: 'Quitar' })}
                         >
-                          <Ionicons name="trash-outline" size={16} color={midnightEmber.state.danger} />
                           <Text
                             variant="caption"
-                            style={{ color: midnightEmber.state.danger, marginLeft: 6, fontWeight: '600' }}
+                            style={{ color: colors.neutral[600], fontWeight: '600' }}
                           >
                             {t('devices.revoke', { defaultValue: 'Quitar' })}
                           </Text>

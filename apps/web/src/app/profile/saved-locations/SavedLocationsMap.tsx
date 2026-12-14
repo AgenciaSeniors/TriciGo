@@ -1,14 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
+import { useTranslation } from '@tricigo/i18n/web';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
+import { followPageAppearance, pageMapStyle } from '@/lib/mapAppearance';
 import { HAVANA_CENTER, escapeHtml, reverseGeocode } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { MapUnavailable } from '@/components/MapUnavailable';
+import { createWebMap } from '@/lib/createWebMap';
 
 mapboxgl.accessToken = MAPBOX_TOKEN;
+
+const LIGHT_STYLE = 'mapbox://styles/mapbox/streets-v12';
 
 interface SavedLocation {
   label: string;
@@ -51,7 +56,7 @@ function createMarkerEl(label: string, isSelected: boolean): HTMLDivElement {
         font-weight:700;
         font-size:${isSelected ? '14px' : '12px'};
         transition:all 0.2s ease;
-      ">${label[0]?.toUpperCase() || '?'}</div>
+      ">${escapeHtml(label[0]?.toUpperCase() || '?')}</div>
       <div style="
         width:0;height:0;
         border-left:6px solid transparent;
@@ -107,33 +112,40 @@ function createClickMarkerEl(): HTMLDivElement {
 }
 
 export default function SavedLocationsMap({ locations, onMapClick, selectedIndex, selectMode }: SavedLocationsMapProps) {
+  const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
   const clickMarkerRef = useRef<mapboxgl.Marker | null>(null);
   const popupsRef = useRef<mapboxgl.Popup[]>([]);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
 
   // Initialize map
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
+    if (!mapContainerRef.current || mapRef.current || mapUnavailable) return;
 
-    const map = new mapboxgl.Map({
+    const created = createWebMap({
       container: mapContainerRef.current,
-      style: 'mapbox://styles/mapbox/streets-v12',
+      style: pageMapStyle(LIGHT_STYLE),
       center: [HAVANA_CENTER.longitude, HAVANA_CENTER.latitude],
       zoom: 13,
       attributionControl: false,
-    });
+    }, () => setMapUnavailable(true));
+    if (!created) return;
+    const { map, stopWatching } = created;
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+    const appearance = followPageAppearance(map, { light: LIGHT_STYLE });
     mapRef.current = map;
 
     return () => {
+      stopWatching();
+      appearance.stop();
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [mapUnavailable]);
 
   // Handle map clicks in select mode
   const handleMapClick = useCallback(async (e: mapboxgl.MapMouseEvent) => {
@@ -191,8 +203,9 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
       if (!loc.latitude || !loc.longitude) return;
 
       const isSelected = selectedIndex === i;
+      // The address can carry the name of a place from OSM and other sources: escaped.
       const popup = new mapboxgl.Popup({ offset: 25, closeButton: false })
-        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${escapeHtml(loc.label)}</div><div style="font-size:0.75rem;color:#666;max-width:200px;">${escapeHtml(shownAddress(loc.address))}</div>`);
+        .setHTML(`<div style="font-weight:600;font-size:0.85rem;">${escapeHtml(loc.label)}</div><div style="font-size:0.75rem;color:var(--text-secondary);max-width:200px;">${escapeHtml(shownAddress(loc.address))}</div>`);
 
       const marker = new mapboxgl.Marker({
         element: createMarkerEl(loc.label, isSelected),
@@ -223,7 +236,8 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
 
   return (
     <div
-      ref={mapContainerRef}
+      key={mapUnavailable ? 'unavailable' : 'map'}
+      ref={mapUnavailable ? null : mapContainerRef}
       style={{
         width: '100%',
         height: 280,
@@ -232,6 +246,8 @@ export default function SavedLocationsMap({ locations, onMapClick, selectedIndex
         border: selectMode ? '2px solid var(--primary)' : '1px solid var(--border-light)',
         transition: 'border-color 0.2s ease',
       }}
-    />
+    >
+      {mapUnavailable && <MapUnavailable message={t('map_unavailable.browser')} />}
+    </div>
   );
 }

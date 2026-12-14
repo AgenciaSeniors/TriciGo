@@ -34,7 +34,8 @@ export default async function BlogOgImage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const post = await getPostBySlugServer(slug);
+  // The card is drawn even when the read fails, with the generic title.
+  const post = await getPostBySlugServer(slug).catch(() => null);
   const title = post?.title_es ?? 'Blog de TriciGo';
 
   const logo = readFileSync(join(process.cwd(), 'public', 'logo-wordmark-white.png'));

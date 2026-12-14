@@ -20,40 +20,28 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams } from 'next/navigation';
 import { getSupabaseClient, rideService, disputeService, useFeatureFlag } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getErrorMessage } from '@tricigo/utils';
 import type { RideWithDriver, RideDispute, DisputeReason } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { useRideHelpUrl } from '@/lib/useRideHelpUrl';
 
-const REASONS: DisputeReason[] = [
-  'wrong_fare',
-  'wrong_route',
-  'driver_behavior',
-  'vehicle_condition',
-  'safety_issue',
-  'unauthorized_charge',
-  'service_not_rendered',
-  'excessive_wait',
-  'lost_item',
-  'other',
+// Each reason with its key in the shared `rider` namespace (es/en/pt) and
+// the Spanish default, which matches packages/i18n/src/locales/es/rider.json.
+const REASONS: { code: DisputeReason; labelKey: string; defaultLabel: string }[] = [
+  { code: 'wrong_fare', labelKey: 'dispute.reason_wrong_fare', defaultLabel: 'Tarifa incorrecta' },
+  { code: 'wrong_route', labelKey: 'dispute.reason_wrong_route', defaultLabel: 'Ruta incorrecta' },
+  { code: 'driver_behavior', labelKey: 'dispute.reason_driver_behavior', defaultLabel: 'Comportamiento del conductor' },
+  { code: 'vehicle_condition', labelKey: 'dispute.reason_vehicle_condition', defaultLabel: 'Condición del vehículo' },
+  { code: 'safety_issue', labelKey: 'dispute.reason_safety_issue', defaultLabel: 'Problema de seguridad' },
+  { code: 'unauthorized_charge', labelKey: 'dispute.reason_unauthorized_charge', defaultLabel: 'Cobro no autorizado' },
+  { code: 'service_not_rendered', labelKey: 'dispute.reason_service_not_rendered', defaultLabel: 'Servicio no prestado' },
+  { code: 'excessive_wait', labelKey: 'dispute.reason_excessive_wait', defaultLabel: 'Espera excesiva' },
+  { code: 'lost_item', labelKey: 'dispute.reason_lost_item', defaultLabel: 'Objeto perdido' },
+  { code: 'other', labelKey: 'dispute.reason_other', defaultLabel: 'Otro' },
 ];
-
-// Spanish fallbacks match packages/i18n/src/locales/es/rider.json exactly —
-// real translations (es/en/pt) resolve from the shared `rider` namespace.
-const REASON_FALLBACK: Record<DisputeReason, string> = {
-  wrong_fare: 'Tarifa incorrecta',
-  wrong_route: 'Ruta incorrecta',
-  driver_behavior: 'Comportamiento del conductor',
-  vehicle_condition: 'Condición del vehículo',
-  safety_issue: 'Problema de seguridad',
-  unauthorized_charge: 'Cobro no autorizado',
-  service_not_rendered: 'Servicio no prestado',
-  excessive_wait: 'Espera excesiva',
-  lost_item: 'Objeto perdido',
-  other: 'Otro',
-};
 
 const MAX_EVIDENCE_PHOTOS = 4;
 
@@ -120,6 +108,7 @@ export default function RideDisputePage() {
   const router = useRouter();
   const params = useParams();
   const rideId = params?.id as string | undefined;
+  const helpUrl = useRideHelpUrl(rideId);
 
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
 
@@ -299,7 +288,9 @@ export default function RideDisputePage() {
           icon="🚧"
           title={t('dispute.feature_unavailable', { defaultValue: 'Función no disponible' })}
           description={t('dispute.feature_unavailable_desc', { defaultValue: 'Las disputas no están disponibles por ahora.' })}
-          action={{ label: t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' }), href: backHref }}
+          action={helpUrl
+            ? { label: t('dispute.whatsapp_cta'), href: helpUrl }
+            : { label: t('dispute.back_to_ride', { defaultValue: 'Volver al viaje' }), href: backHref }}
         />
       </main>
     );
@@ -390,7 +381,7 @@ export default function RideDisputePage() {
       {/* Reason picker */}
       <span style={labelStyle}>{t('dispute.reason_label', { defaultValue: 'Razón de la disputa' })}</span>
       <div style={{ ...cardStyle, overflow: 'hidden', marginBottom: '1.25rem' }}>
-        {REASONS.map((r, idx) => (
+        {REASONS.map(({ code: r, labelKey, defaultLabel }, idx) => (
           <button
             key={r}
             type="button"
@@ -414,7 +405,7 @@ export default function RideDisputePage() {
               }}
             />
             <span style={{ fontSize: '0.9rem', color: 'var(--text-primary)', fontWeight: reason === r ? 600 : 400 }}>
-              {t(`dispute.reason_${r}`, { defaultValue: REASON_FALLBACK[r] })}
+              {t(labelKey, { defaultValue: defaultLabel })}
             </span>
           </button>
         ))}

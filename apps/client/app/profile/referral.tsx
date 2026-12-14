@@ -162,7 +162,7 @@ export default function ReferralScreen() {
     );
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchData(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />;
 
   return (
     <Screen bg="cuban" padded>
@@ -233,6 +233,7 @@ export default function ReferralScreen() {
                     onPress={handleApplyCode}
                     loading={submitting}
                     disabled={!inputCode.trim() || submitting}
+                    disabledReason={inputCode.trim() ? '' : t('profile.referral_code_missing')}
                     className="mt-2"
                   />
                 </Card>

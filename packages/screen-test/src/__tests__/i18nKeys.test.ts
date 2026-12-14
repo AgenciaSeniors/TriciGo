@@ -2,7 +2,7 @@
 // a planted offender. The apps' own tests are apps/<app>/src/__tests__/i18nKeys.test.ts.
 
 import { describe, expect, it } from 'vitest';
-import { LANGUAGES, checkStrings, checkUses, scanSource, type Resources } from '../i18nKeys';
+import { LANGUAGES, checkDefaults, checkStrings, checkUses, scanSource, type Resources } from '../i18nKeys';
 
 describe('the translation key scanner', () => {
   const res: Resources = {
@@ -163,5 +163,38 @@ describe('the translation key scanner', () => {
   it('flags a defaultValue written as a template', () => {
     const scan = scanSource("function C() { const { t } = useTranslation('rider'); return t('a', { defaultValue: `${n} viajes` }); }", 'x.tsx');
     expect(scan.templates).toEqual(['x.tsx:1: defaultValue is a ${} template']);
+  });
+});
+
+describe('checkDefaults', () => {
+  const res: Resources = {
+    es: {
+      common: { error_title: 'Error', retry: 'Reintentar' },
+      rider: { trip: { count_one: '{{count}} viaje', count_many: '{{count}} viajes', count_other: '{{count}} viajes' } },
+    },
+    en: {},
+    pt: {},
+  };
+  const uses = (source: string) => scanSource(source, 'x.tsx').uses;
+
+  it('passes a default that is the Spanish of its key, the _other form for a plural', () => {
+    const source = `function A() { const { t } = useTranslation('common');
+      return t('retry', { defaultValue: 'Reintentar' }) + t('rider:trip.count', { count: n, defaultValue: '{{count}} viajes' }); }`;
+    expect(checkDefaults(uses(source), res)).toEqual([]);
+  });
+
+  it('reports a default that says something else, a plural one against its _other form', () => {
+    const source = `function A() { const { t } = useTranslation('common');
+      return t('retry', { defaultValue: 'Intentar de nuevo' }) + t('rider:trip.count', { count: n, defaultValue: '{{count}} recorridos' }); }`;
+    expect(checkDefaults(uses(source), res)).toEqual([
+      'x.tsx:2: common:retry defaults to "Intentar de nuevo" but es says "Reintentar"',
+      'x.tsx:2: rider:trip.count defaults to "{{count}} recorridos" but es says "{{count}} viajes"',
+    ]);
+  });
+
+  it('leaves missing keys, defaults that are not a plain string and a default shared by a ?: of keys', () => {
+    const source = `function A() { const { t } = useTranslation('common');
+      return t('missing', { defaultValue: 'X' }) + t('retry', { defaultValue: label }) + t(ok ? 'retry' : 'error_title', { defaultValue: 'Otro' }); }`;
+    expect(checkDefaults(uses(source), res)).toEqual([]);
   });
 });

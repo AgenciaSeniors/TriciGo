@@ -15,9 +15,10 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Text } from '@tricigo/ui/Text';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { getInitials, logger, triggerHaptic } from '@tricigo/utils';
+import { logger, triggerHaptic } from '@tricigo/utils';
 import { reviewService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
@@ -96,7 +97,6 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
   const vehiclePlate = rideWithDriver?.vehicle_plate;
   const vehicleYear = rideWithDriver?.vehicle_year;
   const vehiclePhotoUrl = rideWithDriver?.vehicle_photo_url;
-  const initials = getInitials(driverName);
 
   return (
     <View style={styles.container}>
@@ -112,7 +112,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
           <Ionicons name="arrow-back" size={24} color={tokens.ink.primary} />
         </Pressable>
         <Text style={styles.headerTitle}>
-          {t('ride.driver_profile_title', { defaultValue: 'Driver profile' })}
+          {t('ride.driver_profile_title', { defaultValue: 'Perfil del conductor' })}
         </Text>
         <View style={{ width: 40 }} />
       </View>
@@ -125,15 +125,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
              they're real. Avatar + name come from the ride store and
              are available immediately, so they stay visible. */}
         <View style={styles.avatarSection}>
-          {avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={styles.avatar} />
-          ) : (
-            <View style={[styles.avatar, styles.avatarPlaceholder]}>
-              {/* Decorative initials in a fixed-size circle — lock font
-                  scaling so max accessibility text size can't clip them. */}
-              <Text style={styles.initialsText} allowFontScaling={false}>{initials}</Text>
-            </View>
-          )}
+          <Avatar uri={avatarUrl} name={rideWithDriver?.driver_name ?? undefined} size={120} decorative />
           <Text style={styles.driverName}>{driverName}</Text>
           {loading && !summary ? (
             /* Subtle skeleton instead of "0.0 ★" which reads as failed. */
@@ -170,7 +162,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
           <View style={styles.statItem}>
             <Ionicons name="shield-checkmark-outline" size={20} color="#16A34A" />
             <Text style={styles.statLabel}>
-              {t('ride.driver_profile_verified', { defaultValue: 'Verified' })}
+              {t('ride.driver_profile_verified', { defaultValue: 'Verificado' })}
             </Text>
           </View>
         </View>
@@ -179,7 +171,7 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
         {(vehicleMake || vehicleModel) && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
-              {t('ride.driver_profile_vehicle', { defaultValue: 'Vehicle' })}
+              {t('ride.driver_profile_vehicle', { defaultValue: 'Vehículo' })}
             </Text>
             <View style={styles.vehicleCard}>
               {vehiclePhotoUrl ? (
@@ -254,14 +246,14 @@ export function DriverProfileScreen({ driverUserId }: DriverProfileScreenProps) 
         {/* Reviews section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
-            {t('ride.driver_profile_reviews', { defaultValue: 'Recent reviews' })}
+            {t('ride.driver_profile_reviews', { defaultValue: 'Últimas reseñas' })}
           </Text>
 
           {loading ? (
             <ActivityIndicator style={{ marginTop: 16 }} color="#0EA5E9" />
           ) : reviews.length === 0 ? (
             <Text style={styles.noReviews}>
-              {t('ride.driver_profile_no_reviews', { defaultValue: 'No reviews yet' })}
+              {t('ride.driver_profile_no_reviews', { defaultValue: 'Sin reseñas aún' })}
             </Text>
           ) : (
             reviews.map((review) => (
@@ -297,15 +289,7 @@ function ReviewCard({ review }: { review: ReviewWithReviewer }) {
   return (
     <View style={styles.reviewCard}>
       <View style={styles.reviewHeader}>
-        {review.reviewer_avatar_url ? (
-          <Image source={{ uri: review.reviewer_avatar_url }} style={styles.reviewerAvatar} />
-        ) : (
-          <View style={[styles.reviewerAvatar, styles.reviewerAvatarPlaceholder]}>
-            <Text style={styles.reviewerInitial}>
-              {review.reviewer_first_name?.[0]?.toUpperCase() ?? '?'}
-            </Text>
-          </View>
-        )}
+        <Avatar uri={review.reviewer_avatar_url} name={review.reviewer_first_name ?? undefined} size={32} decorative />
         <View style={styles.reviewerInfo}>
           <Text style={styles.reviewerName}>{review.reviewer_first_name}</Text>
           <View style={styles.starsRow}>{stars}</View>
@@ -405,21 +389,6 @@ function makeStyles(tokens: Tokens) {
       alignItems: 'center',
       paddingTop: 24,
       paddingBottom: 16,
-    },
-    avatar: {
-      width: 120,
-      height: 120,
-      borderRadius: 60,
-    },
-    avatarPlaceholder: {
-      backgroundColor: tokens.accent.orangeGlow,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    initialsText: {
-      fontSize: 40,
-      fontWeight: '700',
-      color: tokens.accent.orange,
     },
     driverName: {
       marginTop: 12,
@@ -589,21 +558,6 @@ function makeStyles(tokens: Tokens) {
     reviewHeader: {
       flexDirection: 'row',
       alignItems: 'center',
-    },
-    reviewerAvatar: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-    },
-    reviewerAvatarPlaceholder: {
-      backgroundColor: tokens.accent.orangeGlow,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    reviewerInitial: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: tokens.accent.orange,
     },
     reviewerInfo: {
       flex: 1,

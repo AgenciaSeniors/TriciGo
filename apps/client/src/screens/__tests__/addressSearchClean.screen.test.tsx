@@ -14,6 +14,9 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { colors, cubanLight } from '@tricigo/theme';
+import { blend, contrast, toHex } from '../../__tests__/contrast';
 import { reverseGeocodeStructured } from '@tricigo/utils';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 
@@ -354,4 +357,24 @@ describe('cross-review round 6 (TG-105): what the rider picked only grows', () =
     await press(row);
     expect(onSelect.mock.calls[0]![0]).toBe('Calle Obispo #55, Obispo e/ Cuba y San Ignacio, La Habana Vieja');
   }, 20000);
+});
+
+it('paints the map picker and prediction badges in a readable orange on light surfaces', async () => {
+  await renderScreen(AddressSearchInput, {
+    onSelect: vi.fn(),
+    onPickOnMap: vi.fn(),
+    autoExpand: true,
+    predictions: [
+      { address: 'Calle A', latitude: 23, longitude: -82, score: 3, reason: 'frequent' },
+      { address: 'Calle B', latitude: 23.1, longitude: -82.1, score: 2, reason: 'recent' },
+    ],
+  });
+
+  const link = (key: string) => getByText(tr(`ride.${key}`, { ns: 'rider' }));
+  const pickerColor = toHex(getComputedStyle(link('pick_on_map')).color);
+  expect(contrast(pickerColor, colors.neutral[50])).toBeGreaterThanOrEqual(4.5);
+  const chip = blend(colors.brand.orange, 0.1, cubanLight.bg.paper);
+  for (const key of ['reason_frequent', 'reason_recent']) {
+    expect(contrast(toHex(getComputedStyle(link(key)).color), chip)).toBeGreaterThanOrEqual(4.5);
+  }
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 /**
  * TG-81: TriciCoin is selected and the balance does not cover the ride

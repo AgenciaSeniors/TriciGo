@@ -17,6 +17,18 @@ export interface RateLimitError extends Error {
   code: 'rate_limited';
   /** Seconds the caller should wait before retrying. */
   retryAfterSec: number;
+  /** Which limit it was, when the function says so. */
+  reason?: string;
+}
+
+/**
+ * send-sms-otp sends at most 20 codes a day to numbers outside Cuba, all callers
+ * together. True when that is the limit that refused this send (TG-130): asking
+ * for fewer codes does not help, a Cuban mobile or the next day does. The string
+ * is a contract with supabase/functions/send-sms-otp/index.ts.
+ */
+export function isForeignCodesUsedUp(err: RateLimitError): boolean {
+  return err.reason === 'foreign_daily_cap';
 }
 
 /**
@@ -82,19 +94,20 @@ async function asRateLimitError(error: unknown): Promise<RateLimitError | null> 
   if (!ctx || ctx.status !== 429) return null;
 
   let retryAfterSec = Number(ctx.headers?.get?.('Retry-After')) || 0;
-  if (!retryAfterSec) {
-    try {
-      const body = await ctx.clone().json();
-      if (typeof body?.retryAfterSec === 'number') retryAfterSec = body.retryAfterSec;
-    } catch {
-      /* body unreadable/consumed — fall through to default */
-    }
+  let reason: string | undefined;
+  try {
+    const body = await ctx.clone().json();
+    if (!retryAfterSec && typeof body?.retryAfterSec === 'number') retryAfterSec = body.retryAfterSec;
+    if (typeof body?.reason === 'string') reason = body.reason;
+  } catch {
+    /* body unreadable/consumed — fall through to default */
   }
 
   const e = new Error('rate_limited') as RateLimitError;
   e.code = 'rate_limited';
   // Default to the per-phone window (5 min) when the server didn't tell us.
   e.retryAfterSec = retryAfterSec > 0 ? retryAfterSec : 300;
+  if (reason) e.reason = reason;
   return e;
 }
 

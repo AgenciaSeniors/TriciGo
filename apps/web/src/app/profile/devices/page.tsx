@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { deviceService, authService, type KnownDevice } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { describeUserAgent, getWebDeviceId } from '@/lib/webDevice';
 import { formatProfileDate } from '@/lib/profileDate';
 

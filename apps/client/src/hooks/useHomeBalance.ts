@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getOnlineStatus, walletService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 /**
  * The balance on the home card (TG-91).
@@ -22,20 +23,24 @@ export interface HomeBalance {
   kind: 'loading' | 'live' | 'cached' | 'unavailable';
   available: number | null;
   anchorUsdCents: number | null;
+  readAt: number | null;
 }
 
-const LOADING: HomeBalance = { kind: 'loading', available: null, anchorUsdCents: null };
+const LOADING: HomeBalance = { kind: 'loading', available: null, anchorUsdCents: null, readAt: null };
 
 interface StoredBalance {
   available: number;
   anchorUsdCents: number | null;
+  readAt?: number | null;
 }
+
+type LastBalance = StoredBalance & { readAt: number | null };
 
 const KEY_PREFIX = '@tricigo/last_balance:';
 const keyFor = (userId: string) => `${KEY_PREFIX}${userId}`;
 
 /** The last balance read for `userId` on this phone, or null. */
-export async function loadLastBalance(userId: string): Promise<StoredBalance | null> {
+export async function loadLastBalance(userId: string): Promise<LastBalance | null> {
   try {
     const raw = await AsyncStorage.getItem(keyFor(userId));
     if (!raw) return null;
@@ -44,7 +49,10 @@ export async function loadLastBalance(userId: string): Promise<StoredBalance | n
     const anchor = typeof parsed.anchorUsdCents === 'number' && Number.isFinite(parsed.anchorUsdCents)
       ? parsed.anchorUsdCents
       : null;
-    return { available: parsed.available, anchorUsdCents: anchor };
+    const readAt = typeof parsed.readAt === 'number' && Number.isFinite(new Date(parsed.readAt).getTime())
+      ? parsed.readAt
+      : null;
+    return { available: parsed.available, anchorUsdCents: anchor, readAt };
   } catch {
     return null;
   }
@@ -52,7 +60,7 @@ export async function loadLastBalance(userId: string): Promise<StoredBalance | n
 
 export async function saveLastBalance(userId: string, balance: StoredBalance): Promise<void> {
   try {
-    await AsyncStorage.setItem(keyFor(userId), JSON.stringify(balance));
+    await AsyncStorage.setItem(keyFor(userId), JSON.stringify({ ...balance, readAt: balance.readAt ?? Date.now() }));
   } catch {
     // Best effort: the card still shows the live balance.
   }
@@ -60,6 +68,27 @@ export async function saveLastBalance(userId: string, balance: StoredBalance): P
 
 /** Goes up on every sign-out: a read that started before it must not store its answer. */
 let signOuts = 0;
+
+/** Reads are numbered as they start; the number of the one stored for each account. */
+let balanceReads = 0;
+const storedRead = new Map<string, number>();
+
+/**
+ * A balance read from the server is starting. `save` stores its answer as the last
+ * one known, unless the person signed out since or a read that started later was
+ * stored: the home card and the TriciCoin tab read at the same time.
+ */
+export function beginBalanceRead(userId: string): { save: (balance: StoredBalance) => Promise<void> } {
+  const read = ++balanceReads;
+  const signOutsAtStart = signOuts;
+  return {
+    async save(balance) {
+      if (signOuts !== signOutsAtStart || read < (storedRead.get(userId) ?? 0)) return;
+      storedRead.set(userId, read);
+      await saveLastBalance(userId, balance);
+    },
+  };
+}
 
 /**
  * Forget every stored balance on this phone: on sign-out the balance does not
@@ -77,6 +106,7 @@ export async function clearLastBalances(): Promise<void> {
 
 /** The home card's balance for `userId`, read again on focus and when the app comes back. */
 export function useHomeBalance(userId: string | undefined): HomeBalance {
+  const online = useOnlineStatus();
   const [balance, setBalance] = useState<HomeBalance>(LOADING);
   const userRef = useRef(userId);
   userRef.current = userId;
@@ -105,14 +135,17 @@ export function useHomeBalance(userId: string | undefined): HomeBalance {
   }, []);
 
   const requestedFor = useRef<string | undefined>(undefined);
+  const wasOnline = useRef(online);
   // Reads are numbered as they start. Two can be on their way at once (focus and
   // foreground), and the slower one is not always the newer one.
   const reads = useRef({ started: 0, shown: 0 });
   const refresh = useCallback(() => {
     if (!userId) return;
     requestedFor.current = userId;
+    if (!getOnlineStatus()) return;
     const read = ++reads.current.started;
     const signOutsAtStart = signOuts;
+    const stored = beginBalanceRead(userId);
     // Another account, a sign-out, a closed screen, or a newer balance already shown.
     const outdated = () =>
       !mounted.current
@@ -124,9 +157,9 @@ export function useHomeBalance(userId: string | undefined): HomeBalance {
       .then((b) => {
         if (outdated()) return;
         reads.current.shown = read;
-        const fresh = { available: b.available, anchorUsdCents: b.anchorUsdCents };
+        const fresh = { available: b.available, anchorUsdCents: b.anchorUsdCents, readAt: Date.now() };
         setBalance({ kind: 'live', ...fresh });
-        void saveLastBalance(userId, fresh);
+        void stored.save(fresh);
       })
       .catch((err) => {
         logger.warn('Failed to load wallet', { error: String(err) });
@@ -145,5 +178,17 @@ export function useHomeBalance(userId: string | undefined): HomeBalance {
     if (!userId) requestedFor.current = undefined;
     else if (requestedFor.current !== userId) refresh();
   }, [userId, refresh]);
+  useEffect(() => {
+    const reconnected = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (reconnected) refresh();
+    if (!online) {
+      setBalance((current) => {
+        const kind = current.available === null ? 'unavailable' : 'cached';
+        return current.kind === kind ? current : { ...current, kind };
+      });
+    }
+  }, [online, refresh]);
+  if (!online) return { ...balance, kind: balance.available === null ? 'unavailable' : 'cached' };
   return balance;
 }

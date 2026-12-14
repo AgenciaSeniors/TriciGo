@@ -33,6 +33,7 @@ import { getSupabaseClient } from '@tricigo/api';
 import { initSentry, Sentry } from '@/lib/sentry';
 import { ensureMapboxToken } from '@/lib/mapbox';
 import Toast from 'react-native-toast-message';
+import { brandToastConfig } from '@tricigo/ui/BrandToast';
 import { registerSoundAssets, setupRuntimeLogging } from '@tricigo/utils';
 import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
 import { useOfflineSync } from '@/hooks/useOfflineSync';
@@ -300,7 +301,9 @@ function RootLayoutInner() {
   return (
     <ErrorBoundary onError={(error) => {
         Sentry.captureException(error);
-        if (Platform.OS !== 'web') {
+        // Developers only, like the global handler above: the boundary already
+        // shows people its own screen, in their language.
+        if (__DEV__ && Platform.OS !== 'web') {
           Alert.alert('App Error', `${error?.name}: ${error?.message}\n\n${error?.stack?.substring(0, 300)}`);
         }
       }}>
@@ -312,7 +315,7 @@ function RootLayoutInner() {
         {/* DemoBanner only renders when EXPO_PUBLIC_DEMO_MODE=true.
             Otherwise it returns null — zero overhead in prod builds. */}
         <DemoBanner />
-        <Toast />
+        <Toast config={brandToastConfig} />
       </AppProviders>
       {/* BUG-289 — animated splash overlay (orange gradient, white pin
           + wordmark, dot loader, "Cuba" tagline). Sits above everything

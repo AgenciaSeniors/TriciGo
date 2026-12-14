@@ -10,7 +10,7 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { incidentService, trustedContactService } from '@tricigo/api';
-import { triggerHaptic, logger, cubaTimeZone } from '@tricigo/utils';
+import { triggerHaptic, logger, cubaTimeZone, usablePosition } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -88,12 +88,13 @@ export default function DriverSafetyCenterScreen() {
             // (2) Trusted contacts broadcast — silent failure too. El SMS body
             //     dice "Un usuario de TriciGo envió SOS" sin distinguir rol —
             //     suficiente para que el contacto sepa que algo está mal.
-            const lat = driverLat ?? 0;
-            const lng = driverLng ?? 0;
+            //     Sin posición del GPS no se manda ninguna (nunca 0,0): el SMS
+            //     dice que no se conoce.
+            const here = usablePosition(driverLat, driverLng);
             trustedContactService.broadcastEmergency({
               rideId: activeTrip?.id,
-              latitude: lat,
-              longitude: lng,
+              latitude: here?.latitude ?? null,
+              longitude: here?.longitude ?? null,
               riderName: user.full_name ?? null,
               // No pasamos driver_name/vehicle_plate porque el rol de quien
               // dispara es el driver — el SMS aplica al usuario que pidió ayuda.

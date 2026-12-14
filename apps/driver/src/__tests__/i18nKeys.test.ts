@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { resources } from '@tricigo/i18n/config';
-import { checkStrings, checkUses, scanApp, type Dict, type Resources } from '@tricigo/screen-test/i18n-keys';
+import { checkDefaults, checkStrings, checkUses, scanApp, type Dict, type Resources } from '@tricigo/screen-test/i18n-keys';
 
 /**
  * Modules that hold keys for a screen in another file, with the namespace that
@@ -17,6 +17,7 @@ import { checkStrings, checkUses, scanApp, type Dict, type Resources } from '@tr
 const KEY_MODULES: Record<string, string> = {
   'src/hooks/finishRidePhase.ts': 'driver', // key, shown by useFinishRide's screens with the driver t
   'src/hooks/useEmailConfirmation.ts': 'common', // errorKey, shown by the home and profile screens
+  'src/utils/waitReading.ts': 'driver', // key, shown by WaitTimer with the driver t
 };
 
 /** Dotted strings that start like a key of the app and are something else. */
@@ -37,7 +38,7 @@ describe('driver app translation keys (TG-92)', () => {
     expect(uses.length).toBeGreaterThan(1000);
     expect(uses).toContainEqual(expect.objectContaining({ file: 'app/(tabs)/wallet.tsx', ns: 'driver', key: 'wallet.recharge' }));
     // A key picked with ?:, calls outside a component, a t received as tc and a @tricigo/ui screen.
-    expect(uses).toContainEqual(expect.objectContaining({ file: 'app/(auth)/login.tsx', key: 'auth.otp_rate_limited_wait_hours' }));
+    expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/otpWaitText.ts', ns: 'common', key: 'auth.otp_rate_limited_wait_hours' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/authLink.ts', ns: 'common', key: 'auth.link_signin_body' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/overlayPrompt.ts', ns: 'driver', key: 'overlay.prompt_title' }));
     expect(uses).toContainEqual(expect.objectContaining({ file: 'src/lib/documentUploadError.ts', ns: 'common', key: 'errors.document_locked' }));
@@ -50,6 +51,11 @@ describe('driver app translation keys (TG-92)', () => {
 
   it('has every key in es, en and pt, with the same {{values}}, and every call passes them', () => {
     expect(checkUses(uses, resources as unknown as Resources)).toEqual([]);
+  });
+
+  it('passes as each defaultValue the Spanish of its key', () => {
+    // The default never shows once the key is in es; a different one misleads whoever reads the code.
+    expect(checkDefaults(uses, resources as unknown as Resources)).toEqual([]);
   });
 
   it('reports a sign-in link or overlay prompt message that loses its translation', () => {

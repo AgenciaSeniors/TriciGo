@@ -10,11 +10,13 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import { useTranslation } from '@tricigo/i18n';
+import { colors, cubanDark } from '@tricigo/theme';
 import { deviceService, authService } from '@tricigo/api';
 import { getErrorMessage, triggerHaptic, cubaTimeZone, devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { getOrCreateDeviceId } from '@/lib/device';
@@ -131,10 +133,12 @@ export default function DevicesScreen() {
               // Global scope: this is the one action where the user
               // explicitly asked to end sessions everywhere. The plain
               // `signOut()` is local-only by design.
+              await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
               await authService.signOutAllDevices();
               // Auth guard handles redirect once the session is cleared.
               reset();
             } catch (err) {
+              restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
               setSigningOutAll(false);
               Alert.alert(
                 t('errors.generic_title', { defaultValue: 'Error' }),
@@ -248,7 +252,7 @@ export default function DevicesScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={t('devices.revoke', { defaultValue: 'Quitar' })}
                   >
-                    <Text style={{ color: '#EF4444', fontSize: 14, fontWeight: '600' }}>
+                    <Text style={{ color: tokens === cubanDark ? colors.neutral[400] : colors.neutral[600], fontSize: 14, fontWeight: '600' }}>
                       {t('devices.revoke', { defaultValue: 'Quitar' })}
                     </Text>
                   </Pressable>
@@ -286,7 +290,7 @@ export default function DevicesScreen() {
           <Ionicons name="log-out-outline" size={20} color="#EF4444" />
           <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '600', marginLeft: 8 }}>
             {signingOutAll
-              ? t('processing', { defaultValue: 'Procesando...' })
+              ? t('processing', { defaultValue: 'Procesando…' })
               : t('devices.sign_out_all_button', { defaultValue: 'Cerrar sesión en todos los dispositivos' })}
           </Text>
         </Pressable>
