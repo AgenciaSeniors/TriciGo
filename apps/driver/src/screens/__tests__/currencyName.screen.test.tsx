@@ -114,11 +114,13 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
 
   it('a finished recharge: the amount credited in TriciCoin (cross-review R1-02)', async () => {
     await renderScreen(RechargeScreen);
-    await press(await waitFor(() => getByText('$20')));
+    await press(await waitFor(() => getByText('20 USD')));
     await press(getButton('Pagar con tarjeta'));
 
     await waitFor(() => expect(screenText()).toContain('¡Recarga exitosa!'));
     expect(screenText()).toMatch(/\+10[.,]?000 TriciCoin/);
+    expect(screenText()).toContain('20.60 USD');
+    expect(screenText()).not.toMatch(/[$↗]/);
     expect(screenText()).toContain('Tu saldo TriciCoin se actualizó.');
     expect(screenText()).not.toMatch(OLD_NAMES);
     expect(screenText()).not.toMatch(/cr[eé]dito de comisi[oó]n/i);

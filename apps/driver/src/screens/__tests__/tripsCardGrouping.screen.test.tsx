@@ -11,7 +11,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cubanDark, cubanLight } from '@tricigo/theme';
-import { getByText, queryAllByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, press, queryAllByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { useDriverStore } from '@/stores/driver.store';
 import TripsScreen from '../../../app/(tabs)/trips';
@@ -100,6 +100,20 @@ beforeEach(() => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, TRIPS));
   useDriverStore.getState().setProfile({ id: 'd1' } as never);
+});
+
+it('labels the dollar equivalent of a canceled trip', async () => {
+  const canceled = { ...TRIPS[0]!, status: 'canceled' };
+  backend.onPath('/rest/v1/rides', (req) => {
+    const status = new URL(`http://x${req.path}`).searchParams.get('status');
+    return restRowsResponse(req, status === 'in.(canceled)' ? [canceled] : []);
+  });
+  await renderScreen(TripsScreen);
+  await press(await waitFor(() => getButton('Filtros')));
+  await press(getByText('Cancelado'));
+  const card = await waitFor(() => cardOf(canceled.pickup_address));
+  expect(card.textContent).toContain('≈ 2.22 USD');
+  expect(card.textContent).not.toMatch(/[$↗]/);
 });
 
 describe.each([

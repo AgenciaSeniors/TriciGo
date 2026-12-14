@@ -154,6 +154,7 @@ describe('driver Earnings tab', () => {
 
     const svg = await waitForChart();
     const labels = Array.from(svg.querySelectorAll('text')).map((t) => t.textContent);
+    expect(labels).toContain('CUP');
     for (const day of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) {
       expect(labels).toContain(tr(`earnings.weekday_${day}`, { ns: 'driver' }));
     }

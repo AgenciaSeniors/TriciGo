@@ -13,7 +13,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { getField, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, queryAllByText, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -121,9 +121,12 @@ describe('driver recharge: CUP for each amount', () => {
     await renderScreen(RechargeScreen);
 
     await waitFor(() => expect(screenText()).toContain('≈ 13,900 CUP'), WAIT);
-    for (const cup of ['13,900', '34,750', '69,500', '139,000']) {
-      expect(screenText()).toContain(`≈ ${cup} CUP`);
+    for (const [usd, cup] of [[20, '13,900'], [50, '34,750'], [100, '69,500'], [200, '139,000']] as const) {
+      const preset = getButton(`${usd} USD, recibes aprox. ${cup} CUP`);
+      expect(preset.textContent).toContain(`${usd} USD`);
+      expect(preset.textContent).toContain(`≈ ${cup} CUP`);
     }
+    expect(screenText()).not.toMatch(/[$↗]/);
     expect(screenText()).not.toMatch(/≈ \d+ viajes/);
     // Only the current row is read, like the server.
     expect(rateReads()[0]!.path).toContain('is_current=eq.true');
@@ -155,7 +158,7 @@ describe('driver recharge: CUP for each amount', () => {
 
     await typeInto(getField(AMOUNT_FIELD), '5');
 
-    expect(screenText()).toContain('Pagarás $5.50 USD');
+    expect(screenText()).toContain('Pagarás 5.50 USD (incluye 0.50 USD de comisión de servicio)');
     expect(screenText()).not.toContain(ESTIMATE_PREFIX());
   });
 
@@ -207,7 +210,7 @@ describe('driver recharge: no CUP without a usable rate', () => {
     await typeInto(getField(AMOUNT_FIELD), '20');
     await waitFor(() => expect(rateReads()).toHaveLength(1), WAIT);
 
-    expect(screenText()).toContain('Pagarás $20.60 USD');
+    expect(screenText()).toContain('Pagarás 20.60 USD');
     showsNoCredit();
 
     answer(json(rateRow(695)));
@@ -220,7 +223,7 @@ describe('driver recharge: no CUP without a usable rate', () => {
     await waitFor(() => expect(rateReads()).toHaveLength(1), WAIT);
     await typeInto(getField(AMOUNT_FIELD), '20');
 
-    expect(screenText()).toContain('Pagarás $20.60 USD');
+    expect(screenText()).toContain('Pagarás 20.60 USD');
     showsNoCredit();
   });
 
