@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, notificationService, useFeatureFlag } from '@tricigo/api';
-import { realEmail, formatPhoneForDisplay } from '@tricigo/utils';
+import { realEmail, formatAccountPhoneForDisplay } from '@tricigo/utils';
 import type { User } from '@supabase/supabase-js';
 import { subscribeToTheme, toggleTheme } from '@/lib/webTheme';
 
@@ -258,7 +258,7 @@ export function WebHeader() {
                   {avatarUrl ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : initial}
                 </span>
                 <span style={{ fontSize: 'var(--text-sm)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {user?.user_metadata?.full_name || realEmail(user?.email) || formatPhoneForDisplay(user?.phone)}
+                  {user?.user_metadata?.full_name || realEmail(user?.email) || formatAccountPhoneForDisplay(user?.phone)}
                 </span>
               </a>
               <button

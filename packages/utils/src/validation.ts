@@ -224,6 +224,18 @@ export function formatPhoneForDisplay(phone: string | null | undefined): string 
 }
 
 /**
+ * The account's own phone (auth.users.phone or users.phone) as people read it. It always
+ * carries its country code, and GoTrue keeps it as digits without "+", so it is never read
+ * as a Cuban local number: "29022123" is +290 22123, not +53 2902 2123. Only a phone a
+ * person typed elsewhere (a delivery recipient) can be an 8-digit Cuban number without +53.
+ */
+export function formatAccountPhoneForDisplay(phone: string | null | undefined): string {
+  if (!phone) return '';
+  const trimmed = phone.trim();
+  return formatPhoneForDisplay(/^\d+$/.test(trimmed) && !trimmed.startsWith('00') ? `+${trimmed}` : trimmed);
+}
+
+/**
  * Sanitize user input text (trim, remove control characters).
  */
 export function sanitizeText(text: string): string {

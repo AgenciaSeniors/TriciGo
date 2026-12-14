@@ -195,11 +195,11 @@ describe('web header without a session', () => {
 });
 
 describe('web header with a session', () => {
-  async function render(unread = 0) {
+  async function render(unread = 0, who: { id: string; email?: string | null; phone?: string | null } = { id: 'u-header-1', email: 'ana@example.com' }) {
     backend.onPath('/rest/v1/notifications', () =>
       new Response(null, { status: 200, headers: { 'content-range': `*/${unread}` } }),
     );
-    await backend.signIn({ id: 'u-header-1', email: 'ana@example.com' });
+    await backend.signIn(who);
     await renderScreen(WebHeader);
     await waitFor(() => {
       if (!document.querySelector('nav.nav-desktop a[href="/rides"]')) throw new Error('session not loaded');
@@ -217,6 +217,14 @@ describe('web header with a session', () => {
     expect(links(desktopNav())[0]).toEqual(['Pedir viaje', '/book']);
     const menu = await openMenu();
     expect(links(menu)[0]).toEqual(['Pedir viaje', '/book']);
+  });
+
+  it('a session with only a phone shows it with its own country code (TG-102)', async () => {
+    // GoTrue keeps auth.users.phone without "+": 29022123 is +290 22123, not a Cuban number.
+    await render(0, { id: 'u-header-2', phone: '29022123', email: 'phone_29022123@tricigo.app' });
+    const menu = await openMenu();
+    expect(menu.textContent).toContain('+290 22123');
+    expect(menu.textContent).not.toContain('+53');
   });
 
   it('«Recargar» opens the wallet, not the form for topping up a relative', async () => {
