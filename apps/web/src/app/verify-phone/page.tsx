@@ -20,6 +20,7 @@ import {
   startOtpCountdown,
   tickOtpCountdown,
   withoutCubanCode,
+  formatPhoneForDisplay,
 } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n/web';
 import { useAuth } from '../providers';
@@ -236,7 +237,7 @@ export default function VerifyPhonePage() {
           <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', marginTop: '0.5rem' }}>
             {step === 'phone'
               ? t('auth.verify_phone_subtitle', { defaultValue: 'Necesitamos tu número para contactarte durante el viaje y para emergencias' })
-              : `${t('auth.otp_sent_to', { defaultValue: 'Enviamos un código a' })} ${normalizedPhone}`}
+              : `${t('auth.otp_sent_to', { defaultValue: 'Enviamos un código a' })} ${formatPhoneForDisplay(normalizedPhone)}`}
           </p>
         </div>
 

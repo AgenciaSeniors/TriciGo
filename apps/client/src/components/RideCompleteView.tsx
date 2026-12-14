@@ -11,7 +11,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
-import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
+import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -722,7 +722,7 @@ export function RideCompleteView() {
               <View key={part.id} className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-neutral-800">
                 <View className="flex-row items-center gap-1 flex-1 mr-2">
                   <Text variant="bodySmall" numberOfLines={1}>
-                    {split?.user_name || split?.user_phone || '...'}
+                    {split?.user_name || formatPhoneForDisplay(split?.user_phone) || '...'}
                   </Text>
                   <Text variant="caption" color="secondary">
                     {t('ride.split_wallet_charge')}

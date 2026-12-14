@@ -35,7 +35,8 @@ import { View, Pressable, Alert, useColorScheme, Platform, AppState, Linking } f
 import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
@@ -110,6 +111,7 @@ const MAX_DISTANCE_OPTIONS: (number | null)[] = [null, 1, 2, 3, 5];
 const LONG_TRIP_KM = 10;
 
 export default function DriverSettingsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -445,8 +447,8 @@ export default function DriverSettingsScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4 pb-12">
         <ProfileScreenHeader
           title={t('profile.settings_title')}

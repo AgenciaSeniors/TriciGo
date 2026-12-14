@@ -3,7 +3,8 @@ import { View, Pressable, FlatList, RefreshControl, Linking } from 'react-native
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
@@ -16,7 +17,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, supportService, useSupportPhones } from '@tricigo/api';
-import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatSupportPhone, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
+import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -53,6 +54,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 };
 
 export default function HelpScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const { newTicket, rideId: linkedRideId } = useLocalSearchParams<{ newTicket?: string; rideId?: string }>();
   const { shownAddress } = useShownAddress();
@@ -69,7 +71,7 @@ export default function HelpScreen() {
   const { phone: contactPhone } = useSupportPhone();
   const configPhones = useSupportPhones();
   const supportPhones = orderSupportPhones(contactPhone, configPhones);
-  const primaryPhoneLabel = formatSupportPhone(primarySupportPhone(supportPhones));
+  const primaryPhoneLabel = formatPhoneForDisplay(primarySupportPhone(supportPhones));
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
   const [faqSearch, setFaqSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -231,12 +233,13 @@ export default function HelpScreen() {
   if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchTickets(); }} />;
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('profile.help_title')} onBack={() => router.back()} />
 
         <FlatList
           data={tickets}
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           keyExtractor={(item) => item.id}
           renderItem={renderTicket}
           refreshControl={
@@ -325,11 +328,11 @@ export default function HelpScreen() {
                     className="flex-row items-center"
                     onPress={() => Linking.openURL(supportWhatsAppUrl(phone))}
                     accessibilityRole="link"
-                    accessibilityLabel={formatSupportPhone(phone)}
+                    accessibilityLabel={formatPhoneForDisplay(phone)}
                     style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
                   >
                     <Ionicons name="logo-whatsapp" size={18} color={tokens.ink.secondary} />
-                    <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{formatSupportPhone(phone)}</Text>
+                    <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{formatPhoneForDisplay(phone)}</Text>
                   </Pressable>
                 ))}
               </View>

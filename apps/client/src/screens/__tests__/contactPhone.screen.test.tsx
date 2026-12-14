@@ -5,8 +5,8 @@
 
 import { Alert } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor, getByText } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { AddContactSheet } from '@/components/AddContactSheet';
 import TrustedContactsScreen from '../../../app/profile/trusted-contacts';
@@ -28,6 +28,17 @@ const added = () =>
   backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/trusted_contacts')).map((r) => r.body);
 
 describe('contact phones from abroad', () => {
+  it.each(['5351234567', '+5351234567'])('shows a saved trusted contact phone %s in international format', async (phone) => {
+    useAuthStore.getState().setUser({ id: ID } as never);
+    backend.onPath('/rest/v1/trusted_contacts', () =>
+      json([{ id: ID, name: 'Contacto de prueba', phone }]));
+
+    await renderScreen(TrustedContactsScreen);
+
+    await waitFor(() => getByText('Contacto de prueba'));
+    expect(screenText()).toContain('+53 5123 4567');
+  });
+
   it('shows the automatic-sharing switch with the contact name and the shared off style', async () => {
     useAuthStore.getState().setUser({ id: ID } as never);
     backend.onPath('/rest/v1/trusted_contacts', () =>

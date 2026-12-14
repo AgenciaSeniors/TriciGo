@@ -3,7 +3,8 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { View, Pressable, FlatList, Alert, TextInput, useColorScheme, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -18,7 +19,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
 import { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
-import { cubaTimeZone, formatSupportPhone, formatTimestamp, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
+import { cubaTimeZone, formatPhoneForDisplay, formatTimestamp, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
 
 // The WhatsApp numbers: the operator on shift (useSupportPhone, 00683) first, then the ones
 // set in platform_config (useSupportPhones, 00682). The onboarding screen opens the first one.
@@ -44,6 +45,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 };
 
 export default function DriverHelpScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -164,7 +166,7 @@ export default function DriverHelpScreen() {
   };
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <View className="pt-4 flex-1">
         <ProfileScreenHeader
@@ -173,6 +175,7 @@ export default function DriverHelpScreen() {
         />
 
         <FlatList
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={tickets}
           keyExtractor={(item) => item.id}
           renderItem={renderTicket}
@@ -228,11 +231,11 @@ export default function DriverHelpScreen() {
                     className="flex-row items-center"
                     onPress={() => Linking.openURL(supportWhatsAppUrl(phone))}
                     accessibilityRole="link"
-                    accessibilityLabel={formatSupportPhone(phone)}
+                    accessibilityLabel={formatPhoneForDisplay(phone)}
                     style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
                   >
                     <Ionicons name="logo-whatsapp" size={18} color={midnightEmber.screen.text.tertiary} />
-                    <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{formatSupportPhone(phone)}</Text>
+                    <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{formatPhoneForDisplay(phone)}</Text>
                   </Pressable>
                 ))}
               </Card>

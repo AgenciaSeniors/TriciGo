@@ -23,6 +23,7 @@ import {
   tickOtpCountdown,
   triggerHaptic,
   withoutCubanCode,
+  formatPhoneForDisplay,
 } from '@tricigo/utils';
 import { DEMO_MODE, DEMO_DIAL_CODES, isValidDemoPhone, normalizeDemoPhone } from '@/config/demo';
 import { colors, darkColors } from '@tricigo/theme';
@@ -368,12 +369,12 @@ export default function VerifyPhoneScreen() {
                 {t('auth.otp_title')}
               </Text>
               <Text variant="body" color="secondary" className="mb-2">
-                {t('auth.otp_subtitle', { phone: normalizedPhone })}
+                {t('auth.otp_subtitle', { phone: formatPhoneForDisplay(normalizedPhone) })}
               </Text>
 
               <View className="bg-neutral-50 dark:bg-neutral-900 rounded-xl px-4 py-2.5 flex-row items-center mb-8 self-start">
                 <Ionicons name="call-outline" size={16} color={colors.brand.orange} />
-                <Text variant="body" className="ml-2 font-semibold">{normalizedPhone}</Text>
+                <Text variant="body" className="ml-2 font-semibold">{formatPhoneForDisplay(normalizedPhone)}</Text>
               </View>
 
               <Input

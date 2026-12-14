@@ -256,7 +256,7 @@ describe('/login', () => {
 
     // A code from before, if there was one, can still be typed.
     await press(getButton(tr('auth.have_code_enter_it')));
-    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+34612345678' }));
+    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+34 61 234 5678' }));
     await press(getButton(new RegExp(tr('auth.change_number'))));
 
     await typeInto(getField(LOGIN_FIELD), '+5350000001');

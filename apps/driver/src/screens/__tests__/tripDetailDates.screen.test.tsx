@@ -17,6 +17,7 @@ import { setDeviceTimeZone } from '@tricigo/screen-test/timeZone';
 import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import TripDetailScreen from '../../../app/trip/[id]';
 
@@ -108,6 +109,23 @@ async function openDetail() {
   await renderScreen(TripDetailScreen);
   await waitFor(() => getByText('Creado'));
 }
+
+describe('trip payment method', { timeout: 30_000 }, () => {
+  it.each([
+    ['mixed', 'rider:payment.mixed'],
+    ['cash', 'driver:trip.cash'],
+    ['tricicoin', 'driver:trip.tricicoin'],
+  ])('shows the %s payment label in the detail and in accessibility', async (method, key) => {
+    ride = { ...COMPLETED, payment_method: method };
+    await openDetail();
+
+    const label = tr(key);
+    const accessibilityLabel = tr('a11y.stat_payment', { value: label });
+    const payment = Array.from(document.querySelectorAll('[aria-label]'))
+      .find((element) => element.getAttribute('aria-label') === accessibilityLabel);
+    expect(payment?.textContent).toBe(`${tr('trip.payment', { ns: 'driver' })}${label}`);
+  });
+});
 
 describe.each(PHONE_ZONES)('trip dates with the phone in %s', (zone) => {
   beforeEach(() => {

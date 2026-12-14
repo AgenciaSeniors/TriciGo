@@ -3,7 +3,8 @@ import { View, Image, Pressable, Alert, ActivityIndicator, useColorScheme } from
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
@@ -29,6 +30,7 @@ const TRIP_IN_PROGRESS = new Set(['accepted', 'driver_en_route', 'arrived_at_pic
  * without a trip, edits, sets cargo, deletes, and adds up to three.
  */
 export default function VehiclesScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const isDark = useColorScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
@@ -125,8 +127,8 @@ export default function VehiclesScreen() {
       : null;
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 pb-8">
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: 32 + insets.bottom }} className="pt-4">
         <ProfileScreenHeader
           title={t('vehicles.title', { defaultValue: 'Mis vehículos' })}
           onBack={() => router.back()}

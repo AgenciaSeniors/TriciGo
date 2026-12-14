@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
@@ -20,19 +21,13 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { inviteCodeErrorMessage } from '@/utils/inviteCode';
-import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail } from '@tricigo/utils';
+import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail, formatPhoneForDisplay } from '@tricigo/utils';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
 import { Switch } from '@tricigo/ui/Switch';
 
 /** The form fields top to bottom, for TG-72's "go to the first error". */
 const FIELD_ORDER = ['fullName', 'phone', 'email', 'identityNumber', 'province', 'municipality', 'address'] as const;
-
-/** "+5355550100" → "+53 5555 0100"; any other number is shown as stored. */
-function displayPhone(phone: string): string {
-  const m = /^\+53(\d{4})(\d{4})$/.exec(phone);
-  return m ? `+53 ${m[1]} ${m[2]}` : phone;
-}
 
 function useSteps() {
   const { t } = useTranslation('driver');
@@ -136,6 +131,7 @@ function SelectField({
 }
 
 export default function PersonalInfoScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
   const STEPS = useSteps();
@@ -473,7 +469,7 @@ export default function PersonalInfoScreen() {
   };
 
   return (
-    <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content" padded={false}>
+    <Screen edges={['left', 'right']} bg="dark" statusBarStyle="light-content" padded={false}>
       {/* On iOS the ScrollView below handles the keyboard: it measures the keyboard in
           window coordinates and scrolls the focused field into view. KeyboardAvoidingView
           measures from its parent and misses the stack header, which left fields under the keyboard. */}
@@ -483,7 +479,7 @@ export default function PersonalInfoScreen() {
       >
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom }}
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -572,7 +568,7 @@ export default function PersonalInfoScreen() {
                     >
                       <View className="flex-1 mr-3">
                         <Text variant="body" color="inverse" className="font-semibold" testID="confirmed-phone">
-                          {displayPhone(confirmedPhone)}
+                          {formatPhoneForDisplay(confirmedPhone)}
                         </Text>
                         <View className="flex-row items-center mt-1">
                           <Ionicons name="checkmark-circle" size={14} color={midnightEmber.state.success} />
@@ -934,7 +930,7 @@ export default function PersonalInfoScreen() {
               </Text>
             </View>
             <Text variant="bodySmall" color="secondary" className="mb-5" style={{ color: midnightEmber.map.text.secondary }}>
-              {tc('auth.otp_subtitle', { phone: pendingPhone })}
+              {tc('auth.otp_subtitle', { phone: formatPhoneForDisplay(pendingPhone) })}
             </Text>
 
             <Input

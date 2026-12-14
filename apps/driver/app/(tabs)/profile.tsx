@@ -26,6 +26,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Screen } from '@tricigo/ui/Screen';
+import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { useTranslation } from '@tricigo/i18n';
@@ -38,7 +39,7 @@ import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure 
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import Toast from 'react-native-toast-message';
-import { triggerHaptic } from '@tricigo/utils';
+import { triggerHaptic, formatAccountPhoneForDisplay } from '@tricigo/utils';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import { EmailConfirmRow } from '@/components/EmailConfirmRow';
 
@@ -82,6 +83,7 @@ type MenuSection = {
 };
 
 function NativeDriverProfileScreen() {
+  const screenEdges = useTabScreenEdges();
   const { t } = useTranslation('common');
   const { t: td } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
@@ -204,7 +206,7 @@ function NativeDriverProfileScreen() {
 
   if (isLoading) {
     return (
-      <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+      <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
         <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: 16, paddingTop: 16 }}>
           <Text style={{ color: palette.ink.primary, fontSize: 28, fontWeight: '800', marginBottom: 20 }}>
             {t('profile.title')}
@@ -378,7 +380,7 @@ function NativeDriverProfileScreen() {
   const totalRides = String(driverProfile?.total_rides_completed ?? driverProfile?.total_rides ?? 0);
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40 }}>
           {/* Page title */}
@@ -439,7 +441,7 @@ function NativeDriverProfileScreen() {
                   {user?.full_name ?? td('common.driver_label')}
                 </Text>
                 <Text style={{ color: palette.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                  {user?.phone ?? ''}
+                  {formatAccountPhoneForDisplay(user?.phone)}
                 </Text>
                 {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                   <EmailConfirmRow

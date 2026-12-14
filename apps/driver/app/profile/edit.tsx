@@ -4,7 +4,8 @@ import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
@@ -24,6 +25,7 @@ import {
   emailNoticeErrorKey,
   profileEmailSavePlan,
   isUnreadablePickedPhoto,
+  formatPhoneForDisplay,
 } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -51,6 +53,7 @@ const VEHICLE_IMAGES: Record<string, any> = {
 };
 
 export default function EditProfileScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const { t: td, i18n } = useTranslation('driver');
   const colorScheme = useColorScheme();
@@ -347,8 +350,8 @@ export default function EditProfileScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('profile.edit_profile')}
@@ -403,7 +406,7 @@ export default function EditProfileScreen() {
         {otpStep && (
           <View className="mb-4 p-4 rounded-xl border" style={{ backgroundColor: midnightEmber.screen.bg.sunken, borderColor: `${midnightEmber.accent[500]}4D` }}>
             <Text variant="bodySmall" color="primary" className="mb-2">
-              {td('profile.otp_sent', { phone: phone.trim(), defaultValue: 'Código enviado a {{phone}}' })}
+              {td('profile.otp_sent', { phone: formatPhoneForDisplay(phone), defaultValue: 'Código enviado a {{phone}}' })}
             </Text>
             <Input
               label={td('profile.enter_otp', { defaultValue: 'Código de verificación' })}

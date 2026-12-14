@@ -6,7 +6,7 @@
 
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -43,6 +43,16 @@ const sent = (method: string, path: string) =>
   backend.requests.filter((r) => r.method === method && r.path.startsWith(path)).map((r) => r.body as Record<string, unknown>);
 
 describe('web: phones from abroad', () => {
+  it.each(['5351234567', '+5351234567'])('shows a saved trusted contact phone %s in international format', async (phone) => {
+    backend.onPath('/rest/v1/trusted_contacts', (req) =>
+      restRowsResponse(req, [{ id: ID, name: 'Contacto de prueba', phone }]));
+
+    await renderScreen(TrustedContactsPage);
+
+    await waitFor(() => getByText('Contacto de prueba'));
+    expect(screenText()).toContain('+53 5123 4567');
+  });
+
   it.each([
     ['+34 612 345 678', '+34612345678'],
     ['51234567', '+5351234567'],

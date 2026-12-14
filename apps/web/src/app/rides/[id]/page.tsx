@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { rideService, getSupabaseClient, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType } from '@tricigo/utils';
+import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
@@ -476,7 +476,7 @@ export default function RideDetailPage() {
                   <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 0.5rem', textTransform: 'uppercase', fontWeight: 600 }}>{t('delivery_trip.list_label', { defaultValue: 'Envío' })}</p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
                     {cargo.recipient_name && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('delivery.recipient', { defaultValue: 'Destinatario' })}: </span><strong>{cargo.recipient_name}</strong></div>}
-                    {cargo.recipient_phone && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('delivery.recipient_phone', { defaultValue: 'Teléfono' })}: </span>{cargo.recipient_phone}</div>}
+                    {cargo.recipient_phone && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('delivery.recipient_phone', { defaultValue: 'Teléfono' })}: </span>{formatPhoneForDisplay(cargo.recipient_phone)}</div>}
                     {cargo.package_description && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('web:track.package', { defaultValue: 'Paquete' })}: </span>{cargo.package_description}</div>}
                     {cargo.delivery_otp && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('web:ride_detail.delivery_code', { defaultValue: 'Código de entrega' })}: </span><strong style={{ letterSpacing: '0.1em' }}>{cargo.delivery_otp}</strong></div>}
                     {cargo.special_instructions && <div><span style={{ color: 'var(--text-tertiary)' }}>{t('web:ride_detail.instructions', { defaultValue: 'Instrucciones' })}: </span>{cargo.special_instructions}</div>}
@@ -512,7 +512,7 @@ export default function RideDetailPage() {
                       return (
                         <div key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                           <div style={{ minWidth: 0 }}>
-                            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-primary)' }}>{s.user_name || s.user_phone || '…'}</p>
+                            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-primary)' }}>{s.user_name || formatPhoneForDisplay(s.user_phone) || '…'}</p>
                             <p style={{ margin: '0.1rem 0 0', fontSize: '0.74rem', color: 'var(--text-tertiary)' }}>
                               {s.accepted_at
                                 ? t('ride.split_accepted', { defaultValue: 'Aceptado' })

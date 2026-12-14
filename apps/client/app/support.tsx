@@ -3,7 +3,8 @@ import React, { useState } from 'react';
 import { View, Pressable, Linking, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -11,7 +12,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { useSupportPhones } from '@tricigo/api';
-import { formatSupportPhone, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
+import { formatPhoneForDisplay, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 
 const FAQ_ITEMS = [
@@ -22,6 +23,7 @@ const FAQ_ITEMS = [
 ];
 
 export default function SupportScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
   const { phone: contactPhone } = useSupportPhone();
@@ -34,7 +36,7 @@ export default function SupportScreen() {
     ...supportPhones.map((phone) => ({
       icon: 'logo-whatsapp' as const,
       label: 'WhatsApp',
-      description: `${t('support.whatsapp_desc', { defaultValue: 'Chatea con nuestro equipo' })} · ${formatSupportPhone(phone)}`,
+      description: `${t('support.whatsapp_desc', { defaultValue: 'Chatea con nuestro equipo' })} · ${formatPhoneForDisplay(phone)}`,
       color: '#25D366',
       onPress: () => Linking.openURL(supportWhatsAppUrl(phone)),
     })),
@@ -48,8 +50,8 @@ export default function SupportScreen() {
   ];
 
   return (
-    <Screen bg="cuban" padded>
-      <ScrollView showsVerticalScrollIndicator={false}>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom }}>
         <View className="pt-4 pb-8">
           <ScreenHeader
             title={t('support.title', { defaultValue: 'Soporte' })}

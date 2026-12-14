@@ -11,7 +11,7 @@ import { useTranslation } from '@tricigo/i18n/web';
 import { isProposalGone, rideAssistService, useSupportPhones, type ServiceProposal } from '@tricigo/api';
 import {
   formatCUP,
-  formatSupportPhone,
+  formatPhoneForDisplay,
   rideShortCode,
   searchHelpAvailable,
   supportHelpPhone,
@@ -136,7 +136,7 @@ export function SupportHelpCard({ rideId, pickupAddress, dropoffAddress, started
         return;
       }
       if (tab && !tab.closed) tab.close();
-      setNotice(t('track.support_help_no_whatsapp', { code, phone: formatSupportPhone(target) }));
+      setNotice(t('track.support_help_no_whatsapp', { code, phone: formatPhoneForDisplay(target) }));
     })();
   };
 

@@ -20,6 +20,7 @@ import { tr } from '@tricigo/screen-test/i18n';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const PHONE = '+5355512345';
+const DISPLAY_PHONE = '+53 5551 2345';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -79,7 +80,7 @@ afterEach(() => {
 describe('web /profile/edit', () => {
   async function openEdit() {
     await renderScreen(EditProfilePage);
-    await waitFor(() => expect(phoneField().value).toBe(PHONE));
+    await waitFor(() => expect(phoneField().value).toBe(DISPLAY_PHONE));
   }
   function phoneField(): HTMLInputElement {
     const el = document.getElementById('pe-phone');
@@ -127,14 +128,14 @@ describe('web /profile/edit', () => {
 describe('web /profile', () => {
   it('shows the phone of an account without an email', async () => {
     await renderScreen(ProfilePage);
-    await waitFor(() => expect(screenText()).toContain(PHONE));
+    await waitFor(() => expect(screenText()).toContain(DISPLAY_PHONE));
   });
 
   it('shows the new phone when the open session still has the old one', async () => {
     userRow.phone = '+5355599999';
     await renderScreen(ProfilePage);
-    await waitFor(() => expect(screenText()).toContain('+5355599999'));
-    expect(screenText()).not.toContain(PHONE);
+    await waitFor(() => expect(screenText()).toContain('+53 5559 9999'));
+    expect(screenText()).not.toContain(DISPLAY_PHONE);
   });
 
   it('shows the translated level', async () => {
