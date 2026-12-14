@@ -23,7 +23,7 @@ import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooC
 import { lastRideReturnTarget } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, exchangeRateService, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -111,6 +111,7 @@ import { bookingMapPadding, deliverySheetMaxHeight } from '@/lib/mapPadding';
 import { readLastService } from '@/services/lastService';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useHomeBalance } from '@/hooks/useHomeBalance';
+import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { WalletShortNotice } from '@/components/WalletShortNotice';
 import { formatTime, getErrorMessage, isNetworkError, walletCoversFare } from '@tricigo/utils';
@@ -2251,8 +2252,9 @@ function IdleView({ online }: { online: boolean }) {
   const homeBalance = useHomeBalance(user?.id);
   const walletBalance = homeBalance.available;
   const walletAnchorUsdCents = homeBalance.anchorUsdCents;
-  // Hide the dollar equivalent until the exchange-rate read returns.
-  const [usdCupRate, setUsdCupRate] = useState<number | null>(null);
+  // Read with the balance (focus, foreground, reconnect); no dollars until a
+  // rate is read, never the built-in constant (TG-111).
+  const usdCupRate = useConfirmedUsdCupRate();
   // Home content feed — promotions + blog posts + campañas shown on idle view
   // (after recents, before services). See docs/superpowers/specs/
   // 2026-04-29-home-content-cards-design.md.
@@ -2376,13 +2378,6 @@ function IdleView({ online }: { online: boolean }) {
       try {
         await walletService.ensureAccount(user.id);
       } catch (err) { logger.warn('Failed to load wallet', { error: String(err) }); }
-      // BUG-wallet-desync Cambio 4: traer exchange rate vigente para
-      // que el USD mostrado debajo del balance refleje el rate real
-      // (antes hardcoded /500). Best-effort: si falla, queda el default 500.
-      try {
-        const rate = await exchangeRateService.getUsdCupRate();
-        if (!cancelled && rate > 0) setUsdCupRate(rate);
-      } catch { /* best-effort, queda en 500 */ }
       if (!cancelled) setInitialLoading(false);
     })();
     return () => { cancelled = true; };

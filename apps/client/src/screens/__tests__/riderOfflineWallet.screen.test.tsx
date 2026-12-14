@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { getButton, getByText, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -174,6 +175,63 @@ describe('TG-111: home dollars represent the whole balance', { timeout: 30_000 }
       await act(async () => answer());
     }
     await waitFor(() => expect(screenText()).toContain('$2.32 USD'));
+  });
+});
+
+describe('TG-111: home dollars come from a rate read, kept current with the balance', { timeout: 30_000 }, () => {
+  it('reads the rate again with the balance when the rider comes back (review v1, R1)', async () => {
+    let row = { balance: 9700, held_balance: 0, anchor_usd_cents: 1000, unbacked_cup: 0 };
+    let rate = 970;
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [row]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: rate, is_current: true }]));
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toContain('$10.00 USD'));
+
+    // The rate moves to 1000 and a credit lands while the rider is elsewhere.
+    rate = 1000;
+    row = { ...row, balance: 10000 };
+    exchangeRateService.invalidateCache();
+    await act(async () => refocusScreens());
+
+    await waitFor(() => expect(screenText()).toMatch(/10[.,]?000\s*TriciCoin/));
+    await waitFor(() => expect(screenText()).toContain('$10.00 USD'));
+    expect(screenText()).not.toContain('$10.31');
+  });
+
+  it('shows the rate another screen already read when the rider comes back (review v1, R1)', async () => {
+    let row = { balance: 9700, held_balance: 0, anchor_usd_cents: 1000, unbacked_cup: 0 };
+    let rate = 970;
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [row]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: rate, is_current: true }]));
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toContain('$10.00 USD'));
+
+    rate = 1000;
+    row = { ...row, balance: 10000 };
+    // The TriciCoin tab read the new rate first; the home reads the same cache.
+    exchangeRateService.invalidateCache();
+    expect(await exchangeRateService.getConfirmedUsdCupRate()).toBe(1000);
+    await act(async () => refocusScreens());
+
+    await waitFor(() => expect(screenText()).toMatch(/10[.,]?000\s*TriciCoin/));
+    await waitFor(() => expect(screenText()).toContain('$10.00 USD'));
+  });
+
+  it('shows no dollars when no rate could be read, not the built-in 520 (review v1, R2)', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      balance: 9700, held_balance: 0, anchor_usd_cents: 1000, unbacked_cup: 0,
+    }]));
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/platform_config', () => json({ message: 'unavailable' }, { status: 503 }));
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toMatch(/9[.,]?700\s*TriciCoin/));
+    // Both rate reads have answered by the time the balance shows; give any late one a turn.
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screenText()).not.toContain('$18.65');
+    expect(screenText()).not.toMatch(/↗.*USD/);
   });
 });
 

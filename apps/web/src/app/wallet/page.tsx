@@ -196,11 +196,15 @@ export default function WalletPage() {
   // payment is very likely fine and the user should get the receipt link
   // either way — but only the settled case may claim the balance moved.
   const [exchangeRate, setExchangeRate] = useState<number>(DEFAULT_EXCHANGE_RATE);
-  const usd = walletUsdBreakdown({
-    balanceCup: balance.available, usdCupRate: exchangeRate,
-    anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
-  });
-  const balanceUsdLine = `≈ ${formatUSD(usd.equivalentUsd)} USD${
+  // TG-111: the dollar line needs a rate read, never DEFAULT_EXCHANGE_RATE.
+  const [usdRateRead, setUsdRateRead] = useState(false);
+  const usd = usdRateRead
+    ? walletUsdBreakdown({
+      balanceCup: balance.available, usdCupRate: exchangeRate,
+      anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
+    })
+    : null;
+  const balanceUsdLine = usd && `≈ ${formatUSD(usd.equivalentUsd)} USD${
     usd.allProtected
       ? ` · ${t('wallet.usd_protected_all', { defaultValue: 'con valor protegido' })}`
       : usd.protectedUsd != null
@@ -228,14 +232,17 @@ export default function WalletPage() {
         const [bal, acct, rate, activeProvider] = await Promise.all([
           walletService.getBalance(userId!),
           walletService.getAccount(userId!),
-          exchangeRateService.getUsdCupRate(),
+          exchangeRateService.getConfirmedUsdCupRate(),
           paymentService.getActivePaymentProvider(),
         ]);
         const config = await paymentService.getPaymentProviderConfig(activeProvider);
         if (!cancelled) {
           setBalance(bal);
           setAccount(acct);
-          setExchangeRate(rate);
+          if (rate !== null) {
+            setExchangeRate(rate);
+            setUsdRateRead(true);
+          }
           setProviderConfig(config);
         }
       } catch (err) {
@@ -603,9 +610,11 @@ export default function WalletPage() {
               <p style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 0.1rem' }}>
                 {formatTriciCoin(balance.available)}
               </p>
-              <p style={{ fontSize: '0.8rem', opacity: 0.85, margin: 0 }}>
-                {balanceUsdLine}
-              </p>
+              {balanceUsdLine && (
+                <p style={{ fontSize: '0.8rem', opacity: 0.85, margin: 0 }}>
+                  {balanceUsdLine}
+                </p>
+              )}
               {balance.held > 0 && (
                 <div style={{ marginTop: '0.75rem', padding: '0.5rem 0.75rem', background: 'rgba(255,255,255,0.15)', borderRadius: '0.5rem' }}>
                   <p style={{ fontSize: '0.75rem', opacity: 0.8, margin: 0 }}>

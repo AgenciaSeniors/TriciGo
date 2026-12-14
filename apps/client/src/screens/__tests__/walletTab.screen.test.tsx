@@ -414,6 +414,18 @@ describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, (
     if (unbacked === 0) expect(screenText()).not.toContain('$1.48 con valor protegido');
   });
 
+  it('shows no dollars when no rate could be read, not the built-in constant (review v1, R2)', async () => {
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/platform_config', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      ...ACCOUNT, balance: 9700, anchor_usd_cents: 1000, unbacked_cup: 0,
+    }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toMatch(/9[.,]?700/));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screenText()).not.toMatch(/≈ \$\d/);
+  });
+
   it('keeps the USD-mode CUP subtitle', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
       ...ACCOUNT, balance_usd_cents: 148, migration_rate: 500, anchor_usd_cents: 148, unbacked_cup: 0,

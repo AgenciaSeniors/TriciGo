@@ -820,6 +820,8 @@ function NativeWalletScreen() {
   const [isProcessing, setIsProcessing] = useState(false);
 
   const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
+  // TG-111: the dollar line needs a rate read, never DEFAULT_EXCHANGE_RATE.
+  const [usdRateRead, setUsdRateRead] = useState(false);
 
   // Wallet v2 PR 4: receipt index by payment_intent_id.
   const [receiptByPiId, setReceiptByPiId] = useState<Map<string, { receipt_no: string; pdf_storage_path: string | null }>>(new Map());
@@ -888,7 +890,7 @@ function NativeWalletScreen() {
         walletService.ensureAccount(userId),
         walletService.getBalance(userId),
         walletService.getAccount(userId),
-        exchangeRateService.getUsdCupRate().catch(() => null),
+        exchangeRateService.getConfirmedUsdCupRate().catch(() => null),
       ]);
       if (takes('balance')) {
         setBalance(balanceData);
@@ -898,7 +900,10 @@ function NativeWalletScreen() {
         setBalanceKind('live');
         void stored.save(balanceData);
         setAccountId(account?.id ?? null);
-        if (rate) setExchangeRate(rate);
+        if (rate) {
+          setExchangeRate(rate);
+          setUsdRateRead(true);
+        }
       }
 
       if (account?.id) {
@@ -1466,13 +1471,16 @@ function NativeWalletScreen() {
       ? t('home.balance_unavailable', { ns: 'rider', defaultValue: 'Sin datos de saldo. Revisa tu conexión.' })
       : null;
   // TG-111: value the whole CUP balance at today's rate and label its protected part separately.
-  const usd = walletUsdBreakdown({
-    balanceCup: displayBalance, usdCupRate: exchangeRate,
-    anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
-  });
+  // With no rate read the line is left out rather than priced at the constant.
+  const usd = usdRateRead
+    ? walletUsdBreakdown({
+      balanceCup: displayBalance, usdCupRate: exchangeRate,
+      anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
+    })
+    : null;
   const heroSubtitle = heroUsdMode
     ? formatCupApprox(balance.availableUsdCents ?? 0, heroRate)
-    : `≈ ${formatUSD(usd.equivalentUsd)}${
+    : usd && `≈ ${formatUSD(usd.equivalentUsd)}${
       usd.allProtected
         ? ` · ${t('wallet.usd_protected_all', { ns: 'rider', defaultValue: 'con valor protegido' })}`
         : usd.protectedUsd != null
@@ -1579,7 +1587,7 @@ function NativeWalletScreen() {
                       >
                         {heroPrimary}
                       </Text>
-                      {balanceKind !== 'unknown' && (
+                      {balanceKind !== 'unknown' && heroSubtitle && (
                         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
                           <View
                             style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.accent.warm, marginRight: 8 }}
