@@ -6,6 +6,7 @@ import {
   formatTriciCoin,
   formatCUP,
   formatUSD,
+  formatUSDWithCode,
   formatTRCasUSD,
   formatMultiCurrency,
   getMultiCurrencyValues,
@@ -209,6 +210,23 @@ describe('formatUSD', () => {
 
   it('handles NaN safely', () => {
     expect(formatUSD(NaN)).toBe('$0.00');
+  });
+});
+
+describe('formatUSDWithCode', () => {
+  it.each([
+    [1234.567, '1,234.57 USD'],
+    [7.69, '7.69 USD'],
+    [0, '0.00 USD'],
+    [-12.5, '-12.50 USD'],
+  ])('formats %s in dollars with an explicit currency code', (amount, expected) => {
+    expect(formatUSDWithCode(amount)).toBe(expected);
+  });
+
+  it('can omit cents from whole amounts while keeping fractional amounts at two digits', () => {
+    const options = { omitWholeDecimals: true };
+    expect(formatUSDWithCode(20, options)).toBe('20 USD');
+    expect(formatUSDWithCode(20.5, options)).toBe('20.50 USD');
   });
 });
 

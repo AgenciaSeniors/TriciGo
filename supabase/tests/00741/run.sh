@@ -69,7 +69,7 @@ if [ "$MIG" != none ]; then
 
   fresh
   sed 's/$/\r/' "$MIG" > "$TMP"
-  grep -q $'\r' "$TMP" || note 'N1 the CRLF copy could not be made'
+  grep -qU $'\r' "$TMP" || note 'N1 the CRLF copy could not be made'
   if ! apply "$TMP"; then note 'N1 a CRLF copy applies'
   elif ! run_tests; then note 'N1 tests.sql runs on the CRLF copy'
   else
