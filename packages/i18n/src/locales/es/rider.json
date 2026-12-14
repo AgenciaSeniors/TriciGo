@@ -1287,6 +1287,7 @@
     "loading": "Cargando..."
   },
   "delivery_trip": {
+    "cancel": "Cancelar envío",
     "in_progress": "Tu paquete va en camino",
     "status_in_progress": "Paquete en camino",
     "trip_progress_arrival": "Llega ~{{time}}",

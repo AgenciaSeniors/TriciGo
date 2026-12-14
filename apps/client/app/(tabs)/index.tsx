@@ -50,6 +50,8 @@ import { usePickupFromGps } from '@/hooks/usePickupFromGps';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
+import { isDeliveryRide } from '@/lib/deliveryCopy';
+import { getHomeBadgeCount } from '@/lib/notificationBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
 import { Skeleton, SkeletonCard } from '@tricigo/ui/Skeleton';
@@ -2461,12 +2463,12 @@ function IdleView({ online }: { online: boolean }) {
     let cancelled = false;
     (async () => {
       try {
-        const count = await notificationService.getUnreadCount(user.id);
+        const count = await getHomeBadgeCount(user.id);
         if (!cancelled) setUnreadCount(count);
       } catch (err) { logger.warn('Failed to load unread count', { error: String(err) }); }
     })();
-    const subscription = notificationService.subscribeToNotifications(user.id, () => {
-      if (!cancelled) incrementUnread();
+    const subscription = notificationService.subscribeToNotifications(user.id, (notification) => {
+      if (!cancelled) incrementUnread(notification);
     });
     return () => {
       cancelled = true;
@@ -4876,6 +4878,14 @@ function SelectingView({ openPicker }: {
                     })}
                   </Text>
                 )}
+                {/* TG-88: a minimum fare says so (it is not a price per km). */}
+                {!selectedEstimate.pricing_zone_name
+                  && (selectedEstimate.min_fare_applied
+                    || (selectedEstimate.min_fare_cup != null && selectedEstimate.estimated_fare_cup <= selectedEstimate.min_fare_cup)) && (
+                  <Text variant="caption" color="tertiary" style={{ marginTop: 4 }}>
+                    {t('ride.min_fare_note')}
+                  </Text>
+                )}
                 {promoDiscountCup > 0 && (
                   <Text testID="fare-promo-line" variant="caption" style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600' }}>
                     {signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
@@ -6431,7 +6441,7 @@ function SearchingView() {
       <Button
         /* TG-70: no clock here. "Cancelar viaje · 1:02" read as a countdown;
              the elapsed time has its own label under the progress bar. */
-        title={t('ride.cancel_ride')}
+        title={t(isDeliveryRide(activeRide) ? 'delivery_trip.cancel' : 'ride.cancel_ride')}
         variant="outline"
         size="lg"
         fullWidth

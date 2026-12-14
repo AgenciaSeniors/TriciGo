@@ -17,6 +17,7 @@ import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
 import { supportTicketRoute } from '@tricigo/utils/supportTicketPush';
 import { useNotificationStore } from '@/stores/notification.store';
+import { getHomeBadgeCount } from '@/lib/notificationBadge';
 import type { AppNotification } from '@tricigo/types';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 
@@ -69,7 +70,7 @@ export default function NotificationsScreen() {
   const user = useAuthStore((s) => s.user);
   const {
     notifications, isLoading, setNotifications, appendNotifications,
-    markRead, markAllRead, setLoading, setUnreadCount, decrementUnread,
+    markRead, markAllRead, setLoading, setUnreadCount,
   } = useNotificationStore();
 
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
@@ -114,7 +115,7 @@ export default function NotificationsScreen() {
     setRefreshing(true);
     await fetchNotifications(true);
     if (user?.id) {
-      const count = await notificationService.getUnreadCount(user.id);
+      const count = await getHomeBadgeCount(user.id);
       setUnreadCount(count);
     }
     setRefreshing(false);
@@ -148,7 +149,6 @@ export default function NotificationsScreen() {
       try {
         await notificationService.markAsRead(notif.id);
         markRead(notif.id);
-        decrementUnread();
       } catch { /* best effort */ }
     }
 
