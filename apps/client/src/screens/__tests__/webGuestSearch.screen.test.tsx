@@ -77,6 +77,7 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
+  backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json([]));
   clearRouteCache();
   backend.onFunction('directions-google', (req) => {
     const { origin, destination } = req.body as { origin: { latitude: number; longitude: number }; destination: { latitude: number; longitude: number } };
@@ -187,6 +188,91 @@ describe('Expo Web home with two rides (TG-10)', () => {
     await waitFor(() => expect(useRideStore.getState().flowStep).toBe('searching'));
     const inserts = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
     expect(inserts.at(-1)?.body).toMatchObject({ service_type: 'moto_standard', requester_rides_along: false, passenger_phone: '+5350000100' });
+  }, 30000);
+
+  it('quotes and books the restored Moto Deportiva stop when switching to Moto (review v12, B1)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const selected = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Destino propio', {
+      service_type: 'moto_deportiva', requester_rides_along: true,
+    });
+    const other = ride('44444444-4444-4444-8444-444444444444', 'searching', 'Destino invitado', {
+      requester_rides_along: false,
+    });
+    const stop = { address: 'Parada Prado', latitude: 23.1395, longitude: -82.3601, sort_order: 1 };
+    const surcharge = 164;
+    backend.onPath('/rest/v1/service_type_configs', (req) => {
+      const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
+      return restRowsResponse(req, slug ? [{ ...CONFIG, slug, per_km_rate_cup: 0, per_minute_rate_cup: 0 }] : []);
+    });
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', (req) => {
+      expect(req.body).toEqual({ p_ride_id: selected.id });
+      return json([{ ...stop, id: 'stop-test', ride_id: selected.id }]);
+    });
+    backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(surcharge));
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true }));
+    backend.onPath('/rest/v1/rpc/create_ride_with_stops', (req) => {
+      const { p_ride } = req.body as { p_ride: object };
+      return json(ride('66666666-6666-4666-8666-666666666666', 'searching', selected.dropoff_address, {
+        ...p_ride, estimated_fare_cup: CONFIG.min_fare_cup + surcharge,
+      }));
+    });
+    useRideStore.setState({ activeRidesById: { [selected.id]: selected, [other.id]: other } });
+    useRideStore.getState().selectRide(selected.id);
+
+    await renderScreen(HomeScreen);
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    await press(await waitFor(() => getButton('Cambiar a Moto')));
+    const request = await waitFor(() => {
+      const button = getButton(REQUEST);
+      expect(button.textContent).toContain('1,414 CUP');
+      expect(isDisabled(button)).toBe(false);
+      return button;
+    });
+    expect(screenText()).toContain(stop.address);
+    const previews = () => backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/preview_stops_surcharge')
+      && (req.body as { p_service_type: string }).p_service_type === 'moto_standard');
+    expect(previews()).toHaveLength(1);
+    await press(request);
+    const created = await waitFor(() => {
+      const result = backend.requests.find((req) => req.path.startsWith('/rest/v1/rpc/create_ride_with_stops'));
+      expect(result).toBeDefined();
+      return result!;
+    });
+    expect(previews()).toHaveLength(2);
+    for (const preview of previews()) {
+      expect(preview.body).toMatchObject({ p_stops: [{ lat: stop.latitude, lng: stop.longitude }] });
+    }
+    expect(created.body).toMatchObject({
+      p_ride: { service_type: 'moto_standard', estimated_fare_cup: CONFIG.min_fare_cup },
+      p_waypoints: [{ address: stop.address, sort_order: stop.sort_order, location: 'POINT(-82.3601 23.1395)' }],
+    });
+    const waypointsRead = backend.requests.findIndex((req) => req.path.startsWith('/rest/v1/rpc/get_ride_waypoints_with_coords'));
+    const canceled = backend.requests.findIndex((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'));
+    expect(waypointsRead).toBeGreaterThanOrEqual(0);
+    expect(canceled).toBeGreaterThan(waypointsRead);
+    expect(useRideStore.getState().activeRidesById[other.id]).toBeDefined();
+  }, 30000);
+
+  it('keeps the Moto Deportiva searching if reading its stops fails (review v12, B1)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const selected = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Destino propio', {
+      service_type: 'moto_deportiva',
+    });
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json({ code: 'XX000', message: 'boom' }, { status: 500 }));
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true }));
+    useRideStore.getState().setActiveRide(selected);
+    useRideStore.getState().setFlowStep('searching');
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    try {
+      await renderScreen(HomeScreen);
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+      await press(await waitFor(() => getButton('Cambiar a Moto')));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith(tr('home.web_cancel_failed', { ns: 'rider' })));
+      expect(backend.requests.some((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'))).toBe(false);
+      expect(useRideStore.getState()).toMatchObject({ activeRide: { id: selected.id }, flowStep: 'searching' });
+    } finally {
+      alert.mockRestore();
+    }
   }, 30000);
 
   it('replaces the selected trip and preserves the paused form (review v9, B3)', async () => {

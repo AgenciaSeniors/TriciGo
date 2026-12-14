@@ -714,6 +714,56 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
     await waitFor(() => expect(Object.keys(useRideStore.getState().pendingReviewsById)).toEqual([own.id]), 15_000);
   }, 60_000);
 
+  it.each(['own', 'guest'])('keeps the %s ride selected after startup reads finish (review v12, B2)', async (target) => {
+    const own: Ride = {
+      ...ownRide(), status: 'accepted', requester_rides_along: true,
+      created_at: new Date(Date.now() - 60_000).toISOString(),
+    };
+    const guest: Ride = { ...ownRide(), id: GUEST_ID, requester_rides_along: false, dropoff_address: 'Destino invitado' };
+    const notified = target === 'own' ? own : guest;
+    let releaseSingle = () => {};
+    let releaseList = () => {};
+    const singleHeld = new Promise<void>((resolve) => { releaseSingle = resolve; });
+    const listHeld = new Promise<void>((resolve) => { releaseList = resolve; });
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', async (req) => {
+      if (req.path.includes('id=eq.' + notified.id)) return restRowsResponse(req, [notified]);
+      if (req.path.includes('limit=1')) {
+        await singleHeld;
+        return restRowsResponse(req, [guest]);
+      }
+      await listHeld;
+      return restRowsResponse(req, [guest, own]);
+    });
+    useAuthStore.setState({ isInitialized: true });
+    const launch = vi.mocked(Notifications.getLastNotificationResponseAsync).mockResolvedValueOnce({
+      notification: { request: { content: { data: { type: 'ride', ride_id: notified.id } } } },
+    } as never);
+    function App() {
+      useRideInit();
+      useNotificationSetup(RIDER.id);
+      return <HomeScreen />;
+    }
+    try {
+      await renderScreen(App);
+      await waitFor(() => expect(backend.requests.some((req) => req.path.includes('id=eq.' + notified.id))).toBe(true));
+      await flush();
+      await act(async () => { releaseSingle(); });
+      await flush();
+    } finally {
+      releaseSingle();
+      releaseList();
+      launch.mockReset();
+    }
+    await waitFor(() => expect(Object.keys(useRideStore.getState().activeRidesById).sort())
+      .toEqual([own.id, guest.id].sort()));
+    expect(useRideStore.getState()).toMatchObject({
+      guestRidesEnabled: false, trackingRideSlots: true,
+      selectedRideId: notified.id, activeRide: { id: notified.id, status: notified.status },
+      flowStep: target === 'own' ? 'active' : 'searching',
+    });
+  }, 60_000);
+
   // TG-10 review v3: a lost cancel answer with two rides, and the rides to rate across a restart.
   const reviewKey = '@tricigo/pending_ride_reviews/' + RIDER.id;
   const cancelCalls = () => backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'));

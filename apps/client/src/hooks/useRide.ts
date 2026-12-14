@@ -15,6 +15,7 @@ import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
+import { clearOwnRideNotificationTarget, getOwnRideNotificationTarget } from '@/hooks/useNotifications';
 import { muteCancelAnnouncementFor, takeMutedCancelAnnouncement } from '@/hooks/rideStatusEffects';
 import { ACTIVE_RIDE_LOOKUP_MS, hasSavedRideReviews, startGuestRideWatcher, startRideWatcher } from '@/hooks/rideWatcher';
 import { isNetworkError, walletCoversFare } from '@tricigo/utils';
@@ -69,14 +70,28 @@ export function useRideInit() {
         trackingRideSlots: true,
         selectedRideId: state.activeRide?.customer_id === userId ? state.activeRide.id : null,
       }));
+      const target = getOwnRideNotificationTarget(userId);
+      if (target) {
+        clearOwnRideNotificationTarget(target);
+        const state = useRideStore.getState();
+        const ride = state.activeRide?.id === target.id ? state.activeRide : state.activeRidesById[target.id] ?? target;
+        state.replaceActiveRides({ ...state.activeRidesById, [ride.id]: ride });
+        state.selectRide(ride.id);
+      }
       stopWatcher = startGuestRideWatcher(userId);
     };
     const discover = async () => {
       if (stopped || reading || trackingSlots || AppState.currentState === 'background') return;
       reading = true;
+      const target = getOwnRideNotificationTarget(userId);
       try {
         const rides = await rideService.getActiveRides(userId);
+        if (stopped || trackingSlots) return;
         if (rides.some((ride) => ride.requester_rides_along === false)) followSlots();
+        else if (target
+          && (useRideStore.getState().activeRide?.id === target.id || !rides.some((ride) => ride.id === target.id))) {
+          clearOwnRideNotificationTarget(target);
+        }
       } catch {
         // Leave the pinned ride running and retry discovery on the next poll.
       } finally {
@@ -84,7 +99,13 @@ export function useRideInit() {
       }
     };
     const unsubscribe = useRideStore.subscribe((state) => {
-      if (needsSlots(state)) followSlots();
+      if (trackingSlots || !needsSlots(state)) return;
+      if (!getOwnRideNotificationTarget(userId)) {
+        followSlots();
+        return;
+      }
+      // The single-ride watcher can still be setting the restored ride's flow step.
+      queueMicrotask(() => { if (needsSlots(useRideStore.getState())) followSlots(); });
     });
     // A notification tap can select a guest ride before this runs (B2): start with both rides then.
     if (needsSlots(useRideStore.getState())) followSlots();
@@ -103,6 +124,10 @@ export function useRideInit() {
       clearInterval(timer);
       foreground.remove();
       unsubscribe();
+      if (useAuthStore.getState().user?.id !== userId) {
+        const target = getOwnRideNotificationTarget(userId);
+        if (target) clearOwnRideNotificationTarget(target);
+      }
       useRideStore.setState({ trackingRideSlots: false });
     };
   }, [isInitialized, userId]);

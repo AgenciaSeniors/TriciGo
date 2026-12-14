@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { getGuestRidesEnabled, notificationService, rideService } from '@tricigo/api';
+import type { Ride } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import {
@@ -12,6 +13,7 @@ import {
   pushTokenRetryDelayMs,
   PUSH_TOKEN_MAX_ATTEMPTS,
   isSilentPush,
+  isLiveActiveRide,
 } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 import { Platform, AppState } from 'react-native';
@@ -178,6 +180,17 @@ Notifications.setNotificationHandler({
 
 let rideNavigationRequest = 0;
 
+// Keep the tap separate from the ride restored by the single-ride watcher.
+let pendingOwnRideNotification: Ride | null = null;
+
+export function getOwnRideNotificationTarget(userId: string): Ride | null {
+  return pendingOwnRideNotification?.customer_id === userId ? pendingOwnRideNotification : null;
+}
+
+export function clearOwnRideNotificationTarget(ride: Ride) {
+  if (pendingOwnRideNotification === ride) pendingOwnRideNotification = null;
+}
+
 /** The rating of a completed ride with one ride followed, as `checkActive` restores it after a restart. */
 async function openSingleRideReview(rideId: string, userId: string, request: number) {
   const detail = await rideService.getRideWithDriver(rideId).catch(() => null);
@@ -200,6 +213,7 @@ async function openSingleRideReview(rideId: string, userId: string, request: num
 
 async function selectNotificationRide(rideId: string) {
   const request = ++rideNavigationRequest;
+  pendingOwnRideNotification = null;
   const userId = useAuthStore.getState().user?.id;
   if (!userId) return;
   // The ride first, whatever the switch says: off only stops new guest bookings, and a cold start from the
@@ -209,17 +223,21 @@ async function selectNotificationRide(rideId: string) {
     || request !== rideNavigationRequest) return;
   const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
   if (!guestRidesEnabled && !trackingRideSlots && ride.requester_rides_along !== false) {
-    // A ride the rider rides in, with one ride followed: that watcher shows it, unless the switch is on
-    // and the store has not read it yet. A guest ride goes on: selecting it starts both (useRideInit).
+    // The switch may be on before the store has read it. A guest ride skips
+    // this check because selecting it starts the plural watcher (useRideInit).
     const switchOn = await getGuestRidesEnabled();
     if (useAuthStore.getState().user?.id !== userId || request !== rideNavigationRequest) return;
     if (!switchOn) {
-      // The watcher shows an active ride, not one that ended before it saw it: a completed ride
-      // opens its rating the way the one-ride restore does (TG-10 review v8, B1).
-      if (ride.status === 'completed') await openSingleRideReview(ride.id, userId, request);
-      return;
-    }
-    useRideStore.setState({ guestRidesEnabled: true });
+      if (ride.status === 'completed') {
+        await openSingleRideReview(ride.id, userId, request);
+        return;
+      }
+      if (ride.status === 'canceled' || ride.status === 'disputed' || !isLiveActiveRide(ride, Date.now())) return;
+      if (!useRideStore.getState().trackingRideSlots) {
+        pendingOwnRideNotification = ride;
+        return;
+      }
+    } else useRideStore.setState({ guestRidesEnabled: true });
   }
   const state = useRideStore.getState();
   if (ride.status === 'completed') {

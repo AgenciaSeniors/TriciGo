@@ -76,7 +76,7 @@ import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useDestinationPredictions } from '@/hooks/useDestinationPredictions';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 import { SplitInviteCard } from '@/components/SplitInviteCard';
-import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount } from '@tricigo/types';
+import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount, Waypoint } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
@@ -758,6 +758,11 @@ function WebHomeScreen() {
 
   const [allEstimates, setAllEstimates] = useState<Record<string, any>>({});
   const [estimateLoading, setEstimateLoading] = useState(false);
+  const estimateGeneration = useRef(0);
+  const [fallbackStops, setFallbackStops] = useState<Waypoint[]>([]);
+  const fallbackStopPoints = useMemo(() => fallbackStops.length > 0
+    ? fallbackStops.map(({ location }) => ({ lat: location.latitude, lng: location.longitude }))
+    : undefined, [fallbackStops]);
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
 
   // Route
@@ -824,9 +829,9 @@ function WebHomeScreen() {
   // charged amount is recomputed server-side from the ride's dropoff, so
   // nothing here is sent with createRide.
   const [partnerDiscount, setPartnerDiscount] = useState<PartnerDiscount | null>(null);
+  const discountableFare = discountBaseCup(selectedEstimate);
   useEffect(() => {
-    const fare = selectedEstimate?.estimated_fare_cup ?? 0;
-    if (!dropoff || fare <= 0) { setPartnerDiscount(null); return; }
+    if (!dropoff || discountableFare <= 0) { setPartnerDiscount(null); return; }
     let cancelled = false;
     // The service degrades to { found: false } on any error, so a missing or
     // not-yet-applied RPC costs the passenger a discount label, never the page.
@@ -834,14 +839,14 @@ function WebHomeScreen() {
       .getDiscountForDropoff(
         dropoff.latitude,
         dropoff.longitude,
-        fare,
+        discountableFare,
         // A delivery gets no partner discount (00564); previewing one would
         // bill more than was shown.
         serviceType === 'mensajeria' ? 'cargo' : 'passenger',
       )
       .then((d) => { if (!cancelled) setPartnerDiscount(d.found ? d : null); });
     return () => { cancelled = true; };
-  }, [dropoff, selectedEstimate?.estimated_fare_cup, serviceType]);
+  }, [dropoff, discountableFare, serviceType]);
 
   // Promo and partner do NOT stack — the larger wins, exactly as the server
   // trigger resolves it, so the price on screen is the price charged.
@@ -945,6 +950,7 @@ function WebHomeScreen() {
   // Auto-fetch estimates when both locations set
   const handleEstimateAll = useCallback(async () => {
     if (!pickup || !dropoff || estimateLoading) return;
+    const generation = estimateGeneration.current;
     setEstimateLoading(true);
     setAllEstimates({});
     const serviceTypes: ServiceTypeSlug[] = ['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort'];
@@ -959,6 +965,7 @@ function WebHomeScreen() {
             dropoff_lat: dropoff.latitude,
             dropoff_lng: dropoff.longitude,
             service_type: st,
+            waypoints: fallbackStopPoints,
           }),
         ),
       );
@@ -971,17 +978,17 @@ function WebHomeScreen() {
         if (!r) { estimates[st] = null; return; }
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
       });
-      setAllEstimates(estimates);
+      if (estimateGeneration.current === generation) setAllEstimates(estimates);
     } catch { /* silent */ } finally {
       setEstimateLoading(false);
     }
-  }, [pickup, dropoff, estimateLoading]);
+  }, [pickup, dropoff, estimateLoading, fallbackStopPoints]);
 
   useEffect(() => {
     if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) {
-      handleEstimateAll();
+      void handleEstimateAll();
     }
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude]);
+  }, [pickup, dropoff, allEstimates, estimateLoading, handleEstimateAll]);
 
   // Moto Deportiva: leave the selection when it stops being requestable, and
   // re-estimate when it becomes requestable so its price appears.
@@ -997,10 +1004,6 @@ function WebHomeScreen() {
     if (!prevMotoRequestableRef.current && motoCard.requestable && pickup && dropoff) setAllEstimates({});
     prevMotoRequestableRef.current = motoCard.requestable;
   }, [motoCard.requestable]);
-  useEffect(() => {
-    if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) handleEstimateAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allEstimates]);
   const onNotifyMotoDeportiva = async () => {
     try { await setMotoWaitlist(true); } catch { /* best effort */ }
   };
@@ -1015,7 +1018,7 @@ function WebHomeScreen() {
       const result = await rideService.validatePromoCode({
         code,
         userId: user?.id || '',
-        fareAmount: selectedEstimate.estimated_fare_cup,
+        fareAmount: discountableFare,
       });
       if (result.valid && result.promotion) {
         setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount });
@@ -1054,6 +1057,7 @@ function WebHomeScreen() {
   useEffect(() => {
     setGuest(null);
     setFallbackGuestRequired(false);
+    setFallbackStops([]);
     bookedRoutesRef.current = {};
     pausedWebBookingRef.current = null;
     restoredPromoRef.current = null;
@@ -1107,6 +1111,7 @@ function WebHomeScreen() {
           pickup_lng: pickup.longitude,
           dropoff_lat: dropoff.latitude,
           dropoff_lng: dropoff.longitude,
+          waypoints: fallbackStopPoints,
         });
         setAllEstimates((prev) => ({ ...prev, [activeSlug]: reEstimated }));
         freshEstimate = estimateForRideMode(reEstimated, serviceType === 'mensajeria') ?? reEstimated;
@@ -1150,6 +1155,13 @@ function WebHomeScreen() {
         estimated_fare_cup: freshEstimate.estimated_fare_cup,
         estimated_distance_m: freshEstimate.estimated_distance_m,
         estimated_duration_s: freshEstimate.estimated_duration_s,
+        stops_surcharge_cup: freshEstimate.stops_surcharge_cup,
+        waypoints: fallbackStops.length > 0 ? fallbackStops.map((stop, index) => ({
+          sort_order: index + 1,
+          latitude: stop.location.latitude,
+          longitude: stop.location.longitude,
+          address: stop.address,
+        })) : undefined,
         // BUG-fare-audit B1/L2: pasar el breakdown del estimate snapshot
         // (mismo patrón que useRide.confirmRide). createRide lo persiste
         // en `ride_pricing_snapshots` y el RPC lo lee al cobrar.
@@ -1186,7 +1198,14 @@ function WebHomeScreen() {
       pausedWebBookingRef.current = null;
       if (restorePausedBooking) restorePausedBooking();
       else {
-        if (guestRidesEnabled || useRideStore.getState().trackingRideSlots) useRideStore.setState({ bookingStep: null });
+        if (guestRidesEnabled || useRideStore.getState().trackingRideSlots) {
+          useRideStore.setState({ bookingStep: null });
+          if (fallbackStops.length > 0) {
+            estimateGeneration.current += 1;
+            setFallbackStops([]);
+            setAllEstimates({});
+          }
+        }
         if (guestRidesEnabled || fallbackGuestRequired) setGuest(null);
       }
       setFallbackGuestRequired(false);
@@ -1263,6 +1282,8 @@ function WebHomeScreen() {
   };
 
   const handleReset = () => {
+    estimateGeneration.current += 1;
+    setFallbackStops([]);
     setPickup(null);
     setDropoff(null);
     setPickupAddress('');
@@ -1333,6 +1354,16 @@ function WebHomeScreen() {
     const displayed = displayedRide;
     const rideId = displayed?.id;
     const booked = rideId ? bookedRoutesRef.current[rideId] : undefined;
+    let stops: Waypoint[] = [];
+    try {
+      if (displayed) stops = await rideService.getRideWaypoints(displayed.id);
+    } catch {
+      window.alert(t('home.web_cancel_failed', {
+        defaultValue: 'No se pudo cancelar el viaje. Verifica tu conexión e intenta de nuevo.',
+      }));
+      return;
+    }
+    if (useAuthStore.getState().user?.id !== user?.id) return;
     try {
       if (displayed) await rideService.cancelRide(displayed.id, user?.id, 'moto_deportiva_fallback', {
         status: displayed.status, driver_id: displayed.driver_id,
@@ -1373,6 +1404,8 @@ function WebHomeScreen() {
       if ((store.bookingStep || (!requestSuccess && (pickup || dropoff))) && !pausedWebBookingRef.current) {
         if (!store.bookingStep) useRideStore.setState({ bookingStep: 'selecting' });
         pausedWebBookingRef.current = () => {
+          estimateGeneration.current += 1;
+          setFallbackStops([]);
           setPickup(pickup); setDropoff(dropoff);
           setPickupAddress(pickupAddress); setDropoffAddress(dropoffAddress);
           setRouteCoords(routeCoords); setRouteInfo(routeInfo); setSelectionStep(selectionStep);
@@ -1391,6 +1424,7 @@ function WebHomeScreen() {
       setSelectionStep('done');
       const forGuest = displayed.requester_rides_along === false;
       setFallbackGuestRequired(forGuest);
+      setFallbackStops([...stops].sort((a, b) => a.sort_order - b.sort_order));
       setGuest(forGuest ? booked?.guest ?? { name: '', phone: '' } : null);
       setPaymentMethod(displayed.payment_method === 'tricicoin' ? 'tricicoin' : 'cash');
       setIsScheduled(false); setScheduleDate('');
@@ -1405,6 +1439,8 @@ function WebHomeScreen() {
     } else store.resetAll();
     setRequestSuccess(false);
     setServiceType('moto_standard');
+    // A quote for the form that was just replaced cannot price the fallback.
+    estimateGeneration.current += 1;
     setAllEstimates({});
     setError(null);
   };
@@ -1587,6 +1623,12 @@ function WebHomeScreen() {
                   <Ionicons name="swap-vertical" size={18} color={c.textMuted} />
                 </Pressable>
               </div>
+
+              {fallbackStops.map((stop, index) => (
+                <div key={stop.id} style={{ fontSize: 13, color: c.textMuted, paddingLeft: 12 }}>
+                  {t('ride.stop_n', { n: index + 1, defaultValue: 'Parada {{n}}' })}{' · '}{shownAddress(stop.address)}
+                </div>
+              ))}
 
               <div style={{ position: 'relative', zIndex: 20 }}>
                 <WebAddressInput
