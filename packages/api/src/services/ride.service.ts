@@ -272,7 +272,7 @@ function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
 // an older answer arriving late never puts back a rider a newer read was refused (or replaces a
 // newer one). Another account signing in without a sign-out is told apart by the tickets too: its
 // answer takes the riders over only when its read started after the owner's newest answer applied,
-// and its own earlier answers keep their order through the change (TG-96 review v4, R1).
+// and every account's earlier answers keep their order through the changes (TG-96 reviews v4 and v5).
 
 /** What identifies the rider of a ride on the driver's screens. */
 export interface KnownRider {
@@ -329,14 +329,14 @@ function rememberRider(
   if (_knownRidersOwner !== ownerId) {
     // Another account, without a sign-out. Asked before the owner's newest answer: that account was
     // replaced since, so the answer is late. Otherwise it takes over: the previous account's riders
-    // and answers go, and this account's answers stay, a refusal it got before this rider included.
+    // go. Every account's answers stay: they only order reads of that same account and ride, so a
+    // refusal still holds through any number of changes in between (TG-96 review v5, R1).
     if (_knownRidersOwner !== null && ticket < _knownRidersOwnerTicket) return;
     _knownRiders.clear();
     _knownRidersOwner = ownerId;
     _knownRidersOwnerTicket = ticket;
-    for (const [key, answered] of [..._knownRiderAnswered]) {
-      if (!key.startsWith(ownerId + ':')) _knownRiderAnswered.delete(key);
-      else _knownRidersOwnerTicket = Math.max(_knownRidersOwnerTicket, answered);
+    for (const [key, answered] of _knownRiderAnswered) {
+      if (key.startsWith(ownerId + ':')) _knownRidersOwnerTicket = Math.max(_knownRidersOwnerTicket, answered);
     }
   }
   // A newer read of this ride already answered (perhaps that this account cannot see it).

@@ -3088,6 +3088,52 @@ describe('rideService.getRideWithRider — the riders it remembers belong to one
     expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
   });
 
+  /**
+   * Like readWithProfileOnHold, but its contact call is queued only when the profile is answered, so
+   * two reads on hold at once each wait on their own profile.
+   */
+  function heldProfileRead() {
+    let answer!: (value: { data: unknown; error: null }) => void;
+    const profile = createMockQueryChain();
+    profile.maybeSingle = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: accepted(), error: null }));
+    mockRpc.mockReturnValueOnce(profile);
+    const pending = rideService.getRideWithRider(rideId);
+    return {
+      pending,
+      profile,
+      answer: (value: unknown) => {
+        mockRpc.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+        answer({ data: value, error: null });
+      },
+    };
+  }
+
+  it("a refusal holds through a third account's late answer in between (review v5, R1)", async () => {
+    const ACCOUNT_C = '00000000-0000-4000-8000-000000000013';
+    signedInAs(ACCOUNT_A);
+    serverAnswers(accepted(), RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    signedInAs(ACCOUNT_C);
+    const ofC = heldProfileRead();
+    await vi.waitFor(() => expect(ofC.profile.maybeSingle).toHaveBeenCalled());
+    signedInAs(ACCOUNT_B);
+    const olderOfB = heldProfileRead();
+    await vi.waitFor(() => expect(olderOfB.profile.maybeSingle).toHaveBeenCalled());
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    expect(await rideService.getRideWithRider(rideId)).toBeNull();
+
+    signedInAs(ACCOUNT_C);
+    ofC.answer({ ...RIDER_A, rider_name: 'Synthetic rider C' });
+    await ofC.pending;
+    expect(rideService.getKnownRider(rideId, ACCOUNT_C)?.rider_name).toBe('Synthetic rider C');
+    signedInAs(ACCOUNT_B);
+    olderOfB.answer({ ...RIDER_A, rider_name: 'Synthetic revoked B' });
+    await olderOfB.pending;
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)).toBeNull();
+  });
+
   it('without a session nothing is remembered', async () => {
     signedInAs(null);
     serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
