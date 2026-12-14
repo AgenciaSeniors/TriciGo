@@ -90,6 +90,19 @@ const pendingBookings = new Map<string, {
   waypointIds: string[];
 }>();
 
+/** A stable text of a parsed booking draft: the same fields and values give the same text, in any key order. */
+function bookingDraftText(value: unknown): string {
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
+  if (Array.isArray(value)) return '[' + value.map(bookingDraftText).join(',') + ']';
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, field]) => field !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return '{' + entries.map(([key, field]) => JSON.stringify(key) + ':' + bookingDraftText(field)).join(',') + '}';
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
 function newBookingId(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (digit) => {
@@ -1009,9 +1022,20 @@ export const rideService = {
     const guest = validParams.requester_rides_along === false;
     const recoveryKey = guest || (options?.recoverResponse && validParams.ride_mode !== 'cargo' && !validParams.scheduled_at)
       ? user.id + '/' + (guest ? 'guest' : 'standard') : null;
-    const previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
+    let previous = recoveryKey ? pendingBookings.get(recoveryKey) : undefined;
     const recovered = previous ? await this.getRideById(previous.id, user.id) : null;
-    // Resume with the original quote and stops if a request in this slot was interrupted.
+    // A retry of the same confirmation resumes the interrupted request with its quote and
+    // stops. A draft changed since (destination, contact, payment, price) never takes the
+    // earlier one's place (TG-10 review v4, B1).
+    const draftChanged = !!previous && bookingDraftText(previous.params) !== bookingDraftText(validParams);
+    if (recoveryKey && previous && draftChanged && !recovered) {
+      // Nothing of the earlier request is saved: book the new draft. If that request still
+      // commits, the one-active-ride-per-slot index refuses this one (CUSTOMER_HAS_ACTIVE_RIDE).
+      if (pendingBookings.get(recoveryKey) === previous) pendingBookings.delete(recoveryKey);
+      previous = undefined;
+    }
+    // The earlier request is saved: it is finished as it was, and the rider is told (below).
+    const earlierBookingKept = draftChanged && !!recovered;
     if (previous) validParams = previous.params;
     const booking = recoveryKey ? previous ?? {
       id: newBookingId(),
@@ -1473,6 +1497,9 @@ export const rideService = {
     });
 
     if (recoveryKey && pendingBookings.get(recoveryKey) === booking) pendingBookings.delete(recoveryKey);
+    // The earlier request was saved, and is now whole, but it is not the draft just
+    // confirmed: the screens open the active ride and say so (TG-10 review v4, B1).
+    if (earlierBookingKept) throw new AppError('customer_has_active_ride', 'CUSTOMER_HAS_ACTIVE_RIDE', 409);
     return bookedRide;
   },
 

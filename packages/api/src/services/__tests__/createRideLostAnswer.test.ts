@@ -30,6 +30,8 @@ const server = {
   hasRedispatchColumn: true,
   /** Requests whose answer is lost after the server committed them. */
   loseAnswerOf: new Set<string>(),
+  /** Requests the network refuses before the server saves anything. */
+  refuse: new Set<string>(),
   requests: [] as string[],
 };
 
@@ -111,6 +113,7 @@ const fakeSupabase = {
                 const request = `insert:${table}`;
                 server.requests.push(request);
                 if (table === 'rides') {
+                  if (server.refuse.has(request)) return LOST;
                   const candidate = row as Row;
                   if ([...server.rides.values()].some((ride) => ride.customer_id === candidate.customer_id
                     && ride.requester_rides_along === false && candidate.requester_rides_along === false)) {
@@ -150,6 +153,7 @@ const fakeSupabase = {
       if (!server.hasStopsFunction) {
         return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.create_ride_with_stops' }, status: 404 };
       }
+      if (server.refuse.has(request)) return LOST;
       const candidate = args.p_ride as Row;
       if (candidate.id && server.rides.has(candidate.id as string)) {
         return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "rides_pkey"' } };
@@ -215,6 +219,7 @@ beforeEach(() => {
   server.stops.clear();
   server.offers.clear();
   server.loseAnswerOf.clear();
+  server.refuse.clear();
   server.requests = [];
   server.hasAtomicFunction = true;
   server.hasStopsFunction = true;
@@ -441,5 +446,67 @@ describe('a ride with stops when an answer is lost (00773, TG-10 cross-review B1
     expect(heldRides()).toEqual([{ fare: 2500, stops: 1 }]);
     const [rideId] = [...server.rides.keys()];
     expect(await restarted.getRideById(rideId!, 'user-1')).toMatchObject({ estimated_fare_cup: 2500 });
+  });
+});
+
+// Cross-review of PR #1502 v4, B1: the interrupted request was found by account and slot
+// alone, so after a request refused before anything was saved, the next confirmation took the
+// earlier draft's place: the rider confirmed a new destination and the ride went to the old one.
+describe('a draft changed after an interrupted request (TG-10 review v4, B1)', () => {
+  const { delivery_details: _details, ...base } = DELIVERY;
+  const GUEST = {
+    ...base, ride_mode: 'passenger' as const, requester_rides_along: false,
+    passenger_name: 'Mara Prueba', passenger_phone: '+5350000100',
+    dropoff_address: 'Old destination', dropoff_longitude: -82.3964,
+  };
+  const NEW_DESTINATION = { dropoff_address: 'New destination', dropoff_longitude: -82.42 };
+  const STOP = {
+    estimated_fare_cup: 2500, stops_surcharge_cup: 500,
+    waypoints: [{ sort_order: 0, latitude: 23.137, longitude: -82.37, address: 'Parada' }],
+  };
+
+  let svc: typeof rideService;
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ rideService: svc } = await import('../ride.service'));
+  });
+
+  function heldDestinations() {
+    return [...server.rides.values()].map((ride) => ({ to: ride.dropoff_address, stops: (server.stops.get(ride.id as string) ?? []).length }));
+  }
+
+  it.each([
+    ['without stops', {}, 'insert:rides', 0],
+    ['with a stop', STOP, 'rpc:create_ride_with_stops', 1],
+  ] as const)('a request refused before anything is saved, then a new destination: the ride goes there (%s)', async (_case, extra, request, stops) => {
+    server.refuse.add(request);
+    await expect(svc.createRide({ ...GUEST, ...extra })).rejects.toThrow();
+    expect(server.rides.size).toBe(0);
+    server.refuse.clear();
+
+    const ride = await svc.createRide({ ...GUEST, ...extra, ...NEW_DESTINATION });
+    expect(ride.dropoff_address).toBe('New destination');
+    expect(heldDestinations()).toEqual([{ to: 'New destination', stops }]);
+  });
+
+  it('the same confirmation after a refused request books it once, as confirmed', async () => {
+    server.refuse.add('insert:rides');
+    await expect(svc.createRide(GUEST)).rejects.toThrow();
+    server.refuse.clear();
+
+    const ride = await svc.createRide(GUEST);
+    expect(ride.dropoff_address).toBe('Old destination');
+    expect(heldDestinations()).toEqual([{ to: 'Old destination', stops: 0 }]);
+  });
+
+  it('an earlier request that was saved: a new destination is told a ride is active, never booked as the old ride', async () => {
+    server.loseAnswerOf.add('rpc:create_ride_with_stops');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide({ ...GUEST, ...STOP })).rejects.toThrow();
+    server.loseAnswerOf.clear();
+
+    await expect(svc.createRide({ ...GUEST, ...STOP, ...NEW_DESTINATION })).rejects.toMatchObject({ code: 'CUSTOMER_HAS_ACTIVE_RIDE' });
+    // The earlier booking stays whole, and nothing went to the new destination behind the rider's back.
+    expect(heldDestinations()).toEqual([{ to: 'Old destination', stops: 1 }]);
   });
 });
