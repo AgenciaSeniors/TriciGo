@@ -99,7 +99,7 @@ test('--head must be the checked-out commit, because the runners run from the wo
 // 00743 waits for another session to hold a lock before its L checks, and would stop with exit 2.
 // 00732 also checks its scaffold's two body hashes before it can run tests.sql.
 // 00731 must refuse N1's late trigger to reach its CRLF checks; remember that setup for the next
-// migration call. 00734 and 00741 record a tests.sql error in rehearsal._t_fail, so retain just
+// migration call (matched without a slash: on Windows the path reaches bash with backslashes). 00734 and 00741 record a tests.sql error in rehearsal._t_fail, so retain just
 // those failure labels for the final read (their other negative checks are outside this fake).
 const fake = mkdtempSync(join(tmpdir(), 'fake-psql-'));
 after(() => rmSync(fake, { recursive: true, force: true }));
@@ -115,7 +115,7 @@ for a in "$@"; do
     *"SELECT string_agg(md5(prosrc), ',' ORDER BY proname)"*)
       echo 'd20d12828bc22e58cadc2445f6cc5af6,3e0f20ffb58b3a944e45754dfbbf54c5' ;;
     *"CREATE TRIGGER zzz_late"*) touch "$FAKE_LATE_TRIGGER" ;;
-    */00731_*.sql)
+    *00731_*.sql)
       if [ -f "$FAKE_LATE_TRIGGER" ]; then rm -f "$FAKE_LATE_TRIGGER"; exit 3; fi ;;
     *"INSERT INTO rehearsal._t_fail VALUES ("*"N2 tests.sql runs on the CRLF copy"*)
       echo 'N2 tests.sql runs on the CRLF copy' >> "$FAKE_FAILURES" ;;

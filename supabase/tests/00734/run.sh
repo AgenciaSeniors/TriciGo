@@ -79,7 +79,7 @@ if [ "$MIG" != none ]; then
   fresh
   CRLF="$(mktemp)"
   sed 's/$/\r/' "$MIG" > "$CRLF"
-  if ! grep -q $'\r' "$CRLF"; then
+  if ! grep -qU $'\r' "$CRLF"; then
     db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy could not be made', NULL)" >/dev/null
   elif ! neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$CRLF" >/dev/null 2>&1; then
     db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 a CRLF copy applies', NULL)" >/dev/null
