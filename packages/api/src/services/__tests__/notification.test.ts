@@ -749,6 +749,53 @@ describe('notificationService', () => {
     });
   });
 
+  describe('getUnreadSnapshot', () => {
+    function unreadQuery(result: { data: unknown; count: number | null; error: unknown }) {
+      const limit = vi.fn().mockResolvedValue(result);
+      const order = vi.fn().mockReturnValue({ limit });
+      const eqRead = vi.fn().mockReturnValue({ order });
+      const eqUser = vi.fn().mockReturnValue({ eq: eqRead });
+      const select = vi.fn().mockReturnValue({ eq: eqUser });
+      mockFrom.mockReturnValueOnce({ select });
+      return { select, eqUser, eqRead, order, limit };
+    }
+
+    it('brings the total and the ids of the newest unread notifications in one request', async () => {
+      const query = unreadQuery({
+        data: [{ id: 'n3', created_at: '2026-12-13T12:05:00+00:00' }, { id: 'n2', created_at: '2026-12-13T12:00:00+00:00' }],
+        count: 7,
+        error: null,
+      });
+
+      const snapshot = await notificationService.getUnreadSnapshot('user-1');
+
+      expect(mockFrom).toHaveBeenCalledWith('notifications');
+      expect(query.select).toHaveBeenCalledWith('id,created_at', { count: 'exact' });
+      expect(query.eqUser).toHaveBeenCalledWith('user_id', 'user-1');
+      expect(query.eqRead).toHaveBeenCalledWith('read', false);
+      expect(query.order).toHaveBeenCalledWith('created_at', { ascending: false });
+      expect(query.limit).toHaveBeenCalledWith(50);
+      // More unread than ids: the ones up to the oldest id brought are in the total (review v6, R1).
+      expect(snapshot).toEqual({ count: 7, ids: ['n3', 'n2'], countedBefore: '2026-12-13T12:00:00+00:00' });
+    });
+
+    it('has no time edge when the ids are all the unread ones', async () => {
+      unreadQuery({ data: [{ id: 'n2', created_at: '2026-12-13T12:00:00+00:00' }], count: 1, error: null });
+      expect(await notificationService.getUnreadSnapshot('user-1'))
+        .toEqual({ count: 1, ids: ['n2'], countedBefore: null });
+    });
+
+    it('reads no rows and no count as nothing unread', async () => {
+      unreadQuery({ data: null, count: null, error: null });
+      expect(await notificationService.getUnreadSnapshot('user-1')).toEqual({ count: 0, ids: [], countedBefore: null });
+    });
+
+    it('throws the error', async () => {
+      unreadQuery({ data: null, count: null, error: { message: 'Count unavailable' } });
+      await expect(notificationService.getUnreadSnapshot('user-1')).rejects.toEqual({ message: 'Count unavailable' });
+    });
+  });
+
   describe('markAsRead', () => {
     it('updates notification to read=true', async () => {
       const mockUpdateEq = vi.fn().mockResolvedValue({ error: null });

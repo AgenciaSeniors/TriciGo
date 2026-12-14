@@ -11,7 +11,7 @@ import { notificationService } from '@tricigo/api';
 import { colors } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/stores/auth.store';
-import { useNotificationStore } from '@/stores/notification.store';
+import { startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
@@ -96,7 +96,7 @@ export default function NotificationsScreen() {
   const { t } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
   const {
-    notifications, isLoading, setNotifications, appendNotifications,
+    notifications, unreadCount, isLoading, setNotifications, appendNotifications,
     markRead, markAllRead, setLoading, setUnreadCount, decrementUnread,
   } = useNotificationStore();
 
@@ -107,6 +107,11 @@ export default function NotificationsScreen() {
   const fetchNotifications = useCallback(async (reset = false) => {
     if (!user?.id) return;
     setLoading(true);
+    // The badge is optional: a failed or slow count must not hide a received page.
+    const request = startUnreadCountRequest();
+    void notificationService.getUnreadSnapshot(user.id)
+      .then((snapshot) => setUnreadCount(snapshot.count, request, snapshot))
+      .catch((err) => console.warn('Error fetching unread count:', err));
     try {
       const offset = reset ? 0 : notifications.length;
       const data = await notificationService.getInboxNotifications(user.id, {
@@ -139,10 +144,6 @@ export default function NotificationsScreen() {
   const handleRefresh = async () => {
     setRefreshing(true);
     await fetchNotifications(true);
-    if (user?.id) {
-      const count = await notificationService.getUnreadCount(user.id);
-      setUnreadCount(count);
-    }
     setRefreshing(false);
   };
 
@@ -231,7 +232,11 @@ export default function NotificationsScreen() {
     return groups;
   }, [notifications, t]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  // The bell and this badge use the account total, not just the loaded page.
+  const remainingUnread = Math.max(0, unreadCount - notifications.filter((n) => !n.read).length);
+  // A failed count leaves the total at zero: an unread notification on the page still offers the
+  // action (review v5, R2).
+  const hasUnread = unreadCount > 0 || notifications.some((n) => !n.read);
 
   const renderItem = ({ item }: { item: GroupedNotification }) => {
     if (item.type === 'header') {
@@ -319,7 +324,7 @@ export default function NotificationsScreen() {
         title={t('notifications.title')}
         onBack={() => router.back()}
         rightAction={
-          unreadCount > 0 ? (
+          hasUnread ? (
             <Pressable onPress={handleMarkAllRead} className="px-2" hitSlop={8}>
               <Text variant="caption" style={{ color: colors.brand.orange }} className="font-semibold">
                 {t('notifications.mark_all_read')}
@@ -365,27 +370,33 @@ export default function NotificationsScreen() {
         })}
       </View>
 
-      {notifications.length === 0 && !isLoading ? (
-        <EmptyState
-          icon="notifications-off-outline"
-          title={t('notifications.empty')}
-          description={t('notifications.empty_desc')}
-        />
-      ) : (
-        <FlatList
-          data={groupedData}
-          keyExtractor={(item, index) =>
-            item.type === 'header' ? `header-${index}` : `notif-${item.data.id}`
-          }
-          renderItem={renderItem}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />
-          }
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.3}
-          contentContainerStyle={{ paddingBottom: 40 }}
-        />
+      {!isLoading && remainingUnread > 0 && (
+        <Text variant="caption" color="secondary" className="px-4 pb-3">
+          {t('notifications.more_unread', { count: remainingUnread })}
+        </Text>
       )}
+
+      <FlatList
+        data={groupedData}
+        keyExtractor={(item, index) =>
+          item.type === 'header' ? `header-${index}` : `notif-${item.data.id}`
+        }
+        renderItem={renderItem}
+        ListEmptyComponent={!isLoading ? (
+          <EmptyState
+            icon="notifications-off-outline"
+            title={t('notifications.empty')}
+            description={t('notifications.empty_desc')}
+          />
+        ) : null}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />
+        }
+        alwaysBounceVertical
+        onEndReached={handleLoadMore}
+        onEndReachedThreshold={0.3}
+        contentContainerStyle={{ paddingBottom: 40, flexGrow: 1 }}
+      />
     </Screen>
   );
 }

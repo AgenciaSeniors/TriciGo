@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import React, { useState } from 'react';
 import { View, Pressable, Linking, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -142,7 +143,7 @@ export default function SupportScreen() {
           {/* App info */}
           <View className="mt-8 items-center">
             <Text variant="caption" color="tertiary">
-              TriciGo v1.0.0
+              {t('profile.version', { version: Constants.expoConfig?.version ?? '—' })}
             </Text>
             <Text variant="caption" color="tertiary" className="mt-1">
               {t('support.available', { defaultValue: 'Disponible 24/7' })}

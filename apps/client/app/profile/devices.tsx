@@ -229,7 +229,7 @@ export default function DevicesScreen() {
                       </Text>
                       {isCurrent && (
                         <StatusBadge
-                          label={t('devices.this_device', { defaultValue: 'Este dispositivo' })}
+                          label={t('devices.this_device_active', { defaultValue: 'Este dispositivo · Activo ahora' })}
                           variant="success"
                         />
                       )}
@@ -240,13 +240,13 @@ export default function DevicesScreen() {
                       </Text>
                     ) : null}
                     <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                      {t('devices.last_seen', {
+                      {!isCurrent && t('devices.last_seen', {
                         defaultValue: 'Visto por última vez {{when}}',
                         when: formatLastSeen(device.last_seen_at),
                       })}
                     </Text>
                   </View>
-                  <Pressable
+                  {currentDeviceId !== null && !isCurrent && <Pressable
                     onPress={() => handleRevoke(device)}
                     hitSlop={8}
                     accessibilityRole="button"
@@ -255,7 +255,7 @@ export default function DevicesScreen() {
                     <Text style={{ color: tokens === cubanDark ? colors.neutral[400] : colors.neutral[600], fontSize: 14, fontWeight: '600' }}>
                       {t('devices.revoke', { defaultValue: 'Quitar' })}
                     </Text>
-                  </Pressable>
+                  </Pressable>}
                 </View>
               );
             })}
