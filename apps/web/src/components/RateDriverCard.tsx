@@ -163,7 +163,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
                         padding: '0.35rem 0.7rem', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer',
                         border: on ? '2px solid var(--primary)' : '1px solid var(--border)',
                         background: on ? 'rgba(255,77,0,0.08)' : 'var(--bg-card)',
-                        color: on ? 'var(--primary)' : 'var(--text-secondary)',
+                        color: on ? 'var(--primary-text)' : 'var(--text-secondary)',
                       }}
                     >
                       {t(`ride.tag_${key}`, { defaultValue: TAG_DEFAULTS[key]?.defaultLabel ?? key })}
@@ -191,7 +191,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
         type="button"
         onClick={() => { void submit(); }}
         disabled={!rating || submitting}
-        style={{ width: '100%', minHeight: 44, borderRadius: 8, border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 700, fontSize: '0.9375rem', cursor: !rating || submitting ? 'not-allowed' : 'pointer', opacity: !rating || submitting ? 0.6 : 1 }}
+        style={{ width: '100%', minHeight: 44, borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--on-primary)', fontWeight: 700, fontSize: '0.9375rem', cursor: !rating || submitting ? 'not-allowed' : 'pointer', opacity: !rating || submitting ? 0.6 : 1 }}
       >
         {t('ride.submit_review')}
       </button>

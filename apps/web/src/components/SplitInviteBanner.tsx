@@ -158,7 +158,7 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
               <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                 {t('rider:ride.split_estimated_share')}
               </span>
-              <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--primary)' }}>{formatCUP(estimatedShare)}</span>
+              <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--primary-text)' }}>{formatCUP(estimatedShare)}</span>
             </div>}
             {estimatedShare == null && (
               <p style={{ margin: '0 0 0.75rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
@@ -182,7 +182,7 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
                 onClick={() => handleAccept(invite)}
                 disabled={isBusy}
                 style={{
-                  flex: 1, padding: '0.55rem', background: 'var(--primary)', color: '#fff',
+                  flex: 1, padding: '0.55rem', background: 'var(--primary)', color: 'var(--on-primary)',
                   border: 'none', borderRadius: '0.5rem', fontSize: '0.85rem',
                   fontWeight: 600, cursor: isBusy ? 'not-allowed' : 'pointer', opacity: isBusy ? 0.6 : 1,
                 }}

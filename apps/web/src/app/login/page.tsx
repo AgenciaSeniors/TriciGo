@@ -387,7 +387,7 @@ export default function LoginPage() {
     borderRadius: 'var(--radius-md)',
     border: 'none',
     background: enabled ? 'var(--primary)' : 'var(--border)',
-    color: enabled ? 'white' : 'var(--text-tertiary)',
+    color: enabled ? 'var(--on-primary)' : 'var(--text-tertiary)',
     fontSize: 'var(--text-lg)',
     fontWeight: 600 as const,
     fontFamily: 'inherit' as const,
@@ -429,7 +429,7 @@ export default function LoginPage() {
         {/* Brand */}
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
           <div style={{ fontSize: '2.5rem', fontWeight: 800, lineHeight: 1.2 }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-display)' }}>Go</span>
           </div>
           <h1 style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', fontWeight: 400, margin: '0.5rem 0 0' }}>
             {t(loginSubtitleKey(returnTo))}
@@ -528,7 +528,7 @@ export default function LoginPage() {
                 type="button"
                 onClick={() => { setStep('otp'); setError(null); }}
                 disabled={loading}
-                style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem', textAlign: 'center', fontFamily: 'inherit' }}
+                style={{ background: 'none', border: 'none', color: 'var(--primary-text)', cursor: 'pointer', fontSize: '0.875rem', textAlign: 'center', fontFamily: 'inherit' }}
               >
                 {t('auth.have_code_enter_it')}
               </button>
@@ -537,11 +537,11 @@ export default function LoginPage() {
             {/* Legal notice (parity con el aviso de términos del login móvil). */}
             <p style={{ color: 'var(--text-tertiary)', fontSize: '0.78rem', textAlign: 'center', lineHeight: 1.5, margin: 0 }}>
               {t('auth.terms_notice', { defaultValue: 'Al continuar, aceptas nuestros' })}{' '}
-              <Link href="/terms" style={{ color: 'var(--primary)', textDecoration: 'underline' }}>
+              <Link href="/terms" style={{ color: 'var(--primary-text)', textDecoration: 'underline' }}>
                 {t('auth.terms_link', { defaultValue: 'Términos de Servicio' })}
               </Link>{' '}
               {t('auth.and', { defaultValue: 'y' })}{' '}
-              <Link href="/privacy" style={{ color: 'var(--primary)', textDecoration: 'underline' }}>
+              <Link href="/privacy" style={{ color: 'var(--primary-text)', textDecoration: 'underline' }}>
                 {t('auth.privacy_link', { defaultValue: 'Política de Privacidad' })}
               </Link>
             </p>
@@ -596,7 +596,7 @@ export default function LoginPage() {
               style={{
                 background: 'none',
                 border: 'none',
-                color: resendCounting ? 'var(--text-tertiary)' : 'var(--primary)',
+                color: resendCounting ? 'var(--text-tertiary)' : 'var(--primary-text)',
                 cursor: resendCounting ? 'default' : 'pointer',
                 fontSize: '0.875rem',
                 textAlign: 'center',
@@ -617,7 +617,7 @@ export default function LoginPage() {
               style={{
                 background: 'none',
                 border: 'none',
-                color: 'var(--primary)',
+                color: 'var(--primary-text)',
                 cursor: 'pointer',
                 fontSize: '0.875rem',
                 textAlign: 'center',

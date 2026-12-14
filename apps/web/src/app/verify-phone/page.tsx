@@ -208,7 +208,7 @@ export default function VerifyPhonePage() {
 
   const btnStyle = (enabled: boolean) => ({
     width: '100%', padding: '0.875rem', borderRadius: 'var(--radius-md)', border: 'none',
-    background: enabled ? 'var(--primary)' : 'var(--border)', color: enabled ? 'white' : 'var(--text-tertiary)',
+    background: enabled ? 'var(--primary)' : 'var(--border)', color: enabled ? 'var(--on-primary)' : 'var(--text-tertiary)',
     fontSize: '1rem', fontWeight: 600 as const, fontFamily: 'inherit' as const,
     cursor: enabled ? 'pointer' : ('not-allowed' as const),
   });
@@ -289,7 +289,7 @@ export default function VerifyPhonePage() {
                 <button
                   type="button"
                   onClick={() => changePhone(hasOwnCountryCode(phone) ? '' : '+')}
-                  style={{ background: 'none', border: 'none', padding: '0.5rem 0', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem', fontFamily: 'inherit' }}
+                  style={{ background: 'none', border: 'none', padding: '0.5rem 0', color: 'var(--primary-text)', cursor: 'pointer', fontSize: '0.875rem', fontFamily: 'inherit' }}
                 >
                   {t(hasOwnCountryCode(phone) ? 'auth.phone_use_cuban' : 'auth.phone_use_abroad')}
                 </button>
@@ -309,7 +309,7 @@ export default function VerifyPhonePage() {
                 type="button"
                 onClick={() => { setStep('otp'); setError(null); }}
                 disabled={loading}
-                style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem', fontFamily: 'inherit' }}
+                style={{ background: 'none', border: 'none', color: 'var(--primary-text)', cursor: 'pointer', fontSize: '0.875rem', fontFamily: 'inherit' }}
               >
                 {t('auth.have_code_enter_it')}
               </button>
@@ -340,7 +340,7 @@ export default function VerifyPhonePage() {
               type="button"
               onClick={handleResend}
               disabled={resendTimer > 0}
-              style={{ background: 'none', border: 'none', color: resendTimer > 0 ? 'var(--text-tertiary)' : 'var(--primary)', cursor: resendTimer > 0 ? 'default' : 'pointer', fontSize: '0.875rem' }}
+              style={{ background: 'none', border: 'none', color: resendTimer > 0 ? 'var(--text-tertiary)' : 'var(--primary-text)', cursor: resendTimer > 0 ? 'default' : 'pointer', fontSize: '0.875rem' }}
             >
               {resendTimer > 0
                 ? `${t('auth.resend_code', { defaultValue: 'Reenviar código' })} (${formatOtpCountdown(resendTimer)})`
@@ -349,7 +349,7 @@ export default function VerifyPhonePage() {
             <button
               type="button"
               onClick={() => { setStep('phone'); setOtp(''); setError(null); sendGate.edit(); }}
-              style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: '0.875rem' }}
+              style={{ background: 'none', border: 'none', color: 'var(--primary-text)', cursor: 'pointer', fontSize: '0.875rem' }}
             >
               ← {t('auth.change_phone', { defaultValue: 'Cambiar número' })}
             </button>
