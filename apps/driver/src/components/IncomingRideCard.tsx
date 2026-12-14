@@ -502,7 +502,7 @@ function IncomingRideCardInner({
             ...midnightEmber.text.hero,
             color: midnightEmber.accent.warm,
           }}>
-            ${fare.toLocaleString()}
+            {formatCUP(fare)}
           </RNText>
           {surgePercent > 0 && (
             <View style={{
