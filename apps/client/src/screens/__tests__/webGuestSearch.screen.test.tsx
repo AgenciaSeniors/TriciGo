@@ -14,9 +14,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
-import { flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getField, isDisabled, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import type { Ride } from '@tricigo/types';
+import { clearRouteCache } from '@tricigo/utils';
 
 const PLACES = {
   Origen: { address: 'Terminal 3, Aeropuerto José Martí', latitude: 22.9978, longitude: -82.4076 },
@@ -24,7 +26,10 @@ const PLACES = {
 };
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
-vi.mock('@/components/WebMapView', () => ({ WebMapView: () => null }));
+vi.mock('@/components/WebMapView', () => ({
+  WebMapView: ({ routeCoords }: { routeCoords: [number, number][] }) =>
+    <div data-testid="web-map" data-route={JSON.stringify(routeCoords)} />,
+}));
 vi.mock('@/components/WebAddressInput', () => ({
   WebAddressInput: ({ placeholder, onSelect }: { placeholder: string; onSelect: (r: unknown) => void }) => {
     const field = placeholder.split(' ')[0] as keyof typeof PLACES;
@@ -72,6 +77,11 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
   backend.onPath('/rest/v1/rpc/get_weather_surge', () => json(1));
+  clearRouteCache();
+  backend.onFunction('directions-google', (req) => {
+    const { origin, destination } = req.body as { origin: { latitude: number; longitude: number }; destination: { latitude: number; longitude: number } };
+    return json({ coordinates: [[origin.latitude, origin.longitude], [destination.latitude, destination.longitude]], distance_m: 25_000, duration_s: 1800 });
+  });
   backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: true }]));
   backend.onPath('/rest/v1/service_type_configs', (req) => {
     const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
@@ -85,6 +95,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   (Platform as { OS: string }).OS = phone;
   useRideStore.setState({ guestRidesEnabled: false });
 });
@@ -102,6 +113,128 @@ async function priceTheForm() {
 }
 
 describe('Expo Web home with two rides (TG-10)', () => {
+  it('recovers the driver and submits a rating after tipping and switching rides (review v9, B1)', async () => {
+    const searching = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar');
+    const done = ride('66666666-6666-4666-8666-666666666666', 'completed', 'Hotel Nacional', {
+      driver_id: DRIVER_PROFILE, final_fare_cup: 1250, payment_method: 'tricicoin', tip_amount: 0,
+      version: 10, updated_at: '2026-12-14T10:00:00.000010Z',
+    });
+    let server = done;
+    backend.onPath('/rest/v1/rides', (req) => req.path.includes(`id=eq.${done.id}`)
+      ? restRowsResponse(req, [server]) : emptyRestResponse(req));
+    backend.onPath('/rest/v1/rpc/add_tip', () => {
+      server = { ...done, tip_amount: 125, version: 11, updated_at: '2026-12-14T10:00:00.000011Z' };
+      return json('tip-test');
+    });
+    serveDriver();
+    backend.onPath('/rest/v1/reviews', (req) => req.method === 'POST'
+      ? json({ ...(req.body as object), id: 'rating-test' }, { status: 201 }) : emptyRestResponse(req));
+    useRideStore.setState({ activeRidesById: { [searching.id]: searching }, pendingReviewsById: { [done.id]: done } });
+    useRideStore.getState().selectRide(done.id);
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton(/^10% ·/)));
+    await press(getButton(/^Dar propina ·/));
+    await waitFor(() => expect(useRideStore.getState().activeRide?.tip_amount).toBe(125));
+    await act(async () => { useRideStore.getState().selectRide(searching.id); });
+    await press(await waitFor(() => getButton(/Calificar el viaje/)));
+    await waitFor(() => expect(useRideStore.getState().rideWithDriver?.driver_user_id).toBe(DRIVER_USER));
+    expect(useRideStore.getState().activeRide?.version).toBe(11);
+    expect(useRideStore.getState().pendingReviewsById[done.id]?.version).toBe(11);
+    const current = useRideStore.getState().rideWithDriver!;
+    await act(async () => {
+      useRideStore.getState().setRideWithDriver({ ...current, ...done });
+    });
+    expect(useRideStore.getState().rideWithDriver).toBe(current);
+    await press(document.querySelector<HTMLElement>('[role="radio"][aria-label="5 estrellas"]')!);
+    await press(getButton('Enviar calificación'));
+    await waitFor(() => expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/reviews'))).toHaveLength(1));
+    expect(backend.requests.find((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/reviews'))?.body)
+      .toMatchObject({ ride_id: done.id, reviewee_id: DRIVER_USER, rating: 5 });
+  }, 30000);
+
+  it.each([true, false])('preserves the guest in the Moto fallback, with cached contact %s (review v9, B2)', async (cached) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'available', waiting: false }));
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true }));
+    backend.onPath('/rest/v1/rides', (req) => req.method === 'POST'
+      ? json({ ...(req.body as object), customer_id: RIDER.id, status: 'searching', created_at: new Date().toISOString() }, { status: 201 })
+      : emptyRestResponse(req));
+    await priceTheForm();
+    const label = (key: string) => tr('guest_ride.' + key, { ns: 'rider' });
+    if (cached) {
+      await press(getButton(/^Moto Deportiva/));
+      await press(getButton(label('guest')));
+      await typeInto(getField(label('name')), 'Mara Prueba');
+      await typeInto(getField(label('phone')), '5 000 0100');
+      await press(getButton(REQUEST));
+      await waitFor(() => expect(useRideStore.getState().flowStep).toBe('searching'));
+    } else {
+      const guest = ride('44444444-4444-4444-8444-444444444444', 'searching', 'Playa Santa María del Mar', {
+        service_type: 'moto_deportiva', requester_rides_along: false,
+      });
+      await act(async () => { useRideStore.getState().setActiveRide(guest); useRideStore.getState().setFlowStep('searching'); });
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    await press(getButton('Cambiar a Moto'));
+    const request = await waitFor(() => { const b = getButton(REQUEST); expect(isDisabled(b)).toBe(false); return b; });
+    if (!cached) {
+      await press(request);
+      expect(backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))).toHaveLength(0);
+      await typeInto(getField(label('name')), 'Mara Prueba');
+      await typeInto(getField(label('phone')), '5 000 0100');
+    }
+    await press(getButton(REQUEST));
+    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('searching'));
+    const inserts = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
+    expect(inserts.at(-1)?.body).toMatchObject({ service_type: 'moto_standard', requester_rides_along: false, passenger_phone: '+5350000100' });
+  }, 30000);
+
+  it('replaces the selected trip and preserves the paused form (review v9, B3)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true }));
+    backend.onPath('/rest/v1/rides', (req) => req.method === 'POST'
+      ? json({ ...(req.body as object), customer_id: RIDER.id, status: 'searching', created_at: new Date().toISOString() }, { status: 201 })
+      : emptyRestResponse(req));
+    await priceTheForm();
+    const draft = useRideStore.getState().draft;
+    await typeInto(getField(tr('home.web_promo_placeholder', { ns: 'rider' })), 'PAUSED');
+    await press(getButton(tr('guest_ride.guest', { ns: 'rider' })));
+    await typeInto(getField(tr('guest_ride.name', { ns: 'rider' })), 'Mara Prueba');
+    await typeInto(getField(tr('guest_ride.phone', { ns: 'rider' })), '5 000 0100');
+    const selected = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar', {
+      service_type: 'moto_deportiva', dropoff_location: { latitude: 23.1796, longitude: -82.2105 },
+    });
+    await act(async () => { useRideStore.getState().setActiveRide(selected); useRideStore.getState().setFlowStep('searching'); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    await press(getButton('Cambiar a Moto'));
+    await waitFor(() => expect(document.querySelector('[data-testid="web-map"]')?.getAttribute('data-route'))
+      .toBe('[[23.1371,-82.3586],[23.1796,-82.2105]]'));
+    await press(await waitFor(() => { const b = getButton(REQUEST); expect(isDisabled(b)).toBe(false); return b; }));
+    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('searching'));
+    const inserted = backend.requests.find((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'))?.body;
+    expect(inserted).toMatchObject({
+      service_type: 'moto_standard', pickup_address: 'Parque Central, Habana Vieja', dropoff_address: 'Playa Santa María del Mar',
+      pickup_location: 'POINT(-82.3586 23.1371)', dropoff_location: 'POINT(-82.2105 23.1796)',
+    });
+    expect(useRideStore.getState().draft).toBe(draft);
+    expect(useRideStore.getState().bookingStep).toBe('selecting');
+    await act(async () => { useRideStore.getState().resumeBooking(); });
+    expect(screenText()).toContain('Terminal 3, Aeropuerto José Martí');
+    expect(screenText()).toContain('Calle O esq. 21, Vedado');
+    expect(getButton(REQUEST).textContent).toContain('Triciclo');
+    expect((getField(tr('home.web_promo_placeholder', { ns: 'rider' })) as HTMLInputElement).value).toBe('PAUSED');
+    await waitFor(() => expect(document.querySelector('[data-testid="web-map"]')?.getAttribute('data-route'))
+      .toBe('[[22.9978,-82.4076],[23.1436,-82.3815]]'));
+    await press(await waitFor(() => { const b = getButton(REQUEST); expect(isDisabled(b)).toBe(false); return b; }));
+    const inserts = backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/rides'));
+    expect(inserts).toHaveLength(2);
+    expect(inserts[1]?.body).toMatchObject({
+      service_type: 'triciclo_basico', pickup_address: 'Terminal 3, Aeropuerto José Martí', dropoff_address: 'Calle O esq. 21, Vedado',
+      pickup_location: 'POINT(-82.4076 22.9978)', dropoff_location: 'POINT(-82.3815 23.1436)',
+      requester_rides_along: false, passenger_phone: '+5350000100',
+    });
+  }, 30000);
+
   it('the search panel shows the ride on screen, not the booking paused in the form (review v6, B1)', async () => {
     await priceTheForm();
     const other = {

@@ -212,6 +212,18 @@ interface PromoResult {
   error?: string;
 }
 
+function rideTimestampMicros(at: string | null | undefined): number {
+  if (!at) return NaN;
+  const fraction = /\.(\d+)/.exec(at)?.[1] ?? '';
+  return Date.parse(at) * 1000 + Number(fraction.padEnd(6, '0').slice(3, 6));
+}
+
+/** Both server clocks matter: neither a lower row version nor an older timestamp can land. */
+function isOlderRide(incoming: Ride, held: Ride): boolean {
+  return (incoming.version != null && held.version != null && incoming.version < held.version)
+    || rideTimestampMicros(incoming.updated_at) < rideTimestampMicros(held.updated_at);
+}
+
 interface RideState {
   flowStep: RideFlowStep;
   draft: RideRequestDraft;
@@ -401,8 +413,12 @@ export const useRideStore = create<RideState>((set, get) => {
 
   // A rating already given or closed stays closed: a read that started before it closed (the restart
   // restore, a late exact read) must not bring it back (TG-10 review v8, R1).
-  queueRideReview: (ride) => set((s) => (s.closedReviewIds[ride.id] ? {} : {
+  queueRideReview: (ride) => set((s) => (s.closedReviewIds[ride.id]
+    || (s.pendingReviewsById[ride.id] && isOlderRide(ride, s.pendingReviewsById[ride.id]!))
+    || (s.activeRide?.id === ride.id && isOlderRide(ride, s.activeRide)) ? {} : {
     pendingReviewsById: { ...s.pendingReviewsById, [ride.id]: ride },
+    ...(s.activeRide?.id === ride.id && s.activeRide.status === 'completed'
+      && ride.status === 'completed' && s.activeRide.driver_id === ride.driver_id && { activeRide: ride }),
   })),
 
   selectRide: (rideId) => {
@@ -560,45 +576,69 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => ({ draft: { ...s.draft, scheduledAt } })),
 
   setActiveRide: (activeRide) => {
+    // The selected review and its queue entry share the latest row (TG-10 review v9, B1).
+    const queued = activeRide && get().pendingReviewsById[activeRide.id];
+    if (queued && activeRide && isOlderRide(activeRide, queued)) activeRide = queued;
     if (get().activeRide?.id !== activeRide?.id) splitReader.invalidate();
     if (activeRide?.status === 'searching' && !activeRide.driver_id) void clearDriverPositionCache();
-    set((s) => s.guestRidesEnabled || s.trackingRideSlots ? {
+    set((s) => ({
       activeRide,
-      selectedRideId: activeRide?.id ?? null,
-      rideWithDriver: s.rideWithDriver?.id === activeRide?.id ? s.rideWithDriver : null,
-      ...(s.activeRide?.id !== activeRide?.id && {
-        splits: [], searchingDrivers: [], acceptedDriverBroadcast: null, isAcceptAnimating: false,
+      ...(activeRide && s.pendingReviewsById[activeRide.id] && {
+        pendingReviewsById: { ...s.pendingReviewsById, [activeRide.id]: activeRide },
       }),
-      activeRidesById: activeRide && activeRide.status !== 'completed'
-        && activeRide.status !== 'canceled' && activeRide.status !== 'disputed'
-        ? { ...s.activeRidesById, [activeRide.id]: activeRide } : s.activeRidesById,
-    } : { activeRide });
+      ...(s.guestRidesEnabled || s.trackingRideSlots ? {
+        selectedRideId: activeRide?.id ?? null,
+        rideWithDriver: s.rideWithDriver?.id === activeRide?.id ? s.rideWithDriver : null,
+        ...(s.activeRide?.id !== activeRide?.id && {
+          splits: [], searchingDrivers: [], acceptedDriverBroadcast: null, isAcceptAnimating: false,
+        }),
+        activeRidesById: activeRide && activeRide.status !== 'completed'
+          && activeRide.status !== 'canceled' && activeRide.status !== 'disputed'
+          ? { ...s.activeRidesById, [activeRide.id]: activeRide } : s.activeRidesById,
+      } : {}),
+    }));
   },
 
   addConfirmedTip: (rideId, amount) =>
-    set((s) => ({ activeRide: withConfirmedTip(s.activeRide, rideId, amount) })),
+    set((s) => ({
+      activeRide: withConfirmedTip(s.activeRide, rideId, amount),
+      ...(s.pendingReviewsById[rideId] && {
+        pendingReviewsById: { ...s.pendingReviewsById,
+          [rideId]: withConfirmedTip(s.pendingReviewsById[rideId]!, rideId, amount)!,
+        },
+      }),
+    })),
 
   setRideWithDriver: (rideWithDriver) => {
-    const held = get().activeRide;
+    const state = get();
+    const held = state.activeRide;
+    const queued = rideWithDriver && state.pendingReviewsById[rideWithDriver.id];
     if (rideWithDriver && (!held || held.id !== rideWithDriver.id
       || held.driver_id !== rideWithDriver.driver_id
       || held.status !== rideWithDriver.status
-      || (held.updated_at && rideWithDriver.updated_at && held.updated_at !== rideWithDriver.updated_at))) return;
-    set({ rideWithDriver });
+      || isOlderRide(rideWithDriver, held)
+      || (queued && isOlderRide(rideWithDriver, queued))
+      || (held.updated_at && rideWithDriver.updated_at && held.updated_at !== rideWithDriver.updated_at
+        && (held.status !== 'completed'
+          || !(rideTimestampMicros(rideWithDriver.updated_at) >= rideTimestampMicros(held.updated_at)))))) return;
+    // A tip changes the finished row before its detail is read. Reconcile both copies before the
+    // rating gets the driver, retaining the identity and stale-response guards (TG-10 review v9, B1).
+    set((s) => ({ rideWithDriver,
+      ...(rideWithDriver?.status === 'completed' && {
+        activeRide: rideWithDriver,
+        ...(s.pendingReviewsById[rideWithDriver.id] && {
+          pendingReviewsById: { ...s.pendingReviewsById, [rideWithDriver.id]: rideWithDriver },
+        }),
+      }),
+    }));
   },
 
   updateRideFromRealtime: (ride) => {
     const { activeRide } = get();
     if (!activeRide || activeRide.id !== ride.id) return false;
     if (ride.version != null && activeRide.version != null && ride.version < activeRide.version) return false;
-    const micros = (at: string | null | undefined) => {
-      if (!at) return NaN;
-      const ms = Date.parse(at);
-      const fraction = /\.(\d+)/.exec(at)?.[1] ?? '';
-      return ms * 1000 + Number(fraction.padEnd(6, '0').slice(3, 6));
-    };
-    const previousVersion = micros(activeRide.updated_at);
-    const nextVersion = micros(ride.updated_at);
+    const previousVersion = rideTimestampMicros(activeRide.updated_at);
+    const nextVersion = rideTimestampMicros(ride.updated_at);
     const assignmentChanged = activeRide.driver_id !== ride.driver_id;
     const tupleChanged = assignmentChanged || activeRide.status !== ride.status
       || (activeRide.driver_redispatch_at ?? null) !== ((ride as RideWithRedispatch).driver_redispatch_at ?? null);
@@ -647,10 +687,13 @@ export const useRideStore = create<RideState>((set, get) => {
     }
 
     if (released || assignmentChanged) void clearDriverPositionCache();
-    set({ activeRide: ride,
+    set((s) => ({ activeRide: ride,
+      ...(ride.status === 'completed' && s.pendingReviewsById[ride.id] && {
+        pendingReviewsById: { ...s.pendingReviewsById, [ride.id]: ride },
+      }),
       ...((released || assignmentChanged) ? { rideWithDriver: null, searchingDrivers: [],
         acceptedDriverBroadcast: null, isAcceptAnimating: false } : {}),
-    });
+    }));
     if (get().guestRidesEnabled || get().trackingRideSlots) {
       if (ride.status === 'canceled' || ride.status === 'disputed') {
         get().dismissRide(ride.id);
