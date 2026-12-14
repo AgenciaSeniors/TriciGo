@@ -16,9 +16,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
-import { Alert, findNodeHandle, UIManager } from 'react-native';
+import { Alert, AppState, findNodeHandle, UIManager } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
-import { getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -34,6 +35,7 @@ import { i18n } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useRideInit } from '@/hooks/useRide';
+import { useNotificationSetup } from '@/hooks/useNotifications';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -496,4 +498,145 @@ describe('guest booking in the rider app', { timeout: 30_000 }, () => {
     expect(backend.requests.filter((req) => req.path.startsWith('/rest/v1/rpc/cancel_ride'))
       .map((req) => (req.body as { p_ride_id: string }).p_ride_id)).toEqual([guestId, own.id]);
   });
+
+  // TG-10 review v2: the rider has a ride and books another, or opens one from its notification.
+  const SECOND_ID = '55555555-5555-4555-8555-555555555555';
+  const GUEST_ID = '44444444-4444-4444-8444-444444444444';
+  function ownRide(): Ride {
+    return {
+      id: RIDE_ID, customer_id: RIDER.id, status: 'searching', service_type: 'triciclo_basico',
+      dropoff_address: 'Destino propio', estimated_fare_cup: 1250, payment_method: 'cash',
+      pickup_location: { latitude: 23.1352, longitude: -82.3597 },
+      dropoff_location: { latitude: 23.1426, longitude: -82.381 },
+      created_at: new Date().toISOString(), ride_mode: 'passenger',
+    } as Ride;
+  }
+  function HomeWithWatcher() {
+    useRideInit();
+    return <HomeScreen />;
+  }
+  const ridesReads = () => backend.requests
+    .filter((req) => req.method === 'GET' && req.path.startsWith('/rest/v1/rides')).length;
+
+  /** The rider's own ride is searching, the switch is on, and they tap "Pedir otro viaje". */
+  async function openSecondBooking() {
+    const listeners: Array<(state: string) => void> = [];
+    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, listener: (state: string) => void) => {
+      listeners.push(listener);
+      return { remove: () => {} };
+    }) as never);
+    const own = ownRide();
+    const booked: Ride[] = [];
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: true }]));
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.method === 'POST') {
+        const ride = { ...(req.body as Ride), id: SECOND_ID, created_at: new Date().toISOString() };
+        booked.push(ride);
+        return json(ride, { status: 201 });
+      }
+      const rows = [own, ...booked];
+      const byId = rows.filter((ride) => req.path.includes('id=eq.' + ride.id));
+      if (byId.length) return restRowsResponse(req, byId);
+      return restRowsResponse(req, req.path.includes('limit=1') ? [own] : rows);
+    });
+    useAuthStore.setState({ isInitialized: true });
+    await renderScreen(HomeWithWatcher);
+    await waitFor(() => getButton(label('book_another')), 15_000);
+    await press(getButton(label('book_another')));
+    expect(useRideStore.getState().flowStep).toBe('selecting');
+    return { own, booked, listeners };
+  }
+
+  it('keeps the second booking open while the first ride is followed, and books it (review v2, B1)', async () => {
+    const { own, booked, listeners } = await openSecondBooking();
+    // The one-ride watcher looked the ride up again 20 s later, and on coming back to the app.
+    const now = Date.now;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + 21_000);
+    try {
+      const before = ridesReads();
+      await waitFor(() => expect(ridesReads()).toBeGreaterThan(before), 15_000);
+      await act(async () => { listeners.forEach((listener) => listener('background')); });
+      await act(async () => { listeners.forEach((listener) => listener('active')); });
+      const back = ridesReads();
+      await waitFor(() => expect(ridesReads()).toBeGreaterThan(back), 15_000);
+      await flush();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(useRideStore.getState().flowStep).toBe('selecting');
+    expect(useRideStore.getState().activeRide).toBeNull();
+
+    // The form is still there, with the destination search open, and the second ride goes through.
+    await waitFor(() => getByText('Lugares populares'), 15_000);
+    await press(getByText('Hotel Nacional'));
+    await waitFor(() => getButton(request), 15_000);
+    await typeInto(getField(label('name')), 'Mara Prueba');
+    await typeInto(getField(label('phone')), '5 000 0100');
+    await press(getButton(request));
+    await waitFor(() => expect(useRideStore.getState().selectedRideId).toBe(SECOND_ID), 15_000);
+    expect(booked).toHaveLength(1);
+    expect(booked[0]).toMatchObject({ requester_rides_along: false, passenger_name: 'Mara Prueba' });
+    const read = ridesReads();
+    await waitFor(() => expect(ridesReads()).toBeGreaterThan(read), 15_000);
+    await flush();
+    expect(Object.keys(useRideStore.getState().activeRidesById).sort()).toEqual([own.id, SECOND_ID].sort());
+    expect(useRideStore.getState().selectedRideId).toBe(SECOND_ID);
+  }, 60_000);
+
+  it('tells the rider once when the ride not on screen gets a driver (review v2, R1)', async () => {
+    const { own } = await openSecondBooking();
+    const assigned = tr('ride.driver_assigned', rider);
+    const said = () => vi.mocked(Toast.show).mock.calls.filter(([options]) => options?.text1 === assigned);
+    const told = () => vi.mocked(Notifications.scheduleNotificationAsync).mock.calls
+      .filter(([request]) => (request.content.data as { ride_id?: string } | undefined)?.ride_id === own.id);
+    const read = ridesReads();
+    await waitFor(() => expect(ridesReads()).toBeGreaterThan(read), 15_000);
+    Object.assign(own, {
+      status: 'accepted', driver_id: '66666666-6666-4666-8666-666666666666', updated_at: new Date().toISOString(),
+    });
+    await waitFor(() => expect(said()).toHaveLength(1), 15_000);
+    const after = ridesReads();
+    await waitFor(() => expect(ridesReads()).toBeGreaterThan(after + 1), 15_000);
+    await flush();
+    expect(said()).toHaveLength(1);
+    expect(told()).toHaveLength(1);
+    expect(useRideStore.getState().flowStep).toBe('selecting');
+  }, 60_000);
+
+  it('opens a guest ride from its notification with the switch off, before both rides are read (review v2, B2)', async () => {
+    const own = ownRide();
+    const guest: Ride = { ...own, id: GUEST_ID, requester_rides_along: false, dropoff_address: 'Destino invitado' };
+    let release = () => {};
+    const bothHeld = new Promise<void>((resolve) => { release = resolve; });
+    backend.onPath('/rest/v1/platform_config', (req) => restRowsResponse(req, [{ value: false }]));
+    backend.onPath('/rest/v1/rides', async (req) => {
+      if (req.path.includes('id=eq.' + GUEST_ID)) return restRowsResponse(req, [guest]);
+      if (req.path.includes('id=eq.' + own.id)) return restRowsResponse(req, [own]);
+      if (req.path.includes('limit=1')) return restRowsResponse(req, [own]);
+      await bothHeld;
+      return restRowsResponse(req, [own, guest]);
+    });
+    useAuthStore.setState({ isInitialized: true });
+    function App() {
+      useRideInit();
+      useNotificationSetup(RIDER.id);
+      return <HomeScreen />;
+    }
+    try {
+      await renderScreen(App);
+      await waitFor(() => expect(useRideStore.getState().activeRide?.id).toBe(own.id), 15_000);
+      const tap = vi.mocked(Notifications.addNotificationResponseReceivedListener).mock.lastCall?.[0];
+      await act(async () => {
+        tap?.({ notification: { request: { content: { data: { type: 'ride', ride_id: GUEST_ID } } } } } as never);
+      });
+      await waitFor(() => expect(useRideStore.getState().selectedRideId).toBe(GUEST_ID), 15_000);
+    } finally {
+      release();
+    }
+    await waitFor(() => expect(Object.keys(useRideStore.getState().activeRidesById).sort())
+      .toEqual([own.id, GUEST_ID].sort()), 15_000);
+    await flush();
+    expect(useRideStore.getState().selectedRideId).toBe(GUEST_ID);
+    expect(useRideStore.getState().activeRide?.id).toBe(GUEST_ID);
+  }, 60_000);
 });

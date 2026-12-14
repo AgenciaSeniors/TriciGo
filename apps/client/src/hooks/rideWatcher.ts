@@ -81,7 +81,9 @@ export function startRideWatcher(userId: string): () => void {
         const existing = useRideStore.getState().activeRide;
         if (existing) {
           const final = await rideService.getRideWithDriver(existing.id).catch(() => null);
-          if (final?.status === 'completed' && mounted) {
+          // Stopped, or the rider moved on while this read was out (a second booking opened, B1).
+          if (!mounted || useRideStore.getState().activeRide?.id !== existing.id) return;
+          if (final?.status === 'completed') {
             // eslint-disable-next-line no-console
             console.log('[useRideInit] ride completed since last check — routing to rating', { ride_id: existing.id });
             useRideStore.getState().updateRideFromRealtime(final);
@@ -493,6 +495,13 @@ export function startGuestRideWatcher(userId: string): () => void {
   let lastLookupFailed = false;
   let reviewIdsRestored = false;
   const heartbeatAt = new Map<string, number>();
+  // The last status announced for each ride, so a change is told once whichever path sees it first.
+  const announced = new Map<string, string>();
+  const announce = (previousStatus: string, ride: Ride) => {
+    if (ride.status === previousStatus || announced.get(ride.id) === ride.status) return;
+    announced.set(ride.id, ride.status);
+    fireRideStatusEffects(previousStatus, ride);
+  };
   const reviewKey = '@tricigo/pending_ride_reviews/' + userId;
   let reviewWrites = Promise.resolve();
 
@@ -542,12 +551,15 @@ export function startGuestRideWatcher(userId: string): () => void {
       if (selected && fresh) {
         if ((fresh.version ?? 0) >= (selected.version ?? 0)) {
           current.updateRideFromRealtime(fresh);
-          if (fresh.status !== selected.status && useRideStore.getState().activeRide?.status === fresh.status) {
-            fireRideStatusEffects(selected.status, fresh);
-          }
+          if (useRideStore.getState().activeRide?.status === fresh.status) announce(selected.status, fresh);
         }
       } else if (!selected && current.flowStep === 'idle' && !current.isLoading && rows[0] && merged[rows[0].id]) {
         current.selectRide(rows[0].id);
+      }
+      // The rides not on screen change too (review v2, R1): the driver taken, arrived, the trip started.
+      for (const ride of rows) {
+        const before = previous[ride.id];
+        if (before && ride.id !== selected?.id && merged[ride.id] === ride) announce(before.status, ride);
       }
 
       const checked = Object.values(previous).filter((ride) => !incoming[ride.id] && merged[ride.id]);
@@ -565,13 +577,16 @@ export function startGuestRideWatcher(userId: string): () => void {
           if (state.selectedRideId === ride.id) {
             state.updateRideFromRealtime(exact);
             state.setRideWithDriver(exact);
-            fireRideStatusEffects(ride.status, exact);
           }
+          announce(ride.status, exact);
         } else if (!exact || exact.status === 'canceled' || exact.status === 'disputed') {
-          if (exact?.status === 'canceled' && state.selectedRideId === ride.id) fireRideStatusEffects(ride.status, exact);
+          if (exact?.status === 'canceled') announce(ride.status, exact);
           state.dismissRide(ride.id);
         }
-        if (!useRideStore.getState().activeRidesById[ride.id]) heartbeatAt.delete(ride.id);
+        if (!useRideStore.getState().activeRidesById[ride.id]) {
+          heartbeatAt.delete(ride.id);
+          announced.delete(ride.id);
+        }
       }));
 
       if (!reviewIdsRestored) {

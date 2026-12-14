@@ -181,15 +181,19 @@ async function selectNotificationRide(rideId: string) {
   const request = ++rideNavigationRequest;
   const userId = useAuthStore.getState().user?.id;
   if (!userId) return;
-  // Two rides are followed while the switch is on or a guest ride exists (B2). Read the switch only when the
-  // store does not know yet (a cold start from the notification); off only stops new guest bookings.
-  const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
-  const switchOn = !guestRidesEnabled && !trackingRideSlots ? await getGuestRidesEnabled() : false;
-  if (!guestRidesEnabled && !trackingRideSlots && !switchOn) return;
+  // The ride first, whatever the switch says: off only stops new guest bookings, and a cold start from the
+  // notification arrives before the store knows the switch or the guest ride (TG-10 review v2, B2).
   const ride = await rideService.getRideById(rideId, userId).catch(() => null);
   if (!ride || ride.customer_id !== userId || useAuthStore.getState().user?.id !== userId
     || request !== rideNavigationRequest) return;
-  if (switchOn) useRideStore.setState({ guestRidesEnabled: true });
+  const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
+  if (!guestRidesEnabled && !trackingRideSlots && ride.requester_rides_along !== false) {
+    // A ride the rider rides in, with one ride followed: that watcher shows it, unless the switch is on
+    // and the store has not read it yet. A guest ride goes on: selecting it starts both (useRideInit).
+    const switchOn = await getGuestRidesEnabled();
+    if (!switchOn || useAuthStore.getState().user?.id !== userId || request !== rideNavigationRequest) return;
+    useRideStore.setState({ guestRidesEnabled: true });
+  }
   const state = useRideStore.getState();
   if (ride.status === 'completed') {
     state.queueRideReview(ride);

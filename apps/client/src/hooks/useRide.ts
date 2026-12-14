@@ -52,7 +52,14 @@ export function useRideInit() {
     let stopped = false;
     let reading = false;
     let trackingSlots = false;
-    let stopWatcher = startRideWatcher(userId);
+    let stopWatcher = () => {};
+    // Two rides need the plural watcher: a guest ride on screen, or a second booking open beside a ride
+    // the rider already has. The one-ride watcher would put that ride back on screen at its next
+    // lookup (every 20 s, and on coming back to the app) and close the form (TG-10 review v2, B1).
+    const needsSlots = (state: ReturnType<typeof useRideStore.getState>) => state.activeRide
+      ? state.activeRide.customer_id === userId && state.activeRide.requester_rides_along === false
+      : (state.flowStep === 'selecting' || state.flowStep === 'reviewing')
+        && Object.values(state.activeRidesById).some((ride) => ride.customer_id === userId);
     const followSlots = () => {
       if (stopped || trackingSlots) return;
       trackingSlots = true;
@@ -76,8 +83,11 @@ export function useRideInit() {
       }
     };
     const unsubscribe = useRideStore.subscribe((state) => {
-      if (state.activeRide?.customer_id === userId && state.activeRide.requester_rides_along === false) followSlots();
+      if (needsSlots(state)) followSlots();
     });
+    // A notification tap can select a guest ride before this runs (B2): start with both rides then.
+    if (needsSlots(useRideStore.getState())) followSlots();
+    else stopWatcher = startRideWatcher(userId);
     const foreground = AppState.addEventListener('change', (state) => {
       if (state === 'active') void discover();
     });
