@@ -19,7 +19,7 @@
 import { useEffect, useState } from 'react';
 import { DollarSign, TrendingUp, Users, Wallet } from 'lucide-react';
 import { adminService } from '@tricigo/api/services/admin';
-import { formatTriciCoin, getErrorMessage } from '@tricigo/utils';
+import { formatTriciCoin, formatTriciCoinNumber, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
@@ -136,7 +136,7 @@ export default function EarningsPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           label={t('earnings.kpi_balance', { defaultValue: 'Saldo plataforma' })}
-          value={earnings ? formatTriciCoin(earnings.platform_balance).replace(' TC', '').trim() : '—'}
+          value={earnings ? formatTriciCoinNumber(earnings.platform_balance) : '—'}
           unit="TC"
           tone="primary"
           loading={loading}
@@ -144,21 +144,21 @@ export default function EarningsPage() {
         />
         <KpiCard
           label={t('earnings.kpi_today', { defaultValue: 'Hoy' })}
-          value={earnings ? formatTriciCoin(earnings.earnings_today).replace(' TC', '').trim() : '—'}
+          value={earnings ? formatTriciCoinNumber(earnings.earnings_today) : '—'}
           unit="TC"
           loading={loading}
           icon={DollarSign}
         />
         <KpiCard
           label={t('earnings.kpi_week', { defaultValue: 'Esta semana' })}
-          value={earnings ? formatTriciCoin(earnings.earnings_this_week).replace(' TC', '').trim() : '—'}
+          value={earnings ? formatTriciCoinNumber(earnings.earnings_this_week) : '—'}
           unit="TC"
           loading={loading}
           icon={TrendingUp}
         />
         <KpiCard
           label={t('earnings.kpi_month', { defaultValue: 'Este mes' })}
-          value={earnings ? formatTriciCoin(earnings.earnings_this_month).replace(' TC', '').trim() : '—'}
+          value={earnings ? formatTriciCoinNumber(earnings.earnings_this_month) : '—'}
           unit="TC"
           tone={earnings && earnings.earnings_this_month > 0 ? 'success' : 'default'}
           loading={loading}

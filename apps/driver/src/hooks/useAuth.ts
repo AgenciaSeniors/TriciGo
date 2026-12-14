@@ -1,13 +1,14 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authService, didAuthStorageReadFail, driverService, getSupabaseClient, realtimeStatusLogger } from '@tricigo/api';
+import { authService, didAuthStorageReadFail, driverService, getSupabaseClient, realtimeStatusLogger, rideService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { identifyUser, resetAnalytics, realEmail } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useChatStore } from '@/stores/chat.store';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { useOfferPauseStore } from '@/stores/offerPause.store';
 import type { User } from '@tricigo/types';
 // Configures the Supabase session storage (SecureStore) on import. The JS entry point loads it
 // first, so the client never starts without it, also when Android runs the app with no screen.
@@ -269,6 +270,10 @@ export function useAuthInit() {
           resetDriver();
           useChatStore.getState().reset();
           useDriverRideStore.getState().reset();
+          useOfferPauseStore.getState().setPausedUntil(null);
+          // The riders the trip screens loaded (the chat shows them offline, TG-96): the next
+          // account on this phone must not see this one's passengers.
+          rideService.forgetKnownRiders();
           // Safe to wipe the offline cache: this is an EXPLICIT sign-out, not a
           // session we merely failed to read.
           clearAuthCache();

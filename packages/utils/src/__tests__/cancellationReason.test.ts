@@ -65,6 +65,18 @@ describe('cancellationReasonText', () => {
     }
   });
 
+  it('tells what happened, in the third person, for the driver reasons of 00726', () => {
+    // The driver's sheet says "Acepté por error"; here the passenger and the panel read it too.
+    expect(cancellationReasonText('too_far', spanish)).toBe('La recogida estaba muy lejos');
+    expect(cancellationReasonText('accepted_by_mistake', spanish)).toBe('El conductor aceptó por error');
+    expect(cancellationReasonText('rider_asked', spanish)).toBe('El pasajero pidió cancelar');
+    expect(cancellationReasonText('cant_find_rider', spanish)).toBe('El conductor no encontró al pasajero o la dirección');
+    // The panel does not load `common`: the fallback in the code says the same.
+    for (const code of ['too_far', 'accepted_by_mistake', 'rider_asked', 'cant_find_rider']) {
+      expect(cancellationReasonText(code, noTranslations)).toBe(cancellationReasonText(code, spanish));
+    }
+  });
+
   it('names the codes older app builds sent (March to July 2026) like their current ones', () => {
     // #768 replaced them; rides of that time still hold them, and an unknown code would be hidden.
     expect(cancellationReasonText('passenger_no_show', spanish)).toBe(cancellationReasonText('no_show', spanish));

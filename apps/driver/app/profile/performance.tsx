@@ -26,7 +26,7 @@ import { Card } from '@tricigo/ui/Card';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
+import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
 import { logger } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
@@ -91,14 +91,22 @@ interface MetricCardProps {
   warning?: boolean;
 }
 
+// The surface Card follows the phone (#F5F5F5 light, #262626 dark): its text has to as well. The light
+// tokens (#0F172A, #5E6D82) fall to 1.3:1 and 2.9:1 on the dark card (TG-100).
+const METRIC_TEXT = {
+  light: { primary: midnightEmber.screen.text.primary, tertiary: midnightEmber.screen.text.tertiary },
+  dark: { primary: cubanDark.ink.primary, tertiary: colors.neutral[400] },
+} as const;
+
 function MetricCard({ label, value, hint, warning }: MetricCardProps) {
+  const text = METRIC_TEXT[useColorScheme() === 'dark' ? 'dark' : 'light'];
   return (
     <Card variant="surface" padding="md" style={{ flex: 1, minHeight: 92 }}>
       <RNText
         style={{
           fontSize: 11,
           fontWeight: '600',
-          color: midnightEmber.screen.text.tertiary,
+          color: text.tertiary,
           letterSpacing: 0.5,
           textTransform: 'uppercase',
         }}
@@ -109,7 +117,7 @@ function MetricCard({ label, value, hint, warning }: MetricCardProps) {
         style={{
           fontSize: 24,
           fontWeight: '700',
-          color: warning ? midnightEmber.state.warning : midnightEmber.screen.text.primary,
+          color: warning ? midnightEmber.state.warning : text.primary,
           marginTop: 4,
         }}
       >
@@ -119,7 +127,7 @@ function MetricCard({ label, value, hint, warning }: MetricCardProps) {
         <RNText
           style={{
             fontSize: 11,
-            color: midnightEmber.screen.text.tertiary,
+            color: text.tertiary,
             marginTop: 2,
           }}
         >
@@ -276,12 +284,11 @@ export default function PerformanceScreen() {
                 <RNText style={[styles.alertTitle, { color: midnightEmber.state.warning }]}>
                   {t('performance.alert_cancellation_title', {
                     pct: Math.round(snapshot.cancellationRate * 100),
-                    defaultValue: `Cancelaste ${Math.round(snapshot.cancellationRate * 100)}% de tus viajes — sobre el límite del 15%`,
                   })}
                 </RNText>
                 <RNText style={styles.alertBody}>
                   {t('performance.alert_cancellation_body', {
-                    defaultValue: 'Cancelaciones repetidas afectan tu match score y tus ofertas. Si pasó algo puntual, ignora este aviso.',
+                    defaultValue: 'Cancelaciones repetidas bajan tu puntuación y tus ofertas. Si pasó algo puntual, ignora este aviso.',
                   })}
                 </RNText>
               </View>
@@ -297,7 +304,6 @@ export default function PerformanceScreen() {
                 <RNText style={[styles.alertTitle, { color: midnightEmber.state.info }]}>
                   {t('performance.alert_acceptance_title', {
                     pct: Math.abs(acceptanceDropAlert.deltaPct),
-                    defaultValue: `Tu acceptance rate bajó ${Math.abs(acceptanceDropAlert.deltaPct)}% esta semana`,
                   })}
                 </RNText>
                 <RNText style={styles.alertBody}>
@@ -351,7 +357,6 @@ export default function PerformanceScreen() {
               value={`${snapshot.totalRidesCompleted}`}
               hint={t('performance.total_rides_hint', {
                 offered: snapshot.totalRidesOffered,
-                defaultValue: `${snapshot.totalRidesOffered} ofrecidos`,
               })}
             />
           </View>

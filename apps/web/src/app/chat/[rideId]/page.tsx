@@ -18,10 +18,11 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { getSupabaseClient, rideService, chatService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
-import { getQuickRepliesForRole, cubaTimeZone, shouldRefreshRideChatStatus } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n/web';
+import { getQuickRepliesForRole, cubaTimeZone, isRideChatOpen, shouldRefreshRideChatStatus } from '@tricigo/utils';
 import { useChat } from '@/hooks/useChat';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
+import { redirectToLogin } from '@/lib/loginReturn';
 
 const MAX_CHARS = 500;
 const CHAR_WARN = 400;
@@ -33,7 +34,8 @@ export default function ChatPage() {
 
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [driverName, setDriverName] = useState('Conductor');
+  // The driver's first name; until it loads, the header says "Conductor".
+  const [driverName, setDriverName] = useState<string | null>(null);
   const [driverSubtitle, setDriverSubtitle] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -57,6 +59,10 @@ export default function ChatPage() {
   // After the pickup "Ya salgo" and "Espera un momento" make no sense (QA R8-08).
   const quickReplies = getQuickRepliesForRole('rider', rideStatus);
 
+  // The server refuses a message outside these statuses (chat_closed, 00653):
+  // no field to write in then. An unknown status keeps it, as before.
+  const chatClosed = rideStatus != null && !isRideChatOpen(rideStatus);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Auth guard
@@ -68,7 +74,7 @@ export default function ChatPage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && !userId) router.replace('/login');
+    if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   // Driver header lookup — name + vehicle/plate (parity con el header del chat
@@ -103,7 +109,7 @@ export default function ChatPage() {
   // still unknown (the first read failed) it keeps trying. Only the status
   // column: the full getRideWithDriver also fetches the driver's phone.
   useEffect(() => {
-    if (!rideId || !shouldRefreshRideChatStatus(rideStatus)) return;
+    if (!rideId || !(rideStatus === 'searching' || shouldRefreshRideChatStatus(rideStatus))) return;
     let cancelled = false;
     const timer = setInterval(() => {
       getSupabaseClient()
@@ -153,16 +159,24 @@ export default function ChatPage() {
     }
   }
 
-  const QUICK_REPLY_DEFAULTS: Record<string, string> = {
+  // The message a quick reply sends: the Cuban driver reads it, so it stays in
+  // Spanish whatever the page's language. The chip shows it translated.
+  const QUICK_REPLY_MESSAGES: Record<string, string> = {
     five_more_min: '5 minutos más',
     on_my_way: 'Voy en camino',
     wait_please: 'Espérame por favor',
     thank_you: '¡Gracias!',
   };
+  const QUICK_REPLY_LABELS: Record<string, string> = {
+    five_more_min: t('web:chat.quick_five_more_min', { defaultValue: '5 minutos más' }),
+    on_my_way: t('web:chat.quick_on_my_way', { defaultValue: 'Voy en camino' }),
+    wait_please: t('web:chat.quick_wait_please', { defaultValue: 'Espérame por favor' }),
+    thank_you: t('web:chat.quick_thank_you', { defaultValue: '¡Gracias!' }),
+  };
 
   async function sendQuick(key: string) {
     if (!userId || !rideId || sending) return;
-    const body = t('chat.quick_' + key, { defaultValue: QUICK_REPLY_DEFAULTS[key] ?? key });
+    const body = QUICK_REPLY_MESSAGES[key] ?? key;
     setSending(true);
     try {
       await sendMessage(body);
@@ -179,7 +193,7 @@ export default function ChatPage() {
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
             Trici<span style={{ color: 'var(--primary)' }}>Go</span>
           </div>
-          <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
+          <p style={{ fontSize: '0.875rem' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
         </div>
       </div>
     );
@@ -195,13 +209,13 @@ export default function ChatPage() {
         borderBottom: '1px solid var(--border-light)',
         background: 'var(--bg-card)',
       }}>
-        <Link href="/rides" aria-label={t('back', { defaultValue: 'Volver' })} style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
+        <Link href={!rideStatus ? '/rides' : chatClosed && rideStatus !== 'searching' ? `/rides/${rideId}` : `/track/${rideId}`} aria-label={t('back', { defaultValue: 'Volver' })} style={{ color: 'var(--text-primary)', textDecoration: 'none', marginRight: '1rem' }}>
           <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="15 18 9 12 15 6" />
           </svg>
         </Link>
         <div>
-          <h1 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>{driverName}</h1>
+          <h1 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>{driverName ?? t('web:track.driver', { defaultValue: 'Conductor' })}</h1>
           <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>
             {/* Presence replaces the static subtitle only while the driver
                 actually has this chat open — and says exactly that, not the
@@ -239,7 +253,9 @@ export default function ChatPage() {
         ) : messages.length === 0 ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}>
             <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>
-              {t('web.no_messages', { defaultValue: 'No hay mensajes aún. Envía el primero.' })}
+              {chatClosed
+                ? (rideStatus === 'searching' ? null : t('rider:chat.no_messages_closed'))
+                : t('web.no_messages', { defaultValue: 'No hay mensajes aún. Envía el primero.' })}
             </p>
           </div>
         ) : (
@@ -319,6 +335,11 @@ export default function ChatPage() {
         <div ref={messagesEndRef} />
       </div>
 
+      {chatClosed ? (
+        <p role="status" style={{ margin: 0, padding: '1rem', textAlign: 'center', fontSize: '0.875rem', color: 'var(--text-secondary)', background: 'var(--bg-card)', borderTop: '1px solid var(--border-light)' }}>
+          {rideStatus === 'searching' ? t('rider:chat.not_open_yet') : t('rider:chat.closed')}
+        </p>
+      ) : (<>
       {/* Offline banner — honest about manual retry (parity con chat móvil) */}
       {!isOnline && (
         <div style={{ padding: '0.5rem 1rem', background: 'rgba(245,158,11,0.12)', color: '#b45309', fontSize: '0.8rem', textAlign: 'center', borderTop: '1px solid rgba(245,158,11,0.3)' }}>
@@ -341,7 +362,7 @@ export default function ChatPage() {
                 color: 'var(--text-secondary)', fontSize: '0.8rem', cursor: sending ? 'not-allowed' : 'pointer', flexShrink: 0,
               }}
             >
-              {t('chat.quick_' + qr.key, { defaultValue: QUICK_REPLY_DEFAULTS[qr.key] ?? qr.key })}
+              {QUICK_REPLY_LABELS[qr.key] ?? qr.key}
             </button>
           ))}
         </div>
@@ -418,6 +439,7 @@ export default function ChatPage() {
           </svg>
         </button>
       </form>
+      </>)}
     </main>
   );
 }

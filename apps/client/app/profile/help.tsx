@@ -12,6 +12,7 @@ import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { Input } from '@tricigo/ui/Input';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTokens } from '@/hooks/useTokens';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, supportService, useSupportPhones } from '@tricigo/api';
@@ -53,6 +54,8 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 
 export default function HelpScreen() {
   const { t } = useTranslation('common');
+  const { newTicket, rideId: linkedRideId } = useLocalSearchParams<{ newTicket?: string; rideId?: string }>();
+  const { shownAddress } = useShownAddress();
   const tokens = useTokens();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const CARD_SHADOW = {
@@ -123,7 +126,6 @@ export default function HelpScreen() {
   useEffect(() => {
     if (!sheetVisible || !userId) return;
     let cancelled = false;
-    setRideId(null);
     rideService
       .getRideHistory(userId, 0, TICKET_RIDE_CHOICES)
       .then((rides) => {
@@ -146,23 +148,25 @@ export default function HelpScreen() {
 
   // The Safety Center links here with ?newTicket=safety: open the ticket form
   // with the subject written, instead of the FAQ that sent the rider back (QA R4-06).
-  const { newTicket } = useLocalSearchParams<{ newTicket?: string }>();
-  const presetOpenedRef = useRef(false);
+  const presetOpenedRef = useRef<string | null>(null);
   useEffect(() => {
     const preset = helpTicketPreset(newTicket);
-    if (!preset || presetOpenedRef.current) return;
-    presetOpenedRef.current = true;
+    const presetId = `${newTicket}:${linkedRideId ?? ''}`;
+    if (!preset || presetOpenedRef.current === presetId) return;
+    presetOpenedRef.current = presetId;
     setCategory(preset.category);
-    setSubject(t(preset.subjectKey, { defaultValue: 'Problema de seguridad' }));
+    setSubject(t(preset.subjectKey));
+    setRideId(linkedRideId ?? null);
     setDescription('');
     setSheetVisible(true);
-  }, [newTicket, t]);
+  }, [newTicket, linkedRideId, t]);
 
   const handleCreateTicket = () => {
     triggerHaptic('light');
     setCategory('ride_issue');
     setSubject('');
     setDescription('');
+    setRideId(null);
     setSheetVisible(true);
   };
 
@@ -225,7 +229,7 @@ export default function HelpScreen() {
     );
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchTickets(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchTickets(); }} />;
 
   return (
     <Screen bg="cuban" padded>
@@ -368,6 +372,7 @@ export default function HelpScreen() {
       <BottomSheet visible={sheetVisible} onClose={() => setSheetVisible(false)}>
         <View className="px-4 pb-6">
           <Text variant="h4" className="mb-4">{t('profile.help_new_ticket')}</Text>
+          <Text variant="bodySmall" color="secondary" className="mb-4">{t('profile.help_reply_delivery')}</Text>
 
           {/* Category picker */}
           <Text variant="bodySmall" color="secondary" className="mb-2">{t('profile.help_category_label')}</Text>
@@ -394,13 +399,18 @@ export default function HelpScreen() {
           </View>
 
           {/* The ride the problem is about */}
+          {ticketAsksForRide(category) && rideId && !recentRides.some((ride) => ride.id === rideId) && (
+            <Pressable onPress={() => setRideId(null)} accessibilityRole="button">
+              <Text variant="bodySmall" className="mb-2">{t('profile.help_linked_ride', { id: rideId.substring(0, 8) })}</Text>
+            </Pressable>
+          )}
           {ticketAsksForRide(category) && recentRides.length > 0 && (
             <>
               <Text variant="bodySmall" color="secondary" className="mb-2">{t('profile.help_ride_label')}</Text>
               <View className="flex-row flex-wrap gap-2 mb-4">
                 {recentRides.map((ride) => {
                   const active = rideId === ride.id;
-                  const label = `${formatTimestamp(ride.created_at, 'short')} · ${ticketRidePlace(ride.dropoff_address)}`;
+                  const label = `${formatTimestamp(ride.created_at, 'short')} · ${ticketRidePlace(shownAddress(ride.dropoff_address))}`;
                   return (
                     <Pressable
                       key={ride.id}

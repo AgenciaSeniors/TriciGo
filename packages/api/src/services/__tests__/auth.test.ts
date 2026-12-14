@@ -34,7 +34,7 @@ vi.mock('../../client', () => ({
 }));
 
 // Import after mock is set up
-import { authService, isAccountDeletionRefusal, isSmsPausedError, isRateLimitError } from '../auth.service';
+import { authService, isAccountDeletionRefusal, isSmsPausedError, isForeignCodesUsedUp, isRateLimitError } from '../auth.service';
 import { AppError } from '../../errors';
 
 describe('authService', () => {
@@ -93,7 +93,21 @@ describe('authService', () => {
 
       const err = await authService.sendOTP('+5355512345').catch((e) => e);
       expect(isRateLimitError(err)).toBe(true);
+      expect(isForeignCodesUsedUp(err)).toBe(false);
       expect(isSmsPausedError(err)).toBe(false);
+    });
+
+    it.each(['sendOTP', 'linkPhone'] as const)('%s tells the used-up codes for other countries from any other 429', async (send) => {
+      const ctx = new Response(
+        JSON.stringify({ error: 'Too many requests.', reason: 'foreign_daily_cap', retryAfterSec: 7200 }),
+        { status: 429, headers: { 'Retry-After': '7200' } },
+      );
+      mockFunctions.invoke.mockResolvedValue({ data: null, error: Object.assign(new Error('429'), { context: ctx }) });
+
+      const err = await authService[send]('+34612345678').catch((e) => e);
+      expect(isRateLimitError(err)).toBe(true);
+      expect(isForeignCodesUsedUp(err)).toBe(true);
+      expect(err).toMatchObject({ retryAfterSec: 7200 });
     });
 
     it('linkPhone also turns the paused answer into sms_paused', async () => {
@@ -292,6 +306,52 @@ describe('authService', () => {
       mockUsersUpdate({ data: null, error: err });
 
       await expect(authService.setMarketingOptIn('u-1', true, 'settings')).rejects.toEqual(err);
+    });
+  });
+
+  // ==================== fillMarketingOptIn (TG-74) ====================
+  describe('fillMarketingOptIn', () => {
+    function mockUsersFill(result: { data: unknown; error: unknown }) {
+      const mockSelect = vi.fn().mockResolvedValue(result);
+      const mockIs = vi.fn(() => ({ select: mockSelect }));
+      const mockEq = vi.fn(() => ({ is: mockIs }));
+      const mockUpdate = vi.fn(() => ({ eq: mockEq }));
+      mockFrom.mockReturnValueOnce({ update: mockUpdate });
+      return { mockUpdate, mockEq, mockIs };
+    }
+
+    it('writes only where the consent is still empty', async () => {
+      const filled = { id: 'u-1', marketing_opt_in: true, marketing_opt_in_source: 'signup' };
+      const { mockUpdate, mockEq, mockIs } = mockUsersFill({ data: [filled], error: null });
+
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).resolves.toEqual(filled);
+
+      expect(mockUpdate).toHaveBeenCalledWith({ marketing_opt_in: true, marketing_opt_in_source: 'signup' });
+      expect(mockEq).toHaveBeenCalledWith('id', 'u-1');
+      expect(mockIs).toHaveBeenCalledWith('marketing_opt_in', null);
+    });
+
+    it('returns the answer the server already has when there is one', async () => {
+      mockUsersFill({ data: [], error: null });
+      const refused = { id: 'u-1', marketing_opt_in: false, marketing_opt_in_source: 'settings' };
+      const mockSingle = vi.fn().mockResolvedValue({ data: refused, error: null });
+      mockFrom.mockReturnValueOnce({ select: vi.fn(() => ({ eq: vi.fn(() => ({ single: mockSingle })) })) });
+
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).resolves.toEqual(refused);
+    });
+
+    it.each([
+      ['PGRST204', "Could not find the 'marketing_opt_in' column of 'users' in the schema cache"],
+      ['42703', 'column users.marketing_opt_in does not exist'],
+    ])('returns null while the consent columns do not exist (%s)', async (code, message) => {
+      mockUsersFill({ data: null, error: { code, message } });
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).resolves.toBeNull();
+    });
+
+    it('throws any other error', async () => {
+      const err = { code: '42501', message: 'permission denied for table users' };
+      mockUsersFill({ data: null, error: err });
+      await expect(authService.fillMarketingOptIn('u-1', true, 'signup')).rejects.toEqual(err);
     });
   });
 

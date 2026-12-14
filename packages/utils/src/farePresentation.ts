@@ -133,6 +133,53 @@ export function riderChargedTotalTrc(ride: RiderChargedTotalTrcInput): number | 
 }
 
 // ──────────────────────────────────────────────
+// Was the ride charged?
+// ──────────────────────────────────────────────
+
+/**
+ * - `charged`: the ride was completed and paid.
+ * - `estimated`: nothing was charged yet; the amount is what it should cost.
+ * - `not_charged`: the ride was canceled and nobody paid anything.
+ * - `cancellation_fee`: canceled, with the fee that existed until 00373.
+ */
+export type RideChargeKind = 'charged' | 'estimated' | 'not_charged' | 'cancellation_fee';
+
+export interface RideCharge {
+  kind: RideChargeKind;
+  /** The amount that goes with `kind`, in CUP: 0 when nothing was charged. */
+  cup: number;
+}
+
+export interface RideChargeInput extends RiderChargedTotalInput {
+  status: string;
+  cancellation_fee_cup?: number | null;
+}
+
+/**
+ * The one rule for what a screen may call "charged" (TG-123). The ride status
+ * decides, never the presence of a number: `riderChargedTotal` falls back to
+ * the estimate, so a canceled ride with no driver read "Total cobrado 6,384 CUP".
+ *
+ * A disputed ride was normally completed and paid before the dispute, so it
+ * counts as charged when it has a final fare. One disputed before it was
+ * completed has none, and stays an estimate.
+ *
+ * `final_fare_cup` already has the discount taken off by
+ * `complete_ride_and_pay`: never subtract `discount_amount_cup` from it again.
+ * The estimate is gross, so there the discount does come off.
+ */
+export function rideCharge(ride: RideChargeInput): RideCharge {
+  if (ride.status === 'canceled') {
+    const fee = ride.cancellation_fee_cup ?? 0;
+    return fee > 0 ? { kind: 'cancellation_fee', cup: fee } : { kind: 'not_charged', cup: 0 };
+  }
+  if ((ride.status === 'completed' || ride.status === 'disputed') && ride.final_fare_cup != null) {
+    return { kind: 'charged', cup: riderChargedTotal(ride) };
+  }
+  return { kind: 'estimated', cup: riderExpectedFareCup({ ...ride, final_fare_cup: null }) };
+}
+
+// ──────────────────────────────────────────────
 // Tip suggestions (percentage of fare)
 // ──────────────────────────────────────────────
 

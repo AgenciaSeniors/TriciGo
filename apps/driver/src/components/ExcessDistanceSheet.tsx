@@ -8,7 +8,12 @@ import { Card } from '@tricigo/ui/Card';
 import { triggerSelection } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { driverService } from '@tricigo/api';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
+
+// The sheet sits on the dark trip-complete page and its dark card, but NativeWind
+// follows the phone, so <Text color="tertiary"> takes the light grey (#666666, under
+// 3:1 here). This keeps the grey it had before TG-100: 6.3:1 or more on both.
+const DARK_TERTIARY = colors.neutral[400];
 
 interface ExcessDistanceSheetProps {
   rideId: string;
@@ -43,7 +48,7 @@ export function ExcessDistanceSheet({
     { key: 'extra_stop', label: t('excess.reason_extra_stop', { defaultValue: 'El cliente pidió una parada extra' }) },
     { key: 'street_blocked', label: t('excess.reason_street_blocked', { defaultValue: 'Calle bloqueada o desvío forzado' }) },
     { key: 'destination_changed', label: t('excess.reason_destination_changed', { defaultValue: 'El cliente cambió el destino verbalmente' }) },
-    { key: 'traffic_long_detour', label: t('excess.reason_traffic_detour', { defaultValue: 'Tráfico requirió un desvío largo' }) },
+    { key: 'traffic_long_detour', label: t('excess.reason_traffic_detour', { defaultValue: 'El tráfico obligó a un desvío largo' }) },
     { key: 'other', label: t('excess.reason_other', { defaultValue: 'Otro motivo' }) },
   ];
 
@@ -93,7 +98,7 @@ export function ExcessDistanceSheet({
             excess: excessKm,
           })}
         </Text>
-        <Text variant="caption" color="tertiary">
+        <Text variant="caption" color="tertiary" style={{ color: DARK_TERTIARY }}>
           {t('excess.why_we_ask', {
             defaultValue: 'Para que podamos cubrirte la próxima vez, cuéntanos qué pasó.',
           })}
@@ -154,9 +159,10 @@ export function ExcessDistanceSheet({
         loading={submitting}
         fullWidth
         size="lg"
+        forceDark
       />
       <Pressable onPress={onComplete} className="mt-3 items-center py-2">
-        <Text variant="caption" color="tertiary">
+        <Text variant="caption" color="tertiary" style={{ color: DARK_TERTIARY }}>
           {t('excess.skip', { defaultValue: 'Saltar por ahora' })}
         </Text>
       </Pressable>

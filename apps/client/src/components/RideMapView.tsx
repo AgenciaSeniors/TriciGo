@@ -6,6 +6,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual } from '@tricigo/utils';
 import { PlacesLayer } from './PlacesLayer';
 import { StopMarker } from '@tricigo/ui';
+import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
 import { useThemeStore } from '@/stores/theme.store';
 import { getMapFallbackCoordLngLat } from '@/config/demo';
 import { getMapboxGL, ensureMapboxToken, toLngLat as toCoord } from '@/lib/mapbox';
@@ -58,6 +59,8 @@ interface RideMapViewProps {
   driverHeading?: number | null;
   routeCoordinates?: GeoPoint[] | null;
   waypointLocations?: GeoPoint[];
+  /** Original stop numbers when completed stops are omitted. */
+  waypointNumbers?: number[];
   /** Status per waypoint (same order as waypointLocations). Used to
    *  drive the StopMarker pulse: the first 'current' one pulses. */
   waypointStatuses?: Array<'pending' | 'current' | 'completed'>;
@@ -72,6 +75,8 @@ interface RideMapViewProps {
   isAcceptAnimating?: boolean;
   /** Location to fly the camera to on accept */
   acceptedDriverLocation?: GeoPoint | null;
+  /** Height of what is drawn over the map's bottom edge: "Recentrar" goes above it. */
+  bottomOverlay?: number;
   /** Route from driver's current position to pickup (blue dashed line) */
   driverToPickupRoute?: GeoPoint[] | null;
   /** Vehicle type slug for driver marker (triciclo, moto, auto, confort) */
@@ -114,6 +119,31 @@ interface RideMapViewProps {
   onPlacePress?: (name: string, lng: number, lat: number) => void;
   /** Draw 3D buildings. Opt-in — see useMapDetail. */
   show3dBuildings?: boolean;
+  /**
+   * TG-106: where the trip is fitted, for a map partly covered by other views
+   * (bookingMapPadding). `{ top, bottom }`: the free band between them;
+   * `'hold'`: no room now (keyboard), keep the last framing; omitted or null:
+   * 60 pt on every side, as before. A change under 8 pt is ignored, so the
+   * camera does not move on every layout pass.
+   */
+  fitPadding?: { top: number; bottom: number } | 'hold' | null;
+}
+
+/** The padding the fit had before TG-106, kept for every other screen. */
+const DEFAULT_FIT_PADDING = { top: 60, bottom: 60 } as const;
+/** A padding change smaller than this keeps the current one. */
+const FIT_PADDING_STEP = 8;
+
+/** TG-106: the padding the camera fits with, given the one asked and the one in use. */
+export function nextFitPadding(
+  asked: { top: number; bottom: number } | 'hold' | null | undefined,
+  current: { top: number; bottom: number },
+): { top: number; bottom: number } {
+  if (asked === 'hold') return current;
+  if (!asked) return DEFAULT_FIT_PADDING;
+  return Math.abs(asked.top - current.top) >= FIT_PADDING_STEP || Math.abs(asked.bottom - current.bottom) >= FIT_PADDING_STEP
+    ? { top: asked.top, bottom: asked.bottom }
+    : current;
 }
 
 // Fallback center: Havana by default, but switchable via EXPO_PUBLIC_DEMO_CITY
@@ -171,12 +201,14 @@ function RideMapViewInner({
   driverHeading,
   routeCoordinates,
   waypointLocations,
+  waypointNumbers,
   waypointStatuses,
   nearbyVehicles,
   driverMarkerOpacity = 1,
   searchingDrivers,
   acceptedDriverId,
   isAcceptAnimating,
+  bottomOverlay = 0,
   acceptedDriverLocation,
   driverToPickupRoute,
   vehicleType,
@@ -192,6 +224,7 @@ function RideMapViewInner({
   showPlaces = false,
   onPlacePress,
   show3dBuildings = false,
+  fitPadding,
 }: RideMapViewProps, ref: React.Ref<RideMapViewHandle>) {
   ensureMapboxToken();
   const MapboxGL = getMapboxGL();
@@ -469,23 +502,21 @@ function RideMapViewInner({
     1000, // matches useDriverPosition poll cadence
   );
 
-  // Pulse radius listener — the CircleLayer can't read Animated.Value
-  // natively, so we mirror the animated value into React state. The
-  // animation loop is started/stopped by the existing useEffect below
-  // (which targets `pulseAnim`).
-  const [pulseRadiusPx, setPulseRadiusPx] = useState<number>(MARKER.driver.ringSize / 2);
-  useEffect(() => {
-    const baseRadius = MARKER.driver.ringSize / 2;
-    const id = pulseAnim.addListener(({ value }) => {
-      // pulseAnim oscillates 1.0 ↔ 1.3 — multiply by base radius to get px
-      setPulseRadiusPx(baseRadius * value);
-    });
-    return () => pulseAnim.removeListener(id);
-  }, [pulseAnim]);
+  // Pulse radius — the CircleLayer can't read Animated.Value natively, so the
+  // animated value is copied into React state. The copy is sampled
+  // (useSampledAnimatedValues): a listener that set state on every frame
+  // re-rendered this whole map 60 times a second. pulseAnim oscillates
+  // 1.0 ↔ 1.3; multiply by the base radius to get px. The animation loop is
+  // started/stopped by the useEffect below.
+  const pulse = useSampledAnimatedValues({ scale: pulseAnim }, { scale: 1 }, 50);
+  const pulseRadiusPx = (MARKER.driver.ringSize / 2) * pulse.scale;
 
-  // Pulsing animation for driver marker
+  // Pulsing animation for driver marker. It depends on whether there is a
+  // driver position, not on the position object: the rider polls it every
+  // second, and depending on the object restarted the loop on each poll.
+  const hasDriverLocation = !!driverLocation;
   useEffect(() => {
-    if (!driverLocation) return;
+    if (!hasDriverLocation) return;
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, { toValue: 1.3, duration: 1000, useNativeDriver: true }),
@@ -494,11 +525,12 @@ function RideMapViewInner({
     );
     animation.start();
     return () => animation.stop();
-  }, [driverLocation, pulseAnim]);
+  }, [hasDriverLocation, pulseAnim]);
 
   // Pulsing ring animation for pickup marker
+  const hasPickupLocation = !!pickupLocation;
   useEffect(() => {
-    if (!pickupLocation) return;
+    if (!hasPickupLocation) return;
     const animation = Animated.loop(
       Animated.parallel([
         Animated.timing(pickupPulseAnim, { toValue: 2.5, duration: 2000, useNativeDriver: true }),
@@ -507,7 +539,7 @@ function RideMapViewInner({
     );
     animation.start();
     return () => animation.stop();
-  }, [pickupLocation, pickupPulseAnim, pickupPulseOpacity]);
+  }, [hasPickupLocation, pickupPulseAnim, pickupPulseOpacity]);
 
   // Bounce-in animation for dropoff marker
   useEffect(() => {
@@ -672,6 +704,17 @@ function RideMapViewInner({
         .join('|') ?? '',
     [routeCoordinates],
   );
+  // TG-106: the stops are part of the trip the camera frames. Keyed by their
+  // coordinates, so a new array with the same stops (each render) or a new
+  // route (BUG-286) does not move the camera; adding or removing a stop does.
+  const stopsKey = useMemo(
+    () =>
+      waypointLocations
+        ?.filter(isFinitePoint)
+        .map((c) => `${c.latitude.toFixed(5)},${c.longitude.toFixed(5)}`)
+        .join('|') ?? '',
+    [waypointLocations],
+  );
   const driverRouteKey = useMemo(
     () =>
       driverToPickupRoute
@@ -702,7 +745,8 @@ function RideMapViewInner({
       if (pickupLocation) allCoords.push(toCoord(pickupLocation));
       if (dropoffLocation) allCoords.push(toCoord(dropoffLocation));
     }
-    waypointLocations?.forEach((wp) => allCoords.push(toCoord(wp)));
+    // Only finite stops, like the route (TG-82): a stop without its point is not framed.
+    waypointLocations?.filter(isFinitePoint).forEach((wp) => allCoords.push(toCoord(wp)));
     // BUG-284 — searching drivers used to be added to bounds so the rider
     // could see incoming offers, but when a matched driver lived 500 m+
     // away the camera zoomed all the way out to fit them ("el client se
@@ -712,7 +756,7 @@ function RideMapViewInner({
     // route polyline before in_progress).
     return computeBounds(allCoords);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, routeKey, isAcceptAnimating]);
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, routeKey, stopsKey, isAcceptAnimating]);
 
   // BUG-229 + BUG-286: only push bounds to Mapbox Camera when something
   // MEANINGFUL changes — i.e. the RIDE itself (pickup/dropoff) changed.
@@ -730,27 +774,48 @@ function RideMapViewInner({
   // (the immutable identity of the ride). The polyline can update
   // freely during in_progress without triggering a camera refit. The
   // camera only re-snaps when the user is on a brand-new ride.
-  const [hasFitInitially, setHasFitInitially] = useState(false);
-  const lastFitRideKey = useRef('');
+  //
+  // TG-150: the box stays in the camera's props for as long as the ride is the
+  // same. It used to be there for one render and an effect took it out: iOS
+  // builds the map after that, so the ride detail never framed the trip. Mapbox
+  // only moves when the values change, so the rider can still pan.
   const rideKey = `${pickupLat ?? ''},${pickupLng ?? ''}|${dropoffLat ?? ''},${dropoffLng ?? ''}`;
-
-  const activeBounds = useMemo(() => {
-    if (!bounds) return null;
-    if (!hasFitInitially) return bounds;
-    if (rideKey === lastFitRideKey.current) return null;
-    return bounds;
+  // TG-106: what the booking frames is the ride and its stops. Only the ride
+  // decides the follow below; a stop added after it does not move the camera.
+  const fitKey = `${rideKey}#${stopsKey}`;
+  // The trip a dropped pin produced: the map is already where the finger left it.
+  // A stop added afterwards changes the key, so that one is framed.
+  const droppedFitKey = useRef('');
+  const hasBounds = bounds !== null;
+  // TG-106: the padding in use. Updated during render from the asked one, which
+  // is idempotent for the same inputs.
+  const fitPaddingRef = useRef<{ top: number; bottom: number }>(DEFAULT_FIT_PADDING);
+  fitPaddingRef.current = nextFitPadding(fitPadding, fitPaddingRef.current);
+  const padTop = fitPaddingRef.current.top;
+  const padBottom = fitPaddingRef.current.bottom;
+  const boundsCamera = useMemo(() => {
+    if (!bounds || fitKey === droppedFitKey.current) return null;
+    return {
+      bounds: {
+        ne: bounds.ne,
+        sw: bounds.sw,
+        // BUG-231: tighter padding so the route fills more of
+        // the viewport. Combined with bounds excluding driver
+        // position (which could be 8+ km away), the rider
+        // sees the pickup→dropoff trip clearly.
+        paddingTop: padTop,
+        paddingRight: 60,
+        paddingBottom: padBottom,
+        paddingLeft: 60,
+      },
+      // BUG-231 v2: no zoom limits here, they would stay on the rider's own
+      // pinch. computeBounds keeps a tiny box from going to building level.
+      animationDuration: 500,
+    };
+    // `bounds` also changes with every live route (BUG-286); only the ride and its
+    // stops count, and the free band the booking gives it (TG-106).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rideKey, hasFitInitially]);
-
-  useEffect(() => {
-    if (bounds && !hasFitInitially) {
-      setHasFitInitially(true);
-      lastFitRideKey.current = rideKey;
-    } else if (bounds && hasFitInitially && rideKey !== lastFitRideKey.current) {
-      // A brand-new ride started — record its key so we don't keep snapping.
-      lastFitRideKey.current = rideKey;
-    }
-  }, [bounds, hasFitInitially, rideKey]);
+  }, [fitKey, hasBounds, padTop, padBottom]);
 
   // A marker was dropped. The camera re-fits bounds whenever the
   // pickup+dropoff key changes, so record the key the parent's update will
@@ -762,13 +827,13 @@ function RideMapViewInner({
     if (!Array.isArray(coords)) return;
     const [lng, lat] = coords as [number, number];
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
-    lastFitRideKey.current = target === 'pickup'
+    droppedFitKey.current = (target === 'pickup'
       ? `${lat},${lng}|${dropoffLat ?? ''},${dropoffLng ?? ''}`
-      : `${pickupLat ?? ''},${pickupLng ?? ''}|${lat},${lng}`;
+      : `${pickupLat ?? ''},${pickupLng ?? ''}|${lat},${lng}`) + `#${stopsKey}`;
     if (target === 'dropoff') lastDragCoordRef.current = { latitude: lat, longitude: lng };
     void triggerHaptic('light');
     (target === 'pickup' ? onPickupDragEnd : onDropoffDragEnd)?.(lng, lat);
-  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, onPickupDragEnd, onDropoffDragEnd]);
+  }, [pickupLat, pickupLng, dropoffLat, dropoffLng, stopsKey, onPickupDragEnd, onDropoffDragEnd]);
 
   // ─── BUG-267 v3: Uber-style camera follow ──────────────────────────────
   // When the ride is between `accepted` and `in_progress` we keep the
@@ -895,6 +960,14 @@ function RideMapViewInner({
     dropoffLng,
   ]);
 
+  // Once the camera followed the driver of this ride it stays where it was when
+  // the follow ends (arrived, or the position is lost), not on the whole trip. The
+  // same after flying to the driver who accepted.
+  const followedRideKey = useRef('');
+  useEffect(() => {
+    if (cameraProfile || isAcceptAnimating) followedRideKey.current = rideKey;
+  }, [cameraProfile, isAcceptAnimating, rideKey]);
+
   // PR G — surface camera profile transitions so QA can see exactly
   // which zoom/pitch/bearing was applied for each rideStatus on the
   // client side. Fires only when the memo recomputes (i.e. status
@@ -931,6 +1004,7 @@ function RideMapViewInner({
       <View
         style={{
           height,
+          alignSelf: 'stretch',
           backgroundColor: isDark ? darkColors.background.tertiary : colors.neutral[100],
           justifyContent: 'center',
           alignItems: 'center',
@@ -943,7 +1017,7 @@ function RideMapViewInner({
   }
 
   return (
-    <View style={fullscreen ? { flex: 1 } : { height, borderRadius: 12, overflow: 'hidden' }} accessibilityLabel={t('map.ride_map')}>
+    <View style={fullscreen ? { flex: 1 } : { height, alignSelf: 'stretch', borderRadius: 12, overflow: 'hidden' }} accessibilityLabel={t('map.ride_map')}>
       <MapboxGL.MapView
         ref={mapRef}
         style={{ flex: 1 }}
@@ -1031,7 +1105,7 @@ function RideMapViewInner({
             camera defaults to HAVANA_CENTER (São Paulo). Once the cache
             resolves, `initialUserCenter` becomes non-null and the `key`
             changes, forcing the Camera to remount with the user's actual
-            position. After that, activeBounds takes over once pickup/
+            position. After that, boundsCamera takes over once pickup/
             dropoff/driver are known and bounds are computed. */}
         <MapboxGL.Camera
           ref={cameraRef}
@@ -1054,29 +1128,11 @@ function RideMapViewInner({
                 animationDuration: 1500,
                 animationMode: 'flyTo',
               }
-            : cameraProfile && !userOverride
-              ? cameraProfile
-              : activeBounds
-                ? {
-                    bounds: {
-                      ne: activeBounds.ne,
-                      sw: activeBounds.sw,
-                      // BUG-231: tighter padding so the route fills more of
-                      // the viewport. Combined with bounds excluding driver
-                      // position (which could be 8+ km away), the rider
-                      // sees the pickup→dropoff trip clearly.
-                      paddingTop: 60,
-                      paddingRight: 60,
-                      paddingBottom: 60,
-                      paddingLeft: 60,
-                    },
-                    // BUG-231 v2: NO minZoomLevel — was blocking the user
-                    // from zooming out. Only cap max so we don't fly to
-                    // building-level when bounds are tiny.
-                    maxZoomLevel: 16,
-                    animationDuration: 500,
-                  }
-                : {})}
+            : cameraProfile
+              // A finger on the map pauses the follow; it does not send the
+              // camera to the whole trip.
+              ? (userOverride ? {} : cameraProfile)
+              : (rideKey !== followedRideKey.current && boundsCamera) || {})}
         />
 
         {/* The rider on their own map. Until now the app drew the rider's
@@ -1321,14 +1377,17 @@ function RideMapViewInner({
          *  via its internal animation to signal the next stop. */}
         {waypointLocations?.map((wp, idx) => {
           const status = waypointStatuses?.[idx] ?? 'pending';
+          const stopNumber = waypointNumbers?.[idx] ?? idx + 1;
+          // Keyed by the stop, not its place in the list: on Android a PointAnnotation keeps the bitmap it
+          // drew until its size changes, so a reused marker would keep the number of a stop that left.
           return (
             <MapboxGL.PointAnnotation
-              key={`waypoint-${idx}`}
-              id={`waypoint-${idx}`}
+              key={`waypoint-${stopNumber}`}
+              id={`waypoint-${stopNumber}`}
               coordinate={toCoord(wp)}
             >
               <StopMarker
-                index={idx + 1}
+                index={stopNumber}
                 status={status}
                 size={36}
                 mode={isDark ? 'dark' : 'light'}
@@ -1589,7 +1648,7 @@ function RideMapViewInner({
           style={{
             position: 'absolute',
             right: 14,
-            bottom: 14,
+            bottom: 14 + bottomOverlay,
             width: 44,
             height: 44,
             borderRadius: 22,

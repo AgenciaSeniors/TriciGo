@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Download, Inbox } from 'lucide-react';
 import { WalletV2BonusPushButton } from '@/components/wallet/WalletV2BonusPushButton';
 import { adminService } from '@tricigo/api/services/admin';
-import { formatTriciCoin, getErrorMessage } from '@tricigo/utils';
+import { formatTriciCoin, formatTriciCoinNumber, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useAdminUser } from '@/lib/useAdminUser';
 import { usePanelCan } from '@/lib/usePanelCan';
@@ -52,15 +52,15 @@ const LEDGER_TYPE_LABELS: Record<string, string> = {
   quota_deduction: 'Descuento de cuota',
   quota_recharge: 'Recarga de cuota',
 };
-function ledgerTypeLabel(type: string): string {
-  return LEDGER_TYPE_LABELS[type] ?? type.replace(/_/g, ' ');
-}
-
 export default function WalletPage() {
   const { userId: adminUserId } = useAdminUser();
   const { t } = useTranslation('admin');
   const { can } = usePanelCan();
   const { showToast } = useToast();
+  const ledgerTypeLabel = useCallback((type: string, fallback: string) => {
+    const defaultValue = Object.hasOwn(LEDGER_TYPE_LABELS, type) ? LEDGER_TYPE_LABELS[type] : fallback;
+    return t(`wallet_admin.ltype_${type}`, { defaultValue });
+  }, [t]);
 
   const [stats, setStats] = useState<WalletStats | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -249,7 +249,7 @@ export default function WalletPage() {
         header: t('wallet_admin.col_type', { defaultValue: 'Tipo' }),
         cell: (tx) => (
           <span className="inline-flex items-center rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">
-            {t(`wallet_admin.ltype_${tx.type}`, { defaultValue: ledgerTypeLabel(tx.type) })}
+            {ledgerTypeLabel(tx.type, 'Otro')}
           </span>
         ),
         width: '160px',
@@ -282,13 +282,16 @@ export default function WalletPage() {
         width: '170px',
       },
     ],
-    [t],
+    [ledgerTypeLabel, t],
   );
 
   const handleExport = () => {
     if (tab === 'recharges') {
       exportToCsv(
-        sortedRecharges as unknown as Record<string, unknown>[],
+        sortedRecharges.map((row) => ({
+          ...row,
+          status: t(`wallet_admin.recharge_status_${row.status}`, { defaultValue: row.status }),
+        })),
         [
           { key: 'user_name', label: t('wallet_admin.col_user', { defaultValue: 'Usuario' }) },
           { key: 'amount', label: t('wallet_admin.col_amount', { defaultValue: 'Monto' }) },
@@ -299,7 +302,10 @@ export default function WalletPage() {
       );
     } else {
       exportToCsv(
-        sortedTransactions as unknown as Record<string, unknown>[],
+        sortedTransactions.map((row) => ({
+          ...row,
+          type: ledgerTypeLabel(row.type, row.type),
+        })),
         [
           { key: 'description', label: t('wallet_admin.col_description', { defaultValue: 'Descripción' }) },
           { key: 'type', label: t('wallet_admin.col_type', { defaultValue: 'Tipo' }) },
@@ -345,7 +351,7 @@ export default function WalletPage() {
       <div className="grid grid-cols-1 gap-4">
         <KpiCard
           label={t('wallet_admin.kpi_circulation', { defaultValue: 'TriciCoin en circulación' })}
-          value={stats ? formatTriciCoin(stats.total_in_circulation).replace(' TC', '').trim() : '—'}
+          value={stats ? formatTriciCoinNumber(stats.total_in_circulation) : '—'}
           unit="TRC"
           tone="primary"
           loading={!stats}

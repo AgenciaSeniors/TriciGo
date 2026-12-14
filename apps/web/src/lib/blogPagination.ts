@@ -15,6 +15,16 @@ export function parseBlogPage(raw: string | string[] | undefined): number | null
   return Number(raw);
 }
 
+/** The posts whose title or excerpt contains the search. An empty search is every post. */
+export function searchBlogPosts<T extends { title_es: string | null; excerpt_es: string | null }>(
+  posts: T[],
+  query: string,
+): T[] {
+  const text = query.trim().toLowerCase();
+  if (!text) return posts;
+  return posts.filter((p) => `${p.title_es ?? ''} ${p.excerpt_es ?? ''}`.toLowerCase().includes(text));
+}
+
 export interface BlogPageSlice<T> {
   items: T[];
   page: number;

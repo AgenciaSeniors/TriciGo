@@ -19,7 +19,7 @@
  */
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { blockService, incidentService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 
 export interface DriverSafetyActionsProps {
   rideId: string;

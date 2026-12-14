@@ -1,21 +1,24 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { View, Pressable, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { Avatar } from '@tricigo/ui/Avatar';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
-import { reviewService } from '@tricigo/api/services/review';
 import { disputeService, lostItemService, deliveryService, blockService } from '@tricigo/api';
 import type { DeliveryDetails } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage } from '@tricigo/utils';
+import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
+import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
+import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage, settledSplitFare } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { Ionicons } from '@expo/vector-icons';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
@@ -24,6 +27,8 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { useRideStops } from '@/hooks/useRideStops';
+import { useConnectivity } from '@/hooks/useConnectivity';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { DeliveryProofCard } from '@/components/DeliveryProofCard';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { colors } from '@tricigo/theme';
@@ -36,6 +41,7 @@ export default function RideDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('rider');
   const { t: tc } = useTranslation('common');
+  const { shownAddress } = useShownAddress();
   const { isTablet } = useResponsive();
   const { userId } = useAuth();
   // R6-08: the ride detail listed only pickup → dropoff, without its stops.
@@ -49,20 +55,20 @@ export default function RideDetailScreen() {
     in_progress: t('ride.status_in_progress'),
     completed: t('ride.timestamp_completed'),
     canceled: t('ride.timestamp_canceled'),
+    // A completed ride under review: its history row opens this screen.
+    disputed: t('rides_history.disputed', { defaultValue: 'En disputa' }),
   };
 
   const disputesEnabled = useFeatureFlag('formal_disputes_enabled');
   const lostFoundEnabled = useFeatureFlag('lost_and_found_enabled');
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);
+  const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
   const [routeCoords, setRouteCoords] = useState<{ latitude: number; longitude: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
-  // TG-82: null while unknown (or the lookup failed), so the card never shows
-  // for a ride that may already be rated.
-  const [needsReview, setNeedsReview] = useState<boolean | null>(null);
   // BUG-G1b: when the ride is a delivery (ride_mode='cargo'), the rider
   // needs to see the 4-digit OTP so they can hand it to the recipient.
   // The driver will ask for it at drop-off to validate via validate_delivery_otp.
@@ -146,14 +152,29 @@ export default function RideDetailScreen() {
   // by its rider; it has no time window.
   const rideStatus = ride?.status;
   const driverUserId = ride?.driver_user_id ?? null;
+  const review = useRideReviewCheck(id, rideStatus === 'completed' && driverUserId ? userId : null);
+  const { checkAgain: checkReviewAgain } = review;
+
+  // A read that failed hid the rating until the screen was opened again
+  // (TG-131): ask again when the screen, the app or the connection comes back.
+  // Who drove is a read of its own, and the rating needs it.
+  const driverMissing = rideStatus === 'completed' && !!ride?.driver_id && !driverUserId;
+  const readAgain = useCallback(() => {
+    checkReviewAgain();
+    if (!id || !driverMissing) return;
+    rideService.getRideWithDriver(id)
+      .then((data) => {
+        if (data?.driver_user_id) setRide((held) => (held?.driver_user_id ? held : data));
+      })
+      .catch(() => { /* the next time it comes back */ });
+  }, [checkReviewAgain, id, driverMissing]);
+  useRefreshOnFocus(readAgain);
+  const { isConnected } = useConnectivity();
+  const wasConnected = useRef(isConnected);
   useEffect(() => {
-    if (!id || !userId || rideStatus !== 'completed' || !driverUserId) return;
-    let cancelled = false;
-    reviewService.getReviewForRide(id, userId)
-      .then((review) => { if (!cancelled) setNeedsReview(!review); })
-      .catch(() => { /* unknown: don't offer it */ });
-    return () => { cancelled = true; };
-  }, [id, userId, rideStatus, driverUserId]);
+    if (isConnected && !wasConnected.current) readAgain();
+    wasConnected.current = isConnected;
+  }, [isConnected, readAgain]);
 
   const handleCopyRideId = useCallback(async () => {
     if (!id) return;
@@ -190,6 +211,7 @@ export default function RideDetailScreen() {
   // antes la UI mostraba solo `final_fare_cup` → discrepancia visible.
   const fareTrc = riderChargedTotalTrc(ride);
   const fareCup = riderChargedTotal(ride);
+  const splitFare = settledSplitFare(ride, splitRows ?? []);
   // BUG-293 parity: only payment_method='tricicoin' denominates in TRC.
   // final_fare_trc is set for every ride (1:1 CUP peg) so it can't pick
   // the currency — that's why cash rides were shown as "TRC". Mirror
@@ -251,10 +273,12 @@ export default function RideDetailScreen() {
           rightAction={
             <StatusBadge
               label={STATUS_LABEL[ride.status] ?? ride.status}
-              variant={isCompleted ? 'success' : 'error'}
+              variant={isCompleted ? 'success' : ride.status === 'disputed' ? 'warning' : 'error'}
             />
           }
         />
+
+        <Text variant="bodySmall" color="secondary" className="mb-3">{formatTimestamp(ride.created_at, 'absolute')}</Text>
 
         {/* Ride ID with copy */}
         <View className="flex-row items-center mb-2">
@@ -276,8 +300,8 @@ export default function RideDetailScreen() {
         {/* Route */}
         <Card variant="outlined" padding="md" className="mb-4">
           <RouteSummary
-            pickupAddress={ride.pickup_address}
-            dropoffAddress={ride.dropoff_address}
+            pickupAddress={shownAddress(ride.pickup_address)}
+            dropoffAddress={shownAddress(ride.dropoff_address)}
             pickupLabel={t('ride.pickup')}
             dropoffLabel={t('ride.dropoff')}
             waypoints={stops}
@@ -354,12 +378,10 @@ export default function RideDetailScreen() {
         {/* Driver info */}
         {ride.driver_name && (
           <Card variant="filled" padding="md" className="mb-4">
-            <Text variant="label" className="mb-2">{t('ride.driver_info', { defaultValue: 'Conductor' })}</Text>
+            <Text variant="label" className="mb-2">{t('ride.driver_info', { defaultValue: 'Información del conductor' })}</Text>
             <View className="flex-row items-center" accessible={true} accessibilityLabel={t('a11y.driver_info', { ns: 'common', name: ride.driver_name, rating: ride.driver_rating != null ? Number(ride.driver_rating).toFixed(1) : '—', vehicle: `${ride.vehicle_make ?? ''} ${ride.vehicle_model ?? ''} ${ride.vehicle_plate ?? ''}`.trim() })}>
-              <View className="w-10 h-10 rounded-full bg-primary-500 items-center justify-center mr-3">
-                <Text variant="body" color="inverse" className="font-bold">
-                  {ride.driver_name.charAt(0)}
-                </Text>
+              <View className="mr-3">
+                <Avatar uri={ride.driver_avatar_url} name={ride.driver_name} size={40} decorative />
               </View>
               <View className="flex-1">
                 <Text variant="body" className="font-semibold">{ride.driver_name}</Text>
@@ -377,6 +399,15 @@ export default function RideDetailScreen() {
               )}
             </View>
           </Card>
+        )}
+
+        {ride.driver_user_id && (
+          <Button
+            title={t('ride.view_driver_profile')}
+            variant="outline"
+            onPress={() => router.push(`/driver-profile/${ride.driver_user_id}?rideId=${ride.id}`)}
+            className="mb-4"
+          />
         )}
 
         {/* Fare breakdown */}
@@ -419,23 +450,37 @@ export default function RideDetailScreen() {
 
           <View className="h-px bg-neutral-200 my-2" />
           <View className="flex-row justify-between items-end">
-            <Text variant="h4">{ride.final_fare_cup != null ? t('ride.final_fare') : t('ride.estimated_fare')}</Text>
+            <Text variant="h4">
+              {splitFare ? t('ride.split_your_share')
+                : ride.final_fare_cup == null ? t('ride.estimated_fare')
+                : ride.is_split ? t('ride.split_ride_total') : t('ride.final_fare')}
+            </Text>
             <View className="items-end">
-              <Text variant="h3" color="accent">{showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup)}</Text>
+              <Text variant="h3" color="accent">
+                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup)
+                  : showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup)}
+              </Text>
               <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de
                     `riderChargedTotalTrc(ride)` que retorna `final_fare_trc + tip`
                     en USD-cents post-Wallet-v2 \u2014 pasarlo a trcToUsd da ~5.5\u00d7 chico. */}
-                {'\u2248'} {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE))}
+                {splitFare ? <>{t('ride.split_ride_total')} {formatCUP(fareCup)}</>
+                  : <>≈ {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE))}</>}
               </Text>
             </View>
           </View>
+          {splitRows?.map((split) => split.payment_status === 'paid' && split.amount_trc != null && (
+            <View key={split.id} className="flex-row justify-between pt-2">
+              <Text variant="caption">{split.user_name || split.user_phone || '…'}</Text>
+              <Text variant="caption">{t('ride.split_wallet_charge')}: {formatCUP(split.amount_trc)}</Text>
+            </View>
+          ))}
         </Card>
 
         {/* Trip stats */}
         {(ride.actual_distance_m != null || ride.estimated_distance_m > 0) && (
           <Card variant="outlined" padding="md" className="mb-4">
-            <Text variant="label" className="mb-2">{t('ride.trip_stats', { defaultValue: 'Estadísticas' })}</Text>
+            <Text variant="label" className="mb-2">{t('ride.trip_stats', { defaultValue: 'Estadísticas del viaje' })}</Text>
             <View className="flex-row gap-6">
               <View accessible={true} accessibilityLabel={t('a11y.stat_distance', { ns: 'common', value: `${((ride.actual_distance_m ?? ride.estimated_distance_m) / 1000).toFixed(1)} km` })}>
                 <Text variant="caption" color="secondary">{t('ride.distance')}</Text>
@@ -495,13 +540,20 @@ export default function RideDetailScreen() {
           )}
         </Card>
 
-        {isCompleted && needsReview && userId && ride.driver_user_id && (
+        {isCompleted && review.state === 'failed' && (
+          <Card variant="elevated" padding="lg" className="mb-4">
+            <Text variant="bodySmall" color="secondary" className="mb-3">{t('ride.review_check_failed')}</Text>
+            <Button title={tc('retry')} variant="outline" size="sm" onPress={checkReviewAgain} loading={review.checking} />
+          </Card>
+        )}
+
+        {isCompleted && review.state === 'open' && userId && ride.driver_user_id && (
           <RateDriverCard
             rideId={ride.id}
             reviewerId={userId}
             driverUserId={ride.driver_user_id}
             driverName={ride.driver_name}
-            onRated={() => setNeedsReview(false)}
+            onRated={review.markRated}
           />
         )}
 
@@ -544,9 +596,6 @@ export default function RideDetailScreen() {
           </Card>
         )}
 
-        {/* Dispute button (completed rides without existing dispute) — kept for backward compat */}
-        {disputesEnabled && isCompleted && !dispute && !lostItem && null}
-
         {/* Lost item status card */}
         {lostItem && (
           <Card variant="outlined" padding="md" className="mb-4 !border-amber-200 dark:!border-amber-800 !bg-amber-50 dark:!bg-amber-900/30">
@@ -577,12 +626,14 @@ export default function RideDetailScreen() {
         )}
 
         {/* Prominent action CTAs for completed rides */}
-        {isCompleted && (disputesEnabled || lostFoundEnabled) && (!dispute || !lostItem) && (
+        {isCompleted && (!dispute || !lostItem) && (
           <Card variant="elevated" padding="lg" className="mb-4 !bg-neutral-50 dark:!bg-neutral-800">
             <View className="gap-3">
-              {disputesEnabled && !dispute && (
+              {!dispute && (
                 <Pressable
-                  onPress={() => router.push(`/ride/dispute/${id}`)}
+                  onPress={() => disputesEnabled
+                    ? router.push(`/ride/dispute/${id}`)
+                    : router.push({ pathname: '/profile/help', params: { newTicket: 'ride_issue', rideId: ride.id } })}
                   className="flex-row items-center bg-white dark:bg-neutral-800 border border-orange-200 dark:border-orange-800 rounded-xl px-4 py-3.5"
                   accessibilityRole="button"
                   accessibilityLabel={t('ride.report_issue')}
@@ -592,9 +643,11 @@ export default function RideDetailScreen() {
                   <Ionicons name="chevron-forward" size={20} color={colors.neutral[400]} />
                 </Pressable>
               )}
-              {lostFoundEnabled && !lostItem && ride.driver_user_id && (
+              {!lostItem && (
                 <Pressable
-                  onPress={() => router.push(`/ride/lost-item/${id}?driverId=${ride.driver_user_id}`)}
+                  onPress={() => lostFoundEnabled && ride.driver_user_id
+                    ? router.push(`/ride/lost-item/${id}?driverId=${ride.driver_user_id}`)
+                    : router.push({ pathname: '/profile/help', params: { newTicket: 'lost_item', rideId: ride.id } })}
                   className="flex-row items-center bg-white dark:bg-neutral-800 border border-amber-200 dark:border-amber-800 rounded-xl px-4 py-3.5"
                   accessibilityRole="button"
                   accessibilityLabel={t('ride.lost_item')}
@@ -606,6 +659,17 @@ export default function RideDetailScreen() {
               )}
             </View>
           </Card>
+        )}
+
+        {/* Share button */}
+        {ride.share_token && (
+          <Button
+            title={t('ride.share_ride')}
+            variant="outline"
+            size="lg"
+            fullWidth
+            onPress={handleShare}
+          />
         )}
 
         {/* Block driver — available on any completed ride with a driver (Apple 1.2) */}
@@ -633,24 +697,13 @@ export default function RideDetailScreen() {
                 ],
               );
             }}
-            className="flex-row items-center bg-white dark:bg-neutral-800 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3.5 mb-4"
+            className="self-start justify-center px-4 mt-2"
+            style={{ minHeight: 44 }}
             accessibilityRole="button"
             accessibilityLabel={tc('block.block_driver', { defaultValue: 'Bloquear conductor' })}
           >
-            <Ionicons name="ban-outline" size={22} color={colors.primary[500]} />
-            <Text variant="body" className="font-semibold ml-3 flex-1">{tc('block.block_driver', { defaultValue: 'Bloquear conductor' })}</Text>
+            <Text variant="body" color="secondary" className="font-semibold">{tc('block.block_driver', { defaultValue: 'Bloquear conductor' })}</Text>
           </Pressable>
-        )}
-
-        {/* Share button */}
-        {ride.share_token && (
-          <Button
-            title={t('ride.share_ride')}
-            variant="outline"
-            size="lg"
-            fullWidth
-            onPress={handleShare}
-          />
         )}
       </View>
     </Screen>

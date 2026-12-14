@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, Pressable, Alert, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
@@ -14,7 +14,8 @@ import { driverService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import { PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
-import type { PackageCategory } from '@tricigo/types';
+import type { PackageCategory, Vehicle } from '@tricigo/types';
+import { vehicleErrorText } from '@/lib/vehicleLabel';
 
 export default function CargoSettingsScreen() {
   const { t, i18n } = useTranslation('driver');
@@ -22,6 +23,8 @@ export default function CargoSettingsScreen() {
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
   const driverId = useDriverStore((s) => s.profile?.id);
+  // 00745: the vehicle from "Mis vehículos"; without it, the one he works with.
+  const { vehicleId: vehicleIdParam } = useLocalSearchParams<{ vehicleId?: string }>();
 
   const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [maxWeight, setMaxWeight] = useState('');
@@ -47,7 +50,9 @@ export default function CargoSettingsScreen() {
     if (!driverId) return null;
     setLoadState('loading');
     try {
-      const v = await driverService.getVehicle(driverId);
+      const v: Vehicle | null = vehicleIdParam
+        ? (await driverService.getVehicles(driverId)).find((x) => x.id === vehicleIdParam) ?? null
+        : await driverService.getVehicle(driverId);
       if (!v) {
         setLoadState('no_vehicle');
         return null;
@@ -64,7 +69,7 @@ export default function CargoSettingsScreen() {
       setLoadState('error');
       return null;
     }
-  }, [driverId]);
+  }, [driverId, vehicleIdParam]);
 
   useEffect(() => {
     void loadVehicle();
@@ -97,7 +102,7 @@ export default function CargoSettingsScreen() {
     // Validate
     const weight = parseFloat(maxWeight);
     if (!maxWeight || isNaN(weight) || weight <= 0) {
-      setWeightError(t('onboarding.error_cargo_weight_required', { defaultValue: 'Ingresa el peso máximo' }));
+      setWeightError(t('onboarding.error_cargo_weight_required', { defaultValue: 'Ingresa el peso máximo de carga' }));
       return;
     }
     if (categories.length === 0) {
@@ -116,8 +121,9 @@ export default function CargoSettingsScreen() {
         accepted_cargo_categories: categories,
       });
       router.back();
-    } catch {
-      Alert.alert('Error', t('errors.generic', { ns: 'common' }));
+    } catch (err) {
+      // The server's reason (a vehicle deleted meanwhile, for instance).
+      Alert.alert(t('common.error', { defaultValue: 'Error' }), vehicleErrorText(err, t));
     } finally {
       setSaving(false);
     }
@@ -195,7 +201,7 @@ export default function CargoSettingsScreen() {
                     value={maxLength}
                     onChangeText={setMaxLength}
                     keyboardType="numeric"
-                    placeholder="L (cm)"
+                    placeholder={t('onboarding.cargo_length_placeholder', { defaultValue: 'L (cm)' })}
                     variant="light"
                   />
                 </View>
@@ -204,7 +210,7 @@ export default function CargoSettingsScreen() {
                     value={maxWidth}
                     onChangeText={setMaxWidth}
                     keyboardType="numeric"
-                    placeholder="A (cm)"
+                    placeholder={t('onboarding.cargo_width_placeholder', { defaultValue: 'A (cm)' })}
                     variant="light"
                   />
                 </View>
@@ -213,7 +219,7 @@ export default function CargoSettingsScreen() {
                     value={maxHeight}
                     onChangeText={setMaxHeight}
                     keyboardType="numeric"
-                    placeholder="H (cm)"
+                    placeholder={t('onboarding.cargo_height_placeholder', { defaultValue: 'H (cm)' })}
                     variant="light"
                   />
                 </View>

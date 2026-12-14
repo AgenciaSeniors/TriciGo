@@ -9,13 +9,14 @@
 import i18next from 'i18next';
 import * as Notifications from 'expo-notifications';
 import Toast from 'react-native-toast-message';
-import { rideService } from '@tricigo/api';
+import { rideService, serverNowMs } from '@tricigo/api';
 import { triggerHaptic, trackEvent, playSound } from '@tricigo/utils';
 import { invalidatePredictionCache } from '@/services/predictionCache';
 import { scheduleLocalNotification } from '@/services/push.service';
 import { useRideStore } from '@/stores/ride.store';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import type { Ride } from '@tricigo/types';
+import type { RideWithRedispatch } from '@tricigo/api/services/ride';
 
 
 /**
@@ -25,14 +26,44 @@ import type { Ride } from '@tricigo/types';
  */
 let riderCancelInFlightUntil = 0;
 
+/** The ride whose cancellation the watcher kept quiet while the rider's own cancel was in flight. */
+let mutedCancelRideId: string | null = null;
+
 /** Mute the watcher's cancellation announcement for the next `ms`. */
 export function muteCancelAnnouncementFor(ms: number): void {
   riderCancelInFlightUntil = Date.now() + ms;
 }
 
+/**
+ * True once, when the watcher saw this ride canceled while the rider's own cancel was in flight and
+ * kept quiet: the cancel then has to say it itself (TG-114, UX-04), or nobody does.
+ */
+export function takeMutedCancelAnnouncement(rideId: string): boolean {
+  if (mutedCancelRideId !== rideId) return false;
+  mutedCancelRideId = null;
+  return true;
+}
+
 /** True while the rider's own cancel is still in flight. */
 export function isRiderCancelInFlight(now: number = Date.now()): boolean {
   return now < riderCancelInFlightUntil;
+}
+
+/**
+ * How old a cancellation can be and still be news (TG-80). The watcher only
+ * runs while the app is in front, so a search the server reaped while the
+ * phone was in a pocket is announced when the rider comes back. Coming back a
+ * few minutes later, that tells them what happened. An hour later, with other
+ * trips in between, "No encontramos conductor" had nothing to do with anything.
+ */
+export const CANCEL_NOTICE_MAX_AGE_MS = 15 * 60_000;
+
+/** Is this cancellation recent enough to announce? Server clock, so a phone set an hour off does not decide. */
+export function isFreshCancellation(ride: Pick<Ride, 'canceled_at'>, nowMs: number = serverNowMs()): boolean {
+  if (!ride.canceled_at) return true;
+  const at = Date.parse(ride.canceled_at);
+  if (!Number.isFinite(at)) return true;
+  return nowMs - at <= CANCEL_NOTICE_MAX_AGE_MS;
 }
 
 /**
@@ -59,6 +90,10 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
   const isDelivery = isDeliveryRide(ride);
   const copy = (key: string) => i18next.t(rideCopyKey(key, isDelivery), { ns: 'rider' });
 
+  if (status === 'searching' && !ride.driver_id && (ride as RideWithRedispatch).driver_redispatch_at) {
+    Toast.show({ type: 'info', text1: i18next.t('ride.driver_redispatch_notice', { ns: 'rider' }) });
+  }
+
   if (status === 'accepted') {
     triggerHaptic('success');
     playSound('ride_accepted');
@@ -71,7 +106,10 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     // photo, plate and rating instead of an empty shell.
     if (ride.driver_id) {
       rideService.getRideWithDriver(ride.id).then((rwd) => {
-        if (rwd) useRideStore.getState().setRideWithDriver(rwd);
+        const held = useRideStore.getState().activeRide;
+        if (rwd && held?.id === ride.id && held.driver_id === ride.driver_id && held.updated_at === ride.updated_at) {
+          useRideStore.getState().setRideWithDriver(rwd);
+        }
       }).catch(() => { /* retried on the next watcher tick */ });
     }
   }
@@ -144,7 +182,12 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
   if (status === 'canceled') {
     // The rider's own cancel already reports itself (rating impact toast in
     // cancelRide) — don't tell them their trip "was canceled" twice.
-    if (isRiderCancelInFlight()) return;
+    if (isRiderCancelInFlight()) {
+      mutedCancelRideId = ride.id;
+      return;
+    }
+    // TG-80: an old cancellation is no longer news; the watcher just clears the screen.
+    if (!isFreshCancellation(ride)) return;
 
     triggerHaptic('error');
 
@@ -153,16 +196,21 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
       // used to clear the screen in complete silence, which is exactly what
       // made riders think the app had swallowed their trip — and then their
       // next tap on "Cancelar" hit `ride_already_closed`.
-      Toast.show({
-        type: 'info',
-        text1: i18next.t('rider:ride.search_expired_title', { defaultValue: 'No encontramos conductor' }),
-        text2: i18next.t('rider:ride.search_expired_msg', { defaultValue: 'Nadie tomó tu viaje esta vez. Puedes pedirlo de nuevo.' }),
-        visibilityTime: 6000,
-      });
-      scheduleLocalNotification(
-        i18next.t('rider:ride.search_expired_title', { defaultValue: 'No encontramos conductor' }),
-        i18next.t('rider:ride.search_expired_msg', { defaultValue: 'Nadie tomó tu viaje esta vez. Puedes pedirlo de nuevo.' }),
-      );
+      // The server reaps a search when the app stopped reporting it (closed,
+      // in the background, or offline), not because no driver took it: say so
+      // (TG-80). "No encontramos conductor" was not true. A scheduled ride is the
+      // exception: the server reaps it 10 min after its time whatever the app
+      // reports (00407), so there nobody took it.
+      const title = ride.is_scheduled
+        ? i18next.t('rider:ride.search_expired_title', { defaultValue: 'No encontramos conductor' })
+        : i18next.t('rider:ride.search_abandoned_title', { defaultValue: 'Cancelamos tu búsqueda' });
+      const body = ride.is_scheduled
+        ? i18next.t('rider:ride.search_expired_msg', { defaultValue: 'Nadie tomó tu viaje esta vez. Puedes pedirlo de nuevo.' })
+        : i18next.t('rider:ride.search_abandoned_msg', {
+          defaultValue: 'Saliste de la app o te quedaste sin conexión. Pídelo de nuevo cuando quieras.',
+        });
+      Toast.show({ type: 'info', text1: title, text2: body, visibilityTime: 6000 });
+      scheduleLocalNotification(title, body);
       return;
     }
 

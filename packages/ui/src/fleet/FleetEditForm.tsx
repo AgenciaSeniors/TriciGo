@@ -295,8 +295,16 @@ export function FleetEditForm({ screen, onBack, onSaved, screenBg }: FleetEditFo
         />
         {view.kind === 'loading' ? (
           <SkeletonCard />
+        ) : view.kind === 'ready' ? (
+          // Both reads worked and there is no fleet to edit: none, or a rejected request.
+          <ErrorState
+            icon="information-circle-outline"
+            title={t('fleet.edit_no_fleet_title', { defaultValue: 'No tienes una flota para editar' })}
+            description={t('fleet.edit_no_fleet_body', {
+              defaultValue: 'Para registrar una flota o volver a enviar una solicitud rechazada, entra a Corporativo.',
+            })}
+          />
         ) : (
-          // An error, or no fleet of the owner: nothing to edit.
           <ErrorState
             title={t('fleet.load_error_title', { defaultValue: 'No pudimos cargar tu información corporativa' })}
             description={t('fleet.load_error_body', { defaultValue: 'Revisa tu conexión a internet e inténtalo de nuevo.' })}

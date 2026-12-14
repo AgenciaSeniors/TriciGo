@@ -1,5 +1,5 @@
 'use client';
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 type ToastType = 'success' | 'error' | 'warning';
 
@@ -22,13 +22,27 @@ export function useToast() {
 
 export function AdminToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const lastId = useRef(0);
+  // Each toast's timer, so none outlives the provider and sets state after it is gone.
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      pending.forEach(clearTimeout);
+      pending.clear();
+    };
+  }, []);
 
   const showToast = useCallback((type: ToastType, message: string, durationMs = 5000) => {
-    const id = Date.now();
+    // Not Date.now(): two toasts in the same millisecond shared an id, and the first timer took both.
+    const id = ++lastId.current;
     setToasts(prev => [...prev, { id, type, message }]);
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
       setToasts(prev => prev.filter(t => t.id !== id));
     }, durationMs);
+    timers.current.add(timer);
   }, []);
 
   const colors = {

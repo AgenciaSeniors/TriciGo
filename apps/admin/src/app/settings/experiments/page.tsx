@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n';
 import { getSupabaseClient } from '@tricigo/api';
+import { EXPERIMENT_STATUS_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 
 interface Experiment {
   id: string;
@@ -79,7 +80,7 @@ export default function ExperimentsPage() {
                   {exp.description && <p className="text-sm text-ink-muted">{exp.description}</p>}
                 </div>
                 <span className={`px-3 py-1 rounded-full text-xs font-semibold ${STATUS_COLORS[exp.status] ?? STATUS_COLORS.draft}`}>
-                  {exp.status.toUpperCase()}
+                  {labelFor(t, EXPERIMENT_STATUS_LABEL, exp.status)}
                 </span>
               </div>
 
@@ -104,7 +105,7 @@ export default function ExperimentsPage() {
               </div>
 
               {exp.service_type && (
-                <p className="text-xs text-ink-subtle mt-3">Servicio: {exp.service_type}</p>
+                <p className="text-xs text-ink-subtle mt-3">Servicio: {labelFor(t, SERVICE_TYPE_LABEL, exp.service_type)}</p>
               )}
             </div>
           ))}

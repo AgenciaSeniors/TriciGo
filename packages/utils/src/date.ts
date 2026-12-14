@@ -222,6 +222,12 @@ export function formatTimestamp(
  * time in the app. It used the phone's clock and a hand-written "AM"/"PM", so a
  * phone set to another time zone read "Llegas ~1:24 AM" while the chat of the
  * same ride said "12:27 a.m." (QA R6-05).
+ *
+ * "Now" is the device's clock. On a phone whose clock was set by hand an hour
+ * forward it reads "Llegas ~2:28 a. m." at 1:27 (QA R9-04). Correcting it by the
+ * offset guessed from the Date header of the answers was left out on 2026-12-10:
+ * after a late answer, a sleep or a change of the hour the guess moved the time
+ * until the next quick answer.
  */
 export function formatArrivalTime(etaMinutes: number, now: Date = new Date()): string {
   const arrival = new Date(now.getTime() + etaMinutes * 60_000);
@@ -385,4 +391,16 @@ export function utcIsoToHavanaLocal(iso: string): string {
   const p = havanaWallClock(new Date(iso));
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${p.y}-${pad(p.mo)}-${pad(p.d)}T${pad(p.h)}:${pad(p.mi)}`;
+}
+
+/**
+ * The hour (0–23) on Cuba's clock at an instant, whatever the phone's time zone; null for an
+ * unreadable instant. `new Date(x).getHours()` reads the phone's zone, which is often not Cuba's
+ * (a phone set to another country, or Havana's tzdata during the 2026–27 summer-time extension):
+ * "Actividad por hora" put QA Triciclo's 2pm trips at 3pm (TG-97).
+ */
+export function havanaHourOf(at: Date | number | string): number | null {
+  const instant = at instanceof Date ? at : new Date(at);
+  if (!Number.isFinite(instant.getTime())) return null;
+  return havanaWallClock(instant).h;
 }
