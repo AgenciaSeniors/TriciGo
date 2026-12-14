@@ -13,11 +13,16 @@ interface NotificationState {
   unreadGeneration: number;
   /** Ticket of the newest async count applied, so an older answer never replaces a newer one. */
   unreadAppliedTicket: number;
+  /**
+   * Notifications the total already counts: the newest unread ones of the count applied, and each
+   * one added since. A late delivery of one of them adds nothing (TG-116 review v5, R1).
+   */
+  unreadCountedIds: string[];
   notifications: AppNotification[];
   isLoading: boolean;
 
-  setUnreadCount: (count: number, request?: UnreadCountRequest) => void;
-  incrementUnread: () => void;
+  setUnreadCount: (count: number, request?: UnreadCountRequest, ids?: string[]) => void;
+  incrementUnread: (id?: string) => void;
   decrementUnread: (by?: number) => void;
   setNotifications: (items: AppNotification[]) => void;
   appendNotifications: (items: AppNotification[]) => void;
@@ -28,24 +33,29 @@ interface NotificationState {
   reset: () => void;
 }
 
+/** The count brings up to 50 ids; the ones added since are kept up to this many in all. */
+const COUNTED_IDS_MAX = 200;
+
 export const useNotificationStore = create<NotificationState>((set) => ({
   unreadCount: 0,
   unreadGeneration: 0,
   unreadAppliedTicket: 0,
+  unreadCountedIds: [],
   notifications: [],
   isLoading: false,
 
   // An async count applies only if no local change came after it started and no newer count
   // was applied. Applying one does not bump the generation, so a newer count running at the
   // same time still lands.
-  setUnreadCount: (count, request) => set((s) => {
-    if (!request) return { unreadCount: count, unreadGeneration: s.unreadGeneration + 1 };
+  setUnreadCount: (count, request, ids = []) => set((s) => {
+    if (!request) return { unreadCount: count, unreadGeneration: s.unreadGeneration + 1, unreadCountedIds: ids };
     if (request.generation !== s.unreadGeneration || request.ticket <= s.unreadAppliedTicket) return s;
-    return { unreadCount: count, unreadAppliedTicket: request.ticket };
+    return { unreadCount: count, unreadAppliedTicket: request.ticket, unreadCountedIds: ids };
   }),
-  incrementUnread: () => set((s) => ({
+  incrementUnread: (id) => set((s) => ({
     unreadCount: s.unreadCount + 1,
     unreadGeneration: s.unreadGeneration + 1,
+    ...(id && { unreadCountedIds: [...s.unreadCountedIds, id].slice(-COUNTED_IDS_MAX) }),
   })),
   decrementUnread: (by = 1) =>
     set((s) => ({
@@ -76,6 +86,7 @@ export const useNotificationStore = create<NotificationState>((set) => ({
   reset: () => set((s) => ({
     unreadCount: 0,
     unreadGeneration: s.unreadGeneration + 1,
+    unreadCountedIds: [],
     notifications: [],
     isLoading: false,
   })),

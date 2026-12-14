@@ -6,15 +6,13 @@ import { installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useNotificationStore } from '@/stores/notification.store';
+import { isUnreadCount, unreadCountResponse as countResponse } from './unreadCountFake';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 function HomeBell() {
   // The same effect and bell used by the actual home screen.
   useNotificationUnreadCount(USER, true);
   return <NotificationBell />;
-}
-function countResponse(count: number): Response {
-  return new Response(null, { headers: { 'content-range': `0-0/${count}` } });
 }
 
 beforeEach(() => useNotificationStore.getState().reset());
@@ -27,7 +25,7 @@ describe('out-of-order home unread counts (TG-116 R2)', () => {
     const pending: ((response: Response) => void)[] = [];
     let initialCountReceived = false;
     backend.onPath('/rest/v1/notifications', (req) => {
-      expect(req.method).toBe('HEAD');
+      expect(isUnreadCount(req)).toBe(true);
       if (!initialCountReceived) {
         initialCountReceived = true;
         return countResponse(0);
@@ -69,7 +67,7 @@ describe('a notification that arrives while the count fails (TG-116 review v4, R
     await backend.signIn({ id: USER });
     let heads = 0;
     backend.onPath('/rest/v1/notifications', (req) => {
-      expect(req.method).toBe('HEAD');
+      expect(isUnreadCount(req)).toBe(true);
       return answer(heads++);
     });
     let deliver!: (notice: unknown) => void;
@@ -120,5 +118,25 @@ describe('a notification that arrives while the count fails (TG-116 review v4, R
     await flush();
     expect(useNotificationStore.getState().unreadCount).toBe(1);
     expect(getButton('Notificaciones, 1').textContent).toBe('1');
+  });
+
+  it('a late delivery of a notification the count already has adds nothing while counts fail (review v5, R1)', async () => {
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(1, ['n1'])
+      : new Response(JSON.stringify({ message: 'Count unavailable' }), { status: 503 })));
+    await waitFor(() => expect(getButton('Notificaciones, 1').textContent).toBe('1'), 2000);
+
+    // n1 was in the count; its delivery comes after it.
+    await home.deliver(NOTICE);
+    await flush();
+    expect(useNotificationStore.getState().unreadCount).toBe(1);
+    expect(getButton('Notificaciones, 1').textContent).toBe('1');
+
+    // A new one still shows at once, with its count failing.
+    await home.deliver({ id: 'n2', read: false });
+    await waitFor(() => expect(home.heads()).toBe(2), 2000);
+    await flush();
+    expect(useNotificationStore.getState().unreadCount).toBe(2);
+    expect(getButton('Notificaciones, 2').textContent).toBe('2');
   });
 });

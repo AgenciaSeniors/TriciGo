@@ -780,6 +780,24 @@ export const notificationService = {
   },
 
   /**
+   * The unread total and, from the same request, the ids of the newest unread ones (up to
+   * `limit`). The driver's bell uses the ids to tell a late delivery of a notification this total
+   * already counted from a new one.
+   */
+  async getUnreadSnapshot(userId: string, limit = 50): Promise<{ count: number; ids: string[] }> {
+    const supabase = getSupabaseClient();
+    const { data, count, error } = await supabase
+      .from('notifications')
+      .select('id', { count: 'exact' })
+      .eq('user_id', userId)
+      .eq('read', false)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (error) throw error;
+    return { count: count ?? 0, ids: (data ?? []).map((row: { id: string }) => row.id) };
+  },
+
+  /**
    * Mark a single notification as read.
    */
   async markAsRead(notificationId: string): Promise<void> {

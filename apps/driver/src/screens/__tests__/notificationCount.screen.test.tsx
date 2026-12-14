@@ -4,6 +4,7 @@ import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-te
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { NotificationBell } from '@/components/NotificationBell';
+import { isUnreadCount, unreadCountResponse } from './unreadCountFake';
 import NotificationsScreen from '../../../app/notifications';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -21,9 +22,9 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/notifications', (req) => {
     const query = new URL(req.path, 'https://screen.test').searchParams;
     expect(query.get('user_id')).toBe(`eq.${USER}`);
-    if (req.method === 'HEAD') {
+    if (isUnreadCount(req)) {
       expect(query.get('read')).toBe('eq.false');
-      return new Response(null, { headers: { 'content-range': `0-0/${total}` } });
+      return unreadCountResponse(total);
     }
     if (req.method === 'PATCH') { total = 0; return json(null); }
     const offset = Number(query.get('offset') ?? 0);
@@ -45,7 +46,7 @@ describe('driver unread count', () => {
     expect(getByText('No leídas').parentElement?.textContent).toBe('No leídas57');
     expect(screenText()).toContain('Hay 37 notificaciones sin leer más. Desliza para cargarlas.');
     expect(useNotificationStore.getState().notifications).toHaveLength(20);
-    expect(backend.requests.some((req) => req.method === 'HEAD' && req.path.startsWith('/rest/v1/notifications'))).toBe(true);
+    expect(backend.requests.some((req) => isUnreadCount(req) && req.path.startsWith('/rest/v1/notifications'))).toBe(true);
     expect(screenText()).not.toContain('Notice 20');
 
     await press(getByText('No leídas'));

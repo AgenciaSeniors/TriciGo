@@ -10,7 +10,8 @@ const RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000, 30_000];
  * Keep the home bell current without letting late responses overwrite newer totals.
  *
  * A notification that arrives shows on the bell at once (once per id, so a repeated delivery does
- * not count twice) and a new count then confirms the total. Counts started before it are stale and
+ * not count twice, nor a late one of a notification the total already counts) and a new count then
+ * confirms the total. Counts started before it are stale and
  * dropped by the store. A failed count keeps what the bell shows and asks again a few times, so a
  * lost answer neither hides the notification nor leaves the total wrong for long.
  */
@@ -34,10 +35,10 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
       const mine = ++latestCount;
       const request = startUnreadCountRequest();
       try {
-        const count = await notificationService.getUnreadCount(userId);
+        const { count, ids } = await notificationService.getUnreadSnapshot(userId);
         if (cancelled) return;
         failures = 0;
-        setUnreadCount(count, request);
+        setUnreadCount(count, request, ids);
       } catch (err) {
         console.warn('[Notif] Failed to load unread count:', err);
         // Only the newest count retries: an older one failing after it started says nothing new.
@@ -57,10 +58,11 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
         if (cancelled) return;
         const id = notification?.id;
         if (id) {
-          if (counted.has(id)) return;
+          // Repeated, or late after a count that already had it (review v5, R1): the total has it.
+          if (counted.has(id) || useNotificationStore.getState().unreadCountedIds.includes(id)) return;
           counted.add(id);
         }
-        if (notification?.read !== true) incrementUnread();
+        if (notification?.read !== true) incrementUnread(id);
         failures = 0;
         void refreshCount();
       },

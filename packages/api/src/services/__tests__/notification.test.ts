@@ -749,6 +749,42 @@ describe('notificationService', () => {
     });
   });
 
+  describe('getUnreadSnapshot', () => {
+    function unreadQuery(result: { data: unknown; count: number | null; error: unknown }) {
+      const limit = vi.fn().mockResolvedValue(result);
+      const order = vi.fn().mockReturnValue({ limit });
+      const eqRead = vi.fn().mockReturnValue({ order });
+      const eqUser = vi.fn().mockReturnValue({ eq: eqRead });
+      const select = vi.fn().mockReturnValue({ eq: eqUser });
+      mockFrom.mockReturnValueOnce({ select });
+      return { select, eqUser, eqRead, order, limit };
+    }
+
+    it('brings the total and the ids of the newest unread notifications in one request', async () => {
+      const query = unreadQuery({ data: [{ id: 'n3' }, { id: 'n2' }], count: 7, error: null });
+
+      const snapshot = await notificationService.getUnreadSnapshot('user-1');
+
+      expect(mockFrom).toHaveBeenCalledWith('notifications');
+      expect(query.select).toHaveBeenCalledWith('id', { count: 'exact' });
+      expect(query.eqUser).toHaveBeenCalledWith('user_id', 'user-1');
+      expect(query.eqRead).toHaveBeenCalledWith('read', false);
+      expect(query.order).toHaveBeenCalledWith('created_at', { ascending: false });
+      expect(query.limit).toHaveBeenCalledWith(50);
+      expect(snapshot).toEqual({ count: 7, ids: ['n3', 'n2'] });
+    });
+
+    it('reads no rows and no count as nothing unread', async () => {
+      unreadQuery({ data: null, count: null, error: null });
+      expect(await notificationService.getUnreadSnapshot('user-1')).toEqual({ count: 0, ids: [] });
+    });
+
+    it('throws the error', async () => {
+      unreadQuery({ data: null, count: null, error: { message: 'Count unavailable' } });
+      await expect(notificationService.getUnreadSnapshot('user-1')).rejects.toEqual({ message: 'Count unavailable' });
+    });
+  });
+
   describe('markAsRead', () => {
     it('updates notification to read=true', async () => {
       const mockUpdateEq = vi.fn().mockResolvedValue({ error: null });

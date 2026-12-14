@@ -109,8 +109,8 @@ export default function NotificationsScreen() {
     setLoading(true);
     // The badge is optional: a failed or slow count must not hide a received page.
     const request = startUnreadCountRequest();
-    void notificationService.getUnreadCount(user.id)
-      .then((count) => setUnreadCount(count, request))
+    void notificationService.getUnreadSnapshot(user.id)
+      .then(({ count, ids }) => setUnreadCount(count, request, ids))
       .catch((err) => console.warn('Error fetching unread count:', err));
     try {
       const offset = reset ? 0 : notifications.length;
@@ -234,6 +234,9 @@ export default function NotificationsScreen() {
 
   // The bell and this badge use the account total, not just the loaded page.
   const remainingUnread = Math.max(0, unreadCount - notifications.filter((n) => !n.read).length);
+  // A failed count leaves the total at zero: an unread notification on the page still offers the
+  // action (review v5, R2).
+  const hasUnread = unreadCount > 0 || notifications.some((n) => !n.read);
 
   const renderItem = ({ item }: { item: GroupedNotification }) => {
     if (item.type === 'header') {
@@ -321,7 +324,7 @@ export default function NotificationsScreen() {
         title={t('notifications.title')}
         onBack={() => router.back()}
         rightAction={
-          unreadCount > 0 ? (
+          hasUnread ? (
             <Pressable onPress={handleMarkAllRead} className="px-2" hitSlop={8}>
               <Text variant="caption" style={{ color: colors.brand.orange }} className="font-semibold">
                 {t('notifications.mark_all_read')}

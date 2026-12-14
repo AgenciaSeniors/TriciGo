@@ -8,6 +8,7 @@ import { startUnreadCountRequest, useNotificationStore } from '@/stores/notifica
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { NotificationBell } from '@/components/NotificationBell';
 import NotificationsScreen from '../../../app/notifications';
+import { isUnreadCount, unreadCountResponse as countResponse } from './unreadCountFake';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const NOTICE = {
@@ -32,7 +33,7 @@ beforeEach(async () => {
   useNotificationStore.getState().setUnreadCount(1);
   pending = [];
   backend.onPath('/rest/v1/notifications', (req) => {
-    if (req.method === 'HEAD') {
+    if (isUnreadCount(req)) {
       return new Promise<Response>((resolve) => pending.push(resolve));
     }
     if (req.method === 'PATCH') return json(null);
@@ -47,21 +48,17 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-function countResponse(count: number) {
-  return new Response(null, { headers: { 'content-range': `0-0/${count}` } });
-}
-
 async function resolveCounts(count: number) {
   await act(async () => {
     for (const resolve of pending) {
-      resolve(new Response(null, { headers: { 'content-range': `0-0/${count}` } }));
+      resolve(countResponse(count));
     }
   });
   await flush();
 }
 
 describe('unread counts after store writes (TG-116 R3)', { timeout: 30_000 }, () => {
-  it('keeps the inbox read and the count at zero after marking all read during HEAD', async () => {
+  it('keeps the inbox read and the count at zero after marking all read during the count', async () => {
     await renderScreen(NotificationsScreen);
     await waitFor(() => expect(pending.length).toBeGreaterThan(0), 2000);
     await waitFor(() => expect(getByText('Support answer')).toBeTruthy(), 2000);

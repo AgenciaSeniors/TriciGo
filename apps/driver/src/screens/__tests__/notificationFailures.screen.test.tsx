@@ -1,11 +1,12 @@
 import { act, createElement } from 'react';
 import type { FlatListProps } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import NotificationsScreen from '../../../app/notifications';
+import { isUnreadCount, unreadCountResponse } from './unreadCountFake';
 
 type ListProps = FlatListProps<unknown>;
 const nativeList = vi.hoisted(() => ({ props: null as ListProps | null }));
@@ -38,11 +39,11 @@ beforeEach(async () => {
 });
 
 describe('inbox list and count fail independently (TG-116 R1)', () => {
-  it.each([503, 200])('keeps the received notification visible with HEAD status %s', async (status) => {
-    backend.onPath('/rest/v1/notifications', (req) => req.method === 'HEAD'
+  it.each([503, 200])('keeps the received notification visible with count status %s', async (status) => {
+    backend.onPath('/rest/v1/notifications', (req) => isUnreadCount(req)
       ? status === 503
         ? json({ message: 'Count unavailable' }, { status: 503 })
-        : new Response(null, { headers: { 'content-range': '0-0/1' } })
+        : unreadCountResponse(1, ['n1'])
       : json([NOTICE]));
 
     await renderScreen(NotificationsScreen);
@@ -54,8 +55,8 @@ describe('inbox list and count fail independently (TG-116 R1)', () => {
 
   it('can pull to refresh an empty inbox and then display the received page', async () => {
     let rows: typeof NOTICE[] = [];
-    backend.onPath('/rest/v1/notifications', (req) => req.method === 'HEAD'
-      ? new Response(null, { headers: { 'content-range': `0-0/${rows.length}` } })
+    backend.onPath('/rest/v1/notifications', (req) => isUnreadCount(req)
+      ? unreadCountResponse(rows.length, rows.map((row) => row.id))
       : json(rows));
     await renderScreen(NotificationsScreen);
     await waitFor(() => expect(screenText()).toContain('Sin notificaciones'), 2000);
@@ -66,5 +67,22 @@ describe('inbox list and count fail independently (TG-116 R1)', () => {
     rows = [NOTICE];
     await act(async () => { await refresh!(); });
     await waitFor(() => expect(screenText()).toContain('Support answer'), 2000);
+  });
+
+  it('offers "Marcar todo leído" for an unread page when the count failed, and it works (review v5, R2)', async () => {
+    let marked = false;
+    backend.onPath('/rest/v1/notifications', (req) => {
+      if (isUnreadCount(req)) return json({ message: 'Count unavailable' }, { status: 503 });
+      if (req.method === 'PATCH') { marked = true; return json(null); }
+      return json([NOTICE]);
+    });
+    await renderScreen(NotificationsScreen);
+    await waitFor(() => expect(screenText()).toContain('Support answer'), 2000);
+    expect(useNotificationStore.getState().unreadCount).toBe(0);
+
+    await press(getByText('Marcar todo leído'));
+    await waitFor(() => expect(marked).toBe(true), 2000);
+    await waitFor(() => expect(useNotificationStore.getState().notifications[0]?.read).toBe(true), 2000);
+    expect(screenText()).not.toContain('Marcar todo leído');
   });
 });
