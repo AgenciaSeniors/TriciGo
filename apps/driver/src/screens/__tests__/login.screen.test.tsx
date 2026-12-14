@@ -269,3 +269,16 @@ describe('driver login: a number from another country (TG-130)', () => {
     expect(router.push).toHaveBeenCalledWith({ pathname: '/(auth)/verify-otp', params: { phone: '+5350000001' } });
   });
 });
+
+
+describe('driver login: integrated phone prefix (TG-104)', { timeout: 30_000 }, () => {
+  it('puts +53 in the same field container and draws no flag', async () => {
+    await renderScreen(LoginScreen);
+    const field = getField(PHONE_FIELD);
+    expect(field.parentElement?.textContent).toContain('+53');
+    expect(field.parentElement?.style.alignItems).toBe('baseline');
+    expect(field.style.paddingTop).toBe('0px');
+    expect(document.querySelector('[data-icon="Ionicons:flag"]')).toBeNull();
+    expect(screenText()).not.toContain('🇨🇺');
+  });
+});

@@ -76,3 +76,22 @@ describe('home: the vehicle he works with', () => {
     expect(screenText()).not.toContain(driver('home.working_with', { vehicle: '' }).trim());
   });
 });
+
+
+describe('home: the drawing of the work vehicle (TG-104)', { timeout: 30_000 }, () => {
+  it.each([
+    ['triciclo', 'Triciclo', false],
+    ['moto', 'Moto', false],
+    ['auto', 'Auto', false],
+    ['confort', 'Confort', false],
+    ['triciclo', 'Triciclo', true],
+    ['moto', 'Moto', true],
+    ['auto', 'Auto', true],
+    ['confort', 'Confort', true],
+  ] as const)('%s (%s) uses its branded drawing (online: %s)', async (type, label, isOnline) => {
+    // The parent supplies the selected vehicle type, never a guess from its label.
+    await render({ workVehicleLabel: `${label} · TEST`, workVehicleType: type, isOnline });
+    expect(document.body.innerHTML).toContain(`vehicles/selection/${type}.png`);
+    expect(document.querySelector('[data-icon="Ionicons:car-outline"]')).toBeNull();
+  });
+});

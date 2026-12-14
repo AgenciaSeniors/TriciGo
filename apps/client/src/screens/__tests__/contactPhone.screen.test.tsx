@@ -76,4 +76,10 @@ describe('contact phones from abroad', () => {
     await press(getButton(tr('save')));
     await waitFor(() => expect(added()[0]).toMatchObject({ phone: '+34612345678' }));
   });
+
+  it('a contact phone keeps its own placeholder, without the login +53 inside the field (TG-104)', async () => {
+    await renderScreen(AddContactSheet, { visible: true, onClose: vi.fn(), userId: ID, onAdded: vi.fn() });
+    // The placeholder already says "+53 5XXXXXXX": a second "+53" beside it would read "+53 +53".
+    expect(getField(PHONE).parentElement?.textContent ?? '').not.toContain('+53');
+  });
 });

@@ -62,15 +62,15 @@ function SkeletonRows() {
  * matter the UI language: `search_pois_smart`'s category detection speaks
  * Cuban Spanish, and the term is a query, not copy. Labels translate.
  */
-const CATEGORY_STYLES = {
-  hospitals: { icon: 'medkit-outline', tint: '#EF4444' },
-  pharmacies: { icon: 'bandage-outline', tint: '#10B981' },
-  restaurants: { icon: 'restaurant-outline', tint: '#FF4D00' },
-  hotels: { icon: 'bed-outline', tint: '#3B82F6' },
-  parks: { icon: 'leaf-outline', tint: '#22C55E' },
-  terminals: { icon: 'bus-outline', tint: '#F59E0B' },
-  banks: { icon: 'card-outline', tint: '#8B5CF6' },
-  cafes: { icon: 'cafe-outline', tint: '#A16207' },
+const CATEGORY_ICONS = {
+  hospitals: 'medkit-outline',
+  pharmacies: 'bandage-outline',
+  restaurants: 'restaurant-outline',
+  hotels: 'bed-outline',
+  parks: 'leaf-outline',
+  terminals: 'bus-outline',
+  banks: 'card-outline',
+  cafes: 'cafe-outline',
 } as const;
 
 interface AddressSearchInputProps {
@@ -1420,8 +1420,8 @@ function AddressSearchInputInner({
                 >
                   {({ pressed }) => (
                     <View style={{ alignItems: 'center', opacity: pressed ? 0.6 : 1 }}>
-                      <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: `${CATEGORY_STYLES[c.key].tint}1A`, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
-                        <Ionicons name={CATEGORY_STYLES[c.key].icon as never} size={22} color={CATEGORY_STYLES[c.key].tint} />
+                      <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: `${colors.brand.orange}1A`, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
+                        <Ionicons name={CATEGORY_ICONS[c.key]} size={22} color={colors.brand.orange} />
                       </View>
                       <Text variant="caption" color="secondary" style={{ fontSize: 11 }} numberOfLines={1}>
                         {t(`ride.cat_${c.key}`)}
