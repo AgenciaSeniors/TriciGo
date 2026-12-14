@@ -16,6 +16,8 @@
 
 import { fileURLToPath } from 'node:url';
 
+import { SCREEN_TEST_TIMEOUT_MS } from './config.mjs';
+
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 /** @param {string} appSrc @returns {import('vitest/config').ViteUserConfig} */
@@ -36,6 +38,8 @@ export function webScreenConfig(appSrc) {
       // other vitest project, so a test the include missed would run nowhere.
       include: ['src/**/*.test.{ts,tsx}'],
       setupFiles: [here('../../../tools/vitest/isolate-env.setup.ts'), here('./setup-web.ts')],
+      // Same budget as the native screens (config.mjs).
+      testTimeout: SCREEN_TEST_TIMEOUT_MS,
     },
   };
 }
