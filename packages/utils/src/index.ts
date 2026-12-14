@@ -78,7 +78,8 @@ export type {
   RouteEvent,
   TripLifecycleEvent,
 } from './mapLogger';
-export { generateHistoryCSV, generateWalletCSV } from './historyExport';
+export { generateHistoryCSV, generateWalletCSV, rideHistoryStatus, type RideHistoryStatus } from './historyExport';
+export { appendNewById } from './listPaging';
 export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
