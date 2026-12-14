@@ -22,9 +22,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 ANON=00000000-0000-0000-0000-000000000099
 ANA=a0000000-0000-4000-8000-000000000001      # registered with MOTO, phone 5355500001
@@ -75,11 +82,12 @@ LIVE="SELECT string_agg(proname || '=' || md5(replace(prosrc, chr(13), '')), ','
 LIVE_MD5="_claim_reward=d9a8726c2f105908c0df7fe8c59b2982,_reward_claim_status=73d57eecb3631f0db8d1bc9d7a71fb30,_reward_identity_hash=4f1942d94b70a77d6b5007d776f5b425,admin_signup_code_stats=16a8ed1ebe03aa82f2f75676783a9099,current_user_role=cb4a7c12d4e21fe2997135833f141e25,get_platform_config_numeric=13d2587037eca74854cf2394ba42a90c,is_admin=22cb75e91980d512498034cd33e1eda2,is_marketing=1903156b6a1218a543888ae2ebfb3656,is_super_admin=5655a4615e92e8b1e323d06c7566b058,tg_rides_rollback_promo_on_cancel=0fd8994f3d1dd121e5168ff58ab0fdbc,tg_rides_validate_promo_discount=cad4cf62d95e5055950b67564c6da7f4,uid=cdef18c69c4f4cbbced2eaf81e628b49,validate_promo_code=952805817a1ea73ab0fbb93f28884a30"
 
 # fresh DB: a new database with the scaffold and the seed. On a failure it prints what psql said and returns 1.
-fresh(){ : > "$FRESHLOG"
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ : > "$FRESHLOG"
          "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>>"$FRESHLOG" \
-           || { echo "-- create database failed:"; cat "$FRESHLOG"; return 1; }
+           || { echo "-- create database failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
          (cd "$DIR" && "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f scaffold.sql >/dev/null 2>>"$FRESHLOG") \
-           || { echo "-- scaffold.sql failed:"; cat "$FRESHLOG"; return 1; }
+           || { echo "-- scaffold.sql failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
          "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "
   INSERT INTO public.users (id, role, full_name) VALUES
     ('$ANA', 'customer', 'Ana'), ('$ANA2', 'customer', 'Ana otra vez'), ('$NOPH', 'customer', U&'Sin tel\00E9fono'),
@@ -107,14 +115,14 @@ fresh(){ : > "$FRESHLOG"
   \$f\$;
   ALTER FUNCTION public.test_definer_ride(uuid) OWNER TO tricigo_owner;
   GRANT EXECUTE ON FUNCTION public.test_definer_ride(uuid) TO authenticated;" >/dev/null 2>>"$FRESHLOG" \
-           || { echo "-- the seed failed:"; cat "$FRESHLOG"; return 1; }; }
+           || { echo "-- the seed failed:" >&2; cat "$FRESHLOG" >&2; return 1; }; }
 # the link exists only with the migration; without it this fails and the tests below are RED
-link_moto(){ "$BIN/psql" $CONN -d "$1" -qAt -c "$(link MOTO "'$P20'")" >/dev/null 2>&1; }
-apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+link_moto(){ "$BIN/psql" $CONN -d "$1" -qAt -c "$(link MOTO "'$P20'")" >/dev/null 2>&1; check_rc "$?" link_moto; }
+apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 the scaffold carries prod's live bodies" "$LIVE" "$LIVE_MD5"
 
 if [ "$MIG" != "none" ]; then
@@ -170,7 +178,7 @@ val "A22 a code closed to new signups still gives its promotion" \
 val "A23 a use recorded before 00658 (no phone claim) still counts" \
   "$(tx "INSERT INTO public.promotion_uses (promotion_id, user_id) VALUES ('$P20', '$ANA'); $(client $ANA "$(ride $R1 $ANA)") $(state $R1)")" "none|0"
 # the lookup fails (here: the client lost EXECUTE on it): the ride is still created, without the promotion, and the trigger warns
-r=$(run $DB "$(tx "REVOKE EXECUTE ON FUNCTION public._my_signup_promotion_id() FROM authenticated; $(client $ANA "$(ride $R1 $ANA)") $(state $R1)")")
+r=$(run $DB "$(tx "REVOKE EXECUTE ON FUNCTION public._my_signup_promotion_id() FROM authenticated; $(client $ANA "$(ride $R1 $ANA)") $(state $R1)")"); check_rc "$?" "${CHECK_NAME:-query}"
 if echo "$r" | grep -q "lookup failed" && [ "${r##*;}" = "none|0" ]; then ok "A24 a failed lookup leaves the ride, without the promotion"; else ko "A24 a failed lookup leaves the ride, without the promotion" "got [$r]"; fi
 # a policy that lets anyone insert a ride for anyone (prod has none): the trigger still gives nothing to a ride that is not the caller's
 val "A25 a ride created for someone else does not get the creator's promotion" \
@@ -259,7 +267,7 @@ if [ "$MIG" != "none" ]; then
   # neg_mutant ID LABEL SED-SCRIPT WANT: a fresh database, the migration with one edit; it has to abort with WANT
   neg_mutant(){ local id="$1" label="$2" script="$3" want="$4" f r; f="$(mktemp)"
     if ! mutant "$f" "$script"; then ko "$id $label" "setup did not change the migration copy"; rm -f "$f"; return; fi
-    fresh_neg; r=$(apply_err $NEG "$f"); rm -f "$f"
+    fresh_neg; r=$(apply_err $NEG "$f"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$f"
     if echo "$r" | grep -q "$want"; then ok "$id $label"; else ko "$id $label" "expected an abort like [$want], got [$r]"; fi; }
 
   fresh_neg
@@ -268,7 +276,7 @@ if [ "$MIG" != "none" ]; then
             E'  RETURN NEW;\nEND;', E'  RETURN NEW; -- local edit\nEND;'); END \$x\$;" >/dev/null
   if [ "$(body_md5 $NEG tg_rides_validate_promo_discount)" = "$b" ]; then ko "N1 a validator body it does not know aborts it" "setup did not change the body"
   else
-    r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "tg_rides_validate_promo_discount() is not the body read from prod" \
+    r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "tg_rides_validate_promo_discount() is not the body read from prod" \
       && ok "N1 a validator body it does not know aborts it" || ko "N1 a validator body it does not know aborts it" "got [$r]"
   fi
   fresh_neg
@@ -277,28 +285,32 @@ if [ "$MIG" != "none" ]; then
             'ORDER BY count(u.id) DESC', 'ORDER BY count(u.id) ASC'); END \$x\$;" >/dev/null
   if [ "$(body_md5 $NEG admin_signup_code_stats)" = "$b" ]; then ko "N2 a stats body it does not know aborts it" "setup did not change the body"
   else
-    r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "admin_signup_code_stats() is not the body read from prod" \
+    r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "admin_signup_code_stats() is not the body read from prod" \
       && ok "N2 a stats body it does not know aborts it" || ko "N2 a stats body it does not know aborts it" "got [$r]"
   fi
   fresh_neg
   run $NEG "ALTER TRIGGER rides_validate_promo_discount ON public.rides RENAME TO rides_a_validate_promo_discount;" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "has to fire before the promo validator" \
+  r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "has to fire before the promo validator" \
     && ok "N3 a validator that would fire first aborts it" || ko "N3" "got [$r]"
   fresh_neg
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  r=$(apply_err $NEG "$CRLF"); rm -f "$CRLF"
-  if [ "$r" = applied ] && [ "$(run $NEG "$NEWFNS")" = "$(run $DB "$NEWFNS")" ] \
-     && [ "$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0")" = "0" ]; then
+  r=$(apply_err $NEG "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$CRLF"
+CHECK_RESULT_9=$(run $NEG "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"
+  CHECK_RESULT_10=$(run $DB "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"
+  CHECK_RESULT_11=$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0"); check_rc "$?" "${CHECK_NAME:-query}"
+    if [ "$r" = applied ] && [ "${CHECK_RESULT_9}" = "${CHECK_RESULT_10}" ] \
+     && [ "${CHECK_RESULT_11}" = "0" ]; then
     ok "N4 pasted with CRLF line ends, the bodies match the LF ones"
-  else ko "N4" "apply [$r], bodies [$(run $NEG "$NEWFNS")]"; fi
+  else CHECK_RESULT_12=$(run $NEG "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"; ko "N4" "apply [$r], bodies [${CHECK_RESULT_12}]"; fi
   # the self-checks at the end of the migration, each seen to fire
   fresh_neg
   run $NEG "ALTER TABLE public.acquisition_codes ADD COLUMN promotion_id uuid;" >/dev/null
-  if [ "$(run $NEG "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'acquisition_codes' AND column_name = 'promotion_id')
-                    || '|' || (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.acquisition_codes'::regclass AND contype = 'f' AND confrelid = 'public.promotions'::regclass)")" != "1|0" ]; then
+CHECK_RESULT_13=$(run $NEG "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_name = 'acquisition_codes' AND column_name = 'promotion_id')
+                    || '|' || (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.acquisition_codes'::regclass AND contype = 'f' AND confrelid = 'public.promotions'::regclass)"); check_rc "$?" "${CHECK_NAME:-query}"
+    if [ "${CHECK_RESULT_13}" != "1|0" ]; then
     ko "N5 a link column with no ON DELETE SET NULL key aborts it" "setup did not leave a column without its key"
   else
-    r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "has to reference promotions ON DELETE SET NULL" \
+    r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "has to reference promotions ON DELETE SET NULL" \
       && ok "N5 a link column with no ON DELETE SET NULL key aborts it" || ko "N5 a link column with no ON DELETE SET NULL key aborts it" "got [$r]"
   fi
   neg_mutant N6 "a SECURITY DEFINER trigger function aborts it" \

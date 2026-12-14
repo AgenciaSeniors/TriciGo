@@ -19,12 +19,19 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 # Results go to a file: most checks run at the end of a pipeline, i.e. in a
 # subshell, where incrementing a counter would be lost.
 RESULTS=$(mktemp); TMP=$(mktemp -d); trap 'rm -rf "$RESULTS" "$TMP"' EXIT
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; echo P >> "$RESULTS"; }
 ko(){ echo "FAIL  $1  -- $2"; echo F >> "$RESULTS"; }
 # q DB  (SQL on stdin) -> rows, ';'-joined, errors included
-q(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f - 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+q(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f - 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
 # val NAME DB EXPECTED  (SQL on stdin)
-val(){ local r; r=$(q "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; local CHECK_NAME="$1"; r=$(q "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # migrate DB FILE -> output of applying FILE as the owner, in one transaction
 migrate(){ { echo "SET SESSION AUTHORIZATION tricigo_owner;"; cat "$2"; } \
   | $BIN/psql $CONN -d "$1" -qAt -1 -v ON_ERROR_STOP=1 -f - 2>&1 | tr -d '\r'; }
@@ -50,20 +57,20 @@ META="SELECT string_agg(p.proname || '|' || pg_get_userbyid(p.proowner) || '|' |
         || '|' || (SELECT count(*) FROM pg_trigger t WHERE t.tgfoid = p.oid AND t.tgenabled = 'O'), ';' ORDER BY p.proname)
       FROM pg_proc p WHERE p.proname IN ('notify_payment_intent_failure', 'notify_rider_gps_override_request');"
 
-fresh(){ printf 'DROP DATABASE IF EXISTS %s;\nCREATE DATABASE %s;\n' "$1" "$1" | $BIN/psql $CONN -d postgres -qAt -f - >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
+fresh(){ printf 'DROP DATABASE IF EXISTS %s;\nCREATE DATABASE %s;\n' "$1" "$1" | $BIN/psql $CONN -d postgres -qAt -f - >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 
 # ── Scaffold fidelity: the bodies are prod's, byte for byte ──
-fresh pr638base || { echo "scaffold failed"; exit 1; }
+fresh pr638base || { echo "scaffold failed" >&2; exit 2; }
 echo "$MD5S" | val "F1 scaffold bodies are prod's (md5 of 2026-10-07)" pr638base \
-  "notify_payment_intent_failure=$PAY_BEFORE,notify_rider_gps_override_request=$GPS_BEFORE"
+  "notify_payment_intent_failure=$PAY_BEFORE,notify_rider_gps_override_request=$GPS_BEFORE" || exit 2
 echo "SELECT count(*) FROM pg_proc WHERE proname LIKE 'notify_%' AND position(chr(13) IN prosrc) > 0;" \
-  | val "F2 scaffold bodies carry no carriage return" pr638base 0
-META_BASE=$(echo "$META" | q pr638base)
+  | val "F2 scaffold bodies carry no carriage return" pr638base 0 || exit 2
+META_BASE=$(echo "$META" | q pr638base) || exit 2
 
 # ── The database under test ──
 DB=pr638
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 if [ "$MIG" != none ]; then
   OUT1=$(migrate $DB "$MIG"); RC1=$?
   [ $RC1 -eq 0 ] && ok "M1 migration applies" || ko "M1 migration applies" "$OUT1"
@@ -75,18 +82,18 @@ if [ "$MIG" != none ]; then
     && ok "M3 second run skips both (idempotent)" || ko "M3 second run skips both (idempotent)" "rc=$RC2 $OUT2"
 fi
 
-echo "$PUSHES" | val "T1 the pushes the triggers send are in tuteo" $DB "$PAY_TEXT;$GPS_TEXT"
+echo "$PUSHES" | val "T1 the pushes the triggers send are in tuteo" $DB "$PAY_TEXT;$GPS_TEXT" || exit 2
 echo "$MD5S" | val "T2 both bodies are the patched ones" $DB \
-  "notify_payment_intent_failure=$PAY_AFTER,notify_rider_gps_override_request=$GPS_AFTER"
-echo "$META" | val "T3 owner, grants, SECURITY DEFINER, search_path, comment and triggers unchanged" $DB "$META_BASE"
-cat <<'EOF' | val "T4 the replaced line is the only change in each body" $DB "9d1708844cefd005f66fd750b722ff46;e702e178b3abc97548db19a219280ab1"
+  "notify_payment_intent_failure=$PAY_AFTER,notify_rider_gps_override_request=$GPS_AFTER" || exit 2
+echo "$META" | val "T3 owner, grants, SECURITY DEFINER, search_path, comment and triggers unchanged" $DB "$META_BASE" || exit 2
+cat <<'EOF' | val "T4 the replaced line is the only change in each body" $DB "9d1708844cefd005f66fd750b722ff46;e702e178b3abc97548db19a219280ab1" || exit 2
 SELECT md5(replace(prosrc, t.n, t.o))
 FROM (VALUES ('notify_payment_intent_failure', 'no pudo procesarse. Intentalo nuevamente.', 'no pudo procesarse. Inténtalo nuevamente.'),
              ('notify_rider_gps_override_request', 'Abrí la app y confirmá si lo ves.', 'Abre la app y confirma si lo ves.')) t(proname, o, n)
 JOIN pg_proc p ON p.proname = t.proname ORDER BY t.proname;
 EOF
 echo "SELECT count(*) FROM pg_proc WHERE proname LIKE 'notify_%' AND prosrc ~* '(intentalo|abrí la app|confirmá)';" \
-  | val "T5 no voseo form left in either body" $DB 0
+  | val "T5 no voseo form left in either body" $DB 0 || exit 2
 
 if [ "$MIG" != none ]; then
   # N1: a body that is not prod's (one extra comment line, the text still once)
@@ -206,7 +213,7 @@ EOF
   OUT=$(migrate pr638n6 "$TMP/crlf.sql"); RC=$?
   [ $RC -eq 0 ] && ok "N6 the CRLF copy applies" || ko "N6 the CRLF copy applies" "$OUT"
   echo "$MD5S" | val "N6b the CRLF copy leaves the same patched bodies" pr638n6 \
-    "notify_payment_intent_failure=$PAY_AFTER,notify_rider_gps_override_request=$GPS_AFTER"
+    "notify_payment_intent_failure=$PAY_AFTER,notify_rider_gps_override_request=$GPS_AFTER" || exit 2
 fi
 
 PASS=$(grep -c P "$RESULTS"); FAIL=$(grep -c F "$RESULTS")

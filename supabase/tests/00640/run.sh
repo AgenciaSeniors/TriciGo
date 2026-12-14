@@ -21,19 +21,26 @@ DB=pr640
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # txn SQL -> SQL inside a transaction that is always rolled back; besides the rows, only errors are printed
 txn(){ printf "BEGIN; SET LOCAL client_min_messages = error; %s ROLLBACK;" "$1"; }
 # fresh DBNAME -> a new database with the scaffold
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 FNS="'check_cron_http_failures','check_database_health','check_exchange_rate_freshness','check_poi_sync_freshness',
      'check_sms_delivery_health','check_sms_delivery_rate','check_stuck_active_rides','notify_dead_driver_alert',
@@ -45,7 +52,7 @@ BODIES="SELECT string_agg(proname || ':' || md5(prosrc), ',' ORDER BY proname) F
 NEW="check_cron_http_failures:3bcacc073b307c74b8ef7e137865de32,check_database_health:9b430de3b750510e0079ea5b122f110f,check_exchange_rate_freshness:658b8be4592ab74821ee0df845579437,check_poi_sync_freshness:c9434e9e1c75a6504f84de2074369a88,check_sms_delivery_health:bf6f70fa0eccf6204f901585a6231ff3,check_sms_delivery_rate:b4a1e7798ef2ad6b78c2722591b2137a,check_stuck_active_rides:8478bba2e479523f4d52855adf7454ca,notify_dead_driver_alert:aa6a768cbd67d7b2cd7bfa4e135875f3,prune_audit_log:31047360d4acebcd77df5ac5f8466829,prune_cron_job_run_details:d36caf9ff0b05e0dda2dc39bd7d49740,prune_driver_heartbeat_log:3d773de2f38ded589e5789be92577d5b,release_rides_from_dead_drivers:c99dd7b82a9cddaa2bf21a48d9bff7f7,sample_database_health:a783d40d937aa44aba84f1ba31e819fe,send_db_health_digest:56da1c243a370de9cdfd077870069ada"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 scaffold carries the 20 live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND proname <> 'get_service_role_key'" \
@@ -181,35 +188,35 @@ import sys
 s = open(sys.argv[1], encoding='utf-8').read().replace('\r\n', '\n')
 open(sys.argv[2], 'w', encoding='utf-8', newline='\r\n').write(s)
 PYEOF
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql")
-  b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODIES" 2>&1 | tr -d '\r')
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+  b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODIES" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "query" || exit 2
   [ "$r" = applied ] && [ "$b" = "$NEW" ] && ok "G0 with CRLF line endings the migration patches the same 14 bodies" || ko "G0 with CRLF line endings the migration patches the same 14 bodies" "$r / $b"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.prune_audit_log()'::regprocedure),
-      'GET DIAGNOSTICS v_old = ROW_COUNT;', 'GET DIAGNOSTICS v_old = ROW_COUNT; -- drift'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+      'GET DIAGNOSTICS v_old = ROW_COUNT;', 'GET DIAGNOSTICS v_old = ROW_COUNT; -- drift'); END \$d\$;" >/dev/null 2>&1 || { check_psql_status "$?" "query setup" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "prune_audit_log() has a body this migration does not know" && ok "G1 a body that drifted from prod aborts the migration" || ko "G1 a body that drifted from prod aborts the migration" "$r"
 
   sabotage g2 "CONTINUE WHEN v_md5 = r.md5_new;" "CONTINUE WHEN v_md5 = r.md5_new OR r.fn = 'public.release_rides_from_dead_drivers()';"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "notify_dead_driver_alert is still called from release_rides_from_dead_drivers" && ok "G2 a release that still calls the e-mail aborts the migration" || ko "G2 a release that still calls the e-mail aborts the migration" "$r"
 
   sabotage g3 "CONTINUE WHEN v_md5 = r.md5_new;" "CONTINUE WHEN v_md5 = r.md5_new OR r.fn = 'public.prune_audit_log()';"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g3.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g3.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "still an EXCEPTION handler in prune_audit_log" && ok "G3 a function left with its handler aborts the migration" || ko "G3 a function left with its handler aborts the migration" "$r"
 
   sabotage g4 "SELECT cron.schedule('notify-dead-driver-alert', '1-59/5 * * * *', 'SELECT public.notify_dead_driver_alert();');" "-- schedule left out"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g4.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g4.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "cron job notify-dead-driver-alert is missing" && ok "G4 a missing cron job aborts the migration" || ko "G4 a missing cron job aborts the migration" "$r"
 
   sabotage g5 "('driver_heartbeat_retention_days', to_jsonb(2000000000))" "('driver_heartbeat_retention_days', to_jsonb(30))"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g5.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g5.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "probe failed (prune_driver_heartbeat_log returned" && ok "G5 a probe that does not make the function fail aborts the migration" || ko "G5 a probe that does not make the function fail aborts the migration" "$r"
 
   sabotage g6 "'8265af3f0aad993b95b1a0d342087438', '3d773de2f38ded589e5789be92577d5b'" "'8265af3f0aad993b95b1a0d342087438', '00000000000000000000000000000000'"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g6.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g6.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "prune_driver_heartbeat_log() was patched to md5 3d773de2f38ded589e5789be92577d5b, expected 00000000000000000000000000000000" && ok "G6 a patch that does not produce the expected body aborts the migration" || ko "G6 a patch that does not produce the expected body aborts the migration" "$r"
 
   rm -rf "$T"
