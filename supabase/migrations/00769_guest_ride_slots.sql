@@ -210,7 +210,13 @@ BEGIN
 
   v_fn := 'public.record_audit()'::regprocedure;
   SELECT md5(prosrc) INTO v_hash FROM pg_proc WHERE oid = v_fn;
-  IF v_hash = 'f87ece7c42a438786c7d01ba0d5323f7' THEN
+  -- Production holds 00576's body without its comments (d6c42cef); a fresh
+  -- restore of 00576 keeps them (f87ece7c). Each has its own patched result.
+  v_expected := CASE v_hash
+    WHEN 'd6c42cef8dcb7ab3639bed61cc3137be' THEN '59d9fc1b244e518c5630037218e51740'
+    WHEN 'f87ece7c42a438786c7d01ba0d5323f7' THEN 'd55c38ef939176800c79d4b03e410abe'
+  END;
+  IF v_expected IS NOT NULL THEN
     v_source := pg_temp.guest_replace_once(pg_get_functiondef(v_fn), 'THEN to_jsonb(OLD) ELSE NULL END,',
       $new$THEN to_jsonb(OLD) - CASE WHEN TG_TABLE_NAME = 'rides'
       THEN ARRAY['passenger_name', 'passenger_phone'] ELSE ARRAY[]::text[] END ELSE NULL END,$new$);
@@ -218,10 +224,10 @@ BEGIN
       $new$THEN to_jsonb(NEW) - CASE WHEN TG_TABLE_NAME = 'rides'
       THEN ARRAY['passenger_name', 'passenger_phone'] ELSE ARRAY[]::text[] END ELSE NULL END,$new$);
     EXECUTE v_source;
-  ELSIF v_hash <> 'd55c38ef939176800c79d4b03e410abe' THEN
+  ELSIF v_hash NOT IN ('59d9fc1b244e518c5630037218e51740', 'd55c38ef939176800c79d4b03e410abe') THEN
     RAISE EXCEPTION '00769: unknown audit trigger body %', v_hash;
   END IF;
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = v_fn) <> 'd55c38ef939176800c79d4b03e410abe' THEN
+  IF v_expected IS NOT NULL AND (SELECT md5(prosrc) FROM pg_proc WHERE oid = v_fn) <> v_expected THEN
     RAISE EXCEPTION '00769: unexpected audit trigger body after patch';
   END IF;
 END;

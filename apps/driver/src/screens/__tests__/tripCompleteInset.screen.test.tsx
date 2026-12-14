@@ -7,6 +7,7 @@
 // ============================================================
 
 import type { Ride } from '@tricigo/types';
+import { Dimensions } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -26,7 +27,7 @@ vi.mock('react-native-safe-area-context', async (importOriginal) => {
 
 import { TripCompleteView } from '@/components/trip/TripCompleteView';
 import { useDriverRideStore } from '@/stores/ride.store';
-import { TRIP_HEADER_H, tripSheetTopInset } from '@/utils/tripSheet';
+import { TRIP_HEADER_H, tripSheetMapTopInset, tripSheetTopInset } from '@/utils/tripSheet';
 
 function TripComplete() {
   return <TripCompleteView />;
@@ -38,7 +39,8 @@ beforeEach(() => {
 });
 
 describe('driver trip complete: the sheet and the header', () => {
-  it('stops under the floating header, at the same line as the trip sheet', async () => {
+  it('stops under the floating header and the map band, at the same line as the trip sheet', async () => {
+    vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 1, fontScale: 1 });
     useDriverRideStore.setState({
       activeTrip: {
         id: '00000000-0000-4000-8000-00000000a101',
@@ -60,8 +62,10 @@ describe('driver trip complete: the sheet and the header', () => {
 
     const sheet = document.querySelector('[data-testid="bottom-sheet"]');
     expect(sheet).not.toBeNull();
-    // The line is the status bar plus the header: 24 + 60.
-    expect(sheet!.getAttribute('data-top-inset')).toBe(String(SAFE_TOP + TRIP_HEADER_H));
+    // The line is the status bar plus the header, and 96 px of map below them so the camera's
+    // center stays in view with the summary fully up (TG-108): 24 + 60 + 96.
+    expect(sheet!.getAttribute('data-top-inset')).toBe(String(SAFE_TOP + TRIP_HEADER_H + 96));
+    expect(tripSheetMapTopInset({ windowH: 800, topInset: tripSheetTopInset(SAFE_TOP) })).toBe(SAFE_TOP + TRIP_HEADER_H + 96);
     expect(tripSheetTopInset(0)).toBe(TRIP_HEADER_H);
     expect(tripSheetTopInset(24)).toBe(24 + TRIP_HEADER_H);
   });

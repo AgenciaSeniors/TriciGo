@@ -476,10 +476,11 @@ describe('a trip that did not end in a charge says its own notice, once', () => 
     await profileChanged();
     await advance(10_000);
     expect(useDriverRideStore.getState().activeTrip?.id).toBe(RIDE_ID);
+    expect(Toast.show).not.toHaveBeenCalled();
     answer(json({ success: true }));
     await settle();
     expect(useDriverRideStore.getState().activeTrip).toBeNull();
-    expect(Toast.show).not.toHaveBeenCalled();
+    expect(notices()).toEqual([tr('trip.cancel_success', D)]);
   });
 
   it('his own cancellation, answered, says nothing when the app opens again', async () => {

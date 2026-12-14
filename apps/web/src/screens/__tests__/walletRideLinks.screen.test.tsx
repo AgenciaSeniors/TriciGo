@@ -1,0 +1,71 @@
+import type { ComponentProps } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import WalletPage from '@/app/wallet/page';
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router, usePathname: () => '/wallet' }));
+vi.mock('next/link', () => ({ default: (props: ComponentProps<'a'>) => <a {...props} /> }));
+
+const RIDER = '11111111-1111-4111-8111-111111111111';
+const ACCOUNT = '22222222-2222-4222-8222-222222222222';
+const RIDE = '33333333-3333-4333-8333-333333333333';
+const UNREADABLE = '44444444-4444-4444-8444-444444444444';
+const MOVEMENT = {
+  id: 'payment',
+  type: 'ride_payment',
+  status: 'posted',
+  reference_type: 'ride',
+  reference_id: RIDE,
+  created_at: '2026-12-10T12:00:00Z',
+  ledger_entries: [{ account_id: ACCOUNT, amount: -2284 }],
+};
+
+let backend: FakeSupabase;
+beforeEach(async () => {
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rpc/ensure_wallet_account', () => json(ACCOUNT));
+  backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+    id: ACCOUNT, user_id: RIDER, account_type: 'customer_cash', balance: 2500, held_balance: 0,
+  }]));
+  await backend.signIn({ id: RIDER });
+});
+
+describe('web wallet ride movements', { timeout: 30_000 }, () => {
+  it('links the readable partial payment and keeps both kinds of unavailable reference unlinked', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([
+      MOVEMENT,
+      { ...MOVEMENT, id: 'hidden', reference_id: UNREADABLE, description: 'Viaje sin acceso' },
+      { ...MOVEMENT, id: 'redacted', reference_id: null, description: 'Viaje sin referencia' },
+    ]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { id: RIDE, final_fare_cup: 4568, payment_method: 'tricicoin' },
+    ]));
+    await renderScreen(WalletPage);
+    const copy = 'Tu parte (TriciCoin) de un viaje de 4,568 CUP';
+    await waitFor(() => expect(screenText()).toContain(copy));
+    const link = getByText(copy).closest('a');
+    expect(link?.getAttribute('href')).toBe(`/rides/${RIDE}`);
+    expect(link?.textContent).toContain('−2,284 TriciCoin');
+    expect(getByText('Viaje sin acceso').closest('a')).toBeNull();
+    expect(getByText('Viaje sin referencia').closest('a')).toBeNull();
+  });
+
+  it('explains the empty wallet and links to cash ride history', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('Los viajes en efectivo se ven en Mis viajes.'));
+    expect(screenText()).toContain('recargas, regalos y pagos con TriciCoin');
+    expect(document.querySelector('a[href="/rides"]')?.textContent).toBe('Mis viajes');
+  });
+
+  it('distinguishes an unavailable history from a genuinely empty wallet', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json({ code: '57014', message: 'Timed out' }, { status: 500 }));
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toContain('No pudimos cargar tus movimientos'));
+    expect(screenText()).not.toContain('Los viajes en efectivo se ven en Mis viajes.');
+  });
+});

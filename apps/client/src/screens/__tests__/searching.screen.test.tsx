@@ -21,7 +21,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { Alert } from 'react-native';
 import { startRideWatcher } from '@/hooks/rideWatcher';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advance, flush, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
@@ -115,6 +114,13 @@ function scrollingAncestor(el: HTMLElement): HTMLElement | null {
 const HELP = '¿No aparece conductor? Pide ayuda';
 
 describe('the rider waits for a driver', () => {
+  it('calls the cancel action Cancelar envío when searching for a delivery', async () => {
+    useRideStore.setState({ activeRide: { ...searchingRide(), ride_mode: 'cargo' } as never });
+    await renderScreen(HomeScreen);
+    expect(getButton('Cancelar envío')).toBeTruthy();
+    expect(queryAllButtons('Cancelar viaje')).toHaveLength(0);
+  }, 30000);
+
   it('never shows a number of drivers while no driver holds an offer', async () => {
     await renderScreen(HomeScreen);
     expect(screenText()).toContain('Buscando conductor cercano…');
@@ -242,7 +248,9 @@ describe('TG-65 returned search', () => {
 
 
 describe('TG-65 frozen search confirmations', () => {
-  it('rejects a confirmation from the previous search generation and requires a new tap', async () => {
+  // TG-114 asks with its own sheet. It keeps the search it was opened on (TG-65): the server refuses a
+  // confirmation for an older search, and the sheet closes when the search changes, so the rider taps again.
+  it('refuses a confirmation the server no longer matches, closes the sheet and needs a new tap', async () => {
     const oldAt = '2026-12-12T18:00:00Z'; const newAt = '2026-12-12T18:01:00Z';
     let row = { ...RIDE, updated_at: oldAt, driver_redispatch_at: null as string | null };
     backend.onPath('/rest/v1/rides', req => restRowsResponse(req, [row]));
@@ -254,22 +262,43 @@ describe('TG-65 frozen search confirmations', () => {
     });
     useRideStore.setState({ activeRide: row as never, flowStep: 'searching' });
     await renderScreen(HomeScreen); await press(getButton('Cancelar viaje'));
-    const oldConfirm = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find(b => b.style === 'destructive');
-    expect(oldConfirm).toBeTruthy();
+    // The server already moved to a new search; this phone has not heard yet.
     row = { ...row, updated_at: newAt, driver_redispatch_at: newAt };
-    await act(async () => { useRideStore.getState().updateRideFromRealtime(row as never); });
-    await act(async () => { await oldConfirm?.onPress?.(); }); await flush();
+    await press(getButton('Cancelar búsqueda')); await flush();
     let calls = backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'));
     expect(calls).toHaveLength(1);
     expect(calls[0]?.body).toMatchObject({ p_expected_status: 'searching', p_expected_driver_id: null, p_expected_driver_redispatch_at: null });
     expect(useRideStore.getState().activeRide?.id).toBe(RIDE.id);
     expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+    // The sheet is closing (react-native-web keeps it while it slides out): a second tap on it sends nothing.
+    await press(getButton('Cancelar búsqueda')); await flush();
+    expect(backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'))).toHaveLength(1);
     await press(getButton('Cancelar viaje'));
-    const freshConfirm = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find(b => b.style === 'destructive');
-    await act(async () => { await freshConfirm?.onPress?.(); }); await flush();
+    await press(getButton('Cancelar búsqueda')); await flush();
     calls = backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'));
     expect(calls).toHaveLength(2);
     expect(calls[1]?.body).toMatchObject({ p_expected_driver_redispatch_at: newAt });
+    expect(useRideStore.getState().activeRide).toBeNull();
+  });
+  it('closes the open sheet without cancelling when a new search arrives, and a new tap cancels it', async () => {
+    const oldAt = '2026-12-12T18:00:00Z'; const newAt = '2026-12-12T18:01:00Z';
+    let row = { ...RIDE, updated_at: oldAt, driver_redispatch_at: null as string | null };
+    backend.onPath('/rest/v1/rides', req => restRowsResponse(req, [row]));
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true, rating_penalized: false }));
+    useRideStore.setState({ activeRide: row as never, flowStep: 'searching' });
+    await renderScreen(HomeScreen); await press(getButton('Cancelar viaje'));
+    expect(queryAllButtons('Cancelar búsqueda')).toHaveLength(1);
+    row = { ...row, updated_at: newAt, driver_redispatch_at: newAt };
+    await act(async () => { useRideStore.getState().updateRideFromRealtime(row as never); }); await flush();
+    expect(screenText()).toContain('Tu conductor canceló. Buscamos otro.');
+    // The sheet is closing (react-native-web keeps it while it slides out): a tap on it sends nothing.
+    await press(getButton('Cancelar búsqueda')); await flush();
+    expect(backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'))).toHaveLength(0);
+    await press(getButton('Cancelar viaje'));
+    await press(getButton('Cancelar búsqueda')); await flush();
+    const calls = backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toMatchObject({ p_expected_driver_redispatch_at: newAt });
     expect(useRideStore.getState().activeRide).toBeNull();
   });
   it('changes the position polling driver when the same accepted ride gets a replacement', async () => {
@@ -288,13 +317,14 @@ describe('TG-65 frozen search confirmations', () => {
 });
 
 
-it('TG-65 an old search confirmation cannot cancel a different ride now on screen', async () => {
+it('TG-65 an open search sheet cannot cancel another ride that takes the screen', async () => {
   await renderScreen(HomeScreen); await press(getButton('Cancelar viaje'));
-  const confirm = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find(b => b.style === 'destructive');
   backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ success: true }));
+  expect(queryAllButtons('Cancelar búsqueda')).toHaveLength(1);
   const replacement = { ...RIDE, id: '44444444-4444-4444-8444-444444444444' };
-  await act(async () => { useRideStore.setState({ activeRide: replacement as never }); });
-  await act(async () => { await confirm?.onPress?.(); }); await flush();
+  await act(async () => { useRideStore.setState({ activeRide: replacement as never }); }); await flush();
+  // The sheet is closing (react-native-web keeps it while it slides out): a tap on it sends nothing.
+  await press(getButton('Cancelar búsqueda')); await flush();
   expect(backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'))).toHaveLength(0);
   expect(useRideStore.getState().activeRide?.id).toBe(replacement.id);
 });
@@ -303,11 +333,10 @@ it('TG-65 a late successful cancel does not clear a different active ride', asyn
   let give!: (response: Response) => void;
   backend.onPath('/rest/v1/rpc/cancel_ride', () => new Promise<Response>(resolve => { give = resolve; }));
   await renderScreen(HomeScreen); await press(getButton('Cancelar viaje'));
-  const confirm = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find(b => b.style === 'destructive');
-  let done: unknown;
-  await act(async () => { done = confirm?.onPress?.(); }); await flush();
+  await press(getButton('Cancelar búsqueda')); await flush();
+  expect(backend.requests.filter(r => r.path.endsWith('/rpc/cancel_ride'))).toHaveLength(1);
   const replacement = { ...RIDE, id: '44444444-4444-4444-8444-444444444444' };
   await act(async () => { useRideStore.setState({ activeRide: replacement as never }); });
-  await act(async () => { give(json({ success: true })); await done; }); await flush();
+  await act(async () => { give(json({ success: true })); }); await flush();
   expect(useRideStore.getState().activeRide?.id).toBe(replacement.id);
 });

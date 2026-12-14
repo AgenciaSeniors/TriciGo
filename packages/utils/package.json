@@ -46,6 +46,7 @@
     "./shareRide": "./src/shareRide.ts",
     "./sounds": "./src/sounds.ts",
     "./useDebouncePress": "./src/useDebouncePress.ts",
+    "./walletRideLinks": "./src/walletRideLinks.ts",
     "./validation": "./src/validation.ts"
   },
   "dependencies": {

@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
+import { router } from 'expo-router';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { setOnlineStatus } from '@tricigo/api';
@@ -73,6 +74,38 @@ const EMPTY_HISTORY = 'No hay movimientos aún';
 
 let backend: FakeSupabase;
 let network: 'up' | 'down';
+
+describe('ride payments in the wallet', { timeout: 30_000 }, () => {
+  it('opens a readable ride and keeps unreadable and unrelated movements unlinked', async () => {
+    const rideId = '44444444-4444-4444-8444-444444444444';
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([
+      { ...RIDE_PAYMENT, reference_id: rideId },
+      { ...RIDE_PAYMENT, id: 'missing', reference_id: '55555555-5555-4555-8555-555555555555', description: 'Pago de viaje no disponible' },
+      { ...RIDE_PAYMENT, id: 'gift', type: 'gift', reference_type: 'wallet_transfer', reference_id: rideId, description: 'Regalo de prueba' },
+    ]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      { id: rideId, payment_method: 'mixed', final_fare_cup: 4568, is_split: false },
+    ]));
+    await renderScreen(WalletScreen);
+    const label = 'Tu parte (TriciCoin) de un viaje de 4,568 CUP';
+    await waitFor(() => expect(screenText()).toContain(label));
+    const link = getByText(label).closest<HTMLElement>('[role="link"]');
+    expect(link?.textContent).toContain('−2,463 TriciCoin');
+    expect(getByText('Pago de viaje no disponible').closest('[role="link"]')).toBeNull();
+    expect(getByText('Regalo de prueba').closest('[role="link"]')).toBeNull();
+    await press(link!);
+    expect(router.push).toHaveBeenCalledWith(`/ride/${rideId}`);
+  });
+
+  it('explains which movements appear and opens cash ride history', async () => {
+    backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Los viajes en efectivo se ven en Mis viajes.'));
+    expect(screenText()).toContain('recargas, regalos y pagos con TriciCoin');
+    await press(getButton('Mis viajes'));
+    expect(router.push).toHaveBeenCalledWith('/(tabs)/rides');
+  });
+});
 
 beforeEach(async () => {
   setOnlineStatus(true);

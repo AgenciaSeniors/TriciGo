@@ -19,7 +19,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
-import { Alert } from 'react-native';
 import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
@@ -145,11 +144,10 @@ const priceAgain = () => act(async () => { useRideStore.getState().setPaymentMet
 const sleep = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const checks = () => requests('/rest/v1/rpc/validate_promo_code').length;
 
-/** The ride being searched for: "Cancelar viaje" and the confirmation. */
+/** The ride being searched for: "Cancelar viaje" and the confirmation in its sheet (TG-114). */
 async function cancelTheSearch() {
   await press(getButton('Cancelar viaje'));
-  const [, , buttons] = vi.mocked(Alert.alert).mock.calls.at(-1)!;
-  await act(async () => { buttons?.find((b) => b.text === 'Cancelar búsqueda')?.onPress?.(); });
+  await press(getButton('Cancelar búsqueda'));
   await waitFor(() => expect(useRideStore.getState().flowStep).toBe('idle'));
 }
 
@@ -412,10 +410,7 @@ describe('a promo code', () => {
     await press(await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP')));
     await waitFor(() => getByText('Buscando conductor cercano…'));
 
-    await press(getButton('Cancelar viaje'));
-    const [, , buttons] = vi.mocked(Alert.alert).mock.calls.at(-1)!;
-    await act(async () => { buttons?.find((b) => b.text === 'Cancelar búsqueda')?.onPress?.(); });
-    await waitFor(() => expect(useRideStore.getState().flowStep).toBe('idle'));
+    await cancelTheSearch();
     expect(useRideStore.getState().promoCode).toBe('AMIGO10');
     const checksBefore = requests('/rest/v1/rpc/validate_promo_code').length;
 

@@ -2387,12 +2387,7 @@ export async function enrichWithCrossStreets(
   const result = await lookupCrossStreetsSupabase(lat, lng);
   if (!result || result.crossStreets.length === 0) return null;
   const { mainStreet, crossStreets, municipality, province } = result;
-  let streetPart = mainStreet;
-  if (crossStreets.length >= 2) {
-    streetPart = `${mainStreet} e/ ${crossStreets[0]} y ${crossStreets[1]}`;
-  } else if (crossStreets.length === 1) {
-    streetPart = `${mainStreet} y ${crossStreets[0]}`;
-  }
+  const streetPart = buildStreetPart(mainStreet, distinctCrossStreets(mainStreet, crossStreets));
   const parts = [streetPart];
   if (municipality) parts.push(municipality);
   if (province && province !== municipality) parts.push(province);
@@ -2576,6 +2571,27 @@ export interface StructuredAddress extends StreetLine {
   source: 'cross_streets' | 'overpass' | 'road' | 'nearest_street' | 'locality' | 'poi_only';
 }
 
+/** Ignore segments of the same street, including parenthesized aliases (TG-88). */
+function distinctCrossStreets(main: string, crosses: string[]): string[] {
+  const seen = sameStreetNames(main, true);
+  const distinct: string[] = [];
+  for (const cross of crosses) {
+    const names = sameStreetNames(cross, true);
+    if (!names.size || [...names].some((name) => [...seen].some((previous) => {
+      const type = name.match(SAME_STREET_PREFIX)?.[1];
+      const previousType = previous.match(SAME_STREET_PREFIX)?.[1];
+      // An omitted type is compatible with either spelling. Two explicit
+      // types must agree, including the common avenue/boulevard abbreviations.
+      const canonicalType = (value: string) => value.replace(/^ave?\.?$/, 'avenida').replace(/^blvd$/, 'boulevard');
+      if (type && previousType && canonicalType(type) !== canonicalType(previousType)) return false;
+      return name.replace(SAME_STREET_PREFIX, '').trim() === previous.replace(SAME_STREET_PREFIX, '').trim();
+    }))) continue;
+    distinct.push(cross);
+    for (const name of names) seen.add(name);
+  }
+  return distinct;
+}
+
 /** Format the Cuban "X e/ Y y Z" / "X y Y" / "X" street line from a main + crosses. */
 function buildStreetPart(main: string, cross: string[]): string {
   if (cross.length >= 2) return `${main} e/ ${cross[0]} y ${cross[1]}`;
@@ -2612,22 +2628,25 @@ export function composeStructuredAddress(p: ReverseGeocodeParts): StructuredAddr
 
   // Layer 1 — Supabase pre-computed cross-streets
   if (p.cross && p.cross.crossStreets.length > 0) {
+    const crosses = distinctCrossStreets(p.cross.mainStreet, p.cross.crossStreets);
     return {
       poiName: poi,
-      street: buildStreetPart(p.cross.mainStreet, p.cross.crossStreets),
+      street: buildStreetPart(p.cross.mainStreet, crosses),
       municipality: metaMuni || p.cross.municipality || undefined,
       province: metaProv || p.cross.province || undefined,
-      source: 'cross_streets',
+      // A duplicated segment is not evidence of an exact intersection.
+      source: crosses.length === p.cross.crossStreets.length ? 'cross_streets' : 'nearest_street',
     };
   }
   // Layer 2 — Overpass-derived cross-streets
   if (p.overpass && p.overpass.mainStreet) {
+    const crosses = distinctCrossStreets(p.overpass.mainStreet, p.overpass.crossStreets);
     return {
       poiName: poi,
-      street: buildStreetPart(p.overpass.mainStreet, p.overpass.crossStreets),
+      street: buildStreetPart(p.overpass.mainStreet, crosses),
       municipality: metaMuni || undefined,
       province: metaProv || undefined,
-      source: 'overpass',
+      source: crosses.length === p.overpass.crossStreets.length ? 'overpass' : 'nearest_street',
     };
   }
   // Layer 3 — Mapbox/Nominatim road name
@@ -4313,11 +4332,12 @@ export async function searchPoisSupabase(
 const SAME_STREET_PREFIX = /^(calle|avenida|ave?\.?|calzada|callejon|paseo|carretera|autopista|boulevard|blvd|camino|sendero|pasaje)\s+/;
 
 /** Every name a street side goes by: "Padre Varela (Belascoaín)" → padre varela, belascoain. */
-function sameStreetNames(side: string): Set<string> {
+function sameStreetNames(side: string, preserveType = false): Set<string> {
   const names = new Set<string>();
   const alias = side.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
   for (const part of alias ? [alias[1], alias[2]] : [side]) {
-    const n = stripAccentsLower(part ?? '').trim().replace(SAME_STREET_PREFIX, '').trim();
+    const normalized = stripAccentsLower(part ?? '').trim();
+    const n = preserveType ? normalized : normalized.replace(SAME_STREET_PREFIX, '').trim();
     if (n) names.add(n);
   }
   return names;
