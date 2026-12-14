@@ -19,7 +19,7 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import type { Ride, SupportTicket, TicketCategory } from '@tricigo/types';
 import { ticketAsksForRide, ticketRidePlace, TICKET_RIDE_CHOICES } from '@tricigo/utils/supportTicketForm';
-import { cubaTimeZone, formatSupportPhone, formatTimestamp, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
+import { cubaTimeZone, formatPhoneForDisplay, formatTimestamp, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
 
 // The WhatsApp numbers: the operator on shift (useSupportPhone, 00683) first, then the ones
 // set in platform_config (useSupportPhones, 00682). The onboarding screen opens the first one.
@@ -231,11 +231,11 @@ export default function DriverHelpScreen() {
                     className="flex-row items-center"
                     onPress={() => Linking.openURL(supportWhatsAppUrl(phone))}
                     accessibilityRole="link"
-                    accessibilityLabel={formatSupportPhone(phone)}
+                    accessibilityLabel={formatPhoneForDisplay(phone)}
                     style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
                   >
                     <Ionicons name="logo-whatsapp" size={18} color={midnightEmber.screen.text.tertiary} />
-                    <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{formatSupportPhone(phone)}</Text>
+                    <Text variant="bodySmall" color="primary" className="ml-2 opacity-60">{formatPhoneForDisplay(phone)}</Text>
                   </Pressable>
                 ))}
               </Card>

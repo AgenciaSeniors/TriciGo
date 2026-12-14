@@ -7,6 +7,7 @@
 // The summary counts only drivers already linked (`active`).
 // ============================================================
 
+import { formatPhoneForDisplay } from '@tricigo/utils';
 import React, { useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { fleetService } from '@tricigo/api';
@@ -321,7 +322,7 @@ export function FleetMembersList({
             <View className="flex-row items-center justify-between">
               <View className="flex-1 mr-2">
                 <Text variant="bodySmall" className="font-medium">{m.driver_name}</Text>
-                <Text variant="caption" color="secondary">{m.driver_phone}</Text>
+                <Text variant="caption" color="secondary">{formatPhoneForDisplay(m.driver_phone)}</Text>
                 {m.rejected_reason && (
                   <Text variant="caption" color="error" className="mt-1">
                     {t('fleet.rejected_reason', { defaultValue: 'Motivo: {{reason}}', reason: m.rejected_reason })}

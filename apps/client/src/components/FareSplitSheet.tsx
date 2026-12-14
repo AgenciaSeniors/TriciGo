@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, walletService, contactPhoneSchema } from '@tricigo/api';
-import { formatCUP, equalSplitSharePct, requesterShareTrc, splitAmountTrc, canWithdrawSplit } from '@tricigo/utils';
+import { formatCUP, equalSplitSharePct, requesterShareTrc, splitAmountTrc, canWithdrawSplit, formatPhoneForDisplay } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { splitInviteErrorKind } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
@@ -184,7 +184,7 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
           <View className="flex-row items-center gap-2 flex-1">
             <Ionicons name="person-circle-outline" size={28} color={isDark ? darkColors.text.secondary : '#888'} />
             <View>
-              <Text variant="body">{split.user_name || split.user_phone || '...'}</Text>
+              <Text variant="body">{split.user_name || formatPhoneForDisplay(split.user_phone) || '...'}</Text>
               <Text variant="caption" color="secondary">
                 {split.accepted_at
                   ? t('ride.split_accepted', { defaultValue: 'Aceptado' })

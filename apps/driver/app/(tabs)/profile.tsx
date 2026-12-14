@@ -39,7 +39,7 @@ import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure 
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import Toast from 'react-native-toast-message';
-import { triggerHaptic } from '@tricigo/utils';
+import { triggerHaptic, formatAccountPhoneForDisplay } from '@tricigo/utils';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import { EmailConfirmRow } from '@/components/EmailConfirmRow';
 
@@ -441,7 +441,7 @@ function NativeDriverProfileScreen() {
                   {user?.full_name ?? td('common.driver_label')}
                 </Text>
                 <Text style={{ color: palette.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                  {user?.phone ?? ''}
+                  {formatAccountPhoneForDisplay(user?.phone)}
                 </Text>
                 {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                   <EmailConfirmRow

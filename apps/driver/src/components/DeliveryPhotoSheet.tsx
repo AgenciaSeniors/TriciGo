@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
 import { AppError, deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from '@tricigo/api';
-import { triggerHaptic, logger } from '@tricigo/utils';
+import { triggerHaptic, logger, formatPhoneForDisplay } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { compressDocument } from '@/lib/compressDocument';
@@ -284,7 +284,7 @@ export function DeliveryPhotoSheet({
               </Text>
               {recipientPhone && (
                 <Text variant="caption" color="secondary" className="ml-auto" style={{ color: midnightEmber.map.text.secondary }}>
-                  {recipientPhone}
+                  {formatPhoneForDisplay(recipientPhone)}
                 </Text>
               )}
             </View>

@@ -25,6 +25,7 @@ import {
   emailNoticeErrorKey,
   profileEmailSavePlan,
   isUnreadablePickedPhoto,
+  formatPhoneForDisplay,
 } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -405,7 +406,7 @@ export default function EditProfileScreen() {
         {otpStep && (
           <View className="mb-4 p-4 rounded-xl border" style={{ backgroundColor: midnightEmber.screen.bg.sunken, borderColor: `${midnightEmber.accent[500]}4D` }}>
             <Text variant="bodySmall" color="primary" className="mb-2">
-              {td('profile.otp_sent', { phone: phone.trim(), defaultValue: 'Código enviado a {{phone}}' })}
+              {td('profile.otp_sent', { phone: formatPhoneForDisplay(phone), defaultValue: 'Código enviado a {{phone}}' })}
             </Text>
             <Input
               label={td('profile.enter_otp', { defaultValue: 'Código de verificación' })}

@@ -79,6 +79,15 @@ describe('rider verify-phone', () => {
     expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: '+5350000001' }]);
   });
 
+  it('the code step writes the number in one format, and still sends it raw (TG-102)', async () => {
+    backend.onFunction('send-sms-otp', () => smsSentResponse());
+    await renderScreen(VerifyPhoneScreen);
+    await sendCodeFor('51234567');
+    expect(backend.calls('send-sms-otp').map((c) => c.body)).toEqual([{ phone: '+5351234567' }]);
+    expect(screenText()).toContain('+53 5123 4567');
+    expect(screenText()).not.toContain('+5351234567');
+  });
+
   it.each([
     ['foreign_daily_cap', 'auth.foreign_codes_used_up_hours'],
     [undefined, 'auth.otp_rate_limited_wait_hours'],

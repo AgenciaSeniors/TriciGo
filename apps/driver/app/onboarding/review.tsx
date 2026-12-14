@@ -11,7 +11,7 @@ import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
 import { authService, driverService } from '@tricigo/api';
-import { realEmail } from '@tricigo/utils';
+import { realEmail, formatPhoneForDisplay } from '@tricigo/utils';
 import { platePayload } from '@/lib/vehiclePlate';
 import { vehiclePlateLabel } from '@/lib/vehicleLabel';
 import { useAuthStore } from '@/stores/auth.store';
@@ -244,7 +244,7 @@ export default function ReviewScreen() {
               {t('onboarding.complete_personal_first')} {missingPersonal.join(', ')}
             </Text>
           )}
-          <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>{personalInfo.phone || user?.phone}</Text>
+          <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>{formatPhoneForDisplay(personalInfo.phone || user?.phone)}</Text>
           {personalInfo.email ? (
             <Text variant="bodySmall" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>{personalInfo.email}</Text>
           ) : null}

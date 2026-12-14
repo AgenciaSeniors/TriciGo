@@ -17,7 +17,7 @@ import { useShownAddress } from '@/lib/useShownAddress';
 import { useThemeStore } from '@/stores/theme.store';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, supportService, useSupportPhones } from '@tricigo/api';
-import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatSupportPhone, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
+import { getErrorMessage, logger, triggerHaptic, formatTimestamp, formatPhoneForDisplay, orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -71,7 +71,7 @@ export default function HelpScreen() {
   const { phone: contactPhone } = useSupportPhone();
   const configPhones = useSupportPhones();
   const supportPhones = orderSupportPhones(contactPhone, configPhones);
-  const primaryPhoneLabel = formatSupportPhone(primarySupportPhone(supportPhones));
+  const primaryPhoneLabel = formatPhoneForDisplay(primarySupportPhone(supportPhones));
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
   const [faqSearch, setFaqSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -328,11 +328,11 @@ export default function HelpScreen() {
                     className="flex-row items-center"
                     onPress={() => Linking.openURL(supportWhatsAppUrl(phone))}
                     accessibilityRole="link"
-                    accessibilityLabel={formatSupportPhone(phone)}
+                    accessibilityLabel={formatPhoneForDisplay(phone)}
                     style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44 })}
                   >
                     <Ionicons name="logo-whatsapp" size={18} color={tokens.ink.secondary} />
-                    <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{formatSupportPhone(phone)}</Text>
+                    <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginLeft: 8 }}>{formatPhoneForDisplay(phone)}</Text>
                   </Pressable>
                 ))}
               </View>

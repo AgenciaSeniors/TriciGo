@@ -12,7 +12,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { useSupportPhones } from '@tricigo/api';
-import { formatSupportPhone, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
+import { formatPhoneForDisplay, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 
 const FAQ_ITEMS = [
@@ -36,7 +36,7 @@ export default function SupportScreen() {
     ...supportPhones.map((phone) => ({
       icon: 'logo-whatsapp' as const,
       label: 'WhatsApp',
-      description: `${t('support.whatsapp_desc', { defaultValue: 'Chatea con nuestro equipo' })} · ${formatSupportPhone(phone)}`,
+      description: `${t('support.whatsapp_desc', { defaultValue: 'Chatea con nuestro equipo' })} · ${formatPhoneForDisplay(phone)}`,
       color: '#25D366',
       onPress: () => Linking.openURL(supportWhatsAppUrl(phone)),
     })),

@@ -323,7 +323,7 @@ describe('driver verify-otp: opened from the login after a 429 (#1299)', MOUNT_B
     backend.onFunction('send-sms-otp', () => smsSentResponse());
     await renderScreen(VerifyOtpScreen);
 
-    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+5350000001' }));
+    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+53 5000 0001' }));
     expect(isDisabled(getButton(`${RESEND} (8:00)`))).toBe(true);
 
     await advance(479_000);

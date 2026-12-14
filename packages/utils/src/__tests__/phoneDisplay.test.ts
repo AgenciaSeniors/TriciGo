@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatPhoneForDisplay } from '../validation';
+import { formatAccountPhoneForDisplay, formatPhoneForDisplay } from '../validation';
 import { formatSupportPhone } from '../supportContact';
 
 // The rider's profile showed "12025550146": GoTrue keeps auth.users.phone as
@@ -18,6 +18,14 @@ describe('formatPhoneForDisplay', () => {
     expect(formatPhoneForDisplay('63234567')).toBe('+53 6323 4567');
   });
 
+  it('reads an 8-digit Cuban landline saved without +53 as Cuban, not as a foreign code', () => {
+    // Delivery recipients saved before 00717 keep local landlines (deliveryForm accepts them).
+    expect(formatPhoneForDisplay('78123456')).toBe('+53 7812 3456'); // Havana, not Russia (+7)
+    expect(formatPhoneForDisplay('24123456')).toBe('+53 2412 3456'); // Holguín, not Gabon (+241)
+    expect(formatPhoneForDisplay('7 812 3456')).toBe('+53 7812 3456');
+    expect(formatPhoneForDisplay(formatPhoneForDisplay('78123456'))).toBe('+53 7812 3456');
+  });
+
   it('puts back the + and splits the country code of a foreign number', () => {
     expect(formatPhoneForDisplay('12025550146')).toBe('+1 202 555 0146');
     expect(formatPhoneForDisplay('+12025550146')).toBe('+1 202 555 0146');
@@ -30,6 +38,9 @@ describe('formatPhoneForDisplay', () => {
   it('reads the 00 international prefix as +', () => {
     expect(formatPhoneForDisplay('0053 5123 4567')).toBe('+53 5123 4567');
     expect(formatPhoneForDisplay('0012025550146')).toBe('+1 202 555 0146');
+    // 00 already brings the country code: 8 digits after it are not Cuban.
+    expect(formatPhoneForDisplay('0024123456')).toBe('+241 23456');
+    expect(formatPhoneForDisplay('0078123456')).toBe('+7 812 3456');
   });
 
   it('reads a number that already has spaces, dashes or parentheses', () => {
@@ -52,5 +63,22 @@ describe('formatPhoneForDisplay', () => {
     expect(formatPhoneForDisplay('1234')).toBe('1234');
     expect(formatPhoneForDisplay('+1234567890123456')).toBe('+1234567890123456');
     expect(formatPhoneForDisplay('call me')).toBe('call me');
+  });
+});
+
+describe('formatAccountPhoneForDisplay', () => {
+  // The account's phone always carries its country code; GoTrue keeps it without "+".
+  it('puts the + back and never reads it as a Cuban local number', () => {
+    expect(formatAccountPhoneForDisplay('29022123')).toBe('+290 22123');
+    expect(formatAccountPhoneForDisplay('5351234567')).toBe('+53 5123 4567');
+    expect(formatAccountPhoneForDisplay('12025550146')).toBe('+1 202 555 0146');
+  });
+
+  it('leaves a phone that already has its + as formatPhoneForDisplay does, and nothing as empty', () => {
+    expect(formatAccountPhoneForDisplay('+5351234567')).toBe('+53 5123 4567');
+    expect(formatAccountPhoneForDisplay(' +1 (202) 555-0146 ')).toBe('+1 202 555 0146');
+    expect(formatAccountPhoneForDisplay(null)).toBe('');
+    expect(formatAccountPhoneForDisplay(undefined)).toBe('');
+    expect(formatAccountPhoneForDisplay('')).toBe('');
   });
 });

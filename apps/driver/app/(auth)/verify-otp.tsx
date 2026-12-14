@@ -18,6 +18,7 @@ import {
   parseOtpResendWait,
   startOtpCountdown,
   tickOtpCountdown,
+  formatPhoneForDisplay,
 } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
@@ -204,8 +205,8 @@ export default function VerifyOTPScreen() {
             </Text>
             <Text variant="body" color="inverse" className="mb-8 opacity-60">
               {openedAfterRateLimit
-                ? t('auth.otp_subtitle_existing_code', { phone })
-                : t('auth.otp_subtitle', { phone })}
+                ? t('auth.otp_subtitle_existing_code', { phone: formatPhoneForDisplay(phone) })
+                : t('auth.otp_subtitle', { phone: formatPhoneForDisplay(phone) })}
             </Text>
 
             <Input

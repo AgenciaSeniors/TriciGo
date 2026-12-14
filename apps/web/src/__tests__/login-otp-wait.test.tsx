@@ -48,6 +48,7 @@ import LoginPage from '@/app/login/page';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PHONE = '+5355550199';
+const DISPLAY_PHONE = '+53 5555 0199';
 const START = new Date('2026-11-28T12:00:00Z');
 
 function rateLimited(retryAfterSec: number): Error {
@@ -133,7 +134,7 @@ describe('web login after too many login codes', () => {
     await sendCode('ok');
     expect(resendButton().textContent).toBe('auth.resend_code (1:00)');
     expect(resendButton().disabled).toBe(true);
-    expect(subtitle()).toBe(`auth.otp_sent_to ${PHONE}`);
+    expect(subtitle()).toBe(`auth.otp_sent_to ${DISPLAY_PHONE}`);
     expect(alertText()).toBeNull();
   });
 
@@ -142,7 +143,7 @@ describe('web login after too many login codes', () => {
     expect(resendButton().textContent).toBe('auth.resend_code (24:00:00)');
     expect(resendButton().disabled).toBe(true);
     expect(alertText()).toBe('auth.otp_rate_limited_wait_hours {"count":24}');
-    expect(subtitle()).toBe(`auth.otp_subtitle_existing_code {"phone":"${PHONE}"}`);
+    expect(subtitle()).toBe(`auth.otp_subtitle_existing_code {"phone":"${DISPLAY_PHONE}"}`);
   });
 
   it('a wait over a day is cut to a day', async () => {
@@ -193,7 +194,7 @@ describe('web login after too many login codes', () => {
     expect(sendOTP).toHaveBeenLastCalledWith(PHONE);
     expect(alertText()).toBeNull();
     expect(resendButton().textContent).toBe('auth.resend_code (1:00)');
-    expect(subtitle()).toBe(`auth.otp_sent_to ${PHONE}`);
+    expect(subtitle()).toBe(`auth.otp_sent_to ${DISPLAY_PHONE}`);
   });
 
   // An answer for a number that is no longer on screen changes nothing (the apps' createOtpSendGate,
@@ -212,7 +213,7 @@ describe('web login after too many login codes', () => {
     await lateResend.fail(rateLimited(86_400));
     expect(resendButton().textContent).toBe('auth.resend_code (1:00)');
     expect(alertText()).toBeNull();
-    expect(subtitle()).toBe(`auth.otp_sent_to ${OTHER}`);
+    expect(subtitle()).toBe('auth.otp_sent_to +53 5555 0188');
   });
 
   it('a late resend that went through for the previous number does not restart the clock', async () => {
@@ -257,6 +258,6 @@ describe('web login after too many login codes', () => {
     expect(alertText()).toBe('auth.otp_rate_limited_wait_hours {"count":2}');
     // A code went out on the first send, so the line stays true, as on the apps' code screen
     // after a resend 429 (cross-review R1).
-    expect(subtitle()).toBe(`auth.otp_sent_to ${PHONE}`);
+    expect(subtitle()).toBe(`auth.otp_sent_to ${DISPLAY_PHONE}`);
   });
 });

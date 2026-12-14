@@ -16,7 +16,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { trustedContactService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, formatPhoneForDisplay } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { AddContactSheet } from '@/components/AddContactSheet';
 import type { TrustedContact } from '@tricigo/types';
@@ -145,7 +145,7 @@ export default function TrustedContactsScreen() {
                           </View>
                         )}
                       </View>
-                      <Text variant="caption" color="secondary">{contact.phone}</Text>
+                      <Text variant="caption" color="secondary">{formatPhoneForDisplay(contact.phone)}</Text>
                       {contact.relationship && (
                         <Text variant="caption" color="secondary">{contact.relationship}</Text>
                       )}
