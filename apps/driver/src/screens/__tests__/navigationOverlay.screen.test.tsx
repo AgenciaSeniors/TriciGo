@@ -55,8 +55,10 @@ async function renderBanner(props: { isRerouting?: boolean } = {}) {
   const { container } = await renderScreen(NavigationOverlay, {
     currentStep: step({}),
     nextStep: step({ name: 'Calle L', maneuver_modifier: 'left', distance_m: 120 }),
-    remainingDistance_m: 4200,
-    remainingDuration_s: 900,
+    // TG-78: what is left of the leg and of the step, measured along the route.
+    progress: { distanceM: 4200, durationS: 900, source: 'route' },
+    nextManeuverDistance_m: 350,
+    leg: 'dropoff',
     isRerouting: props.isRerouting ?? false,
     onStop: () => undefined,
     voiceEnabled: true,
@@ -81,7 +83,7 @@ describe('navigation banner text', () => {
   it.each([
     ['the maneuver', /^Gira a la derecha/],
     ['the distance to the maneuver', /^350 m$/],
-    ['the distance and time left', /^4\.2 km · 15 min$/],
+    ['the distance and time left', /15 min · 4\.2 km$/],
     ['the next step', /^Luego: /],
     ['the exit button', /^Salir$/],
   ])('%s reads at 4.5:1 or more', async (_what, text) => {
