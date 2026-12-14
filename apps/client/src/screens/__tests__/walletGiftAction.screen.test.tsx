@@ -1,10 +1,13 @@
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
-import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
+import { themeStore } from '@/stores/theme.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
+import { contrast, sameColour } from './colour';
 
 const platform = vi.hoisted(() => ({ os: 'android' }));
 vi.mock('react-native', async (importOriginal) => {
@@ -33,6 +36,37 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
   useAuthStore.setState({ user: { id: RIDER } as never });
   await backend.signIn({ id: RIDER });
+});
+
+it.each(['light', 'dark'] as const)('gives native wallet actions equal width and makes recharge the strongest action in %s', async (scheme) => {
+  platform.os = 'android';
+  const originalScheme = themeStore.getState().resolvedScheme;
+  themeStore.setState({ resolvedScheme: scheme });
+  backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [walletRow(2500)]));
+  const screen = await renderScreen(WalletScreen);
+  try {
+    const recharge = await waitFor(() => getButton('Recargar'));
+    const gift = getButton('Regalar');
+    const row = recharge.parentElement!;
+    const rechargeStyle = getComputedStyle(recharge);
+    const giftStyle = getComputedStyle(gift);
+    expect(gift.parentElement).toBe(row);
+    expect(getComputedStyle(row).flexDirection).toBe('row');
+    expect(Number.parseFloat(getComputedStyle(row).gap)).toBeGreaterThan(0);
+    expect(rechargeStyle.flexGrow).toBe('1');
+    expect(giftStyle.flexGrow).toBe(rechargeStyle.flexGrow);
+    expect(giftStyle.flexBasis).toBe(rechargeStyle.flexBasis);
+    expect(sameColour(rechargeStyle.backgroundColor, colors.brand.orange)).toBe(true);
+    expect(sameColour(giftStyle.backgroundColor, colors.brand.orange)).toBe(false);
+
+    const rechargeContrast = contrast(getComputedStyle(getByText('Recargar')).color, rechargeStyle.backgroundColor);
+    const giftContrast = contrast(getComputedStyle(getByText('Regalar')).color, giftStyle.backgroundColor);
+    expect(giftContrast).toBeGreaterThanOrEqual(4.5);
+    expect(rechargeContrast).toBeGreaterThan(giftContrast);
+  } finally {
+    await screen.unmount();
+    themeStore.setState({ resolvedScheme: originalScheme });
+  }
 });
 
 describe.each(['android', 'web'])('wallet gift action on %s (TG-111)', (os) => {

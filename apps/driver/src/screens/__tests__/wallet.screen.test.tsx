@@ -8,12 +8,14 @@
 // get_my_wallet_transactions (00729) returns.
 // ============================================================
 
-import { act } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, screenText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { router } from 'expo-router';
 import { i18n } from '@tricigo/i18n';
+import { colors, cubanLight } from '@tricigo/theme';
+import { tr } from '@tricigo/screen-test/i18n';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -24,6 +26,12 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
+import { contrast, hex, parseColor } from './support/nativewindColors';
+
+vi.mock('expo-linear-gradient', () => ({
+  LinearGradient: ({ children }: { children?: ReactNode }) =>
+    createElement('div', { 'data-gradient': '' }, children),
+}));
 
 const DRIVER = 'd0000000-0000-4000-8000-000000000001';
 const ACCOUNT = 'ac000000-0000-4000-8000-000000000001';
@@ -61,6 +69,45 @@ beforeEach(async () => {
   backend = installFakeSupabase();
   await backend.signIn({ id: DRIVER });
   useAuthStore.setState({ user: { id: DRIVER } as never, isAuthenticated: true });
+});
+
+it('gives recharge and gift equal width with space between them and a stronger recharge fill', async () => {
+  wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+  await renderScreen(WalletScreen);
+  const recharge = await waitFor(() => getButton(tr('wallet.recharge_a11y', { ns: 'driver' })));
+  const gift = getButton(tr('wallet.gift', { ns: 'driver' }));
+  const row = recharge.parentElement!;
+  const rechargeStyle = getComputedStyle(recharge);
+  const giftStyle = getComputedStyle(gift);
+  expect(gift.parentElement).toBe(row);
+  expect(getComputedStyle(row).flexDirection).toBe('row');
+  expect(Number.parseFloat(getComputedStyle(row).gap)).toBeGreaterThan(0);
+  expect(rechargeStyle.flexGrow).toBe('1');
+  expect(giftStyle.flexGrow).toBe(rechargeStyle.flexGrow);
+  expect(giftStyle.flexBasis).toBe(rechargeStyle.flexBasis);
+  expect(row.querySelector('[data-gradient]')).toBeNull();
+
+  const rechargeFill = parseColor(rechargeStyle.backgroundColor)!;
+  const giftFill = parseColor(giftStyle.backgroundColor)!;
+  expect(hex(rechargeFill)).toBe(colors.brand.orange);
+  expect(rechargeFill.a).toBe(1);
+  expect(hex(giftFill)).not.toBe(colors.brand.orange);
+  expect(giftFill.a).toBe(1);
+  const rechargeLabel = getByText(tr('wallet.recharge', { ns: 'driver' }));
+  const giftLabel = getByText(tr('wallet.gift', { ns: 'driver' }));
+  const rechargeContrast = contrast(parseColor(getComputedStyle(rechargeLabel).color)!, rechargeFill);
+  const giftContrast = contrast(parseColor(getComputedStyle(giftLabel).color)!, giftFill);
+  expect(giftContrast).toBeGreaterThanOrEqual(4.5);
+  expect(rechargeContrast).toBeGreaterThan(giftContrast);
+});
+
+it('paints the credit balance card with one solid surface', async () => {
+  wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+  await renderScreen(WalletScreen);
+  const label = await waitFor(() => getByText(tr('wallet.balance_label', { ns: 'driver' })));
+  const card = label.parentElement!.parentElement!;
+  expect(card.querySelector('[data-gradient]')).toBeNull();
+  expect(hex(parseColor(getComputedStyle(card).backgroundColor)!)).toBe(cubanLight.bg.elev1);
 });
 
 describe('driver Credit tab: commission coverage and ride details', () => {

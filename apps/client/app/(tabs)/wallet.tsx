@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
@@ -78,6 +78,17 @@ const RETURN_URL_BASE = 'https://tricigo.com/app/client/wallet';
 
 /** Recharge chips, in USD. */
 const RECHARGE_PRESETS_USD = [20, 50, 100, 200] as const;
+
+const QUICK_ACTION_STYLE = {
+  flex: 1,
+  justifyContent: 'center',
+  alignItems: 'center',
+  borderRadius: 20,
+  overflow: 'hidden',
+  minHeight: 96,
+  paddingVertical: 18,
+  paddingHorizontal: 12,
+} as const;
 
 /**
  * BUG-280 — wallet filter set realigned with actual customer-side
@@ -682,22 +693,14 @@ function NativeWalletScreen() {
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
-  // Quick-actions bar: each half gets an explicit px width (window − Screen's
-  // px-4 of 16 each side, split in two). The Pressables use a PLAIN object
-  // style, NOT the function form `({ pressed }) => [...]` — in this RN the
-  // width/flex inside a function-returned style array was silently dropped, so
-  // flex:1 / width:'50%' collapsed the buttons to content width. Px + object
-  // style fills the bar reliably and keeps it aligned with the balance card.
-  const { width: windowWidth } = useWindowDimensions();
-  const quickActionHalf = (windowWidth - 32) / 2;
+  const giftLabelColor = isDark ? darkColors.text.tertiary : tokens.ink.subtle;
   const userId = useAuthStore((s) => s.user?.id);
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
   const { present: presentNetopiaCheckout, prewarm: prewarmNetopiaProxy, checkoutElement: netopiaCheckoutElement } =
     useNetopiaCheckout();
 
-  // Cuban Modern premium shadows (mirror driver wallet). Orange-tinted on the
-  // hero + CTA to reinforce brand; neutral on transaction cards.
+  // Orange-tinted balance card shadow and neutral transaction card shadows.
   const TABULAR: { fontVariant: ('tabular-nums')[] } = { fontVariant: ['tabular-nums'] };
   const HERO_SHADOW = {
     shadowColor: '#FF4D00',
@@ -705,16 +708,6 @@ function NativeWalletScreen() {
     shadowOpacity: isDark ? 0.28 : 0.16,
     shadowRadius: 24,
     elevation: 12,
-  };
-  // Unified neutral shadow for the Recargar+Regalar segmented bar. NOT orange:
-  // the bar is half warm (orange) + half cool (dusk), so a neutral elevation
-  // reads cleaner than a colored halo.
-  const QUICK_ACTIONS_SHADOW = {
-    shadowColor: '#1A1414',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: isDark ? 0.4 : 0.16,
-    shadowRadius: 14,
-    elevation: 6,
   };
   const CARD_SHADOW = {
     shadowColor: '#000',
@@ -1632,43 +1625,31 @@ function NativeWalletScreen() {
                 </View>
               </AnimatedCard>
 
-              {/* Quick actions — Recargar + Regalar as ONE continuous 50/50 segmented
-                  bar (warm orange half + cool dusk half meeting flush, no gap), inset
-                  like the balance card. Two-View technique (mirrors the hero card):
-                  outer View carries the shadow (no overflow); inner View clips the two
-                  gradients into one rounded bar (overflow:'hidden'). RN can't have both
-                  overflow:'hidden' and a shadow on the same View. Gift is closed-loop:
-                  TriciCoin can be sent to another active TriciGo user but stays
-                  spend-only (rides), never cashed out. */}
-              <View style={{ alignSelf: 'stretch', borderRadius: 20, marginBottom: 24, ...QUICK_ACTIONS_SHADOW }}>
-                <View style={{ flexDirection: 'row', borderRadius: 20, overflow: 'hidden' }}>
+              <View style={{ alignSelf: 'stretch', marginBottom: 24 }}>
+                <View style={{ flexDirection: 'row', gap: 12 }}>
                   <Pressable
                     onPress={handleRecharge}
                     accessibilityRole="button"
                     accessibilityLabel={t('wallet.recharge')}
-                    style={{ width: quickActionHalf }}
-                    android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+                    style={{ ...QUICK_ACTION_STYLE, backgroundColor: colors.brand.orange }}
+                    android_ripple={{ color: tokens.line, foreground: true }}
                   >
                     {({ pressed }) => (
-                      <LinearGradient
-                        colors={[colors.brand.orange, tokens.accent.warm]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={{
-                          width: '100%',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          paddingVertical: 18,
-                          paddingHorizontal: 12,
-                          minHeight: 96,
-                          opacity: pressed ? 0.9 : 1,
-                        }}
-                      >
-                        <Ionicons name="add-circle" size={28} color="#FFFFFF" />
-                        <Text style={{ color: '#FFFFFF', fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
+                      <View style={{ alignItems: 'center', opacity: pressed ? 0.8 : 1 }}>
+                        <Ionicons name="add-circle" size={28} color={colors.brand.black} />
+                        <Text
+                          style={{
+                            color: colors.brand.black,
+                            fontFamily: 'Montserrat_700Bold',
+                            fontSize: 15,
+                            marginTop: 8,
+                            letterSpacing: 0.3,
+                            textAlign: 'center',
+                          }}
+                        >
                           {t('wallet.recharge')}
                         </Text>
-                      </LinearGradient>
+                      </View>
                     )}
                   </Pressable>
 
@@ -1678,29 +1659,29 @@ function NativeWalletScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={{ width: quickActionHalf, opacity: noGiftBalance ? 0.45 : 1 }}
-                    android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+                    style={{
+                      ...QUICK_ACTION_STYLE,
+                      backgroundColor: tokens.bg.elev2,
+                      opacity: noGiftBalance ? 0.45 : 1,
+                    }}
+                    android_ripple={{ color: tokens.line, foreground: true }}
                   >
                     {({ pressed }) => (
-                      <LinearGradient
-                        colors={[tokens.accent.duskDeep, tokens.accent.dusk]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={{
-                          width: '100%',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          paddingVertical: 18,
-                          paddingHorizontal: 12,
-                          minHeight: 96,
-                          opacity: pressed ? 0.9 : 1,
-                        }}
-                      >
-                        <Ionicons name="gift" size={28} color="#FFFFFF" />
-                        <Text style={{ color: '#FFFFFF', fontFamily: 'Montserrat_700Bold', fontSize: 15, marginTop: 8, letterSpacing: 0.3 }}>
+                      <View style={{ alignItems: 'center', opacity: pressed ? 0.8 : 1 }}>
+                        <Ionicons name="gift" size={28} color={giftLabelColor} />
+                        <Text
+                          style={{
+                            color: giftLabelColor,
+                            fontFamily: 'Montserrat_700Bold',
+                            fontSize: 15,
+                            marginTop: 8,
+                            letterSpacing: 0.3,
+                            textAlign: 'center',
+                          }}
+                        >
                           {t('wallet.gift', { defaultValue: 'Regalar' })}
                         </Text>
-                      </LinearGradient>
+                      </View>
                     )}
                   </Pressable>
                 </View>

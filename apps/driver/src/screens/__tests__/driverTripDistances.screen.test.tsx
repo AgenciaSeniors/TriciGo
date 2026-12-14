@@ -19,12 +19,13 @@ import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { advance, flush, getButton, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, getByText, isDisabled, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import * as serverClock from '@tricigo/api/serverClock';
 import { tr } from '@tricigo/screen-test/i18n';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { colors, midnightEmber } from '@tricigo/theme';
 
 // Only the native map renderer is replaced. The screen, loading lifecycle and camera padding run.
 const mapSignals = vi.hoisted(() => ({
@@ -338,7 +339,7 @@ function stepAction(weight: 'primary' | 'secondary'): string | null {
   return document.querySelector(`[data-testid="trip-step-action-${weight}"]`)?.textContent ?? null;
 }
 
-/** The step button's own background: the phase's orange at full weight, none when outlined. */
+/** The step button's own background, present when it is filled. */
 function stepActionBackground(weight: 'primary' | 'secondary'): string {
   const el = document.querySelector(`[data-testid="trip-step-action-${weight}"]`) as HTMLElement | null;
   if (!el) throw new Error(`No ${weight} step action on screen`);
@@ -434,6 +435,34 @@ afterEach(() => {
 });
 
 describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
+  it('keeps the primary button brand orange through all five phases and preserves the phase dots', async () => {
+    const phases = [
+      ['accepted', 'action_en_route', 'step_accepted', PICKUP, midnightEmber.accent[300]],
+      ['driver_en_route', 'action_arrived', 'step_en_route', PICKUP, midnightEmber.accent[500]],
+      ['arrived_at_pickup', 'action_start', 'step_arrived', PICKUP, midnightEmber.accent[600]],
+      ['in_progress', 'action_arrived_destination', 'step_in_progress', DROPOFF, midnightEmber.accent[700]],
+      ['arrived_at_destination', 'action_finish', 'step_at_destination', DROPOFF, midnightEmber.state.success],
+    ] as const;
+    useLocationStore.setState({ ...westOf(PICKUP, 30), heading: null });
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(DriverTripView);
+    const sample = document.createElement('div');
+
+    for (const [status, action, step, target, dotColor] of phases) {
+      await setRide(status);
+      await moveDriverTo(westOf(target, 30));
+
+      sample.style.backgroundColor = colors.brand.orange;
+      expect(stepAction('primary'), status).toBe(tr(`trip.${action}`, D));
+      expect(stepActionBackground('primary'), status).toBe(sample.style.backgroundColor);
+
+      const rail = getByText(tr(`trip.${step}`, D)).previousElementSibling!;
+      const activeDot = Array.from(rail.querySelectorAll<HTMLElement>('div')).find((dot) => dot.style.width === '24px');
+      sample.style.backgroundColor = dotColor;
+      expect(activeDot?.style.backgroundColor, status).toBe(sample.style.backgroundColor);
+    }
+  });
+
   it('2.5 km from the destination: arrival stays available in outline, becoming primary only within 100 m', async () => {
     useLocationStore.setState({ ...westOf(DROPOFF, 2500), heading: null });
     useDriverRideStore.setState({ activeTrip: ride('in_progress') });
