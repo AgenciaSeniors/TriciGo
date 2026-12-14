@@ -13,6 +13,7 @@ import { Screen } from '@tricigo/ui/Screen';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
+import { midnightEmberScreen } from '@tricigo/theme';
 import { rideService, blockService, incidentService, chatService } from '@tricigo/api';
 import { getQuickRepliesForRole, cubaTimeZone, havanaMidnightUtc } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
@@ -112,7 +113,7 @@ export default function ChatScreen() {
           <Text
             style={{
               fontSize: 12,
-              color: '#9CA3AF',
+              color: midnightEmberScreen.text.tertiary,
               fontFamily: 'Inter',
               backgroundColor: '#F1F5F9',
               paddingHorizontal: 12,

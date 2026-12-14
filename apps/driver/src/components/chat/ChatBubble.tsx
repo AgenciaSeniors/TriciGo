@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { midnightEmberScreen } from '@tricigo/theme';
 import type { ChatDelivery } from '@/lib/chatDelivery';
 
 interface ChatBubbleProps {
@@ -31,6 +32,9 @@ export function ChatBubble({
   theme = 'dark',
 }: ChatBubbleProps) {
   const isDark = theme === 'dark';
+  const timestampStyle = isDark
+    ? (isOwn ? styles.ownTimestampDark : styles.otherTimestampDark)
+    : (isOwn ? styles.ownTimestampLight : styles.otherTimestampLight);
 
   return (
     <View style={[styles.container, isOwn ? styles.ownContainer : styles.otherContainer]}>
@@ -45,7 +49,7 @@ export function ChatBubble({
           {message}
         </Text>
         <View style={styles.metaRow}>
-          <Text style={[styles.timestamp, isOwn ? styles.ownTimestamp : (isDark ? styles.otherTimestampDark : styles.otherTimestampLight)]}>
+          <Text style={[styles.timestamp, timestampStyle]}>
             {timestamp}
           </Text>
           {/* A message still on the phone (sending, or in the offline queue)
@@ -56,7 +60,9 @@ export function ChatBubble({
               <Ionicons
                 name={DELIVERY_ICON[delivery]}
                 size={14}
-                color={delivery === 'read' ? '#BFDBFE' : 'rgba(255,255,255,0.8)'}
+                color={isDark
+                  ? (delivery === 'read' ? '#BFDBFE' : 'rgba(255,255,255,0.8)')
+                  : midnightEmberScreen.text.primary}
               />
             </View>
           )}
@@ -126,13 +132,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: 'Inter',
   },
-  ownTimestamp: {
+  ownTimestampDark: {
     color: 'rgba(255,255,255,0.85)',
+  },
+  // Even opaque white reaches only 3.33:1 against the orange bubble.
+  ownTimestampLight: {
+    color: midnightEmberScreen.text.primary,
   },
   otherTimestampDark: {
     color: 'rgba(255,255,255,0.6)',
   },
   otherTimestampLight: {
-    color: '#9CA3AF',
+    color: midnightEmberScreen.text.secondary,
   },
 });
