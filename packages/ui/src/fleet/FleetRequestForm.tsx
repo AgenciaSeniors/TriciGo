@@ -184,7 +184,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
       className={`px-3 py-2 rounded-lg border ${
         selected
           ? 'bg-primary-500 border-primary-500'
-          : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+          : 'bg-white dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
       }`}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selected }}
@@ -346,7 +346,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
         </View>
 
         {members.map((m, i) => (
-          <View key={i} className="border border-neutral-200 dark:border-neutral-700 rounded-xl p-3 mb-3">
+          <View key={i} className="border border-neutral-200 dark:border-cuban-dark-border rounded-xl p-3 mb-3">
             <View className="flex-row items-center justify-between mb-2">
               <Text variant="bodySmall" color="secondary">
                 {t('fleet.request_driver_row', { defaultValue: 'Conductor {{row}}', row: i + 1 })}
