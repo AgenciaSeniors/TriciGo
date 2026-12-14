@@ -30,8 +30,11 @@ Part B (map and trail in `/rides/[id]`, rides and ledger in the records, searche
    The embedded field is optional in the type (`?:`, may be `null`), and the page renders the fallback when it is.
 3. **Never fail first (access).** Before adding an embed to `users` on a page, check which panel roles open that page
    (`packages/utils/src/adminPanelAccess.ts`: admin, super_admin, marketing, operator) and whether the `users` SELECT
-   policies let each of them read those rows (`users_select_own`/`users_admin_select` in `00001`/`00109`, and the
-   panel-reader policies of `00663`/`00668`, if any; read the live definitions in `supabase/migrations/`). A row the
+   policies let each of them read those rows: `users_select_own` (`00001`), `users_admin_select` (`00109`),
+   `users_select_marketing` (`00642:223`) and `users_select_operator` (created by the loop in `00668:163-175`, dynamic
+   SQL, so a plain grep for `POLICY ... ON users` misses it). The PR records the resulting read matrix of `users` per
+   role, saying which entries come from the repository and that none was checked against a live database (plan review
+   R1). A row the
    role cannot read comes back as a `null` embed: that is fine, the cell shows the fallback. If the embed would make
    the query **error** for any role (for example an embed over a view without the relationship, or a `!inner` join),
    it is not added, and the page is listed under "Left out" with the exact reason.
@@ -39,7 +42,11 @@ Part B (map and trail in `/rides/[id]`, rides and ledger in the records, searche
    already returns a name, use it; otherwise leave the page and list it under "Left out" (a view change needs a
    migration, out of scope).
 5. **Links between records.** `/drivers`: each row links to `/drivers/<id>`. `/users/[id]`: «Ver ficha de conductor»
-   when the person has a driver profile. `/drivers/[id]`: «Ver ficha de usuario».
+   when the person has a driver profile. `/drivers/[id]`: «Ver ficha de usuario». The driver record link uses
+   `driver_profiles.id`; the user record link uses `user_id`. Marketing sees these records through separate read-only
+   components (`apps/admin/src/components/panel/UserDetailReadOnly.tsx`, `DriverDetailReadOnly.tsx`, mounted at
+   `users/[id]/page.tsx:642` and `drivers/[id]/page.tsx:1524`), which render their own headers: the links go there too
+   (plan review R2).
 6. **Copy**: new panel strings in `packages/i18n/src/locales/{es,en,pt}/admin.json`, in tú, no em dash.
 
 ## Files
@@ -48,7 +55,8 @@ Part B (map and trail in `/rides/[id]`, rides and ledger in the records, searche
 - Pages: `apps/admin/src/app/{audit,referrals,fraud,support,earnings,wallet,validation,notifications,drivers}/page.tsx`,
   `apps/admin/src/app/rides/[id]/page.tsx`, `apps/admin/src/app/cancellations/[id]/page.tsx`,
   `apps/admin/src/app/pois/submissions/page.tsx`, `apps/admin/src/app/users/[id]/page.tsx`,
-  `apps/admin/src/app/drivers/[id]/page.tsx` (each only for the person cells and links).
+  `apps/admin/src/app/drivers/[id]/page.tsx` (each only for the person cells and links), and the read-only record
+  components `UserDetailReadOnly.tsx` and `DriverDetailReadOnly.tsx` (only the links).
 - Services in `packages/api/src/services/` that those pages call, only to add the embed to the `select`; optional
   embedded fields in `packages/types`.
 - Not touched: `DataTable.tsx`, `FilterBar.tsx`, `DataTablePagination.tsx` and the pages changed by the open PR #1527
@@ -81,6 +89,8 @@ Part B (map and trail in `/rides/[id]`, rides and ledger in the records, searche
 - Screen tests with the fake backend (`@tricigo/screen-test/fakeSupabase`, `installFakeSupabase`, models in
   `apps/admin/src/screens/__tests__/`) for at least `/audit`, `/support`, `/fraud` and `/rides/[id]`: name and link; with
   a `null` embed, the fallback.
+- Links between records, both ways, with marketing (read-only components) and with a role that has the full record,
+  including a user without a driver profile (no driver link).
 - Services that change: the `select` asks for the embed with the explicit FK name
   (`packages/api/src/services/__tests__/`).
 
@@ -91,6 +101,8 @@ Part B (map and trail in `/rides/[id]`, rides and ledger in the records, searche
 sed -n 1,120p packages/utils/src/adminPanelAccess.ts
 # users SELECT policies as they stand
 grep -n "POLICY" supabase/migrations/*.sql | grep -i " ON \(public\.\)\?users\b"
+# and the ones created by dynamic SQL (marketing, operator)
+grep -n "users_select_marketing\|users_select_operator" supabase/migrations/00642_marketing_role_permissions.sql supabase/migrations/00668_operator_role_base.sql
 # The existing embed pattern to follow
 grep -n "users!wallet_transfers_from_user_id_fkey" packages/api/src/services/admin.service.ts
 # The FKs to users the embeds would use
