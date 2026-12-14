@@ -8,9 +8,12 @@
 // arrived, nothing is shown.
 // ============================================================
 
-import { describe, expect, it, vi } from 'vitest';
-import { Animated } from 'react-native';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { Animated, AppState, Platform, type AppStateStatus } from 'react-native';
+import * as Location from 'expo-location';
 import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import { HomeBottomSheet, type HomeBottomSheetProps } from '@/components/HomeBottomSheet';
 
@@ -78,5 +81,91 @@ describe('driver home: online without a position (TG-77)', () => {
   it('shows nothing while off shift', async () => {
     await renderScreen(Sheet, sheetProps({ isOnline: false, locationMissing: 'missing' }));
     expect(screenText()).not.toContain(tr('home.location_unavailable_title', { ns: 'driver' }));
+  });
+});
+
+describe('driver home: manual location accuracy (TG-161)', { timeout: 30_000 }, () => {
+  const accuracyAction = 'Activar precisión';
+  const providerStatus = vi.mocked(Location.getProviderStatusAsync);
+  const enableNetworkProvider = vi.mocked(Location.enableNetworkProviderAsync);
+  const networkOff = { locationServicesEnabled: true, backgroundModeEnabled: true, networkAvailable: false };
+
+  afterEach(() => {
+    Platform.OS = 'android';
+    providerStatus.mockReset();
+    enableNetworkProvider.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  it('offers to turn on accuracy and retries location once after acceptance', async () => {
+    providerStatus.mockResolvedValueOnce(networkOff);
+    const onRetryLocation = vi.fn();
+    await renderScreen(Sheet, sheetProps({ locationMissing: 'missing', onRetryLocation }));
+
+    expect(enableNetworkProvider).not.toHaveBeenCalled();
+    await press(getButton(accuracyAction));
+
+    expect(enableNetworkProvider).toHaveBeenCalledTimes(1);
+    expect(onRetryLocation).toHaveBeenCalledTimes(1);
+    expect(providerStatus).toHaveBeenCalledTimes(2);
+    expect(queryAllButtons(accuracyAction)).toHaveLength(0);
+  });
+
+  it('leaves the action available without retrying location when the dialog is refused', async () => {
+    providerStatus.mockResolvedValueOnce(networkOff);
+    enableNetworkProvider.mockRejectedValueOnce(new Error('Refused'));
+    const onRetryLocation = vi.fn();
+    await renderScreen(Sheet, sheetProps({ locationMissing: 'missing', onRetryLocation }));
+
+    await press(getButton(accuracyAction));
+
+    expect(enableNetworkProvider).toHaveBeenCalledTimes(1);
+    expect(onRetryLocation).not.toHaveBeenCalled();
+    expect(isDisabled(getButton(accuracyAction))).toBe(false);
+  });
+
+  it('only checks and offers network accuracy on Android', async () => {
+    providerStatus.mockResolvedValue(networkOff);
+    const android = await renderScreen(Sheet, sheetProps({ locationMissing: 'missing' }));
+    expect(getButton(accuracyAction)).toBeDefined();
+    await android.unmount();
+    providerStatus.mockClear();
+
+    Platform.OS = 'ios';
+    await renderScreen(Sheet, sheetProps({ locationMissing: 'missing', onRetryLocation: vi.fn() }));
+
+    expect(getButton('Reintentar')).toBeDefined();
+    expect(queryAllButtons(accuracyAction)).toHaveLength(0);
+    expect(providerStatus).not.toHaveBeenCalled();
+  });
+
+  it.each(['focus', 'foreground'] as const)('shows and hides the action on %s after a provider change', async (returnPath) => {
+    let onAppStateChange: ((state: AppStateStatus) => void) | undefined;
+    if (returnPath === 'foreground') {
+      vi.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+        onAppStateChange = listener;
+        return { remove: vi.fn() };
+      });
+    }
+    await renderScreen(Sheet, sheetProps({ locationMissing: 'missing' }));
+    expect(providerStatus).toHaveBeenCalledTimes(1);
+    expect(queryAllButtons(accuracyAction)).toHaveLength(0);
+
+    async function returnToScreen() {
+      await act(async () => {
+        if (returnPath === 'focus') refocusScreens();
+        else {
+          onAppStateChange?.('background');
+          onAppStateChange?.('active');
+        }
+      });
+    }
+
+    providerStatus.mockResolvedValueOnce(networkOff);
+    await returnToScreen();
+    expect(getButton(accuracyAction)).toBeDefined();
+
+    await returnToScreen();
+    expect(queryAllButtons(accuracyAction)).toHaveLength(0);
   });
 });
