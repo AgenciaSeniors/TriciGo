@@ -24,7 +24,14 @@ const mapbox = vi.hoisted(() => ({
 
 vi.mock('@/lib/mapbox', async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
+  const React = await import('react');
   const Nothing = () => null;
+  // Android draws a PointAnnotation's children into a bitmap once and keeps it until the size changes
+  // (RNMBXPointAnnotation.kt): a stop marker keeps what it showed when it first mounted.
+  const StopPin = ({ id, coordinate, children }: { id: string; coordinate: number[]; children?: ReactNode }) => {
+    const [bitmap] = React.useState(() => children);
+    return createElement('div', { 'data-stop-pin': id, 'data-coordinate': coordinate.join(',') }, bitmap);
+  };
   const parts: Record<string, unknown> = {
     MapView: ({ children, onTouchStart }: { children?: ReactNode; onTouchStart?: () => void }) => {
       mapbox.touch = onTouchStart;
@@ -34,9 +41,9 @@ vi.mock('@/lib/mapbox', async (importOriginal) => {
       mapbox.cameras.push(props);
       return null;
     },
-    PointAnnotation: ({ id, onDragEnd }: { id: string; onDragEnd?: (payload: unknown) => void }) => {
-      if (onDragEnd) mapbox.drag[id] = onDragEnd;
-      return null;
+    PointAnnotation: (props: { id: string; coordinate: number[]; children?: ReactNode; onDragEnd?: (payload: unknown) => void }) => {
+      if (props.onDragEnd) mapbox.drag[props.id] = props.onDragEnd;
+      return props.id.startsWith('waypoint-') ? createElement(StopPin, props) : null;
     },
     StyleURL: {},
   };
@@ -229,5 +236,29 @@ describe('the band the booking leaves free', () => {
     expect(camera().bounds).toEqual(before);
     await setProps({ fitPadding: { top: 191, bottom: 406 } });
     expect(camera().bounds).toEqual(before);
+  });
+});
+
+describe('the stop markers', () => {
+  const pins = () => Array.from(document.querySelectorAll('[data-stop-pin]')).map((pin) => ({
+    coordinate: pin.getAttribute('data-coordinate'),
+    label: pin.textContent,
+  }));
+
+  it('once the first of two stops is left behind, the marker that stays shows 2 (TG-87)', async () => {
+    await renderMap({
+      pickupLocation: CAPITOLIO,
+      dropoffLocation: HOTEL_NACIONAL,
+      waypointLocations: [MALECON, COPPELIA],
+      waypointNumbers: [1, 2],
+    });
+    expect(pins()).toEqual([
+      { coordinate: `${MALECON.longitude},${MALECON.latitude}`, label: '1' },
+      { coordinate: `${COPPELIA.longitude},${COPPELIA.latitude}`, label: '2' },
+    ]);
+
+    await setProps({ waypointLocations: [COPPELIA], waypointNumbers: [2] });
+
+    expect(pins()).toEqual([{ coordinate: `${COPPELIA.longitude},${COPPELIA.latitude}`, label: '2' }]);
   });
 });

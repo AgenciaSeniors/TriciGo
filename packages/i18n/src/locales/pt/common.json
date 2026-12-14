@@ -243,7 +243,10 @@
     "no_results_title": "Sem resultados",
     "no_results_desc": "Nenhuma movimentação corresponde a este filtro.",
     "show_all": "Mostrar todos",
-    "no_transactions_first_desc": "Aqui você verá suas recargas, presentes e viagens pagas com TriciCoin. Viagens em dinheiro não aparecem aqui.",
+    "no_transactions_first_desc": "Aqui você verá suas recargas, presentes e pagamentos com TriciCoin. As viagens em dinheiro ficam em Minhas viagens.",
+    "ride_history": "Minhas viagens",
+    "ride_partial_payment": "Sua parte (TriciCoin) de uma viagem de {{fare}}",
+    "ride_full_payment": "Pagamento em TriciCoin de uma viagem de {{fare}}",
     "recharge_cta": "Recarregar saldo",
     "recharge_amount_usd": "Valor (USD)",
     "recharge_preview_charge": "Você paga US${{charge}} (inclui US${{fee}} de taxa)",
@@ -266,6 +269,11 @@
   },
 
   "profile": {
+    "login_required_edit": "Entre para editar seu perfil.",
+    "location_address_missing": "Selecione um endereço.",
+    "location_name_missing": "Digite um nome para o local.",
+    "referral_code_missing": "Digite o código de indicação.",
+    "save_no_changes": "Faça uma alteração para salvar.",
     "logout": "Sair",
     "no_blog_posts": "Ainda não há publicações",
     "no_blog_posts_desc": "As publicações do blog vão aparecer aqui.",
@@ -597,6 +605,8 @@
   },
 
   "trusted_contacts": {
+    "name_required": "Digite o nome do contato.",
+    "phone_required": "Digite o telefone do contato.",
     "phone_abroad_hint": "Se for de outro país, digite + e o código do país.",
     "title": "Contatos de confiança",
     "desc": "Adicione pessoas que receberão automaticamente um link para acompanhar suas viagens em tempo real",

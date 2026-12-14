@@ -14,9 +14,11 @@
 // ============================================================
 
 import { act } from 'react';
+import { Alert } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -144,6 +146,21 @@ async function openDetail() {
 }
 
 describe('detail of a completed ride', () => {
+  it('places the text-only block action after rating, help and sharing', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, share_token: 'screen-test-share' }]));
+    await openDetail();
+    const rating = await waitFor(() => getButton('Enviar calificación'));
+    const block = getButton(tr('block.block_driver'));
+    const safeActions = [rating, getButton('Reportar problema'), getButton('Objeto perdido'), getButton(tr('ride.share_ride', { ns: 'rider' }))];
+    for (const action of safeActions) {
+      expect(action.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(block.querySelector('[data-icon]')).toBeNull();
+    expect(window.getComputedStyle(block).minHeight).toBe('44px');
+    await press(block);
+    expect(Alert.alert).toHaveBeenCalledWith(tr('block.confirm_title'), expect.any(String), expect.any(Array));
+  }, 30000);
+
   it('shows both driver initials on the shared orange avatar', async () => {
     await openDetail();
     expect(getByText('CP').parentElement?.style.backgroundColor).toBe('rgb(255, 77, 0)');
@@ -279,5 +296,19 @@ describe('detail of a completed ride', () => {
     expect(route[route.length - 1]).toEqual(DROPOFF);
     // The drive to the pickup is not part of the trip.
     expect(route.some((p) => p.longitude < -82.6)).toBe(false);
+  }, 30000);
+});
+
+describe('detail of a disputed ride', () => {
+  // Opening a dispute moves a completed ride to 'disputed'. Its row in Mis viajes
+  // opens this screen, whose header showed the raw "disputed" like a canceled ride.
+  it('says "En disputa" as a warning', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...RIDE, status: 'disputed' }]));
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Detalle del viaje'));
+
+    const badge = getByText('En disputa').closest('[aria-label="En disputa"]');
+    expect(badge?.querySelector('[data-icon]')?.getAttribute('data-icon')).toBe('Ionicons:alert-circle');
+    expect(screenText()).not.toContain('disputed');
   }, 30000);
 });

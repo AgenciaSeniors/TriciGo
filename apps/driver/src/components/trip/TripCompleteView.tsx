@@ -20,7 +20,7 @@
  *     hero color so "Ganas" reads consistently across screens.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Platform } from 'react-native';
+import { View, Platform, useWindowDimensions } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import * as Print from 'expo-print';
@@ -40,11 +40,22 @@ import { isPaidTrip } from '@/utils/tripHistoryStatus';
 import { RiderRatingSheet } from '../RiderRatingSheet';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { tripSheetTopInset } from '@/utils/tripSheet';
+import { tripSheetMapTopInset, tripSheetTopInset } from '@/utils/tripSheet';
 
-export function TripCompleteView() {
+interface TripCompleteViewProps {
+  /**
+   * Rendered inside the summary sheet with the sheet's top limit: the trip view passes the sheet
+   * measurer, so the map keeps its camera and «Recentrar» above this sheet once it replaces the
+   * trip sheet (TG-108, R3).
+   */
+  sheetMeasure?: (sheetTopInset: number) => React.ReactNode;
+}
+
+export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  const { height: windowH } = useWindowDimensions();
+  const sheetTopInset = tripSheetMapTopInset({ windowH, topInset: tripSheetTopInset(insets.top) });
   const [sendingReceipt, setSendingReceipt] = useState(false);
   const receiptInFlight = useRef(false);
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -251,9 +262,11 @@ export function TripCompleteView() {
       initialIndex={0}
       theme="dark"
       scrollable
-      // Stops under the floating header, like the trip sheet (TG-96 point 12).
-      topInset={tripSheetTopInset(insets.top)}
+      // Stops under the floating header and the map band, like the trip sheet (TG-96 point 12,
+      // TG-108): fully up, the camera's center stays in view.
+      topInset={sheetTopInset}
     >
+      {sheetMeasure?.(sheetTopInset)}
       <View style={{ paddingTop: 24, alignItems: 'center' }}>
         {/* Earnings hero — large success amount at top */}
         {activeTrip.final_fare_cup != null && (

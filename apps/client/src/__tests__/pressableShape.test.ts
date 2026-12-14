@@ -22,7 +22,7 @@ function buttonTag(file: string, marker: string): string {
 }
 
 it.each([
-  ['app/(tabs)/index.tsx', "t('ride.add_stop_counter'"],
+  ['src/components/BookingStopRows.tsx', "t('ride.add_stop'"],
 ])('%s: %s has its layout in a plain style object', (file, marker) => {
   expect(buttonTag(file, marker)).not.toMatch(/style=\{\(/);
 });
