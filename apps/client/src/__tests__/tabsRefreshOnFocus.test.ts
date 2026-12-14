@@ -46,6 +46,11 @@ vi.mock('react-native', async () => (await import('./tabScreenStubs')).reactNati
 vi.mock('expo-router', async () => (await import('./tabScreenStubs')).expoRouterStub);
 vi.mock('@tricigo/i18n', async () => (await import('./tabScreenStubs')).i18nStub);
 vi.mock('@/stores/auth.store', async () => (await import('./tabScreenStubs')).authStoreStub);
+// Focus/paging tests keep the bar visible. The real store imports native
+// notifications; visibility transitions are covered by tabBarBottomEdge.
+vi.mock('@/stores/ride.store', () => ({
+  useRideStore: (selector: (state: { flowStep: string }) => unknown) => selector({ flowStep: 'idle' }),
+}));
 vi.mock('@/stores/theme.store', async () => (await import('./tabScreenStubs')).themeStoreStub);
 vi.mock('@/hooks/useTokens', async () => {
   const s = await import('./tabScreenStubs');

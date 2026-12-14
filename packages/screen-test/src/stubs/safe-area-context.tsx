@@ -5,7 +5,7 @@
 // with the insets, like the native view: all four by default, only the listed
 // ones with `edges`.
 import { createElement, type ReactNode } from 'react';
-import { View } from 'react-native-web';
+import { StyleSheet, View } from 'react-native-web';
 import { currentSafeAreaInsets, NO_INSETS, type EdgeInsets } from '../safeAreaInsets';
 
 type Edge = 'top' | 'right' | 'bottom' | 'left';
@@ -54,12 +54,19 @@ export function SafeAreaView({
 }) {
   const modes = edgeModes(edges);
   const insets = currentSafeAreaInsets();
-  const pad = (edge: Edge) => (modes[edge] === 'off' ? 0 : insets[edge]);
+  const flat = StyleSheet.flatten(style as never) as Record<string, unknown> | undefined;
+  const pad = (edge: Edge, property: string, axis: string) => {
+    const value = flat?.[property] ?? flat?.[axis] ?? flat?.padding ?? 0;
+    const existing = typeof value === 'number' ? value : 0;
+    if (modes[edge] === 'off') return existing;
+    if (modes[edge] === 'maximum') return Math.max(existing, insets[edge]);
+    return existing + insets[edge];
+  };
   const padding = {
-    paddingTop: pad('top'),
-    paddingRight: pad('right'),
-    paddingBottom: pad('bottom'),
-    paddingLeft: pad('left'),
+    paddingTop: pad('top', 'paddingTop', 'paddingVertical'),
+    paddingRight: pad('right', 'paddingRight', 'paddingHorizontal'),
+    paddingBottom: pad('bottom', 'paddingBottom', 'paddingVertical'),
+    paddingLeft: pad('left', 'paddingLeft', 'paddingHorizontal'),
   };
   return createElement(
     View,

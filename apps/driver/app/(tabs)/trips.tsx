@@ -23,7 +23,8 @@ import {
   useColorScheme,
 } from 'react-native';
 import { router } from 'expo-router';
-import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { Screen } from '@tricigo/ui/Screen';
+import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
@@ -68,6 +69,7 @@ const TRIP_STATUS_COLORS: Record<TripHistoryStatus, { tint: string; text: string
 };
 
 function NativeTripsScreen() {
+  const screenEdges = useTabScreenEdges();
   const { t } = useTranslation('driver');
   const driverProfileId = useDriverStore((s) => s.profile?.id);
 
@@ -501,7 +503,7 @@ function NativeTripsScreen() {
   });
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={screenEdges}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingTop: 16 }}>
         {/* Header — title + CSV export */}
         <Animated.View

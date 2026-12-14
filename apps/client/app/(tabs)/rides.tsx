@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { View, FlatList, Pressable, RefreshControl, Alert, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { Screen } from '@tricigo/ui/Screen';
+import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
@@ -483,6 +484,7 @@ function WebRidesScreen() {
 }
 
 function NativeRidesScreen() {
+  const screenEdges = useTabScreenEdges('rides');
   const { t } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
@@ -880,7 +882,7 @@ function NativeRidesScreen() {
   }, [t, tokens, isDark, CARD_SHADOW, shownAddress]);
 
   return (
-    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen bg="cuban" padded edges={screenEdges}>
       <View
         className="pt-4 flex-1"
         style={{ backgroundColor: tokens.bg.paper }}

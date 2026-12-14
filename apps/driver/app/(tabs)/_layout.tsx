@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { tabBarHidden } from '@/lib/tabBar';
 import { NotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
 import { UpdateAvailableSheet } from '@/components/UpdateAvailableSheet';
 import { MarketingConsentSheet } from '@/components/MarketingConsentSheet';
@@ -17,7 +18,7 @@ export default function TabLayout() {
   // on the map + trip controls. Tabs (Earnings, Billetera, Mis viajes,
   // Perfil) aren't relevant while driving and steal ~80pt of screen.
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
-  const inActiveTrip = !!activeTrip && activeTrip.status !== 'completed' && activeTrip.status !== 'canceled';
+  const inActiveTrip = tabBarHidden(activeTrip);
 
   return (
     <>
