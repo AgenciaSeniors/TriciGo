@@ -6,7 +6,7 @@ import { ArrowUp, ArrowDown, AlertCircle, ArrowUpDown, RefreshCw, Search } from 
 import { useTranslation } from '@tricigo/i18n';
 import { TableSkeleton } from './TableSkeleton';
 import { DataEmptyState } from './DataEmptyState';
-import { ADMIN_PAGE_SIZES, DataTablePagination, type PaginationState } from './DataTablePagination';
+import { DataTablePagination, type PaginationState } from './DataTablePagination';
 
 export type DataColumn<T> = {
   id: string;
@@ -89,7 +89,10 @@ type Props<T> = {
   /** Pagination state (controlled). If omitted, pagination footer is hidden. */
   pagination?: PaginationState;
   onPaginationChange?: (next: PaginationState) => void;
-  /** Available page sizes. Pass an empty list for fixed-size pagination. */
+  /**
+   * Page sizes for the «Por página» selector. Opt-in: only a page whose query uses the chosen
+   * size passes them (ADMIN_PAGE_SIZES); without them the list has a fixed size and no selector.
+   */
   pageSizes?: number[];
 
   /** When true, the <thead> sticks to the top of its scroll container */
@@ -129,7 +132,7 @@ export function DataTable<T>({
   onSortChange,
   pagination,
   onPaginationChange,
-  pageSizes = ADMIN_PAGE_SIZES,
+  pageSizes = [],
   stickyHeader,
   density = 'comfortable',
   className = '',

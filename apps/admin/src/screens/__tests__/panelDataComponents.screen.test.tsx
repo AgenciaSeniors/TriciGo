@@ -90,6 +90,14 @@ describe('panel data components', () => {
     ));
     expect(fixed.container.querySelector('select')).toBeNull();
     await fixed.unmount();
+    // A page that does not pass its sizes (like /audit, fixed at 20) gets no selector either.
+    const byDefault = await renderScreen(() => (
+      <DataTable columns={[{ id: 'id', header: 'ID', cell: (row) => row.id }]}
+        rows={[{ id: 'one' }]} keyField="id" pagination={{ page: 0, pageSize: 20, hasMore: true }}
+        onPaginationChange={vi.fn()} />
+    ));
+    expect(byDefault.container.querySelector('select')).toBeNull();
+    await byDefault.unmount();
     await renderScreen(() => (
       <DataTable<{ id: string }> columns={[{ id: 'id', header: 'ID', cell: (row) => row.id }]}
         rows={[]} keyField="id" pagination={{ page: 1, pageSize: 20 }} onPaginationChange={vi.fn()} />
