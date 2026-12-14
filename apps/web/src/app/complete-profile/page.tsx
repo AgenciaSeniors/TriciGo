@@ -208,7 +208,7 @@ export default function CompleteProfilePage() {
                 style={{ marginTop: '0.2rem', flexShrink: 0 }}
               />
               <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                {t('profile.marketing_opt_in_label', { defaultValue: 'Quiero recibir novedades y promociones de TriciGo por WhatsApp, SMS y correo.' })}
+                {t('profile.marketing_opt_in_label', { defaultValue: 'Quiero recibir novedades y promociones de TriciGo por SMS y correo.' })}
               </span>
             </label>
             <p style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', margin: '0.25rem 0 0', paddingLeft: '1.5rem' }}>

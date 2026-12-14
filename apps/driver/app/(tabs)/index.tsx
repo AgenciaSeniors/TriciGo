@@ -16,7 +16,7 @@ import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@tricigo/i18n';
-import { driverService, getSupabaseClient, walletService, useFeatureFlag, notificationService, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
+import { driverService, getSupabaseClient, walletService, useFeatureFlag, trackValidationEvent, serverNowMs, rideOfferService } from '@tricigo/api';
 import {
   cubaTimeZone,
   HAVANA_CENTER,
@@ -37,7 +37,8 @@ import { vehicleShortLabel } from '@/lib/vehicleLabel';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
-import { useNotificationStore } from '@/stores/notification.store';
+import { NotificationBell } from '@/components/NotificationBell';
+import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
 import {
@@ -188,9 +189,6 @@ function NativeDriverHomeScreen() {
   const [isOnBreak, setIsOnBreak] = useState(false);
   const [togglingBreak, setTogglingBreak] = useState(false);
   const notifCenterEnabled = useFeatureFlag('notification_center_enabled');
-  const setUnreadCount = useNotificationStore((s) => s.setUnreadCount);
-  const incrementUnread = useNotificationStore((s) => s.incrementUnread);
-  const unreadCount = useNotificationStore((s) => s.unreadCount);
   const [serviceConfigs, setServiceConfigs] = useState<Record<string, { base_fare_cup: number; per_km_rate_cup: number; per_minute_rate_cup: number; min_fare_cup: number }>>({});
 
   // HF-1: Heartbeat failure counter
@@ -432,10 +430,7 @@ function NativeDriverHomeScreen() {
     const fetchEarnings = async () => {
       try {
         const supabase = getSupabaseClient();
-        // Fix 4 (display conductor): live commission rate (was hardcoded 0.15)
-        // so the HOY net matches the earnings screen / receipt when the
-        // platform rate ≠ 15%. Default 0.15 on failure keeps the math identical
-        // at 15% (mirrors IncomingRideCard / DriverTripView B4 pattern).
+        // The live rate is only the legacy fallback when a trip has no final snapshot.
         let commissionRate = 0.15;
         try {
           const val = await walletService.getConfigValue('commission_rate');
@@ -445,7 +440,7 @@ function NativeDriverHomeScreen() {
         const sinceUtc = havanaMidnightUtc();
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, tip_amount, completed_at')
+          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', profile.id)
           // A disputed trip was paid when it completed (the refund, if any,
           // comes out of platform_revenue): it stays in today's earnings.
@@ -455,8 +450,15 @@ function NativeDriverHomeScreen() {
           console.warn('[home/earnings] query error', error.message);
           return;
         }
-        // The tips go to the driver whole, on top of the net fares.
-        const { amount, trips, gross } = homeEarnings(data ?? [], commissionRate);
+        // Match Ganancias: choose the final snapshot, then sum each trip net of
+        // commission. The tips go to the driver whole, on top of the net fares.
+        const { amount, trips, gross } = homeEarnings(
+          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+            ...trip,
+            commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
+          })),
+          commissionRate,
+        );
         if (__DEV__) console.log('[home/earnings] fetched', {
           driver_id: profile.id,
           since_utc: sinceUtc.toISOString(),
@@ -485,8 +487,7 @@ function NativeDriverHomeScreen() {
     const fetchYesterday = async () => {
       try {
         const supabase = getSupabaseClient();
-        // Fix 4 (display conductor): live commission rate (was hardcoded 0.15);
-        // keeps "Ayer" net consistent with HOY + the earnings screen.
+        // Same snapshot commission and legacy fallback as today's earnings.
         let commissionRate = 0.15;
         try {
           const val = await walletService.getConfigValue('commission_rate');
@@ -516,7 +517,7 @@ function NativeDriverHomeScreen() {
         );
         const { data, error } = await supabase
           .from('rides')
-          .select('final_fare_cup, tip_amount, completed_at')
+          .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
           .eq('driver_id', profile.id)
           .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
@@ -525,7 +526,13 @@ function NativeDriverHomeScreen() {
           console.warn('[home/earnings/yesterday] query error', error.message);
           return;
         }
-        const { amount, trips } = homeEarnings(data ?? [], commissionRate);
+        const { amount, trips } = homeEarnings(
+          (data ?? []).map(({ ride_pricing_snapshots: snapshots, ...trip }) => ({
+            ...trip,
+            commission_amount: snapshots?.find((snapshot) => snapshot.snapshot_type === 'final')?.commission_amount ?? null,
+          })),
+          commissionRate,
+        );
         setYesterdayEarnings({ amount, trips });
       } catch (err) {
         console.warn('[home/earnings/yesterday] exception', String(err));
@@ -602,28 +609,7 @@ function NativeDriverHomeScreen() {
   // Coming back from the Wallet tab after recharging is the whole point.
   useRefreshOnFocus(refetchEligibility);
 
-  // Fetch unread count + subscribe to realtime notifications
-  useEffect(() => {
-    if (!user?.id || !notifCenterEnabled) return;
-    let cancelled = false;
-    // BUG-080: Record fetch time to avoid counting notifications that arrived between fetch and subscribe
-    const fetchTime = new Date().toISOString();
-    (async () => {
-      try {
-        const count = await notificationService.getUnreadCount(user.id);
-        if (!cancelled) setUnreadCount(count);
-      } catch (err) { console.warn('[Notif] Failed to load unread count:', err); }
-    })();
-    const subscription = notificationService.subscribeToNotifications(user.id, (notification) => {
-      if (!cancelled && (!notification?.created_at || notification.created_at > fetchTime)) {
-        incrementUnread();
-      }
-    });
-    return () => {
-      cancelled = true;
-      subscription?.unsubscribe();
-    };
-  }, [user?.id, notifCenterEnabled]);
+  useNotificationUnreadCount(user?.id, notifCenterEnabled);
 
   // Init: check for active trip on mount
   useDriverRideInit();
@@ -1284,7 +1270,7 @@ function NativeDriverHomeScreen() {
 
         {/* Layer 2: Floating header */}
         <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-          <FloatingHeader isOnline={isOnline} unreadCount={unreadCount} notifEnabled={notifCenterEnabled} t={t} />
+          <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
         </View>
 
         {/* Layer 3: Trip DraggableSheet from bottom. Keyed by ride: a ride
@@ -1344,7 +1330,7 @@ function NativeDriverHomeScreen() {
 
       {/* ── Layer 2: Floating header + badges ── */}
       <View style={[styles.floatingHeaderContainer, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-        <FloatingHeader isOnline={isOnline} unreadCount={unreadCount} notifEnabled={notifCenterEnabled} t={t} />
+        <FloatingHeader isOnline={isOnline} notifEnabled={notifCenterEnabled} t={t} />
       </View>
 
       {/* N5 — popular pickup/dropoff clusters toggle. Floats on the
@@ -1619,12 +1605,11 @@ function NativeDriverHomeScreen() {
 // ─── Floating Header ───────────────────────────────────────────────────────────
 interface FloatingHeaderProps {
   isOnline: boolean;
-  unreadCount: number;
   notifEnabled: boolean;
   t: (key: string, opts?: any) => string;
 }
 
-function FloatingHeader({ isOnline, unreadCount, notifEnabled, t }: FloatingHeaderProps) {
+function FloatingHeader({ isOnline, notifEnabled, t }: FloatingHeaderProps) {
   return (
     <View style={styles.floatingHeader} pointerEvents="box-none">
       {/* Logo */}
@@ -1644,23 +1629,7 @@ function FloatingHeader({ isOnline, unreadCount, notifEnabled, t }: FloatingHead
         <LanguageSwitcher variant="pill" />
 
         {notifEnabled && (
-          <Pressable
-            style={styles.headerActionBtn}
-            onPress={() => router.push('/notifications')}
-            accessibilityRole="button"
-            accessibilityLabel={unreadCount > 0 ? `${t('notifications.title')}, ${unreadCount}` : t('notifications.title')}
-          >
-            <Ionicons
-              name={unreadCount > 0 ? 'notifications' : 'notifications-outline'}
-              size={20}
-              color="#fff"
-            />
-            {unreadCount > 0 && (
-              <View style={styles.notifBadge}>
-                <RNText style={styles.notifBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</RNText>
-              </View>
-            )}
-          </Pressable>
+          <NotificationBell />
         )}
 
         {/* Online status pill */}
@@ -1763,34 +1732,6 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     alignItems: 'center',
     gap: 10,
-  },
-  headerActionBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(14,14,26,0.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-  },
-  notifBadge: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: '#ef4444',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  notifBadgeText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '700',
   },
   statusPill: {
     flexDirection: 'row',

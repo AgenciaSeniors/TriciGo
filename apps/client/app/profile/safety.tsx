@@ -153,13 +153,11 @@ export default function SafetyCenterScreen() {
               <Text variant="caption" style={{ color: tokens.ink.secondary }}>{t('safety.emergency_call_desc')}</Text>
             </View>
           </View>
-          <Button
-            title={t('safety.emergency_call_button')}
-            variant="danger"
-            size="md"
-            fullWidth
-            onPress={() => Linking.openURL('tel:106')}
-          />
+          <View style={{ gap: 8 }}>
+            <Button title={t('safety.police_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:106')} />
+            <Button title={t('safety.ambulance_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:104')} />
+            <Button title={t('safety.fire_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:105')} />
+          </View>
         </View>
 
         {/* Emergency contact — its own entry point.

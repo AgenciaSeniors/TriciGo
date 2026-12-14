@@ -105,6 +105,15 @@ function pushSession(userId: string): PushSession {
   return session;
 }
 
+/** The unread total and how to tell which notifications it already has; see `getUnreadSnapshot`. */
+export interface UnreadSnapshot {
+  count: number;
+  /** The newest unread notifications, up to the limit asked. */
+  ids: string[];
+  /** With more unread than `ids`: the `created_at` of the oldest of them; otherwise null. */
+  countedBefore: string | null;
+}
+
 export const notificationService = {
   /** Capture before resolving Expo's token, then check again before writing. */
   pushRegistrationGeneration(userId: string): number | null {
@@ -777,6 +786,32 @@ export const notificationService = {
       .eq('read', false);
     if (error) throw error;
     return count ?? 0;
+  },
+
+  /**
+   * The unread total and, from the same request, the ids of the newest unread ones (up to
+   * `limit`). The driver's bell uses them to tell a late delivery of a notification this total
+   * already counted from a new one. When there are more unread than ids, `countedBefore` is the
+   * `created_at` of the oldest id brought: every unread one created up to then is in the total too.
+   */
+  async getUnreadSnapshot(userId: string, limit = 50): Promise<UnreadSnapshot> {
+    const supabase = getSupabaseClient();
+    const { data, count, error } = await supabase
+      .from('notifications')
+      .select('id,created_at', { count: 'exact' })
+      .eq('user_id', userId)
+      .eq('read', false)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (error) throw error;
+    const rows = (data ?? []) as { id: string; created_at: string }[];
+    const total = count ?? 0;
+    const oldest = rows[rows.length - 1];
+    return {
+      count: total,
+      ids: rows.map((row) => row.id),
+      countedBefore: total > rows.length && oldest ? oldest.created_at : null,
+    };
   },
 
   /**

@@ -216,6 +216,59 @@ describe('the rider waits for a driver', () => {
   }, 60_000);
 });
 
+// TG-107: what the searching screen still said wrong after TG-70.
+describe('the searching screen says what it shows (TG-107)', () => {
+  // A driver with the offer card open on screen (the ride-search presence).
+  const LOOKING = [{ driverId: 'd1', name: 'QA Moto', avatarUrl: null, vehicleType: 'moto', rating: 4.6, location: null, joinedAt: new Date().toISOString() }];
+
+  it('hides "Pide ayuda" while a driver has the offer open, and brings it back when the driver closes it', async () => {
+    useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
+    await renderScreen(HomeScreen);
+    await waitSeconds(3);
+    expect(getButton(HELP)).toBeTruthy();
+
+    await act(async () => { useRideStore.setState({ searchingDrivers: LOOKING as never }); });
+    await waitSeconds(1);
+    expect(screenText()).toMatch(/1 conductor revisando tu solicitud/);
+    expect(queryAllButtons(HELP)).toHaveLength(0);
+
+    await act(async () => { useRideStore.setState({ searchingDrivers: [] }); });
+    await waitSeconds(1);
+    expect(getButton(HELP)).toBeTruthy();
+  }, 60_000);
+
+  // Cross-review of #1505: with only the offer count, the app could not know when the last offer
+  // ends (the stats give the earliest expiry, and a failed poll keeps its last answer). An offer
+  // nobody has opened yet, or a poll that stopped answering, leaves the button in view.
+  it('keeps "Pide ayuda" while an offer is pending but no driver has it open, also if the stats stop answering', async () => {
+    useRideStore.setState({ activeRide: searchingRide(300) as never, flowStep: 'searching' });
+    offerStats = { ...offerStats, pending_count: 2, earliest_expires_at: new Date(Date.now() + 40_000).toISOString() };
+    await renderScreen(HomeScreen);
+    await waitSeconds(3);
+    expect(screenText()).toMatch(/2 conductores evaluando/);
+    expect(getButton(HELP)).toBeTruthy();
+
+    backend.onPath('/rest/v1/rpc/get_ride_offer_stats', () => json({ message: 'unavailable' }, { status: 503 }));
+    await waitSeconds(10);
+    expect(getButton(HELP)).toBeTruthy();
+  }, 60_000);
+
+  it('labels the trip duration as a duration and names the vehicle asked for', async () => {
+    await renderScreen(HomeScreen);
+    await waitSeconds(1);
+    const text = screenText();
+    expect(text).toContain('Duración del viaje');
+    expect(text).not.toContain('Tiempo estimado');
+    expect(text).toContain('Vehículo: Moto');
+  }, 30_000);
+
+  it('reassures through the long tail without pushing the rider to cancel', async () => {
+    await renderScreen(HomeScreen);
+    await waitSeconds(60);
+    expect(screenText()).toContain('Seguimos buscando. Te avisamos en cuanto un conductor acepte.');
+    expect(screenText()).not.toMatch(/puedes cancelar si lo necesitas/i);
+  }, 60_000);
+});
 
 describe('TG-65 returned search', () => {
   let stop: (() => void) | undefined;

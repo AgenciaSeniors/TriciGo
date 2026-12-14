@@ -2,9 +2,13 @@ import { pinConfidence } from '../mapPicker';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   haversineDistance,
+  plausibleRoute,
+  ROUTE_SNAP_TOLERANCE_M,
   estimateRoadDistance,
   estimateDuration,
   calculateTripDuration,
+  vehicleTripMinutes,
+  SPEED_PROFILES,
   adjustETAForVehicle,
   HAVANA_PRESETS,
   HAVANA_CENTER,
@@ -213,39 +217,83 @@ describe('calculateTripDuration', () => {
   });
 
   it('uses urban speed only for short routes (<8km)', () => {
-    // 3000m, moto urban = 25 km/h = 6.944 m/s
-    // 3000 / 6.944 = 432s × 1.10 = 475.2 → 475
+    // 3000m, moto urban = 21 km/h = 5.833 m/s
+    // 3000 / 5.833 = 514.3s × 1.10 = 565.7 → 566
     const duration = calculateTripDuration(3000, 'moto_standard');
-    expect(duration).toBe(475);
+    expect(duration).toBe(566);
   });
 
   it('blends urban + suburban for mid-range routes (8-35km)', () => {
-    // 15000m, auto: urban 20 km/h, suburban 35 km/h
-    // First 8000m at 5.556 m/s = 1440s
+    // 15000m, auto: urban 26 km/h, suburban 35 km/h
+    // First 8000m at 7.222 m/s = 1107.7s
     // Next 7000m at 9.722 m/s = 720s
-    // Total = 2160s × 1.10 = 2376
+    // Total = 1827.7s × 1.10 = 2010.5 → 2010
     const duration = calculateTripDuration(15000, 'auto_standard');
-    expect(duration).toBe(2376);
+    expect(duration).toBe(2010);
   });
 
   it('uses all three tiers for long intercity routes', () => {
-    // 100000m, moto: urban 25, suburban 40, intercity 55
-    // First 8000m at 6.944 m/s = 1152s
+    // 100000m, moto: urban 21, suburban 40, intercity 55
+    // First 8000m at 5.833 m/s = 1371.4s
     // Next 27000m at 11.111 m/s = 2430s
     // Last 65000m at 15.278 m/s = 4254.5s
-    // Total = 7836.5s × 1.10 = 8620.2 → 8620
+    // Total = 8056s × 1.10 = 8861.6 → 8862
     const duration = calculateTripDuration(100000, 'moto_standard');
-    expect(duration).toBe(8620);
+    expect(duration).toBe(8862);
   });
 
   it('falls back to suburban speed for triciclo intercity', () => {
-    // 50000m, triciclo: urban 10, suburban 12, intercity null → uses 12
-    // First 8000m at 2.778 m/s = 2880s
-    // Next 27000m at 3.333 m/s = 8100s
-    // Last 15000m at 3.333 m/s = 4500s (fallback to suburban)
-    // Total = 15480s × 1.10 = 17028
+    // 50000m, triciclo: urban 18, suburban 20, intercity null → uses 20
+    // First 8000m at 5 m/s = 1600s
+    // Next 27000m at 5.556 m/s = 4860s
+    // Last 15000m at 5.556 m/s = 2700s (fallback to suburban)
+    // Total = 9160s × 1.10 = 10076
     const duration = calculateTripDuration(50000, 'triciclo_basico');
-    expect(duration).toBe(17028);
+    expect(duration).toBe(10076);
+  });
+
+  // TG-107: the urban speeds come from 35 completed rides (2026-08-16 to 2026-12-14, test
+  // accounts left out): median 16.3 km/h triciclo, 19.0 moto, 23.3 auto. With the 10 % delay,
+  // a 4-6 km city trip has to come out at those speeds, within half a km/h.
+  it.each([
+    ['triciclo_basico', 4000, 16.3],
+    ['moto_standard', 4400, 19.0],
+    ['auto_standard', 5900, 23.3],
+  ] as const)('%s crosses the city at the measured speed', (service, distanceM, measuredKmh) => {
+    const kmh = (distanceM / 1000) / (calculateTripDuration(distanceM, service) / 3600);
+    expect(Math.abs(kmh - measuredKmh)).toBeLessThan(0.5);
+  });
+
+  it('keeps every suburban speed at or above the urban one', () => {
+    for (const profile of Object.values(SPEED_PROFILES)) {
+      expect(profile.suburban).toBeGreaterThanOrEqual(profile.urban);
+    }
+  });
+});
+
+describe('vehicleTripMinutes', () => {
+  it('is the booking duration in whole minutes, rounded up', () => {
+    // 4800m triciclo: 960s × 1.10 = 1056s = 17.6 min → 18
+    expect(vehicleTripMinutes(4800, 'triciclo_basico')).toBe(18);
+    expect(vehicleTripMinutes(4800, 'triciclo_basico')).toBe(Math.ceil(calculateTripDuration(4800, 'triciclo_basico') / 60));
+  });
+
+  it('is 0 under a minute, so the screen says "less than a minute"', () => {
+    expect(vehicleTripMinutes(30, 'moto_standard')).toBe(0);
+  });
+
+  it('is unknown without a distance', () => {
+    expect(vehicleTripMinutes(null, 'auto_standard')).toBeNull();
+    expect(vehicleTripMinutes(Number.NaN, 'auto_standard')).toBeNull();
+    expect(vehicleTripMinutes(-5, 'auto_standard')).toBeNull();
+  });
+
+  it('gives each vehicle its own minutes for the same distance', () => {
+    const triciclo = vehicleTripMinutes(5000, 'triciclo_basico')!;
+    const moto = vehicleTripMinutes(5000, 'moto_standard')!;
+    const auto = vehicleTripMinutes(5000, 'auto_standard')!;
+    expect(triciclo).toBeGreaterThan(moto);
+    expect(moto).toBeGreaterThan(auto);
   });
 });
 
@@ -254,19 +302,19 @@ describe('adjustETAForVehicle', () => {
     expect(adjustETAForVehicle(0, 'moto_standard')).toBe(0);
   });
 
-  it('slows down triciclo ETA (25/10 = 2.5x)', () => {
-    // raw 300s × (25 / 10) = 750
-    expect(adjustETAForVehicle(300, 'triciclo_basico')).toBe(750);
+  it('slows down triciclo ETA (25/18 = 1.39x)', () => {
+    // raw 300s × (25 / 18) = 416.7 → 417
+    expect(adjustETAForVehicle(300, 'triciclo_basico')).toBe(417);
   });
 
-  it('keeps moto ETA unchanged (25/25 = 1.0x)', () => {
-    // raw 300s × (25 / 25) = 300
-    expect(adjustETAForVehicle(300, 'moto_standard')).toBe(300);
+  it('slows down moto ETA (25/21 = 1.19x)', () => {
+    // raw 300s × (25 / 21) = 357.1 → 357
+    expect(adjustETAForVehicle(300, 'moto_standard')).toBe(357);
   });
 
-  it('slightly slows auto ETA (25/20 = 1.25x)', () => {
-    // raw 300s × (25 / 20) = 375
-    expect(adjustETAForVehicle(300, 'auto_standard')).toBe(375);
+  it('speeds up auto ETA (25/26 = 0.96x)', () => {
+    // raw 300s × (25 / 26) = 288.5 → 288
+    expect(adjustETAForVehicle(300, 'auto_standard')).toBe(288);
   });
 });
 
@@ -1544,5 +1592,52 @@ describe('bareStreetName — a street with no corner is an unfinished address', 
     expect(bareStreetName('')).toBeNull();
     expect(bareStreetName('   ')).toBeNull();
     expect(bareStreetName(', Vedado')).toBeNull();
+  });
+});
+
+// TG-106: a road route shorter than the straight line through its points is
+// lifted to that line, never further (zone review of #1462).
+describe('plausibleRoute', () => {
+  const A = { latitude: 23.1401, longitude: -82.3801 };
+  const B = { latitude: 23.1851, longitude: -82.3801 }; // ~5 km north of A
+  const line = haversineDistance(A, B);
+
+  it('keeps a route that is not shorter than the line by more than the tolerance', () => {
+    const route = { distance_m: line - ROUTE_SNAP_TOLERANCE_M + 1, duration_s: 600 };
+    expect(plausibleRoute(route, [A, B])).toEqual({ ...route, lifted: false });
+  });
+
+  it('lifts a ~0 m answer to the straight line, with a duration for that distance', () => {
+    const out = plausibleRoute({ distance_m: 3, duration_s: 1 }, [A, B]);
+    expect(out.lifted).toBe(true);
+    expect(out.distance_m).toBeCloseTo(line, 6);
+    expect(out.duration_s).toBe(estimateDuration(line, 'auto_standard'));
+  });
+
+  it('moves the distance by at most the tolerance when it crosses it', () => {
+    const kept = plausibleRoute({ distance_m: line - ROUTE_SNAP_TOLERANCE_M, duration_s: 600 }, [A, B]);
+    const lifted = plausibleRoute({ distance_m: line - ROUTE_SNAP_TOLERANCE_M - 1, duration_s: 600 }, [A, B]);
+    expect(kept.lifted).toBe(false);
+    expect(lifted.lifted).toBe(true);
+    expect(lifted.distance_m - kept.distance_m).toBeLessThanOrEqual(ROUTE_SNAP_TOLERANCE_M);
+  });
+
+  it('never shortens the duration the router gave', () => {
+    const out = plausibleRoute({ distance_m: 3, duration_s: 99_999 }, [A, B]);
+    expect(out.duration_s).toBe(99_999);
+  });
+
+  it('measures the line through every stop', () => {
+    const stop = { latitude: 23.1626, longitude: -82.3501 };
+    const legs = haversineDistance(A, stop) + haversineDistance(stop, B);
+    const out = plausibleRoute({ distance_m: line, duration_s: 600 }, [A, stop, B]);
+    expect(out.lifted).toBe(true);
+    expect(out.distance_m).toBeCloseTo(legs, 6);
+  });
+
+  it('leaves the route alone when a point is not a usable position', () => {
+    const route = { distance_m: 3, duration_s: 1 };
+    expect(plausibleRoute(route, [{ latitude: 0, longitude: 0 }, B])).toEqual({ ...route, lifted: false });
+    expect(plausibleRoute(route, [A, { latitude: Number.NaN, longitude: -82.38 }])).toEqual({ ...route, lifted: false });
   });
 });

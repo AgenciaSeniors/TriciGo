@@ -53,7 +53,7 @@ async function pushPromptOwnsThisSession(): Promise<boolean> {
 
 /**
  * One-time question for existing users who were never asked about marketing
- * communications (WhatsApp, SMS, email). Shown only when the profile row
+ * communications (SMS and email). Shown only when the profile row
  * says `marketing_opt_in === null`: `undefined` means a cached profile or a
  * database without the column, and must never trigger it. Dismissing it via
  * the backdrop is not an answer — it asks again next session.
@@ -149,7 +149,7 @@ export function MarketingConsentSheet() {
       <Text variant="body" color="secondary" className="text-center mb-6 leading-6">
         {t('profile.marketing_prompt_body', {
           defaultValue:
-            'Promociones, descuentos y novedades de TriciGo por WhatsApp, SMS y correo. Puedes cambiarlo cuando quieras en Ajustes.',
+            'Promociones, descuentos y novedades de TriciGo por SMS y correo. Puedes cambiarlo cuando quieras en Ajustes.',
         })}
       </Text>
 

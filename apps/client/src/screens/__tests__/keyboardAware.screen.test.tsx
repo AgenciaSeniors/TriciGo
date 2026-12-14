@@ -13,8 +13,16 @@
 import { act, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Keyboard, Platform, Text } from 'react-native';
-import { renderScreen } from '@tricigo/screen-test/dom';
+import { getButton, renderScreen } from '@tricigo/screen-test/dom';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { tr } from '@tricigo/screen-test/i18n';
+import VerifyOtpScreenComponent from '../../../app/(auth)/verify-otp';
+import { withOtpNavigation } from './otpNavigation';
+
+vi.mock('@react-navigation/native', () => vi.importActual('@react-navigation/core'));
+
+const VerifyOtpScreen = withOtpNavigation(VerifyOtpScreenComponent);
 
 type Listener = (event: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
@@ -96,7 +104,17 @@ describe('KeyboardAwareView on an iPhone', () => {
   });
 });
 
-describe('KeyboardAwareView on Android', () => {
+describe('KeyboardAwareView on Android', { timeout: 30_000 }, () => {
+  it('reserves keyboard space around the passenger OTP verify button', async () => {
+    setSearchParams({ phone: '+5350000001' });
+    await renderScreen(VerifyOtpScreen);
+    await keyboard('keyboardDidShow', { endCoordinates: { height: 275, screenY: 501 } });
+
+    let parent = getButton(tr('auth.verify')).parentElement;
+    while (parent && parent.style.paddingBottom !== '275px') parent = parent.parentElement;
+    expect(parent).not.toBeNull();
+  });
+
   it('pads by the height Android reports, as before (QA R2-07)', async () => {
     await renderScreen(Chat);
     await keyboard('keyboardDidShow', { endCoordinates: { height: 275, screenY: 501 } });

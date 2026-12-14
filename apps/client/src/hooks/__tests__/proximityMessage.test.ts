@@ -26,10 +26,12 @@ describe('pickup proximity copy shared by the notification and banner', () => {
     });
   });
 
+  // TG-107: no minutes in the notification. A fixed "a ~2 minutos" stayed in the tray while
+  // the screen counted down to "~1 min", a second figure for the same wait.
   it.each([
-    ['es', es, 'Tu conductor está a ~2 minutos del punto de recogida', 'Ana está a ~2 minutos del punto de recogida'],
-    ['en', en, 'Your driver is ~2 minutes from pickup', 'Ana is ~2 minutes from pickup'],
-    ['pt', pt, 'Seu motorista está a ~2 minutos do embarque', 'Ana está a ~2 minutos do embarque'],
+    ['es', es, 'Tu conductor está llegando al punto de recogida', 'Ana está llegando al punto de recogida'],
+    ['en', en, 'Your driver is arriving at the pickup point', 'Ana is arriving at the pickup point'],
+    ['pt', pt, 'Seu motorista está chegando ao embarque', 'Ana está chegando ao embarque'],
   ] as const)('renders complete copy in %s with and without a name', async (language, resource, unnamed, named) => {
     const i18n = createInstance();
     await i18n.init({ lng: language, resources: { [language]: { rider: resource } }, defaultNS: 'rider' });

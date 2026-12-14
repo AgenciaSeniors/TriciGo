@@ -34,6 +34,7 @@
     "./Input": "./src/Input.tsx",
     "./KeyboardAwareView": "./src/KeyboardAwareView.tsx",
     "./keyboardInset": "./src/keyboardInset.ts",
+    "./useRevealFocusedField": "./src/useRevealFocusedField.ts",
     "./QuickReplyBar": "./src/QuickReplyBar.tsx",
     "./RouteSummary": "./src/RouteSummary.tsx",
     "./Screen": "./src/Screen.tsx",

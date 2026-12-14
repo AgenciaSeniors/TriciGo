@@ -1,3 +1,5 @@
+export { pastDriverProfileService } from './services/past-driver-profile.service';
+export type { PastDriverProfile } from './services/past-driver-profile.service';
 export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client';
 export * from './schemas';
 export * from './errors';
@@ -33,7 +35,7 @@ export { customerService } from './services/customer.service';
 export { chatService, isFinalChatSendError } from './services/chat.service';
 export { incidentService } from './services/incident.service';
 export { notificationService, PushBatchError, rideReceiptErrorReason } from './services/notification.service';
-export type { RideReceiptErrorReason } from './services/notification.service';
+export type { RideReceiptErrorReason, UnreadSnapshot } from './services/notification.service';
 export { deviceService } from './services/device.service';
 export type {
   RegisterLoginDeviceInput,

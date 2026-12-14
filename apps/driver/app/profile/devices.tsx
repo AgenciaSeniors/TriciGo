@@ -230,7 +230,7 @@ export default function DriverDevicesScreen() {
                               style={{ backgroundColor: `${midnightEmber.accent[500]}20` }}
                             >
                               <Text variant="caption" color="accent">
-                                {t('devices.this_device', { defaultValue: 'Este dispositivo' })}
+                                {t('devices.this_device_active', { defaultValue: 'Este dispositivo · Activo ahora' })}
                               </Text>
                             </View>
                           )}
@@ -241,7 +241,7 @@ export default function DriverDevicesScreen() {
                           </Text>
                         )}
                         <Text variant="caption" style={{ color: midnightEmber.screen.text.tertiary }}>
-                          {t('devices.last_seen', {
+                          {!isCurrent && t('devices.last_seen', {
                             // The shared string embeds the date; concatenating
                             // it separately printed "{{when}}" next to it.
                             when: formatLastSeen(device.last_seen_at),
@@ -250,7 +250,7 @@ export default function DriverDevicesScreen() {
                         </Text>
                       </View>
 
-                      {!isCurrent && (
+                      {currentDeviceId !== null && !isCurrent && (
                         <Pressable
                           onPress={() => handleRemove(device)}
                           hitSlop={8}

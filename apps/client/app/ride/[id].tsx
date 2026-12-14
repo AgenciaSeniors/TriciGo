@@ -284,6 +284,7 @@ export default function RideDetailScreen() {
         {guest.isGuest && <Text color="secondary">
           {t('guest_ride.guest_ride')}{guest.name ? ' ' + guest.name : ''}
         </Text>}
+        <Text variant="bodySmall" color="secondary" className="mb-3">{formatTimestamp(ride.created_at, 'absolute')}</Text>
 
         {/* Ride ID with copy */}
         <View className="flex-row items-center mb-2">
@@ -404,6 +405,15 @@ export default function RideDetailScreen() {
               )}
             </View>
           </Card>
+        )}
+
+        {ride.driver_user_id && (
+          <Button
+            title={t('ride.view_driver_profile')}
+            variant="outline"
+            onPress={() => router.push(`/driver-profile/${ride.driver_user_id}?rideId=${ride.id}`)}
+            className="mb-4"
+          />
         )}
 
         {/* Fare breakdown */}
@@ -592,9 +602,6 @@ export default function RideDetailScreen() {
           </Card>
         )}
 
-        {/* Dispute button (completed rides without existing dispute) — kept for backward compat */}
-        {disputesEnabled && isCompleted && !dispute && !lostItem && null}
-
         {/* Lost item status card */}
         {lostItem && (
           <Card variant="outlined" padding="md" className="mb-4 !border-amber-200 dark:!border-amber-800 !bg-amber-50 dark:!bg-amber-900/30">
@@ -625,12 +632,14 @@ export default function RideDetailScreen() {
         )}
 
         {/* Prominent action CTAs for completed rides */}
-        {isCompleted && (disputesEnabled || lostFoundEnabled) && (!dispute || !lostItem) && (
+        {isCompleted && (!dispute || !lostItem) && (
           <Card variant="elevated" padding="lg" className="mb-4 !bg-neutral-50 dark:!bg-neutral-800">
             <View className="gap-3">
-              {disputesEnabled && !dispute && (
+              {!dispute && (
                 <Pressable
-                  onPress={() => router.push(`/ride/dispute/${id}`)}
+                  onPress={() => disputesEnabled
+                    ? router.push(`/ride/dispute/${id}`)
+                    : router.push({ pathname: '/profile/help', params: { newTicket: 'ride_issue', rideId: ride.id } })}
                   className="flex-row items-center bg-white dark:bg-neutral-800 border border-orange-200 dark:border-orange-800 rounded-xl px-4 py-3.5"
                   accessibilityRole="button"
                   accessibilityLabel={t('ride.report_issue')}
@@ -640,9 +649,11 @@ export default function RideDetailScreen() {
                   <Ionicons name="chevron-forward" size={20} color={colors.neutral[400]} />
                 </Pressable>
               )}
-              {lostFoundEnabled && !lostItem && ride.driver_user_id && (
+              {!lostItem && (
                 <Pressable
-                  onPress={() => router.push(`/ride/lost-item/${id}?driverId=${ride.driver_user_id}`)}
+                  onPress={() => lostFoundEnabled && ride.driver_user_id
+                    ? router.push(`/ride/lost-item/${id}?driverId=${ride.driver_user_id}`)
+                    : router.push({ pathname: '/profile/help', params: { newTicket: 'lost_item', rideId: ride.id } })}
                   className="flex-row items-center bg-white dark:bg-neutral-800 border border-amber-200 dark:border-amber-800 rounded-xl px-4 py-3.5"
                   accessibilityRole="button"
                   accessibilityLabel={t('ride.lost_item')}
@@ -656,6 +667,7 @@ export default function RideDetailScreen() {
           </Card>
         )}
 
+        {/* Share button */}
         {ride.share_token && (
           <Button
             title={t('ride.share_ride')}

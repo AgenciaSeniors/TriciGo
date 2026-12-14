@@ -25,7 +25,7 @@ describe('driver devices (TG-103)', () => {
     ]));
 
     await renderScreen(DevicesScreen);
-    const current = await waitFor(() => getByText(tr('devices.this_device')));
+    const current = await waitFor(() => getByText(tr('devices.this_device_active')));
     const remove = getButton(tr('devices.revoke'));
     expect(current.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(remove.querySelector('[data-icon]')).toBeNull();

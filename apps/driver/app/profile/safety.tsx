@@ -55,14 +55,14 @@ export default function DriverSafetyCenterScreen() {
     if (!user || sosInFlight) return;
     triggerHaptic('heavy');
     Alert.alert(
-      t('safety.sos_title', { defaultValue: 'SOS — Llamar a emergencias' }),
+      t('safety.sos_title', { defaultValue: 'SOS · Policía (106)' }),
       t('safety.sos_body', {
-        defaultValue: 'Vas a llamar al 106 y avisar a tus contactos de confianza por SMS. ¿Confirmas?',
+        defaultValue: 'Vas a llamar a la Policía (106) y avisar a tus contactos de confianza por SMS. ¿Confirmas?',
       }),
       [
         { text: t('safety.sos_cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
-          text: t('safety.sos_call_emergency', { defaultValue: 'Llamar a emergencias' }),
+          text: t('safety.sos_call_emergency', { defaultValue: 'Policía (106)' }),
           style: 'destructive',
           onPress: async () => {
             setSosInFlight(true);
@@ -173,16 +173,20 @@ export default function DriverSafetyCenterScreen() {
               </Text>
             </View>
           </View>
-          <Button
-            title={sosInFlight
-              ? t('safety.sos_processing', { defaultValue: 'Procesando…' })
-              : t('safety.emergency_call_button')}
-            variant="danger"
-            size="md"
-            fullWidth
-            disabled={sosInFlight}
-            onPress={handleSOS}
-          />
+          <View style={{ gap: 8 }}>
+            <Button title={t('safety.police_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:106')} />
+            <Button title={t('safety.ambulance_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:104')} />
+            <Button title={t('safety.fire_number')} variant="danger" fullWidth onPress={() => Linking.openURL('tel:105')} />
+            <Button
+              title={sosInFlight
+                ? t('safety.sos_processing', { defaultValue: 'Procesando…' })
+                : t('safety.sos_title', { defaultValue: 'SOS · Policía (106)' })}
+              variant="danger"
+              fullWidth
+              disabled={sosInFlight}
+              onPress={handleSOS}
+            />
+          </View>
         </Card>
 
         {/* Report Safety Issue */}

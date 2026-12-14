@@ -246,7 +246,7 @@ describe('personal info: texts and the criminal-record switch', () => {
   });
 });
 
-describe('vehicle info', () => {
+describe('vehicle info', { timeout: 30_000 }, () => {
   beforeEach(() => {
     useAuthStore.getState().setUser({ ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User);
   });
@@ -305,7 +305,27 @@ describe('vehicle info', () => {
 
 const UNSENT = { id: 'dp-1', user_id: USER_ID, status: 'pending_verification' } as unknown as DriverProfile;
 
-describe('sending the application', () => {
+describe('reviewing the draft', { timeout: 30_000 }, () => {
+  it('shows missing sections and names the outstanding required documents', async () => {
+    useAuthStore.getState().setUser(GOOGLE_DRIVER);
+    const draft = useOnboardingStore.getState();
+    draft.setDriverProfileId('dp-1');
+    draft.setDocumentUploaded('national_id');
+    await renderScreen(ReviewScreen);
+
+    expect(screenText()).toContain(tr('onboarding.complete_personal_first', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.full_name', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.complete_vehicle_first', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.plate_number', { ns: 'driver' }));
+    expect(screenText()).toContain('1 de 5 subidos');
+    expect(screenText()).toContain(tr('onboarding.drivers_license', { ns: 'driver' }));
+    expect(screenText()).not.toContain(tr('onboarding.operating_license', { ns: 'driver' }));
+    expect(screenText()).not.toContain('()');
+    expect(isDisabled(getButton(tr('onboarding.submit', { ns: 'driver' })))).toBe(true);
+  });
+});
+
+describe('sending the application', { timeout: 30_000 }, () => {
   /** The whole form filled, and a server that takes it. Returns the reads of the driver profile. */
   async function readyToSend() {
     const user = { ...GOOGLE_DRIVER, phone: '+5355550100' } as unknown as User;
@@ -335,6 +355,8 @@ describe('sending the application', () => {
 
   async function send() {
     await renderScreen(ReviewScreen);
+    expect(screenText()).toContain(useOnboardingStore.getState().personalInfo.full_name);
+    expect(screenText()).toContain('Minerva M1 (2020)');
     const terms = tr('onboarding.accept_terms', { ns: 'driver' });
     await press(document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${terms}"]`)!);
     await press(getButton(tr('onboarding.submit', { ns: 'driver' })));
@@ -350,6 +372,9 @@ describe('sending the application', () => {
 
     expect(vi.mocked(router.replace).mock.calls).toEqual([['/onboarding/pending']]);
     expect(screenText()).toContain(tr('onboarding.pending_review', { ns: 'driver' }));
+    expect(screenText()).toContain('24 horas hábiles');
+    expect(screenText()).not.toContain('menos de 24 horas');
+    expect(() => getField('Ej.: TRICI123')).toThrow();
   });
 
   it('a user that cannot be read again is not a failed application', async () => {

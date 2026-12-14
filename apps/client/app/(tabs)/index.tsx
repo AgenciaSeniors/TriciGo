@@ -16,7 +16,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
+import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -53,7 +53,6 @@ import { usePickupFromGps } from '@/hooks/usePickupFromGps';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
-import { isDeliveryRide } from '@/lib/deliveryCopy';
 import { getHomeBadgeCount } from '@/lib/notificationBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
@@ -91,6 +90,8 @@ import { useRiderLocationSharing } from '@/hooks/useRiderLocationSharing';
 import { useSearchingDrivers } from '@/hooks/useSearchingDrivers';
 import { useRideOfferStats } from '@/hooks/useRideOfferStats';
 import { useSearchElapsedSeconds } from '@/hooks/useSearchElapsed';
+import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
+import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import { searchMessagePhase } from '@tricigo/utils';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
@@ -859,7 +860,9 @@ function WebHomeScreen() {
         );
         if (!cancelled && result) {
           setRouteCoords(result.coordinates);
-          setRouteInfo({ distance_m: result.distance_m, duration_s: result.duration_s });
+          // TG-106: the fare's rule (plausibleRoute), so the summary never reads "0.0 km".
+          const shown = plausibleRoute(result, [pickup, dropoff]);
+          setRouteInfo({ distance_m: shown.distance_m, duration_s: shown.duration_s });
         }
       } catch { /* ignore */ }
     })();
@@ -2332,8 +2335,9 @@ function NativeHomeScreen() {
   // own scrolling internally for the post-map content, so we disable
   // the outer Screen scroll for that flow only.
   if (flowStep !== 'idle') {
-    // SearchingView scrolls on its own so its cancel button stays in view.
-    const enableScroll = flowStep !== 'active' && flowStep !== 'searching';
+    // SearchingView and RideCompleteView scroll on their own so their last button stays
+    // in view (TG-70, TG-107).
+    const enableScroll = flowStep !== 'active' && flowStep !== 'searching' && flowStep !== 'completed';
     const edges = rideFlowScreenEdges(flowStep);
     const screenEdges = online ? edges : (edges ?? ['top', 'left', 'right', 'bottom']).filter((edge) => edge !== 'top');
     return (
@@ -2894,7 +2898,9 @@ function IdleView({ online }: { online: boolean }) {
                 : t('home.balance_last_known_at', { time: formatTime(new Date(homeBalance.readAt).toISOString()) })
               : homeBalance.kind === 'unavailable'
                 ? t('home.balance_unavailable', { defaultValue: 'Sin datos de saldo. Revisa tu conexión.' })
-                : undefined
+                : walletBalance === 0
+                  ? t('home.balance_zero_explanation')
+                  : undefined
           }
           // '/wallet' does not exist — apps/client/app/wallet/ only holds
           // gift.tsx, so this landed on +not-found. The `as never` cast was
@@ -3804,7 +3810,7 @@ function SelectingView({ openPicker }: {
       .map((w) => ({ latitude: w.location.latitude, longitude: w.location.longitude })),
     [draft.waypoints],
   );
-  const { coordinates: routeCoordinates, distanceM: routeDistanceM, durationS: routeDurationS } = useRoutePolyline(draft.pickup?.location, draft.dropoff?.location, waypointPoints);
+  const { coordinates: routeCoordinates } = useRoutePolyline(draft.pickup?.location, draft.dropoff?.location, waypointPoints);
   // ── Which vehicles can actually carry this package ──
   // Dispatch filters cargo offers fail-closed on accepts_cargo, weight and
   // category (00326 wired up by 00512). A rider who picks a vehicle that
@@ -4670,17 +4676,22 @@ function SelectingView({ openPicker }: {
           per-route surcharge. BUG-221: also was using routeDurationS (OSRM
           default ~40 km/h ≈ 15 min for 9.9 km) which never matched any
           card below (triciclo 64, moto 25, auto 30, confort 28). Now uses
-          the SELECTED service's estimated_duration_s, falling back to
-          routeDurationS only if no estimate is available yet. */}
+          the SELECTED service's estimated_duration_s (and, since TG-106, its
+          estimated_distance_m too). */}
       {/* `> 0` twice over: a 0-metre route (dropoff == pickup) deserves no
           pill, and a bare numeric 0 in a JSX `&&` chain renders as a text
           node — a LogBox toast in dev, an Invariant CRASH in release. */}
       {/* TG-83: not for a trip that is too short to price ("0.0 km · ~1 min"); the sheet says why. */}
-      {!searchingField && !tooClose && (routeDistanceM ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) > 0 && (
+      {/* TG-106 (cross-review TG106-01): distance and time both come from the
+          quote of the current trip. The map's route is asked for apart and
+          keeps the previous trip's answer while it loads, so after swapping
+          the points it could read another distance than the quote. No quote
+          for this trip yet, no pill: the store drops another trip's prices. */}
+      {!searchingField && !tooClose && (selectedEstimate?.estimated_distance_m ?? 0) > 0 && (selectedEstimate?.estimated_duration_s ?? 0) > 0 && (
         // TG-106: 8 pt above the sheet's real top ('52%' sat on the sheet once it grew).
         <View style={{ position: 'absolute', bottom: routePillBottom, alignSelf: 'center', zIndex: 9, backgroundColor: colors.brand.orange, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } }}>
           <Text variant="caption" style={{ color: '#fff', fontWeight: '600' }}>
-            {((routeDistanceM ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? routeDurationS ?? 0) / 60)} min
+            {((selectedEstimate?.estimated_distance_m ?? 0) / 1000).toFixed(1)} km · ~{Math.ceil((selectedEstimate?.estimated_duration_s ?? 0) / 60)} min
           </Text>
         </View>
       )}
@@ -6104,6 +6115,10 @@ function SearchingView() {
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
   );
+  // TG-107: a delivery searched like a ride ("Buscando conductor cercano…", last step
+  // "En viaje", "Cancelar viaje") and never showed what goes or to whom.
+  const isDelivery = isDeliveryRide(activeRide);
+  const deliveryDetails = useRideDeliveryDetails(activeRide);
 
   // ── Interactive searching: real-time driver presence ──
   const {
@@ -6310,6 +6325,13 @@ function SearchingView() {
     reviewingDriverCount: searchingDrivers.length,
   });
 
+  // Drivers with the offer open on screen (presence), for hiding "Pide ayuda" (TG-107): the
+  // button next to "1 conductor revisando tu solicitud" asked the rider to call support while a
+  // driver was deciding. Presence and not the offer count: the stats answer gives only the
+  // earliest expiry, and when its poll fails the app cannot know when the last offer ends.
+  // presenceService empties the list when the channel drops, so nobody looking never hides it.
+  const helpBlockingDriverCount = searchingDrivers.length;
+
   // Prefer live server-side state over the legacy time-based phases.
   const fallbackMessage = SEARCH_MESSAGES[searchPhase] ?? SEARCH_MESSAGES[0];
   const searchMessage = (() => {
@@ -6349,8 +6371,8 @@ function SearchingView() {
     { key: 'searching', label: t('ride.step_searching', { defaultValue: 'Buscando' }) },
     { key: 'accepted', label: t('ride.status_accepted') },
     { key: 'driver_en_route', label: t('ride.status_driver_en_route') },
-    { key: 'in_progress', label: t('ride.status_in_progress') },
-  ], [t]);
+    { key: 'in_progress', label: t(rideCopyKey('ride.status_in_progress', isDelivery)) },
+  ], [t, isDelivery]);
 
   // QA R2-01: on a 360x800 dp phone "Cancelar viaje" ended up under the
   // bottom edge, below a map and two cards. The cancel button now sits outside
@@ -6440,6 +6462,9 @@ function SearchingView() {
             fareOriginalDisplay={fareOriginalDisplay}
             etaLabel={etaLabel}
             serviceTypeLabel={serviceTypeLabel}
+            isDelivery={isDelivery}
+            packageLabel={deliveryDetails?.package_description?.trim() || null}
+            recipientName={deliveryDetails?.recipient_name?.trim() || null}
           />
         );
       })()}
@@ -6499,7 +6524,7 @@ function SearchingView() {
           )}
           {wait.hint === 'still_searching' && (
             <Text variant="caption" color="tertiary" className="mb-4 text-center">
-              {t('home.still_searching_hint', { defaultValue: 'Seguimos buscando. Puedes cancelar si lo necesitas.' })}
+              {t('home.still_searching_hint', { defaultValue: 'Seguimos buscando. Te avisamos en cuanto un conductor acepte.' })}
             </Text>
           )}
           {/* Past the 90th percentile the honest thing is to say it is slow
@@ -6535,25 +6560,17 @@ function SearchingView() {
             </View>
           )}
 
-          {/* Thin progress bar. Three states, in priority order:
-               a pending offer drains its own 30s window; before the typical
-               wait the bar fills; after it, an indeterminate sweep, because
-               a full bar on a search that is still running reads as done. */}
+          {/* Thin progress bar over the search, like the "Buscando" step and
+               the elapsed time under it: before the typical wait the bar fills;
+               after it, an indeterminate sweep, because a full bar on a search
+               that is still running reads as done. TG-107: a live offer no
+               longer takes the bar; its countdown is in the line above. */}
           <View className="w-full px-8 mb-6">
             <View
               onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
               style={{ height: 3, backgroundColor: '#E5E7EB', borderRadius: 2, overflow: 'hidden' }}
             >
-              {wait.progress === 'offer' ? (
-                <View
-                  style={{
-                    height: '100%',
-                    backgroundColor: colors.brand.orange,
-                    borderRadius: 2,
-                    width: `${Math.max(0, Math.min(100, ((offerSecondsLeft ?? 0) / 30) * 100))}%`,
-                  }}
-                />
-              ) : wait.progress === 'sweep' && trackWidth > 0 ? (
+              {wait.progress === 'sweep' && trackWidth > 0 ? (
                 <Animated.View
                   style={{
                     height: '100%',
@@ -6623,12 +6640,12 @@ function SearchingView() {
            after 3 minutes the long-wait notice pushed it under this button. */}
       <View style={{ paddingTop: 12, paddingBottom: 8 }}>
       {!acceptedDriver && activeRide && (
-        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} />
+        <SupportHelpButton ride={activeRide} elapsedSeconds={elapsedSeconds} reviewingDriverCount={helpBlockingDriverCount} />
       )}
       <Button
         /* TG-70: no clock here. "Cancelar viaje · 1:02" read as a countdown;
              the elapsed time has its own label under the progress bar. */
-        title={t(isDeliveryRide(activeRide) ? 'delivery_trip.cancel' : 'ride.cancel_ride')}
+        title={t(rideCopyKey('ride.cancel_ride', isDelivery))}
         variant="outline"
         size="lg"
         fullWidth

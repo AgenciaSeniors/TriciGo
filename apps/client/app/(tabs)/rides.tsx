@@ -7,7 +7,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
 import { useGuestRidesEnabled } from '@tricigo/api';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
+import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
 import type { Ride, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
@@ -712,8 +712,11 @@ function NativeRidesScreen() {
     // BUG-fare-display-parity: incluir tip en "Total cobrado". El RPC no
     // suma tip al final_fare_cup pero el wallet sí debita final + tip.
     const iTrc = riderChargedTotalTrc(item);
-    const iCup = riderChargedTotal(item);
-    const fareLabel =
+    const charge = rideCharge(item);
+    const iCup = item.status === 'canceled' ? charge.cup : riderChargedTotal(item);
+    const isCanceled = item.status === 'canceled';
+    const noCharge = charge.kind === 'not_charged';
+    const fareLabel = isCanceled ? formatCUP(charge.cup) :
       showTrc && iTrc != null
         ? formatTRC(iTrc)
         : formatCUP(iCup ?? 0);
@@ -731,17 +734,20 @@ function NativeRidesScreen() {
         ? (isDelivery ? t('delivery_trip.list_delivered') : t('rides_history.completed'))
         : rowStatus === 'disputed'
           ? t('rides_history.disputed', { defaultValue: 'En disputa' })
-          : t('rides_history.canceled');
-    const dayLabel = getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'));
+          : t(noCharge ? 'rides_history.canceled_without_charge' : 'rides_history.canceled');
+    const dayLabel = `${getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'))} · ${formatTime(item.created_at)}`;
     const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}`
-      : guestRidesEnabled && item.requester_rides_along === false ? dayLabel + ' ' + t('guest_ride.guest_ride') : dayLabel;
-    const statusColor = HISTORY_STATUS_COLORS[rowStatus].tint;
-    const statusDarker = HISTORY_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
+      : guestRidesEnabled && item.requester_rides_along === false ? `${dayLabel} · ${t('guest_ride.guest_ride')}` : dayLabel;
+    // TG-112: a cancellation is not an alarm, so it is grey; completed and disputed keep their colours.
+    const statusColor = rowStatus === 'canceled' ? tokens.ink.subtle : HISTORY_STATUS_COLORS[rowStatus].tint;
+    const statusDarker = rowStatus === 'canceled'
+      ? tokens.ink.secondary
+      : HISTORY_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
     const pickupShown = shownAddress(item.pickup_address);
     const dropoffShown = shownAddress(item.dropoff_address);
 
     return (
-      <AnimatedCard delay={Math.min(index * 60, 300)}>
+      <AnimatedCard delay={Math.min(index * 60, 300)} style={{ marginBottom: 16 }}>
         <Pressable
           onPress={() => router.push(`/ride/${item.id}`)}
           accessibilityRole="button"
@@ -750,7 +756,6 @@ function NativeRidesScreen() {
             {
               backgroundColor: tokens.bg.elev1,
               borderRadius: 16,
-              marginBottom: 12,
               ...CARD_SHADOW,
             },
             pressed && { opacity: 0.92, transform: [{ scale: 0.99 }] },
@@ -780,7 +785,7 @@ function NativeRidesScreen() {
             </View>
             <View
               style={{
-                backgroundColor: `${statusColor}22`,
+                backgroundColor: rowStatus !== 'canceled' ? `${statusColor}22` : tokens.bg.elev2,
                 borderRadius: 9999,
                 paddingHorizontal: 10,
                 paddingVertical: 3,
@@ -791,7 +796,7 @@ function NativeRidesScreen() {
                   color: statusDarker,
                   fontSize: 10,
                   fontWeight: '800',
-                  textTransform: 'uppercase',
+                  textTransform: isCanceled ? 'none' : 'uppercase',
                   letterSpacing: 0.6,
                 }}
               >
@@ -820,8 +825,8 @@ function NativeRidesScreen() {
             </View>
           </View>
 
-          {/* Fare + payment */}
-          <View
+          {/* Historical cancellation fees are real charges too. */}
+          {!noCharge && <View
             style={{
               flexDirection: 'row',
               alignItems: 'flex-end',
@@ -848,7 +853,7 @@ function NativeRidesScreen() {
               <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
                 {'\u2248'} {formatUSD(fareUsd)}
               </Text>
-              {(item.tip_amount ?? 0) > 0 && (
+              {!isCanceled && (item.tip_amount ?? 0) > 0 && (
                 <Text style={{ color: '#16A34A', fontSize: 11, fontWeight: '600', marginTop: 2, ...TABULAR }}>
                   {t('ride.tip_included', { defaultValue: 'Propina incluida' })} +{showTrc && iTrc != null ? formatTRC(item.tip_amount ?? 0) : formatCUP(item.tip_amount ?? 0)}
                 </Text>
@@ -874,11 +879,11 @@ function NativeRidesScreen() {
                 {item.payment_method === 'cash' ? t('payment.cash') : t('payment.tricicoin')}
               </Text>
             </View>
-          </View>
+          </View>}
         </Pressable>
       </AnimatedCard>
     );
-  }, [t, tokens, isDark, CARD_SHADOW, guestRidesEnabled]);
+  }, [t, tokens, isDark, CARD_SHADOW, shownAddress, guestRidesEnabled]);
 
   return (
     <Screen bg="cuban" padded>

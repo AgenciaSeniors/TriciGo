@@ -152,6 +152,39 @@ export function estimateRoadDistance(straightLineM: number): number {
   return straightLineM * 1.3;
 }
 
+/** TG-106: how much shorter than the straight line a road route may be
+ *  before it is taken for a bad answer (pins off the road, inside a block). */
+export const ROUTE_SNAP_TOLERANCE_M = 100;
+
+/**
+ * TG-106: a road route shorter than the straight line through its points is
+ * not a route. The router can snap both points onto the same street segment
+ * (a one-way street, swapped points) and answer ~0 m: "0.0 km · ~1 min" for a
+ * trip that read "0.5 km" the other way round.
+ *
+ * Such an answer is lifted, never dropped: its distance becomes the straight
+ * line through the same points (stops included), and its duration the larger
+ * of the router's and the estimate for that distance. Both only grow, so a
+ * fare computed from the result is never lower than from the router's answer.
+ * The lift goes to the straight line itself and not to the 1.3x road estimate,
+ * so crossing the tolerance moves the distance by at most the tolerance: a
+ * real route 101 m short of the line is not quoted 30 % longer (zone review of
+ * #1462). A plausible route, or one through a point that is not a usable
+ * position (0,0, out of range, NaN), comes back unchanged.
+ */
+export function plausibleRoute<R extends { distance_m: number; duration_s: number }>(
+  route: R,
+  points: { latitude: number; longitude: number }[],
+): R & { lifted: boolean } {
+  if (points.some((p) => !usablePosition(p.latitude, p.longitude))) return { ...route, lifted: false };
+  let lineM = 0;
+  for (let i = 0; i < points.length - 1; i++) lineM += haversineDistance(points[i]!, points[i + 1]!);
+  if (route.distance_m + ROUTE_SNAP_TOLERANCE_M >= lineM) return { ...route, lifted: false };
+  const distance_m = Math.max(route.distance_m, lineM);
+  const duration_s = Math.max(route.duration_s, estimateDuration(distance_m, 'auto_standard'));
+  return { ...route, distance_m, duration_s, lifted: true };
+}
+
 /**
  * Perpendicular distance from a point to a polyline (meters).
  * Returns the shortest distance from the point to any segment of the line.
@@ -553,15 +586,25 @@ export function estimateDuration(
  * - suburban: wider avenues, fewer stops, less congestion
  * - intercity: highways and main roads between cities
  * - null means vehicle type is not available for that tier (falls back to suburban)
+ *
+ * TG-107: the urban speeds of triciclo, moto and auto come from 35 completed rides
+ * (2026-08-16 to 2026-12-14, test accounts left out, road distance over the duration the
+ * server measured): median 16.3 km/h triciclo (12 rides), 19.0 moto (17), 23.3 auto (6).
+ * Each urban figure is that median times TRAFFIC_DELAY_FACTOR, so a city trip comes out
+ * at the measured speed. They were 10, 25 and 20: the triciclo took about half the time
+ * promised and the moto a quarter more. Confort and Moto Deportiva follow their vehicle;
+ * cargo and mensajeria had no rides to measure and keep their figures. The rider sees these
+ * minutes when booking and, from the same function, during the trip (`vehicleTripMinutes`).
+ * They never set the fare: that uses the router's neutral duration.
  */
 export const SPEED_PROFILES: Record<ServiceTypeSlug, { urban: number; suburban: number; intercity: number | null }> = {
-  triciclo_basico:  { urban: 10, suburban: 12, intercity: null },
-  triciclo_premium: { urban: 10, suburban: 12, intercity: null },
+  triciclo_basico:  { urban: 18, suburban: 20, intercity: null },
+  triciclo_premium: { urban: 18, suburban: 20, intercity: null },
   triciclo_cargo:   { urban: 8,  suburban: 10, intercity: null },
-  moto_standard:    { urban: 25, suburban: 40, intercity: 55 },
-  moto_deportiva:   { urban: 25, suburban: 40, intercity: 55 },
-  auto_standard:    { urban: 20, suburban: 35, intercity: 50 },
-  auto_confort:     { urban: 22, suburban: 38, intercity: 55 },
+  moto_standard:    { urban: 21, suburban: 40, intercity: 55 },
+  moto_deportiva:   { urban: 21, suburban: 40, intercity: 55 },
+  auto_standard:    { urban: 26, suburban: 35, intercity: 50 },
+  auto_confort:     { urban: 26, suburban: 38, intercity: 55 },
   mensajeria:       { urban: 15, suburban: 25, intercity: 40 },
 };
 
@@ -614,6 +657,24 @@ export function calculateTripDuration(
   }
 
   return Math.round(totalSeconds * TRAFFIC_DELAY_FACTOR);
+}
+
+/**
+ * Whole minutes a vehicle takes to cover a road distance, with the booking's speed model
+ * (`calculateTripDuration`), rounded up like the booking card. Under a minute is 0, shown as
+ * "less than a minute". Null without a usable distance.
+ *
+ * TG-107: the rider's trip shows these minutes in every state, so booking and the trip in
+ * progress give the same figure for the same distance. A router's own driving time is a
+ * car's; a triciclo or a moto does not go at that speed.
+ */
+export function vehicleTripMinutes(
+  distanceM: number | null | undefined,
+  serviceType: ServiceTypeSlug,
+): number | null {
+  if (distanceM == null || !Number.isFinite(distanceM) || distanceM < 0) return null;
+  const seconds = calculateTripDuration(distanceM, serviceType);
+  return seconds < 60 ? 0 : Math.ceil(seconds / 60);
 }
 
 /** Assumed average speed (km/h) of Mapbox/OSRM driving profile in urban Havana */
