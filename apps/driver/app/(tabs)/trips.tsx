@@ -84,6 +84,13 @@ function NativeTripsScreen() {
     elevation: 2,
   };
 
+  // TG-111: a card had no visible edge (white on cream, navy on navy; Android
+  // draws only a faint elevation shadow), so the strongest line on the list was
+  // the one between a trip's route and its earnings, and "Ganaste … · Efectivo"
+  // read as the header of the next trip. The card's own edge is now the
+  // strongest line in both modes, and the line inside the card is inset.
+  const CARD_EDGE = `${palette.ink.subtle}8C`;
+
   const [trips, setTrips] = useState<Ride[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -209,10 +216,16 @@ function NativeTripsScreen() {
     try {
       const csv = generateHistoryCSV(trips, 'es');
       const cacheDir = FileSystem.cacheDirectory;
-      if (!cacheDir) { Alert.alert('Error', 'No se puede acceder al almacenamiento'); return; }
+      if (!cacheDir) {
+        Alert.alert(
+          t('common.error', { defaultValue: 'Error' }),
+          t('common.storage_unavailable', { defaultValue: 'No se puede acceder al almacenamiento' }),
+        );
+        return;
+      }
       const fileUri = cacheDir + 'historial_viajes.csv';
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar historial' });
+      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: t('trips_history.export_dialog_title', { defaultValue: 'Exportar historial' }) });
     } catch (err) {
       console.error('Error exporting CSV:', err);
       Alert.alert(
@@ -279,9 +292,11 @@ function NativeTripsScreen() {
         style={({ pressed }) => [
           {
             marginHorizontal: 16,
-            marginBottom: 12,
+            marginBottom: 16,
             backgroundColor: palette.bg.elev1,
             borderRadius: 16,
+            borderWidth: 1,
+            borderColor: CARD_EDGE,
             ...CARD_SHADOW,
           },
           pressed && { opacity: 0.92, transform: [{ scale: 0.99 }] },
@@ -344,13 +359,13 @@ function NativeTripsScreen() {
           </View>
         </View>
 
-        {/* Earnings row */}
+        {/* Earnings row — its top line is inset, so it stays inside the card */}
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'flex-end',
             justifyContent: 'space-between',
-            paddingHorizontal: 14,
+            marginHorizontal: 14,
             paddingTop: 12,
             paddingBottom: 14,
             borderTopWidth: StyleSheet.hairlineWidth,
@@ -447,7 +462,7 @@ function NativeTripsScreen() {
         </View>
       </Pressable>
     );
-  }, [t, commissionRate, palette, CARD_SHADOW, isDark, tripStatusLabel]);
+  }, [t, commissionRate, palette, CARD_SHADOW, CARD_EDGE, isDark, tripStatusLabel]);
 
   // ── Stagger entrance — header (0) + filters (1) + list area (2) ────
   const fadeAnim = useRef([

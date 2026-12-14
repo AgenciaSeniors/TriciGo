@@ -9,6 +9,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { ReferralCapture } from './ReferralCapture';
+import { DriverStoreButtons } from './DriverStoreButtons';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
@@ -247,18 +248,7 @@ export default function ConductoresPage() {
         <p style={{ margin: '0 0 1.25rem', fontSize: '0.95rem', opacity: 0.95 }}>
           Descarga TriciGo Conductor y completa tu registro hoy.
         </p>
-        <a
-          href={PLAY_DRIVER}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            display: 'inline-block', padding: '0.8rem 1.5rem', borderRadius: '0.75rem',
-            background: '#fff', color: 'var(--primary)', fontWeight: 800, fontSize: '0.95rem',
-            textDecoration: 'none',
-          }}
-        >
-          Empezar ahora
-        </a>
+        <DriverStoreButtons playUrl={PLAY_DRIVER} appStoreUrl={APPSTORE_DRIVER} />
       </div>
     </main>
   );

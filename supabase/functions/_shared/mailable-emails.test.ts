@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchMailableEmail, fetchMailableEmails, MAILABLE_CHUNK, type MailableEmailClient } from './mailable-emails';
+import { checkMailableEmail, fetchMailableEmail, fetchMailableEmails, MAILABLE_CHUNK, type MailableEmailClient } from './mailable-emails';
 
 const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
@@ -15,6 +15,48 @@ function client(proven: Record<string, string>, error: { message: string } | nul
   });
   return { rpc } satisfies MailableEmailClient;
 }
+
+describe('checkMailableEmail', () => {
+  it('returns the proven address of the requested account', async () => {
+    const c = client({ [A]: ' a@x.test ', [B]: 'b@x.test' });
+    expect(await checkMailableEmail(c, A)).toEqual({ status: 'ok', email: 'a@x.test' });
+    expect(c.rpc).toHaveBeenCalledWith('mailable_user_emails', { p_user_ids: [A] });
+  });
+
+  it.each([{}, { [A]: 'phone_5355555555@tricigo.app' }, { [A]: '  ' }])(
+    'returns none when the account has no real proven address: %j',
+    async (proven) => {
+      expect(await checkMailableEmail(client(proven), A)).toEqual({ status: 'none' });
+    },
+  );
+
+  it('does not use a proven address returned for another account', async () => {
+    const c = { rpc: vi.fn(async () => ({ data: [{ user_id: B, email: 'b@x.test' }], error: null })) };
+    expect(await checkMailableEmail(c, A)).toEqual({ status: 'none' });
+  });
+
+  it.each(['throws', 'error', 'null', 'object', 'string'])(
+    'returns unavailable when the RPC %s, while legacy helpers still fail closed',
+    async (failure) => {
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const c = {
+        rpc: vi.fn(async () => {
+          if (failure === 'throws') throw new Error('database temporarily unavailable');
+          if (failure === 'error') return { data: null, error: { message: 'database temporarily unavailable' } };
+          const data = failure === 'null' ? null : failure === 'object' ? {} : 'invalid';
+          return { data, error: null };
+        }),
+      } satisfies MailableEmailClient;
+      try {
+        expect(await checkMailableEmail(c, A)).toEqual({ status: 'unavailable' });
+        expect(await fetchMailableEmail(c, A)).toBeNull();
+        expect([...(await fetchMailableEmails(c, [A]))]).toEqual([]);
+      } finally {
+        err.mockRestore();
+      }
+    },
+  );
+});
 
 describe('fetchMailableEmails', () => {
   it('asks mailable_user_emails and returns only the accounts whose address is proven', async () => {

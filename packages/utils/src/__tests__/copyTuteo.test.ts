@@ -317,6 +317,9 @@ function offenders(): string[] {
   const codeRoots = [
     ...['admin', 'client', 'driver', 'web'].flatMap((app) => [`apps/${app}/app`, `apps/${app}/src`]),
     ...readdirSync(join(REPO, 'packages')).map((pkg) => `packages/${pkg}/src`),
+    // The e-mail templates the Edge Functions render (TG-3). Not all of supabase/functions:
+    // _shared/driver-contract.ts holds the Romanian contract ("actualizate" is Romanian).
+    'supabase/functions/_shared/email-templates',
   ];
   for (const root of codeRoots) {
     let files: string[];

@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { rideService, announcementService, promotionService, partnerPlaceService, type ActivePromotion } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { Ride, PartnerPlace } from '@tricigo/types';
 import { announcementCtaWebHref, cubaTimeZone, usableStoredAddress } from '@tricigo/utils';
 import type { LocationPreset } from '@tricigo/utils';

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Switch, Alert, ScrollView, RefreshControl, useColorScheme } from 'react-native';
+import { View, Pressable, Alert, ScrollView, RefreshControl, useColorScheme } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -90,7 +91,7 @@ export default function TrustedContactsScreen() {
     );
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); loadContacts(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadContacts(); }} />;
 
   return (
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
@@ -155,8 +156,8 @@ export default function TrustedContactsScreen() {
                         </Text>
                         <Switch
                           value={contact.auto_share}
+                          accessibilityLabel={`${t('trusted_contacts.auto_share')}, ${contact.name}`}
                           onValueChange={() => handleToggleAutoShare(contact)}
-                          trackColor={{ false: midnightEmber.screen.line.default, true: midnightEmber.accent[500] }}
                         />
                       </View>
                     </View>

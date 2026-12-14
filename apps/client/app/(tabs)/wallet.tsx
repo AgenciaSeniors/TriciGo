@@ -11,12 +11,14 @@ import { useTranslation } from '@tricigo/i18n';
 import { getOnlineStatus } from '@tricigo/api';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { paymentService } from '@tricigo/api/services/payment';
+import { paymentService, isCardRegionRefusal } from '@tricigo/api/services/payment';
 import {
+  appendNewById,
   formatTriciCoin,
   formatTriciCoinNumber,
   formatTriciCoinUsd,
   formatCupApprox,
+  formatCUP,
   formatUSD,
   TRICICOIN_NAME,
   trcToUsd,
@@ -35,6 +37,7 @@ import {
   walletTxnIcon,
 } from '@tricigo/utils';
 import type { LedgerTransaction, LedgerEntryType } from '@tricigo/types';
+import { useWalletRideLinks, walletRideId, walletRideFare, type WalletRide } from '@tricigo/utils/walletRideLinks';
 import Toast from 'react-native-toast-message';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
@@ -47,7 +50,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useThemeStore } from '@/stores/theme.store';
 import { Input } from '@tricigo/ui/Input';
 import { colors, darkColors } from '@tricigo/theme';
-import { Platform, useColorScheme, Linking, AppState } from 'react-native';
+import { Platform, useColorScheme, Linking, AppState, Alert } from 'react-native';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
@@ -127,6 +130,19 @@ function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000
 }
 
 // Web wallet: full-featured wallet UI for Expo web
+function ridePaymentLabel(
+  tx: LedgerTransaction,
+  signedAmount: number,
+  ride: WalletRide | undefined,
+  t: (key: string, options?: Record<string, unknown>) => string,
+) {
+  const fare = walletRideFare(tx, signedAmount, ride);
+  if (!fare) return null;
+  return fare.partial
+    ? t('common:wallet.ride_partial_payment', { fare: formatCUP(fare.cup) })
+    : t('common:wallet.ride_full_payment', { fare: formatCUP(fare.cup) });
+}
+
 function WebWalletScreen() {
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
@@ -149,7 +165,11 @@ function WebWalletScreen() {
     anchorUsdCents: null,
   });
   const [accountId, setAccountId] = useState<string | null>(null);
+  const [balanceRead, setBalanceRead] = useState(false);
+  const noGiftBalance = balanceRead && balance.available <= 0;
   const [transactions, setTransactions] = useState<TransactionWithAmount[]>([]);
+  const linkedRides = useWalletRideLinks(userId && accountId ? `${userId}:${accountId}` : null, transactions, walletService.getTransactionRides);
+  const [movementsFailed, setMovementsFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<TxnFilter>('all');
 
@@ -199,11 +219,13 @@ function WebWalletScreen() {
         exchangeRateService.getUsdCupRate().catch(() => null),
       ]);
       setBalance(balanceData);
+      setBalanceRead(true);
       setAccountId(account?.id ?? null);
       if (rate) setExchangeRate(rate);
 
       if (account?.id && resetTxns) {
         const txns = await walletService.getTransactions(account.id, 0, PAGE_SIZE);
+        setMovementsFailed(false);
         setTransactions(txns as TransactionWithAmount[]);
         setPage(0);
         setHasMore((txns as TransactionWithAmount[]).length >= PAGE_SIZE);
@@ -222,6 +244,7 @@ function WebWalletScreen() {
         logger.warn('Receipts fetch error (non-fatal)', { error: String(err) });
       }
     } catch (err) {
+      if (resetTxns) setMovementsFailed(true);
       logger.error('Wallet fetch error', { error: String(err) });
     }
   }, [userId]);
@@ -402,7 +425,7 @@ function WebWalletScreen() {
           <View className="rounded-2xl p-5 mb-6" style={{ background: 'linear-gradient(135deg, #FF4D00, #FF8A5C)' } as any}>
             <View className="flex-row items-center gap-2.5 mb-3">
               <Image source={tricoinLogo} style={{ width: 40, height: 40 }} resizeMode="contain" />
-              <Text variant="h4" className="font-semibold" style={{ color: '#fff' }}>{t('wallet.title', { defaultValue: 'Créditos TriciGo' })}</Text>
+              <Text variant="h4" className="font-semibold" style={{ color: '#fff' }}>{t('wallet.title', { defaultValue: 'TriciCoin' })}</Text>
             </View>
             <Text variant="caption" className="mb-1" style={{ color: 'rgba(255,255,255,0.7)' }}>
               {t('wallet.available_balance', { defaultValue: 'Saldo disponible' })}
@@ -471,12 +494,14 @@ function WebWalletScreen() {
               <SkeletonListItem />
               <SkeletonListItem />
             </View>
+          ) : movementsFailed && transactions.length === 0 ? (
+            <EmptyState
+              icon="cloud-offline-outline"
+              title={t('wallet.movements_load_failed')}
+              description={t('wallet.movements_load_failed_desc')}
+              action={{ label: t('retry'), onPress: () => { void fetchData(); } }}
+            />
           ) : filteredTransactions.length === 0 ? (
-            /* UX: split truly-empty from filter-empty. A first-time user
-               (all transactions = 0, filter = 'all') gets a push-to-home
-               CTA so "your wallet is empty" doesn't feel like a dead end.
-               A filter-empty (e.g., filtered to "Recargas" but never
-               recharged) gets a one-click clear. */
             activeFilter !== 'all' ? (
               <EmptyState
                 icon="filter-outline"
@@ -490,11 +515,11 @@ function WebWalletScreen() {
             ) : (
               <EmptyState
                 icon="receipt-outline"
-                title={t('wallet.no_transactions', { defaultValue: 'Sin transacciones' })}
-                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Pide un viaje para ver tus movimientos aquí.' })}
+                title={t('wallet.no_transactions', { defaultValue: 'No hay movimientos aún' })}
+                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Aquí verás tus recargas, regalos y pagos con TriciCoin. Los viajes en efectivo se ven en Mis viajes.' })}
                 action={{
-                  label: t('wallet.request_ride_cta', { defaultValue: 'Pide tu primer viaje' }),
-                  onPress: () => router.push('/(tabs)'),
+                  label: t('wallet.ride_history'),
+                  onPress: () => router.push('/(tabs)/rides'),
                 }}
               />
             )
@@ -520,9 +545,19 @@ function WebWalletScreen() {
                   ? receiptByPiId.get(tx.reference_id)
                   : null;
                 const canDownload = !!receipt?.pdf_storage_path;
+                const ride = linkedRides?.get(walletRideId(tx) ?? '');
+                const paymentLabel = ridePaymentLabel(tx, signedAmount, ride, t);
+                const description = paymentLabel ?? tx.description;
+                const Row = ride ? Pressable : View;
                 return (
                   <View key={tx.id} className="py-3 border-b border-neutral-100 dark:border-neutral-800">
-                    <View className="flex-row items-center">
+                    <Row
+                      className="flex-row items-center"
+                      {...(ride && {
+                        accessibilityRole: 'link' as const,
+                        onPress: () => router.push(`/ride/${ride.id}`),
+                      })}
+                    >
                       <View
                         style={{
                           width: 8, height: 8, borderRadius: 4, marginRight: 10,
@@ -533,8 +568,8 @@ function WebWalletScreen() {
                         <Text variant="bodySmall" numberOfLines={1}>
                           {getTransactionLabel(view, t)}
                         </Text>
-                        {tx.description ? (
-                          <Text variant="caption" color="tertiary" numberOfLines={1}>{tx.description}</Text>
+                        {description ? (
+                          <Text variant="caption" color="tertiary" numberOfLines={paymentLabel ? undefined : 1}>{description}</Text>
                         ) : null}
                         <Text variant="caption" color="tertiary">{getRelativeDay(tx.created_at, t('today'), t('yesterday'))}</Text>
                       </View>
@@ -559,7 +594,8 @@ function WebWalletScreen() {
                           )
                         )}
                       </View>
-                    </View>
+                      {ride && <Ionicons name="chevron-forward" size={16} color={colors.neutral[500]} />}
+                    </Row>
                     {canDownload && receipt && (
                       <Pressable
                         onPress={() => openReceipt(receipt.pdf_storage_path!, receipt.receipt_no)}
@@ -604,7 +640,7 @@ function WebWalletScreen() {
               {t('wallet.recharge_title', { defaultValue: 'Comprar TriciCoin' })}
             </Text>
             <Text variant="caption" color="tertiary" className="mb-4">
-              {t('wallet.recharge_coming_soon', { defaultValue: 'Próximamente: recarga con tarjeta' })}
+              {t('wallet.recharge_coming_soon', { defaultValue: 'Próximamente' })}
             </Text>
             <Button
               title={t('wallet.recharge', { defaultValue: 'Recargar' })}
@@ -617,10 +653,16 @@ function WebWalletScreen() {
               title={t('wallet.gift', { defaultValue: 'Regalar' })}
               size="lg"
               fullWidth
+              disabled={noGiftBalance}
               onPress={() => router.push('/wallet/gift')}
               variant="primary"
               className="mt-3"
             />
+            {noGiftBalance && (
+              <Text variant="bodySmall" color="secondary" className="mt-2">
+                {t('wallet.gift_requires_balance', { defaultValue: 'Recarga TriciCoin para regalar.' })}
+              </Text>
+            )}
           </View>
 
         </View>
@@ -690,11 +732,13 @@ function NativeWalletScreen() {
   }>(NO_BALANCE);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<TransactionWithAmount[]>([]);
+  const linkedRides = useWalletRideLinks(userId && accountId ? `${userId}:${accountId}` : null, transactions, walletService.getTransactionRides);
   const [loading, setLoading] = useState(true);
   // TG-150: what could be read. A read that failed is not a balance of 0 nor an
   // empty history: the balance is the last one read on this phone (`cached`) or
   // "—" (`unknown`), and the history says it could not be loaded.
   const [balanceKind, setBalanceKind] = useState<'unknown' | 'cached' | 'live'>('unknown');
+  const noGiftBalance = balanceKind !== 'unknown' && balance.available <= 0;
   const [movementsRead, setMovementsRead] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -975,9 +1019,14 @@ function NativeWalletScreen() {
       // Pagination and replacements share the successful-response order. A
       // pending focus read of fewer pages cannot remove this completed page.
       if (generation !== queryGenerationRef.current || seq <= appliedSeqRef.current.movements) return;
+      // It goes in only right after the page before it: a pull-to-refresh that landed meanwhile
+      // cut the list back to the first one, and the pages in between would be missing.
+      if (pageRef.current !== nextPage - 1) return;
       appliedSeqRef.current.movements = seq;
       const typed = txns as TransactionWithAmount[];
-      setTransactions((prev) => [...prev, ...typed]);
+      // A movement that lands on top between two pages shifts the next one: keep the
+      // first copy (hasMore below counts the page as it came).
+      setTransactions((prev) => appendNewById(prev, typed));
       pageRef.current = nextPage;
       setPage(nextPage);
       setHasMore(typed.length >= PAGE_SIZE);
@@ -1110,6 +1159,10 @@ function NativeWalletScreen() {
                 (r) => r.payment_intent_id === result.intentId && r.pdf_storage_path,
               );
               if (found?.pdf_storage_path) {
+                // Newer than any read of the receipts still in flight: a
+                // refresh on focus that read them before the PDF existed must
+                // not answer over this and hide "Comprobante".
+                appliedSeqRef.current.receipts = ++fetchSeqRef.current;
                 setReceiptByPiId((prev) => {
                   const next = new Map(prev);
                   next.set(found.payment_intent_id, {
@@ -1162,7 +1215,13 @@ function NativeWalletScreen() {
       }
     } catch (err) {
       logger.error('netopia_recharge_failed', { error: String(err) });
-      Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      // A card paid from Cuba: the function's own text is English, and a toast shows one line,
+      // so the reason and where a relative can pay go in a dialog.
+      if (isCardRegionRefusal(err)) {
+        Alert.alert(t('wallet.recharge_failed'), t('wallet.recharge_error_region'));
+      } else {
+        Toast.show({ type: 'error', text1: getErrorMessage(err) });
+      }
     } finally {
       setPreparingPayment(false);
       setRechargeSubmitting(false);
@@ -1262,6 +1321,9 @@ function NativeWalletScreen() {
       : null;
     const canDownload = !!receipt?.pdf_storage_path;
     const txColor = isCredit ? (isDark ? '#4ADE80' : '#16A34A') : (isDark ? '#F87171' : '#DC2626');
+    const ride = linkedRides?.get(walletRideId(item) ?? '');
+    const paymentLabel = ridePaymentLabel(item, signedAmount, ride, t);
+    const Row = ride ? Pressable : View;
     return (
       <AnimatedCard delay={Math.min(index * 60, 300)}>
         {/* Elevated transaction card (driver parity): icon-box by type, amount
@@ -1273,9 +1335,15 @@ function NativeWalletScreen() {
             borderRadius: 14,
             ...CARD_SHADOW,
           }}
-          accessible={true}
+          accessible={!ride}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}>
+          <Row
+            style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 }}
+            {...(ride && {
+              accessibilityRole: 'link' as const,
+              onPress: () => router.push(`/ride/${ride.id}`),
+            })}
+          >
             <View
               style={{
                 width: 40,
@@ -1291,10 +1359,10 @@ function NativeWalletScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text
-                numberOfLines={1}
+                numberOfLines={paymentLabel ? undefined : 1}
                 style={{ color: tokens.ink.primary, fontWeight: '600', fontSize: 14 }}
               >
-                {transactionTitle(item, getTransactionLabel(view, t))}
+                {paymentLabel ?? transactionTitle(item, getTransactionLabel(view, t))}
               </Text>
               <Text style={{ color: tokens.ink.secondary, fontSize: 12, marginTop: 2 }}>
                 {getRelativeDay(item.created_at, t('today'), t('yesterday'))}
@@ -1317,7 +1385,8 @@ function NativeWalletScreen() {
                 )
               )}
             </View>
-          </View>
+            {ride && <Ionicons name="chevron-forward" size={16} color={tokens.ink.secondary} />}
+          </Row>
           {canDownload && receipt && (
             <Pressable
               onPress={() => openReceiptNative(receipt.pdf_storage_path!, receipt.receipt_no)}
@@ -1430,7 +1499,7 @@ function NativeWalletScreen() {
           <View className="flex-row items-center gap-2">
             <Image source={tricoinLogo} style={{ width: 26, height: 26 }} resizeMode="contain" />
             <Text style={{ color: tokens.ink.primary, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 }}>
-              {t('wallet.title', { defaultValue: 'Créditos TriciGo' })}
+              {t('wallet.title', { defaultValue: 'TriciCoin' })}
             </Text>
           </View>
         </View>
@@ -1585,9 +1654,11 @@ function NativeWalletScreen() {
 
                   <Pressable
                     onPress={() => router.push('/wallet/gift')}
+                    disabled={noGiftBalance}
                     accessibilityRole="button"
+                    accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={{ width: quickActionHalf }}
+                    style={{ width: quickActionHalf, opacity: noGiftBalance ? 0.45 : 1 }}
                     android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
                   >
                     {({ pressed }) => (
@@ -1613,6 +1684,11 @@ function NativeWalletScreen() {
                     )}
                   </Pressable>
                 </View>
+                {noGiftBalance && (
+                  <Text variant="bodySmall" style={{ color: tokens.ink.secondary, marginTop: 8 }}>
+                    {t('wallet.gift_requires_balance', { defaultValue: 'Recarga TriciCoin para regalar.' })}
+                  </Text>
+                )}
               </View>
 
               {/* BUG-280 — "Este mes" now hides when there are no rides this month
@@ -1625,7 +1701,7 @@ function NativeWalletScreen() {
                     variant="captionMono"
                     style={{ color: tokens.ink.subtle, marginBottom: 8 }}
                   >
-                    {t('wallet.this_month', { defaultValue: 'ESTE MES' })}
+                    {t('wallet.this_month', { defaultValue: 'Este mes' })}
                   </Text>
                   <View className="flex-row gap-3">
                     {[
@@ -1759,11 +1835,7 @@ function NativeWalletScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand.orange} />
           }
           ListEmptyComponent={
-            /* UX: native gets the same split as web plus access to the
-               recharge bottom sheet (web can't charge cards directly).
-               Filter-empty → "Mostrar todos"; truly-empty → "Recargar
-               saldo" as the primary because funding the wallet is the
-               natural first step on day 1. */
+            // Only a genuinely empty history explains where cash rides appear.
             activeFilter !== 'all' ? (
               <EmptyState
                 icon="filter-outline"
@@ -1785,10 +1857,10 @@ function NativeWalletScreen() {
               <EmptyState
                 icon="wallet-outline"
                 title={t('wallet.no_transactions')}
-                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Compra TriciCoin o pide un viaje para ver movimientos aquí.' })}
+                description={t('wallet.no_transactions_first_desc', { defaultValue: 'Aquí verás tus recargas, regalos y pagos con TriciCoin. Los viajes en efectivo se ven en Mis viajes.' })}
                 action={{
-                  label: t('wallet.recharge_cta', { defaultValue: 'Recargar saldo' }),
-                  onPress: () => { triggerHaptic('light'); setRechargeSheetVisible(true); },
+                  label: t('wallet.ride_history'),
+                  onPress: () => router.push('/(tabs)/rides'),
                 }}
               />
             )
@@ -1888,6 +1960,21 @@ function NativeWalletScreen() {
                 defaultValue: 'Pagas con tarjeta de forma segura sin salir de la app.',
               })}
             </Text>
+            {/* The payment functions refuse a card paid from Cuba (cf-ipcountry): say so before
+                "Pagar con tarjeta", not after it. */}
+            <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309', marginTop: 6 }}>
+              {t('wallet.recharge_cuba_notice')}
+            </Text>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => { void Linking.openURL('https://tricigo.com/recargar'); }}
+              hitSlop={8}
+              style={{ marginTop: 4, alignSelf: 'flex-start' }}
+            >
+              <Text variant="caption" style={{ color: isDark ? '#fbbf24' : '#b45309', fontWeight: '700', textDecorationLine: 'underline' }}>
+                {t('wallet.recharge_cuba_link')}
+              </Text>
+            </Pressable>
           </View>
           {/* Apple Guideline 3.1.1 defense: explicit disclaimer that wallet
               credit redeems only for physical transportation services. This

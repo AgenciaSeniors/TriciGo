@@ -7,6 +7,7 @@ export * from './geo';
 // Pure turn-by-turn helpers (spoken instructions + maneuver arc-length),
 // extracted from the driver hook so they're unit-testable without React Native.
 export * from './navigation';
+export * from './tripLeg';
 export * from './fareCalculator';
 export * from './farePresentation';
 export * from './ledger';
@@ -47,6 +48,7 @@ export type { MinimalSentryEvent, MinimalSentryHint } from './sentryNoise';
 // No URL fragment reaches Sentry: the web gets the login session and the digest opt-out token there.
 export { scrubUrlSecrets, stripUrlSecrets } from './sentryPrivacy';
 export { isNetworkError } from './networkError';
+export { isUnreadablePickedPhoto, pickErrorCode } from './photoPicker';
 export { walletCoversFare, WALLET_FARE_MARGIN } from './walletCoverage';
 export { useDebouncePress } from './useDebouncePress';
 // BUG-marker-position-lag: smooth coordinate interpolation for Uber-style
@@ -76,7 +78,8 @@ export type {
   RouteEvent,
   TripLifecycleEvent,
 } from './mapLogger';
-export { generateHistoryCSV, generateWalletCSV } from './historyExport';
+export { generateHistoryCSV, generateWalletCSV, rideHistoryStatus, type RideHistoryStatus } from './historyExport';
+export { appendNewById } from './listPaging';
 export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
@@ -112,6 +115,9 @@ export {
 export type { ScorableResult } from './addressSearch';
 export { joinAddressParts } from './addressParts';
 export { addressLostItsStreet, cleanAddress, isCubanPlaceName, shownAddress, shownName } from './addressPlaces';
+export { categoryQueryCategories, filterCategoryQueryResults } from './categoryQuery';
+export { isSamePlace, withoutPlacesShown, SAME_PLACE_MAX_DISTANCE_M } from './samePlace';
+export type { PlaceLike } from './samePlace';
 export { completeAddress, ownName, pickedLabel } from './pickedAddress';
 export type { PickedPlace } from './pickedAddress';
 export {
@@ -141,9 +147,10 @@ export type { AnnouncementCtaAction, AnnouncementCtaTarget } from './announcemen
 export { translateNetopiaError } from './netopia-errors';
 export { deliveryVehicleToSlug, isCargoRide, isPackageCompatible, deliveryVehicleOptions, DELIVERY_VEHICLE_TYPES, PACKAGE_CATEGORY_LABELS, INCOMPATIBILITY_REASON_LABELS } from './delivery';
 export type { PackageSpecs, VehicleCargoCapabilities, CompatibilityResult, DeliveryVehicleOption } from './delivery';
-export { isValidContactPhone, normalizeContactPhone } from './contactPhone';
+export { hasOwnCountryCode, isValidContactPhone, normalizeContactPhone, withoutCubanCode } from './contactPhone';
 export { isValidRecipientPhone, normalizeRecipientPhone, deliveryFormProblems, deliveryAmount, deliveryDetailsErrorText, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS } from './deliveryForm';
 export type { DeliveryFormFields, DeliveryFormField, DeliveryFormProblem, DeliveryDetailsTextField } from './deliveryForm';
+export { CORPORATE_RIDE_KINDS, corporateAllowedKinds, corporateRideKind, corporateAllowsRide } from './corporatePolicy';
 export { logger, setLogContext, clearLogContext } from './logger';
 // Crash-proof star-rating formatter (rating_avg can be null for new accounts).
 export { formatRating } from './rating';
@@ -239,6 +246,8 @@ export {
   requesterShareTrc,
   canInviteToSplit,
   completedSplitBreakdown,
+  settledSplitFare,
+  requesterOwnPayment,
 } from './fareSplit';
 export type {
   CompletedSplitStatus,
@@ -293,7 +302,7 @@ export { shortAddress, riderAssistMessage, activeDriverAssistMessage } from './a
 export type { AssistWhatsAppMessage } from './assistWhatsApp';
 export * from './motoDeportiva';
 export { rideEtaPhase, pickRideEtaMinutes, polylineLengthM, estimateTripProgress } from './rideProgress';
-export { sameStops, routeVisitsStops, pickTripRoute } from './rideProgress';
+export { sameStops, routeVisitsStops, pickTripRoute, tripLeftGuessM } from './rideProgress';
 export type { RideEtaPhase, PhasedEta, TripProgressInput, TripProgressEstimate, TripProgressSource, TripRoute } from './rideProgress';
 export * from './cancellationReason';
 export { cancelPenaltyNotice } from './cancelPenaltyNotice';
@@ -307,3 +316,8 @@ export { shouldAskForStoreReview, STORE_REVIEW_MIN_DAYS } from './storeReview';
 export type { StoreReviewInput } from './storeReview';
 export { devicePlatformLabel } from './devicePlatform';
 export { DRIVER_SIGNAL_MAX_AGE_MS, hasRecentSignal } from './driverSignal';
+export * from './rideDetailRoute';
+
+export { SEARCH_CATEGORIES } from './searchCategories';
+
+export { mapOsmCategoryToTricigo } from './osmCategory';

@@ -286,3 +286,21 @@ describe('what the map paints as travelled (review R2)', () => {
     expect(latest.progressPercent).toBe(100);
   }, 15_000);
 });
+
+// TG-87: the Directions distance includes the stop even if no polyline loaded.
+describe('distance from Directions', { timeout: 30_000 }, () => {
+  it('keeps the routed 5.5 km instead of a direct position guess', async () => {
+    store.inputs = { ...store.inputs, totalDistanceM: 5500, pendingStops: [STOP], routedDistanceRemainingM: 5500 };
+    await renderScreen(Probe);
+    expect(latest.distanceRemainingKm).toBe('5.5');
+    expect(latest.progressPercent).toBe(0);
+    expect(latest.routeTravelledFraction).toBeNull();
+
+    await set({ routedDistanceRemainingM: 2750 });
+    expect(latest.distanceRemainingKm).toBe('2.8');
+    expect(latest.progressPercent).toBe(50);
+    await set({ rideStatus: 'arrived_at_destination' });
+    expect(latest.distanceRemainingKm).toBe('0.0');
+    expect(latest.progressPercent).toBe(100);
+  });
+});

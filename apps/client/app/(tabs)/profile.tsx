@@ -9,14 +9,13 @@ import { Avatar } from '@tricigo/ui/Avatar';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { authService, useFeatureFlag } from '@tricigo/api';
-import { realEmail, triggerHaptic } from '@tricigo/utils';
+import { formatPhoneForDisplay, realEmail, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import { EmailConfirmRow } from '@/components/EmailConfirmRow';
 import { router } from 'expo-router';
-import type { UserLevel } from '@tricigo/types';
-import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { Platform } from 'react-native';
@@ -25,28 +24,15 @@ import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useTokens } from '@/hooks/useTokens';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { ProfileRow } from '@/components/profile/ProfileRow';
+import { TierBadge } from '@/components/profile/TierBadge';
 import { LinearGradient } from 'expo-linear-gradient';
-
-// Loyalty tier badge styling per level (bronce -> diamante). Color is paired with
-// an icon so the tier is never conveyed by color alone (a11y). Kept intentionally
-// light; richer visuals (progress to next tier) can be layered later.
-const TIER_BADGE: Record<
-  UserLevel,
-  { variant: React.ComponentProps<typeof StatusBadge>['variant']; icon: React.ComponentProps<typeof Ionicons>['name'] }
-> = {
-  bronce: { variant: 'warning', icon: 'medal-outline' },
-  plata: { variant: 'neutral', icon: 'medal-outline' },
-  oro: { variant: 'warning', icon: 'medal' },
-  platino: { variant: 'info', icon: 'trophy' },
-  diamante: { variant: 'success', icon: 'diamond' },
-};
 
 // Appearance options. `system` follows the phone (Appearance), and is listed
 // first: it is the one a rider who changed it by mistake wants back.
-const THEME_OPTIONS: { mode: ThemeMode; labelKey: string; fallback: string }[] = [
-  { mode: 'system', labelKey: 'profile.theme_auto', fallback: 'Automático' },
-  { mode: 'light', labelKey: 'profile.theme_light', fallback: 'Claro' },
-  { mode: 'dark', labelKey: 'profile.theme_dark', fallback: 'Oscuro' },
+const THEME_OPTIONS: { mode: ThemeMode; labelKey: string; defaultLabel: string }[] = [
+  { mode: 'system', labelKey: 'profile.theme_auto', defaultLabel: 'Automático' },
+  { mode: 'light', labelKey: 'profile.theme_light', defaultLabel: 'Claro' },
+  { mode: 'dark', labelKey: 'profile.theme_dark', defaultLabel: 'Oscuro' },
 ];
 
 // Web profile: uses real user data from auth store
@@ -59,16 +45,20 @@ function WebProfileScreen() {
   const doLogout = async () => {
     setLoggingOut(true);
     try {
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOut();
       await AsyncStorage.multiRemove([
-        '@tricigo/notifications_enabled', '@tricigo/sms_enabled',
+        '@tricigo/sms_enabled',
         '@tricigo/notification_pref_ride_updates', '@tricigo/notification_pref_promotions',
         '@tricigo/notification_pref_chat', '@tricigo/notification_pref_payment',
         '@tricigo/notification_permission_shown', '@tricigo/recent_addresses',
         '@tricigo/prediction_cache',
       ]).catch(() => {});
       reset();
-    } catch { setLoggingOut(false); }
+    } catch {
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
+      setLoggingOut(false);
+    }
   };
 
   // Ask first, like the driver app (TG-74). RN's Alert is a no-op on web.
@@ -99,7 +89,7 @@ function WebProfileScreen() {
     {
       title: t('profile.section_business', { defaultValue: 'Negocios' }),
       items: [
-        { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Cuentas corporativas' }), href: '/profile/corporate', iconBg: 'neutral' as const },
+        { icon: 'business-outline' as const, label: t('profile.corporate', { defaultValue: 'Corporativo' }), href: '/profile/corporate', iconBg: 'neutral' as const },
       ],
     },
     {
@@ -137,7 +127,7 @@ function WebProfileScreen() {
           </View>
           <View className="flex-1">
             <Text variant="h4">{user?.full_name ?? t('no_name', { defaultValue: 'Sin nombre' })}</Text>
-            <Text variant="caption" color="secondary">{realEmail(user?.email) ?? user?.phone ?? ''}</Text>
+            <Text variant="caption" color="secondary">{realEmail(user?.email) ?? formatPhoneForDisplay(user?.phone)}</Text>
           </View>
         </Card>
 
@@ -260,10 +250,10 @@ function NativeProfileScreen() {
   const doLogout = async () => {
     setLoggingOut(true);
     try {
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOut();
       // Clear sensitive data from AsyncStorage
       const keysToRemove = [
-        '@tricigo/notifications_enabled',
         '@tricigo/sms_enabled',
         '@tricigo/notification_pref_ride_updates',
         '@tricigo/notification_pref_promotions',
@@ -277,6 +267,7 @@ function NativeProfileScreen() {
       reset();
       // Auth guard handles redirect
     } catch {
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
       setLoggingOut(false);
     }
   };
@@ -407,10 +398,10 @@ function NativeProfileScreen() {
                       style={{ color: tokens.ink.primary, fontFamily: 'Montserrat_700Bold', fontSize: 20, letterSpacing: -0.4 }}
                       numberOfLines={2}
                     >
-                      {user?.full_name ?? 'Usuario'}
+                      {user?.full_name ?? t('profile.name_missing', { defaultValue: 'Usuario' })}
                     </Text>
                     <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                      {user?.phone ?? '+53 5XXXXXXX o 6XXXXXXX'}
+                      {formatPhoneForDisplay(user?.phone) || t('profile.phone_missing_hint', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                     </Text>
                     {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                       <EmailConfirmRow
@@ -424,11 +415,7 @@ function NativeProfileScreen() {
                     {/* Tier badge sits below (own row, hugs content) — driver parity. */}
                     {user?.level && (
                       <View style={{ alignSelf: 'flex-start', marginTop: 8 }}>
-                        <StatusBadge
-                          label={t(`profile.level_${user.level}`)}
-                          variant={(TIER_BADGE[user.level] ?? TIER_BADGE.bronce).variant}
-                          icon={(TIER_BADGE[user.level] ?? TIER_BADGE.bronce).icon}
-                        />
+                        <TierBadge level={user.level} label={t(`profile.level_${user.level}`)} isDark={isDark} />
                       </View>
                     )}
                   </View>
@@ -482,7 +469,7 @@ function NativeProfileScreen() {
               >
                 {THEME_OPTIONS.map((option) => {
                   const selected = themeMode === option.mode;
-                  const label = t(option.labelKey, { defaultValue: option.fallback });
+                  const label = t(option.labelKey, { defaultValue: option.defaultLabel });
                   return (
                     <Pressable
                       key={option.mode}

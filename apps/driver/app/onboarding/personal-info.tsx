@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
-import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { Screen } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
@@ -24,7 +24,7 @@ import { inviteCodeErrorMessage } from '@/utils/inviteCode';
 import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail } from '@tricigo/utils';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
-import { OnboardingSwitch } from '@/components/onboarding/OnboardingSwitch';
+import { Switch } from '@tricigo/ui/Switch';
 
 /** The form fields top to bottom, for TG-72's "go to the first error". */
 const FIELD_ORDER = ['fullName', 'phone', 'email', 'identityNumber', 'province', 'municipality', 'address'] as const;
@@ -38,7 +38,7 @@ function displayPhone(phone: string): string {
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
@@ -256,7 +256,7 @@ export default function PersonalInfoScreen() {
     } catch (err) {
       Toast.show({
         type: 'error',
-        text1: tc('error', { defaultValue: 'Ocurrió un error' }),
+        text1: tc('error', { defaultValue: 'Ha ocurrido un error' }),
         text2: inviteCodeErrorMessage(
           err,
           tc('profile.invite_code_invalid', { defaultValue: 'Ese código no existe. Revísalo o deja el campo vacío.' }),
@@ -475,14 +475,18 @@ export default function PersonalInfoScreen() {
   };
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
+    <Screen edges={['left', 'right']} bg="dark" statusBarStyle="light-content" padded={false}>
+      {/* On iOS the ScrollView below handles the keyboard: it measures the keyboard in
+          window coordinates and scrolls the focused field into view. KeyboardAvoidingView
+          measures from its parent and misses the stack header, which left fields under the keyboard. */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? undefined : 'height'}
         className="flex-1"
       >
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom }}
+          automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -609,7 +613,7 @@ export default function PersonalInfoScreen() {
                         <View className="flex-1">
                           <Input
                             ref={inputRef('phone')}
-                            placeholder="5XXXXXXX o 6XXXXXXX"
+                            placeholder={t('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
                             accessibilityLabel={t('onboarding.phone')}
                             keyboardType="phone-pad"
                             maxLength={8}
@@ -653,7 +657,7 @@ export default function PersonalInfoScreen() {
                   // every locale. Concatenating an extra
                   // t('common.optional_suffix') produced "Correo (opcional) (opcional)".
                   label={t('onboarding.email')}
-                  placeholder="email@ejemplo.com"
+                  placeholder={t('onboarding.email_placeholder', { defaultValue: 'email@ejemplo.com' })}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   value={email}
@@ -789,7 +793,7 @@ export default function PersonalInfoScreen() {
                       })}
                     </Text>
                   </View>
-                  <OnboardingSwitch
+                  <Switch
                     value={hasCriminalRecord}
                     onValueChange={setHasCriminalRecord}
                     accessibilityLabel={t('onboarding.criminal_record')}
@@ -873,6 +877,7 @@ export default function PersonalInfoScreen() {
                 onPress={handleNext}
                 loading={sendingCode}
                 disabled={sendingCode}
+                forceDark
                 className="mt-2 mb-8"
               />
             </AnimatedCard>
@@ -958,6 +963,7 @@ export default function PersonalInfoScreen() {
               onPress={handleVerifyOtp}
               loading={otpLoading}
               disabled={otpCode.length !== 6 || otpLoading}
+              forceDark
               fullWidth
               size="lg"
               className="mt-1"

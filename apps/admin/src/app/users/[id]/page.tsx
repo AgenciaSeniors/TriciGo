@@ -20,6 +20,8 @@ import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
 import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
+import { Ban, Trash2 } from 'lucide-react';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
 import { DeletePendingAccountModal } from '@/components/ui/DeletePendingAccountModal';
 
@@ -234,6 +236,7 @@ function AdminUserDetailPage() {
   const { user, totalSpentCup, wallet, driverWallet, transfers, penalties } = detail;
   const blockedBy = lastDecision(history.entries, 'block_user');
   const currentLevel = (user.level ?? 'bronce') as UserLevel;
+  const canBlock = can('users.block') && (!isPanelRole(user.role) || isSuperAdmin);
 
   return (
     <div className="max-w-4xl">
@@ -266,7 +269,7 @@ function AdminUserDetailPage() {
             </span>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           {can('money.act') && (
             <button
               onClick={() => setWalletModalOpen(true)}
@@ -275,32 +278,28 @@ function AdminUserDetailPage() {
               {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
             </button>
           )}
-          {/* Passengers and drivers; a team account needs a super admin (00673, as the server checks). */}
-          {can('users.block') && (!isPanelRole(user.role) || isSuperAdmin) && (
-            user.is_active ? (
-              <button
-                onClick={openBlockModal}
-                className="px-4 py-2 rounded-lg text-sm font-medium bg-red-500 text-white hover:bg-red-600 transition-colors"
-              >
-                {t('users.block_user')}
-              </button>
-            ) : (
-              <button
-                onClick={openBlockModal}
-                className="px-4 py-2 rounded-lg text-sm font-medium bg-green-700 text-white hover:bg-green-800 transition-colors"
-              >
-                {t('users.unblock_user')}
-              </button>
-            )
-          )}
-          {can('accounts.delete_pending') && !isPanelRole(user.role) && (
+          {/* Passengers and drivers; a team account needs a super admin (00673, as the server checks).
+              Unblocking destroys nothing, so it stays visible; blocking and deleting live in their
+              own menu, apart from the wallet button (TG-140). */}
+          {canBlock && !user.is_active && (
             <button
-              onClick={() => setDeleteModalOpen(true)}
-              className="px-4 py-2 rounded-lg text-sm font-medium border border-red-500 text-red-700 dark:text-red-600 hover:bg-red-50 transition-colors"
+              onClick={openBlockModal}
+              className="px-4 py-2 rounded-lg text-sm font-medium bg-green-700 text-white hover:bg-green-800 transition-colors"
             >
-              {t('users.delete_account_btn')}
+              {t('users.unblock_user')}
             </button>
           )}
+          <ActionsMenu
+            label={t('common.more_actions')}
+            items={[
+              ...(canBlock && user.is_active
+                ? [{ key: 'block', label: t('users.block_user'), icon: <Ban size={14} />, tone: 'danger' as const, onSelect: openBlockModal }]
+                : []),
+              ...(can('accounts.delete_pending') && !isPanelRole(user.role)
+                ? [{ key: 'delete', label: t('users.delete_account_btn'), icon: <Trash2 size={14} />, tone: 'danger' as const, onSelect: () => setDeleteModalOpen(true) }]
+                : []),
+            ]}
+          />
         </div>
       </div>
 

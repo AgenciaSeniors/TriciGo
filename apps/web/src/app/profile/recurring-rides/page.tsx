@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getSupabaseClient, recurringRideService, useFeatureFlag } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { RecurringRide, ServiceTypeSlug, PaymentMethod } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -261,7 +261,7 @@ export default function RecurringRidesPage() {
             <WebEmptyState
               icon="🔁"
               title={t('web.recurring_empty', { defaultValue: 'No tienes viajes recurrentes' })}
-              description={t('web.recurring_empty_desc', { defaultValue: 'Crea uno para automatizar tu trayecto al trabajo, la escuela o donde quieras.' })}
+              description={t('web.recurring_empty_desc', { defaultValue: 'Configura viajes que se repiten para ahorrar tiempo.' })}
               action={{ label: t('web.recurring_create', { defaultValue: 'Crear viaje recurrente' }), onClick: openCreate }}
             />
           ) : (
@@ -318,7 +318,7 @@ export default function RecurringRidesPage() {
                     {' · '}
                     {paymentLabel(ride.payment_method)}
                     {ride.next_occurrence_at && (
-                      <> · {t('web.recurring_next', { defaultValue: 'Próximo:' })} {formatProfileDate(ride.next_occurrence_at, i18n.language, {
+                      <> · {t('web.recurring_next', { defaultValue: 'Próximo' })} {formatProfileDate(ride.next_occurrence_at, i18n.language, {
                         weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
                       })}</>
                     )}
@@ -336,8 +336,8 @@ export default function RecurringRidesPage() {
                       }}
                     >
                       {ride.status === 'active'
-                        ? t('web.recurring_pause', { defaultValue: '⏸ Pausar' })
-                        : t('web.recurring_resume', { defaultValue: '▶ Reanudar' })}
+                        ? t('web.recurring_pause', { defaultValue: 'Pausar' })
+                        : t('web.recurring_resume', { defaultValue: 'Reanudar' })}
                     </button>
                     <button
                       onClick={() => openEdit(ride)}

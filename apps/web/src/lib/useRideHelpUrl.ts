@@ -1,7 +1,7 @@
 'use client';
 
 import { useSupportPhones } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { rideShortCode, supportHelpPhone, waMeLink } from '@tricigo/utils';
 import { useSupportPhone } from '@/lib/useSupportPhone';
 

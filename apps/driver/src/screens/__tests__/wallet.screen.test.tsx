@@ -9,7 +9,8 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { screenText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getByText, screenText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { i18n } from '@tricigo/i18n';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -56,6 +57,19 @@ beforeEach(async () => {
 });
 
 describe('driver Credit tab: the dollar line under the balance', () => {
+  it.each([
+    ['es', 'Entró', 'Salió'],
+    ['en', 'In', 'Out'],
+    ['pt', 'Entrou', 'Saiu'],
+  ])('%s labels all credits and debits without calling them earnings', async (language, incoming, outgoing) => {
+    await i18n.changeLanguage(language);
+    wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+    await renderScreen(WalletScreen);
+
+    await waitFor(() => expect(getByText(incoming).parentElement!.textContent).toContain('6,446 CUP'), 2000);
+    expect(getByText(outgoing).parentElement!.textContent).toContain('1,075 CUP');
+  });
+
   it('part of the balance anchored: the whole balance in dollars, and the protected part apart', async () => {
     wallet({ anchorUsdCents: '148.0000', unbackedCup: 3925 });
     await renderScreen(WalletScreen);

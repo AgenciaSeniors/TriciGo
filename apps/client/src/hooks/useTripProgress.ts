@@ -1,9 +1,6 @@
 import { useEffect, useRef, useMemo, useState } from 'react';
-import { projectPointOnPolyline, formatArrivalTime } from '@tricigo/utils';
+import { estimateTripProgress, formatArrivalTime } from '@tricigo/utils';
 import type { GeoPoint } from '@tricigo/utils';
-// projectPointOnPolyline is no longer used here (estimateTripProgress projects);
-// the line above stays as it was so the open R9-04 change to these imports merges.
-import { estimateTripProgress } from '@tricigo/utils';
 
 interface UseTripProgressParams {
   driverLocation: GeoPoint | null;
@@ -32,6 +29,8 @@ interface UseTripProgressParams {
    * a route goes through them.
    */
   pendingStops?: GeoPoint[] | null;
+  /** Distance from a current Directions response through the pending stops. */
+  routedDistanceRemainingM?: number | null;
 }
 
 interface TripProgressResult {
@@ -132,13 +131,14 @@ export function useTripProgress({
   rideStatus,
   dropoffLocation = null,
   pendingStops = null,
+  routedDistanceRemainingM = null,
 }: UseTripProgressParams): TripProgressResult {
   const isActive = rideStatus === 'in_progress' || rideStatus === 'arrived_at_destination';
   const arrived = rideStatus === 'arrived_at_destination';
 
   // Every position counts: the old 5 s throttle had no trailing call, so the
   // last position of a burst was never measured.
-  const estimate = useMemo(
+  const positionEstimate = useMemo(
     () => (rideStatus === 'in_progress'
       ? estimateTripProgress({
           driver: driverLocation,
@@ -151,6 +151,21 @@ export function useTripProgress({
       : null),
     [rideStatus, driverLocation, routeCoordinates, routeStops, totalDistanceM, dropoffLocation, pendingStops],
   );
+  // Directions already measured the detour. Keep the map's travelled share
+  // from the polyline, but do not replace these meters with a direct guess.
+  const estimate = useMemo(() => {
+    if (rideStatus !== 'in_progress' || routedDistanceRemainingM == null || !Number.isFinite(routedDistanceRemainingM) || routedDistanceRemainingM < 0) return positionEstimate;
+    return {
+      ...positionEstimate,
+      remainingM: routedDistanceRemainingM,
+      fraction: totalDistanceM != null && totalDistanceM > 0
+        ? Math.min(1, Math.max(0, 1 - routedDistanceRemainingM / totalDistanceM))
+        : null,
+      measuredOn: 'route' as const,
+      routeFraction: positionEstimate?.routeFraction ?? null,
+      routeLengthM: positionEstimate?.routeLengthM ?? null,
+    };
+  }, [positionEstimate, routedDistanceRemainingM, totalDistanceM, rideStatus]);
   const trip = tripKey(totalDistanceM, pendingStops);
 
   const [progress, setProgress] = useState<ProgressState>(EMPTY_PROGRESS);

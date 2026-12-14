@@ -6,7 +6,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { clearConsent, onConsentChange, readConsent, type ConsentChoice } from '@/lib/cookieConsent';
 
 const CURRENT: Record<ConsentChoice | 'none', string> = {

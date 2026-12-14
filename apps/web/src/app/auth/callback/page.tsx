@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslation } from '@tricigo/i18n/web';
 import { getSupabaseClient, authService, referralService } from '@tricigo/api';
 import { registerWebLoginDevice } from '@/lib/webDevice';
 import { loginHref, peekReturnTo, pendingProfileStep, popReturnTo } from '@/lib/loginReturn';
@@ -33,6 +34,7 @@ async function applyPendingReferralIfAny(uid: string): Promise<void> {
  */
 export default function AuthCallbackPage() {
   const router = useRouter();
+  const { t } = useTranslation('web');
   const handled = useRef(false);
 
   useEffect(() => {
@@ -106,7 +108,7 @@ export default function AuthCallbackPage() {
         <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem' }}>
           Trici<span style={{ color: 'var(--primary)' }}>Go</span>
         </h1>
-        <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>Autenticando...</p>
+        <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>{t('auth.authenticating', { defaultValue: 'Autenticando...' })}</p>
       </div>
     </main>
   );

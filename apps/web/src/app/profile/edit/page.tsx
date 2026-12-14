@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { authService, getSupabaseClient } from '@tricigo/api';
 import type { EmailConfirmationStatus } from '@tricigo/types';
 import { getErrorMessage, profileEmailSavePlan, realEmail } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { AvatarCropModal } from '@/components/AvatarCropModal';
 import { EmailConfirmNotice } from '@/components/EmailConfirmNotice';
 import { accountPhone } from '@/lib/accountPhone';
@@ -222,7 +222,7 @@ export default function EditProfilePage() {
         code === 'email_already_taken'
           ? t('web.email_taken', { defaultValue: 'Ese correo ya pertenece a otra cuenta de TriciGo.' })
           : code === 'invalid_email'
-            ? t('web.email_invalid', { defaultValue: 'Ingresa un correo electrónico válido.' })
+            ? t('web.email_invalid', { defaultValue: 'Ingresa un correo electrónico válido' })
             : getErrorMessage(err),
       );
     } finally {
@@ -301,7 +301,7 @@ export default function EditProfilePage() {
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={uploadingAvatar}
-          aria-label={t('profile.change_photo', { defaultValue: 'Cambiar foto de perfil' })}
+          aria-label={t('a11y.change_profile_photo', { defaultValue: 'Cambiar foto de perfil' })}
           style={{
             position: 'relative',
             width: 96,
@@ -350,7 +350,7 @@ export default function EditProfilePage() {
           }}
         >
           {uploadingAvatar
-            ? t('web.uploading_photo', { defaultValue: 'Subiendo…' })
+            ? t('web.uploading_photo', { defaultValue: 'Subiendo...' })
             : t('profile.change_photo', { defaultValue: 'Cambiar foto' })}
         </button>
         <input

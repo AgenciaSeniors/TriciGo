@@ -30,6 +30,7 @@ import PrivacyScreen from '../../../app/profile/privacy';
 import EditProfileScreen from '../../../app/profile/edit';
 import TripsScreen from '../../../app/(tabs)/trips';
 import PendingScreen from '../../../app/onboarding/pending';
+import VehiclesScreen from '../../../app/profile/vehicles';
 
 vi.mock('react-native-webview', () => ({ WebView: () => null }));
 
@@ -99,6 +100,14 @@ describe('driver screens at the bottom edge', () => {
     const [box] = creamBoxes();
     expect(box && scrollView.contains(box)).toBe(true);
     expect(box && window.getComputedStyle(box).paddingBottom).toBe(`${HOME_INDICATOR}px`);
+  });
+
+  it('my vehicles: the cream box reaches the edge and ends with its margin plus the inset', async () => {
+    await renderScreen(VehiclesScreen);
+
+    expect(screenSafeAreaPadding().bottom).toBe(0);
+    const [box] = creamBoxes();
+    expect(box && window.getComputedStyle(box).paddingBottom).toBe(`${32 + HOME_INDICATOR}px`);
   });
 
   it('my trips tab: the cream box runs down to the tab bar, which already covers the home indicator', async () => {

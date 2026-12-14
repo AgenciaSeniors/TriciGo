@@ -17,10 +17,12 @@ import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { formatAdminDate } from '@/lib/formatDate';
 import { INCIDENT_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { useUrlFilter } from '@/hooks/useUrlFilter';
 
 const PAGE_SIZE = 20;
 
-type StatusFilter = 'all' | 'open' | 'investigating' | 'resolved';
+const STATUS_IDS = ['open', 'investigating', 'resolved'] as const;
+type StatusFilter = 'all' | (typeof STATUS_IDS)[number];
 
 type Severity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -56,6 +58,7 @@ export default function IncidentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  useUrlFilter('status', STATUS_IDS, setStatusFilter);
 
   const STATUS_TABS: StatusTab<StatusFilter>[] = useMemo(() => [
     { id: 'all', label: t('incidents.filter_label_all', { defaultValue: 'Todos' }) },
