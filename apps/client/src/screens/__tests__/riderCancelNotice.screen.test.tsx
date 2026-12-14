@@ -102,19 +102,19 @@ beforeEach(async () => {
 });
 
 /** The same in-app sheet on both mobile platforms. */
-async function openSearchSheet() {
-  // A delivery says so in the header and on the button (TG-107).
+async function openSearchSheet(button = tr('ride.cancel_ride', { ns: 'rider' })) {
+  // A delivery says so in the header (TG-107).
   const delivery = (useRideStore.getState().activeRide as { ride_mode?: string } | null)?.ride_mode === 'cargo';
   await renderScreen(HomeScreen);
   await waitFor(() => getByText(delivery ? 'Buscando quién lleve tu paquete…' : 'Buscando conductor cercano…'));
-  await press(getButton(delivery ? /^Cancelar envío/ : /^Cancelar viaje/));
+  await press(getButton(button));
   expect(screenText()).toContain(tr('ride.cancel_search_title', { ns: 'rider' }));
   expect(screenText()).toContain(tr('ride.cancel_search_msg', { ns: 'rider' }));
   expect(Alert.alert).not.toHaveBeenCalled();
 }
 
-async function cancelTheSearch() {
-  await openSearchSheet();
+async function cancelTheSearch(button?: string) {
+  await openSearchSheet(button);
   await press(getButton(tr('ride.cancel_search_confirm', { ns: 'rider' })));
 }
 
@@ -211,7 +211,8 @@ describe('the rider cancels while searching', { timeout: 30_000 }, () => {
 
   it('says "envío" for a delivery', async () => {
     useRideStore.setState({ activeRide: { ...RIDE, ride_mode: 'cargo' } as never, flowStep: 'searching' });
-    await cancelTheSearch();
+    // A delivery's button says "Cancelar envío" (TG-88).
+    await cancelTheSearch(tr('delivery_trip.cancel', { ns: 'rider' }));
 
     await waitFor(() => expect(toastTitles()).toContain(DELIVERY_CANCELED));
     expect(DELIVERY_CANCELED).toBe('Envío cancelado');
