@@ -59,6 +59,8 @@ interface RideMapViewProps {
   driverHeading?: number | null;
   routeCoordinates?: GeoPoint[] | null;
   waypointLocations?: GeoPoint[];
+  /** Original stop numbers when completed stops are omitted. */
+  waypointNumbers?: number[];
   /** Status per waypoint (same order as waypointLocations). Used to
    *  drive the StopMarker pulse: the first 'current' one pulses. */
   waypointStatuses?: Array<'pending' | 'current' | 'completed'>;
@@ -199,6 +201,7 @@ function RideMapViewInner({
   driverHeading,
   routeCoordinates,
   waypointLocations,
+  waypointNumbers,
   waypointStatuses,
   nearbyVehicles,
   driverMarkerOpacity = 1,
@@ -1374,14 +1377,17 @@ function RideMapViewInner({
          *  via its internal animation to signal the next stop. */}
         {waypointLocations?.map((wp, idx) => {
           const status = waypointStatuses?.[idx] ?? 'pending';
+          const stopNumber = waypointNumbers?.[idx] ?? idx + 1;
+          // Keyed by the stop, not its place in the list: on Android a PointAnnotation keeps the bitmap it
+          // drew until its size changes, so a reused marker would keep the number of a stop that left.
           return (
             <MapboxGL.PointAnnotation
-              key={`waypoint-${idx}`}
-              id={`waypoint-${idx}`}
+              key={`waypoint-${stopNumber}`}
+              id={`waypoint-${stopNumber}`}
               coordinate={toCoord(wp)}
             >
               <StopMarker
-                index={idx + 1}
+                index={stopNumber}
                 status={status}
                 size={36}
                 mode={isDark ? 'dark' : 'light'}

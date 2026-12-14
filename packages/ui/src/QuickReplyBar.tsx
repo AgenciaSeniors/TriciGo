@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScrollView, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { colors } from '@tricigo/theme';
 import { Text } from './Text';
 
 export interface QuickReplyItem {
@@ -20,7 +21,8 @@ export function QuickReplyBar({ replies, onPress, variant = 'light' }: QuickRepl
   if (replies.length === 0) return null;
 
   const pillBg = variant === 'dark' ? 'bg-neutral-800' : 'bg-neutral-100';
-  const iconColor = variant === 'dark' ? '#f97316' : '#f97316'; // brand orange
+  // TG-103: the brand orange (#f97316 is Tailwind's orange-500, not the brand's).
+  const iconColor = colors.brand.orange;
 
   // BUG-240: explicit height and alignSelf to prevent parent flex
   // containers from vertically stretching the pills (was producing

@@ -155,15 +155,15 @@ describe('waitBoxText', () => {
   });
 
   it('a known cap and rate: charged up to the cap, and when it is reached', () => {
-    expect(keyOf(known, { kind: 'free', elapsed: '01:00', freeLeft: '02:00' }, 79)).toMatchObject({ rule: 'trip.wait_then_charged', ruleParams: { max: 40 }, tone: 'free' });
-    expect(keyOf(known, { kind: 'charging', elapsed: '10:00', pastFreeMinutes: 7, capReached: false }, 79)).toMatchObject({ rule: 'trip.wait_charged_each', ruleParams: { max: 40 }, tone: 'charging' });
+    expect(keyOf(known, { kind: 'free', elapsed: '01:00', freeLeft: '02:00' }, 79)).toMatchObject({ rule: 'trip.wait_then_charged', ruleParams: { max: 40, rate: '79 CUP' }, tone: 'free' });
+    expect(keyOf(known, { kind: 'charging', elapsed: '10:00', pastFreeMinutes: 7, capReached: false }, 79)).toMatchObject({ rule: 'trip.wait_charged_each', ruleParams: { max: 40, rate: '79 CUP' }, tone: 'charging' });
     expect(keyOf(known, { kind: 'charging', elapsed: '45:00', pastFreeMinutes: 42, capReached: true }, 79)).toMatchObject({ rule: 'trip.wait_cap_reached', ruleParams: { max: 40 } });
   });
 
   it('a cap that could not be read: never a number of minutes, never «Máximo alcanzado»', () => {
     const noCap: WaitRules = { ...known, maxBillableMinutes: undefined };
-    expect(keyOf(noCap, { kind: 'free', elapsed: '01:00', freeLeft: '02:00' }, 79)).toMatchObject({ rule: 'trip.wait_then_charged_limited', ruleParams: undefined });
-    expect(keyOf(noCap, { kind: 'charging', elapsed: '25:00', pastFreeMinutes: 22, capReached: null }, 79)).toMatchObject({ rule: 'trip.wait_charged_limited', ruleParams: undefined });
+    expect(keyOf(noCap, { kind: 'free', elapsed: '01:00', freeLeft: '02:00' }, 79)).toMatchObject({ rule: 'trip.wait_then_charged_limited', ruleParams: { rate: '79 CUP' } });
+    expect(keyOf(noCap, { kind: 'charging', elapsed: '25:00', pastFreeMinutes: 22, capReached: null }, 79)).toMatchObject({ rule: 'trip.wait_charged_limited', ruleParams: { rate: '79 CUP' } });
     expect(keyOf(noCap, { kind: 'charging', elapsed: '25:00', pastFreeMinutes: 22, capReached: null }, null)).toMatchObject({ rule: 'trip.wait_may_charge_limited' });
     expect(keyOf(noCap, { kind: 'free', elapsed: '01:00', freeLeft: '02:00' }, null)).toMatchObject({ rule: 'trip.wait_then_may_charge_limited' });
   });

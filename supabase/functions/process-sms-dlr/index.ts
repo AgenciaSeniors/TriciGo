@@ -68,6 +68,9 @@ Deno.serve(async (req) => {
     console.warn('[process-sms-dlr] Missing request_id or status; fields:', Object.keys(payload).join(','));
     return new Response('Bad payload', { status: 400 });
   }
+  // Guest acceptance is tracked by its ride claim. Its callback can echo the
+  // raw destination and arrives independently of the provider send response.
+  if (payload.tag === 'guest_ride_accepted') return new Response('OK', { status: 200 });
 
   // Normalize status to our enum (CHECK constraint values in sms_deliveries).
   // TG-29 / 00710: D7's status list (docs "Get Status") also has not_reachable, spam_content and

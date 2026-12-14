@@ -15,9 +15,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
-import { asScreenText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { asScreenText, flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { rideService } from '@tricigo/api';
+import { incidentService, rideService, trustedContactService } from '@tricigo/api';
+import { Alert, Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
+import { tr } from '@tricigo/screen-test/i18n';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { formatArrivalTime, haversineDistance, polylineLengthM, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -112,16 +115,19 @@ vi.mock('@/hooks/useDriverToPickupRoute', () => ({
   useDriverToPickupRoute: () => null,
 }));
 
-// Mapbox Directions: minutes to whichever end the screen asked for, through the stops.
+// Mapbox supplies minutes here; dropoff distance is deliberately absent.
+// The progress tests below control the polyline and the driver's movement.
+// A fixed 4.6/9 km placeholder would now override their measured distances.
+// TG-87 covers Directions distance with a complete response in rideActiveStops.
 vi.mock('@/services/mapbox.service', () => ({
   getRouteETA: async (_origin: unknown, target: { lat: number; lng: number }, stops: unknown[] = []) => {
     const toPickup = Math.abs(target.lng - PICKUP.longitude) < 1e-9;
     if (stops.length > 0) {
       const minutes = await mapbox.viaStop();
-      return minutes === null ? null : { durationMinutes: minutes, distanceKm: 9 };
+      return minutes === null ? null : { durationMinutes: minutes };
     }
     if (toPickup) return { durationMinutes: mapbox.toPickupMin, distanceKm: 0.4 };
-    return mapbox.toDropoffMin === null ? null : { durationMinutes: mapbox.toDropoffMin, distanceKm: 4.6 };
+    return mapbox.toDropoffMin === null ? null : { durationMinutes: mapbox.toDropoffMin };
   },
 }));
 
@@ -245,6 +251,43 @@ async function startAt(status: string, position: GeoPoint | null) {
   useRideStore.getState().setFlowStep('active');
   return renderScreen(RideActiveView);
 }
+
+describe('rider SOS emergency failures (TG-103)', { timeout: 30_000 }, () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['report rejected', 'broadcast rejected', 'no contacts reached'] as const)(
+    '%s: shows an emergency toast and still dials 106',
+    async (failure) => {
+      vi.spyOn(rideService, 'subscribeToWaypoints').mockImplementation(
+        () => backend.client.channel('sos-waypoints') as never,
+      );
+      const report = vi.spyOn(incidentService, 'createSOSReport').mockResolvedValue({} as never);
+      const broadcast = vi.spyOn(trustedContactService, 'broadcastEmergency').mockResolvedValue({ contacts_notified: 1 } as never);
+      const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined as never);
+      if (failure === 'report rejected') report.mockRejectedValue(new Error('Report unavailable'));
+      if (failure === 'broadcast rejected') broadcast.mockRejectedValue(new Error('Broadcast unavailable'));
+      if (failure === 'no contacts reached') broadcast.mockResolvedValue({ contacts_notified: 0 } as never);
+
+      await startAt('in_progress', point(1));
+      await press(getButton(tr('ride.sos_activate', { ns: 'rider' })));
+      const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2];
+      const confirm = buttons?.find((button) => button.style === 'destructive');
+      expect(confirm?.onPress).toBeTypeOf('function');
+      await act(async () => { confirm!.onPress!(); });
+      await flush();
+
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(broadcast).toHaveBeenCalledTimes(1);
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'emergency',
+        text1: failure === 'report rejected'
+          ? tr('errors.sos_report_failed', { ns: 'common' })
+          : tr('ride.sos_contacts_not_reached', { ns: 'rider' }),
+      }));
+      expect(openURL).toHaveBeenCalledWith('tel:106');
+    },
+  );
+});
 
 describe('driver arriving and arrived at the pickup', () => {
   it('shows the nearby banner with the moto and one minute figure', async () => {

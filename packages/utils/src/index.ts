@@ -78,7 +78,8 @@ export type {
   RouteEvent,
   TripLifecycleEvent,
 } from './mapLogger';
-export { generateHistoryCSV, generateWalletCSV } from './historyExport';
+export { generateHistoryCSV, generateWalletCSV, rideHistoryStatus, type RideHistoryStatus } from './historyExport';
+export { appendNewById } from './listPaging';
 export { csvCell } from './csvCell';
 export { clusterDestinations, scorePredictions } from './destinationPredictor';
 export { pinConfidence, pickerZoomFor, isNearScreenPoint, coordsEqual } from './mapPicker';
@@ -245,6 +246,8 @@ export {
   requesterShareTrc,
   canInviteToSplit,
   completedSplitBreakdown,
+  settledSplitFare,
+  requesterOwnPayment,
 } from './fareSplit';
 export type {
   CompletedSplitStatus,
@@ -314,3 +317,7 @@ export type { StoreReviewInput } from './storeReview';
 export { devicePlatformLabel } from './devicePlatform';
 export { DRIVER_SIGNAL_MAX_AGE_MS, hasRecentSignal } from './driverSignal';
 export * from './rideDetailRoute';
+
+export { SEARCH_CATEGORIES } from './searchCategories';
+
+export { mapOsmCategoryToTricigo } from './osmCategory';

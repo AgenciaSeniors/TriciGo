@@ -30,7 +30,7 @@ export const DELIVERY_COPY_VARIANTS = {
   'ride.rate_reminder_title': 'delivery_trip.rate_reminder_title',
   'ride.rate_reminder_body': 'delivery_trip.rate_reminder_body',
   // TG-107: the searching screen and the active ride cancel an envío, not a viaje.
-  'ride.cancel_ride': 'delivery_trip.cancel_delivery',
+  'ride.cancel_ride': 'delivery_trip.cancel',
   'ride.share_trip': 'delivery_trip.share_trip',
 } as const;
 

@@ -15,6 +15,11 @@ export default defineConfig({
     projects: [
       {
         extends: true,
+        // As in a release build, and as the screens project does: the debug logs
+        // behind __DEV__ stay off (src/__tests__/devOnlyConsoleLogs.test.ts).
+        define: {
+          __DEV__: 'false',
+        },
         test: {
           name: 'unit',
           globals: true,

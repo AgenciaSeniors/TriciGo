@@ -3,8 +3,8 @@
  *
  * Post-trip experience: large earnings amount, trip summary, commission
  * breakdown, mixed-payment cobranza split, tip received banner, surge
- * indicator, optional receipt download (native only), excess-distance
- * justification (BUG-222), rider rating, and the "Listo" CTA.
+ * indicator, excess-distance justification (BUG-222), rider rating, the
+ * "Listo" CTA, and the optional receipt download (native only) at the end.
  *
  * v2 tokenization:
  *   - Hero earnings: `state.success` + `text.heroLg` (was raw `#22C55E`
@@ -20,7 +20,7 @@
  *     hero color so "Ganas" reads consistently across screens.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Platform } from 'react-native';
+import { View, Platform, useWindowDimensions } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import * as Print from 'expo-print';
@@ -40,11 +40,22 @@ import { isPaidTrip } from '@/utils/tripHistoryStatus';
 import { RiderRatingSheet } from '../RiderRatingSheet';
 import { ExcessDistanceSheet } from '../ExcessDistanceSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { tripSheetTopInset } from '@/utils/tripSheet';
+import { tripSheetMapTopInset, tripSheetTopInset } from '@/utils/tripSheet';
 
-export function TripCompleteView() {
+interface TripCompleteViewProps {
+  /**
+   * Rendered inside the summary sheet with the sheet's top limit: the trip view passes the sheet
+   * measurer, so the map keeps its camera and «Recentrar» above this sheet once it replaces the
+   * trip sheet (TG-108, R3).
+   */
+  sheetMeasure?: (sheetTopInset: number) => React.ReactNode;
+}
+
+export function TripCompleteView({ sheetMeasure }: TripCompleteViewProps = {}) {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  const { height: windowH } = useWindowDimensions();
+  const sheetTopInset = tripSheetMapTopInset({ windowH, topInset: tripSheetTopInset(insets.top) });
   const [sendingReceipt, setSendingReceipt] = useState(false);
   const receiptInFlight = useRef(false);
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -141,6 +152,10 @@ export function TripCompleteView() {
   }
 
   if (!activeTrip) return null;
+
+  const ratingShown = !showExcessSheet && showRating && !!rideWithRider && !!driverProfile?.user_id;
+  /** The excess-distance reason or the rider's rating is still on screen, with its own button. */
+  const awaitingInput = showExcessSheet || ratingShown;
 
   const fare = activeTrip.final_fare_cup ?? activeTrip.estimated_fare_cup;
   const waitCharge = activeTrip.wait_time_charge_cup ?? 0;
@@ -251,9 +266,11 @@ export function TripCompleteView() {
       initialIndex={0}
       theme="dark"
       scrollable
-      // Stops under the floating header, like the trip sheet (TG-96 point 12).
-      topInset={tripSheetTopInset(insets.top)}
+      // Stops under the floating header and the map band, like the trip sheet (TG-96 point 12,
+      // TG-108): fully up, the camera's center stays in view.
+      topInset={sheetTopInset}
     >
+      {sheetMeasure?.(sheetTopInset)}
       <View style={{ paddingTop: 24, alignItems: 'center' }}>
         {/* Earnings hero — large success amount at top */}
         {activeTrip.final_fare_cup != null && (
@@ -476,40 +493,6 @@ export function TripCompleteView() {
           </Text>
         )}
 
-        {/* Receipt download: native-only.
-            BUG-291: surfaces loading state + error toast (previously silent
-            console.error only, so the QA team saw a button that "does
-            nothing" when generation failed). */}
-        {Platform.OS !== 'web' && (
-          <Button
-            title={downloadingReceipt
-              ? t('trip.downloading_receipt', { defaultValue: 'Generando recibo…' })
-              : t('trip.download_receipt', { defaultValue: 'Descargar recibo' })}
-            variant="outline"
-            size="lg"
-            fullWidth
-            forceDark
-            onPress={handleDownloadReceipt}
-            loading={downloadingReceipt}
-            disabled={downloadingReceipt}
-            className="mb-3"
-          />
-        )}
-
-        {isPaidTrip(activeTrip) && (
-          <Button
-            title={sendingReceipt ? t('trip.email_receipt_sending') : t('trip.email_receipt')}
-            variant="outline"
-            size="lg"
-            fullWidth
-            forceDark
-            onPress={handleEmailReceipt}
-            loading={sendingReceipt}
-            disabled={sendingReceipt}
-            className="mb-3"
-          />
-        )}
-
         {/* BUG-222: excess-distance justification (shown FIRST, blocks rating) */}
         {showExcessSheet && (
           <View style={{ width: '100%', marginBottom: 12 }}>
@@ -524,7 +507,7 @@ export function TripCompleteView() {
         )}
 
         {/* Rider rating (only after excess sheet dismissed) */}
-        {!showExcessSheet && showRating && rideWithRider && driverProfile?.user_id && (
+        {ratingShown && rideWithRider && driverProfile?.user_id && (
           <View style={{ width: '100%', marginBottom: 12 }}>
             <RiderRatingSheet
               rideId={activeTrip.id}
@@ -538,10 +521,15 @@ export function TripCompleteView() {
           </View>
         )}
 
+        {/* One main action at a time (TG-114): while the driver still has the
+            excess-distance reason or the rider's rating in front of them, that
+            sheet's button is the main one and "Listo" steps back. */}
         <Button
           title={t('trip.done', { defaultValue: 'Listo' })}
+          variant={awaitingInput ? 'outline' : 'primary'}
           size="lg"
           fullWidth
+          forceDark
           onPress={() => {
             // UX: give positive feedback on trip dismissal instead of an
             // abrupt cut to the home "searching" screen. Haptic + toast
@@ -556,6 +544,42 @@ export function TripCompleteView() {
             clearCompletedTrip();
           }}
         />
+
+        {/* Receipt download: native-only, a text button at the end, under the
+            trip's result and the main action (TG-114: it was the first button
+            on the screen).
+            BUG-291: surfaces loading state + error toast (previously silent
+            console.error only, so the QA team saw a button that "does
+            nothing" when generation failed). */}
+        {Platform.OS !== 'web' && (
+          <Button
+            title={downloadingReceipt
+              ? t('trip.downloading_receipt', { defaultValue: 'Generando recibo…' })
+              : t('trip.download_receipt', { defaultValue: 'Descargar recibo' })}
+            variant="ghost"
+            size="md"
+            fullWidth
+            forceDark
+            onPress={handleDownloadReceipt}
+            loading={downloadingReceipt}
+            disabled={downloadingReceipt}
+            className="mt-2"
+          />
+        )}
+
+        {/* TG-3: the receipt by e-mail, next to the download and as quiet (TG-114). */}
+        {isPaidTrip(activeTrip) && (
+          <Button
+            title={sendingReceipt ? t('trip.email_receipt_sending') : t('trip.email_receipt')}
+            variant="ghost"
+            size="md"
+            fullWidth
+            forceDark
+            onPress={handleEmailReceipt}
+            loading={sendingReceipt}
+            disabled={sendingReceipt}
+          />
+        )}
       </View>
     </DraggableSheet>
   );
