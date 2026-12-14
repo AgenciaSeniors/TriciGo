@@ -400,6 +400,69 @@ describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () =
       expect(inserts()[0]?.body).not.toHaveProperty('requester_rides_along');
     } else expect(inserts()).toHaveLength(0);
   });
+
+  const STOP = { address: 'Parada Prado', location: { latitude: 23.1395, longitude: -82.3601 } };
+  const serveStops = (rideId: string) => backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json([{
+    id: '66666666-6666-4666-8666-666666666666', ride_id: rideId, sort_order: 1, address: STOP.address,
+    latitude: STOP.location.latitude, longitude: STOP.location.longitude, created_at: new Date().toISOString(),
+  }]));
+
+  it.each([false, true])('the Moto keeps the stops of the replaced ride, with a paused booking %s (B3)', async (paused) => {
+    useRideStore.setState({ guestRidesEnabled: true, trackingRideSlots: true });
+    backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(164));
+    backend.onPath('/rest/v1/rpc/create_ride_with_stops', (req) => json({
+      ...(req.body as { p_ride: object }).p_ride, id: RIDE_ID, status: 'searching', created_at: new Date().toISOString(),
+    }));
+    const moto = searchingMoto({ requester_rides_along: true });
+    serveStops(moto.id);
+    const store = useRideStore.getState();
+    if (paused) {
+      store.setPickup('Paused origin', { latitude: 23.1426, longitude: -82.381 });
+      store.setDropoff('Paused destination', { latitude: 23.1406, longitude: -82.421 });
+      store.addWaypoint();
+      store.updateWaypoint(0, 'Paused stop', { latitude: 23.1225, longitude: -82.3854 });
+      store.setFlowStep('selecting');
+    }
+    const pausedDraft = useRideStore.getState().draft;
+    store.setActiveRide(moto);
+    if (paused) store.selectRide(moto.id);
+    else store.setFlowStep('searching');
+
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton('Cambiar a Moto')));
+    // The stop is in the new booking and in its price: 580 + 164.
+    const request = await waitFor(() => getButton('Solicitar viaje Moto · 744 CUP'), 10_000);
+    expect(useRideStore.getState().draft.waypoints).toEqual([STOP]);
+    await press(request);
+    const created = await waitFor(() => {
+      const calls = requests('/rest/v1/rpc/create_ride_with_stops');
+      expect(calls).toHaveLength(1);
+      return calls[0];
+    });
+    expect(created?.body).toMatchObject({
+      p_ride: { service_type: 'moto_standard', pickup_address: 'Guest origin' },
+      p_waypoints: [{ address: STOP.address }],
+    });
+    if (paused) {
+      await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toBe('Paused origin'));
+      expect(useRideStore.getState().draft).toEqual(pausedDraft);
+    }
+  });
+
+  it('stops it cannot read leave the ride searching: nothing is canceled (B3)', async () => {
+    useRideStore.setState({ trackingRideSlots: true });
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json({ code: 'XX000', message: 'boom' }, { status: 500 }));
+    const moto = searchingMoto({ requester_rides_along: true });
+    useRideStore.getState().setActiveRide(moto);
+    useRideStore.getState().setFlowStep('searching');
+
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton('Cambiar a Moto')));
+    await waitFor(() => expect(requests('/rest/v1/rpc/get_ride_waypoints_with_coords')).toHaveLength(1));
+    await sleep(100);
+    expect(requests('/rest/v1/rpc/cancel_ride')).toHaveLength(0);
+    expect(useRideStore.getState()).toMatchObject({ flowStep: 'searching', activeRide: { id: moto.id } });
+  });
 });
 
 describe('"Compartir viaje" with the server\'s terms', () => {

@@ -239,7 +239,8 @@ interface RideState {
   selectedRideId: string | null;
   bookingStep: 'selecting' | 'reviewing' | null;
   motoReplacement: { guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
-  startMotoReplacement: (ride: Ride) => void;
+  /** `stops`: the replaced ride's own stops, read from the server (the draft may be another booking). */
+  startMotoReplacement: (ride: Ride, stops?: RideRequestDraft['waypoints']) => void;
   finishMotoReplacement: () => void;
   setGuestContact: (guest: GuestRideContact | null) => void;
   replaceActiveRides: (rides: Record<string, Ride>) => void;
@@ -416,7 +417,7 @@ export const useRideStore = create<RideState>((set, get) => {
 
   setGuestContact: (guest) => set((s) => ({ draft: { ...s.draft, guest } })),
 
-  startMotoReplacement: (ride) => {
+  startMotoReplacement: (ride, stops = []) => {
     const s = get();
     const guestRequired = ride.requester_rides_along === false;
     // A second fallback while this form is paused still owes the rider their original booking.
@@ -446,6 +447,7 @@ export const useRideStore = create<RideState>((set, get) => {
         dropoff: ride.dropoff_location ? {
           address: ride.dropoff_address ?? '', location: ride.dropoff_location, notes: ride.dropoff_notes ?? undefined,
         } : null,
+        waypoints: stops,
         serviceType: 'moto_standard',
         serviceTypeChosen: true,
         paymentMethodChosen: true,

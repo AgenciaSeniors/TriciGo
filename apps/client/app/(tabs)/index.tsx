@@ -6312,12 +6312,22 @@ function SearchingView() {
   const switchToMoto = useCallback(async () => {
     const ride = activeRide;
     if (!ride) return;
+    // The Moto is the same trip, stops included. They come from the server: the draft can
+    // be another booking, or empty after a cold start. Unread, the ride is not canceled.
+    let stops: Awaited<ReturnType<typeof rideService.getRideWaypoints>>;
+    try {
+      stops = await rideService.getRideWaypoints(ride.id);
+    } catch {
+      return;
+    }
     const outcome = await cancelRideWithOutcome('moto_deportiva_fallback', { status: ride.status,
       driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null }, ride.id);
     if (outcome !== 'canceled' || useAuthStore.getState().user?.id !== ride.customer_id) return;
     const state = useRideStore.getState();
     if (state.activeRidesById[ride.id] || state.pendingReviewsById[ride.id] || state.activeRide?.id === ride.id) return;
-    state.startMotoReplacement(ride);
+    state.startMotoReplacement(ride, [...stops]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((stop) => ({ address: stop.address, location: stop.location })));
   }, [activeRide, cancelRideWithOutcome]);
 
   // UBER-2.1: Progress bar over the TYPICAL wait (79 % of accepted rides land

@@ -21,7 +21,7 @@ export const RIDE_COLUMNS = [
   'city_id, dispatch_round, last_dispatched_at, searching_seen_at, corporate_account_id, next_ride_id, is_chained, is_split, insurance_selected, insurance_premium_cup, rider_preferences',
   'passenger_count, wait_time_minutes, wait_time_charge_cup, ride_mode, wallet_ratio, wallet_amount_cup, cash_amount_cup',
   'driver_gps_status, gps_override_requested_at, gps_override_confirmed_at, gps_check_distance_m',
-  'finish_requested_at, finish_confirmed_at, finish_rejected_at, finished_via, excess_distance_uncharged_m, excess_distance_reason',
+  'finish_requested_at, finish_confirmed_at, finish_rejected_at, finished_via, excess_distance_uncharged_m, excess_distance_reason, completed_far_from_pin',
 ].join(', ');
 
 export const RIDE_COLUMNS_WITH_GUEST = RIDE_COLUMNS + ', requester_rides_along';
