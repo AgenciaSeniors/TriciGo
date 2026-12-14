@@ -1386,6 +1386,8 @@
     "confirm_delete": "¿Eliminar esta regla de surge?"
   },
   "feature_flags": {
+    "no_app_effect": "Sin efecto en las apps",
+    "no_app_effect_help": "Ninguna app lo lee todavía: cambiarlo no hace nada.",
     "title": "Feature Flags",
     "add_flag": "Agregar flag",
     "label_key": "Clave",
@@ -1678,6 +1680,8 @@
     "type_review_abuse": "Reseña denunciada"
   },
   "platform_config": {
+    "database_only": "Se edita desde la base de datos",
+    "replace_secret": "Reemplazar",
     "netopia_close_enabled": "Cerrar en NETOPIA un pago rechazado",
     "netopia_close_enabled_help": "true/false: cuando alguien quiere pagar de nuevo después de un rechazo, el servidor le pide a NETOPIA que cierre ese pago antes de ofrecerlo. Encender solo cuando NETOPIA confirme que podemos cerrar pagos.",
     "netopia_retry_unprocessed": "Pagar de nuevo si no se procesó",

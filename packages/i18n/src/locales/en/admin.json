@@ -1386,6 +1386,8 @@
     "confirm_delete": "Delete this surge rule?"
   },
   "feature_flags": {
+    "no_app_effect": "No effect in the apps",
+    "no_app_effect_help": "No app reads this flag yet: changing it has no effect.",
     "title": "Feature Flags",
     "add_flag": "Add flag",
     "label_key": "Key",
@@ -1678,6 +1680,8 @@
     "type_review_abuse": "Reported review"
   },
   "platform_config": {
+    "database_only": "Edit this value in the database",
+    "replace_secret": "Replace",
     "netopia_close_enabled": "Close a declined payment at NETOPIA",
     "netopia_close_enabled_help": "true/false: when someone wants to pay again after a decline, the server asks NETOPIA to close that payment before offering it. Turn on only after NETOPIA confirms that we can close payments.",
     "netopia_retry_unprocessed": "Pay again if it was not processed",

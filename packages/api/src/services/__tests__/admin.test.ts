@@ -1347,6 +1347,23 @@ describe('adminService', () => {
   });
 
   describe('updatePlatformConfig', () => {
+    it.each([[10, 20, 30], []].map((value) => ({ value })))('stores a finite numeric list unchanged: $value', async ({ value }) => {
+      const chain = createMockQueryChain({ data: null, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.updatePlatformConfig('fare_raise_steps_pct', value);
+
+      expect(chain.upsert).toHaveBeenCalledWith(
+        { key: 'fare_raise_steps_pct', value },
+        { onConflict: 'key' },
+      );
+    });
+
+    it.each([{}, null, [1, 'a'], ['1'], [[1]], [NaN], [Infinity], [-Infinity]].map((value) => ({ value })))('rejects unsupported JSON before accessing the table: $value', async ({ value }) => {
+      await expect(adminService.updatePlatformConfig('sample', value as never)).rejects.toThrow(TypeError);
+      expect(mockFrom).not.toHaveBeenCalled();
+    });
+
     it('updates platform config', async () => {
       const chain = createMockQueryChain({ data: null, error: null });
       mockFrom.mockReturnValueOnce(chain);

@@ -1386,6 +1386,8 @@
     "confirm_delete": "Excluir esta regra de surge?"
   },
   "feature_flags": {
+    "no_app_effect": "Sem efeito nas apps",
+    "no_app_effect_help": "Nenhuma app lê este interruptor ainda: alterá-lo não tem efeito.",
     "title": "Feature Flags",
     "add_flag": "Adicionar flag",
     "label_key": "Chave",
@@ -1678,6 +1680,8 @@
     "type_review_abuse": "Avaliação denunciada"
   },
   "platform_config": {
+    "database_only": "Edita este valor na base de dados",
+    "replace_secret": "Substituir",
     "netopia_close_enabled": "Encerrar na NETOPIA um pagamento recusado",
     "netopia_close_enabled_help": "true/false: quando alguém quer pagar de novo depois de uma recusa, o servidor pede à NETOPIA que encerre esse pagamento antes de oferecer outro. Ligar só quando a NETOPIA confirmar que podemos encerrar pagamentos.",
     "netopia_retry_unprocessed": "Pagar de novo se não foi processado",

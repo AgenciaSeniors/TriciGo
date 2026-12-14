@@ -1779,10 +1779,14 @@ export const adminService = {
   },
 
   /**
-   * Update a platform config value (upsert). A string is stored as a jsonb string; a list (the
-   * steps of fare_raise_steps_pct) as a jsonb array.
+   * Update a scalar or finite numeric list (upsert). Other JSON is edited in the database.
    */
-  async updatePlatformConfig(key: string, value: string | number[]): Promise<void> {
+  async updatePlatformConfig(key: string, value: string | number | boolean | number[]): Promise<void> {
+    const numericList = Array.isArray(value)
+      && Array.from(value).every((item) => typeof item === 'number' && Number.isFinite(item));
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean' && !numericList) {
+      throw new TypeError('Platform config values must be text, a number, a boolean or a finite numeric list');
+    }
     const supabase = getSupabaseClient();
     const { error } = await supabase
       .from('platform_config')
