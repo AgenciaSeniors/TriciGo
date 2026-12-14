@@ -11,7 +11,7 @@ import { Avatar } from '@tricigo/ui/Avatar';
 import { useTranslation } from '@tricigo/i18n';
 import { authService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { triggerHaptic, realEmail, emailNoticeErrorKey, profileEmailSavePlan, isUnreadablePickedPhoto, pickErrorCode } from '@tricigo/utils';
+import { triggerHaptic, realEmail, emailNoticeErrorKey, profileEmailSavePlan, isUnreadablePickedPhoto, pickErrorCode, formatPhoneForDisplay } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { AvatarCropModal } from '@tricigo/ui/AvatarCropModal';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -298,7 +298,7 @@ export default function EditProfileScreen() {
             keyboardType="email-address"
             autoCapitalize="none"
           />
-          <Input label={t('profile.phone')} value={user?.phone ?? ''} editable={false} />
+          <Input label={t('profile.phone')} value={formatPhoneForDisplay(user?.phone)} editable={false} />
         </View>
 
         <View className="mt-4">

@@ -18,6 +18,7 @@
 // result of useFleetScreen, and where the buttons lead.
 // ============================================================
 
+import { formatPhoneForDisplay } from '@tricigo/utils';
 import React, { useRef, useState } from 'react';
 import { Alert, Pressable, View, RefreshControl, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -240,7 +241,7 @@ export function FleetDashboard({
                           {t('fleet.registered_as', { defaultValue: 'Registrado como' })}
                         </Text>
                         <Text variant="body">{m.driver_name}</Text>
-                        <Text variant="bodySmall" color="secondary">{m.driver_phone}</Text>
+                        <Text variant="bodySmall" color="secondary">{formatPhoneForDisplay(m.driver_phone)}</Text>
                       </View>
                       <StatusBadge
                         label={

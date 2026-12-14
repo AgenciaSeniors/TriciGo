@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, corporateService, paymentService, invoiceService } from '@tricigo/api';
-import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC, cubaTimeZone } from '@tricigo/utils';
+import { CORPORATE_RIDE_KINDS, corporateAllowedKinds, getErrorMessage, formatTRC, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
 import type { CorporateAccount, CorporateEmployeeRole, CorporateEmployeeWithUser, EmployeeReport, CorporateBillingSummary, CorporateRide } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import CorporateRequestForm from './CorporateRequestForm';
@@ -385,7 +385,7 @@ export default function CorporatePage() {
       doc.setFontSize(11);
       doc.text(data.account_name, 14, 40);
       if (data.tax_id) doc.text(`RUC/NIT: ${data.tax_id}`, 14, 46);
-      doc.text(`Contacto: ${data.contact_phone}`, 14, data.tax_id ? 52 : 46);
+      doc.text(`Contacto: ${formatPhoneForDisplay(data.contact_phone)}`, 14, data.tax_id ? 52 : 46);
 
       // Period
       doc.setFontSize(12);
@@ -414,7 +414,7 @@ export default function CorporatePage() {
         }
         doc.text(new Date(item.date).toLocaleDateString('es-CU', { day: '2-digit', month: 'short', timeZone: cubaTimeZone(item.date) }), 16, rowY);
         doc.text(item.employee_name.substring(0, 30), 50, rowY);
-        doc.text(item.employee_phone, 110, rowY);
+        doc.text(formatPhoneForDisplay(item.employee_phone), 110, rowY);
         doc.text(Math.round(item.fare_trc).toLocaleString('es-CU'), 160, rowY);
         rowY += 7;
       }
@@ -539,7 +539,7 @@ export default function CorporatePage() {
             </p>
             <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: '0.75rem' }}>
               <p style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', margin: 0, fontWeight: 600 }}>{t('corporate_request_contact', { defaultValue: 'Contacto registrado' })}</p>
-              <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{requestStatus.contact_phone}</p>
+              <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{formatPhoneForDisplay(requestStatus.contact_phone)}</p>
               {requestStatus.contact_email && (
                 <p style={{ margin: '0.1rem 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{requestStatus.contact_email}</p>
               )}
@@ -617,7 +617,7 @@ export default function CorporatePage() {
                 {/* Contact */}
                 <div style={{ marginBottom: '0.75rem' }}>
                   <p style={labelStyle}>{t('corporate_contact', { defaultValue: 'Contacto' })}</p>
-                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{acc.contact_phone}</p>
+                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem', color: 'var(--text-primary)' }}>{formatPhoneForDisplay(acc.contact_phone)}</p>
                   {acc.contact_email && (
                     <p style={{ margin: '0.15rem 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{acc.contact_email}</p>
                   )}
@@ -993,10 +993,10 @@ export default function CorporatePage() {
                           }}>
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <p style={{ margin: 0, fontSize: '0.88rem', fontWeight: 500, color: 'var(--text-primary)' }}>
-                                {emp.users?.full_name || emp.users?.phone || '—'}
+                                {emp.users?.full_name || formatPhoneForDisplay(emp.users?.phone) || '—'}
                               </p>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.15rem' }}>
-                                <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>{emp.users?.phone}</span>
+                                <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>{formatPhoneForDisplay(emp.users?.phone)}</span>
                                 <span style={{
                                   fontSize: '0.68rem', fontWeight: 600, padding: '0.1rem 0.45rem', borderRadius: '999px',
                                   background: emp.role === 'admin' ? '#eff6ff' : 'var(--border-light)',
@@ -1166,7 +1166,7 @@ export default function CorporatePage() {
                                     <td style={{ padding: '0.5rem 0.4rem' }}>
                                       <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{r.name}</span>
                                       <br />
-                                      <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>{r.phone}</span>
+                                      <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>{formatPhoneForDisplay(r.phone)}</span>
                                     </td>
                                     <td style={{ textAlign: 'right', padding: '0.5rem 0.4rem', color: 'var(--text-primary)' }}>{r.total_rides}</td>
                                     <td style={{ textAlign: 'right', padding: '0.5rem 0.4rem', color: 'var(--text-primary)', fontWeight: 500 }}>{Math.round(r.total_spent_trc).toLocaleString('es-CU')}</td>

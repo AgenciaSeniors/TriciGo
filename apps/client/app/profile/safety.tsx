@@ -9,7 +9,7 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { customerService, incidentService, rideService, trustedContactService } from '@tricigo/api';
 import { useTokens } from '@/hooks/useTokens';
-import { getErrorMessage, logger, cubaTimeZone } from '@tricigo/utils';
+import { getErrorMessage, logger, cubaTimeZone, formatPhoneForDisplay } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { rememberRideShareToken } from '@/lib/rideShareToken';
@@ -176,7 +176,7 @@ export default function SafetyCenterScreen() {
               <Text variant="body" className="font-semibold" style={{ color: tokens.ink.primary }}>{t('profile.emergency_contact_title')}</Text>
               {emergencyContact ? (
                 <Text variant="caption" style={{ color: tokens.ink.secondary }}>
-                  {emergencyContact.name} — {emergencyContact.phone}
+                  {emergencyContact.name} — {formatPhoneForDisplay(emergencyContact.phone)}
                 </Text>
               ) : (
                 <Text variant="caption" style={{ color: tokens.ink.secondary }}>{t('profile.no_emergency_contact')}</Text>

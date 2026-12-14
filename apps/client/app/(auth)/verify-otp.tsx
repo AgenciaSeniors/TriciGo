@@ -21,6 +21,7 @@ import {
   startOtpCountdown,
   tickOtpCountdown,
   triggerHaptic,
+  formatPhoneForDisplay,
 } from '@tricigo/utils';
 import { colors, darkColors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
@@ -239,14 +240,14 @@ export default function VerifyOTPScreen() {
             </Text>
             <Text variant="body" color="secondary" className="mb-2">
               {openedAfterRateLimit
-                ? t('auth.otp_subtitle_existing_code', { phone })
-                : t('auth.otp_subtitle', { phone })}
+                ? t('auth.otp_subtitle_existing_code', { phone: formatPhoneForDisplay(phone) })
+                : t('auth.otp_subtitle', { phone: formatPhoneForDisplay(phone) })}
             </Text>
 
             {/* Phone number display */}
             <View className="bg-neutral-50 dark:bg-neutral-800 rounded-xl px-4 py-2.5 flex-row items-center mb-4 self-start">
               <Ionicons name="call-outline" size={16} color={colors.brand.orange} />
-              <Text variant="body" className="ml-2 font-semibold">{phone}</Text>
+              <Text variant="body" className="ml-2 font-semibold">{formatPhoneForDisplay(phone)}</Text>
             </View>
 
             <Input

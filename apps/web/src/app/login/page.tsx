@@ -13,6 +13,7 @@ import {
   otpResendSeconds,
   startOtpCountdown,
   tickOtpCountdown,
+  formatPhoneForDisplay,
 } from '@tricigo/utils';
 import { PENDING_LOGIN_STORAGE_KEY, serializePendingLogin } from '@tricigo/utils/authCallback';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -555,12 +556,12 @@ export default function LoginPage() {
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', textAlign: 'center' }}>
               {codeJustSent ? (
                 <>
-                  {t('auth.otp_sent_to')} <strong>{normalizedPhone}</strong>
+                  {t('auth.otp_sent_to')} <strong>{formatPhoneForDisplay(normalizedPhone)}</strong>
                 </>
               ) : (
                 // After a 429 nothing was sent just now. "El último": an older SMS can carry a
                 // code that was replaced (00705), and only the newest one is checked.
-                t('auth.otp_subtitle_existing_code', { phone: normalizedPhone })
+                t('auth.otp_subtitle_existing_code', { phone: formatPhoneForDisplay(normalizedPhone) })
               )}
             </p>
             <input

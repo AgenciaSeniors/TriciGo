@@ -16,7 +16,7 @@ import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage, settledSplitFare } from '@tricigo/utils';
+import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -369,7 +369,7 @@ export default function RideDetailScreen() {
                 <Text variant="caption" color="secondary">
                   {t('delivery.recipient_phone', { defaultValue: 'Teléfono' })}
                 </Text>
-                <Text variant="caption">{deliveryDetails.recipient_phone}</Text>
+                <Text variant="caption">{formatPhoneForDisplay(deliveryDetails.recipient_phone)}</Text>
               </View>
             )}
           </Card>
@@ -471,7 +471,7 @@ export default function RideDetailScreen() {
           </View>
           {splitRows?.map((split) => split.payment_status === 'paid' && split.amount_trc != null && (
             <View key={split.id} className="flex-row justify-between pt-2">
-              <Text variant="caption">{split.user_name || split.user_phone || '…'}</Text>
+              <Text variant="caption">{split.user_name || formatPhoneForDisplay(split.user_phone) || '…'}</Text>
               <Text variant="caption">{t('ride.split_wallet_charge')}: {formatCUP(split.amount_trc)}</Text>
             </View>
           ))}

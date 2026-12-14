@@ -140,7 +140,7 @@ describe('web /login while login-code SMS are paused', () => {
 
     // The exact wait, a clock on the button, and no "we sent you a code" (#1301).
     expect(screenText()).toContain(tr('auth.otp_rate_limited_wait_minutes', { count: 10 }));
-    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+5350000001' }));
+    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+53 5000 0001' }));
     expect(screenText()).not.toContain(tr('auth.otp_sent_to'));
     expect(isDisabled(getButton(`${RESEND} (10:00)`))).toBe(true);
   });

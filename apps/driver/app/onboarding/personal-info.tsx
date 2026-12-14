@@ -20,19 +20,13 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { inviteCodeErrorMessage } from '@/utils/inviteCode';
-import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail } from '@tricigo/utils';
+import { isValidEmail, sanitizeText, isValidCubanId, isValidCubanPhone, normalizeCubanPhone, isValidOTP, CUBA_PROVINCES, CUBA_MUNICIPALITIES, realEmail, formatPhoneForDisplay } from '@tricigo/utils';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
 import { Switch } from '@tricigo/ui/Switch';
 
 /** The form fields top to bottom, for TG-72's "go to the first error". */
 const FIELD_ORDER = ['fullName', 'phone', 'email', 'identityNumber', 'province', 'municipality', 'address'] as const;
-
-/** "+5355550100" → "+53 5555 0100"; any other number is shown as stored. */
-function displayPhone(phone: string): string {
-  const m = /^\+53(\d{4})(\d{4})$/.exec(phone);
-  return m ? `+53 ${m[1]} ${m[2]}` : phone;
-}
 
 function useSteps() {
   const { t } = useTranslation('driver');
@@ -572,7 +566,7 @@ export default function PersonalInfoScreen() {
                     >
                       <View className="flex-1 mr-3">
                         <Text variant="body" color="inverse" className="font-semibold" testID="confirmed-phone">
-                          {displayPhone(confirmedPhone)}
+                          {formatPhoneForDisplay(confirmedPhone)}
                         </Text>
                         <View className="flex-row items-center mt-1">
                           <Ionicons name="checkmark-circle" size={14} color={midnightEmber.state.success} />
@@ -934,7 +928,7 @@ export default function PersonalInfoScreen() {
               </Text>
             </View>
             <Text variant="bodySmall" color="secondary" className="mb-5" style={{ color: midnightEmber.map.text.secondary }}>
-              {tc('auth.otp_subtitle', { phone: pendingPhone })}
+              {tc('auth.otp_subtitle', { phone: formatPhoneForDisplay(pendingPhone) })}
             </Text>
 
             <Input

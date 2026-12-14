@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { rideService, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatCUP, getErrorMessage, equalSplitSharePct, requesterShareTrc, splitAmountTrc } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, equalSplitSharePct, requesterShareTrc, splitAmountTrc, formatPhoneForDisplay } from '@tricigo/utils';
 import type { RideSplit } from '@tricigo/types';
 
 interface Props {
@@ -83,7 +83,7 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc, canInvite, spl
         <div key={split.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.4rem 0', borderTop: '1px solid var(--border-light)' }}>
           <div style={{ minWidth: 0 }}>
             <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-              {split.user_name || split.user_phone || '…'}
+              {split.user_name || formatPhoneForDisplay(split.user_phone) || '…'}
             </p>
             <p style={{ margin: '0.1rem 0 0', fontSize: '0.76rem', color: 'var(--text-tertiary)' }}>
               {split.accepted_at

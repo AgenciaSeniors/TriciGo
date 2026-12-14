@@ -6,7 +6,7 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { getOnlineStatus, rideAssistService, useSupportPhones } from '@tricigo/api';
 import {
-  formatSupportPhone,
+  formatPhoneForDisplay,
   rideShortCode,
   searchHelpAvailable,
   supportHelpPhone,
@@ -66,7 +66,7 @@ export function SupportHelpButton({ ride, elapsedSeconds, reviewingDriverCount =
     } catch {
       Toast.show({
         type: 'info',
-        text1: t('home.support_help_no_whatsapp', { code, phone: formatSupportPhone(supportPhone) }),
+        text1: t('home.support_help_no_whatsapp', { code, phone: formatPhoneForDisplay(supportPhone) }),
         visibilityTime: 8000,
       });
     }

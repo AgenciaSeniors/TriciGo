@@ -7,7 +7,7 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment, formatPhoneForDisplay } from '@tricigo/utils';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
@@ -1491,7 +1491,7 @@ export default function TrackRidePage() {
                   <div className="track-delivery-row"><span>{t('track.recipient', { defaultValue: 'Destinatario' })}: </span><strong>{deliveryDetails.recipient_name}</strong></div>
                 )}
                 {deliveryDetails.recipient_phone && (
-                  <div className="track-delivery-row"><span>{t('rider:delivery.recipient_phone', { defaultValue: 'Teléfono' })}: </span>{deliveryDetails.recipient_phone}</div>
+                  <div className="track-delivery-row"><span>{t('rider:delivery.recipient_phone', { defaultValue: 'Teléfono' })}: </span>{formatPhoneForDisplay(deliveryDetails.recipient_phone)}</div>
                 )}
                 {deliveryDetails.package_description && (
                   <div className="track-delivery-row"><span>{t('track.package', { defaultValue: 'Paquete' })}: </span>{deliveryDetails.package_description}</div>

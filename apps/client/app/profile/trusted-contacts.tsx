@@ -14,7 +14,7 @@ import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { useTranslation } from '@tricigo/i18n';
 import { colors, darkColors } from '@tricigo/theme';
 import { trustedContactService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, formatPhoneForDisplay } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -142,7 +142,7 @@ export default function TrustedContactsScreen() {
                     </View>
                   )}
                 </View>
-                <Text variant="caption" color="secondary">{contact.phone}</Text>
+                <Text variant="caption" color="secondary">{formatPhoneForDisplay(contact.phone)}</Text>
                 {contact.relationship ? (
                   <Text variant="caption" color="secondary">{contact.relationship}</Text>
                 ) : null}

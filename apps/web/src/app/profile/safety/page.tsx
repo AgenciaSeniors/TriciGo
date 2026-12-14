@@ -1,5 +1,6 @@
 'use client';
 
+import { formatPhoneForDisplay } from '@tricigo/utils';
 import { useCallback, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -164,7 +165,7 @@ export default function SafetyPage() {
                 <li key={contact.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.5rem 0' }}>
                   <div style={{ minWidth: 0 }}>
                     <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{contact.name}</p>
-                    <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{contact.phone}</p>
+                    <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{formatPhoneForDisplay(contact.phone)}</p>
                   </div>
                   {contact.is_emergency && (
                     <span style={{ background: '#c53030', color: '#fff', fontSize: '0.7rem', fontWeight: 600, padding: '0.15rem 0.5rem', borderRadius: '999px', flexShrink: 0 }}>

@@ -153,6 +153,9 @@ export default function TripDetailScreen() {
   const tipAmount = ride.tip_amount ?? 0;
   const netEarnings = fare - commissionAmount + tipAmount;
   const isCash = ride.payment_method === 'cash' || ride.payment_method === 'mixed';
+  const paymentLabel = ride.payment_method === 'mixed'
+    ? t('rider:payment.mixed', { defaultValue: 'Mixto' })
+    : ride.payment_method === 'cash' ? t('trip.cash') : t('trip.tricicoin');
 
   return (
     <Screen scroll bg="lightPrimary" statusBarStyle="dark-content" padded>
@@ -300,10 +303,10 @@ export default function TripDetailScreen() {
                   {Math.round((ride.actual_duration_s ?? ride.estimated_duration_s) / 60)} min
                 </Text>
               </View>
-              <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: ride.payment_method === 'cash' ? t('trip.cash') : t('trip.tricicoin') })}>
+              <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: paymentLabel })}>
                 <Text variant="caption" color="primary" className="opacity-50">{t('trip.payment')}</Text>
                 <Text variant="body" color="primary" className="font-semibold">
-                  {ride.payment_method === 'cash' ? t('trip.cash') : t('trip.tricicoin')}
+                  {paymentLabel}
                 </Text>
               </View>
             </View>
