@@ -938,7 +938,11 @@ export function useRideActions() {
       });
       // The watcher already cleared the screen; a reset now could wipe a booking started since.
       if (shownNow) resetAll();
-      if (codeToCarry) useRideStore.getState().carryPromoCode(codeToCarry);
+      // After the watcher cleared it, the late answer only tells the rider: the code goes back to an
+      // untouched home, never over a booking or a code started since (TG-114 review v5, R1-01).
+      const now = useRideStore.getState();
+      const untouched = now.flowStep === 'idle' && !now.promoCode.trim() && !now.promoResult;
+      if (codeToCarry && (shownNow || untouched)) now.carryPromoCode(codeToCarry);
 
       // Cancelling no longer charges money — inform the rider about the
       // reputation impact instead (only when their rating actually moved).

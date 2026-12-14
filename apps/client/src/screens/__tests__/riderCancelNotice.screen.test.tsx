@@ -327,6 +327,52 @@ describe('the rider cancels with a driver on the way', () => {
       expect(toastTitles()).not.toContain(RIDE_CANCELED);
     });
 
+    // Review v5, R1-01: the late answer gives OLD10 back only to an untouched home. A booking
+    // started since keeps what the rider has there, and the notice still shows once.
+    const OLD10 = { valid: true, discountAmount: 200, promotionId: 'old10' };
+    const NEW20 = { valid: true, discountAmount: 300, promotionId: 'new20' };
+
+    it.each([
+      ['with NEW20 applied', 'reviewing', 'NEW20', NEW20],
+      ['without a code yet', 'selecting', '', null],
+    ] as const)('keeps a booking started since %s, and says it once', async (_case, step, code, result) => {
+      useRideStore.setState({ promoCode: 'OLD10', promoResult: OLD10 });
+      const { pending } = await cancelWhileTheWatcherClears();
+      // The watcher's clear emptied the code; the rider books again before the answer.
+      expect(useRideStore.getState().promoCode).toBe('');
+      await act(async () => {
+        const store = useRideStore.getState();
+        store.setFlowStep(step);
+        if (code) store.setPromoCode(code);
+        if (result) store.setPromoResult(result);
+      });
+
+      await act(async () => { answer(json(NO_PENALTY)); });
+      await advance(1000);
+      expect(await pending).toBe(true);
+      const after = useRideStore.getState();
+      expect(after.flowStep).toBe(step);
+      expect(after.promoCode).toBe(code);
+      expect(after.promoResult).toEqual(result);
+      expect(after.carriedPromoCode).toBeNull();
+      expect(toastTitles().filter((title) => title === RIDE_CANCELED)).toHaveLength(1);
+    });
+
+    it('gives the code back when no booking started since', async () => {
+      useRideStore.setState({ promoCode: 'OLD10', promoResult: OLD10 });
+      const { pending } = await cancelWhileTheWatcherClears();
+      await act(async () => { answer(json(NO_PENALTY)); });
+      await advance(1000);
+      expect(await pending).toBe(true);
+      const after = useRideStore.getState();
+      expect(after.flowStep).toBe('idle');
+      expect(after.promoCode).toBe('OLD10');
+      expect(after.carriedPromoCode).toBe('OLD10');
+      // The next booking validates it again.
+      expect(after.promoResult).toBeNull();
+      expect(toastTitles().filter((title) => title === RIDE_CANCELED)).toHaveLength(1);
+    });
+
     it('stays quiet for an account that signed in since', async () => {
       const { pending } = await cancelWhileTheWatcherClears();
       await act(async () => { useAuthStore.getState().setUser({ ...RIDER, id: '22222222-2222-4222-8222-222222222222' } as never); });
