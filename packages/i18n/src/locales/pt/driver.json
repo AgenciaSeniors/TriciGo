@@ -158,6 +158,7 @@
   },
 
   "trip": {
+    "otp_wait_to_retry": "Aguarde o fim da contagem regressiva para tentar novamente.",
     "moto_deportiva_badge": "Moto Esportiva",
     "support_assigned_title": "O suporte atribuiu uma viagem a você",
     "support_assigned_body": "Já está na sua tela. Vá buscar o passageiro.",
@@ -700,6 +701,7 @@
   },
 
   "onboarding": {
+    "vehicle_missing_fields": "Preencha estes campos: {{fields}}.",
     "title": "Cadastro de motorista",
     "step_personal": "Dados pessoais",
     "step_vehicle": "Veículo",
@@ -747,6 +749,8 @@
     "take_photo": "Tirar foto",
     "choose_photo_source": "Como você quer adicionar a foto?",
     "checking_uploaded": "Verificando documentos já enviados…",
+    "docs_missing": "Falta enviar: {{docs}}.",
+    "docs_still_uploading": "Aguarde até que os documentos terminem de ser enviados.",
     "complete_personal_first": "Primeiro complete seus dados pessoais.",
     "complete_vehicle_first": "Primeiro complete os dados do seu veículo.",
     "optional": "Opcional",
@@ -994,6 +998,7 @@
     "status_under_review": "Em revisão",
     "status_resolved": "Resolvida",
     "status_denied": "Negada",
+    "response_missing": "Escreva sua resposta para poder enviá-la.",
     "reason_wrong_fare": "Tarifa incorreta",
     "reason_wrong_route": "Rota incorreta",
     "reason_driver_behavior": "Comportamento do motorista",

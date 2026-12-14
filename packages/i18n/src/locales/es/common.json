@@ -266,6 +266,11 @@
   },
 
   "profile": {
+    "login_required_edit": "Inicia sesión para editar tu perfil.",
+    "location_address_missing": "Selecciona una dirección.",
+    "location_name_missing": "Escribe un nombre para el lugar.",
+    "referral_code_missing": "Escribe el código de referido.",
+    "save_no_changes": "Haz un cambio para guardar.",
     "logout": "Cerrar sesión",
     "no_blog_posts": "No hay publicaciones aún",
     "no_blog_posts_desc": "Las publicaciones del blog aparecerán aquí.",
@@ -594,6 +599,8 @@
   },
 
   "trusted_contacts": {
+    "name_required": "Escribe el nombre del contacto.",
+    "phone_required": "Escribe el teléfono del contacto.",
     "phone_abroad_hint": "Si es de otro país, escribe + y el código del país.",
     "title": "Contactos de confianza",
     "desc": "Agrega personas que recibirán automáticamente un link para seguir tus viajes en tiempo real",

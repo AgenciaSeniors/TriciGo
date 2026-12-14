@@ -227,6 +227,7 @@
   },
 
   "ride": {
+    "split_phone_missing": "Digite o telefone da pessoa que você quer convidar.",
     "driver_redispatch_notice": "Seu motorista cancelou. Estamos buscando outro.",
     "swap_locations_a11y": "Trocar embarque e destino",
     "clear_search_a11y": "Limpar busca",
@@ -1185,6 +1186,9 @@
     "your_lost_items": "Meus objetos perdidos",
     "no_lost_items": "Não há relatos de objetos perdidos",
     "view_details": "Ver detalhes",
+    "missing_category": "Escolha uma categoria para enviar o relato.",
+    "missing_description": "Descreva o objeto para enviar o relato.",
+    "missing_category_and_description": "Escolha uma categoria e descreva o objeto para enviar o relato.",
     "already_reported": "Já existe um relato ativo para esta viagem",
     "feature_unavailable_desc": "Os relatos de objetos perdidos não estão disponíveis no momento.",
     "already_reported_desc": "Você pode ver o status nos detalhes da viagem.",
@@ -1192,6 +1196,9 @@
     "not_reportable_desc": "Só é possível enviar um relato de viagens concluídas com motorista atribuído."
   },
   "recurring": {
+    "days_missing": "Escolha pelo menos um dia da semana.",
+    "dropoff_missing": "Selecione um destino.",
+    "pickup_missing": "Selecione um ponto de embarque.",
     "title": "Viagens recorrentes",
     "create": "Criar viagem recorrente",
     "edit": "Editar viagem recorrente",

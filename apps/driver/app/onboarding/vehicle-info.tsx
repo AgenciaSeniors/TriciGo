@@ -136,7 +136,7 @@ export default function VehicleInfoScreen() {
   // 00745: "Sin chapa" comes back as an empty field with the box ticked.
   const [plateNumber, setPlateNumber] = useState(() => plateFormState(vehicle).plate);
   const [hasPlate, setHasPlate] = useState(() => plateFormState(vehicle).hasPlate);
-  const [capacity, setCapacity] = useState(vehicle.capacity);
+  const [capacity, setCapacity] = useState(vehicleType === 'moto' ? '1' : vehicle.capacity);
   const [acceptsCargo, setAcceptsCargo] = useState(vehicle.accepts_cargo);
   const [maxCargoWeight, setMaxCargoWeight] = useState(vehicle.max_cargo_weight_kg);
   const [maxCargoLength, setMaxCargoLength] = useState(vehicle.max_cargo_length_cm);
@@ -145,6 +145,22 @@ export default function VehicleInfoScreen() {
   const [acceptedCategories, setAcceptedCategories] = useState<PackageCategory[]>(vehicle.accepted_cargo_categories);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
+
+  const missingFields = [
+    !selectedSlug && t('onboarding.vehicle_type'),
+    !sanitizeText(make) && t('onboarding.vehicle_make'),
+    !sanitizeText(model) && t('onboarding.vehicle_model'),
+    !year.trim() && t('onboarding.vehicle_year'),
+    !sanitizeText(color) && t('onboarding.vehicle_color'),
+    // "Sin chapa" (00745) leaves the field empty on purpose: only a plate the vehicle must have is missing.
+    (hasPlate || !canHaveNoPlate(vehicleType)) && !plateNumber.trim() && t('onboarding.plate_number'),
+    !capacity.trim() && t('onboarding.max_passengers'),
+    acceptsCargo && !maxCargoWeight.trim() && t('onboarding.max_cargo_weight'),
+    acceptsCargo && !acceptedCategories.length && t('onboarding.cargo_categories'),
+  ].filter(Boolean);
+  const nextDisabledReason = missingFields.length
+    ? t('onboarding.vehicle_missing_fields', { fields: missingFields.join(', ') })
+    : '';
 
   const handleTypeSelect = (config: typeof VEHICLE_CONFIGS[number]) => {
     setSelectedSlug(config.serviceSlug);
@@ -519,13 +535,17 @@ export default function VehicleInfoScreen() {
 
             {/* ─── Next Button ─── */}
             <AnimatedCard delay={500} duration={400}>
-              <Button
-                title={t('common:next', { defaultValue: 'Siguiente' })}
-                size="lg"
-                fullWidth
-                onPress={handleNext}
-                className="mt-2 mb-8"
-              />
+              <View className="mt-2 mb-8">
+                <Button
+                  title={t('common:next', { defaultValue: 'Siguiente' })}
+                  size="lg"
+                  fullWidth
+                  onPress={handleNext}
+                  forceDark
+                  disabled={!!nextDisabledReason}
+                  disabledReason={nextDisabledReason}
+                />
+              </View>
             </AnimatedCard>
 
             {/* BUG-299: escape hatch — driver can switch accounts at any

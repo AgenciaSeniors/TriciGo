@@ -1222,7 +1222,7 @@ function AddressSearchInputInner({
                     onPress={() => { setIsExpanded(false); onPickOnMap(); }}
                   >
                     <Ionicons name="map-outline" size={16} color={colors.brand.orange} />
-                    <Text variant="bodySmall" color="accent" className="ml-2 font-medium">
+                    <Text variant="bodySmall" style={{ color: isDark ? colors.brand.orange : colors.link.onLight }} className="ml-2 font-medium">
                       {t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
                     </Text>
                   </Pressable>
@@ -1243,7 +1243,7 @@ function AddressSearchInputInner({
               onPress={() => { setIsExpanded(false); onPickOnMap(); }}
             >
               <Ionicons name="map-outline" size={18} color={colors.brand.orange} />
-              <Text variant="body" color="accent" className="flex-1 ml-3">
+              <Text variant="body" style={{ color: isDark ? colors.brand.orange : colors.link.onLight }} className="flex-1 ml-3">
                 {t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
               </Text>
               <Ionicons name="chevron-forward" size={16} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
@@ -1391,7 +1391,7 @@ function AddressSearchInputInner({
                       )}
                     </View>
                     <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: 'rgba(255,77,0,0.10)' }}>
-                      <Text variant="caption" style={{ fontSize: 10, color: colors.brand.orange, fontWeight: '600' }}>{meta.chip}</Text>
+                      <Text variant="caption" style={{ fontSize: 10, color: isDark ? colors.brand.orange : colors.link.onLight, fontWeight: '600' }}>{meta.chip}</Text>
                     </View>
                   </Pressable>
                 );

@@ -227,6 +227,7 @@
   },
 
   "ride": {
+    "split_phone_missing": "Enter the phone number of the person you want to invite.",
     "driver_redispatch_notice": "Your driver canceled. We're finding another.",
     "swap_locations_a11y": "Swap pickup and destination",
     "clear_search_a11y": "Clear search",
@@ -1186,12 +1187,18 @@
     "no_lost_items": "No lost item reports",
     "view_details": "View details",
     "already_reported": "An active report already exists for this ride",
+    "missing_category": "Choose a category to send the report.",
+    "missing_description": "Describe the item to send the report.",
+    "missing_category_and_description": "Choose a category and describe the item to send the report.",
     "feature_unavailable_desc": "Lost item reports aren't available right now.",
     "already_reported_desc": "You can see its status in the ride details.",
     "not_reportable": "You can't report a lost item for this ride",
     "not_reportable_desc": "Reports are only available for completed rides with an assigned driver."
   },
   "recurring": {
+    "days_missing": "Choose at least one day of the week.",
+    "dropoff_missing": "Select a destination.",
+    "pickup_missing": "Select a pickup point.",
     "title": "Recurring rides",
     "create": "Create recurring ride",
     "edit": "Edit recurring ride",
