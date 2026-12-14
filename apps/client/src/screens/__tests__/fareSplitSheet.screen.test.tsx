@@ -2,9 +2,10 @@
 // TG-84: "Dividir tarifa", the requester's sheet (FareSplitSheet).
 //
 // Seen in the 2026-12-06 test (1,701 TRC triciclo ride split with one guest):
-// - Only Cuban numbers can be invited (cubanPhoneSchema), but a foreign
-//   number got "Usuario no encontrado". The sheet now says the number must be
-//   Cuban, before asking the server.
+// - A number with a typo got "Usuario no encontrado". The sheet now checks it
+//   with the rule the lookup uses (contactPhoneSchema: a Cuban mobile, or E.164
+//   from abroad) and says what is wrong before asking the server. An account
+//   from abroad can still be invited (review B1).
 // - "Quitar" stayed on the guest with the trip under way, although
 //   withdraw_split_invite (00620) refuses it once the trip starts. The sheet
 //   now offers it only where that function allows it.
@@ -112,16 +113,35 @@ beforeEach(async () => {
 });
 
 describe('fare split sheet: inviting a number (TG-84)', () => {
-  it('a foreign number is refused before searching, saying it must be Cuban', async () => {
+  it('a number that cannot be a phone is refused before searching, saying how to write it', async () => {
     rideIn('accepted');
     await openSheet();
 
-    await typeInto(getField('+53 55555555'), '+34 612 345 678');
+    await typeInto(getField('+53 55555555'), '12345');
     await press(getButton('Invitar'));
 
-    expect(Alert.alert).toHaveBeenCalledWith('', tr('ride.split_phone_not_cuban', { ns: 'rider' }));
+    expect(Alert.alert).toHaveBeenCalledWith('', tr('ride.split_phone_invalid', { ns: 'rider' }));
     expect(Alert.alert).not.toHaveBeenCalledWith('', tr('ride.split_user_not_found', { ns: 'rider' }));
     expect(findUserCalls()).toHaveLength(0);
+  });
+
+  it('an account from abroad is searched and invited, as the lookup allows (review B1)', async () => {
+    backend.onPath('/rest/v1/rpc/find_user_by_phone', () =>
+      json([{ id: '66666666-6666-4666-8666-666666666666', full_name: 'QA Exterior', phone: '+12025550123' }]),
+    );
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ payment_method: 'tricicoin', is_split: true }]));
+    rideIn('accepted');
+    await openSheet();
+
+    await typeInto(getField('+53 55555555'), '+1 202 555 0123');
+    await press(getButton('Invitar'));
+
+    await waitFor(() => expect(
+      backend.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/rest/v1/ride_splits')),
+    ).toHaveLength(1));
+    expect(findUserCalls()).toHaveLength(1);
+    expect(findUserCalls()[0]!.body).toMatchObject({ p_phone: '+12025550123' });
+    expect(Alert.alert).not.toHaveBeenCalledWith('', tr('ride.split_phone_invalid', { ns: 'rider' }));
   });
 
   it('a Cuban number without an account is still "Usuario no encontrado", after searching', async () => {

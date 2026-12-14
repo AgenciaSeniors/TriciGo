@@ -114,8 +114,8 @@ function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
 
   return (
     <View className="mb-4">
-      {accepted.map(({ invite, debited }) => {
-        const estimated = inviteeShareTrc(invite.rides, invite.share_pct);
+      {accepted.map(({ invite, sharePct, debited }) => {
+        const estimated = inviteeShareTrc(invite.rides, sharePct);
         return (
           <Card key={invite.id} variant="filled" padding="md" className="mb-2">
             <Text variant="body">{t('ride.split_invite_accepted_title')}</Text>
@@ -127,7 +127,7 @@ function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
             ) : estimated != null ? (
               <Text variant="bodySmall">{t('ride.split_estimated_share')}: {formatCUP(estimated)}</Text>
             ) : (
-              <Text variant="bodySmall">{invite.share_pct}% {t('ride.split_invite_amount_at_end')}</Text>
+              <Text variant="bodySmall">{sharePct}% {t('ride.split_invite_amount_at_end')}</Text>
             )}
           </Card>
         );

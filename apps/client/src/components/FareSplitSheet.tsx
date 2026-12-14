@@ -7,7 +7,7 @@ import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Card } from '@tricigo/ui/Card';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
-import { rideService, walletService, cubanPhoneSchema } from '@tricigo/api';
+import { rideService, walletService, contactPhoneSchema } from '@tricigo/api';
 import { formatCUP, equalSplitSharePct, requesterShareTrc, splitAmountTrc, canWithdrawSplit } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { splitInviteErrorKind } from '@/stores/rideSplits';
@@ -52,11 +52,12 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
 
   const handleInvite = async () => {
     if (!phone.trim() || !userId) return;
-    // Only Cuban numbers can be invited (cubanPhoneSchema, which findUserByPhone
-    // enforces): say so instead of searching and answering "not found".
-    if (!cubanPhoneSchema.safeParse(phone.trim()).success) {
-      Alert.alert('', t('ride.split_phone_not_cuban', {
-        defaultValue: 'Solo puedes invitar a un número de Cuba: +53 y 8 dígitos que empiezan con 5 o 6.',
+    // The number findUserByPhone accepts (contactPhoneSchema: a Cuban mobile, or
+    // E.164 from abroad): a typo gets that said instead of a search that answers
+    // "not found".
+    if (!contactPhoneSchema.safeParse(phone.trim()).success) {
+      Alert.alert('', t('ride.split_phone_invalid', {
+        defaultValue: 'Ese número no es válido. Escribe un móvil cubano o, si es de otro país, + y el código del país.',
       }));
       return;
     }

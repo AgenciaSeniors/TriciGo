@@ -100,8 +100,8 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
-      {accepted.map(({ invite, debited }) => {
-        const estimated = inviteeShareTrc(invite.rides, invite.share_pct);
+      {accepted.map(({ invite, sharePct, debited }) => {
+        const estimated = inviteeShareTrc(invite.rides, sharePct);
         return (
           <div key={invite.id} style={inviteCardStyle}>
             <p style={{ margin: '0 0 0.4rem', fontWeight: 700 }}>{t('rider:ride.split_invite_accepted_title')}</p>
@@ -111,7 +111,7 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
             ) : estimated != null ? (
               <p style={{ margin: 0 }}>{t('rider:ride.split_estimated_share')}: {formatCUP(estimated)}</p>
             ) : (
-              <p style={{ margin: 0 }}>{invite.share_pct}% {t('rider:ride.split_invite_amount_at_end')}</p>
+              <p style={{ margin: 0 }}>{sharePct}% {t('rider:ride.split_invite_amount_at_end')}</p>
             )}
           </div>
         );
