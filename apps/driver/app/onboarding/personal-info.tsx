@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
 import { Button } from '@tricigo/ui/Button';
@@ -136,6 +137,7 @@ function SelectField({
 }
 
 export default function PersonalInfoScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
   const STEPS = useSteps();
@@ -473,7 +475,7 @@ export default function PersonalInfoScreen() {
   };
 
   return (
-    <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content" padded={false}>
+    <Screen edges={['left', 'right']} bg="dark" statusBarStyle="light-content" padded={false}>
       {/* On iOS the ScrollView below handles the keyboard: it measures the keyboard in
           window coordinates and scrolls the focused field into view. KeyboardAvoidingView
           measures from its parent and misses the stack header, which left fields under the keyboard. */}
@@ -483,7 +485,7 @@ export default function PersonalInfoScreen() {
       >
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 + insets.bottom }}
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}

@@ -11,6 +11,7 @@
     "./fakeSupabase": "./src/fakeSupabase.ts",
     "./i18n": "./src/i18n.ts",
     "./i18n-keys": "./src/i18nKeys.ts",
+    "./layout": "./src/layout.ts",
     "./untranslated-text": "./src/untranslatedText.ts",
     "./network": "./src/noNetwork.ts",
     "./timeZone": {
@@ -22,6 +23,7 @@
       "default": "./src/config.mjs"
     },
     "./expo-router": "./src/stubs/expo-router.ts",
+    "./safe-area": "./src/safeAreaInsets.ts",
     "./web": {
       "types": "./src/web.d.mts",
       "default": "./src/web.mjs"

@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { View, FlatList, Pressable, RefreshControl } from 'react-native';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
@@ -80,6 +81,7 @@ function SkeletonNotification() {
 }
 
 export default function NotificationsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
   const {
@@ -306,7 +308,7 @@ export default function NotificationsScreen() {
   }
 
   return (
-    <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false}>
+    <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <ScreenHeader
         title={t('notifications.title')}
         onBack={() => router.back()}
@@ -382,7 +384,7 @@ export default function NotificationsScreen() {
         alwaysBounceVertical
         onEndReached={handleLoadMore}
         onEndReachedThreshold={0.3}
-        contentContainerStyle={{ paddingBottom: 40, flexGrow: 1 }}
+        contentContainerStyle={{ paddingBottom: 40 + insets.bottom, flexGrow: 1 }}
       />
     </Screen>
   );

@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { View, FlatList, ActivityIndicator, RefreshControl, Image, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { WalletMigrationBanner } from '@tricigo/ui/WalletMigrationBanner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -146,6 +147,7 @@ function ridePaymentLabel(
 }
 
 function WebWalletScreen() {
+  const screenEdges = useTabScreenEdges('wallet');
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
 
@@ -411,7 +413,7 @@ function WebWalletScreen() {
   // Login required
   if (!userId) {
     return (
-      <Screen bg="cuban" padded>
+      <Screen bg="cuban" padded edges={screenEdges}>
         <View className="flex-1 justify-center items-center">
           <Text variant="body" color="secondary">{t('auth.login_required', { defaultValue: 'Inicia sesión para ver tu saldo TriciCoin' })}</Text>
         </View>
@@ -420,7 +422,7 @@ function WebWalletScreen() {
   }
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={screenEdges}>
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
         <View className="pt-4 pb-8">
           {/* ─── Balance Card ─── */}
@@ -675,6 +677,7 @@ function WebWalletScreen() {
 }
 
 function NativeWalletScreen() {
+  const screenEdges = useTabScreenEdges('wallet');
   const { t } = useTranslation('common');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
@@ -1439,7 +1442,7 @@ function NativeWalletScreen() {
 
   if (loading) {
     return (
-      <Screen bg="cuban" padded>
+      <Screen bg="cuban" padded edges={screenEdges}>
         <View className="pt-4 flex-1" style={{ backgroundColor: tokens.bg.paper }}>
           {/* Final-shape skeletons (driver parity): hero + CTA + tx rows. */}
           <View style={{ height: 160, borderRadius: 24, backgroundColor: tokens.bg.elev1, marginBottom: 16, ...HERO_SHADOW }} />
@@ -1493,7 +1496,7 @@ function NativeWalletScreen() {
     : formatTriciCoin(balance.held);
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={screenEdges}>
       {netopiaCheckoutElement}
       <PaymentLoadingOverlay
         visible={preparingPayment}

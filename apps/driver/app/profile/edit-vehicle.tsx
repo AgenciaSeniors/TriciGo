@@ -2,7 +2,8 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { View, Alert, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
@@ -52,6 +53,7 @@ const VEHICLE_DOCUMENTS = new Set<DocumentType>(['vehicle_photo', 'vehicle_regis
  * (00745), so the screen asks first.
  */
 export default function EditVehicleScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const { t: tc } = useTranslation('common');
   const { vehicleId: vehicleIdParam } = useLocalSearchParams<{ vehicleId?: string }>();
@@ -275,8 +277,8 @@ export default function EditVehicleScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         {/* Header */}
         <ProfileScreenHeader

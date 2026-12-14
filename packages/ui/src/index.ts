@@ -4,7 +4,7 @@ export type { ButtonProps } from './Button';
 export { Card } from './Card';
 export type { CardProps } from './Card';
 
-export { Screen } from './Screen';
+export { Screen, SCREEN_EDGES_NO_BOTTOM } from './Screen';
 export type { ScreenProps } from './Screen';
 
 export { BalanceBadge } from './BalanceBadge';

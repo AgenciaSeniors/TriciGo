@@ -3,7 +3,8 @@ import React, { useState } from 'react';
 import { View, Pressable, Linking, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -22,6 +23,7 @@ const FAQ_ITEMS = [
 ];
 
 export default function SupportScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
   const { phone: contactPhone } = useSupportPhone();
@@ -48,8 +50,8 @@ export default function SupportScreen() {
   ];
 
   return (
-    <Screen bg="cuban" padded>
-      <ScrollView showsVerticalScrollIndicator={false}>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom }}>
         <View className="pt-4 pb-8">
           <ScreenHeader
             title={t('support.title', { defaultValue: 'Soporte' })}

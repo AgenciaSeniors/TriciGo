@@ -3,7 +3,8 @@ import { View, Pressable, FlatList, RefreshControl, Linking } from 'react-native
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
@@ -53,6 +54,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; key: string }> =
 };
 
 export default function HelpScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const { newTicket, rideId: linkedRideId } = useLocalSearchParams<{ newTicket?: string; rideId?: string }>();
   const { shownAddress } = useShownAddress();
@@ -231,12 +233,13 @@ export default function HelpScreen() {
   if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchTickets(); }} />;
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader title={t('profile.help_title')} onBack={() => router.back()} />
 
         <FlatList
           data={tickets}
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           keyExtractor={(item) => item.id}
           renderItem={renderTicket}
           refreshControl={

@@ -23,7 +23,8 @@ import {
 } from '@tricigo/utils/fleet/fleetEditForm';
 import { fleetActionFailure } from '@tricigo/utils/fleet/fleetMemberActions';
 import { FLEET_VEHICLE_TYPES } from '@tricigo/utils/fleet/fleetRequestForm';
-import { Screen, type ScreenProps } from '../Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM, type ScreenProps } from '../Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../Button';
 import { Input } from '../Input';
 import { Text } from '../Text';
@@ -83,6 +84,7 @@ function FleetEditFields({
   screenBg?: ScreenProps['bg'];
 }) {
   const { t } = useTranslation('driver');
+  const insets = useSafeAreaInsets();
   const isDark = useColorScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
@@ -146,12 +148,17 @@ function FleetEditFields({
       bg={screenBg ?? (isDark ? 'dark' : 'white')}
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
       padded={false}
+      edges={SCREEN_EDGES_NO_BOTTOM}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1, backgroundColor: palette.bg.paper }}
       >
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
+        >
           <View className="px-4 pt-4 pb-8">
             <ProfileScreenHeader
               title={t('fleet.edit_fleet', { defaultValue: 'Editar datos de la flota' })}

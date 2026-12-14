@@ -3,6 +3,7 @@ import { View, Pressable, ScrollView, RefreshControl, StyleSheet, Alert } from '
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Screen } from '@tricigo/ui/Screen';
+import { useTabScreenEdges } from '@/hooks/useTabScreenEdges';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Avatar } from '@tricigo/ui/Avatar';
@@ -37,6 +38,7 @@ const THEME_OPTIONS: { mode: ThemeMode; labelKey: string; defaultLabel: string }
 
 // Web profile: uses real user data from auth store
 function WebProfileScreen() {
+  const screenEdges = useTabScreenEdges('profile');
   const { t } = useTranslation('common');
   const user = useAuthStore((s) => s.user);
   const reset = useAuthStore((s) => s.reset);
@@ -105,7 +107,7 @@ function WebProfileScreen() {
   ];
 
   return (
-    <Screen scroll bg="cuban" padded>
+    <Screen scroll bg="cuban" padded edges={screenEdges}>
       <View className="pt-4">
         <Text variant="h4" className="mb-6">{t('profile.title', { defaultValue: 'Perfil' })}</Text>
         <Card variant="filled" padding="md" className="mb-6 flex-row items-center">
@@ -166,6 +168,7 @@ function WebProfileScreen() {
 }
 
 function NativeProfileScreen() {
+  const screenEdges = useTabScreenEdges('profile');
   const { t } = useTranslation('common');
   const user = useAuthStore((s) => s.user);
   const isLoading = useAuthStore((s) => s.isLoading);
@@ -238,7 +241,7 @@ function NativeProfileScreen() {
 
   if (isLoading) {
     return (
-      <Screen scroll bg="cuban" padded>
+      <Screen scroll bg="cuban" padded edges={screenEdges}>
         <View className="pt-4">
           <SkeletonCard lines={2} />
           <SkeletonCard lines={3} />
@@ -329,7 +332,7 @@ function NativeProfileScreen() {
   ];
 
   return (
-    <Screen bg="cuban" padded={false}>
+    <Screen bg="cuban" padded={false} edges={screenEdges}>
       <ScrollView
         contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16 }}
         showsVerticalScrollIndicator={false}
