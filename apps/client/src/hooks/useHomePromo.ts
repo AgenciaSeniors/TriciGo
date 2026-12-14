@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { promotionService, rideService, type ActivePromotion } from '@tricigo/api';
 import type { Ride } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
@@ -7,22 +7,36 @@ import { useRideStore } from '@/stores/ride.store';
 export function useHomeBookingData(userId: string | undefined, onHome: boolean) {
   const [activePromos, setActivePromos] = useState<ActivePromotion[]>([]);
   const [history, setHistory] = useState<{ userId: string; lastRide: Ride | null } | null>(null);
+  const currentUserId = useRef(userId);
+  currentUserId.current = userId;
+  const reads = useRef({ promos: 0, history: 0 });
+
+  useEffect(() => {
+    const versions = reads.current;
+    setActivePromos([]);
+    setHistory(null);
+    // Leaving home keeps pending reads alive. Only an account change,
+    // unmount, or a newer read can supersede them.
+    return () => {
+      versions.promos++;
+      versions.history++;
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (!onHome) return;
-    let cancelled = false;
+    const read = ++reads.current.promos;
     setActivePromos([]);
     void promotionService.getActivePromotions(6).then((promos) => {
-      if (!cancelled) setActivePromos(promos);
+      if (reads.current.promos === read && currentUserId.current === userId) setActivePromos(promos);
     }).catch((error) => logger.warn('Failed to load promotions feed', { error: String(error) }));
-    return () => { cancelled = true; };
-  }, [onHome]);
+  }, [userId, onHome]);
 
   useEffect(() => {
     if (!onHome) return;
     setHistory(null);
     if (!userId) return;
-    let cancelled = false;
+    const read = ++reads.current.history;
     // Reuse the return card's history read. Only a successful empty result
     // qualifies for the prefill. Keep that result when leaving home to book.
     void rideService.getRideHistoryFiltered({
@@ -31,9 +45,8 @@ export function useHomeBookingData(userId: string | undefined, onHome: boolean) 
       pageSize: 1,
       status: ['completed'],
     }).then((rides) => {
-      if (!cancelled) setHistory({ userId, lastRide: rides[0] ?? null });
+      if (reads.current.history === read && currentUserId.current === userId) setHistory({ userId, lastRide: rides[0] ?? null });
     }).catch((error) => logger.warn('Failed to load last ride', { error: String(error) }));
-    return () => { cancelled = true; };
   }, [userId, onHome]);
 
   const lastRide = history && history.userId === userId ? history.lastRide : undefined;

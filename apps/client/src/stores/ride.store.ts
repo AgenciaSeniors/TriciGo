@@ -267,6 +267,8 @@ interface RideState {
   // Promo state
   promoCode: string;
   promoResult: PromoResult | null;
+  /** Owned by the pending validation, across mounts and draft resets. */
+  promoValidating: boolean;
   /** A rider edit or a rejected prefill prevents another prefill in this draft. */
   homePromoPrefill: { code: string } | 'dismissed' | null;
   /**
@@ -335,6 +337,7 @@ interface RideState {
   setPromoCode: (code: string) => void;
   prefillHomePromo: (code: string) => void;
   setPromoResult: (result: PromoResult | null) => void;
+  setPromoValidating: (validating: boolean) => void;
   setSignupPromo: (promo: SignupPromotion | null) => void;
   /** TG-106: keep an applied code for the next booking after the rider cancels. */
   carryPromoCode: (code: string) => void;
@@ -399,6 +402,7 @@ export const useRideStore = create<RideState>((set, get) => {
   defaultPaymentMethod: 'cash',
   promoCode: '',
   promoResult: null,
+  promoValidating: false,
   homePromoPrefill: null,
   signupPromo: null,
   carriedPromoCode: null,
@@ -865,6 +869,7 @@ export const useRideStore = create<RideState>((set, get) => {
       return { promoCode: code, promoResult: null, homePromoPrefill: { code } };
     }),
   setPromoResult: (promoResult) => set({ promoResult }),
+  setPromoValidating: (promoValidating) => set({ promoValidating }),
   setSignupPromo: (signupPromo) => set({ signupPromo }),
   carryPromoCode: (code) =>
     set(() => {

@@ -1,5 +1,5 @@
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import i18next from 'i18next';
 import { AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -175,9 +175,7 @@ export function useRideActions() {
     setPartnerDiscount,
     resetAll,
   } = useRideStore();
-  // Bug 24: Use both useState (for UI re-renders) and a ref (for async access in confirmRide)
-  const [validatingPromo, setValidatingPromo] = useState(false);
-  const validatingPromoRef = useRef(false);
+  const validatingPromo = useRideStore((s) => s.promoValidating);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -373,7 +371,7 @@ export function useRideActions() {
   const validatePromo = useCallback(async (opts?: { auto?: boolean }) => {
     const state = useRideStore.getState();
     const { promoCode, homePromoPrefill } = state;
-    if (!promoCode.trim() || !user || validatingPromoRef.current) return;
+    if (!promoCode.trim() || !user || state.promoValidating) return;
     const fromHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' && homePromoPrefill.code === promoCode;
 
     // The fare the user is LOOKING AT, not the primary estimate. SelectingView
@@ -429,8 +427,7 @@ export function useRideActions() {
       );
     };
 
-    setValidatingPromo(true);
-    validatingPromoRef.current = true;
+    useRideStore.getState().setPromoValidating(true);
     try {
       const result = await rideService.validatePromoCode({
         code: promoCode.trim(),
@@ -466,8 +463,7 @@ export function useRideActions() {
       if (fromHome) state.setPromoCode('');
       else setPromoResult({ valid: false, discountAmount: 0, error: i18next.t('rider:ride.promo_invalid') });
     } finally {
-      setValidatingPromo(false);
-      validatingPromoRef.current = false;
+      useRideStore.getState().setPromoValidating(false);
     }
   }, [user, setPromoResult]);
 
@@ -577,8 +573,8 @@ export function useRideActions() {
       return;
     }
 
-    // Bug 12 + Bug 24: Block confirm while promo is validating (use ref for async accuracy)
-    if (validatingPromoRef.current) {
+    // The pending validation can belong to a previous booking-screen mount.
+    if (useRideStore.getState().promoValidating) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.wait_promo', { defaultValue: 'Espera, validando código...' }) });
