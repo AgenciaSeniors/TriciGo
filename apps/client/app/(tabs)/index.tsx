@@ -1333,13 +1333,15 @@ function WebHomeScreen() {
         if (fresh) useRideStore.getState().updateRideFromRealtime(fresh);
         return;
       }
+      // The searching panel has no error area (setError only shows in the form): tell the rider with
+      // the same alert as the Moto fallback (TG-10 review v13, R1).
       if ((err as { code?: string } | null)?.code !== 'RIDE_ALREADY_CLOSED') {
-        setError(t('home.web_cancel_failed'));
+        window.alert(t('home.web_cancel_failed'));
         return;
       }
       const settled = await settleClosedWebRide(id);
       if (settled === 'unknown') {
-        if (useAuthStore.getState().user?.id === user?.id) setError(t('home.web_cancel_failed'));
+        if (useAuthStore.getState().user?.id === user?.id) window.alert(t('home.web_cancel_failed'));
         return;
       }
       if (settled === 'completed') return;

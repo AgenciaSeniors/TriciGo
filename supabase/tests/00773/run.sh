@@ -16,8 +16,16 @@ P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-hasv(){ local r; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
+# One psql call, its output (stdout and stderr, no CR) in OUT. psql exits 2 when it could not connect
+# or lost the connection: the rehearsal could not run, so stop with exit 2 and the message on stderr,
+# never a FAIL line (CI takes exit 1 with a FAIL line as the expected RED; supabase/tests/README.md).
+# Exit 1 or 3 is a statement that raised an error: a result the checks read. Called in this shell,
+# not in $(...), so the exit stops the script.
+OUT=""
+sql(){ local rc; OUT=$("$@" 2>&1); rc=$?; OUT=$(printf '%s\n' "$OUT" | tr -d '\r')
+  if [ "$rc" -eq 2 ]; then echo "could not run the rehearsal: psql exited 2 (connection failed or lost)" >&2; printf '%s\n' "$OUT" >&2; exit 2; fi; }
+val(){ local r; sql $P -c "$2"; r=$(printf '%s\n' "$OUT" | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+hasv(){ local r; sql $P -v VERBOSITY=verbose -c "$2"; r=$(printf '%s\n' "$OUT" | paste -sd' ' -); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
 as(){ printf "SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticated;" "$1"; }
 
 RIDER_A=a0000000-0000-4000-8000-0000000000a1
@@ -160,19 +168,19 @@ if [ "$MIG" != "none" ]; then
   echo "== negative test of the check (fresh database, nothing applied) =="
   NEG="${DB}_neg"; build "$NEG"
   PN="$BIN/psql $CONN -d $NEG -qAt -v ON_ERROR_STOP=1"
-  r=$($PN -1 -c "SET ROLE postgres; DROP TRIGGER trg_recalc_fare_on_waypoint_change ON public.ride_waypoints;" -f "$MIG" 2>&1 | tr -d '\r')
+  sql $PN -1 -c "SET ROLE postgres; DROP TRIGGER trg_recalc_fare_on_waypoint_change ON public.ride_waypoints;" -f "$MIG"; r=$OUT
   if echo "$r" | grep -qF "00773: trg_recalc_fare_on_waypoint_change is missing or does not fire"; then ok "G1 without the stops' fare trigger the migration stops"
   else ko "G1 trigger check" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; ALTER TABLE public.ride_waypoints DISABLE TRIGGER trg_recalc_fare_on_waypoint_change;" -f "$MIG" 2>&1 | tr -d '\r')
+  sql $PN -1 -c "SET ROLE postgres; ALTER TABLE public.ride_waypoints DISABLE TRIGGER trg_recalc_fare_on_waypoint_change;" -f "$MIG"; r=$OUT
   if echo "$r" | grep -qF "00773: trg_recalc_fare_on_waypoint_change is missing or does not fire"; then ok "G2 with the stops' fare trigger disabled the migration stops"
   else ko "G2 trigger check" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; ALTER TABLE public.ride_waypoints ENABLE REPLICA TRIGGER trg_recalc_fare_on_waypoint_change;" -f "$MIG" 2>&1 | tr -d '\r')
+  sql $PN -1 -c "SET ROLE postgres; ALTER TABLE public.ride_waypoints ENABLE REPLICA TRIGGER trg_recalc_fare_on_waypoint_change;" -f "$MIG"; r=$OUT
   if echo "$r" | grep -qF "00773: trg_recalc_fare_on_waypoint_change is missing or does not fire"; then ok "G3 a replica-only fare trigger (never fires in a session) stops the migration"
   else ko "G3 trigger check" "$r"; fi
-  r=$($PN -1 -c "SET ROLE postgres; CREATE FUNCTION public.create_ride_with_stops(p_ride jsonb) RETURNS public.rides LANGUAGE sql AS 'SELECT NULL::public.rides';" -f "$MIG" 2>&1 | tr -d '\r')
+  sql $PN -1 -c "SET ROLE postgres; CREATE FUNCTION public.create_ride_with_stops(p_ride jsonb) RETURNS public.rides LANGUAGE sql AS 'SELECT NULL::public.rides';" -f "$MIG"; r=$OUT
   if echo "$r" | grep -qF "00773: create_ride_with_stops has to exist once"; then ok "G4 a second version by the same name stops the migration (PostgREST would find two)"
   else ko "G4 overload check" "$r"; fi
-  r=$($PN -c "SELECT to_regprocedure('$FN') IS NULL" 2>&1 | tr -d '\r')
+  sql $PN -c "SELECT to_regprocedure('$FN') IS NULL"; r=$OUT
   if [ "$r" = "t" ]; then ok "G5 a stopped migration leaves nothing behind"; else ko "G5 rollback" "got [$r]"; fi
   drop_db "$NEG"
 

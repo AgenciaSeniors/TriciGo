@@ -473,24 +473,48 @@ describe('Expo Web home with two rides (TG-10)', () => {
     expect(backend.requests.some((r) => r.path.includes(`id=eq.${shown.id}`))).toBe(true);
   }, 30000);
 
-  it('a failed read after "already closed" keeps the ride on screen (review v7, B2)', async () => {
+  it('a failed read after "already closed" keeps the ride on screen and says the cancel failed (review v7, B2; v13, R1)', async () => {
     const shown = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar');
     backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ error: 'ride_already_closed', status: 'completed' }));
     backend.onPath('/rest/v1/rides', () => { throw new TypeError('Network request failed'); });
     useRideStore.setState({ activeRidesById: { [shown.id]: shown } });
     useRideStore.getState().setActiveRide(shown);
     useRideStore.getState().setFlowStep('searching');
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    try {
+      await renderScreen(HomeScreen);
+      await press(await waitFor(() => getButton(/Cancelar búsqueda/), 15000));
 
-    await renderScreen(HomeScreen);
-    await press(await waitFor(() => getButton(/Cancelar búsqueda/), 15000));
+      await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/rides'))).toBe(true), 15000);
+      await waitFor(() => expect(alert).toHaveBeenCalledWith(tr('home.web_cancel_failed', { ns: 'rider' })));
+      // Nothing is known about how it closed: the ride stays where it was, searching on screen.
+      expect(screenText()).toContain('Playa Santa María del Mar');
+      expect(useRideStore.getState().flowStep).toBe('searching');
+      expect(useRideStore.getState().activeRidesById[shown.id]).toBeDefined();
+      expect(useRideStore.getState().pendingReviewsById[shown.id]).toBeUndefined();
+    } finally {
+      alert.mockRestore();
+    }
+  }, 30000);
 
-    await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/rides'))).toBe(true), 15000);
-    await flush();
-    // Nothing is known about how it closed: the ride stays where it was, searching on screen.
-    expect(screenText()).toContain('Playa Santa María del Mar');
-    expect(useRideStore.getState().flowStep).toBe('searching');
-    expect(useRideStore.getState().activeRidesById[shown.id]).toBeDefined();
-    expect(useRideStore.getState().pendingReviewsById[shown.id]).toBeUndefined();
+  it('a cancel the server refuses keeps the ride searching and says so on the panel (review v13, R1)', async () => {
+    const shown = ride('55555555-5555-4555-8555-555555555555', 'searching', 'Playa Santa María del Mar');
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ code: 'XX000', message: 'boom' }, { status: 500 }));
+    useRideStore.setState({ activeRidesById: { [shown.id]: shown } });
+    useRideStore.getState().setActiveRide(shown);
+    useRideStore.getState().setFlowStep('searching');
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    try {
+      await renderScreen(HomeScreen);
+      await press(await waitFor(() => getButton(/Cancelar búsqueda/), 15000));
+
+      await waitFor(() => expect(alert).toHaveBeenCalledWith(tr('home.web_cancel_failed', { ns: 'rider' })), 15000);
+      expect(screenText()).toContain('Playa Santa María del Mar');
+      expect(useRideStore.getState().flowStep).toBe('searching');
+      expect(useRideStore.getState().activeRidesById[shown.id]).toBeDefined();
+    } finally {
+      alert.mockRestore();
+    }
   }, 30000);
 
   it('a rating closed without sending it does not come back on the next start, and another saved one stays (review v7, R1)', async () => {
