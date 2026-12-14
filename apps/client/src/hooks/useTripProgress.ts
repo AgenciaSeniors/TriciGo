@@ -108,12 +108,15 @@ const NO_MARK: Readonly<BarMark> = { trip: null, route: null, percent: 0, leftM:
  * plan ("0 %" and "4.7 km restantes" after a kilometre). The trip's length is now, on every
  * measure, the planned length or what was covered plus what is left, whichever is longer.
  *
- * Covered is counted, never deduced: what is left goes down between two measures on the same
- * route, from the same source (Mapbox's figure or the line), with the driver on it, and that
- * drop is added (a rise, the driver going back or a bad fix undone, is taken off). A route or
- * source change only starts a new count. So a guess on the straight line, a driver far off a
- * route (#1390's third review), a route dropped for another or Mapbox and the line taking turns
- * leave nothing behind (first review of this change, P1). Reaching a stop keeps the count;
+ * Covered is counted, never deduced, and only on the drawn line: what is left along it, from
+ * the driver's projected position, goes down between two measures on the same line with the
+ * driver on it, and that drop is added (a rise, the driver going back or a bad fix undone, is
+ * taken off; the sum has no floor until it is used, so the two cancel). Mapbox's figures are
+ * separate route answers, so they are what is left but never count as covered (cross-review
+ * R1-02). A line change only starts a new count. So a driver far off a route (#1390's third
+ * review) or a route dropped for another leave nothing behind (first review of this change,
+ * P1). While what is left is only a guess on the straight line, the trip is the planned
+ * length (cross-review R1-01); the count waits for a route. Reaching a stop keeps the count;
  * another planned length or a stop added starts it again.
  */
 interface CoveredCount {
@@ -121,13 +124,14 @@ interface CoveredCount {
   plannedM: number | null;
   /** The stops still pending when it was last measured, in visit order. */
   stops: GeoPoint[];
-  coveredM: number;
-  /** The route and source of the last measure on a route with the driver on it, or null. */
-  measure: { route: GeoPoint[]; mapbox: boolean } | null;
-  /** What was left at that measure. */
+  /** The running sum of drops along the line; may go below zero, never used below zero. */
+  sumM: number;
+  /** The line of the last measure with the driver on it, or null. */
+  line: GeoPoint[] | null;
+  /** What was left along that line at that measure. */
   lastLeftM: number;
 }
-const NO_COUNT: Readonly<CoveredCount> = { plannedM: null, stops: [], coveredM: 0, measure: null, lastLeftM: 0 };
+const NO_COUNT: Readonly<CoveredCount> = { plannedM: null, stops: [], sumM: 0, line: null, lastLeftM: 0 };
 
 const samePoint = (a: GeoPoint, b: GeoPoint) => a.latitude === b.latitude && a.longitude === b.longitude;
 
@@ -236,22 +240,22 @@ export function useTripProgress({
     const count: CoveredCount = prev.plannedM === plannedM && stopsReached(prev.stops, stopsNow)
       ? { ...prev, stops: stopsNow }
       : { ...NO_COUNT, plannedM, stops: stopsNow };
-    const onRoute = estimate.measuredOn === 'route' && driverLocation != null
-      && routeCoordinates != null && routeCoordinates.length >= 2
+    // Counted on the line alone (positionEstimate), whatever Mapbox says is left.
+    const onLine = positionEstimate != null && positionEstimate.measuredOn === 'route'
+      && driverLocation != null && routeCoordinates != null && routeCoordinates.length >= 2
       && haversineDistance(driverLocation, projectPointOnPolyline(driverLocation, routeCoordinates).projectedPoint) <= LEG_MATCH_M;
-    if (onRoute && routeCoordinates) {
-      const mapbox = routedDistanceRemainingM != null;
-      if (count.measure && count.measure.route === routeCoordinates && count.measure.mapbox === mapbox) {
-        count.coveredM = Math.max(0, count.coveredM + (count.lastLeftM - estimate.remainingM));
-      }
-      count.measure = { route: routeCoordinates, mapbox };
-      count.lastLeftM = estimate.remainingM;
+    if (onLine && routeCoordinates && positionEstimate) {
+      if (count.line === routeCoordinates) count.sumM += count.lastLeftM - positionEstimate.remainingM;
+      count.line = routeCoordinates;
+      count.lastLeftM = positionEstimate.remainingM;
     } else {
-      count.measure = null;
+      count.line = null;
     }
     countRef.current = count;
 
-    const lengthM = plannedM != null ? Math.max(plannedM, count.coveredM + estimate.remainingM) : null;
+    const coveredM = Math.max(0, count.sumM);
+    const lengthM = plannedM == null ? null
+      : estimate.measuredOn === 'route' ? Math.max(plannedM, coveredM + estimate.remainingM) : plannedM;
     const percent = lengthM != null
       ? Math.min(1, Math.max(0, 1 - estimate.remainingM / lengthM)) * 100
       : estimate.fraction != null ? estimate.fraction * 100 : 0;
@@ -280,7 +284,7 @@ export function useTripProgress({
       distanceRemainingM: estimate.remainingM,
       routeTravelledFraction,
     }));
-  }, [isActive, arrived, estimate, trip, routeCoordinates, totalDistanceM, driverLocation, pendingStops, routedDistanceRemainingM]);
+  }, [isActive, arrived, estimate, positionEstimate, trip, routeCoordinates, totalDistanceM, driverLocation, pendingStops]);
 
   return useMemo<TripProgressResult>(() => {
     if (!isActive) return INACTIVE_RESULT;

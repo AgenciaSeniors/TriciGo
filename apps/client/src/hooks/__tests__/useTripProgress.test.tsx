@@ -284,6 +284,50 @@ describe('a detour longer than the planned trip', () => {
     expect(latest.progressPercent).toBeLessThanOrEqual(atStop);
   }, 15_000);
 
+  // Cross-review R1-01: the route lost, what is left is a guess; covered must not lengthen it.
+  it('a route lost mid-trip: a guess is measured on the planned length, longer or shorter', async () => {
+    directTrip();
+    await renderScreen(Probe);
+    const half = along(PICKUP, DROPOFF, 0.5);
+    await set({ driverLocation: half });
+    expect(latest.progressPercent).toBeCloseTo(50, 0);
+    // No route any more; the driver is far off the way, so the guess is longer than the trip.
+    await set({ routeCoordinates: null, driverLocation: STOP });
+    expect(latest.progressPercent).toBe(0);
+    // Back on the way, still without a route: the guess on the planned length.
+    await set({ driverLocation: half });
+    const guessM = polylineLengthM([half, DROPOFF]) * 1.3;
+    expect(latest.progressPercent).toBeCloseTo((1 - guessM / polylineLengthM([PICKUP, DROPOFF])) * 100, 0);
+  }, 15_000);
+
+  // Cross-review R1-02: each Mapbox answer is its own route; a driver standing still while
+  // Mapbox says 2x, 4x and 2x the trip must not move forward.
+  it('Mapbox answers that rise and fall do not count as covered', async () => {
+    const directM = polylineLengthM(directTrip());
+    await renderScreen(Probe);
+    await set({ driverLocation: along(PICKUP, DROPOFF, 0.02) });
+    for (const factor of [2, 4, 2, 4, 2]) {
+      await set({ routedDistanceRemainingM: factor * directM });
+      expect(latest.progressPercent).toBeLessThan(5);
+    }
+  }, 15_000);
+
+  it('the GPS back and forth on the line does not add up', async () => {
+    directTrip();
+    await renderScreen(Probe);
+    await set({ driverLocation: along(PICKUP, DROPOFF, 0.3) });
+    for (let i = 0; i < 5; i++) {
+      await set({ driverLocation: along(PICKUP, DROPOFF, 0.25) });
+      await set({ driverLocation: along(PICKUP, DROPOFF, 0.3) });
+    }
+    // A detour longer than the trip now: covered is the 30 % the driver really did.
+    const driver = along(PICKUP, DROPOFF, 0.3);
+    const around = [driver, STOP, DROPOFF];
+    await set({ routeCoordinates: around });
+    const covered = polylineLengthM([PICKUP, DROPOFF]) * 0.3;
+    expect(latest.progressPercent).toBeCloseTo((covered / (covered + polylineLengthM(around))) * 100, 0);
+  }, 15_000);
+
   it('a guess without a route never makes the trip longer', async () => {
     const direct = [PICKUP, DROPOFF];
     store.inputs = { ...store.inputs, routeCoordinates: null, routeStops: [], totalDistanceM: polylineLengthM(direct) };
