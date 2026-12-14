@@ -8,7 +8,9 @@
 // get_my_wallet_transactions (00729) returns.
 // ============================================================
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { act } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getByText, press, screenText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { router } from 'expo-router';
 import { i18n } from '@tricigo/i18n';
@@ -52,6 +54,8 @@ function wallet(opts: { anchorUsdCents: string | null; unbackedCup: number | nul
   );
   backend.onPath('/rest/v1/wallet_receipts', (req) => emptyRestResponse(req));
 }
+
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(async () => {
   backend = installFakeSupabase();
@@ -98,6 +102,36 @@ describe('driver Credit tab: commission coverage and ride details', () => {
     expect(params.get('status')).toBe('in.(completed,disputed)');
     expect(params.get('driver_id')).toBe(`eq.${PROFILE}`);
     expect(params.get('limit')).toBe('30');
+  });
+
+  it('reads the commission again when the app comes back to the foreground (review R1)', async () => {
+    const listeners: Array<(state: AppStateStatus) => void> = [];
+    vi.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      listeners.push(listener);
+      return { remove: vi.fn() };
+    });
+    wallet({ anchorUsdCents: null, unbackedCup: 1000 });
+    useDriverStore.setState({ profile: { id: PROFILE, user_id: DRIVER } as never });
+    backend.onPath('/rest/v1/rpc/get_wallet_summary', () =>
+      json([{ available_balance: 1000, held_balance: 0, total_earned: 6446, total_spent: 1075, currency: 'TRC', account_id: ACCOUNT }]),
+    );
+    let commission = 123;
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, Array.from({ length: 10 }, () => ({
+      status: 'completed', ride_pricing_snapshots: [{ snapshot_type: 'final', commission_amount: commission }],
+    }))));
+
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('Alcanza para unos 8 viajes'));
+    const ridesReads = () => backend.requests.filter((r) => r.path.startsWith('/rest/v1/rides')).length;
+    const before = ridesReads();
+
+    commission = 250;
+    await act(async () => {
+      for (const listener of listeners) listener('background');
+      for (const listener of listeners) listener('active');
+    });
+    await waitFor(() => expect(screenText()).toContain('Alcanza para unos 4 viajes'));
+    expect(ridesReads()).toBeGreaterThan(before);
   });
 
   it('shows cash collected and opens the ride from its commission', async () => {
