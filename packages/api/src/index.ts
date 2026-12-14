@@ -1,3 +1,5 @@
+export { pastDriverProfileService } from './services/past-driver-profile.service';
+export type { PastDriverProfile } from './services/past-driver-profile.service';
 export { getSupabaseClient, getSupabaseAdmin, setSupabaseClient } from './client';
 export * from './schemas';
 export * from './errors';

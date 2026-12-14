@@ -227,6 +227,8 @@
   },
 
   "ride": {
+    "driver_profile_chat": "Conversar",
+    "after_ride_support": "Falar com o suporte",
     "split_phone_missing": "Digite o telefone da pessoa que você quer convidar.",
     "driver_redispatch_notice": "Seu motorista cancelou. Estamos buscando outro.",
     "swap_locations_a11y": "Trocar embarque e destino",
@@ -986,6 +988,7 @@
   },
 
   "rides_history": {
+    "canceled_without_charge": "Cancelada · sem cobrança",
     "title": "Minhas viagens",
     "no_rides": "Você ainda não tem viagens",
     "completed": "Concluída",

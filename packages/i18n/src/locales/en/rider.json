@@ -227,6 +227,8 @@
   },
 
   "ride": {
+    "driver_profile_chat": "Chat",
+    "after_ride_support": "Contact support",
     "split_phone_missing": "Enter the phone number of the person you want to invite.",
     "driver_redispatch_notice": "Your driver canceled. We're finding another.",
     "swap_locations_a11y": "Swap pickup and destination",
@@ -986,6 +988,7 @@
   },
 
   "rides_history": {
+    "canceled_without_charge": "Canceled · no charge",
     "title": "My rides",
     "no_rides": "No rides yet",
     "completed": "Completed",

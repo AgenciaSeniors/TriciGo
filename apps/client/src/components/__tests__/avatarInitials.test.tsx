@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { press, renderScreen } from '@tricigo/screen-test/dom';
-import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
+import { press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { Avatar } from '@tricigo/ui/Avatar';
 import type { DriverAcceptedBroadcast, SearchingDriverPresence } from '@tricigo/types';
 import { AcceptedDriverCard } from '@/components/AcceptedDriverCard';
@@ -9,6 +9,7 @@ import { ArrivalCard } from '@/components/ArrivalCard';
 import { DriverInfoMiniCard } from '@/components/DriverInfoMiniCard';
 import { DriverProfileScreen } from '@/components/DriverProfileScreen';
 import { useRideStore } from '@/stores/ride.store';
+import { useAuthStore } from '@/stores/auth.store';
 
 // TG-104: the same person showed up as "M" or "MP", on #FF4D00 or on #F97316.
 // The shared Avatar now takes its initials from @tricigo/utils (two letters
@@ -20,19 +21,42 @@ const WHITE = 'rgb(255, 255, 255)';
 const BRAND_BLACK = 'rgb(17, 17, 17)'; // #111111
 
 it('shows the same avatar when the rider opens the driver profile', async () => {
+  const rider = { id: '11111111-1111-4111-8111-111111111111', full_name: 'Rider Test',
+    phone: '+5350000001', role: 'customer', is_active: true };
+  const rideId = '33333333-3333-4333-8333-333333333333';
+  const driverUserId = '55555555-5555-4555-8555-555555555555';
+  const driverProfileId = '44444444-4444-4444-8444-444444444444';
+  const previousAuth = useAuthStore.getState();
+  const previousRide = useRideStore.getState();
   const backend = installFakeSupabase();
-  backend.onPath('/rest/v1/', () => json([]));
-  useRideStore.setState({
-    rideWithDriver: { driver_name: 'Mara Perez', driver_avatar_url: null } as never,
-  });
+  backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+    id: rideId, customer_id: rider.id, driver_id: driverProfileId,
+    status: 'completed', created_at: '2026-01-06T14:30:00Z',
+  }]));
+  backend.onPath('/rest/v1/rpc/get_assigned_driver_info', () => json([]));
+  backend.onPath('/rest/v1/rpc/get_finished_ride_driver', () => json([{
+    driver_user_id: driverUserId, driver_display_name: 'Mara P.',
+  }]));
   try {
-    const { container, unmount } = await renderScreen(DriverProfileScreen, { driverUserId: 'driver-test' });
-    expect(circles(container).find((circle) => circle.text === 'MP')?.background).toBe(BRAND_ORANGE);
+    useAuthStore.getState().setUser(rider as never);
+    // Profile data must come from the selected ride, even when the store has a stale name.
+    useRideStore.setState({ activeRide: null, rideWithDriver: {
+      id: rideId, driver_user_id: driverUserId, driver_name: 'Wrong Store', driver_avatar_url: null,
+    } as never });
+    await backend.signIn(rider);
+    const { container, unmount } = await renderScreen(DriverProfileScreen, { driverUserId, rideId });
+    await waitFor(() => {
+      expect(circles(container).find((circle) => circle.text === 'MP')?.background).toBe(BRAND_ORANGE);
+    });
+    expect(circles(container).some((circle) => circle.text === 'WS')).toBe(false);
     await unmount();
   } finally {
-    useRideStore.setState({ rideWithDriver: null });
+    useAuthStore.setState(previousAuth);
+    useRideStore.setState(previousRide);
   }
-});
+}, 30_000);
 
 interface Circle {
   text: string;

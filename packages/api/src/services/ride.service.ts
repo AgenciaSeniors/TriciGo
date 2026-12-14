@@ -428,9 +428,9 @@ async function removeSplitInviteDirect(rideId: string, splitId: string): Promise
 }
 
 /**
- * TG-149 (00734): the driver of the rider's own finished ride (completed or
- * disputed), at any age: the driver's user id and a display name (first name
- * and initial). get_assigned_driver_info only answers rides with that driver
+ * TG-149 (00734), extended by TG-112 (00759) to any assigned state:
+ * the driver of the rider's own ride, at any age: the driver's user id and
+ * a display name (first name and initial). get_assigned_driver_info only answers rides with that driver
  * from the last 24 hours, so without this the ride detail loses the driver
  * after a day, and with him rating, reporting a lost item and blocking.
  * Nothing else comes from here: phone, rating and vehicle stay behind the
@@ -1621,11 +1621,11 @@ export const rideService = {
             result.vehicle_year = vehicle.year ?? null;
           }
         }
-      } else if (rideData.status === 'completed' || rideData.status === 'disputed') {
-        // TG-149: more than a day after the ride, get_assigned_driver_info no
-        // longer answers. For the rider's own finished ride, keep who drove
-        // (user id and first name + initial) so the detail can still rate,
-        // report a lost item and block him. No phone, rating or vehicle.
+      } else {
+        // TG-112 (00759): any assigned ride can resolve its driver at any age.
+        // The RPC checks customer_id and returns only user id and safe name.
+        // Before 00759, 00734 still answers completed/disputed rides only.
+        // No contact data is requested through this fallback.
         const finishedDriver = await fetchFinishedRideDriver(rideId);
         if (finishedDriver) {
           result.driver_user_id = finishedDriver.driverUserId;

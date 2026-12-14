@@ -269,6 +269,10 @@
   },
 
   "profile": {
+    "help_ride_issue_subject": "Problema com uma viagem",
+    "help_lost_item_subject": "Objeto perdido em uma viagem",
+    "help_reply_delivery": "Enviaremos uma notificação quando o suporte responder. Você pode ler a resposta em Perfil > Ajuda > Meus tickets.",
+    "help_linked_ride": "Viagem selecionada: {{id}}. Toque para removê-la.",
     "login_required_edit": "Entre para editar seu perfil.",
     "location_address_missing": "Selecione um endereço.",
     "location_name_missing": "Digite um nome para o local.",
@@ -399,7 +403,7 @@
     "faq_q5": "O motorista não chegou, o que faço?",
     "faq_a5": "Mande uma mensagem ou ligue para ele pela tela da viagem. Se decidir cancelar, o app avisa antes de confirmar se esse cancelamento conta para sua avaliação. Se algo deu errado, conte para nós em Perfil > Ajuda.",
     "faq_q6": "Perdi um objeto durante a viagem",
-    "faq_a6": "Vá ao detalhe da viagem concluída e toque em 'Objeto perdido'. O motorista será notificado para buscar seu objeto.",
+    "faq_a6": "Crie um ticket de suporte nesta tela, selecione a viagem e descreva o objeto que perdeu. Ajudaremos você a entrar em contato com o motorista.",
     "faq_q7": "Como entro em contato com o suporte?",
     "faq_a7": "Você pode criar um ticket nesta tela, escrever para soporte@tricigo.com ou ligar para {{phone}}.",
     "faq_q8": "Como reporto um problema de segurança?",

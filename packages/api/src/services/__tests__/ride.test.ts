@@ -4020,12 +4020,14 @@ describe('rideService.getRideWithDriver — the driver of a finished ride older 
     expect(result?.driver_name).toBe('Carlos H.');
   });
 
-  it.each(['accepted', 'in_progress', 'canceled'])('does not ask for a %s ride', async (status) => {
+  it.each(['searching', 'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination', 'canceled'])('resolves safe identity for an assigned %s ride', async (status) => {
     wire({ ...baseRide, status }, { data: [DRIVER_ROW], error: null });
     const result = await rideService.getRideWithDriver(RIDE_ID);
-    expect(rpcNames()).not.toContain('get_finished_ride_driver');
-    expect(result?.driver_user_id).toBeNull();
-    expect(result?.driver_name).toBeNull();
+    expect(rpcNames()).toContain('get_finished_ride_driver');
+    expect(result?.driver_user_id).toBe(UUID.USER_2);
+    expect(result?.driver_name).toBe('Carlos H.');
+    expect(result?.driver_phone).toBeNull();
+    expect(result?.vehicle_plate).toBeNull();
   });
 
   it('keeps the full 24-hour path when get_assigned_driver_info still answers', async () => {

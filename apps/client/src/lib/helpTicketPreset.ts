@@ -2,8 +2,7 @@ import type { TicketCategory } from '@tricigo/types';
 
 /**
  * What the Help screen opens when another screen links to it with `?newTicket=<kind>`.
- * Only the Safety Center uses it (QA R4-06): a safety report outside a ride goes to support as a
- * ride ticket with the subject already written, so the rider only tells what happened.
+ * Safety and after-ride reports open a ticket with its subject already written.
  */
 export interface HelpTicketPreset {
   category: TicketCategory;
@@ -12,5 +11,7 @@ export interface HelpTicketPreset {
 
 export function helpTicketPreset(param: string | string[] | undefined): HelpTicketPreset | null {
   if (param === 'safety') return { category: 'ride_issue', subjectKey: 'profile.help_safety_subject' };
+  if (param === 'ride_issue') return { category: 'ride_issue', subjectKey: 'profile.help_ride_issue_subject' };
+  if (param === 'lost_item') return { category: 'ride_issue', subjectKey: 'profile.help_lost_item_subject' };
   return null;
 }
