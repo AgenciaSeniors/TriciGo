@@ -6,17 +6,15 @@ import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
-import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber } from '@tricigo/theme';
-import { authService, driverService, referralService, walletService, useSupportPhones } from '@tricigo/api';
+import { authService, driverService, walletService, useSupportPhones } from '@tricigo/api';
 import { orderSupportPhones, primarySupportPhone, supportWhatsAppUrl } from '@tricigo/utils';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLogout } from '@/hooks/useLogout';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 import { NotificationPermissionSheet } from '@/components/NotificationPermissionSheet';
-import { inviteCodeErrorMessage } from '@/utils/inviteCode';
 import { useOnboardingStore } from '@/stores/onboarding.store';
 import { hasSubmittedApplication, missingOnboardingStep } from '@/utils/onboardingProgress';
 
@@ -74,64 +72,6 @@ export default function PendingScreen() {
   // BUG-299: shared logout hook — same logic now used by SwitchAccountFooter
   // in personal-info / vehicle-info / documents / review.
   const doLogout = useLogout();
-
-  // Invite code reminder (marketing audit 2026-07-02, 00619): the same
-  // optional "Código de invitación" as the personal-info step — an
-  // acquisition code (influencer, QR bag, driver group) or a friend's
-  // referral code. Since 00615 the driver-referral bonus pays on the driver's
-  // FIRST COMPLETED RIDE, and a code applied after the driver has already
-  // completed rides never pays, so the wait for approval is a good last
-  // moment to ask. Hidden once a code is applied.
-  const [hasReferral, setHasReferral] = useState(true); // assume yes until checked (avoids flicker)
-  const [referralInput, setReferralInput] = useState('');
-  const [referralApplying, setReferralApplying] = useState(false);
-
-  useEffect(() => {
-    if (!user?.id) return;
-    let cancelled = false;
-    referralService.hasBeenReferred(user.id)
-      .then((referred) => { if (!cancelled) setHasReferral(referred); })
-      .catch(() => { /* keep hidden on error */ });
-    return () => { cancelled = true; };
-  }, [user?.id]);
-
-  const handleApplyReferral = useCallback(async () => {
-    if (!user?.id || !referralInput.trim() || referralApplying) return;
-    setReferralApplying(true);
-    try {
-      const result = await referralService.applyInviteCode(user.id, referralInput.trim());
-      setHasReferral(true);
-      Toast.show(
-        result.kind === 'source'
-          ? {
-              type: 'success',
-              text1: t('profile.invite_code_source_applied', {
-                ns: 'common',
-                defaultValue: '¡Gracias! Ya sabemos cómo nos conociste.',
-              }),
-            }
-          : {
-              type: 'success',
-              text1: t('onboarding.referral_applied_title', { defaultValue: 'Código de referido aplicado' }),
-              text2: t('onboarding.referral_applied_body', { defaultValue: 'El bono se acreditará cuando completes tu primer viaje.' }),
-            },
-      );
-    } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: t('onboarding.referral_error', { defaultValue: 'No se pudo aplicar el código' }),
-        text2: inviteCodeErrorMessage(
-          err,
-          t('profile.invite_code_invalid', {
-            ns: 'common',
-            defaultValue: 'Ese código no existe. Revísalo o deja el campo vacío.',
-          }),
-        ),
-      });
-    } finally {
-      setReferralApplying(false);
-    }
-  }, [user?.id, referralInput, referralApplying, t]);
 
   const checkStatus = useCallback(async () => {
     if (!user?.id) return;
@@ -194,12 +134,12 @@ export default function PendingScreen() {
 
   if (driverStatus === 'checking') {
     return (
-      <Screen bg="dark" statusBarStyle="light-content">
+      <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
         <View className="flex-1 justify-center items-center">
           <ActivityIndicator
             size="large"
             color={midnightEmber.accent[500]}
-            accessibilityLabel={t('common:loading', { defaultValue: 'Cargando…' })}
+            accessibilityLabel={t('common:loading', { defaultValue: 'Cargando...' })}
           />
         </View>
       </Screen>
@@ -209,7 +149,7 @@ export default function PendingScreen() {
   // ── Rejected screen ──
   if (driverStatus === 'rejected') {
     return (
-      <Screen bg="dark" statusBarStyle="light-content">
+      <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
         <View className="flex-1 justify-center items-center px-8">
           <View
             className="w-20 h-20 rounded-full items-center justify-center mb-4"
@@ -264,7 +204,7 @@ export default function PendingScreen() {
   // ── Suspended screen ──
   if (driverStatus === 'suspended') {
     return (
-      <Screen bg="dark" statusBarStyle="light-content">
+      <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
         <View className="flex-1 justify-center items-center px-8">
           <View
             className="w-20 h-20 rounded-full items-center justify-center mb-4"
@@ -307,7 +247,7 @@ export default function PendingScreen() {
 
   // ── Under review screen (default) ──
   return (
-    <Screen bg="dark" statusBarStyle="light-content">
+    <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content">
       <View className="flex-1 justify-center items-center px-8">
         <Ionicons name="time-outline" size={80} color={midnightEmber.accent[500]} />
         <Text variant="h3" color="inverse" className="mt-6 text-center">
@@ -332,44 +272,6 @@ export default function PendingScreen() {
         <Text variant="caption" color="inverse" className="mt-4 opacity-30">
           {t('onboarding.checking_status', { defaultValue: 'Verificando estado automáticamente...' })}
         </Text>
-
-        {/* Invite code entry — a friend's referral only pays if the code is
-             applied before the driver's first completed ride (00615). */}
-        {!hasReferral && (
-          <View
-            className="w-full mt-6 rounded-xl px-4 py-3"
-            style={{ backgroundColor: midnightEmber.map.bg.surface }}
-          >
-            <Text variant="bodySmall" color="inverse">
-              {t('profile.invite_code_label', { ns: 'common', defaultValue: 'Código de invitación (opcional)' })}
-            </Text>
-            <Text variant="caption" className="mt-1 opacity-60" style={{ color: midnightEmber.map.text.secondary }}>
-              {t('profile.invite_code_hint', { ns: 'common', defaultValue: '¿Te lo dio un amigo o lo viste en redes? Escríbelo aquí.' })}
-            </Text>
-            <View className="mt-2">
-              <Input
-                label=""
-                placeholder={t('profile.invite_code_placeholder', { ns: 'common', defaultValue: 'Ej.: TRICI123' })}
-                value={referralInput}
-                onChangeText={setReferralInput}
-                autoCapitalize="characters"
-                variant="dark"
-              />
-              {referralInput.trim().length > 0 && (
-                <Button
-                  title={t('onboarding.referral_apply', { defaultValue: 'Aplicar código' })}
-                  variant="outline"
-                  size="sm"
-                  forceDark
-                  onPress={handleApplyReferral}
-                  loading={referralApplying}
-                  disabled={referralApplying}
-                  className="mt-2"
-                />
-              )}
-            </View>
-          </View>
-        )}
 
         {/* UX: give the driver something to do while they wait. Without
              these two actions, the screen was a dead end — they couldn't
@@ -396,7 +298,7 @@ export default function PendingScreen() {
           />
           <Pressable onPress={doLogout} hitSlop={10} className="py-2">
             <Text variant="caption" style={{ color: midnightEmber.map.text.tertiary, textAlign: 'center' }}>
-              {t('onboarding.switch_account', { defaultValue: 'Cambiar de cuenta' })}
+              {t('onboarding.switch_account', { defaultValue: 'Cerrar sesión' })}
             </Text>
           </Pressable>
         </View>

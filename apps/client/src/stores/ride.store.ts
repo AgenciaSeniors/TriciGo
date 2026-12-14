@@ -17,8 +17,10 @@ import type {
 } from '@tricigo/types';
 import type { GeoPoint } from '@tricigo/utils';
 import type { SignupPromotion } from '@tricigo/api';
-import { logger, deliveryVehicleToSlug } from '@tricigo/utils';
+import type { RideWithRedispatch } from '@tricigo/api/services/ride';
+import { logger, deliveryVehicleToSlug, estimateForRideMode } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { clearDriverPositionCache } from '@/services/driverPositionCache';
 import { createSplitReader, reconcileSplit, upsertSplit, withConfirmedTip } from './rideSplits';
 
 export type RideFlowStep =
@@ -78,6 +80,10 @@ interface RideRequestDraft {
   pickup: LocationDraft | null;
   dropoff: LocationDraft | null;
   serviceType: ServiceTypeSlug;
+  /** TG-106: the rider (or an entry point that names a vehicle) picked
+   *  `serviceType` for this trip, so the default (last used, else cheapest)
+   *  must not replace it. */
+  serviceTypeChosen: boolean;
   paymentMethod: PaymentMethod;
   /** The rider picked `paymentMethod` for this trip, so the Settings default
    *  (which can load after the draft exists) must not replace it. */
@@ -98,6 +104,7 @@ const defaultDraft: RideRequestDraft = {
   pickup: null,
   dropoff: null,
   serviceType: 'triciclo_basico',
+  serviceTypeChosen: false,
   paymentMethod: 'cash',
   paymentMethodChosen: false,
   scheduledAt: null,
@@ -128,6 +135,17 @@ export function selectedFareSlug(draft: Pick<RideRequestDraft, 'serviceType' | '
   return draft.serviceType === 'mensajeria' && draft.delivery.deliveryVehicleType
     ? deliveryVehicleToSlug(draft.delivery.deliveryVehicleType)
     : draft.serviceType;
+}
+
+/**
+ * The price of the selected vehicle, or null. A delivery keeps its vehicle's
+ * price: it reads its own copy of the quote, without the zone minimum (00725).
+ */
+export function selectedFareOf(s: {
+  draft: Pick<RideRequestDraft, 'serviceType' | 'delivery'>;
+  allFareEstimates: Partial<Record<ServiceTypeSlug, FareEstimate>> | null;
+}): FareEstimate | null {
+  return estimateForRideMode(s.allFareEstimates?.[selectedFareSlug(s.draft)], s.draft.serviceType === 'mensajeria') ?? null;
 }
 
 /** The stops that count for the price: the ones with a place chosen. */
@@ -167,7 +185,7 @@ function withTrip(s: RideState, draft: RideRequestDraft): Partial<RideState> {
  */
 function withVehicle(s: RideState, draft: RideRequestDraft): Partial<RideState> {
   const slug = selectedFareSlug(draft);
-  const fareEstimate = s.allFareEstimates?.[slug] ?? null;
+  const fareEstimate = selectedFareOf({ draft, allFareEstimates: s.allFareEstimates });
   return { draft, fareEstimate, fareEstimatedAt: fareEstimate ? s.farePricedAt[slug] ?? null : null };
 }
 
@@ -188,7 +206,7 @@ interface RideState {
   draft: RideRequestDraft;
   fareEstimate: FareEstimate | null;
   fareEstimatedAt: number | null;
-  activeRide: Ride | null;
+  activeRide: RideWithRedispatch | null;
   rideWithDriver: RideWithDriver | null;
   isLoading: boolean;
   /** Vehicles whose price for the current route is still on its way (TG-79).
@@ -214,6 +232,12 @@ interface RideState {
    * it each time it opens.
    */
   signupPromo: SignupPromotion | null;
+  /**
+   * TG-106: a code that was applied to a ride the rider then canceled. The
+   * server returns the code's use on a cancel (00658/00665), so it stays in the
+   * field and the next booking validates it without a tap, like the signup code.
+   */
+  carriedPromoCode: string | null;
 
   // Partner-place discount for the current destination (00559). Display only —
   // the charged amount is recomputed server-side from the ride's dropoff, so
@@ -246,6 +270,8 @@ interface RideState {
    *  the coordinate was already committed through setPickup/setDropoff. */
   setEndpointAddress: (target: 'pickup' | 'dropoff', address: string) => void;
   setServiceType: (type: ServiceTypeSlug) => void;
+  /** TG-106: the vehicle the booking selects on its own; never replaces a chosen one. */
+  applyDefaultServiceType: (type: ServiceTypeSlug) => void;
   /** The rider picks how to pay THIS trip. */
   setPaymentMethod: (method: PaymentMethod) => void;
   /** The Settings default, as loaded from the profile. Applies to the current
@@ -254,7 +280,7 @@ interface RideState {
   setScheduledAt: (date: Date | null) => void;
   setActiveRide: (ride: Ride | null) => void;
   setRideWithDriver: (ride: RideWithDriver | null) => void;
-  updateRideFromRealtime: (ride: Ride) => void;
+  updateRideFromRealtime: (ride: Ride) => boolean;
   setLoading: (loading: boolean) => void;
   setPendingFares: (slugs: ServiceTypeSlug[]) => void;
   /** A vehicle's new price for the current trip. */
@@ -266,6 +292,8 @@ interface RideState {
   setPromoCode: (code: string) => void;
   setPromoResult: (result: PromoResult | null) => void;
   setSignupPromo: (promo: SignupPromotion | null) => void;
+  /** TG-106: keep an applied code for the next booking after the rider cancels. */
+  carryPromoCode: (code: string) => void;
   setPartnerDiscount: (discount: PartnerDiscount | null) => void;
   setCorporateAccount: (id: string | null) => void;
   setDeliveryField: (field: keyof DeliveryDraft, value: DeliveryDraft[keyof DeliveryDraft]) => void;
@@ -315,6 +343,7 @@ export const useRideStore = create<RideState>((set, get) => {
   promoCode: '',
   promoResult: null,
   signupPromo: null,
+  carriedPromoCode: null,
 
   partnerDiscount: null,
   allFareEstimates: null,
@@ -395,7 +424,14 @@ export const useRideStore = create<RideState>((set, get) => {
       // Mensajería se cobra al precio del VEHÍCULO elegido: el fareEstimate
       // singular (label del botón "Solicitar", ETA, prechecks mixed/corporate)
       // debe ser el del vehículo, no el config plano de 'mensajeria'.
-      return withVehicle(s, { ...s.draft, serviceType });
+      return withVehicle(s, { ...s.draft, serviceType, serviceTypeChosen: true });
+    }),
+
+  applyDefaultServiceType: (serviceType) =>
+    set((s) => {
+      if (s.draft.serviceTypeChosen || s.draft.serviceType === serviceType || s.activeRide) return s;
+      // The error on screen was the previous vehicle's price failing; the new one has a price.
+      return { ...withVehicle(s, { ...s.draft, serviceType }), error: null };
     }),
 
   setPaymentMethod: (paymentMethod) =>
@@ -417,17 +453,53 @@ export const useRideStore = create<RideState>((set, get) => {
 
   setActiveRide: (activeRide) => {
     if (get().activeRide?.id !== activeRide?.id) splitReader.invalidate();
+    if (activeRide?.status === 'searching' && !activeRide.driver_id) void clearDriverPositionCache();
     set({ activeRide });
   },
 
   addConfirmedTip: (rideId, amount) =>
     set((s) => ({ activeRide: withConfirmedTip(s.activeRide, rideId, amount) })),
 
-  setRideWithDriver: (rideWithDriver) => set({ rideWithDriver }),
+  setRideWithDriver: (rideWithDriver) => {
+    const held = get().activeRide;
+    if (rideWithDriver && (!held || held.id !== rideWithDriver.id
+      || held.driver_id !== rideWithDriver.driver_id
+      || held.status !== rideWithDriver.status
+      || (held.updated_at && rideWithDriver.updated_at && held.updated_at !== rideWithDriver.updated_at))) return;
+    set({ rideWithDriver });
+  },
 
   updateRideFromRealtime: (ride) => {
     const { activeRide } = get();
-    if (!activeRide || activeRide.id !== ride.id) return;
+    if (!activeRide || activeRide.id !== ride.id) return false;
+    const micros = (at: string | null | undefined) => {
+      if (!at) return NaN;
+      const ms = Date.parse(at);
+      const fraction = /\.(\d+)/.exec(at)?.[1] ?? '';
+      return ms * 1000 + Number(fraction.padEnd(6, '0').slice(3, 6));
+    };
+    const previousVersion = micros(activeRide.updated_at);
+    const nextVersion = micros(ride.updated_at);
+    const assignmentChanged = activeRide.driver_id !== ride.driver_id;
+    const tupleChanged = assignmentChanged || activeRide.status !== ride.status
+      || (activeRide.driver_redispatch_at ?? null) !== ((ride as RideWithRedispatch).driver_redispatch_at ?? null);
+    if (tupleChanged && Number.isFinite(previousVersion) && nextVersion === previousVersion) return false;
+    const returningToSearch = ride.status === 'searching' && activeRide.status !== 'searching';
+    const terminal = ['completed', 'canceled', 'disputed'].includes(activeRide.status);
+    if (terminal && ride.status !== activeRide.status && !(activeRide.status === 'completed' && ride.status === 'disputed')) return false;
+    if (Number.isFinite(previousVersion) && Number.isFinite(nextVersion) && nextVersion < previousVersion) return false;
+    // A release/replacement needs a strictly newer server version. Missing/equal versions are
+    // ambiguous; leave the assignment on screen and let the next poll refetch it.
+    if (((assignmentChanged && !!activeRide.driver_id) || returningToSearch)
+      && !(Number.isFinite(previousVersion) && Number.isFinite(nextVersion) && nextVersion > previousVersion)) return false;
+    if (ride.status === 'searching' && ride.driver_id) return false;
+    const released = returningToSearch && !ride.driver_id
+      && ['accepted', 'driver_en_route', 'arrived_at_pickup'].includes(activeRide.status);
+    // Polling can miss searching when another driver accepts immediately.
+    const beforePickup = ['accepted', 'driver_en_route', 'arrived_at_pickup'];
+    const reassigned = assignmentChanged && !!activeRide.driver_id && !!ride.driver_id
+      && Number.isFinite(previousVersion) && Number.isFinite(nextVersion) && nextVersion > previousVersion
+      && beforePickup.includes(activeRide.status) && beforePickup.includes(ride.status);
 
     // X2.2: Validate forward-only status transitions
     if (ride.status !== activeRide.status) {
@@ -445,17 +517,21 @@ export const useRideStore = create<RideState>((set, get) => {
         return nextIdx > currentIdx;
       };
 
-      if (!isValidTransition(activeRide.status, ride.status)) {
+      if (!released && !reassigned && !isValidTransition(activeRide.status, ride.status)) {
         logger.warn('Ignoring invalid ride status transition', {
           rideId: ride.id,
           from: activeRide.status,
           to: ride.status,
         });
-        return;
+        return false;
       }
     }
 
-    set({ activeRide: ride });
+    if (released || assignmentChanged) void clearDriverPositionCache();
+    set({ activeRide: ride,
+      ...((released || assignmentChanged) ? { rideWithDriver: null, searchingDrivers: [],
+        acceptedDriverBroadcast: null, isAcceptAnimating: false } : {}),
+    });
 
     // Advance flowStep based on status
     if (ride.status === 'searching') {
@@ -479,7 +555,7 @@ export const useRideStore = create<RideState>((set, get) => {
       set((s) => ({
         flowStep: 'completed',
         ...NO_FARES,
-        draft: { ...s.draft, serviceType: 'triciclo_basico', delivery: { ...defaultDelivery } },
+        draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
       }));
       // F009: Persist ride ID so review screen survives app restart
       AsyncStorage.setItem('@tricigo/pending_review_ride_id', ride.id).catch(() => {});
@@ -493,6 +569,7 @@ export const useRideStore = create<RideState>((set, get) => {
         draft: freshDraft(s.defaultPaymentMethod),
         ...NO_FARES,
         promoCode: '',
+        carriedPromoCode: null,
         promoResult: null,
 
         partnerDiscount: null,
@@ -502,6 +579,7 @@ export const useRideStore = create<RideState>((set, get) => {
         error: null,
       }));
     }
+    return true;
   },
 
   setLoading: (isLoading) => set({ isLoading }),
@@ -509,10 +587,11 @@ export const useRideStore = create<RideState>((set, get) => {
   setFare: (slug, estimate) =>
     set((s) => {
       const now = Date.now();
+      const allFareEstimates = { ...s.allFareEstimates, [slug]: estimate };
       return {
-        allFareEstimates: { ...s.allFareEstimates, [slug]: estimate },
+        allFareEstimates,
         farePricedAt: { ...s.farePricedAt, [slug]: now },
-        ...(slug === selectedFareSlug(s.draft) ? { fareEstimate: estimate, fareEstimatedAt: now } : {}),
+        ...(slug === selectedFareSlug(s.draft) ? { fareEstimate: selectedFareOf({ draft: s.draft, allFareEstimates }), fareEstimatedAt: now } : {}),
       };
     }),
   dropFares: (slugs) =>
@@ -534,6 +613,11 @@ export const useRideStore = create<RideState>((set, get) => {
     set((s) => (s.promoCode === promoCode ? s : { promoCode, promoResult: null })),
   setPromoResult: (promoResult) => set({ promoResult }),
   setSignupPromo: (signupPromo) => set({ signupPromo }),
+  carryPromoCode: (code) =>
+    set(() => {
+      const c = code.trim();
+      return c ? { promoCode: c, promoResult: null, carriedPromoCode: c } : {};
+    }),
   setPartnerDiscount: (partnerDiscount) => set({ partnerDiscount }),
   setCorporateAccount: (corporateAccountId) =>
     set((s) => {
@@ -628,7 +712,7 @@ export const useRideStore = create<RideState>((set, get) => {
   // blank (product decision: limpiar datos del envío cada vez).
   resetServiceSelection: () =>
     set((s) => ({
-      draft: { ...s.draft, serviceType: 'triciclo_basico', delivery: { ...defaultDelivery } },
+      draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },
       ...NO_FARES,
     })),
 
@@ -647,6 +731,7 @@ export const useRideStore = create<RideState>((set, get) => {
       ...NO_FARES,
       error: null,
       promoCode: '',
+      carriedPromoCode: null,
       promoResult: null,
 
       partnerDiscount: null,
@@ -672,6 +757,7 @@ export const useRideStore = create<RideState>((set, get) => {
       isLoading: false,
       error: null,
       promoCode: '',
+      carriedPromoCode: null,
       promoResult: null,
       signupPromo: null,
 

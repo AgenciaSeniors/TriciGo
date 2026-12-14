@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { adminService } from '@tricigo/api/services/admin';
-import { formatCUP, formatTriciCoin, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { adminService, type DashboardMetrics } from '@tricigo/api/services/admin';
+import { DRIVER_SIGNAL_MAX_AGE_MS, formatCUP, formatTriciCoin, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
@@ -14,15 +14,6 @@ import { SectionCard } from '@/components/dashboard/SectionCard';
 import { ProductFailuresSection } from '@/components/panel/ProductFailuresSection';
 import { PAYMENT_LABEL, SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 import { getStatusLabel } from '@/lib/status-registry';
-
-type DashboardMetrics = {
-  active_rides: number;
-  total_rides_today: number;
-  online_drivers: number;
-  total_revenue_today: number;
-  pending_verifications: number;
-  open_incidents: number;
-};
 
 type WalletStats = {
   total_in_circulation: number;
@@ -99,7 +90,8 @@ export default function ReportsPage() {
             .in('status', ['in_progress', 'driver_en_route', 'arrived_at_pickup']),
           supabase.from('panel_driver_profiles')
             .select('*', { count: 'exact', head: true })
-            .eq('is_online', true),
+            .eq('is_online', true)
+            .gte('last_heartbeat_at', new Date(Date.now() - DRIVER_SIGNAL_MAX_AGE_MS).toISOString()),
         ]);
         if (!cancelled) {
           setHealth({
@@ -173,12 +165,15 @@ export default function ReportsPage() {
 
   // KPI cards
   const kpiCards = [
-    { label: t('reports.active_rides'), value: metrics?.active_rides ?? 0, color: 'text-primary-500', desc: t('reports.desc_active_rides') },
-    { label: t('reports.rides_today'), value: metrics?.total_rides_today ?? 0, color: 'text-ink', desc: t('reports.desc_rides_today') },
-    { label: t('reports.online_drivers'), value: metrics?.online_drivers ?? 0, color: 'text-green-600', desc: t('reports.desc_online_drivers') },
-    { label: t('reports.revenue_today'), value: formatCUP(metrics?.total_revenue_today ?? 0), color: 'text-primary-500', desc: t('reports.desc_revenue_today'), isFormatted: true },
-    { label: t('reports.pending_verifications'), value: metrics?.pending_verifications ?? 0, color: 'text-yellow-600', desc: t('reports.desc_pending_verifications') },
-    { label: t('reports.open_incidents'), value: metrics?.open_incidents ?? 0, color: 'text-red-600', desc: t('reports.desc_open_incidents') },
+    { label: t('reports.active_rides'), value: metrics?.active_rides ?? '—', color: 'text-primary-500', desc: t('reports.desc_active_rides') },
+    { label: t('reports.rides_today'), value: metrics?.total_rides_today ?? '—', color: 'text-ink', desc: t('reports.desc_rides_today') },
+    { label: t('reports.online_drivers'), value: metrics?.online_with_signal ?? '—', color: 'text-green-600', desc: t('reports.desc_online_drivers') },
+    // Only admins get the commission (00737), as with /earnings.
+    ...(metrics?.commission_today != null
+      ? [{ label: t('reports.revenue_today'), value: formatCUP(metrics.commission_today), color: 'text-primary-500', desc: t('reports.desc_revenue_today') }]
+      : []),
+    { label: t('reports.pending_verifications'), value: metrics?.drivers_to_review ?? '—', color: 'text-yellow-600', desc: t('reports.desc_pending_verifications') },
+    { label: t('reports.open_incidents'), value: metrics?.open_incidents ?? '—', color: 'text-red-600', desc: t('reports.desc_open_incidents') },
   ];
 
   // Revenue trend helpers
@@ -401,7 +396,8 @@ export default function ReportsPage() {
               <KpiCard
                 key={card.label}
                 label={card.label}
-                value={card.isFormatted ? String(card.value) : String(card.value)}
+                value={String(card.value)}
+                hint={card.desc}
               />
             ))}
           </div>

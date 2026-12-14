@@ -8,6 +8,7 @@ import type { IncidentReport, Ride, TrustedContact } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatProfileDate } from '@/lib/profileDate';
 import { rememberRideShared } from '@/lib/rideShare';
+import { supportReportHref } from '@/lib/supportReport';
 
 export default function SafetyPage() {
   const { t, i18n } = useTranslation();
@@ -103,7 +104,7 @@ export default function SafetyPage() {
             <polyline points="15 18 9 12 15 6" />
           </svg>
         </Link>
-        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('web.safety', { defaultValue: 'Seguridad' })}</h1>
+        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('web.safety', { defaultValue: 'Centro de seguridad' })}</h1>
       </div>
 
       {/* SOS Info Section */}
@@ -136,13 +137,17 @@ export default function SafetyPage() {
         <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 1rem', lineHeight: 1.5 }}>
           {t('web.sos_description', { defaultValue: 'Durante un viaje, puedes presionar el botón SOS para alertar a tus contactos de confianza y compartir tu ubicación en tiempo real. Tu seguridad es nuestra prioridad.' })}
         </p>
-        {/* Llamada directa a emergencias (parity con el botón tel:106 del safety móvil). */}
-        <a
-          href="tel:106"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0.6rem 1.2rem', borderRadius: '0.6rem', background: '#e53e3e', color: '#fff', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}
-        >
-          📞 {t('web.call_emergency', { defaultValue: 'Llamar a emergencias (106)' })}
-        </a>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {[
+            { labelKey: 'safety.police_number', href: 'tel:106' },
+            { labelKey: 'safety.ambulance_number', href: 'tel:104' },
+            { labelKey: 'safety.fire_number', href: 'tel:105' },
+          ].map(({ labelKey, href }) => (
+            <a key={href} href={href} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0.6rem 1.2rem', borderRadius: '0.6rem', background: '#e53e3e', color: '#fff', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}>
+              {t(labelKey)}
+            </a>
+          ))}
+        </div>
       </div>
 
       {/* Trusted contacts, emergency ones marked. They are one list in the database
@@ -274,6 +279,23 @@ export default function SafetyPage() {
             ))
           )}
         </div>
+      </div>
+
+      {/* Report a problem: the ticket form of /support, opened with the category
+          and, during a ride, that ride (TG-18, point 8). /support checks again
+          that the ride is the rider's before attaching it. */}
+      <div style={{ marginBottom: '2rem' }}>
+        <Link
+          href={supportReportHref(activeRide?.id)}
+          style={{ display: 'block', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', padding: '1rem 1.25rem', textDecoration: 'none', color: 'var(--text-primary)' }}
+        >
+          <span style={{ display: 'block', fontSize: '0.95rem', fontWeight: 600 }}>
+            {t('web.report_problem')}
+          </span>
+          <span style={{ display: 'block', marginTop: '0.2rem', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+            {activeRide ? t('web.report_problem_desc_ride') : t('web.report_problem_desc')}
+          </span>
+        </Link>
       </div>
 
       {/* Safety Tips */}

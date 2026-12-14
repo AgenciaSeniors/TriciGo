@@ -16,15 +16,26 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { Alert } from 'react-native';
+import { startBgLocationTracking } from '@/services/locationBackgroundTask';
 
 vi.mock('@/services/locationBackgroundTask', () => ({
   startBgLocationTracking: vi.fn(async () => undefined),
   stopBgLocationTracking: vi.fn(async () => undefined),
 }));
 
+const storage = new Map<string, string>();
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: async (key: string) => storage.get(key) ?? null,
+    setItem: async (key: string, value: string) => { storage.set(key, value); },
+  },
+}));
+
 const appStateListeners: Array<(state: string) => void> = [];
 vi.mock('react-native', () => ({
   Alert: { alert: vi.fn() },
+  Platform: { OS: 'android' },
   AppState: {
     currentState: 'active',
     addEventListener: vi.fn((_event: string, cb: (state: string) => void) => {
@@ -40,13 +51,15 @@ vi.mock('react-native', () => ({
 }));
 
 const requestForegroundPermissionsAsync = vi.fn();
+const getBackgroundPermissionsAsync = vi.fn();
+const requestBackgroundPermissionsAsync = vi.fn();
 const getCurrentPositionAsync = vi.fn();
 const getLastKnownPositionAsync = vi.fn();
 const watchPositionAsync = vi.fn();
 vi.mock('expo-location', () => ({
   requestForegroundPermissionsAsync: () => requestForegroundPermissionsAsync(),
-  getBackgroundPermissionsAsync: vi.fn(async () => ({ status: 'granted' })),
-  requestBackgroundPermissionsAsync: vi.fn(async () => ({ status: 'granted' })),
+  getBackgroundPermissionsAsync: () => getBackgroundPermissionsAsync(),
+  requestBackgroundPermissionsAsync: () => requestBackgroundPermissionsAsync(),
   getLastKnownPositionAsync: (...a: unknown[]) => getLastKnownPositionAsync(...a),
   getCurrentPositionAsync: (...a: unknown[]) => getCurrentPositionAsync(...a),
   watchPositionAsync: (...a: unknown[]) => watchPositionAsync(...a),
@@ -54,11 +67,13 @@ vi.mock('expo-location', () => ({
 }));
 
 const updateDriverPosition = vi.fn();
+const setOnlineStatus = vi.hoisted(() => vi.fn(async () => undefined));
 // NetInfo says offline unless a test says otherwise: the seed position must not depend on it
 // (the old seed skipped the send).
 const getOnlineStatus = vi.fn(() => false);
 vi.mock('@tricigo/api', () => ({
   driverService: {
+    setOnlineStatus,
     sendHeartbeat: vi.fn(async () => undefined),
     updateDriverPosition: (...a: unknown[]) => updateDriverPosition(...a),
   },
@@ -88,6 +103,7 @@ vi.mock('@/stores/location.store', () => ({
 }));
 
 import {
+  setDriverAvailability,
   useDriverLocationTracking,
   createPositionWriter,
   POSITION_RETRY_INTERVAL_MS,
@@ -109,8 +125,8 @@ const UNKNOWN = new Error('The operation couldn’t be completed. (kCLErrorDomai
 type HookResult = ReturnType<typeof useDriverLocationTracking>;
 let latest: HookResult | null = null;
 
-function Probe({ isOnline }: { isOnline: boolean }) {
-  latest = useDriverLocationTracking(DRIVER_ID, isOnline, null);
+function Probe({ isOnline, activeRideId }: { isOnline: boolean; activeRideId: string | null }) {
+  latest = useDriverLocationTracking(DRIVER_ID, isOnline, activeRideId);
   return null;
 }
 
@@ -118,10 +134,10 @@ function Probe({ isOnline }: { isOnline: boolean }) {
 
 let root: Root | null = null;
 
-async function render(isOnline: boolean) {
+async function render(isOnline: boolean, activeRideId: string | null = null) {
   if (!root) root = createRoot(document.createElement('div'));
   await act(async () => {
-    root!.render(createElement(Probe, { isOnline }));
+    root!.render(createElement(Probe, { isOnline, activeRideId }));
   });
 }
 
@@ -138,6 +154,9 @@ function resetHarness() {
   appStateListeners.length = 0;
   latest = null;
   requestForegroundPermissionsAsync.mockResolvedValue({ status: 'granted' });
+  getBackgroundPermissionsAsync.mockResolvedValue({ status: 'denied' });
+  requestBackgroundPermissionsAsync.mockResolvedValue({ status: 'granted' });
+  storage.clear();
   // The driver does not move: the watcher never calls back unless a test fires it.
   watchPositionAsync.mockResolvedValue({ remove: vi.fn() });
   getLastKnownPositionAsync.mockResolvedValue(null);
@@ -156,6 +175,125 @@ async function teardownHarness() {
   vi.restoreAllMocks();
   resetPositionWriter();
 }
+
+describe('optional background location disclosure on manual connect (TG-110)', () => {
+  beforeEach(resetHarness);
+  afterEach(teardownHarness);
+
+  it.each(['granted', 'denied'])('waits for the system decision (%s) before going online', async (status) => {
+    const systemDecision = deferred<{ status: string }>();
+    requestBackgroundPermissionsAsync.mockReturnValueOnce(systemDecision.promise);
+    getCurrentPositionAsync.mockResolvedValue(CAPITOLIO);
+    await render(false);
+
+    const connecting = setDriverAvailability(DRIVER_ID, true);
+    await advance(0);
+
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
+    expect(setOnlineStatus).not.toHaveBeenCalled();
+
+    vi.mocked(Alert.alert).mock.calls[0]?.[2]?.[1]?.onPress?.();
+    await advance(0);
+    expect(requestBackgroundPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(setOnlineStatus).not.toHaveBeenCalled();
+    expect(startBgLocationTracking).not.toHaveBeenCalled();
+
+    systemDecision.resolve({ status });
+    await connecting;
+    expect(setOnlineStatus).toHaveBeenCalledExactlyOnceWith(DRIVER_ID, true, undefined);
+    await render(true);
+    expect(startBgLocationTracking).toHaveBeenCalledWith({ driverId: DRIVER_ID, rideId: null, mode: 'online' });
+
+    await render(true, 'test-ride');
+    expect(startBgLocationTracking).toHaveBeenCalledWith({ driverId: DRIVER_ID, rideId: 'test-ride', mode: 'ride' });
+    await setDriverAvailability(DRIVER_ID, false);
+    await render(false);
+    await setDriverAvailability(DRIVER_ID, true);
+    await render(true);
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(requestBackgroundPermissionsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('connects after choosing Later and remembers the decision', async () => {
+    const connecting = setDriverAvailability(DRIVER_ID, true);
+    await advance(0);
+
+    expect(setOnlineStatus).not.toHaveBeenCalled();
+    vi.mocked(Alert.alert).mock.calls[0]?.[2]?.[0]?.onPress?.();
+    await connecting;
+
+    expect(setOnlineStatus).toHaveBeenCalledExactlyOnceWith(DRIVER_ID, true, undefined);
+    await setDriverAvailability(DRIVER_ID, true);
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it.each(['dismiss', 'background', 'timeout'] as const)(
+    'releases the shift and allows a fresh connect after %s without a button',
+    async (exit) => {
+      let shiftChangeInFlight = false;
+      const toggle = async () => {
+        if (shiftChangeInFlight) return;
+        shiftChangeInFlight = true;
+        try {
+          await setDriverAvailability(DRIVER_ID, true);
+        } finally {
+          shiftChangeInFlight = false;
+        }
+      };
+      const connecting = toggle();
+      await advance(0);
+      const options = vi.mocked(Alert.alert).mock.calls[0]?.[3];
+      if (exit === 'dismiss') options?.onDismiss?.();
+      if (exit === 'background') {
+        for (const listener of [...appStateListeners]) listener('background');
+      }
+      await advance(exit === 'timeout' ? 30_000 : 0);
+
+      // Assert completion before awaiting: the broken implementation never settles.
+      expect(shiftChangeInFlight).toBe(false);
+      expect(options?.cancelable).toBe(true);
+      await connecting;
+      expect(setOnlineStatus).toHaveBeenCalledExactlyOnceWith(DRIVER_ID, true, undefined);
+      expect(storage.get('driver_background_location_disclosure_seen')).toBe(
+        exit === 'dismiss' ? '1' : undefined,
+      );
+      expect(requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
+      expect(appStateListeners).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // An alert that stayed on screen after the wait ended can still be answered: the answer counts.
+      if (exit !== 'dismiss') {
+        vi.mocked(Alert.alert).mock.calls[0]?.[2]?.[1]?.onPress?.();
+        await advance(0);
+        expect(storage.get('driver_background_location_disclosure_seen')).toBe('1');
+        expect(requestBackgroundPermissionsAsync).toHaveBeenCalledTimes(1);
+      }
+      // Answered either way: the next connect does not ask again and is not held.
+      const retry = toggle();
+      await advance(0);
+      expect(Alert.alert).toHaveBeenCalledTimes(1);
+      expect(shiftChangeInFlight).toBe(false);
+      await retry;
+      expect(setOnlineStatus).toHaveBeenCalledTimes(2);
+      expect(requestBackgroundPermissionsAsync).toHaveBeenCalledTimes(exit === 'dismiss' ? 0 : 1);
+      expect(appStateListeners).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(storage.get('driver_background_location_disclosure_seen')).toBe('1');
+    },
+  );
+
+  it('skips the disclosure when background access is already granted', async () => {
+    getBackgroundPermissionsAsync.mockResolvedValueOnce({ status: 'granted' });
+
+    await setDriverAvailability(DRIVER_ID, true);
+
+    expect(setOnlineStatus).toHaveBeenCalledExactlyOnceWith(DRIVER_ID, true, undefined);
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
+  });
+});
 
 describe('going online sends the current position (TG-77)', () => {
   beforeEach(resetHarness);

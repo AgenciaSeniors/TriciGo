@@ -216,7 +216,7 @@ export default function AccountDeletePage() {
           {t('account_delete.what_deletes_title', { defaultValue: 'Qué se elimina' })}
         </h2>
         <ul style={{ color: 'var(--text-secondary)', paddingLeft: '1.5rem' }}>
-          <li>{t('account_delete.what_deletes_1', { defaultValue: 'Tu cuenta y sesiones activas (no puedes volver a iniciar sesión con el mismo número).' })}</li>
+          <li>{t('account_delete.what_deletes_1', { defaultValue: 'Tu cuenta y sesiones activas. Si vuelves a registrarte con el mismo número, empiezas con una cuenta nueva.' })}</li>
           <li>{t('account_delete.what_deletes_2', { defaultValue: 'Tu perfil: nombre, email, foto, idioma preferido.' })}</li>
           <li>{t('account_delete.what_deletes_3', { defaultValue: 'Saldo TriciCoin (no es reembolsable salvo solicitud previa por escrito).' })}</li>
           <li>{t('account_delete.what_deletes_4', { defaultValue: 'Contactos de confianza, notificaciones, preferencias.' })}</li>

@@ -14,17 +14,19 @@ import { trackRideRated } from '@/lib/rideEvents';
 // Same fallback tags as the app's RideCompleteView, behind the same flag.
 const FALLBACK_POSITIVE_TAGS = ['clean_vehicle', 'great_conversation', 'expert_navigation', 'smooth_driving', 'went_above_and_beyond'];
 const FALLBACK_NEGATIVE_TAGS = ['dirty_vehicle', 'unsafe_driving', 'rude_behavior', 'wrong_route', 'long_wait'];
-const TAG_LABELS_ES: Record<string, string> = {
-  clean_vehicle: 'Vehículo limpio',
-  great_conversation: 'Gran conversación',
-  expert_navigation: 'Navegación experta',
-  smooth_driving: 'Manejo suave',
-  went_above_and_beyond: 'Fue más allá',
-  dirty_vehicle: 'Vehículo sucio',
-  unsafe_driving: 'Manejo inseguro',
-  rude_behavior: 'Comportamiento grosero',
-  wrong_route: 'Ruta incorrecta',
-  long_wait: 'Espera larga',
+// A tag's label is the rider key ride.tag_<key> (es/en/pt), as in the app;
+// these are its Spanish defaults.
+const TAG_DEFAULTS: Record<string, { defaultLabel: string }> = {
+  clean_vehicle: { defaultLabel: 'Vehículo limpio' },
+  great_conversation: { defaultLabel: 'Gran conversación' },
+  expert_navigation: { defaultLabel: 'Navegación experta' },
+  smooth_driving: { defaultLabel: 'Manejo suave' },
+  went_above_and_beyond: { defaultLabel: 'Fue más allá' },
+  dirty_vehicle: { defaultLabel: 'Vehículo sucio' },
+  unsafe_driving: { defaultLabel: 'Manejo inseguro' },
+  rude_behavior: { defaultLabel: 'Comportamiento grosero' },
+  wrong_route: { defaultLabel: 'Ruta incorrecta' },
+  long_wait: { defaultLabel: 'Espera larga' },
 };
 
 interface Props {
@@ -164,7 +166,7 @@ export function RateDriverCard({ rideId, reviewerId, driverUserId, driverName, o
                         color: on ? 'var(--primary)' : 'var(--text-secondary)',
                       }}
                     >
-                      {t(`web:track.tag_${key}`, { defaultValue: TAG_LABELS_ES[key] ?? key })}
+                      {t(`ride.tag_${key}`, { defaultValue: TAG_DEFAULTS[key]?.defaultLabel ?? key })}
                     </button>
                   );
                 })}

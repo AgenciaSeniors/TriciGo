@@ -8,12 +8,13 @@
 import { useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n/web';
+import { codeFromParam } from '@/lib/codeParam';
 
 export default function GiftCodeLanding() {
   const params = useParams();
   const router = useRouter();
   const { t } = useTranslation('web');
-  const code = params.code as string;
+  const code = codeFromParam(params.code);
 
   useEffect(() => {
     router.replace(code ? `/wallet/gift?code=${encodeURIComponent(code)}` : '/wallet/gift');

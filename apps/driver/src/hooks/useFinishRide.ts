@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { driverService, notificationService, rideService } from '@tricigo/api';
+import { driverService, rideService } from '@tricigo/api';
 import { isFinishAwaitingRider, playSound, triggerHaptic } from '@tricigo/utils';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
@@ -105,10 +105,9 @@ export function useFinishRide() {
       const shown = useDriverRideStore.getState().activeTrip;
       // Something newer than this answer is on screen (it never moves the screen back).
       if (shown?.id !== local.id || shown.status !== 'completed') return;
-      // Mirror normal completion: keep the on-shift heartbeat and send the receipt without blocking.
+      // Mirror normal completion: keep the on-shift heartbeat. The rider's receipt e-mail goes
+      // out from the server when the ride turns completed (TG-3).
       unbindBgLocationFromRide(driverId);
-      notificationService.sendRideReceipt(local.id, local.customer_id)
-        .catch((error: unknown) => console.warn('[Receipt] email failed:', error));
       triggerHaptic('success');
       playSound('trip_completed');
       setPhase('idle');
@@ -217,11 +216,14 @@ export function useFinishRide() {
           }
           if (failure.action === 'notice' || failure.action === 'close') {
             const defaults = {
-              'trip.finish_offline': 'Sin conexión, prueba de nuevo',
-              'trip.finish_retry': 'No se pudo terminar ahora, prueba de nuevo',
-              'trip.finish_ride_closed': 'Este viaje ya se cerró',
+              'trip.finish_offline': { defaultText: 'Sin conexión, prueba de nuevo' },
+              'trip.finish_retry': { defaultText: 'No se pudo terminar ahora, prueba de nuevo' },
+              'trip.finish_ride_closed': { defaultText: 'Este viaje ya se cerró' },
             };
-            Toast.show({ type: 'info', text1: i18next.t(`driver:${failure.key}`, { defaultValue: defaults[failure.key] }) });
+            Toast.show({
+              type: 'info',
+              text1: i18next.t(`driver:${failure.key}`, { defaultValue: defaults[failure.key].defaultText }),
+            });
             if (failure.action === 'close') {
               closedRideRef.current = local.id;
               setVisible(false);

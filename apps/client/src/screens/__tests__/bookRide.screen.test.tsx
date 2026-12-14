@@ -27,6 +27,7 @@ import {
   type FakeRequest,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
+import * as Location from 'expo-location';
 import { i18n } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -90,6 +91,8 @@ beforeEach(async () => {
   });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
+  // TG-106: the booking selects the last vehicle used; these tests were written with Triciclo first.
+  await AsyncStorage.setItem(`@tricigo/last_service:${RIDER.id}`, 'triciclo_basico');
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -106,14 +109,41 @@ async function openDestinationSearch() {
 }
 
 /** Home → search → "Hotel Nacional" (a popular place) → the price for a triciclo. */
-async function reviewTripToHotelNacional() {
+async function reviewTripToHotelNacional(price: string | RegExp = 'Solicitar viaje Triciclo · 1,250 CUP') {
   await openDestinationSearch();
 
   await press(getByText('Hotel Nacional'));
-  await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+  await waitFor(() => getButton(price));
 }
 
-describe('rider books a ride from the home screen', () => {
+describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
+  it.each([true, false])('labels a 1.2 km minimum fare without a per-km quotient (flag %s)', async (minApplied) => {
+    await reviewTripToHotelNacional();
+    const estimate = useRideStore.getState().fareEstimate!;
+    await act(async () => {
+      useRideStore.getState().setFare('triciclo_basico', {
+        ...estimate, estimated_distance_m: 1200, estimated_fare_cup: 1250,
+        min_fare_cup: 1250, min_fare_applied: minApplied,
+      });
+    });
+    expect(screenText()).toContain('1.2 km');
+    expect(screenText()).toContain('Se aplicó tarifa mínima');
+    expect(screenText()).not.toContain('CUP por km');
+  });
+
+  it('says nothing about the minimum above it, and shows no price per km (TG-106)', async () => {
+    await reviewTripToHotelNacional();
+    const estimate = useRideStore.getState().fareEstimate!;
+    await act(async () => {
+      useRideStore.getState().setFare('triciclo_basico', {
+        ...estimate, estimated_distance_m: 3200, estimated_fare_cup: 1800,
+        min_fare_cup: 1250, min_fare_applied: false,
+      });
+    });
+    expect(screenText()).not.toContain('CUP por km');
+    expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+  });
+
   // The other tests leave the search before the first retry (600 ms) unless the
   // machine is loaded, so this one stays in it until both retries ran.
   it('asks for the keyboard again while the search field keeps the focus and no keyboard came up', async () => {
@@ -152,7 +182,8 @@ describe('rider books a ride from the home screen', () => {
       service_type: 'triciclo_basico',
       payment_method: 'cash',
       estimated_fare_cup: 1250,
-      dropoff_address: 'Calle O esq. 21, Vedado',
+      // TG-87: a popular place keeps its name before its street.
+      dropoff_address: 'Hotel Nacional, Calle O esq. 21, Vedado',
       ride_mode: 'passenger',
       status: 'searching',
     });
@@ -193,12 +224,42 @@ describe('rider books a ride from the home screen', () => {
     expect(getButton('Solicitar viaje Triciclo · 1,250 CUP')).toBeTruthy();
   }, 30000);
 
+  it('a zone minimum (00725) sets the price, is named under it and goes to the server', async () => {
+    // The rider stands at the airport's Terminal 3. The fake backend has no
+    // geography: it answers this route with a zone minimum for the triciclo, as
+    // get_zone_fare_minimums would for a ride that leaves the airport (in
+    // production the airport has Auto and Confort rows). Another pickup than the
+    // tests above also keeps the estimate's 20 s request cache out of the way.
+    (Location as unknown as { setFakeLocation: (lat: number, lng: number) => void }).setFakeLocation(22.9972, -82.407);
+    backend.onPath('/rest/v1/rpc/get_zone_fare_minimums', () =>
+      json([{ service_type: 'triciclo_basico', min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' }]),
+    );
+    await renderScreen(HomeScreen);
+    await waitFor(() => getByText('¿A dónde vamos hoy?'));
+    await press(getByText('Buscar dirección o lugar…').closest('[role="search"]') as HTMLElement);
+    await waitFor(() => getByText('Lugares populares'));
+    await press(getByText('Hotel Nacional'));
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 24,500 CUP'));
+
+    expect(screenText()).toContain('Tarifa mínima de zona: Aeropuerto José Martí');
+    expect(screenText()).not.toContain('Se aplicó tarifa mínima');
+    expect(screenText()).not.toContain('CUP por km');
+    const zoneCalls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/get_zone_fare_minimums'));
+    expect(zoneCalls.length).toBeGreaterThanOrEqual(1);
+    expect(zoneCalls[0]!.body).toMatchObject({ p_pickup_lat: 22.9972, p_pickup_lng: -82.407 });
+
+    await press(getButton('Solicitar viaje Triciclo · 24,500 CUP'));
+    await waitFor(() => getByText('Buscando conductor cercano…'));
+    expect(rideInserts()).toHaveLength(1);
+    expect(rideInserts()[0]!.body).toMatchObject({ service_type: 'triciclo_basico', estimated_fare_cup: 24500 });
+  }, 30000);
+
   // TG-117: a delivery and its package details go to the server in ONE request
   // (create_ride_with_delivery, 00733). As two requests, a lost answer to the
   // first left a delivery without details, which no driver is ever offered.
   /** The delivery form filled in on the review, with the vehicles and fares a delivery needs.
    *  Returns the request button. The answer of create_ride_with_delivery is the caller's. */
-  async function fillDelivery() {
+  async function fillDelivery(price: string | RegExp = 'Solicitar viaje Triciclo · 1,250 CUP') {
     // The same fare config for every vehicle a delivery can use.
     backend.onPath('/rest/v1/service_type_configs', (req) => {
       const slug = /slug=eq\.([a-z_]+)/.exec(req.path)?.[1];
@@ -215,13 +276,13 @@ describe('rider books a ride from the home screen', () => {
       if (req.method !== 'POST') return emptyRestResponse(req);
       return json({ ...(req.body as object), id: '44444444-4444-4444-8444-444444444444' }, { status: 201 });
     });
-    await reviewTripToHotelNacional();
+    await reviewTripToHotelNacional(price);
 
     await press(getButton(/^Mensajería/));
     await waitFor(() => getByText('Datos del envío'));
     await press(getButton('Moto'));
     await typeInto(getField('Nombre'), 'Ana Pérez');
-    await typeInto(getField('+53 5...'), '+5355551234');
+    await typeInto(getField('Teléfono del destinatario'), '+5355551234');
     await typeInto(getField('Descripción del paquete'), 'Un sobre con papeles');
     await typeInto(getField('Peso estimado (kg)'), '1,5');
     return waitFor(() => getButton(/^Solicitar/));
@@ -232,9 +293,19 @@ describe('rider books a ride from the home screen', () => {
       const { p_ride } = req.body as { p_ride: Record<string, unknown> };
       return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
     });
+    backend.onPath('/rest/v1/rpc/get_delivery_details_for_ride', () =>
+      json([{ ride_id: RIDE_ID, package_description: 'Un sobre con papeles', recipient_name: 'Ana Pérez' }]));
     const request = await fillDelivery();
     await press(request);
-    await waitFor(() => getByText('Buscando conductor cercano…'));
+    // TG-107: a delivery searches as a delivery, with what goes and to whom.
+    await waitFor(() => getByText('Buscando quién lleve tu paquete…'));
+    await waitFor(() => expect(screenText()).toContain('Paquete: Un sobre con papeles'));
+    const searching = screenText();
+    expect(searching).toContain('Para: Ana Pérez');
+    expect(searching).toContain('Paquete en camino');
+    expect(searching).not.toContain('En viaje');
+    expect(getButton('Cancelar envío')).toBeTruthy();
+    expect(searching).not.toContain('Cancelar viaje');
 
     const calls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
     expect(calls).toHaveLength(1);
@@ -256,6 +327,32 @@ describe('rider books a ride from the home screen', () => {
     expect(Toast.show).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   }, 30000);
 
+  it('a delivery from the airport shows and sends its vehicle price, not the zone minimum (00725)', async () => {
+    // Another pickup than the zone test above: the estimate keeps each route's answers for 20 s.
+    (Location as unknown as { setFakeLocation: (lat: number, lng: number) => void }).setFakeLocation(22.9975, -82.4073);
+    backend.onPath('/rest/v1/rpc/get_zone_fare_minimums', () =>
+      json([{ service_type: 'moto_standard', min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' }]));
+    backend.onPath('/rest/v1/rpc/create_ride_with_delivery', (req) => {
+      const { p_ride } = req.body as { p_ride: Record<string, unknown> };
+      return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
+    });
+    const request = await fillDelivery(/^Solicitar viaje Triciclo/);
+
+    // The moto of a passenger pays the minimum; the same moto with a package does not.
+    const quote = useRideStore.getState().allFareEstimates!.moto_standard!;
+    const own = quote.delivery_estimate!.estimated_fare_cup;
+    expect(quote.estimated_fare_cup).toBe(24500);
+    expect(own).toBeLessThan(24500);
+    expect(request.textContent).toContain(own.toLocaleString('en-US'));
+    expect(getButton(/^Mensajería/).textContent).toContain(own.toLocaleString('en-US'));
+    expect(screenText()).not.toContain('Tarifa mínima de zona');
+
+    await press(request);
+    await waitFor(() => getByText('Buscando quién lleve tu paquete…'));
+    const [call] = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
+    expect((call!.body as { p_ride: object }).p_ride).toMatchObject({ ride_mode: 'cargo', estimated_fare_cup: own });
+  }, 30000);
+
   it('package details the server refuses leave nothing behind, and the rider reads why', async () => {
     const SENTENCE = 'No se pudieron guardar los datos del envío. Revisa el paquete y el destinatario.';
     backend.onPath('/rest/v1/rpc/create_ride_with_delivery', () =>
@@ -266,7 +363,7 @@ describe('rider books a ride from the home screen', () => {
     await waitFor(() =>
       expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text2: SENTENCE })),
     );
-    expect(screenText()).not.toContain('Buscando conductor cercano…');
+    expect(screenText()).not.toContain('Buscando quién lleve tu paquete…');
     // Nothing to cancel: the function rolled the ride back with its details.
     expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'))).toHaveLength(0);
     expect(rideInserts()).toHaveLength(0);

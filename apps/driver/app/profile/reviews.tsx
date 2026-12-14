@@ -129,7 +129,7 @@ export default function DriverReviewsScreen() {
               await reviewService.reportReview(review.id, 'Reseña reportada como abusiva');
               Toast.show({ type: 'success', text1: t('review.reported_ok', { defaultValue: 'Reseña reportada' }) });
             } catch {
-              Toast.show({ type: 'error', text1: t('errors.generic', { defaultValue: 'Algo salió mal' }) });
+              Toast.show({ type: 'error', text1: t('errors.generic', { defaultValue: 'Ocurrió un error. Inténtalo de nuevo.' }) });
             }
           },
         },
@@ -179,13 +179,13 @@ export default function DriverReviewsScreen() {
     </View>
   );
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); fetchReviews(0, true); }} />;
+  if (error) return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchReviews(0, true); }} />;
 
   return (
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
         <ScreenHeader
-          title={t('reviews.title', { defaultValue: 'Mis Reseñas' })}
+          title={t('reviews.title', { defaultValue: 'Mis reseñas' })}
           onBack={() => router.back()}
         />
 

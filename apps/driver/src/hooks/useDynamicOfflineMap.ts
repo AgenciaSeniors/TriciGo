@@ -101,7 +101,7 @@ async function ensurePack(region: {
     // Falling through re-downloads them for the style in use now. This is
     // also what clears the light-v11 packs already sitting on drivers'
     // phones, which no screen they use could read.
-    console.log('[OfflineMap] style changed — refreshing pack', region.cellKey);
+    if (__DEV__) console.log('[OfflineMap] style changed — refreshing pack', region.cellKey);
     await MapboxGL.offlineManager.deletePack(region.cellKey).catch(() => {});
     delete meta[region.cellKey];
   }
@@ -113,7 +113,7 @@ async function ensurePack(region: {
     OFFLINE_PACK_MAX_ZOOM,
   );
 
-  console.log('[OfflineMap] createPack', region.cellKey, `~${tiles} tiles (z${OFFLINE_PACK_MIN_ZOOM}-${OFFLINE_PACK_MAX_ZOOM})`);
+  if (__DEV__) console.log('[OfflineMap] createPack', region.cellKey, `~${tiles} tiles (z${OFFLINE_PACK_MIN_ZOOM}-${OFFLINE_PACK_MAX_ZOOM})`);
   await MapboxGL.offlineManager.createPack({
     name: region.cellKey,
     styleURL: DRIVER_MAP_STYLE,
@@ -127,7 +127,7 @@ async function ensurePack(region: {
   // just downloaded (it's where the driver is right now).
   const toDelete = planEviction(meta, OFFLINE_MAX_TILES, [region.cellKey]);
   for (const key of toDelete) {
-    console.log('[OfflineMap] evict LRU pack', key);
+    if (__DEV__) console.log('[OfflineMap] evict LRU pack', key);
     await MapboxGL.offlineManager.deletePack(key).catch(() => {});
     delete meta[key];
   }
@@ -165,13 +165,13 @@ export function useDynamicOfflineMap(): void {
         // while sitting in a streetless cell.
         lastPointRef.current = current;
         if (region) {
-          console.log('[OfflineMap] region', region.cellKey, 'ensuring pack');
+          if (__DEV__) console.log('[OfflineMap] region', region.cellKey, 'ensuring pack');
           await ensurePack(region);
         } else {
-          console.log('[OfflineMap] no street data near', latitude.toFixed(4), longitude.toFixed(4), '— no pack');
+          if (__DEV__) console.log('[OfflineMap] no street data near', latitude.toFixed(4), longitude.toFixed(4), '— no pack');
         }
       } catch (e) {
-        console.log('[OfflineMap] resolve failed (best-effort):', String((e as Error)?.message ?? e));
+        if (__DEV__) console.log('[OfflineMap] resolve failed (best-effort):', String((e as Error)?.message ?? e));
       } finally {
         busyRef.current = false;
       }

@@ -54,6 +54,7 @@ const NATIVE_STUBS = {
   'expo-file-system': here('./stubs/expo-file-system.ts'),
   'expo-file-system/legacy': here('./stubs/expo-file-system.ts'),
   '@sentry/react-native': here('./stubs/sentry-react-native.ts'),
+  'react-native-svg': here('./stubs/react-native-svg.tsx'),
 };
 
 /**
@@ -97,6 +98,10 @@ export function nativeScreenProject(appSrc) {
       name: 'screens',
       globals: true,
       environment: 'jsdom',
+      // A process per file, not worker threads: a test that moves the phone's time zone
+      // (setDeviceTimeZone, timeZone.mjs) needs process.env.TZ to reach Date, and in a
+      // worker thread it does not.
+      pool: 'forks',
       // Every .test.tsx: the unit project of the apps takes .test.ts, so a .tsx test
       // named any other way would run nowhere.
       include: ['src/**/*.test.tsx'],

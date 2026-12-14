@@ -71,7 +71,7 @@ const REGISTRY: Record<Domain, Record<string, StatusMeta>> = {
     disputed: { label: 'En disputa', i18nKey: 'status_registry.ride.disputed', tone: 'warning', icon: Scale },
   },
   driver: {
-    pending_verification: { label: 'Verificación pendiente', i18nKey: 'status_registry.driver.pending_verification', tone: 'warning', icon: Clock },
+    pending_verification: { label: 'Registro sin terminar', i18nKey: 'status_registry.driver.pending_verification', tone: 'warning', icon: Clock },
     under_review: { label: 'En revisión', i18nKey: 'status_registry.driver.under_review', tone: 'info', icon: Clock },
     approved: { label: 'Aprobado', i18nKey: 'status_registry.driver.approved', tone: 'success', icon: ShieldCheck },
     verified: { label: 'Verificado', i18nKey: 'status_registry.driver.verified', tone: 'success', icon: ShieldCheck },

@@ -37,7 +37,7 @@ describe('notificationService', () => {
       const mockUpsertFn = vi.fn().mockResolvedValue({ error: null });
 
       mockFrom.mockReturnValueOnce({
-        upsert: mockUpsertFn,
+        upsert: (...args: unknown[]) => ({ abortSignal: () => mockUpsertFn(...args) }),
       });
 
       await notificationService.registerPushToken('user-1', 'ExponentPushToken[abc123]', 'android');
@@ -51,13 +51,86 @@ describe('notificationService', () => {
 
     it('throws on supabase error', async () => {
       mockFrom.mockReturnValueOnce({
-        upsert: vi.fn().mockResolvedValue({ error: { message: 'DB error', code: '23505' } }),
+        upsert: () => ({ abortSignal: vi.fn().mockResolvedValue({ error: { message: 'DB error', code: '23505' } }) }),
       });
 
       await expect(
         notificationService.registerPushToken('user-1', 'token', 'ios'),
       ).rejects.toEqual({ message: 'DB error', code: '23505' });
     });
+  });
+
+  it('R2 concurrent logout removals share the known token when Expo is unavailable', async () => {
+    const userId = 'logout-reentrant';
+    const token = 'ExponentPushToken[reentrant]';
+    const rows = new Set<string>();
+    const upsert = vi.fn(async () => { rows.add(token); return { error: null }; });
+    const remove = vi.fn(async () => { rows.delete(token); return { error: null }; });
+    const resolveToken = vi.fn(async () => undefined);
+    mockFrom.mockReturnValue({
+      upsert: () => ({ abortSignal: upsert }),
+      delete: () => ({ eq: () => ({ eq: () => ({ abortSignal: remove }) }) }),
+    });
+    try {
+      await notificationService.registerPushToken(userId, token, 'android');
+      expect(rows.has(token)).toBe(true);
+      await Promise.all([
+        notificationService.removeDevicePushTokenForLogout(userId, resolveToken),
+        notificationService.removeDevicePushTokenForLogout(userId, resolveToken),
+      ]);
+      expect(rows.has(token)).toBe(false);
+      expect(remove).toHaveBeenCalledOnce();
+      expect(resolveToken).not.toHaveBeenCalled();
+      expect(upsert).toHaveBeenCalledOnce();
+    } finally {
+      mockFrom.mockReset();
+    }
+  });
+
+  it('aborts outstanding registration and logout deletion at the shared deadline', async () => {
+    vi.useFakeTimers();
+    const userId = 'logout-deadline';
+    let registrationSignal: AbortSignal | undefined;
+    let deletionSignal: AbortSignal | undefined;
+    mockFrom.mockReturnValue({
+      upsert: () => ({
+        abortSignal: (signal: AbortSignal) => {
+          registrationSignal = signal;
+          return new Promise((resolve) => signal.addEventListener('abort', () => resolve({ error: new Error('aborted') })));
+        },
+      }),
+      delete: () => ({ eq: () => ({ eq: () => ({
+        abortSignal: (signal: AbortSignal) => {
+          deletionSignal = signal;
+          return new Promise((resolve) => signal.addEventListener('abort', () => resolve({ error: new Error('aborted') })));
+        },
+      }) }) }),
+    });
+    try {
+      const registration = notificationService.registerPushToken(userId, 'token', 'android').catch(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      const pending = notificationService.removeDevicePushTokenForLogout(userId, async () => 'token');
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(registrationSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(registrationSignal?.aborted).toBe(true);
+      await registration;
+
+      // A later attempt with a known token reaches DELETE and aborts it too.
+      notificationService.resumePushRegistration(userId);
+      mockFrom.mockReturnValueOnce({ upsert: () => ({ abortSignal: async () => ({ error: null }) }) });
+      await notificationService.registerPushToken(userId, 'token', 'android');
+      const deleting = notificationService.removeDevicePushTokenForLogout(userId, async () => 'token');
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(deletionSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await deleting;
+      expect(deletionSignal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      mockFrom.mockReset();
+    }
   });
 
   describe('recordPushRegistration', () => {
@@ -166,7 +239,7 @@ describe('notificationService', () => {
   describe('removePushToken', () => {
     it('calls supabase delete with correct eq chain', async () => {
       const mockSecondEq = vi.fn().mockResolvedValue({ error: null });
-      const mockFirstEq = vi.fn(() => ({ eq: mockSecondEq }));
+      const mockFirstEq = vi.fn(() => ({ eq: (...args: unknown[]) => ({ abortSignal: () => mockSecondEq(...args) }) }));
       const mockDeleteFn = vi.fn(() => ({ eq: mockFirstEq }));
 
       mockFrom.mockReturnValueOnce({
@@ -185,7 +258,7 @@ describe('notificationService', () => {
       const mockSecondEq = vi.fn().mockResolvedValue({
         error: { message: 'Delete failed', code: '42P01' },
       });
-      const mockFirstEq = vi.fn(() => ({ eq: mockSecondEq }));
+      const mockFirstEq = vi.fn(() => ({ eq: (...args: unknown[]) => ({ abortSignal: () => mockSecondEq(...args) }) }));
       const mockDeleteFn = vi.fn(() => ({ eq: mockFirstEq }));
 
       mockFrom.mockReturnValueOnce({
@@ -673,6 +746,53 @@ describe('notificationService', () => {
 
       const count = await notificationService.getUnreadCount('user-1');
       expect(count).toBe(0);
+    });
+  });
+
+  describe('getUnreadSnapshot', () => {
+    function unreadQuery(result: { data: unknown; count: number | null; error: unknown }) {
+      const limit = vi.fn().mockResolvedValue(result);
+      const order = vi.fn().mockReturnValue({ limit });
+      const eqRead = vi.fn().mockReturnValue({ order });
+      const eqUser = vi.fn().mockReturnValue({ eq: eqRead });
+      const select = vi.fn().mockReturnValue({ eq: eqUser });
+      mockFrom.mockReturnValueOnce({ select });
+      return { select, eqUser, eqRead, order, limit };
+    }
+
+    it('brings the total and the ids of the newest unread notifications in one request', async () => {
+      const query = unreadQuery({
+        data: [{ id: 'n3', created_at: '2026-12-13T12:05:00+00:00' }, { id: 'n2', created_at: '2026-12-13T12:00:00+00:00' }],
+        count: 7,
+        error: null,
+      });
+
+      const snapshot = await notificationService.getUnreadSnapshot('user-1');
+
+      expect(mockFrom).toHaveBeenCalledWith('notifications');
+      expect(query.select).toHaveBeenCalledWith('id,created_at', { count: 'exact' });
+      expect(query.eqUser).toHaveBeenCalledWith('user_id', 'user-1');
+      expect(query.eqRead).toHaveBeenCalledWith('read', false);
+      expect(query.order).toHaveBeenCalledWith('created_at', { ascending: false });
+      expect(query.limit).toHaveBeenCalledWith(50);
+      // More unread than ids: the ones up to the oldest id brought are in the total (review v6, R1).
+      expect(snapshot).toEqual({ count: 7, ids: ['n3', 'n2'], countedBefore: '2026-12-13T12:00:00+00:00' });
+    });
+
+    it('has no time edge when the ids are all the unread ones', async () => {
+      unreadQuery({ data: [{ id: 'n2', created_at: '2026-12-13T12:00:00+00:00' }], count: 1, error: null });
+      expect(await notificationService.getUnreadSnapshot('user-1'))
+        .toEqual({ count: 1, ids: ['n2'], countedBefore: null });
+    });
+
+    it('reads no rows and no count as nothing unread', async () => {
+      unreadQuery({ data: null, count: null, error: null });
+      expect(await notificationService.getUnreadSnapshot('user-1')).toEqual({ count: 0, ids: [], countedBefore: null });
+    });
+
+    it('throws the error', async () => {
+      unreadQuery({ data: null, count: null, error: { message: 'Count unavailable' } });
+      await expect(notificationService.getUnreadSnapshot('user-1')).rejects.toEqual({ message: 'Count unavailable' });
     });
   });
 

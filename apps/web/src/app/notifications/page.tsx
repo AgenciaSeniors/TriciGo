@@ -334,7 +334,7 @@ export default function NotificationsPage() {
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
             Trici<span style={{ color: 'var(--primary)' }}>Go</span>
           </div>
-          <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
+          <p style={{ fontSize: '0.875rem' }}>{t('notifications.loading', { defaultValue: 'Cargando...' })}</p>
         </div>
       </div>
     );

@@ -8,6 +8,7 @@ import {
   rideEtaPhase,
   routeVisitsStops,
   sameStops,
+  tripLeftGuessM,
   type TripRoute,
 } from '../rideProgress';
 
@@ -66,6 +67,28 @@ describe('pickRideEtaMinutes', () => {
     ];
     expect(pickRideEtaMinutes('accepted', bad)).toBeNull();
     expect(pickRideEtaMinutes('accepted', [...bad, { phase: 'pickup', minutes: 0 }])).toBe(0);
+  });
+
+  it('skips minutes to the dropoff that do not count a stop still pending', () => {
+    // Seen on 10-12: a stop added mid-trip moved the bar, and the minutes stayed at 10.
+    const direct = { phase: 'dropoff' as const, minutes: 10, stops: [] };
+    const viaStop = { phase: 'dropoff' as const, minutes: 25, stops: [point(4)] };
+    expect(pickRideEtaMinutes('in_progress', [direct, viaStop], [point(4)])).toBe(25);
+    expect(pickRideEtaMinutes('in_progress', [direct], [point(4)])).toBeNull();
+    // A source that does not say which stops it went through counted none.
+    expect(pickRideEtaMinutes('in_progress', [{ phase: 'dropoff', minutes: 10 }], [point(4)])).toBeNull();
+  });
+
+  it('skips minutes that still count a stop already left (#1435 review R1-03)', () => {
+    const viaStop = { phase: 'dropoff' as const, minutes: 25, stops: [point(4)] };
+    const direct = { phase: 'dropoff' as const, minutes: 6, stops: [] };
+    expect(pickRideEtaMinutes('in_progress', [viaStop, direct], [])).toBe(6);
+    expect(pickRideEtaMinutes('in_progress', [viaStop], [])).toBeNull();
+    expect(pickRideEtaMinutes('in_progress', [{ ...viaStop, stops: [point(4), point(6)] }], [point(6)])).toBeNull();
+  });
+
+  it('the wait for the driver has no stops: the pending ones are after the pickup', () => {
+    expect(pickRideEtaMinutes('driver_en_route', [{ phase: 'pickup', minutes: 4 }], [point(4)])).toBe(4);
   });
 });
 
@@ -265,6 +288,8 @@ describe('which route a trip is measured on (TG-71, third review R1)', () => {
     // s1 was left after the route was fetched.
     expect(routeVisitsStops([s1, s2], [s2])).toBe(true);
     expect(routeVisitsStops([s1, s2], [])).toBe(true);
+    // s2 was marked or taken out, and s1 was not: the route still goes by s2.
+    expect(routeVisitsStops([s1, s2], [s1])).toBe(false);
     // Added later, or in another order.
     expect(routeVisitsStops([], [s1])).toBe(false);
     expect(routeVisitsStops([s1], [s1, s2])).toBe(false);
@@ -344,12 +369,79 @@ describe('a trip out to a stop and back along the same street (TG-71, third revi
     expect(measure(END, []).fraction).toBeCloseTo(1, 2);
   });
 
-  it('follows a driver who drove past a stop nobody marked as left', () => {
-    // A straight trip: the stop at 4 is still pending and the driver is at 7.
-    const estimate = estimateTripProgress({
-      driver: point(7), routeAhead: PLANNED, routeStops: [point(4)], pendingStops: [point(4)], dropoff: DROPOFF, plannedDistanceM: PLANNED_M,
-    })!;
-    expect(estimate.fraction).toBeCloseTo(0.7, 2);
+  describe('a straight trip with a stop at 4', () => {
+    const at = (driver: GeoPoint, pendingStops: GeoPoint[]) =>
+      estimateTripProgress({ driver, routeAhead: PLANNED, routeStops: [point(4)], pendingStops, dropoff: DROPOFF, plannedDistanceM: PLANNED_M })!;
+
+    it('not marked: a driver further on still has to go back to it', () => {
+      // The way back is a guess, and the rest is the route after the stop.
+      const estimate = at(point(7), [point(4)]);
+      expect(estimate.remainingM / legM).toBeCloseTo(3 * 1.3 + 6, 1);
+      expect(estimate.measuredOn).toBe('straight_line');
+      // The line drawn is travelled up to the driver all the same.
+      expect(estimate.routeFraction).toBeCloseTo(0.7, 2);
+    });
+
+    it('not marked: the distance left grows from the stop on, without a jump', () => {
+      const left = [3.8, 4, 4.2, 5].map((i) => at(point(i), [point(4)]).remainingM / legM);
+      expect(left[0]).toBeCloseTo(6.2, 1);
+      expect(left[1]).toBeCloseTo(6, 1);
+      expect(left[2]).toBeCloseTo(6 + 0.2 * 1.3, 1);
+      expect(left[3]).toBeCloseTo(6 + 1.3, 1);
+    });
+
+    it('not marked, and the driver on another street further on: the way back counts too', () => {
+      // 300 m off the route, as far as from 4 to 7: no nearer to the trip's end for that.
+      const away = off(point(7), 300, 0);
+      const estimate = at(away, [point(4)]);
+      expect(estimate.remainingM).toBeCloseTo(haversineDistance(away, point(4)) * 1.3 + 6 * legM, -2);
+      expect(estimate.measuredOn).toBe('straight_line');
+    });
+
+    it('marked: the driver goes on from it', () => {
+      expect(at(point(7), []).fraction).toBeCloseTo(0.7, 2);
+      expect(at(point(7), []).measuredOn).toBe('route');
+    });
+
+    it('marked close to it: the route after it is the one left', () => {
+      const close = at(off(point(4), 0, -40), []);
+      expect(close.remainingM / legM).toBeCloseTo(6, 1);
+      expect(close.measuredOn).toBe('route');
+    });
+  });
+
+  describe('a stop on a detour, marked before getting to it (#1435 review R1-01)', () => {
+    // East to 4, out to a stop 2 km north and back to 4, on to a second stop at 7 and the dropoff.
+    const detour: GeoPoint = { latitude: LAT + 0.018, longitude: point(4).longitude };
+    const second = point(7);
+    const route = [point(0), point(4), detour, point(4), second, DROPOFF];
+    const totalM = polylineLengthM(route);
+    const at = (driver: GeoPoint, pendingStops: GeoPoint[]) =>
+      estimateTripProgress({ driver, routeAhead: route, routeStops: [detour, second], pendingStops, dropoff: DROPOFF, plannedDistanceM: totalM })!;
+
+    it('the way to what comes next is guessed without it', () => {
+      // To the second stop, and the route after it. With both marked, to the dropoff.
+      for (const [pending, legs] of [[[second], 6 * 1.3 + 3], [[], 9 * 1.3]] as const) {
+        const estimate = at(point(1), [...pending]);
+        expect(estimate.measuredOn).toBe('straight_line');
+        expect(estimate.remainingM / legM).toBeCloseTo(legs, 1);
+        expect(estimate.fraction).toBeCloseTo(1 - (legs * legM) / totalM, 2);
+      }
+    });
+
+    it('where the route is back from the detour, what is left of it counts again', () => {
+      for (const i of [4, 5, 6.5]) {
+        const estimate = at(point(i), [second]);
+        expect(estimate.measuredOn).toBe('route');
+        expect(estimate.remainingM / legM).toBeCloseTo(10 - i, 1);
+      }
+    });
+
+    it('the second one marked and the first one not: only the first one counts', () => {
+      const estimate = at(point(1), [detour]);
+      expect(estimate.measuredOn).toBe('straight_line');
+      expect(estimate.remainingM).toBeCloseTo(tripLeftGuessM(point(1), [detour], DROPOFF), 0);
+    });
   });
 
   it('a driver off the whole route is not past a pending stop', () => {
