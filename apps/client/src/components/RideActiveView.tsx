@@ -1885,10 +1885,10 @@ export function RideActiveView() {
               <View className="mt-3">
                 <View className="flex-row justify-between items-center py-1">
                   <Text variant="bodySmall">
-                    {t('ride.split_your_share', { defaultValue: 'Tu parte' })}
+                    {t('ride.split_estimated_share')}
                   </Text>
                   <Text variant="bodySmall" className="font-bold">
-                    ~{formatTRC(requesterShareTrc(fareTrc, splits))}
+                    {formatCUP(requesterShareTrc(fareTrc, splits))}
                   </Text>
                 </View>
                 {splits.map((split) => (
@@ -1907,7 +1907,7 @@ export function RideActiveView() {
                       </Text>
                     </View>
                     <Text variant="bodySmall" className="font-bold">
-                      ~{formatTRC(splitAmountTrc(fareTrc, split.share_pct))}
+                      ~{formatCUP(splitAmountTrc(fareTrc, split.share_pct))}
                     </Text>
                   </View>
                 ))}

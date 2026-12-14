@@ -15,7 +15,8 @@ import type { DeliveryDetails } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage } from '@tricigo/utils';
+import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
+import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage, settledSplitFare } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -62,6 +63,7 @@ export default function RideDetailScreen() {
   const lostFoundEnabled = useFeatureFlag('lost_and_found_enabled');
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);
+  const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
   const [lostItem, setLostItem] = useState<LostItem | null>(null);
@@ -209,6 +211,7 @@ export default function RideDetailScreen() {
   // antes la UI mostraba solo `final_fare_cup` → discrepancia visible.
   const fareTrc = riderChargedTotalTrc(ride);
   const fareCup = riderChargedTotal(ride);
+  const splitFare = settledSplitFare(ride, splitRows ?? []);
   // BUG-293 parity: only payment_method='tricicoin' denominates in TRC.
   // final_fare_trc is set for every ride (1:1 CUP peg) so it can't pick
   // the currency — that's why cash rides were shown as "TRC". Mirror
@@ -436,17 +439,31 @@ export default function RideDetailScreen() {
 
           <View className="h-px bg-neutral-200 my-2" />
           <View className="flex-row justify-between items-end">
-            <Text variant="h4">{ride.final_fare_cup != null ? t('ride.final_fare') : t('ride.estimated_fare')}</Text>
+            <Text variant="h4">
+              {splitFare ? t('ride.split_your_share')
+                : ride.final_fare_cup == null ? t('ride.estimated_fare')
+                : ride.is_split ? t('ride.split_ride_total') : t('ride.final_fare')}
+            </Text>
             <View className="items-end">
-              <Text variant="h3" color="accent">{showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup)}</Text>
+              <Text variant="h3" color="accent">
+                {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup)
+                  : showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup)}
+              </Text>
               <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de
                     `riderChargedTotalTrc(ride)` que retorna `final_fare_trc + tip`
                     en USD-cents post-Wallet-v2 \u2014 pasarlo a trcToUsd da ~5.5\u00d7 chico. */}
-                {'\u2248'} {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE))}
+                {splitFare ? <>{t('ride.split_ride_total')} {formatCUP(fareCup)}</>
+                  : <>≈ {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE))}</>}
               </Text>
             </View>
           </View>
+          {splitRows?.map((split) => split.payment_status === 'paid' && split.amount_trc != null && (
+            <View key={split.id} className="flex-row justify-between pt-2">
+              <Text variant="caption">{split.user_name || split.user_phone || '…'}</Text>
+              <Text variant="caption">{t('ride.split_wallet_charge')}: {formatCUP(split.amount_trc)}</Text>
+            </View>
+          ))}
         </Card>
 
         {/* Trip stats */}

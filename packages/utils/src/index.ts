@@ -246,6 +246,8 @@ export {
   requesterShareTrc,
   canInviteToSplit,
   completedSplitBreakdown,
+  settledSplitFare,
+  requesterOwnPayment,
 } from './fareSplit';
 export type {
   CompletedSplitStatus,

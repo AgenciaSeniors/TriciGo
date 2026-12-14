@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from 'vitest';
+import { advance, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
+import { SplitInviteBanner } from '@/components/SplitInviteBanner';
+
+describe('web invitee share', { timeout: 30_000 }, () => {
+  it('labels the CUP estimate and replaces it with the recorded TriciCoin debit at settlement', async () => {
+    const rider = '11111111-1111-4111-8111-111111111111';
+    const split = '44444444-4444-4444-8444-444444444444';
+    const backend = installFakeSupabase();
+    await backend.signIn({ id: rider });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let accepted = false;
+      let paid = false;
+      backend.onPath('/rest/v1/rpc/get_my_split_invites', () => json(accepted ? [] : [{
+        id: split, ride_id: '33333333-3333-4333-8333-333333333333', share_pct: 50,
+        ride_status: 'accepted', pickup_address: 'Capitolio', estimated_fare_trc: 4569,
+      }]));
+      backend.onPath('/rest/v1/ride_splits', (req) => {
+        if (req.method === 'PATCH') accepted = true;
+        return restRowsResponse(req, [{
+          id: split, share_pct: 50, payment_status: paid ? 'paid' : 'pending', amount_trc: paid ? 1500 : null,
+        }]);
+      });
+      await renderScreen(SplitInviteBanner, { userId: rider });
+      await waitFor(() => expect(screenText()).toContain('2,285 CUP'));
+      expect(screenText()).not.toContain('50%');
+      await press(getButton('Aceptar'));
+      await waitFor(() => expect(screenText()).toContain('Aceptaste dividir la tarifa'));
+      expect(screenText()).toContain('Tu parte estimada: 2,285 CUP');
+      paid = true;
+      await advance(20_000);
+      expect(screenText()).toContain('Cobrado en TriciCoin: 1,500 CUP');
+      expect(screenText()).not.toContain('2,285 CUP');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
