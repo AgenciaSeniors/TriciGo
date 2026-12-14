@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
-import { notificationService } from '@tricigo/api';
+import { getGuestRidesEnabled, notificationService, rideService } from '@tricigo/api';
+import type { Ride } from '@tricigo/types';
+import { useAuthStore } from '@/stores/auth.store';
+import { useRideStore } from '@/stores/ride.store';
 import {
   classifyPushPermission,
   describePushError,
@@ -10,6 +13,7 @@ import {
   pushTokenRetryDelayMs,
   PUSH_TOKEN_MAX_ATTEMPTS,
   isSilentPush,
+  isLiveActiveRide,
 } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 import { Platform, AppState } from 'react-native';
@@ -174,6 +178,81 @@ Notifications.setNotificationHandler({
   },
 });
 
+let rideNavigationRequest = 0;
+
+// Keep the tap separate from the ride restored by the single-ride watcher.
+let pendingOwnRideNotification: Ride | null = null;
+
+export function getOwnRideNotificationTarget(userId: string): Ride | null {
+  return pendingOwnRideNotification?.customer_id === userId ? pendingOwnRideNotification : null;
+}
+
+export function clearOwnRideNotificationTarget(ride: Ride) {
+  if (pendingOwnRideNotification === ride) pendingOwnRideNotification = null;
+}
+
+/** The rating of a completed ride with one ride followed, as `checkActive` restores it after a restart. */
+async function openSingleRideReview(rideId: string, userId: string, request: number) {
+  const detail = await rideService.getRideWithDriver(rideId).catch(() => null);
+  if (!detail || detail.status !== 'completed' || detail.customer_id !== userId
+    || useAuthStore.getState().user?.id !== userId || request !== rideNavigationRequest) return;
+  const state = useRideStore.getState();
+  if (state.closedReviewIds[detail.id]) return;
+  if (state.guestRidesEnabled || state.trackingRideSlots) {
+    // The rides were read meanwhile and now several are followed: the rating waits with the others.
+    state.queueRideReview(detail);
+    state.selectRide(detail.id);
+    return;
+  }
+  state.setActiveRide(detail);
+  state.setRideWithDriver(detail);
+  state.setFlowStep('completed');
+  // Kept across a restart, and read by the restore if a guest ride turns up (rideWatcher).
+  await AsyncStorage.setItem('@tricigo/pending_review_ride_id', detail.id).catch(() => {});
+}
+
+async function selectNotificationRide(rideId: string) {
+  const request = ++rideNavigationRequest;
+  pendingOwnRideNotification = null;
+  const userId = useAuthStore.getState().user?.id;
+  if (!userId) return;
+  // The ride first, whatever the switch says: off only stops new guest bookings, and a cold start from the
+  // notification arrives before the store knows the switch or the guest ride (TG-10 review v2, B2).
+  const ride = await rideService.getRideById(rideId, userId).catch(() => null);
+  if (!ride || ride.customer_id !== userId || useAuthStore.getState().user?.id !== userId
+    || request !== rideNavigationRequest) return;
+  const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
+  if (!guestRidesEnabled && !trackingRideSlots && ride.requester_rides_along !== false) {
+    // The switch may be on before the store has read it. A guest ride skips
+    // this check because selecting it starts the plural watcher (useRideInit).
+    const switchOn = await getGuestRidesEnabled();
+    if (useAuthStore.getState().user?.id !== userId || request !== rideNavigationRequest) return;
+    if (!switchOn) {
+      if (ride.status === 'completed') {
+        await openSingleRideReview(ride.id, userId, request);
+        return;
+      }
+      if (ride.status === 'canceled' || ride.status === 'disputed' || !isLiveActiveRide(ride, Date.now())) return;
+      if (!useRideStore.getState().trackingRideSlots) {
+        pendingOwnRideNotification = ride;
+        return;
+      }
+    } else useRideStore.setState({ guestRidesEnabled: true });
+  }
+  const state = useRideStore.getState();
+  if (ride.status === 'completed') {
+    state.queueRideReview(ride);
+  } else if (ride.status === 'canceled' || ride.status === 'disputed') {
+    state.dismissRide(ride.id);
+    return;
+  } else if (ride.is_scheduled && ride.scheduled_notified === false) {
+    return;
+  } else {
+    state.replaceActiveRides({ ...state.activeRidesById, [ride.id]: ride });
+  }
+  state.selectRide(ride.id);
+}
+
 /** Navigate to the appropriate screen based on notification data */
 function handleNotificationNavigation(data: Record<string, unknown> | undefined) {
   // A support alert sent to an operator: open the ride in the panel, not this app's home.
@@ -201,8 +280,8 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
     case 'ride':
     case 'ride_matching':
     case 'proximity':
-      // Home tab shows active ride automatically
       router.push('/(tabs)');
+      if (typeof data.ride_id === 'string') void selectNotificationRide(data.ride_id);
       break;
     case 'chat':
       if (data.ride_id) {

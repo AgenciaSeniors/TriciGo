@@ -1,5 +1,5 @@
 import type { ImageSourcePropType } from 'react-native';
-import type { ServiceTypeSlug } from '@tricigo/types';
+import type { ServiceTypeSlug, VehicleType } from '@tricigo/types';
 
 /** The vehicle an offer asks for: its picture, and its name for screen readers. */
 export interface OfferVehicle {
@@ -44,4 +44,15 @@ const OFFER_VEHICLES: Record<ServiceTypeSlug, OfferVehicle> = {
 /** Null for a service this version does not know: no picture is better than another vehicle's. */
 export function offerVehicle(serviceType: string): OfferVehicle | null {
   return (OFFER_VEHICLES as Partial<Record<string, OfferVehicle>>)[serviceType] ?? null;
+}
+
+/** The selected work vehicle uses the same picture map as an incoming offer. */
+export function workVehicle(type?: VehicleType): OfferVehicle | null {
+  const serviceTypes: Record<VehicleType, ServiceTypeSlug> = {
+    triciclo: 'triciclo_basico',
+    moto: 'moto_standard',
+    auto: 'auto_standard',
+    confort: 'auto_confort',
+  };
+  return type ? offerVehicle(serviceTypes[type]) : null;
 }

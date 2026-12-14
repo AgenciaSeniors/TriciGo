@@ -1118,7 +1118,8 @@ describe('driverService', () => {
       const result = await driverService.getActiveTrip('d-1');
 
       expect(mockFrom).toHaveBeenCalledWith('rides');
-      expect(chain.select).toHaveBeenCalledWith('*');
+      expect(chain.select).toHaveBeenCalledWith(expect.stringContaining('requester_rides_along'));
+      expect(chain.select.mock.calls[0]?.[0]).not.toMatch(/\*|passenger_name|passenger_phone/);
       expect(chain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
       expect(chain.in).toHaveBeenCalledWith('status', [
         'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination',
@@ -1151,7 +1152,8 @@ describe('driverService', () => {
       const result = await driverService.getTripHistory('d-1', 2, 10);
 
       expect(mockFrom).toHaveBeenCalledWith('rides');
-      expect(chain.select).toHaveBeenCalledWith('*');
+      expect(chain.select).toHaveBeenCalledWith(expect.stringContaining('driver_id'));
+      expect(chain.select.mock.calls[0]?.[0]).not.toMatch(/\*|passenger_name|passenger_phone/);
       expect(chain.eq).toHaveBeenCalledWith('driver_id', 'd-1');
       // A disputed trip was completed and paid, and stays in the history
       // while the dispute is open (createDispute moves it to 'disputed').

@@ -19,7 +19,6 @@ import { otpWaitText } from '@/lib/otpWaitText';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import {
   createOtpSendGate,
-  hasOwnCountryCode,
   isValidContactPhone,
   normalizeContactPhone,
   otpResendWaitParam,
@@ -236,38 +235,20 @@ export default function LoginScreen() {
             {/* Phone input with country prefix.
                 In demo mode the prefix is a picker (BR/CU); in prod it is
                 +53 until the number starts with its own country code. */}
-            <View className="flex-row items-center gap-2 mb-1">
-              {DEMO_MODE ? (
-                <Pressable
-                  onPress={() => setDialPickerOpen(true)}
-                  className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-3 py-3.5 flex-row items-center gap-1"
-                  accessibilityRole="button"
-                >
-                  <Text variant="body" className="font-semibold">
-                    {DEMO_DIAL_CODES.find((d) => d.code === dialCode)?.emoji ?? '🏳️'} {dialCode}
-                  </Text>
-                  <Ionicons name="chevron-down" size={14} color="#6B7F8F" />
-                </Pressable>
-              ) : hasOwnCountryCode(phone) ? null : (
-                <View className="bg-neutral-100 dark:bg-neutral-800 rounded-xl px-3 py-3.5 flex-row items-center">
-                  <Text variant="body" className="font-semibold">🇨🇺 +53</Text>
-                </View>
-              )}
-              <View className="flex-1">
-                <Input
-                  placeholder={
-                    DEMO_MODE
-                      ? '999999999'
-                      : t('rider:auth.phone_placeholder_local', { defaultValue: '5XXXXXXX o 6XXXXXXX' })
-                  }
-                  keyboardType="phone-pad"
-                  value={phone}
-                  onChangeText={changePhone}
-                  accessibilityLabel={t('auth.phone_input_label')}
-                  autoFocus
-                />
-              </View>
-            </View>
+            <Input
+              placeholder={
+                DEMO_MODE
+                  ? '999999999'
+                  : t('rider:auth.phone_placeholder_local', { defaultValue: '5XXXXXXX o 6XXXXXXX' })
+              }
+              keyboardType="phone-pad"
+              phoneCountryCode={DEMO_MODE ? dialCode : '+53'}
+              onPhoneCountryPress={DEMO_MODE ? () => setDialPickerOpen(true) : undefined}
+              value={phone}
+              onChangeText={changePhone}
+              accessibilityLabel={t('auth.phone_input_label')}
+              autoFocus
+            />
             {DEMO_MODE ? null : <PhoneCountrySwitch phone={phone} onSwitch={changePhone} />}
 
             {/* Dial-code picker (demo mode only) */}

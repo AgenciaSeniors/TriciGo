@@ -19,7 +19,6 @@ import { otpWaitText } from '@/lib/otpWaitText';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import {
   createOtpSendGate,
-  hasOwnCountryCode,
   isValidContactPhone,
   normalizeContactPhone,
   otpResendWaitParam,
@@ -255,31 +254,17 @@ export default function LoginScreen() {
               {t('auth.enter_phone_description', { defaultValue: 'Ingresa tu número para comenzar' })}
             </Text>
 
-            {/* Phone input with Cuba's +53 in front, until the number starts with its own country code. */}
-            <View className="flex-row items-center gap-2 mb-1">
-              {hasOwnCountryCode(phone) ? null : (
-                <View
-                  className="bg-[#1a1a2e] rounded-xl px-3 py-3.5 flex-row items-center border border-white/[0.12]"
-                  accessible
-                  accessibilityLabel="Cuba +53"
-                  accessibilityRole="text"
-                >
-                  <Ionicons name="flag" size={14} color={colors.brand.orange} />
-                  <Text variant="body" color="inverse" className="font-semibold ml-1.5">+53</Text>
-                </View>
-              )}
-              <View className="flex-1">
-                <Input
-                  placeholder={td('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
-                  keyboardType="phone-pad"
-                  value={phone}
-                  onChangeText={handlePhoneChange}
-                  variant="dark"
-                  autoFocus
-                  accessibilityLabel={t('auth.phone_input_label', { defaultValue: 'Número de teléfono' })}
-                />
-              </View>
-            </View>
+            {/* The prefix and digits share the same field. */}
+            <Input
+              placeholder={td('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
+              keyboardType="phone-pad"
+              phoneCountryCode="+53"
+              value={phone}
+              onChangeText={handlePhoneChange}
+              variant="dark"
+              autoFocus
+              accessibilityLabel={t('auth.phone_input_label', { defaultValue: 'Número de teléfono' })}
+            />
             <PhoneCountrySwitch phone={phone} onSwitch={handlePhoneChange} forceDark />
 
             {error ? (

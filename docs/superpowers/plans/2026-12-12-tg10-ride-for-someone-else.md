@@ -108,6 +108,9 @@ App and API tests will extend `packages/api/src/services/__tests__/createRideLos
 
 ## Delivery and risks
 
+- **Realtime GPS is a release gate.** The `rider_location_broadcast_write` policy in `00433_rider_location_private_channel.sql:56` currently checks ride membership only. Before removing `rides_guest_booking_rollout`, the launch migration must prevent older clients from publishing the requester's location on a guest ride and verify that ordinary passenger and cargo pickup sharing still works.
+- **Delivery compatibility is a release gate.** The authenticated invoker `create_ride_with_delivery` (00733:49,115) returns `public.rides` via `RETURNING *`. Rehearse creating a delivery under the new column grants and narrow that return path in the server rollout if needed. Exclude the guest contact columns from the Realtime publication before the first guest ride.
+
 Aim for one PR with database, shared packages, guest-safe notifications, and rider app/web, driver, and panel together. Within that PR, stage shipping compatibility projections, backend and EF support, and finally enable the app/web entry points together. Block enablement until old clients can use the restricted column contract and the driver/SOS changes are deployed. If compatibility or review size requires two PRs, ship the backend contract and compatibility updates first with guest creation disabled, then the app/web/driver/panel features together. Preserve a way to stop new guest bookings while both active rides remain accessible and finish normally. Never restore the old one-slot index while live pairs exist. No native dependency or permission change is planned.
 
 - **PII and client compatibility.** Wildcard reads, pending-offer RLS, and history make the column ACL rollout the main design dependency. Test with actual authenticated PostgREST requests and legacy builds before landing that part. Verify the raw data also stays out of public track, panel marketing, logs and exports.

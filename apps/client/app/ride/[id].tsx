@@ -1,3 +1,4 @@
+import { useGuestRidesEnabled, useRideGuestLabel } from '@tricigo/api';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { View, Pressable, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -63,6 +64,8 @@ export default function RideDetailScreen() {
   const lostFoundEnabled = useFeatureFlag('lost_and_found_enabled');
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);
+  const guestEnabled = useGuestRidesEnabled();
+  const guest = useRideGuestLabel(ride, userId, guestEnabled);
   const { rows: splitRows } = useRideSplitRows(ride?.is_split && userId === ride.customer_id ? ride.id : undefined);
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
   const [dispute, setDispute] = useState<RideDispute | null>(null);
@@ -278,6 +281,9 @@ export default function RideDetailScreen() {
           }
         />
 
+        {guest.isGuest && <Text color="secondary">
+          {t('guest_ride.guest_ride')}{guest.name ? ' ' + guest.name : ''}
+        </Text>}
         <Text variant="bodySmall" color="secondary" className="mb-3">{formatTimestamp(ride.created_at, 'absolute')}</Text>
 
         {/* Ride ID with copy */}

@@ -35,7 +35,12 @@ export default function SafetyCenterScreen() {
     elevation: 2,
   };
   const user = useAuthStore((s) => s.user);
-  const activeRide = useRideStore((s) => s.activeRide);
+  const dual = useRideStore((s) => s.guestRidesEnabled || s.trackingRideSlots);
+  const activeRidesById = useRideStore((s) => s.activeRidesById);
+  const selectedRide = useRideStore((s) => s.activeRide);
+  const [shareRideId, setShareRideId] = useState<string | null>(null);
+  const shareableRides = Object.values(activeRidesById).filter((ride) => ride.customer_id === user?.id);
+  const activeRide = dual ? shareableRides.find((ride) => ride.id === shareRideId) ?? shareableRides[0] : selectedRide;
   // null until the list loads: a failed load must not read as "no contacts".
   const [trustedCount, setTrustedCount] = useState<number | null>(null);
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
@@ -178,6 +183,12 @@ export default function SafetyCenterScreen() {
               <Text variant="caption" style={{ color: tokens.ink.secondary }}>{t('safety.share_trip_desc')}</Text>
             </View>
           </View>
+          {dual && shareableRides.length > 1 && shareableRides.map((ride) => (
+            <Button key={ride.id} variant={activeRide?.id === ride.id ? 'primary' : 'outline'}
+              disabled={sharing}
+              title={t(ride.requester_rides_along === false ? 'guest_ride.guest_ride' : 'guest_ride.own_ride', { ns: 'rider' })}
+              onPress={() => setShareRideId(ride.id)} />
+          ))}
           {activeRide ? (
             <Button
               title={sharing ? t('safety.share_trip_sharing') : t('safety.share_now')}

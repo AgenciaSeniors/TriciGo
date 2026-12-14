@@ -35,12 +35,12 @@ import { EmptyState } from '@tricigo/ui/EmptyState';
 import { useTranslation } from '@tricigo/i18n';
 import { walletService } from '@tricigo/api/services/wallet';
 import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
-import { formatCUP, formatUSD, walletUsdBreakdown, DEFAULT_EXCHANGE_RATE, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, formatUSDWithCode, walletUsdBreakdown, DEFAULT_EXCHANGE_RATE, generateWalletCSV, classifyWalletTxn, walletTxnIcon, getErrorMessage } from '@tricigo/utils';
 import { colors, cubanLight, cubanDark, darkColors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
 import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
-import { walletRidePresentation } from '@/utils/walletRidePresentation';
+import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 import type { LedgerTransaction, WalletSummary } from '@tricigo/types';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -349,7 +349,8 @@ function WalletView({ userId }: { userId?: string }) {
     const ride = view.kind === 'commission' && item.reference_type === 'ride' && item.reference_id
       ? rides?.get(item.reference_id)
       : undefined;
-    const details = ride ? walletRidePresentation(ride, t) : undefined;
+    const date = formatWalletMovementDate(item.created_at);
+    const details = ride ? walletRidePresentation(ride, date, t) : undefined;
     const title = details ? `${txLabel} · ${details.label}` : txLabel;
     const amount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(signedAmount))}`;
     const Row = ride ? Pressable : View;
@@ -388,9 +389,7 @@ function WalletView({ userId }: { userId?: string }) {
             </Text>
             {(!details || details.cashLabel) && (
               <Text style={{ color: palette.ink.secondary, fontSize: 12, marginTop: 2 }}>
-                {details?.cashLabel ?? new Date(item.created_at).toLocaleString('es', {
-                  day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: cubaTimeZone(item.created_at),
-                })}
+                {details?.cashLabel ?? date}
               </Text>
             )}
           </View>
@@ -508,11 +507,11 @@ function WalletView({ userId }: { userId?: string }) {
   // the part with a protected value. The anchor alone next to the balance read as if 5,371 CUP
   // were worth $1.48, when only 1,446 of them were anchored.
   const usd = walletUsdBreakdown({ balanceCup: balance, usdCupRate: exchangeRate, anchorUsdCents, unbackedCup });
-  const balanceUsdLine = `≈ ${formatUSD(usd.equivalentUsd)}${
+  const balanceUsdLine = `≈ ${formatUSDWithCode(usd.equivalentUsd)}${
     usd.allProtected
       ? ` · ${t('wallet.usd_protected_all', { defaultValue: 'con valor protegido' })}`
       : usd.protectedUsd != null
-        ? ` · ${t('wallet.usd_protected_part', { amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
+        ? ` · ${t('wallet.usd_protected_part', { amount: formatUSDWithCode(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
         : ''
   }`;
 

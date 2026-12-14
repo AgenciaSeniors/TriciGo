@@ -1864,13 +1864,53 @@ describe('rideService.createRide', () => {
     ).rejects.toThrow(/Dropoff location is outside the service area/);
   });
 
-  it('creates ride with waypoints', async () => {
+  // 00773 (TG-10, cross-review B1): the ride and its stops in one call, all or nothing.
+  it('creates a ride with waypoints in one call, with its stops', async () => {
     const rideData = {
       id: 'ride-2',
       customer_id: 'user-1',
       service_type: 'auto_standard',
       status: 'searching',
     };
+    mockRpc.mockImplementation(async (fn: string) =>
+      fn === 'create_ride_with_stops' ? { data: rideData, error: null } : { data: null, error: null });
+    try {
+      const ride = await rideService.createRide({
+        service_type: 'auto_standard',
+        payment_method: 'tricicoin',
+        pickup_latitude: 23.1352,
+        pickup_longitude: -82.3599,
+        pickup_address: 'Capitolio',
+        dropoff_latitude: 23.1375,
+        dropoff_longitude: -82.3964,
+        dropoff_address: 'Hotel Nacional',
+        waypoints: [
+          { sort_order: 1, latitude: 23.136, longitude: -82.37, address: 'Stop A' },
+        ],
+      });
+
+      expect(ride.id).toBe('ride-2');
+      expect(mockRpc).toHaveBeenCalledWith('create_ride_with_stops', {
+        p_ride: expect.objectContaining({ customer_id: 'user-1', service_type: 'auto_standard', status: 'searching' }),
+        p_waypoints: [{ sort_order: 1, location: 'POINT(-82.37 23.136)', address: 'Stop A' }],
+      });
+      expect(mockFrom).not.toHaveBeenCalledWith('rides');
+      expect(mockFrom).not.toHaveBeenCalledWith('ride_waypoints');
+    } finally {
+      mockRpc.mockReset();
+    }
+  });
+
+  it('without 00773, creates the ride and then inserts its waypoints', async () => {
+    const rideData = {
+      id: 'ride-2',
+      customer_id: 'user-1',
+      service_type: 'auto_standard',
+      status: 'searching',
+    };
+    mockRpc.mockImplementation(async (fn: string) => fn === 'create_ride_with_stops'
+      ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.create_ride_with_stops' } }
+      : { data: null, error: null });
 
     const mockInsertWaypoints = vi.fn().mockResolvedValue({ error: null });
     let callCount = 0;
@@ -1890,23 +1930,27 @@ describe('rideService.createRide', () => {
       return { insert: mockInsertWaypoints };
     });
 
-    await rideService.createRide({
-      service_type: 'auto_standard',
-      payment_method: 'tricicoin',
-      pickup_latitude: 23.1352,
-      pickup_longitude: -82.3599,
-      pickup_address: 'Capitolio',
-      dropoff_latitude: 23.1375,
-      dropoff_longitude: -82.3964,
-      dropoff_address: 'Hotel Nacional',
-      waypoints: [
-        { sort_order: 1, latitude: 23.136, longitude: -82.37, address: 'Stop A' },
-      ],
-    });
+    try {
+      await rideService.createRide({
+        service_type: 'auto_standard',
+        payment_method: 'tricicoin',
+        pickup_latitude: 23.1352,
+        pickup_longitude: -82.3599,
+        pickup_address: 'Capitolio',
+        dropoff_latitude: 23.1375,
+        dropoff_longitude: -82.3964,
+        dropoff_address: 'Hotel Nacional',
+        waypoints: [
+          { sort_order: 1, latitude: 23.136, longitude: -82.37, address: 'Stop A' },
+        ],
+      });
 
-    expect(mockInsertWaypoints).toHaveBeenCalledWith([
-      expect.objectContaining({ ride_id: 'ride-2', sort_order: 1, address: 'Stop A' }),
-    ]);
+      expect(mockInsertWaypoints).toHaveBeenCalledWith([
+        expect.objectContaining({ ride_id: 'ride-2', sort_order: 1, address: 'Stop A' }),
+      ]);
+    } finally {
+      mockRpc.mockReset();
+    }
   });
 
   it('records promo usage when the SERVER kept the promo on the ride', async () => {
@@ -3746,14 +3790,20 @@ describe('createRide — a booking with stops is created at the direct fare (006
   }
 
   it('inserts the quoted fare minus the stops surcharge: the server adds it back', async () => {
-    const rideInsert = captureRideInsert();
-    await rideService.createRide({
-      ...BASE,
-      waypoints: [{ sort_order: 1, latitude: 23.1225, longitude: -82.3866, address: 'Plaza' }],
-    });
-    expect(rideInsert).toHaveBeenCalledWith(
-      expect.objectContaining({ estimated_fare_cup: 7484, estimated_fare_trc: 7484 }),
-    );
+    mockRpc.mockImplementation(async (fn: string) => fn === 'create_ride_with_stops'
+      ? { data: { id: 'ride-9', status: 'searching' }, error: null }
+      : { data: null, error: null });
+    try {
+      await rideService.createRide({
+        ...BASE,
+        waypoints: [{ sort_order: 1, latitude: 23.1225, longitude: -82.3866, address: 'Plaza' }],
+      });
+      expect(mockRpc).toHaveBeenCalledWith('create_ride_with_stops', expect.objectContaining({
+        p_ride: expect.objectContaining({ estimated_fare_cup: 7484, estimated_fare_trc: 7484 }),
+      }));
+    } finally {
+      mockRpc.mockReset();
+    }
   });
 
   it('ignores the surcharge when the ride has no stops', async () => {
@@ -4327,12 +4377,17 @@ describe('TG-65 passenger cancellation version', () => {
 
 
 describe('TG-65 optional notice readers', () => {
-  it.each(['getActiveRide', 'getRideWithDriver'] as const)('%s keeps the timestamp through the service without selecting a new column', async (reader) => {
+  it.each(['getActiveRide', 'getRideWithDriver'] as const)('%s preserves the redispatch timestamp in the guest-safe projection', async (reader) => {
     const chain = createMockQueryChain({ data: { id: 'ride-1', status: 'searching', driver_id: null,
       driver_redispatch_at: '2026-12-12T18:30:00.123456+00:00', pickup_lat: 23.13, pickup_lng: -82.36 }, error: null });
     mockFrom.mockReturnValue(chain);
     const result = await rideService[reader]('ride-1');
     expect(result?.driver_redispatch_at).toBe('2026-12-12T18:30:00.123456+00:00');
-    expect(chain.select).toHaveBeenCalledWith('*');
+    const columns = (chain.select.mock.calls[0][0] as string).split(',').map((column) => column.trim());
+    expect(columns).toContain('driver_redispatch_at');
+    expect(columns).toContain('requester_rides_along');
+    expect(columns).not.toContain('*');
+    expect(columns).not.toContain('passenger_name');
+    expect(columns).not.toContain('passenger_phone');
   });
 });

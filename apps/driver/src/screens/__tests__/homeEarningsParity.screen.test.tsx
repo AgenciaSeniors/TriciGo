@@ -113,7 +113,8 @@ describe('TG-97 home and earnings parity', { timeout: 30_000 }, () => {
   it.each([0.15, 0.20])('uses each final snapshot with live commission %s', async (rate) => {
     liveRate = rate;
     const home = await renderScreen(HomeScreen);
-    await waitFor(() => expect(screenText()).toContain('$' + (2559).toLocaleString()));
+    await waitFor(() => expect(screenText()).toContain('2,559 CUP'));
+    expect(screenText()).not.toMatch(/[$↗]/);
     // The yesterday recap is visible only off shift; today is visible online.
     await act(async () => {
       useDriverStore.setState((state) => ({
@@ -122,8 +123,9 @@ describe('TG-97 home and earnings parity', { timeout: 30_000 }, () => {
       }));
     });
     await waitFor(() => expect(screenText()).toContain(tr('home.yesterday_recap', {
-      ns: 'driver', amount: (2559).toLocaleString(), trips: 3,
+      ns: 'driver', amount: '2,559 CUP', trips: 3,
     })));
+    expect(screenText()).not.toMatch(/[$↗]/);
     await home.unmount();
     await renderScreen(EarningsScreen);
     await waitFor(() => expect(screenText()).toContain(formatCUP(2559)));

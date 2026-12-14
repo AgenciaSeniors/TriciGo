@@ -28,7 +28,7 @@ export function useRiderLocation(
   rideId: string | undefined | null,
   enabled: boolean,
 ): RiderLocation | null {
-  const [riderLocation, setRiderLocation] = useState<RiderLocation | null>(null);
+  const [riderLocation, setRiderLocation] = useState<(RiderLocation & { rideId: string }) | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
 
   useEffect(() => {
@@ -44,6 +44,7 @@ export function useRiderLocation(
       return;
     }
 
+    let stopped = false;
     const supabase = getSupabaseClient();
     // RT-01 (audit round 6): PRIVATE channel — only the ride's customer +
     // assigned driver may join (RLS on realtime.messages via is_ride_party).
@@ -52,9 +53,11 @@ export function useRiderLocation(
     });
 
     channel.on('broadcast', { event: 'rider_location' }, ({ payload }) => {
+      if (stopped) return;
       const data = payload as RiderLocationPayload;
       if (data.latitude && data.longitude) {
         setRiderLocation({
+          rideId,
           latitude: data.latitude,
           longitude: data.longitude,
         });
@@ -65,16 +68,17 @@ export function useRiderLocation(
     // realtime.messages policy can authorize this private topic.
     supabase.realtime
       .setAuth()
-      .then(() => channel.subscribe(realtimeStatusLogger('rider_location')))
+      .then(() => { if (!stopped) channel.subscribe(realtimeStatusLogger('rider_location')); })
       .catch(() => { /* best-effort: rider pin is supplementary */ });
 
     channelRef.current = channel;
 
     return () => {
+      stopped = true;
       channel.unsubscribe();
       channelRef.current = null;
     };
   }, [rideId, enabled]);
 
-  return riderLocation;
+  return enabled && riderLocation?.rideId === rideId ? riderLocation : null;
 }

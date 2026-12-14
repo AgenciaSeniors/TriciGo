@@ -2,6 +2,7 @@
 // they need 4.5:1 against the bubble, with their opacity applied (TG-57).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import {
   messageMetaOpacity,
@@ -17,7 +18,7 @@ function tokens(selector: string): Record<string, string> {
   if (start < 0) throw new Error(`no block ${selector}`);
   const body = CSS.slice(start, CSS.indexOf('}', start));
   const out: Record<string, string> = {};
-  for (const m of body.matchAll(/(--[a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) out[m[1]!] = m[2]!.toLowerCase();
+  for (const m of body.matchAll(/(--[a-z-]+):\s*([^;]+);/g)) out[m[1]!] = m[2]!.trim().toLowerCase();
   return out;
 }
 
@@ -39,6 +40,51 @@ function contrastWithOpacity(fg: string, bg: string, alpha: number): number {
   return (hi! + 0.05) / (lo! + 0.05);
 }
 
+const blend = (fg: number[], bg: number[], alpha: number) =>
+  fg.map((v, i) => Math.round(alpha * v + (1 - alpha) * bg[i]!));
+const hex = (color: number[]) => `#${color.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+
+/** Read the actual bubble style in the own, pending branch, including group opacity. */
+function pendingBubbleStyle(): Record<string, string> {
+  const sf = ts.createSourceFile('chat.tsx', PAGE, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const value = (e: ts.Expression): string => {
+    if (ts.isStringLiteral(e) || ts.isNumericLiteral(e)) return e.text;
+    if (ts.isParenthesizedExpression(e)) return value(e.expression);
+    if (ts.isConditionalExpression(e)) {
+      if (!ts.isIdentifier(e.condition) || !['isMine', 'isPending'].includes(e.condition.text)) {
+        throw new Error(`Unknown bubble condition: ${e.condition.getText(sf)}`);
+      }
+      return value(e.whenTrue);
+    }
+    throw new Error(`Unknown bubble value: ${e.getText(sf)}`);
+  };
+  const styles: Array<Record<string, ts.Expression>> = [];
+  const visit = (n: ts.Node) => {
+    if (ts.isObjectLiteralExpression(n)) {
+      const props: Record<string, ts.Expression> = {};
+      for (const p of n.properties) {
+        if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name)) props[p.name.text] = p.initializer;
+      }
+      if (props.maxWidth && props.borderRadius && props.background && props.color) styles.push(props);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  expect(styles).toHaveLength(1);
+  return Object.fromEntries(['background', 'color', 'opacity'].flatMap((key) =>
+    styles[0]![key] ? [[key, value(styles[0]![key]!)]] : []));
+}
+
+function drawnColor(value: string, theme: Record<string, string>, bg: number[]): number[] {
+  const token = value.match(/^var\((--[\w-]+)\)$/);
+  if (token) return drawnColor(theme[token[1]!]!, theme, bg);
+  if (value.startsWith('#')) return rgb(value);
+  const rgba = value.match(/^rgba\(([^)]+)\)$/);
+  if (!rgba) throw new Error(`Unknown bubble color: ${value}`);
+  const parts = rgba[1]!.split(',').map(Number);
+  return blend(parts.slice(0, 3), bg, parts[3]!);
+}
+
 // Values not redeclared in a dark block come from :root.
 const LIGHT = tokens(':root');
 const THEMES: Record<string, Record<string, string>> = {
@@ -54,6 +100,19 @@ describe('chat bubble time and read marks (TG-57)', () => {
     });
     it(`${theme}: the other side's messages reach 4.5:1 on the card`, () => {
       expect(contrastWithOpacity(t['--text-primary']!, t['--bg-card']!, messageMetaOpacity(false))).toBeGreaterThanOrEqual(4.5);
+    });
+    it(`${theme}: pending own messages reach 4.5:1 after compositing the bubble and the legend`, () => {
+      const style = pendingBubbleStyle();
+      // The message list is transparent, so its surface is the body's --bg.
+      const surface = rgb(t['--bg']!);
+      const fill = drawnColor(style.background!, t, surface);
+      const text = drawnColor(style.color!, t, fill);
+      const opacity = Number(style.opacity ?? 1);
+      const drawnFill = blend(fill, surface, opacity);
+      const drawnText = blend(blend(text, fill, messageMetaOpacity(true)), surface, opacity);
+      expect(contrastWithOpacity(hex(drawnText), hex(drawnFill), 1)).toBeGreaterThanOrEqual(4.5);
+      expect(opacity, 'pending state must only fade the background, not the text').toBe(1);
+      expect(fill, 'pending messages keep a distinct background').not.toEqual(rgb(t['--primary']!));
     });
   }
 

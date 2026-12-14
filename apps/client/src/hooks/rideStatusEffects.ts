@@ -29,9 +29,19 @@ let riderCancelInFlightUntil = 0;
 /** The ride whose cancellation the watcher kept quiet while the rider's own cancel was in flight. */
 let mutedCancelRideId: string | null = null;
 
-/** Mute the watcher's cancellation announcement for the next `ms`. */
-export function muteCancelAnnouncementFor(ms: number): void {
-  riderCancelInFlightUntil = Date.now() + ms;
+/** Per ride, until when the watcher keeps quiet about its cancellation (several rides, TG-10). */
+const mutedCancellationByRide = new Map<string, number>();
+
+/** Mute the watcher's cancellation announcement for the next `ms`, for every ride or just `rideId`. */
+export function muteCancelAnnouncementFor(ms: number, rideId?: string): void {
+  if (!rideId) {
+    riderCancelInFlightUntil = Date.now() + ms;
+    return;
+  }
+  mutedCancellationByRide.set(rideId, Date.now() + ms);
+  setTimeout(() => {
+    if ((mutedCancellationByRide.get(rideId) ?? 0) <= Date.now()) mutedCancellationByRide.delete(rideId);
+  }, ms);
 }
 
 /**
@@ -86,6 +96,11 @@ export function isFreshCancellation(ride: Pick<Ride, 'canceled_at'>, nowMs: numb
  */
 export function fireRideStatusEffects(prevStatus: string | null | undefined, ride: Ride): void {
   const status = ride.status;
+  const notify = (title: string, body: string) => {
+    const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
+    if (guestRidesEnabled || trackingRideSlots) return scheduleLocalNotification(title, body, ride.id);
+    return scheduleLocalNotification(title, body);
+  };
   // QA R9-05: a delivery's sender is usually not in the car, so the trip copy is wrong for them.
   const isDelivery = isDeliveryRide(ride);
   const copy = (key: string) => i18next.t(rideCopyKey(key, isDelivery), { ns: 'rider' });
@@ -98,7 +113,7 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     triggerHaptic('success');
     playSound('ride_accepted');
     Toast.show({ type: 'success', text1: i18next.t('ride.driver_assigned', { ns: 'rider' }) });
-    scheduleLocalNotification(
+    notify(
       i18next.t('ride.driver_assigned', { ns: 'rider' }),
       i18next.t('ride.driver_assigned_body', { ns: 'rider' }),
     );
@@ -123,13 +138,13 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     setTimeout(() => triggerHaptic('medium'), 300);
     setTimeout(() => triggerHaptic('light'), 600);
     playSound('driver_arrived');
-    scheduleLocalNotification(i18next.t('ride.driver_arrived_banner', { ns: 'rider' }), '');
+    notify(i18next.t('ride.driver_arrived_banner', { ns: 'rider' }), '');
   }
 
   if (status === 'in_progress' && prevStatus === 'arrived_at_pickup') {
     triggerHaptic('medium');
     playSound('ride_accepted');
-    scheduleLocalNotification(
+    notify(
       copy('ride.trip_started_notif'),
       copy('ride.trip_started_body'),
     );
@@ -138,7 +153,7 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
   if (status === 'arrived_at_destination') {
     triggerHaptic('success');
     playSound('destination_arrived');
-    scheduleLocalNotification(
+    notify(
       copy('ride.arrived_at_destination_title'),
       copy('ride.arrived_at_destination_body'),
     );
@@ -148,7 +163,7 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     triggerHaptic('success');
     playSound('trip_completed');
     trackEvent('ride_completed', { ride_id: ride.id, service_type: ride.service_type });
-    scheduleLocalNotification(copy('ride.trip_completed_notif'), '');
+    notify(copy('ride.trip_completed_notif'), '');
     invalidatePredictionCache().catch(() => {});
 
     const fare = ride.final_fare_cup ?? ride.final_fare_trc;
@@ -175,14 +190,20 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
       },
       trigger: { seconds: 300, type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL },
     }).then((reminderId) => {
-      useRideStore.getState().setRatingReminderId(reminderId);
+      const state = useRideStore.getState();
+      if (!state.guestRidesEnabled && !state.trackingRideSlots) state.setRatingReminderId(reminderId);
+      else if (state.pendingReviewsById[ride.id]) {
+        useRideStore.setState({ guestRatingReminders: { ...state.guestRatingReminders, [ride.id]: reminderId } });
+      } else {
+        void Notifications.cancelScheduledNotificationAsync(reminderId).catch(() => {});
+      }
     }).catch(() => {});
   }
 
   if (status === 'canceled') {
     // The rider's own cancel already reports itself (rating impact toast in
     // cancelRide) — don't tell them their trip "was canceled" twice.
-    if (isRiderCancelInFlight()) {
+    if (isRiderCancelInFlight() || (mutedCancellationByRide.get(ride.id) ?? 0) > Date.now()) {
       mutedCancelRideId = ride.id;
       return;
     }
@@ -210,7 +231,7 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
           defaultValue: 'Saliste de la app o te quedaste sin conexión. Pídelo de nuevo cuando quieras.',
         });
       Toast.show({ type: 'info', text1: title, text2: body, visibilityTime: 6000 });
-      scheduleLocalNotification(title, body);
+      notify(title, body);
       return;
     }
 
@@ -238,6 +259,6 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     // The phone notification says the same as the notice (QA R2-05). It used
     // to say "Tu conductor canceló el viaje" in every case, also when support
     // canceled a ride that never had a driver.
-    scheduleLocalNotification(notice.title, notice.body);
+    notify(notice.title, notice.body);
   }
 }

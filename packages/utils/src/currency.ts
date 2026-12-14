@@ -243,6 +243,20 @@ export function formatUSD(usd: number): string {
 }
 
 /**
+ * Format a dollar amount with an explicit USD suffix and the same es-CU separators
+ * formatCUP uses, so a peso amount and its dollar equivalent on one line read alike.
+ */
+export function formatUSDWithCode(usd: number, { omitWholeDecimals = false } = {}): string {
+  const amount = safeNum(usd);
+  const formatted = amount.toLocaleString('es-CU', {
+    useGrouping: true,
+    minimumFractionDigits: omitWholeDecimals && Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  return `${formatted} USD`;
+}
+
+/**
  * Format TRC amount as its USD equivalent.
  *
  * @param trc - amount in TRC whole units

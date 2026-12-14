@@ -86,10 +86,10 @@ const SPLIT_INVITE_STATUSES: ReadonlySet<string> = new Set([
  * mixed or corporate ride, and only a TriciCoin ride charges invitees.
  */
 export function canInviteToSplit(
-  ride: { payment_method?: string | null; status?: string | null } | null | undefined,
+  ride: { payment_method?: string | null; status?: string | null; requester_rides_along?: boolean } | null | undefined,
 ): boolean {
   if (!ride) return false;
-  return ride.payment_method === 'tricicoin' && SPLIT_INVITE_STATUSES.has(ride.status ?? '');
+  return ride.requester_rides_along !== false && ride.payment_method === 'tricicoin' && SPLIT_INVITE_STATUSES.has(ride.status ?? '');
 }
 
 /**

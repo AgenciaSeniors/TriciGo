@@ -768,6 +768,55 @@ function orangeFillTextColors(): string[] {
   return [...offenders];
 }
 
+/** The saturated red, green and amber fills of buttons, including literals and tokens. */
+function isStatusButtonFill({ hex, alpha }: Stop): boolean {
+  if (alpha < 0.5) return false; // Disabled translucent fills are exempt from WCAG text contrast.
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+  return (r > g * 1.4 && r > b * 1.4) || (g > r * 1.4 && g > b * 1.2);
+}
+
+describe('amber, red and green button text (TG-166)', () => {
+  it('inline buttons and action links reach 4.5:1 in every theme and conditional branch', () => {
+    const failures: string[] = [];
+    const seen = new Set<string>();
+    for (const decl of sourceDecls()) {
+      if (!decl.jsx || !['button', 'a'].includes(decl.jsx.tagName.getText(decl.src.sf)) || !decl.fill) continue;
+      for (const env of combinations([decl.fill, decl.color], decl.src)) {
+        const fillValue = evaluate(decl.fill, env, decl.src);
+        const color = evaluate(decl.color, env, decl.src);
+        for (const [themeName, theme] of THEMES) {
+          const fill = colorStops(fillValue, theme);
+          if (!fill?.some(isStatusButtonFill)) continue;
+          seen.add(decl.where);
+          const problem = color === undefined ? 'text color cannot be resolved' : textOnFill(color, fill, theme);
+          if (problem) failures.push(`${decl.where} (${themeName}): ${problem}`);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(seen.size).toBeGreaterThanOrEqual(7);
+  });
+
+  it.each([
+    ['WhatsApp', '<a class="track-action-btn track-action-btn--whatsapp">Contactar</a>', '.track-action-btn'],
+    ['logout hover', '<button class="profile-logout-btn">Cerrar sesión</button>', '.profile-logout-btn'],
+  ])('%s reaches 4.5:1 in every filled CSS state and theme', (_name, html, target) => {
+    const failures: string[] = [];
+    for (const env of ENVS) {
+      const theme = THEMES.find(([name]) => name === (env.theme ?? 'system dark'))![1];
+      for (const states of STATES) {
+        const el = mount(html, target, env, states);
+        const fill = colorStops(cascaded(el, ['background', 'background-color'], env), theme);
+        if (!fill?.some(isStatusButtonFill)) continue;
+        const color = cascaded(el, ['color'], env);
+        const problem = color === undefined ? 'text color cannot be resolved' : textOnFill(color, fill, theme);
+        if (problem) failures.push(`${env.name} ${states.join('+') || 'rest'}: ${problem}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+});
+
 /**
  * The fill an element's text is painted on, from its own style up the JSX of its file: the
  * first element with an opaque fill (alpha 0.9 or more) in every branch. Undefined when it

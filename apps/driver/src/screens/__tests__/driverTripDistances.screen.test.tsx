@@ -14,7 +14,7 @@
 // ============================================================
 
 import { act, createElement, type ReactNode } from 'react';
-import { Dimensions, Text } from 'react-native';
+import { Dimensions, Linking, Text } from 'react-native';
 import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
@@ -1351,5 +1351,39 @@ describe('driver trip screen: one notice and one main button per step (TG-96, TG
     expect(screenText()).toContain(tr('trip.finish_banner_title', D));
     expect(stepAction('secondary')).toContain(tr('trip.action_arrived_destination', D));
     expect(stepAction('primary')).toBeNull();
+  });
+});
+
+describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
+  const label = (key: string) => tr('guest_ride.' + key, D);
+  function enableGuestPickup(value: boolean) {
+    backend.onPath('/rest/v1/platform_config', (req) =>
+      restRowsResponse(req, req.path.includes('key=eq.guest_rides_enabled') ? [{ value }] : []),
+    );
+    backend.onPath('/rest/v1/rpc/get_ride_guest_details', (req) =>
+      restRowsResponse(req, [{ passenger_display_name: 'Mara P.', requester_phone: '+12025550101' }]),
+    );
+    backend.onPath('/rest/v1/rpc/get_ride_contact_info', (req) =>
+      restRowsResponse(req, [{ rider_phone: '+12025550102' }]),
+    );
+    useDriverRideStore.setState({ activeTrip: ride('accepted', { requester_rides_along: false }) });
+  }
+
+  it('dials both guest contacts with booking off and clears them when assignment is lost', async () => {
+    enableGuestPickup(false);
+    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined as never);
+    await renderScreen(DriverTripView);
+    await waitFor(() => expect(screenText()).toContain(tr('guest_ride.pickup', { ...D, name: 'Mara P.' })));
+    await press(getButton(label('call_passenger')));
+    await press(getButton(label('call_requester')));
+    expect(open.mock.calls.map(([url]) => url)).toEqual(['tel:+12025550102', 'tel:+12025550101']);
+    expect(backend.requests.find((req) => req.path.startsWith('/rest/v1/rpc/get_ride_guest_details'))?.body)
+      .toMatchObject({ p_ride_id: RIDE_ID });
+
+    await act(async () => { useDriverRideStore.setState({
+      activeTrip: ride('accepted', { requester_rides_along: false, driver_id: 'other-driver' }),
+    }); });
+    expect(screenText()).not.toContain('Mara P.');
+    expect(screenText()).not.toContain(label('call_requester'));
   });
 });

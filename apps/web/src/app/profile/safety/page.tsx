@@ -9,10 +9,12 @@ import type { IncidentReport, Ride, TrustedContact } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatProfileDate } from '@/lib/profileDate';
 import { rememberRideShared } from '@/lib/rideShare';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { supportReportHref } from '@/lib/supportReport';
 
 export default function SafetyPage() {
   const { t, i18n } = useTranslation();
+  const { shownAddress } = useShownAddress();
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
@@ -20,7 +22,10 @@ export default function SafetyPage() {
   // null = not loaded: the page does not claim there are none.
   const [contacts, setContacts] = useState<TrustedContact[] | null>(null);
   const [contactsFailed, setContactsFailed] = useState(false);
-  const [activeRide, setActiveRide] = useState<Ride | null>(null);
+  const [activeRides, setActiveRides] = useState<Ride[]>([]);
+  const [selectedRideId, setSelectedRideId] = useState('');
+  const activeRide = activeRides.find((ride) => ride.id === selectedRideId && ride.customer_id === userId)
+    ?? activeRides.find((ride) => ride.customer_id === userId) ?? null;
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [sharing, setSharing] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
@@ -48,9 +53,15 @@ export default function SafetyPage() {
     if (!userId) return;
     loadContacts();
     // Active ride (drives the "share my trip" card) + my incident history.
-    rideService.getActiveRide(userId).then(setActiveRide).catch(() => setActiveRide(null));
-    incidentService.getMyIncidents(userId).then(setIncidents).catch(() => setIncidents([]));
+    let current = true;
+    const active = rideService.getActiveRides(userId);
+    void active.then((rides) => { if (current) setActiveRides(rides); }).catch(() => {});
+    return () => { current = false; };
   }, [userId, loadContacts]);
+
+  useEffect(() => {
+    if (userId) incidentService.getMyIncidents(userId).then(setIncidents).catch(() => setIncidents([]));
+  }, [userId]);
 
   const handleShareTrip = async () => {
     if (!activeRide) return;
@@ -144,7 +155,7 @@ export default function SafetyPage() {
             { labelKey: 'safety.ambulance_number', href: 'tel:104' },
             { labelKey: 'safety.fire_number', href: 'tel:105' },
           ].map(({ labelKey, href }) => (
-            <a key={href} href={href} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0.6rem 1.2rem', borderRadius: '0.6rem', background: '#e53e3e', color: '#fff', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}>
+            <a key={href} href={href} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0.6rem 1.2rem', borderRadius: '0.6rem', background: 'var(--error-button-bg)', color: '#fff', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}>
               {t(labelKey)}
             </a>
           ))}
@@ -233,6 +244,15 @@ export default function SafetyPage() {
               {t('web.share_trip_desc', { defaultValue: 'Comparte un enlace de seguimiento en vivo con quien quieras durante tu viaje.' })}
             </p>
           </div>
+          {activeRide && activeRides.length > 1 && (
+            <select className="input-base" aria-label={t('web.share_trip')} value={activeRide.id} disabled={sharing}
+              onChange={(event) => { setSelectedRideId(event.target.value); setShareFeedback(null); }}>
+              {activeRides.filter((ride) => ride.customer_id === userId).map((ride) => <option key={ride.id} value={ride.id}>
+                {t(ride.requester_rides_along === false ? 'web:guest_ride.guest_ride' : 'web:guest_ride.own_ride')}
+                {' '}{shownAddress(ride.dropoff_address)}
+              </option>)}
+            </select>
+          )}
           {activeRide ? (
             <button
               onClick={handleShareTrip}

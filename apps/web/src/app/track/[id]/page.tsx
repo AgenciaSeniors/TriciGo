@@ -1,5 +1,7 @@
 'use client';
 
+import { useRideGuestLabel } from '@tricigo/api';
+import { useRidePageSession } from '@/hooks/useRidePageSession';
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -165,28 +167,28 @@ function StatusStepper({ steps, currentIdx }: { steps: { key: string; label: str
 
 /* ── Main Page ── */
 export default function TrackRidePage() {
+  const { id } = useParams<{ id: string }>();
+  const session = useRidePageSession();
+  return <TrackedRide key={id + '/' + (session.userId ?? '')} rideId={id} {...session} />;
+}
+
+function TrackedRide({ rideId, userId, authLoading }: {
+  rideId: string;
+  userId: string | null;
+  authLoading: boolean;
+}) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
-  const params = useParams();
   const router = useRouter();
-  const rideId = params.id as string;
 
   // Auth guard (BUG-004 fix)
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-
-  useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-      setAuthLoading(false);
-    });
-  }, []);
 
   useEffect(() => {
     if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
 
   const [ride, setRide] = useState<RideWithRedispatch<RideWithDriver> | null>(null);
+  const guest = useRideGuestLabel(ride, userId, true);
   const canInvite = !!userId && userId === ride?.customer_id && ride.status !== 'searching' && canInviteToSplit(ride);
   const splitRideId = userId && ride?.customer_id === userId && ride.status !== 'canceled'
     && (ride.is_split || canInvite || (ride.status === 'in_progress' && ride.payment_method === 'tricicoin'))
@@ -250,7 +252,7 @@ export default function TrackRidePage() {
 
   // Share the rider's location with the driver during the pickup phase so the
   // driver app shows the rider's pin (parity con useRiderLocationSharing móvil).
-  useRiderLocationSharing(ride?.id, ride?.status, userId);
+  useRiderLocationSharing(ride?.requester_rides_along !== false ? ride?.id : undefined, ride?.status, userId);
 
   // Persistent driver search: heartbeat + radius-expansion while searching
   // (parity con el loop de useRide.ts). Never auto-cancels.
@@ -333,9 +335,10 @@ export default function TrackRidePage() {
       // only surface the full-page error before the FIRST successful load
       // (rideStatusRef is set once a ride rendered). Success clears any error
       // so the page self-heals when connectivity returns.
-      if (data) {
+      if (data?.id === rideId && data.customer_id === userId) {
         notFoundStreakRef.current = 0;
         setRide((held) => {
+          if (data.version != null && held?.version != null && data.version < held.version) return held;
           const micros = (at?: string | null) => at ? Date.parse(at) * 1000
             + Number((/\.(\d+)/.exec(at)?.[1] ?? '').padEnd(6, '0').slice(3, 6)) : NaN;
           if (held) {
@@ -391,7 +394,7 @@ export default function TrackRidePage() {
     setShareProblem(null);
     fetchRide();
   }, [shareReads, fetchRide]);
-  const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, userId, onRevoked: onShareRevoked });
+  const tripShare = useTripShare({ rideId, shareToken: ride?.share_token, guestRide: ride?.requester_rides_along === false, userId, onRevoked: onShareRevoked });
 
   // "Compartir viaje": the phone's share sheet, or the clipboard where there is
   // none. Safari refuses both when the link took too long to create: the link
@@ -1177,6 +1180,9 @@ export default function TrackRidePage() {
               su GPS lo ubica lejos del punto; el pasajero confirma visualmente
               (parity con RideActiveView BUG-244). Complementa el card de GPS no
               disponible: este aplica cuando hay GPS pero está fuera de rango. */}
+          {guest.isGuest && <div className="track-card">
+            {t('guest_ride.guest_ride')}{guest.name ? ' ' + guest.name : ''}
+          </div>}
           {ride.gps_override_requested_at && !ride.gps_override_confirmed_at && ride.driver_gps_status !== 'unavailable' && (
             <div className="track-card" style={{ background: 'rgba(255,77,0,0.08)', border: '1px solid var(--primary, #FF4D00)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
@@ -1186,7 +1192,7 @@ export default function TrackRidePage() {
                 </span>
               </div>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
-                {t('track.gps_check_body', {
+                {ride.requester_rides_along === false ? t('guest_ride.confirm_arrival') : t('track.gps_check_body', {
                   driverName: ride.driver_name ?? t('track.your_driver', { defaultValue: 'Tu conductor' }),
                   distance: ride.gps_check_distance_m ?? '?',
                 })}
@@ -1194,11 +1200,11 @@ export default function TrackRidePage() {
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button type="button" onClick={() => { rideService.riderConfirmDriverArrival(rideId).then(() => fetchRide()).catch(() => {}); }}
                   style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: 'none', background: 'var(--primary, #FF4D00)', color: 'var(--on-primary)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 700 }}>
-                  {t('track.gps_check_yes', { defaultValue: 'Sí, lo veo' })}
+                  {ride.requester_rides_along === false ? t('guest_ride.arrival_yes') : t('track.gps_check_yes', { defaultValue: 'Sí, lo veo' })}
                 </button>
                 <button type="button" onClick={() => setGpsCheckSaidNo(true)}
                   style={{ flex: 1, padding: '0.6rem', borderRadius: '0.6rem', border: '1px solid var(--border)', background: 'var(--bg-card)', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {t('track.gps_check_no', { defaultValue: 'No lo veo' })}
+                  {ride.requester_rides_along === false ? t('guest_ride.arrival_no') : t('track.gps_check_no', { defaultValue: 'No lo veo' })}
                 </button>
               </div>
               {gpsCheckSaidNo && (
@@ -1236,7 +1242,7 @@ export default function TrackRidePage() {
           {/* Dividir tarifa — gestión del solicitante en un viaje tricicoin
               activo (parity con FareSplitSheet). Sólo para el dueño del viaje, y
               cuando ya hay conductor (I25). */}
-          {!isTerminal && userId && userId === ride.customer_id && (canInvite || !!splitRows?.length) && (
+          {ride.requester_rides_along !== false && !isTerminal && userId && userId === ride.customer_id && (canInvite || !!splitRows?.length) && (
             <FareSplitCard
               key={ride.id}
               rideId={ride.id}
@@ -1261,7 +1267,7 @@ export default function TrackRidePage() {
               <button
                 type="button"
                 onClick={() => { ratingCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setShowRatingReminder(false); }}
-                style={{ padding: '0.4rem 0.8rem', borderRadius: '0.5rem', border: 'none', background: '#f59e0b', color: '#fff', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}
+                style={{ padding: '0.4rem 0.8rem', borderRadius: '0.5rem', border: 'none', background: '#f59e0b', color: 'var(--on-primary)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}
               >
                 {t('track.rate_now', { defaultValue: 'Calificar' })}
               </button>
@@ -1717,7 +1723,7 @@ export default function TrackRidePage() {
                   }}
                   onClick={async () => {
                     if (!userId) return;
-                    if (!confirm(t('track.sos_confirm', {
+                    if (!confirm(ride.requester_rides_along === false ? t('guest_ride.sos_body') : t('track.sos_confirm', {
                       defaultValue: 'Vas a llamar a emergencias y avisar a tus contactos de confianza por SMS. ¿Confirmas?',
                     }))) return;
                     // Best-effort: run report + broadcast in parallel,
@@ -1741,7 +1747,7 @@ export default function TrackRidePage() {
                         against_user_id: ride.driver_user_id ?? undefined,
                         description: 'SOS activado por pasajero (web) durante viaje',
                       }),
-                      trustedContactService.broadcastEmergency({
+                      ride.requester_rides_along === false ? Promise.resolve() : trustedContactService.broadcastEmergency({
                         rideId: ride.id,
                         latitude: at?.latitude ?? null,
                         longitude: at?.longitude ?? null,
@@ -1822,7 +1828,7 @@ export default function TrackRidePage() {
             </div>
           )}
           {!isTerminal && (
-            <TripShareStatus shared={tripShare.tripShared} revoking={tripShare.revoking} onRevoke={tripShare.revoke} />
+            <TripShareStatus shared={tripShare.tripShared} guestRide={guest.isGuest} revoking={tripShare.revoking} onRevoke={tripShare.revoke} />
           )}
 
           {/* Live Indicator */}

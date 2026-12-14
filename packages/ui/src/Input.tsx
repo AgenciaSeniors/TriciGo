@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { colors } from '@tricigo/theme';
+import { hasOwnCountryCode } from '@tricigo/utils';
 
 export interface InputProps extends TextInputProps {
   label?: string;
@@ -16,10 +17,15 @@ export interface InputProps extends TextInputProps {
   rightIcon?: React.ReactNode;
   /** Visual variant for light/dark backgrounds */
   variant?: 'light' | 'dark';
+  /** Dialing code shown inside the field ("+53"), hidden once the number carries its own code.
+   *  Opt-in: other phone fields keep their own placeholders. Values and handlers stay untouched. */
+  phoneCountryCode?: string;
+  /** Demo-only country picker. Production numbers from abroad carry their own prefix. */
+  onPhoneCountryPress?: () => void;
 }
 
 export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
-  ({ label, error, hint, leftIcon, rightIcon, variant, className, ...props }, ref) => {
+  ({ label, error, hint, leftIcon, rightIcon, variant, className, phoneCountryCode, onPhoneCountryPress, ...props }, ref) => {
     const { colorScheme } = useColorScheme();
     // `variant` is an explicit override; without it, follow the active theme.
     const isDark = variant ? variant === 'dark' : colorScheme === 'dark';
@@ -44,6 +50,10 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
     // Light: 5.7:1 on the white field (#A3A3A3 was 2.5:1, TG-100).
     // Dark: a cool grey, 5.3:1 on the navy field (#737373 was 3.75:1 on it, TG-101).
     const placeholderColor = isDark ? '#7E8E9E' : colors.text.tertiary;
+    const phonePrefix = phoneCountryCode &&
+      (onPhoneCountryPress || !hasOwnCountryCode(props.value ?? ''))
+      ? phoneCountryCode
+      : null;
 
     return (
       <View className={`mb-4 ${className ?? ''}`}>
@@ -54,8 +64,18 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
         ) : null}
         <View
           className={`flex-row items-center border rounded-lg px-3 py-3 ${bgColor} ${borderColor}`}
+          style={phonePrefix ? { alignItems: 'baseline' } : undefined}
         >
           {leftIcon && <View className="mr-2">{leftIcon}</View>}
+          {phonePrefix ? (
+            <Text
+              className={`text-base ${textColor} mr-2`}
+              onPress={onPhoneCountryPress}
+              accessibilityRole={onPhoneCountryPress ? 'button' : undefined}
+            >
+              {phonePrefix}
+            </Text>
+          ) : null}
           <TextInput
             ref={ref}
             className={`flex-1 text-base ${textColor}`}
@@ -64,6 +84,7 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
             accessibilityState={error ? { disabled: false } : undefined}
             accessibilityHint={hint ?? undefined}
             {...props}
+            style={phonePrefix ? [{ paddingVertical: 0 }, props.style] : props.style}
           />
           {rightIcon && <View className="ml-2">{rightIcon}</View>}
         </View>

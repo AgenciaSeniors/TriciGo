@@ -1536,6 +1536,7 @@ function NativeDriverHomeScreen() {
         whatsappGroupUrl={whatsappBannerDismissed ? null : whatsappGroupUrl}
         systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
         workVehicleLabel={workVehicleLabel}
+        workVehicleType={ownVehicleType}
         onChangeVehicle={() => router.push('/profile/vehicles')}
         offerPauseTime={offerPausedUntil ? formatTime(offerPausedUntil) : null}
         onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}

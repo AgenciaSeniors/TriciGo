@@ -594,31 +594,19 @@ export default function PersonalInfoScreen() {
                     </View>
                   ) : (
                     <>
-                      <View className="flex-row items-center gap-2">
-                        <View
-                          className="border rounded-xl px-3 py-3.5"
-                          style={{
-                            backgroundColor: midnightEmber.map.bg.surface,
-                            borderColor: midnightEmber.map.line.hairline,
-                          }}
-                        >
-                          <Text variant="body" color="inverse" className="font-semibold">+53</Text>
-                        </View>
-                        <View className="flex-1">
-                          <Input
-                            ref={inputRef('phone')}
-                            placeholder={t('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
-                            accessibilityLabel={t('onboarding.phone')}
-                            keyboardType="phone-pad"
-                            maxLength={8}
-                            value={phone}
-                            onChangeText={setPhone}
-                            error={errors.phone}
-                            variant="dark"
-                            autoFocus={changingPhone}
-                          />
-                        </View>
-                      </View>
+                      <Input
+                        ref={inputRef('phone')}
+                        placeholder={t('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
+                        accessibilityLabel={t('onboarding.phone')}
+                        keyboardType="phone-pad"
+                        phoneCountryCode="+53"
+                        maxLength={8}
+                        value={phone}
+                        onChangeText={setPhone}
+                        error={errors.phone}
+                        variant="dark"
+                        autoFocus={changingPhone}
+                      />
                       {changingPhone && (
                         <View className="flex-row items-center justify-between -mt-2 mb-4">
                           <Text variant="caption" className="flex-1 mr-3" style={{ color: midnightEmber.map.text.secondary }}>

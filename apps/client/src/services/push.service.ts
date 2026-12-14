@@ -83,11 +83,12 @@ export async function registerForPushNotifications(
   }
 }
 
-export async function scheduleLocalNotification(title: string, body: string): Promise<void> {
+export async function scheduleLocalNotification(title: string, body: string, rideId?: string): Promise<void> {
   await Notifications.scheduleNotificationAsync({
     content: {
       title,
       body,
+      ...(rideId && { data: { type: 'ride', ride_id: rideId } }),
       // Omit sound instead of passing null — same muted behavior,
       // satisfies the NotificationContentInput type.
     },

@@ -733,7 +733,8 @@ describe('adminService', () => {
       const result = await adminService.getRides({});
 
       expect(mockFrom).toHaveBeenCalledWith('rides');
-      expect(chain.select).toHaveBeenCalledWith('*');
+      expect(chain.select).toHaveBeenCalledWith(expect.stringContaining('customer_id'));
+      expect(chain.select.mock.calls[0]?.[0]).not.toMatch(/\*|passenger_name|passenger_phone/);
       expect(chain.range).toHaveBeenCalledWith(0, 19);
       expect(result).toEqual(rides);
     });

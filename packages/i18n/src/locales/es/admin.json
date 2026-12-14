@@ -1,4 +1,8 @@
 {
+  "guest_ride": {
+    "title": "Viaje para otra persona",
+    "requester": "Quien pidi? el viaje"
+  },
   "moto_deportiva": {
     "show_card_title": "Poner la tarjeta en la app",
     "show_card_message": "La tarjeta vuelve a aparecer en la app y en la web. Si el piloto está disponible, se avisará a las personas suscritas ({{n}}).",

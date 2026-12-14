@@ -321,7 +321,7 @@ export default function ReferralPage() {
             disabled={!myCode}
             style={{
               padding: '0.75rem 1rem',
-              background: copied ? 'var(--success, #16A34A)' : 'var(--primary)',
+              background: copied ? 'var(--success-button-bg)' : 'var(--primary)',
               color: copied ? '#fff' : 'var(--on-primary)',
               border: 'none',
               borderRadius: '0.75rem',

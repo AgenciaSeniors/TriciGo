@@ -12,6 +12,7 @@ import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { rideService } from '@tricigo/api';
 import { triggerHaptic, trackEvent, logger } from '@tricigo/utils';
+import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { shouldSendSearchHeartbeat } from '@/hooks/searchHeartbeat';
 import { fireRideStatusEffects } from '@/hooks/rideStatusEffects';
@@ -80,7 +81,9 @@ export function startRideWatcher(userId: string): () => void {
         const existing = useRideStore.getState().activeRide;
         if (existing) {
           const final = await rideService.getRideWithDriver(existing.id).catch(() => null);
-          if (final?.status === 'completed' && mounted) {
+          // Stopped, or the rider moved on while this read was out (a second booking opened, B1).
+          if (!mounted || useRideStore.getState().activeRide?.id !== existing.id) return;
+          if (final?.status === 'completed') {
             // eslint-disable-next-line no-console
             console.log('[useRideInit] ride completed since last check — routing to rating', { ride_id: existing.id });
             useRideStore.getState().updateRideFromRealtime(final);
@@ -481,5 +484,169 @@ export function startRideWatcher(userId: string): () => void {
     clearInterval(watcherInterval);
     appStateSub.remove();
     channel?.unsubscribe();
+  };
+}
+
+/** Keep one owner list fresh while the app shows a ride, a review or a booking draft. */
+/** Where the plural watcher keeps the rides this account still has to rate (one key per account). */
+export function pendingRideReviewsKey(userId: string): string {
+  return '@tricigo/pending_ride_reviews/' + userId;
+}
+
+/** Whether this account saved rides to rate: only the plural watcher restores and shows them. */
+export async function hasSavedRideReviews(userId: string): Promise<boolean> {
+  const stored = await AsyncStorage.getItem(pendingRideReviewsKey(userId)).catch(() => null);
+  let ids: unknown;
+  try { ids = stored ? JSON.parse(stored) : []; } catch { ids = []; }
+  return Array.isArray(ids) && ids.some((id) => typeof id === 'string');
+}
+
+export function startGuestRideWatcher(userId: string): () => void {
+  let running = false;
+  let stopped = false;
+  let lastLookupAt = -Infinity;
+  let lastLookupFailed = false;
+  let reviewIdsRestored = false;
+  const heartbeatAt = new Map<string, number>();
+  // The last status announced for each ride, so a change is told once whichever path sees it first.
+  const announced = new Map<string, string>();
+  const announce = (previousStatus: string, ride: Ride) => {
+    if (ride.status === previousStatus || announced.get(ride.id) === ride.status) return;
+    announced.set(ride.id, ride.status);
+    fireRideStatusEffects(previousStatus, ride);
+  };
+  const reviewKey = pendingRideReviewsKey(userId);
+  let reviewWrites = Promise.resolve();
+  const saveReviews = () => {
+    if (useAuthStore.getState().user?.id !== userId) return;
+    const ids = Object.values(useRideStore.getState().pendingReviewsById)
+      .filter((ride) => ride.customer_id === userId).map((ride) => ride.id);
+    reviewWrites = reviewWrites.then(() => AsyncStorage.setItem(reviewKey, JSON.stringify(ids))).catch(() => {});
+  };
+
+  const unsubscribe = useRideStore.subscribe((state, previous) => {
+    if (state.selectedRideId !== previous.selectedRideId && state.selectedRideId) void check(true);
+    if (reviewIdsRestored && state.pendingReviewsById !== previous.pendingReviewsById) saveReviews();
+  });
+
+  async function check(foreground = false) {
+    if (running || stopped || AppState.currentState === 'background') return;
+    const before = useRideStore.getState();
+    const previous = before.activeRidesById;
+    if (!foreground && Object.keys(previous).length === 0
+      && !isActiveRideLookupDue(lastLookupAt, lastLookupFailed, Date.now())) return;
+    running = true;
+    lastLookupAt = Date.now();
+    for (const ride of Object.values(previous)) {
+      if (ride.status === 'searching' && shouldSendSearchHeartbeat('searching', heartbeatAt.get(ride.id) ?? 0, Date.now())) {
+        heartbeatAt.set(ride.id, Date.now());
+        void rideService.touchSearchingRide(ride.id);
+      }
+    }
+    try {
+      const rows = await rideService.getActiveRides(userId);
+      if (stopped) return;
+      lastLookupFailed = false;
+      const incoming = Object.fromEntries(rows.map((ride) => [ride.id, ride]));
+      const current = useRideStore.getState();
+      const merged: Record<string, Ride> = {};
+      for (const ride of rows) {
+        const local = current.activeRidesById[ride.id];
+        // A local dismiss that happened while the read was in flight wins.
+        if (!local && previous[ride.id]) continue;
+        merged[ride.id] = local && (local.version ?? 0) > (ride.version ?? 0) ? local : ride;
+      }
+      for (const ride of Object.values(current.activeRidesById)) {
+        // Keep a just-booked ride and retain a missing ride until its exact outcome is known.
+        if (!incoming[ride.id]) merged[ride.id] = ride;
+      }
+      current.replaceActiveRides(merged);
+      const selected = current.activeRide;
+      const fresh = selected && incoming[selected.id] ? merged[selected.id] : undefined;
+      if (selected && fresh) {
+        if ((fresh.version ?? 0) >= (selected.version ?? 0)) {
+          current.updateRideFromRealtime(fresh);
+          if (useRideStore.getState().activeRide?.status === fresh.status) announce(selected.status, fresh);
+        }
+      } else if (!selected && current.flowStep === 'idle' && !current.isLoading && rows[0] && merged[rows[0].id]) {
+        current.selectRide(rows[0].id);
+      }
+      // The rides not on screen change too (review v2, R1): the driver taken, arrived, the trip started.
+      for (const ride of rows) {
+        const before = previous[ride.id];
+        if (before && ride.id !== selected?.id && merged[ride.id] === ride) announce(before.status, ride);
+      }
+
+      const checked = Object.values(previous).filter((ride) => !incoming[ride.id] && merged[ride.id]);
+      await Promise.all(checked.map(async (ride) => {
+        const exact = await rideService.getRideWithDriver(ride.id).catch(() => undefined);
+        if (stopped || exact === undefined) return;
+        const state = useRideStore.getState();
+        const local = state.activeRidesById[ride.id];
+        if (!local || (exact?.version != null && exact.version < (local.version ?? 0))) return;
+        if (exact?.status === 'completed') {
+          state.queueRideReview(exact);
+          const next = { ...state.activeRidesById };
+          delete next[ride.id];
+          state.replaceActiveRides(next);
+          if (state.selectedRideId === ride.id) {
+            state.updateRideFromRealtime(exact);
+            state.setRideWithDriver(exact);
+          }
+          announce(ride.status, exact);
+        } else if (!exact || exact.status === 'canceled' || exact.status === 'disputed') {
+          if (exact?.status === 'canceled') announce(ride.status, exact);
+          state.dismissRide(ride.id);
+        }
+        if (!useRideStore.getState().activeRidesById[ride.id]) {
+          heartbeatAt.delete(ride.id);
+          announced.delete(ride.id);
+        }
+      }));
+
+      if (!reviewIdsRestored) {
+        const stored = await AsyncStorage.getItem(reviewKey);
+        let ids: unknown;
+        try { ids = stored ? JSON.parse(stored) : []; } catch { ids = []; }
+        const legacy = await AsyncStorage.getItem('@tricigo/pending_review_ride_id');
+        const reviewIds = new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []);
+        if (legacy) reviewIds.add(legacy);
+        const results = await Promise.all([...reviewIds].map((id) => rideService.getRideById(id, userId)));
+        if (stopped) return;
+        reviewIdsRestored = true;
+        for (const review of results) {
+          if (review?.status === 'completed') useRideStore.getState().queueRideReview(review);
+        }
+        // A ride this first read saw complete was queued before the restore, when nothing was saved:
+        // save the whole queue now, even if nothing changes after (TG-10 review v3, R2).
+        saveReviews();
+        if (legacy && results.some((ride) => ride?.id === legacy && ride.status === 'completed')) {
+          await AsyncStorage.removeItem('@tricigo/pending_review_ride_id');
+        }
+      }
+
+      const state = useRideStore.getState();
+      const ride = state.activeRide;
+      if (!stopped && ride?.driver_id && (state.rideWithDriver?.id !== ride.id
+        || state.rideWithDriver?.driver_id !== ride.driver_id)) {
+        const detail = await rideService.getRideWithDriver(ride.id).catch(() => null);
+        if (!stopped && detail) useRideStore.getState().setRideWithDriver(detail);
+      }
+    } catch {
+      lastLookupFailed = true;
+    } finally {
+      running = false;
+    }
+  }
+  void check(true);
+  const timer = setInterval(() => { void check(); }, 3_000);
+  const foreground = AppState.addEventListener('change', (state) => {
+    if (state === 'active') void check(true);
+  });
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    foreground.remove();
+    unsubscribe();
   };
 }

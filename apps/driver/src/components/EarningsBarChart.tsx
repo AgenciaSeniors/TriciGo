@@ -107,6 +107,9 @@ export function EarningsBarChart({ data, height = 160, theme = 'dark' }: Earning
       }}
     >
       <Svg width={chartWidth} height={height}>
+        <SvgText x={paddingLeft - 6} y={height - 4} fill={axisText} fontSize={9} textAnchor="end">
+          CUP
+        </SvgText>
         {/* Grid lines */}
         {gridLines.map((line, i) => (
           <React.Fragment key={`grid-${i}`}>

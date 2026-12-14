@@ -14,6 +14,7 @@
  *
  * Mirrors mobile `apps/client/app/chat/[rideId].tsx`.
  */
+import { useRidePageSession } from '@/hooks/useRidePageSession';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -30,11 +31,18 @@ const CHAR_WARN = 400;
 
 export default function ChatPage() {
   const { rideId } = useParams<{ rideId: string }>();
+  const session = useRidePageSession();
+  return <RideChat key={rideId + '/' + (session.userId ?? '')} rideId={rideId} {...session} />;
+}
+
+function RideChat({ rideId, userId, authLoading }: {
+  rideId: string;
+  userId: string | null;
+  authLoading: boolean;
+}) {
   const router = useRouter();
   const { t } = useTranslation();
 
-  const [userId, setUserId] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
   // The driver's first name; until it loads, the header says "Conductor".
   const [driverName, setDriverName] = useState<string | null>(null);
   const [driverSubtitle, setDriverSubtitle] = useState<string | null>(null);
@@ -67,13 +75,6 @@ export default function ChatPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Auth guard
-  useEffect(() => {
-    getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-      setAuthLoading(false);
-    });
-  }, []);
-
   useEffect(() => {
     if (!authLoading && !userId) redirectToLogin(router);
   }, [authLoading, userId, router]);
@@ -276,10 +277,9 @@ export default function ChatPage() {
                     maxWidth: '70%',
                     padding: '0.75rem 1rem',
                     borderRadius: isMine ? '1rem 1rem 0.25rem 1rem' : '1rem 1rem 1rem 0.25rem',
-                    background: isMine ? 'var(--primary)' : 'var(--bg-card)',
+                    background: isMine ? (isPending ? 'var(--chat-pending-bg)' : 'var(--primary)') : 'var(--bg-card)',
                     color: isMine ? 'var(--on-primary)' : 'var(--text-primary)',
                     border: isMine ? 'none' : '1px solid var(--border-light)',
-                    opacity: isPending ? 0.6 : 1,
                   }}
                 >
                   <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.4 }}>{msg.body}</p>
