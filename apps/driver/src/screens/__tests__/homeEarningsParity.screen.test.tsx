@@ -16,6 +16,8 @@ import EarningsScreen from '../../../app/(tabs)/earnings';
 
 // Native map and Android overlay are outside the money read being exercised.
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null }));
+// The trip view pulls Reanimated's native module (TripSheetViewport); no trip is active here.
+vi.mock('@/components/DriverTripView', () => ({ DriverTripView: () => null, useActiveTripMapData: () => null }));
 vi.mock('../../../modules/driver-overlay', () => ({
   isDriverOverlayAvailable: false,
   default: { hideBubble: vi.fn(), canDrawOverlays: () => false, showBubble: vi.fn() },

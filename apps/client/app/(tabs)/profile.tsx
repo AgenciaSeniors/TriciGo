@@ -11,13 +11,11 @@ import { useTranslation } from '@tricigo/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { authService, useFeatureFlag } from '@tricigo/api';
-import { realEmail, triggerHaptic } from '@tricigo/utils';
+import { formatPhoneForDisplay, realEmail, triggerHaptic } from '@tricigo/utils';
 import Toast from 'react-native-toast-message';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import { EmailConfirmRow } from '@/components/EmailConfirmRow';
 import { router } from 'expo-router';
-import type { UserLevel } from '@tricigo/types';
-import { StatusBadge } from '@tricigo/ui/StatusBadge';
 import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { AnimatedCard } from '@tricigo/ui/AnimatedCard';
 import { Platform } from 'react-native';
@@ -26,21 +24,8 @@ import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useTokens } from '@/hooks/useTokens';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { ProfileRow } from '@/components/profile/ProfileRow';
+import { TierBadge } from '@/components/profile/TierBadge';
 import { LinearGradient } from 'expo-linear-gradient';
-
-// Loyalty tier badge styling per level (bronce -> diamante). Color is paired with
-// an icon so the tier is never conveyed by color alone (a11y). Kept intentionally
-// light; richer visuals (progress to next tier) can be layered later.
-const TIER_BADGE: Record<
-  UserLevel,
-  { variant: React.ComponentProps<typeof StatusBadge>['variant']; icon: React.ComponentProps<typeof Ionicons>['name'] }
-> = {
-  bronce: { variant: 'warning', icon: 'medal-outline' },
-  plata: { variant: 'neutral', icon: 'medal-outline' },
-  oro: { variant: 'warning', icon: 'medal' },
-  platino: { variant: 'info', icon: 'trophy' },
-  diamante: { variant: 'success', icon: 'diamond' },
-};
 
 // Appearance options. `system` follows the phone (Appearance), and is listed
 // first: it is the one a rider who changed it by mistake wants back.
@@ -142,7 +127,7 @@ function WebProfileScreen() {
           </View>
           <View className="flex-1">
             <Text variant="h4">{user?.full_name ?? t('no_name', { defaultValue: 'Sin nombre' })}</Text>
-            <Text variant="caption" color="secondary">{realEmail(user?.email) ?? user?.phone ?? ''}</Text>
+            <Text variant="caption" color="secondary">{realEmail(user?.email) ?? formatPhoneForDisplay(user?.phone)}</Text>
           </View>
         </Card>
 
@@ -416,7 +401,7 @@ function NativeProfileScreen() {
                       {user?.full_name ?? t('profile.name_missing', { defaultValue: 'Usuario' })}
                     </Text>
                     <Text style={{ color: tokens.ink.secondary, fontSize: 13, marginTop: 3 }}>
-                      {user?.phone ?? t('profile.phone_missing_hint', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
+                      {formatPhoneForDisplay(user?.phone) || t('profile.phone_missing_hint', { defaultValue: '+53 5XXXXXXX o 6XXXXXXX' })}
                     </Text>
                     {emailConfirm.status?.status === 'unconfirmed' && emailConfirm.status.email && (
                       <EmailConfirmRow
@@ -430,11 +415,7 @@ function NativeProfileScreen() {
                     {/* Tier badge sits below (own row, hugs content) — driver parity. */}
                     {user?.level && (
                       <View style={{ alignSelf: 'flex-start', marginTop: 8 }}>
-                        <StatusBadge
-                          label={t(`profile.level_${user.level}`)}
-                          variant={(TIER_BADGE[user.level] ?? TIER_BADGE.bronce).variant}
-                          icon={(TIER_BADGE[user.level] ?? TIER_BADGE.bronce).icon}
-                        />
+                        <TierBadge level={user.level} label={t(`profile.level_${user.level}`)} isDark={isDark} />
                       </View>
                     )}
                   </View>

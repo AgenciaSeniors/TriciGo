@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { AppNotification } from '@tricigo/types';
+import { countsTowardHomeBadge } from '@/lib/notificationBadge';
 
 interface NotificationState {
   unreadCount: number;
@@ -7,8 +8,7 @@ interface NotificationState {
   isLoading: boolean;
 
   setUnreadCount: (count: number) => void;
-  incrementUnread: () => void;
-  decrementUnread: (by?: number) => void;
+  incrementUnread: (notification: AppNotification) => void;
   setNotifications: (items: AppNotification[]) => void;
   appendNotifications: (items: AppNotification[]) => void;
   prependNotification: (item: AppNotification) => void;
@@ -24,9 +24,9 @@ export const useNotificationStore = create<NotificationState>((set) => ({
   isLoading: false,
 
   setUnreadCount: (count) => set({ unreadCount: count }),
-  incrementUnread: () => set((s) => ({ unreadCount: s.unreadCount + 1 })),
-  decrementUnread: (by = 1) =>
-    set((s) => ({ unreadCount: Math.max(0, s.unreadCount - by) })),
+  incrementUnread: (notification) => set((s) => ({
+    unreadCount: s.unreadCount + (countsTowardHomeBadge(notification) ? 1 : 0),
+  })),
   setNotifications: (items) => set({ notifications: items }),
   appendNotifications: (items) =>
     set((s) => ({ notifications: [...s.notifications, ...items] })),
@@ -36,6 +36,7 @@ export const useNotificationStore = create<NotificationState>((set) => ({
     })),
   markRead: (id) =>
     set((s) => ({
+      unreadCount: Math.max(0, s.unreadCount - (s.notifications.some((n) => n.id === id && countsTowardHomeBadge(n)) ? 1 : 0)),
       notifications: s.notifications.map((n) =>
         n.id === id ? { ...n, read: true } : n,
       ),

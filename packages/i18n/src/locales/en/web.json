@@ -1068,6 +1068,7 @@
     "request_ride": "Request a ride",
     "status_completed": "Completed",
     "status_canceled": "Canceled",
+    "status_disputed": "Disputed",
     "card_aria": "View ride from {{pickup}} to {{dropoff}}",
     "scheduled_title": "Scheduled rides",
     "scheduled_badge": "Scheduled",
@@ -1141,6 +1142,15 @@
     "privacy_link": "Privacy Policy"
   },
   "web": {
+    "search_categories": "Search nearby",
+    "cat_hospitals": "Hospitals",
+    "cat_pharmacies": "Pharmacies",
+    "cat_restaurants": "Restaurants",
+    "cat_hotels": "Hotels",
+    "cat_parks": "Parks",
+    "cat_terminals": "Terminals",
+    "cat_banks": "Banks",
+    "cat_cafes": "Cafés",
     "loading_map": "Loading map...",
     "address_origin": "Origin",
     "address_destination": "Destination",

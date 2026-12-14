@@ -8,16 +8,22 @@
 import { useEffect, useState, useCallback } from 'react';
 import { rideService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatTRC, splitAmountTrc } from '@tricigo/utils';
+import { formatCUP, splitAmountTrc } from '@tricigo/utils';
+import { useAcceptedSplitInvites } from '@tricigo/api/hooks/useAcceptedSplitInvites';
 import type { SplitInvite } from '@tricigo/types';
 import { useShownAddress } from '@/lib/useShownAddress';
 
 const POLL_MS = 20_000;
 const NOTICE_MS = 8_000;
+const inviteCardStyle = {
+  background: 'rgba(255,77,0,0.06)', border: '1px solid rgba(255,77,0,0.3)',
+  borderRadius: '0.85rem', padding: '1rem',
+};
 
 export function SplitInviteBanner({ userId }: { userId: string | null | undefined }) {
   const { t } = useTranslation('web');
   const { shownAddress } = useShownAddress();
+  const { accepted, track } = useAcceptedSplitInvites(userId);
   const [invites, setInvites] = useState<SplitInvite[]>([]);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   // Which action did not go through, per invite (the invite is still there).
@@ -53,6 +59,7 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
     setFailed((p) => ({ ...p, [invite.id]: undefined }));
     try {
       await rideService.acceptSplitInvite(invite.id, userId);
+      track(invite);
       setInvites((prev) => prev.filter((i) => i.id !== invite.id));
     } catch (err) {
       if ((err as { code?: string } | null)?.code === 'SPLIT_INVITE_GONE') {
@@ -77,6 +84,7 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
       setInvites((prev) => prev.filter((i) => i.id !== invite.id));
     } catch (err) {
       if ((err as { code?: string } | null)?.code === 'SPLIT_ALREADY_ACCEPTED') {
+        track(invite);
         // Accepted from another device: it is no longer a pending invite.
         setInvites((prev) => prev.filter((i) => i.id !== invite.id));
       } else {
@@ -88,10 +96,21 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
     }
   };
 
-  if (invites.length === 0 && !goneNotice) return null;
+  if (invites.length === 0 && accepted.length === 0 && !goneNotice) return null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
+      {accepted.map(({ invite, estimated, debited }) => (
+        <div key={invite.id} style={inviteCardStyle}>
+          <p style={{ margin: '0 0 0.4rem', fontWeight: 700 }}>{t('rider:ride.split_invite_accepted_title')}</p>
+          {invite.rides?.pickup_address && <p style={{ margin: '0 0 0.4rem' }}>{shownAddress(invite.rides.pickup_address)}</p>}
+          {debited != null ? (
+            <p style={{ margin: 0 }}>{t('rider:ride.split_wallet_charge')}: {formatCUP(debited)}</p>
+          ) : estimated != null && (
+            <p style={{ margin: 0 }}>{t('rider:ride.split_estimated_share')}: {formatCUP(estimated)}</p>
+          )}
+        </div>
+      ))}
       {goneNotice && (
         <p role="status" style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
           {t('split.invite_gone', {
@@ -104,13 +123,7 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
         const fareTrc = invite.rides?.estimated_fare_trc ?? null;
         const estimatedShare = fareTrc != null ? splitAmountTrc(fareTrc, invite.share_pct) : null;
         return (
-          <div
-            key={invite.id}
-            style={{
-              background: 'rgba(255,77,0,0.06)', border: '1px solid rgba(255,77,0,0.3)',
-              borderRadius: '0.85rem', padding: '1rem',
-            }}
-          >
+          <div key={invite.id} style={inviteCardStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
               <span style={{
                 width: 32, height: 32, borderRadius: '50%', background: 'var(--primary)',
@@ -131,14 +144,12 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
               </p>
             )}
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+            {estimatedShare != null && <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
               <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                {t('split.your_share', { pct: invite.share_pct })}
+                {t('rider:ride.split_estimated_share')}
               </span>
-              {estimatedShare != null && (
-                <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--primary)' }}>~{formatTRC(estimatedShare)}</span>
-              )}
-            </div>
+              <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--primary)' }}>{formatCUP(estimatedShare)}</span>
+            </div>}
 
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button

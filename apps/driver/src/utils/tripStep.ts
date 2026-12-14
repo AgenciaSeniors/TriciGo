@@ -50,9 +50,14 @@ export function showFinishBanner({ status, offerFinish, awaitingRider, finishAns
   return status !== 'in_progress' || pendingStop || finishAnswered;
 }
 
-/** The step's button steps back while the finish banner leads: one main button on the sheet. */
-export function stepEmphasis({ finishBannerShown }: { finishBannerShown: boolean }): StepEmphasis {
-  return finishBannerShown ? 'secondary' : 'primary';
+/** Arrival stays available far from the pin, but only leads within the server's arrival radius. */
+export function stepEmphasis({ finishBannerShown, status, withinArrivalRadius }: {
+  finishBannerShown: boolean;
+  /** Only the destination arrival action is proximity-dependent; stop actions keep their own rule. */
+  status?: string;
+  withinArrivalRadius?: boolean;
+}): StepEmphasis {
+  return finishBannerShown || (status === 'in_progress' && !withinArrivalRadius) ? 'secondary' : 'primary';
 }
 
 export interface StepButtonLook {
