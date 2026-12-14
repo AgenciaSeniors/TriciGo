@@ -793,7 +793,7 @@ export function DriverTripView() {
       }).catch((err) => {
         logger.error('SOS report failed (driver, in-trip)', { error: String(err) });
         Toast.show({
-          type: 'error',
+          type: 'emergency',
           text1: t('trip.sos_report_failed', {
             defaultValue: 'No pudimos registrar el reporte. Llama al 106.',
           }),
@@ -815,7 +815,7 @@ export function DriverTripView() {
       // Nothing to attribute the report to. Say so instead of implying it was filed.
       logger.error('SOS with no driver user_id — report skipped', { ride_id: activeTrip.id });
       Toast.show({
-        type: 'error',
+        type: 'emergency',
         text1: t('trip.sos_report_failed', {
           defaultValue: 'No pudimos registrar el reporte. Llama al 106.',
         }),

@@ -954,7 +954,7 @@ export function RideActiveView() {
                 description: 'SOS activado por pasajero durante viaje',
               }).catch((err) => {
                 logger.error('SOS report failed', { error: String(err) });
-                Toast.show({ type: 'error', text1: t('errors.sos_report_failed', { ns: 'common' }) });
+                Toast.show({ type: 'emergency', text1: t('errors.sos_report_failed', { ns: 'common' }) });
               });
 
               // Broadcast a trusted contacts en paralelo. Best-effort:
@@ -989,7 +989,7 @@ export function RideActiveView() {
                   // believed their contacts were alerted when they weren't. The
                   // emergency path must say so, so they fall back to calling 106.
                   Toast.show({
-                    type: 'error',
+                    type: 'emergency',
                     text1: t('ride.sos_contacts_not_reached', {
                       defaultValue: 'No pudimos avisar a tus contactos. Llama al 106.',
                     }),
@@ -1000,7 +1000,7 @@ export function RideActiveView() {
                 // SF-02: even on a thrown error, warn the rider their contacts
                 // were NOT reached (the tel:106 fallback still runs below).
                 Toast.show({
-                  type: 'error',
+                  type: 'emergency',
                   text1: t('ride.sos_contacts_not_reached', {
                     defaultValue: 'No pudimos avisar a tus contactos. Llama al 106.',
                   }),

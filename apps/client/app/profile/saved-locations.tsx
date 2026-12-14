@@ -269,7 +269,7 @@ export default function SavedLocationsScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={t('delete')}
                   >
-                    <Ionicons name="trash-outline" size={20} color={colors.error.DEFAULT} />
+                    <Ionicons name="trash-outline" size={20} color={isDark ? darkColors.text.secondary : colors.neutral[500]} />
                   </Pressable>
                 </View>
               </View>

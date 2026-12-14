@@ -15,9 +15,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
-import { asScreenText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { asScreenText, flush, getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { rideService } from '@tricigo/api';
+import { incidentService, rideService, trustedContactService } from '@tricigo/api';
+import { Alert, Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
+import { tr } from '@tricigo/screen-test/i18n';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
 import { formatArrivalTime, haversineDistance, polylineLengthM, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
@@ -248,6 +251,43 @@ async function startAt(status: string, position: GeoPoint | null) {
   useRideStore.getState().setFlowStep('active');
   return renderScreen(RideActiveView);
 }
+
+describe('rider SOS emergency failures (TG-103)', { timeout: 30_000 }, () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['report rejected', 'broadcast rejected', 'no contacts reached'] as const)(
+    '%s: shows an emergency toast and still dials 106',
+    async (failure) => {
+      vi.spyOn(rideService, 'subscribeToWaypoints').mockImplementation(
+        () => backend.client.channel('sos-waypoints') as never,
+      );
+      const report = vi.spyOn(incidentService, 'createSOSReport').mockResolvedValue({} as never);
+      const broadcast = vi.spyOn(trustedContactService, 'broadcastEmergency').mockResolvedValue({ contacts_notified: 1 } as never);
+      const openURL = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined as never);
+      if (failure === 'report rejected') report.mockRejectedValue(new Error('Report unavailable'));
+      if (failure === 'broadcast rejected') broadcast.mockRejectedValue(new Error('Broadcast unavailable'));
+      if (failure === 'no contacts reached') broadcast.mockResolvedValue({ contacts_notified: 0 } as never);
+
+      await startAt('in_progress', point(1));
+      await press(getButton(tr('ride.sos_activate', { ns: 'rider' })));
+      const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)?.[2];
+      const confirm = buttons?.find((button) => button.style === 'destructive');
+      expect(confirm?.onPress).toBeTypeOf('function');
+      await act(async () => { confirm!.onPress!(); });
+      await flush();
+
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(broadcast).toHaveBeenCalledTimes(1);
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'emergency',
+        text1: failure === 'report rejected'
+          ? tr('errors.sos_report_failed', { ns: 'common' })
+          : tr('ride.sos_contacts_not_reached', { ns: 'rider' }),
+      }));
+      expect(openURL).toHaveBeenCalledWith('tel:106');
+    },
+  );
+});
 
 describe('driver arriving and arrived at the pickup', () => {
   it('shows the nearby banner with the moto and one minute figure', async () => {

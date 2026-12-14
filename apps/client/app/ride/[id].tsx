@@ -632,6 +632,16 @@ export default function RideDetailScreen() {
           </Card>
         )}
 
+        {ride.share_token && (
+          <Button
+            title={t('ride.share_ride')}
+            variant="outline"
+            size="lg"
+            fullWidth
+            onPress={handleShare}
+          />
+        )}
+
         {/* Block driver — available on any completed ride with a driver (Apple 1.2) */}
         {isCompleted && ride.driver_user_id && (
           <Pressable
@@ -657,24 +667,13 @@ export default function RideDetailScreen() {
                 ],
               );
             }}
-            className="flex-row items-center bg-white dark:bg-neutral-800 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3.5 mb-4"
+            className="self-start justify-center px-4 mt-2"
+            style={{ minHeight: 44 }}
             accessibilityRole="button"
             accessibilityLabel={tc('block.block_driver', { defaultValue: 'Bloquear conductor' })}
           >
-            <Ionicons name="ban-outline" size={22} color={colors.primary[500]} />
-            <Text variant="body" className="font-semibold ml-3 flex-1">{tc('block.block_driver', { defaultValue: 'Bloquear conductor' })}</Text>
+            <Text variant="body" color="secondary" className="font-semibold">{tc('block.block_driver', { defaultValue: 'Bloquear conductor' })}</Text>
           </Pressable>
-        )}
-
-        {/* Share button */}
-        {ride.share_token && (
-          <Button
-            title={t('ride.share_ride')}
-            variant="outline"
-            size="lg"
-            fullWidth
-            onPress={handleShare}
-          />
         )}
       </View>
     </Screen>
