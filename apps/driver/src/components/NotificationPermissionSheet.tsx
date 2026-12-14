@@ -11,7 +11,7 @@ import { colors } from '@tricigo/theme';
 import { isPushSheetDue, PUSH_SHEET_RESHOW_MS } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { readPushPermission } from '@/lib/pushPermission';
-import { registerPushTokenForUser } from '@/hooks/useNotifications';
+import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNotifications';
 
 // Driver copy of the rider soft-ask. Push matters most for the driver: ride
 // offers arrive as pushes when the app is backgrounded. While notifications
@@ -95,6 +95,9 @@ export function NotificationPermissionSheet({
     // re-asking tomorrow would be nagging.
     let retryAfterMs = PUSH_SHEET_RESHOW_MS;
     try {
+      // "Activar" turns the app's switch on too, in case the driver had turned
+      // it off: with it off, the token is not kept.
+      await switchNotificationsOn();
       const state = await readPushPermission();
       if (state === 'denied' || state === 'blocked') {
         // The system already asked; Settings is the way back.

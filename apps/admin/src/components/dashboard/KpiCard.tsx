@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import type { LucideIcon } from 'lucide-react';
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { Sparkline } from './Sparkline';
@@ -17,7 +18,9 @@ type Props = {
   icon?: LucideIcon;
   /** Hint shown under the value, e.g. "vs. ayer", "últimos 7 días" */
   hint?: string;
-  /** Delta percentage; positive = up, negative = down, null = unknown, 0 = flat */
+  /** The list that explains the number: the whole card links to it. */
+  href?: string;
+  /** Delta percentage; positive = up, negative = down, null = unknown, 0 = flat. Left out: no badge. */
   delta?: number | null;
   /**
    * How the delta is printed: a relative change ('percent', "+12.5%") or a
@@ -76,11 +79,11 @@ function DeltaBadge({
   unit = 'percent',
   inverse = false,
 }: {
-  delta: number | null | undefined;
+  delta: number | null;
   unit?: 'percent' | 'points';
   inverse?: boolean;
 }) {
-  if (delta === null || delta === undefined) {
+  if (delta === null) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-surface-sunken px-2 py-0.5 font-mono text-[10px] text-ink-subtle">
         <Minus className="h-3 w-3" />
@@ -118,6 +121,7 @@ export function KpiCard({
   tone = 'default',
   icon: Icon,
   hint,
+  href,
   delta,
   deltaUnit,
   deltaInverse,
@@ -128,12 +132,12 @@ export function KpiCard({
   const t = TONE_ACCENTS[tone];
   const isHero = variant === 'hero';
 
-  return (
+  const body = (
     <div
       className={`
         admin-card relative flex flex-col gap-4 overflow-hidden
         ${isHero ? 'p-6 md:p-7' : 'p-5'}
-        ${className}
+        ${href ? 'h-full transition-colors hover:border-line-strong' : className}
       `}
     >
       {/* Tone wash */}
@@ -154,7 +158,7 @@ export function KpiCard({
           )}
           <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted">{label}</p>
         </div>
-        <DeltaBadge delta={delta} unit={deltaUnit} inverse={deltaInverse} />
+        {delta !== undefined && <DeltaBadge delta={delta} unit={deltaUnit} inverse={deltaInverse} />}
       </div>
 
       <div className="relative flex items-end justify-between gap-4">
@@ -198,5 +202,15 @@ export function KpiCard({
         <p className="relative text-[11px] text-ink-muted">{hint}</p>
       )}
     </div>
+  );
+
+  if (!href) return body;
+  return (
+    <Link
+      href={href}
+      className={`block rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${className}`}
+    >
+      {body}
+    </Link>
   );
 }

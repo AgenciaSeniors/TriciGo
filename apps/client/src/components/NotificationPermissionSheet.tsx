@@ -12,7 +12,7 @@ import { isPushSheetDue, PUSH_SHEET_RESHOW_MS } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { readPushPermission } from '@/lib/pushPermission';
 import { registerForPushNotifications } from '@/services/push.service';
-import { registerPushTokenForUser } from '@/hooks/useNotifications';
+import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNotifications';
 
 // Timestamp (ms) of the last answer to the soft-ask. While notifications are
 // NOT granted it comes back when isPushSheetDue says so: the next day if the
@@ -110,6 +110,9 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
     // re-asking tomorrow would be nagging.
     let retryAfterMs = PUSH_SHEET_RESHOW_MS;
     try {
+      // "Activar" turns the app's switch on too, in case the rider had turned
+      // it off: with it off, the token is not kept.
+      await switchNotificationsOn();
       // Re-read status fresh: if the OS already denied us, requestPermissions
       // is a silent no-op, so the only way back is system Settings.
       const state = await readPushPermission();
@@ -191,7 +194,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
         </View>
 
         <Text variant="h4" className="text-center mb-2">
-          {t('notifications.permission_title', { defaultValue: 'Activa las notificaciones' })}
+          {t('notifications.permission_title', { defaultValue: 'Notificaciones' })}
         </Text>
 
         <Text variant="body" color="secondary" className="text-center mb-6 leading-6">

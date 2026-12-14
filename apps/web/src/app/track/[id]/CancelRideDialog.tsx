@@ -11,6 +11,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { rideService } from '@tricigo/api';
+import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import { useTranslation } from '@tricigo/i18n/web';
 import { cancelPenaltyNotice } from '@tricigo/utils';
 import { PASSENGER_CANCELLATION_REASONS, type CancellationRatingImpact, type CancellationReasonCode } from '@tricigo/types';
@@ -23,16 +24,19 @@ interface Props {
   rideId: string;
   userId: string;
   status: string;
+  expected: RideCancelExpectation;
+  onVersionChanged: () => void;
   onClose: () => void;
   /** The ride is canceled (or was already closed): read it again. */
   onCanceled: () => void;
 }
 
-export function CancelRideDialog({ rideId, userId, status, onClose, onCanceled }: Props) {
+export function CancelRideDialog({ rideId, userId, status, expected, onVersionChanged, onClose, onCanceled }: Props) {
   const { t } = useTranslation('rider');
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const searching = status === 'searching';
+  const [displayed] = useState(() => ({ ...expected }));
+  const searching = displayed.status === 'searching';
   const [reason, setReason] = useState<CancellationReasonCode | null>(null);
   const [impact, setImpact] = useState<CancellationRatingImpact | null>(null);
   const [previewLoading, setPreviewLoading] = useState(true);
@@ -76,7 +80,7 @@ export function CancelRideDialog({ rideId, userId, status, onClose, onCanceled }
 
   const notice = searching ? null : cancelPenaltyNotice({ reason, ratingImpact: impact, previewLoading });
   // Nothing is sent before the rider could read what it does to her rating.
-  const canConfirm = !busy && (searching || notice !== null);
+  const canConfirm = !busy && (searching || (reason !== null && notice !== null));
 
   const confirm = async () => {
     if (!canConfirm) return;
@@ -84,9 +88,13 @@ export function CancelRideDialog({ rideId, userId, status, onClose, onCanceled }
     setFailed(false);
     try {
       const sent = searching ? 'rider_canceled' : reason ?? 'other';
-      const canceled = await rideService.cancelRide(rideId, userId, sent);
+      const canceled = await rideService.cancelRide(rideId, userId, sent, displayed);
       trackRideCanceled(rideId, sent, canceled?.ratingImpact);
     } catch (err) {
+      if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
+        onVersionChanged();
+        return;
+      }
       if ((err as { code?: string } | null)?.code !== 'RIDE_ALREADY_CLOSED') {
         setFailed(true);
         setBusy(false);

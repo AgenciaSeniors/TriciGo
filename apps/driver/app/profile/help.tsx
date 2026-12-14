@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import React, { useState, useCallback, useEffect } from 'react';
 import { View, Pressable, FlatList, Alert, TextInput, useColorScheme, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -251,6 +252,11 @@ export default function DriverHelpScreen() {
                 <Text variant="h4" color="primary" className="mb-3">{t('profile.help_my_tickets')}</Text>
               )}
             </View>
+          }
+          ListFooterComponent={
+            <Text variant="caption" color="secondary" className="text-center py-4">
+              {t('profile.version', { version: Constants.expoConfig?.version ?? '—' })}
+            </Text>
           }
           ListEmptyComponent={
             !loadingTickets ? (

@@ -19,15 +19,17 @@ import { ensureDriverProfile } from '@/lib/ensureDriverProfile';
 import { SwitchAccountFooter } from '@/components/onboarding/SwitchAccountFooter';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useFirstErrorReveal } from '@/hooks/useFirstErrorReveal';
-import { OnboardingSwitch } from '@/components/onboarding/OnboardingSwitch';
-import { isValidPlateNumber, isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { Switch } from '@tricigo/ui/Switch';
+import { isValidVehicleYear, sanitizeText, PACKAGE_CATEGORY_LABELS } from '@tricigo/utils';
+import { PlateField, plateErrorText } from '@/components/vehicle/PlateField';
+import { canHaveNoPlate, isPlateAcceptable, plateFormState, platePayload } from '@/lib/vehiclePlate';
 import type { VehicleType, PackageCategory, ServiceTypeSlug } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 
 function useSteps() {
   const { t } = useTranslation('driver');
   return [
-    { key: 'personal', label: t('onboarding.step_personal', { defaultValue: 'Personal' }) },
+    { key: 'personal', label: t('onboarding.step_personal_short', { defaultValue: 'Tus datos' }) },
     { key: 'vehicle', label: t('onboarding.step_vehicle', { defaultValue: 'Vehículo' }) },
     { key: 'documents', label: t('onboarding.step_docs', { defaultValue: 'Docs' }) },
     { key: 'review', label: t('onboarding.step_review', { defaultValue: 'Revisión' }) },
@@ -131,8 +133,10 @@ export default function VehicleInfoScreen() {
   const [model, setModel] = useState(vehicle.model);
   const [year, setYear] = useState(vehicle.year);
   const [color, setColor] = useState(vehicle.color);
-  const [plateNumber, setPlateNumber] = useState(vehicle.plate_number);
-  const [capacity, setCapacity] = useState(vehicle.capacity);
+  // 00745: "Sin chapa" comes back as an empty field with the box ticked.
+  const [plateNumber, setPlateNumber] = useState(() => plateFormState(vehicle).plate);
+  const [hasPlate, setHasPlate] = useState(() => plateFormState(vehicle).hasPlate);
+  const [capacity, setCapacity] = useState(vehicleType === 'moto' ? '1' : vehicle.capacity);
   const [acceptsCargo, setAcceptsCargo] = useState(vehicle.accepts_cargo);
   const [maxCargoWeight, setMaxCargoWeight] = useState(vehicle.max_cargo_weight_kg);
   const [maxCargoLength, setMaxCargoLength] = useState(vehicle.max_cargo_length_cm);
@@ -141,6 +145,22 @@ export default function VehicleInfoScreen() {
   const [acceptedCategories, setAcceptedCategories] = useState<PackageCategory[]>(vehicle.accepted_cargo_categories);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { scrollRef, contentRef, fieldRef, inputRef, revealFirstError } = useFirstErrorReveal(FIELD_ORDER);
+
+  const missingFields = [
+    !selectedSlug && t('onboarding.vehicle_type'),
+    !sanitizeText(make) && t('onboarding.vehicle_make'),
+    !sanitizeText(model) && t('onboarding.vehicle_model'),
+    !year.trim() && t('onboarding.vehicle_year'),
+    !sanitizeText(color) && t('onboarding.vehicle_color'),
+    // "Sin chapa" (00745) leaves the field empty on purpose: only a plate the vehicle must have is missing.
+    (hasPlate || !canHaveNoPlate(vehicleType)) && !plateNumber.trim() && t('onboarding.plate_number'),
+    !capacity.trim() && t('onboarding.max_passengers'),
+    acceptsCargo && !maxCargoWeight.trim() && t('onboarding.max_cargo_weight'),
+    acceptsCargo && !acceptedCategories.length && t('onboarding.cargo_categories'),
+  ].filter(Boolean);
+  const nextDisabledReason = missingFields.length
+    ? t('onboarding.vehicle_missing_fields', { fields: missingFields.join(', ') })
+    : '';
 
   const handleTypeSelect = (config: typeof VEHICLE_CONFIGS[number]) => {
     setSelectedSlug(config.serviceSlug);
@@ -151,6 +171,8 @@ export default function VehicleInfoScreen() {
     if (config.vehicleType === 'moto') {
       setCapacity('1');
     }
+    // An auto needs a plate: only a moto or a triciclo can go without one.
+    if (!canHaveNoPlate(config.vehicleType)) setHasPlate(true);
   };
 
   const validate = (): Record<string, string> => {
@@ -160,10 +182,10 @@ export default function VehicleInfoScreen() {
     if (!sanitizeText(model)) e.model = t('onboarding.error_model_required');
     if (!isValidVehicleYear(year)) e.year = t('onboarding.error_year_invalid');
     if (!sanitizeText(color)) e.color = t('onboarding.error_color_required');
-    if (!isValidPlateNumber(plateNumber.trim().toUpperCase())) e.plate = t('onboarding.error_plate_invalid');
+    if (!isPlateAcceptable(plateNumber, hasPlate, vehicleType)) e.plate = plateErrorText(vehicleType, t);
     const c = parseInt(capacity, 10);
     const maxCap = selectedConfig?.maxCapacity || 4;
-    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid');
+    if (!c || c < 1 || c > maxCap) e.capacity = t('onboarding.error_capacity_invalid', { max: maxCap });
     if (acceptsCargo) {
       if (!maxCargoWeight || parseFloat(maxCargoWeight) <= 0 || isNaN(parseFloat(maxCargoWeight))) {
         e.cargo_weight = t('onboarding.error_cargo_weight_required', { defaultValue: 'Ingresa el peso máximo de carga' });
@@ -198,7 +220,7 @@ export default function VehicleInfoScreen() {
       model: sanitizeText(model),
       year,
       color: sanitizeText(color),
-      plate_number: plateNumber.toUpperCase(),
+      ...platePayload(plateNumber, hasPlate, vehicleType),
       capacity,
       accepts_cargo: acceptsCargo,
       max_cargo_weight_kg: acceptsCargo ? maxCargoWeight : '',
@@ -211,14 +233,18 @@ export default function VehicleInfoScreen() {
   };
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" padded={false}>
+    <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content" padded={false}>
+      {/* On iOS the ScrollView below handles the keyboard: it measures the keyboard in
+          window coordinates and scrolls the focused field into view. KeyboardAvoidingView
+          measures from its parent and misses the stack header, which left fields under the keyboard. */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? undefined : 'height'}
         className="flex-1"
       >
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}
+          automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -339,7 +365,7 @@ export default function VehicleInfoScreen() {
                       <Ionicons name="information-circle" size={20} color={midnightEmber.accent[500]} />
                     </View>
                     <Text variant="h3" color="inverse">
-                      {t('onboarding.step_vehicle', { defaultValue: 'Detalles del vehículo' })}
+                      {t('onboarding.vehicle_details_title', { defaultValue: 'Detalles del vehículo' })}
                     </Text>
                   </View>
                 </AnimatedCard>
@@ -356,7 +382,7 @@ export default function VehicleInfoScreen() {
                       <Input ref={inputRef('make')} label={t('onboarding.vehicle_make')} placeholder={t('onboarding.vehicle_make_placeholder')} value={make} onChangeText={setMake} error={errors.make} variant="dark" />
                     </View>
                     <View ref={fieldRef('model')} collapsable={false}>
-                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder="Ej: YBR 125, Piaggio, Geely..." value={model} onChangeText={setModel} error={errors.model} variant="dark" />
+                      <Input ref={inputRef('model')} label={t('onboarding.vehicle_model')} placeholder={t('onboarding.vehicle_model_placeholder', { defaultValue: 'Ej: YBR 125, Piaggio, Geely...' })} value={model} onChangeText={setModel} error={errors.model} variant="dark" />
                     </View>
                     <View className="flex-row gap-3">
                       <View className="flex-1">
@@ -366,12 +392,21 @@ export default function VehicleInfoScreen() {
                       </View>
                       <View className="flex-1">
                         <View ref={fieldRef('color')} collapsable={false}>
-                          <Input ref={inputRef('color')} label={t('onboarding.vehicle_color')} placeholder="Azul" value={color} onChangeText={setColor} error={errors.color} variant="dark" />
+                          <Input ref={inputRef('color')} label={t('onboarding.vehicle_color')} placeholder={t('onboarding.vehicle_color_placeholder', { defaultValue: 'Azul' })} value={color} onChangeText={setColor} error={errors.color} variant="dark" />
                         </View>
                       </View>
                     </View>
                     <View ref={fieldRef('plate')} collapsable={false}>
-                      <Input ref={inputRef('plate')} label={t('onboarding.plate_number')} placeholder="P123456" autoCapitalize="characters" value={plateNumber} onChangeText={setPlateNumber} error={errors.plate} variant="dark" />
+                      <PlateField
+                        inputRef={inputRef('plate')}
+                        type={vehicleType}
+                        plate={plateNumber}
+                        hasPlate={hasPlate}
+                        onChangePlate={setPlateNumber}
+                        onChangeHasPlate={setHasPlate}
+                        error={errors.plate}
+                        variant="dark"
+                      />
                     </View>
 
                     {/* Capacity + Passengers */}
@@ -422,7 +457,7 @@ export default function VehicleInfoScreen() {
                           </Text>
                         </View>
                       </View>
-                      <OnboardingSwitch
+                      <Switch
                         value={acceptsCargo}
                         onValueChange={setAcceptsCargo}
                         accessibilityLabel={t('onboarding.accepts_deliveries')}
@@ -449,13 +484,13 @@ export default function VehicleInfoScreen() {
                         </Text>
                         <View className="flex-row gap-2 mb-3">
                           <View className="flex-1">
-                            <Input placeholder="L (cm)" keyboardType="numeric" value={maxCargoLength} onChangeText={setMaxCargoLength} variant="dark" />
+                            <Input placeholder={t('onboarding.cargo_length_placeholder', { defaultValue: 'L (cm)' })} keyboardType="numeric" value={maxCargoLength} onChangeText={setMaxCargoLength} variant="dark" />
                           </View>
                           <View className="flex-1">
-                            <Input placeholder="A (cm)" keyboardType="numeric" value={maxCargoWidth} onChangeText={setMaxCargoWidth} variant="dark" />
+                            <Input placeholder={t('onboarding.cargo_width_placeholder', { defaultValue: 'A (cm)' })} keyboardType="numeric" value={maxCargoWidth} onChangeText={setMaxCargoWidth} variant="dark" />
                           </View>
                           <View className="flex-1">
-                            <Input placeholder="H (cm)" keyboardType="numeric" value={maxCargoHeight} onChangeText={setMaxCargoHeight} variant="dark" />
+                            <Input placeholder={t('onboarding.cargo_height_placeholder', { defaultValue: 'H (cm)' })} keyboardType="numeric" value={maxCargoHeight} onChangeText={setMaxCargoHeight} variant="dark" />
                           </View>
                         </View>
 
@@ -504,13 +539,17 @@ export default function VehicleInfoScreen() {
 
             {/* ─── Next Button ─── */}
             <AnimatedCard delay={500} duration={400}>
-              <Button
-                title={t('common:next', { defaultValue: 'Siguiente' })}
-                size="lg"
-                fullWidth
-                onPress={handleNext}
-                className="mt-2 mb-8"
-              />
+              <View className="mt-2 mb-8">
+                <Button
+                  title={t('common:next', { defaultValue: 'Siguiente' })}
+                  size="lg"
+                  fullWidth
+                  onPress={handleNext}
+                  forceDark
+                  disabled={!!nextDisabledReason}
+                  disabledReason={nextDisabledReason}
+                />
+              </View>
             </AnimatedCard>
 
             {/* BUG-299: escape hatch — driver can switch accounts at any

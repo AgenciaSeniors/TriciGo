@@ -10,19 +10,22 @@ import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
+import { PhoneCountrySwitch } from '@tricigo/ui/PhoneCountrySwitch';
 import { Button } from '@tricigo/ui/Button';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
+import { otpWaitText } from '@/lib/otpWaitText';
 import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
 import {
   createOtpSendGate,
-  isValidCubanPhone,
-  normalizeCubanPhone,
+  hasOwnCountryCode,
+  isValidContactPhone,
+  normalizeContactPhone,
   otpResendWaitParam,
   stripUrlSecrets,
+  withoutCubanCode,
   type OtpCountdown,
-  type OtpWait,
 } from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
@@ -113,18 +116,12 @@ export default function LoginScreen() {
       params: { phone: blocked.phone, wait: otpResendWaitParam(blocked.countdown, now) },
     });
   };
-  const waitMessage = (wait: OtpWait) => {
-    return t(
-      wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes',
-      { count: wait.count },
-    );
-  };
 
   const handleSendCode = async () => {
     setError('');
-    const isValid = isValidCubanPhone(phone);
+    const isValid = isValidContactPhone(phone);
     if (!isValid) {
-      setError(t('auth.invalid_phone'));
+      setError(t('errors.contact_phone_invalid'));
       // UX: on larger screens the inline red message can sit outside the
       // keyboard-focused viewport — user hits the disabled Send button and
       // nothing appears to happen. Toast reinforces visibility.
@@ -137,7 +134,7 @@ export default function LoginScreen() {
     }
 
     const ticket = otpGate.send();
-    const normalized = normalizeCubanPhone(phone);
+    const normalized = normalizeContactPhone(phone);
     setLoading(true);
     try {
       await authService.sendOTP(normalized);
@@ -148,7 +145,7 @@ export default function LoginScreen() {
         const now = Date.now();
         const block = otpGate.rateLimited(ticket, err.retryAfterSec, now);
         if (!block) return;
-        const message = waitMessage(block.wait);
+        const message = otpWaitText(t, err);
         setBlocked({ countdown: { untilMs: block.untilMs, seenMs: now }, phone: normalized });
         setError(message);
         Toast.show({ type: 'error', text1: message, visibilityTime: 4000 });
@@ -169,7 +166,7 @@ export default function LoginScreen() {
   // red error text hangs around while they retype, even though the input
   // now looks valid.
   const handlePhoneChange = (v: string) => {
-    setPhone(v);
+    setPhone(withoutCubanCode(v));
     otpGate.edit();
     if (error) setError('');
     if (blocked !== null) setBlocked(null);
@@ -258,20 +255,22 @@ export default function LoginScreen() {
               {t('auth.enter_phone_description', { defaultValue: 'Ingresa tu número para comenzar' })}
             </Text>
 
-            {/* Phone input with fixed Cuba +53 country prefix. */}
+            {/* Phone input with Cuba's +53 in front, until the number starts with its own country code. */}
             <View className="flex-row items-center gap-2 mb-1">
-              <View
-                className="bg-[#1a1a2e] rounded-xl px-3 py-3.5 flex-row items-center border border-white/[0.12]"
-                accessible
-                accessibilityLabel="Cuba +53"
-                accessibilityRole="text"
-              >
-                <Ionicons name="flag" size={14} color={colors.brand.orange} />
-                <Text variant="body" color="inverse" className="font-semibold ml-1.5">+53</Text>
-              </View>
+              {hasOwnCountryCode(phone) ? null : (
+                <View
+                  className="bg-[#1a1a2e] rounded-xl px-3 py-3.5 flex-row items-center border border-white/[0.12]"
+                  accessible
+                  accessibilityLabel="Cuba +53"
+                  accessibilityRole="text"
+                >
+                  <Ionicons name="flag" size={14} color={colors.brand.orange} />
+                  <Text variant="body" color="inverse" className="font-semibold ml-1.5">+53</Text>
+                </View>
+              )}
               <View className="flex-1">
                 <Input
-                  placeholder="5XXXXXXX o 6XXXXXXX"
+                  placeholder={td('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
                   keyboardType="phone-pad"
                   value={phone}
                   onChangeText={handlePhoneChange}
@@ -281,6 +280,7 @@ export default function LoginScreen() {
                 />
               </View>
             </View>
+            <PhoneCountrySwitch phone={phone} onSwitch={handlePhoneChange} forceDark />
 
             {error ? (
               <Text variant="bodySmall" color="error" className="mb-2">
@@ -331,10 +331,10 @@ export default function LoginScreen() {
                   setSocialLoading(true);
                   try {
                     const redirectTo = Platform.OS === 'web' ? window.location.origin : 'tricigo-driver://auth/callback';
-                    console.log('[GoogleSignIn] redirectTo', redirectTo);
+                    if (__DEV__) console.log('[GoogleSignIn] redirectTo', redirectTo);
                     await markLoginStarted('oauth');
                     const data = await authService.signInWithGoogle(redirectTo);
-                    console.log('[GoogleSignIn] supabase data', { hasUrl: !!data?.url, urlPrefix: data?.url?.slice(0, 80) });
+                    if (__DEV__) console.log('[GoogleSignIn] supabase data', { hasUrl: !!data?.url, urlPrefix: data?.url?.slice(0, 80) });
                     if (Platform.OS !== 'web' && data?.url) {
                       // BUG-201/202 (1+2): openAuthSessionAsync auto-closes when
                       // the URL matches `redirectTo`. If the user reports the
@@ -346,7 +346,7 @@ export default function LoginScreen() {
                       const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
                       // Without the fragment: on success it holds the session (access and refresh
                       // tokens), and Sentry keeps console logs as breadcrumbs of later errors.
-                      console.log('[GoogleSignIn] WebBrowser result', { type: result.type, url: 'url' in result ? stripUrlSecrets(result.url) : null });
+                      if (__DEV__) console.log('[GoogleSignIn] WebBrowser result', { type: result.type, url: 'url' in result ? stripUrlSecrets(result.url) : null });
                       // BUG-201 fallback: if browser returned with a callback URL
                       // but the OS-level handler didn't fire the Linking event,
                       // process the URL manually so the session is set anyway.

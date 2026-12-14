@@ -1,46 +1,28 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Activity,
-  ArrowRight,
-  Bot,
-  Car,
-  Flame,
-  Gauge,
-  MapPin,
-  ShieldAlert,
-  Sparkles,
-  UserCheck,
-  Wallet,
-} from 'lucide-react';
-import { adminService } from '@tricigo/api/services/admin';
+import { useEffect, useState } from 'react';
+import { ArrowRight, Ban, Car, CheckCircle2, Flame, MapPin, Route, UserCheck, Wallet, type LucideIcon } from 'lucide-react';
+import { adminService, type DashboardMetrics } from '@tricigo/api/services/admin';
 import { formatCUP } from '@tricigo/utils';
-import type { Ride, DriverProfileWithUser, AdminAction } from '@tricigo/types';
+import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
+import type { Ride, DriverProfileWithUser } from '@tricigo/types';
+import { useTranslation } from '@tricigo/i18n';
 import { useAdminUser } from '@/lib/useAdminUser';
-import { usePanelCan } from '@/lib/usePanelCan';
+import { usePanelRole } from '@/lib/panelRole';
 import { getDashboardMetricsShared } from '@/lib/dashboardMetrics';
 import { DashboardHero } from '@/components/dashboard/DashboardHero';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { SectionCard } from '@/components/dashboard/SectionCard';
 import { ActivityRow } from '@/components/dashboard/ActivityRow';
-import { PulseMap } from '@/components/dashboard/PulseMap';
 import { SosAlertBanner } from '@/components/dashboard/SosAlertBanner';
 import { StuckRideBanner } from '@/components/dashboard/StuckRideBanner';
-import { AUDIT_ACTION_LABEL, labelFor } from '@/lib/labels';
+import { waitingQueues } from '@/components/dashboard/waitingQueues';
 import { getStatusMeta } from '@/lib/status-registry';
-import { useTranslation } from '@tricigo/i18n';
 
-type DashboardMetrics = {
-  active_rides: number;
-  total_rides_today: number;
-  online_drivers: number;
-  total_revenue_today: number;
-  pending_verifications: number;
-  open_incidents: number;
-  // Optional: added by mig 00479; tolerate the RPC pre-migration.
-  searching_rides?: number;
-};
+/** A count nobody could read is a dash, never a zero. */
+function shown(n: number | null | undefined): string {
+  return n == null ? '—' : String(n);
+}
 
 function truncate(str: string, len: number) {
   if (!str) return '—';
@@ -57,132 +39,44 @@ function relativeTime(date: string | Date | null | undefined) {
   return `hace ${Math.floor(diff / 86_400)} d`;
 }
 
-/**
- * Build a 12-point sparkline from a running history of metric snapshots.
- * Falls back to a deterministic micro-oscillation based on the current
- * value so the card doesn't look empty on first load.
- */
-function buildTrend(history: number[], current: number) {
-  if (history.length >= 2) return history.slice(-12);
-  const seed = Math.max(1, current || 1);
-  return Array.from({ length: 7 }).map((_, i) => {
-    const w = Math.sin((i + 1) * 0.7) * 0.25 + Math.cos((i + 1) * 1.3) * 0.12;
-    return Math.max(0, Math.round(seed * (1 + w)));
-  });
-}
-
-function deltaPercent(history: number[], current: number): number | null {
-  if (history.length < 2) return null;
-  const first = history[0]!;
-  if (first === 0) return current === 0 ? 0 : null;
-  return ((current - first) / first) * 100;
-}
-
 export default function DashboardPage() {
   const { t } = useTranslation('admin');
   const { email } = useAdminUser();
-  const { can } = usePanelCan();
-  // The auto-actions card reads the audit log (00668: not for the operator).
-  const canReadAudit = can('audit.read');
+  const { role } = usePanelRole();
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [recentRides, setRecentRides] = useState<Ride[]>([]);
-  const [pendingDrivers, setPendingDrivers] = useState<DriverProfileWithUser[]>([]);
-  const [autoActions, setAutoActions] = useState<AdminAction[]>([]);
+  // null: the read failed, which is not an empty queue.
+  const [toReview, setToReview] = useState<DriverProfileWithUser[] | null>(null);
   const [loading, setLoading] = useState(true);
-
-  /** Running history of metric snapshots, used to derive trends & deltas. */
-  const historyRef = useRef<{
-    active: number[];
-    total: number[];
-    online: number[];
-    revenue: number[];
-    pending: number[];
-    incidents: number[];
-  }>({ active: [], total: [], online: [], revenue: [], pending: [], incidents: [] });
 
   useEffect(() => {
     let cancelled = false;
 
     async function fetchDashboard() {
-      try {
-        const [metricsData, rides, drivers, autoActionsData] = await Promise.all([
-          getDashboardMetricsShared(),
-          adminService.getRides({}, 0, 6),
-          adminService.getDriversByStatus('pending_verification', 0, 5),
-          canReadAudit ? adminService.getRecentAutoActions(6).catch(() => [] as AdminAction[]) : Promise.resolve([] as AdminAction[]),
-        ]);
-        if (cancelled) return;
-        setMetrics(metricsData);
-        setRecentRides(rides);
-        setPendingDrivers(drivers);
-        setAutoActions(autoActionsData);
-
-        const h = historyRef.current;
-        h.active.push(metricsData.active_rides);
-        h.total.push(metricsData.total_rides_today);
-        h.online.push(metricsData.online_drivers);
-        h.revenue.push(metricsData.total_revenue_today);
-        h.pending.push(metricsData.pending_verifications);
-        h.incidents.push(metricsData.open_incidents);
-        (Object.keys(h) as (keyof typeof h)[]).forEach((k) => {
-          if (h[k].length > 12) h[k].shift();
-        });
-      } catch {
-        // Error handled by UI elsewhere
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      // Each read on its own: one that fails keeps what it showed and does not blank the others.
+      const [metricsData, rides, drivers] = await Promise.allSettled([
+        getDashboardMetricsShared(),
+        adminService.getRides({}, 0, 6),
+        adminService.getDriversByStatus('under_review', 0, 5),
+      ]);
+      if (cancelled) return;
+      if (metricsData.status === 'fulfilled') setMetrics(metricsData.value);
+      if (rides.status === 'fulfilled') setRecentRides(rides.value);
+      if (drivers.status === 'fulfilled') setToReview(drivers.value);
+      setLoading(false);
     }
 
-    fetchDashboard();
-    const interval = setInterval(fetchDashboard, 30_000);
+    void fetchDashboard();
+    const interval = setInterval(() => void fetchDashboard(), 30_000);
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [canReadAudit]);
+  }, []);
 
-  const kpis = useMemo(() => {
-    const m = metrics ?? {
-      active_rides: 0,
-      total_rides_today: 0,
-      online_drivers: 0,
-      total_revenue_today: 0,
-      pending_verifications: 0,
-      open_incidents: 0,
-    };
-    const h = historyRef.current;
-    return {
-      active: {
-        value: m.active_rides,
-        trend: buildTrend(h.active, m.active_rides),
-        delta: deltaPercent(h.active, m.active_rides),
-      },
-      total: {
-        value: m.total_rides_today,
-        trend: buildTrend(h.total, m.total_rides_today),
-        delta: deltaPercent(h.total, m.total_rides_today),
-      },
-      online: {
-        value: m.online_drivers,
-        trend: buildTrend(h.online, m.online_drivers),
-        delta: deltaPercent(h.online, m.online_drivers),
-      },
-      revenue: {
-        value: m.total_revenue_today,
-        trend: buildTrend(h.revenue, m.total_revenue_today),
-        delta: deltaPercent(h.revenue, m.total_revenue_today),
-      },
-      pending: {
-        value: m.pending_verifications,
-        trend: buildTrend(h.pending, m.pending_verifications),
-      },
-      incidents: {
-        value: m.open_incidents,
-        trend: buildTrend(h.incidents, m.open_incidents),
-      },
-    };
-  }, [metrics]);
+  // /earnings is for admins, and the server gives nobody else the commission (00737).
+  const canSeeCommission = role !== null && canOpenPanelPath(role, '/earnings');
+  const queues = waitingQueues(metrics, role);
 
   return (
     <div className="flex flex-col gap-5 md:gap-6">
@@ -190,85 +84,90 @@ export default function DashboardPage() {
       <StuckRideBanner />
       <DashboardHero name={email} />
 
-      {/* Hero KPI + secondary KPIs */}
+      {/* Each number links to the list that explains it, with the same filter. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <KpiCard
-          className="lg:col-span-1"
           variant="hero"
           tone="primary"
           icon={Flame}
-          label="Viajes activos"
-          value={String(kpis.active.value)}
-          hint="Tiempo real · todas las provincias"
-          trend={kpis.active.trend}
-          delta={kpis.active.delta}
+          label={t('home.active_rides')}
+          value={shown(metrics?.active_rides)}
+          hint={t('home.active_rides_hint', { searching: shown(metrics?.searching_rides) })}
+          href="/live-map"
           loading={loading}
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-2">
           <KpiCard
-            tone="default"
-            icon={Activity}
-            label="Viajes hoy"
-            value={String(kpis.total.value)}
-            hint="Completados + en curso"
-            trend={kpis.total.trend}
-            delta={kpis.total.delta}
+            tone="success"
+            icon={Car}
+            label={t('home.online')}
+            value={shown(metrics?.online_with_signal)}
+            hint={t('home.online_hint')}
+            href="/drivers?connection=online"
+            loading={loading}
+          />
+          <KpiCard
+            icon={Route}
+            label={t('home.requested_today')}
+            value={shown(metrics?.total_rides_today)}
+            hint={t('home.requested_today_hint')}
+            href="/rides?day=today"
             loading={loading}
           />
           <KpiCard
             tone="success"
-            icon={Car}
-            label="Conductores en línea"
-            value={String(kpis.online.value)}
-            hint="Marcados como disponibles"
-            trend={kpis.online.trend}
-            delta={kpis.online.delta}
+            icon={CheckCircle2}
+            label={t('home.completed_today')}
+            value={shown(metrics?.completed_today)}
+            hint={t('home.of_requested_today')}
+            href="/rides?day=today&status=completed"
             loading={loading}
           />
           <KpiCard
-            tone="primary"
-            icon={Wallet}
-            label="Ingresos hoy"
-            value={formatCUP(kpis.revenue.value).replace(/CUP/i, '').trim()}
-            unit="CUP"
-            hint="Acumulado del día"
-            trend={kpis.revenue.trend}
-            delta={kpis.revenue.delta}
+            icon={Ban}
+            label={t('home.canceled_today')}
+            value={shown(metrics?.canceled_today)}
+            hint={t('home.of_requested_today')}
+            href="/rides?day=today&status=canceled"
             loading={loading}
           />
-          <KpiCard
-            tone={kpis.incidents.value > 0 ? 'danger' : 'default'}
-            icon={ShieldAlert}
-            label="Incidentes abiertos"
-            value={String(kpis.incidents.value)}
-            hint={kpis.incidents.value === 0 ? 'Todo en calma' : 'Requieren atención'}
-            trend={kpis.incidents.trend}
-            loading={loading}
-          />
+          {canSeeCommission && (
+            <KpiCard
+              className="sm:col-span-2"
+              tone="primary"
+              icon={Wallet}
+              label={t('home.commission_today')}
+              value={metrics?.commission_today == null ? '—' : formatCUP(metrics.commission_today).replace(/CUP/i, '').trim()}
+              unit="CUP"
+              hint={t('home.commission_today_hint')}
+              href="/earnings"
+              loading={loading}
+            />
+          )}
         </div>
       </div>
 
-      {/* Pulse map + secondary column */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <SectionCard
-          className="lg:col-span-2"
-          eyebrow="Pulso nacional"
-          title="Movimiento en vivo"
-          description="Cada punto es un conductor conectado. Los encendidos están en un viaje."
-          action={{ label: 'Abrir mapa', href: '/live-map' }}
-        >
-          <PulseMap
-            onlineDrivers={kpis.online.value}
-            activeRides={kpis.active.value}
-            pendingRides={metrics?.searching_rides ?? 0}
-          />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <SectionCard title={t('home.waiting_title')} description={t('home.waiting_description')}>
+          <div className="divide-y divide-line">
+            {queues.map((q) => (
+              <ActivityRow
+                key={q.id}
+                icon={q.icon}
+                tone={q.count ? q.tone : 'default'}
+                primary={t(q.labelKey)}
+                secondary={t(q.bodyKey)}
+                trailing={<span className="font-mono text-[15px] font-semibold text-ink">{loading ? '…' : shown(q.count)}</span>}
+                href={q.href}
+              />
+            ))}
+          </div>
         </SectionCard>
 
         <SectionCard
-          eyebrow="En la bandeja"
-          title="Conductores pendientes"
-          description="Verificaciones a la espera de aprobación."
-          action={{ label: 'Ver cola', href: '/drivers?status=pending_verification' }}
+          title={t('home.review_title')}
+          description={t('home.review_description')}
+          action={{ label: t('home.review_action'), href: '/drivers?status=under_review' }}
         >
           {loading ? (
             <div className="space-y-3">
@@ -282,16 +181,13 @@ export default function DashboardPage() {
                 </div>
               ))}
             </div>
-          ) : pendingDrivers.length === 0 ? (
-            <EmptyState
-              icon={UserCheck}
-              tone="success"
-              title="Sin conductores en espera"
-              body="La cola de verificación está limpia. Buen trabajo."
-            />
+          ) : toReview === null ? (
+            <p className="py-8 text-center text-[12px] text-ink-muted">{t('home.review_error')}</p>
+          ) : toReview.length === 0 ? (
+            <EmptyState icon={UserCheck} tone="success" title={t('home.review_empty_title')} body={t('home.review_empty_body')} />
           ) : (
             <div className="divide-y divide-line">
-              {pendingDrivers.map((driver) => {
+              {toReview.map((driver) => {
                 const d = driver as unknown as { users: { full_name?: string; phone?: string } };
                 return (
                   <ActivityRow
@@ -311,110 +207,78 @@ export default function DashboardPage() {
               })}
             </div>
           )}
-        </SectionCard>
-      </div>
-
-      {/* Activity feed + automated actions */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <SectionCard
-          className={canReadAudit ? 'lg:col-span-2' : 'lg:col-span-3'}
-          eyebrow="Últimos seis"
-          title="Viajes recientes"
-          description="Las solicitudes más recientes, en cualquier estado."
-          action={{ label: 'Ver todos', href: '/rides' }}
-        >
-          {loading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-3 py-2">
-                  <div className="h-9 w-9 animate-pulse rounded-xl bg-surface-sunken" />
-                  <div className="flex-1 space-y-1.5">
-                    <div className="h-3 w-56 animate-pulse rounded bg-surface-sunken" />
-                    <div className="h-2.5 w-40 animate-pulse rounded bg-surface-sunken" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : recentRides.length === 0 ? (
-            <EmptyState
-              icon={MapPin}
-              tone="default"
-              title="Cuba duerme tranquila"
-              body="Aún no hay viajes hoy. Cuando lleguen, los verás aquí en tiempo real."
-            />
-          ) : (
-            <div className="divide-y divide-line">
-              {recentRides.map((ride) => {
-                const meta = getStatusMeta('ride', ride.status);
-                return (
-                  <ActivityRow
-                    key={ride.id}
-                    icon={MapPin}
-                    tone={meta.tone}
-                    primary={
-                      <span className="flex items-center gap-1.5">
-                        <span className="truncate">{truncate(ride.pickup_address, 28)}</span>
-                        <ArrowRight className="h-3 w-3 flex-shrink-0 text-ink-subtle" />
-                        <span className="truncate text-ink-muted">{truncate(ride.dropoff_address, 28)}</span>
-                      </span>
-                    }
-                    secondary={
-                      <span className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px]">{ride.id.slice(0, 8)}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{relativeTime(ride.created_at)}</span>
-                      </span>
-                    }
-                    trailing={
-                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${toneBadge(meta.tone)}`}>
-                        {meta.label}
-                      </span>
-                    }
-                    href={`/rides/${ride.id}`}
-                  />
-                );
-              })}
-            </div>
+          {/* Apart from the queue: nobody can approve a request that was never sent. */}
+          {metrics?.unfinished_signups != null && (
+            <a
+              href="/drivers?status=pending_verification"
+              className="mt-3 block border-t border-line pt-3 text-[12px] text-ink-muted hover:text-ink"
+            >
+              {t('home.unfinished', { total: metrics.unfinished_signups })}
+            </a>
           )}
         </SectionCard>
-
-        {canReadAudit && (
-          <SectionCard
-            eyebrow="Automatismos"
-            title="Acciones del sistema"
-            description="Lo que el motor decidió sin intervención humana."
-            action={{ label: 'Auditoría', href: '/audit' }}
-          >
-            {autoActions.length === 0 ? (
-              <EmptyState
-                icon={Sparkles}
-                tone="info"
-                title="Motor en reposo"
-                body="No hay acciones automatizadas recientes. Todo se está manejando a mano."
-              />
-            ) : (
-              <div className="divide-y divide-line">
-                {autoActions.map((action) => (
-                  <ActivityRow
-                    key={action.id}
-                    icon={Bot}
-                    tone="info"
-                    primary={labelFor(t, AUDIT_ACTION_LABEL, action.action)}
-                    secondary={
-                      action.target_id ? (
-                        <span className="font-mono text-[10px]">{action.target_id.slice(0, 10)}…</span>
-                      ) : (
-                        'Sin objetivo'
-                      )
-                    }
-                    trailing={relativeTime(action.created_at)}
-                  />
-                ))}
-              </div>
-            )}
-          </SectionCard>
-        )}
       </div>
+
+      <SectionCard
+        eyebrow="Últimos seis"
+        title="Viajes recientes"
+        description="Las solicitudes más recientes, en cualquier estado."
+        action={{ label: 'Ver todos', href: '/rides' }}
+      >
+        {loading ? (
+          <div className="space-y-3">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 py-2">
+                <div className="h-9 w-9 animate-pulse rounded-xl bg-surface-sunken" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="h-3 w-56 animate-pulse rounded bg-surface-sunken" />
+                  <div className="h-2.5 w-40 animate-pulse rounded bg-surface-sunken" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : recentRides.length === 0 ? (
+          <EmptyState
+            icon={MapPin}
+            tone="default"
+            title="Cuba duerme tranquila"
+            body="Aún no hay viajes hoy. Cuando lleguen, los verás aquí en tiempo real."
+          />
+        ) : (
+          <div className="divide-y divide-line">
+            {recentRides.map((ride) => {
+              const meta = getStatusMeta('ride', ride.status);
+              return (
+                <ActivityRow
+                  key={ride.id}
+                  icon={MapPin}
+                  tone={meta.tone}
+                  primary={
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate">{truncate(ride.pickup_address, 28)}</span>
+                      <ArrowRight className="h-3 w-3 flex-shrink-0 text-ink-subtle" />
+                      <span className="truncate text-ink-muted">{truncate(ride.dropoff_address, 28)}</span>
+                    </span>
+                  }
+                  secondary={
+                    <span className="flex items-center gap-1.5">
+                      <span className="font-mono text-[10px]">{ride.id.slice(0, 8)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{relativeTime(ride.created_at)}</span>
+                    </span>
+                  }
+                  trailing={
+                    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${toneBadge(meta.tone)}`}>
+                      {meta.label}
+                    </span>
+                  }
+                  href={`/rides/${ride.id}`}
+                />
+              );
+            })}
+          </div>
+        )}
+      </SectionCard>
     </div>
   );
 }
@@ -442,7 +306,7 @@ function EmptyState({
   title,
   body,
 }: {
-  icon: typeof Gauge;
+  icon: LucideIcon;
   tone: 'default' | 'primary' | 'success' | 'warning' | 'danger' | 'info';
   title: string;
   body: string;

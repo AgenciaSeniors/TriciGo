@@ -8,7 +8,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService, walletService } from '@tricigo/api';
-import { formatTRC, equalSplitSharePct, requesterShareTrc } from '@tricigo/utils';
+import { formatCUP, equalSplitSharePct, requesterShareTrc, splitAmountTrc } from '@tricigo/utils';
 import { useRideStore } from '@/stores/ride.store';
 import { splitInviteErrorKind } from '@/stores/rideSplits';
 import { useAuthStore } from '@/stores/auth.store';
@@ -143,6 +143,9 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
       <Text variant="h4" className="mb-4">
         {t('ride.split_fare', { defaultValue: 'Dividir tarifa' })}
       </Text>
+      <Text variant="bodySmall" color="secondary" className="mb-4">
+        {t('ride.split_explanation')}
+      </Text>
 
       {/* Fare summary */}
       <Card variant="filled" padding="sm" className="mb-4">
@@ -151,15 +154,15 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
             {t('ride.estimated_fare')}
           </Text>
           <Text variant="body" color="accent" className="font-bold">
-            {formatTRC(estimatedFareTrc)}
+            {formatCUP(estimatedFareTrc)}
           </Text>
         </View>
         <View className="flex-row justify-between items-center mt-1">
           <Text variant="bodySmall" color="secondary">
-            {t('ride.split_your_share', { defaultValue: 'Tu parte' })}
+            {t('ride.split_estimated_share')}
           </Text>
           <Text variant="body" className="font-bold">
-            ~{formatTRC(myShare)}
+            {formatCUP(myShare)}
           </Text>
         </View>
       </Card>
@@ -175,7 +178,10 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
                 {split.accepted_at
                   ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
                   : t('ride.split_pending', { defaultValue: 'Pendiente' })
-                } — {split.share_pct}%
+                }
+              </Text>
+              <Text variant="bodySmall">
+                ~{formatCUP(splitAmountTrc(estimatedFareTrc, split.share_pct))}
               </Text>
             </View>
           </View>
@@ -202,13 +208,16 @@ export function FareSplitSheet({ visible, onClose, rideId, estimatedFareTrc }: F
               keyboardType="phone-pad"
             />
           </View>
-          <Button
-            title={t('ride.split_invite', { defaultValue: 'Invitar' })}
-            size="md"
-            onPress={handleInvite}
-            loading={loading}
-            disabled={!phone.trim()}
-          />
+          <View className="max-w-[45%]">
+            <Button
+              title={t('ride.split_invite', { defaultValue: 'Invitar' })}
+              size="md"
+              onPress={handleInvite}
+              loading={loading}
+              disabled={!phone.trim()}
+              disabledReason={phone.trim() ? '' : t('ride.split_phone_missing')}
+            />
+          </View>
         </View>
       </View>
 

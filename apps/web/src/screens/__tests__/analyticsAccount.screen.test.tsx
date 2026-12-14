@@ -19,7 +19,7 @@ import {
 interface Session { user: { id: string; email?: string } | null; isLoading: boolean }
 const auth = vi.hoisted(() => ({ session: { user: null, isLoading: true } as Session }));
 vi.mock('@/app/providers', () => ({ useAuth: () => auth.session }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/', useSearchParams: () => new URLSearchParams() }));
 vi.mock('next/link', () => ({ default: () => null }));
 
 import { CookieConsent } from '@/components/CookieConsent';

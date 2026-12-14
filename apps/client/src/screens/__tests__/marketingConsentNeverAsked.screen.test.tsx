@@ -5,9 +5,9 @@
 // module with the "already answered" case in permissionsConsent.screen.test.tsx.
 // ============================================================
 
-import { beforeEach, describe, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
@@ -39,5 +39,7 @@ describe('marketing question', () => {
     await AsyncStorage.setItem('@tricigo/notification_prompt_last_shown', String(Date.now() - 60 * 60 * 1000));
     await renderScreen(MarketingConsentSheet);
     await waitFor(() => getByText(tr('profile.marketing_prompt_title')), 10000);
+    expect(screenText()).toContain('Promociones, descuentos y novedades de TriciGo por correo.');
+    expect(screenText()).not.toContain('WhatsApp');
   }, 15000);
 });

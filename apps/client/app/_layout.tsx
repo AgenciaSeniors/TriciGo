@@ -29,10 +29,11 @@ import { ErrorBoundary } from '@tricigo/ui/ErrorBoundary';
 import { DemoBanner } from '@/components/DemoBanner';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
 import { colors } from '@tricigo/theme';
-import { getSupabaseClient, installServerClock } from '@tricigo/api';
+import { getSupabaseClient } from '@tricigo/api';
 import { initSentry, Sentry } from '@/lib/sentry';
 import { ensureMapboxToken } from '@/lib/mapbox';
 import Toast from 'react-native-toast-message';
+import { brandToastConfig } from '@tricigo/ui/BrandToast';
 import { registerSoundAssets, setupRuntimeLogging } from '@tricigo/utils';
 import { useDynamicOfflineMap } from '@/hooks/useDynamicOfflineMap';
 import { useOfflineSync } from '@/hooks/useOfflineSync';
@@ -48,11 +49,6 @@ try { setupRuntimeLogging(); } catch { /* setup failed — non-fatal */ }
 
 // Initialize Sentry as early as possible (safe for web)
 try { initSentry(); } catch { /* Sentry init failed — non-fatal */ }
-
-// The times the app works out from "now" ("Llegas ~1:28 a. m.", "hace 5 min")
-// read the server's clock: a phone set by hand an hour forward on 2026-11-01
-// reads UTC an hour ahead (QA R9-04). See installServerClock in @tricigo/api.
-installServerClock();
 
 // DEBUG-only global error handler — shows an Alert with crash details to aid
 // local debugging. Gated to __DEV__ so production users never see a raw
@@ -305,7 +301,9 @@ function RootLayoutInner() {
   return (
     <ErrorBoundary onError={(error) => {
         Sentry.captureException(error);
-        if (Platform.OS !== 'web') {
+        // Developers only, like the global handler above: the boundary already
+        // shows people its own screen, in their language.
+        if (__DEV__ && Platform.OS !== 'web') {
           Alert.alert('App Error', `${error?.name}: ${error?.message}\n\n${error?.stack?.substring(0, 300)}`);
         }
       }}>
@@ -317,7 +315,7 @@ function RootLayoutInner() {
         {/* DemoBanner only renders when EXPO_PUBLIC_DEMO_MODE=true.
             Otherwise it returns null — zero overhead in prod builds. */}
         <DemoBanner />
-        <Toast />
+        <Toast config={brandToastConfig} />
       </AppProviders>
       {/* BUG-289 — animated splash overlay (orange gradient, white pin
           + wordmark, dot loader, "Cuba" tagline). Sits above everything

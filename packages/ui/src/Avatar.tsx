@@ -2,7 +2,10 @@ import React from 'react';
 import { View, Pressable, ActivityIndicator } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import { getInitials } from '@tricigo/utils';
+import { colors } from '@tricigo/theme';
 import { Text } from './Text';
+import { useTranslation } from '@tricigo/i18n';
 
 const AVATAR_BLURHASH = 'LKO2?U%2Tw=w]~RBVZRi};RPxuwH';
 
@@ -19,34 +22,30 @@ export interface AvatarProps {
   showEditBadge?: boolean;
   /** Show loading spinner overlay */
   loading?: boolean;
+  /**
+   * Hide it from screen readers, for a card that already shows the name
+   * next to it (otherwise the name is read twice).
+   */
+  decorative?: boolean;
 }
 
-/** Get initials from a name (max 2 chars) */
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase();
-}
+/** Background behind the initials: the brand orange, the same for everyone. */
+export const AVATAR_INITIALS_BACKGROUND = colors.brand.orange;
 
-/** Deterministic color from name string */
-function getColorFromName(name: string): string {
-  const colors = [
-    '#f97316', // orange
-    '#3b82f6', // blue
-    '#10b981', // emerald
-    '#8b5cf6', // violet
-    '#ec4899', // pink
-    '#14b8a6', // teal
-    '#f59e0b', // amber
-    '#6366f1', // indigo
-  ];
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return colors[Math.abs(hash) % colors.length]!;
+/**
+ * White on the brand orange is 3.33:1, which WCAG AA accepts only for large
+ * text: 18.66 px and up in bold. Smaller initials (avatars under ~49 px) use
+ * the brand black, 5.68:1 on the orange.
+ */
+const LARGE_BOLD_TEXT_PX = 18.66;
+
+/** Font size and colour of the initials in an avatar of `size` px. */
+export function avatarInitialsStyle(size: number): { fontSize: number; color: string } {
+  const fontSize = Math.round(size * 0.38);
+  return {
+    fontSize,
+    color: fontSize >= LARGE_BOLD_TEXT_PX ? colors.brand.white : colors.brand.black,
+  };
 }
 
 export function Avatar({
@@ -56,82 +55,71 @@ export function Avatar({
   onPress,
   showEditBadge = false,
   loading = false,
+  decorative = false,
 }: AvatarProps) {
+  const { t } = useTranslation('common');
+  const label = name
+    ? t('ui.avatar.label_named', { defaultValue: 'Avatar de {{name}}', name })
+    : t('ui.avatar.label', { defaultValue: 'Avatar del usuario' });
   const badgeSize = Math.max(20, Math.round(size * 0.35));
-  const fontSize = Math.round(size * 0.38);
+  // One rule for initials across the apps: the first letter of the first two
+  // names ("María Pérez" → "MP", "María" → "M").
+  const initials = name ? getInitials(name.trim().replace(/\s+/g, ' ')) : '';
 
   const content = (
-    <View
-      className="rounded-full overflow-hidden items-center justify-center"
-      style={{
-        width: size,
-        height: size,
-        backgroundColor: uri ? '#e5e7eb' : name ? getColorFromName(name) : '#e5e7eb',
-      }}
-    >
-      {uri ? (
-        <Image
-          source={{ uri }}
-          placeholder={{ blurhash: AVATAR_BLURHASH }}
-          transition={200}
-          style={{ width: size, height: size }}
-          contentFit="cover"
-        />
-      ) : name ? (
-        <Text
-          variant="label"
-          style={{ fontSize, color: '#ffffff', fontWeight: '600' }}
-          // Initials are a decorative glyph in a fixed-size circle that can't
-          // grow — like an icon, they must not scale with the OS text-size
-          // setting, or at large accessibility scales the glyph outgrows the
-          // circle (and its injected line box) and clips on iOS.
-          allowFontScaling={false}
-        >
-          {getInitials(name)}
-        </Text>
-      ) : (
-        <Ionicons name="person-circle" size={size} color="#9ca3af" />
-      )}
+    <>
+      <View
+        className="items-center justify-center"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          overflow: 'hidden',
+          backgroundColor: uri || !initials ? '#e5e7eb' : AVATAR_INITIALS_BACKGROUND,
+        }}
+      >
+        {uri ? (
+          <Image
+            source={{ uri }}
+            placeholder={{ blurhash: AVATAR_BLURHASH }}
+            transition={200}
+            style={{ width: size, height: size }}
+            contentFit="cover"
+          />
+        ) : initials ? (
+          <Text
+            variant="label"
+            style={{ ...avatarInitialsStyle(size), fontWeight: '700' }}
+            // Initials are a decorative glyph in a fixed-size circle that can't
+            // grow — like an icon, they must not scale with the OS text-size
+            // setting, or at large accessibility scales the glyph outgrows the
+            // circle (and its injected line box) and clips on iOS.
+            allowFontScaling={false}
+          >
+            {initials}
+          </Text>
+        ) : (
+          <Ionicons name="person-circle" size={size} color="#9ca3af" />
+        )}
 
-      {/* Loading overlay */}
-      {loading && (
-        <View
-          className="absolute inset-0 items-center justify-center rounded-full"
-          style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
-        >
-          <ActivityIndicator color="#ffffff" size="small" />
-        </View>
-      )}
-    </View>
-  );
-
-  return (
-    <View style={{ width: size, height: size }}>
-      {onPress ? (
-        <Pressable
-          onPress={onPress}
-          disabled={loading}
-          accessibilityRole="imagebutton"
-          accessibilityLabel={name ? `${name} avatar` : 'User avatar'}
-          accessibilityState={{ disabled: loading }}
-          accessibilityHint={showEditBadge ? 'Change profile photo' : undefined}
-        >
-          {content}
-        </Pressable>
-      ) : (
-        <View
-          accessibilityRole="image"
-          accessibilityLabel={name ? `${name} avatar` : 'User avatar'}
-        >
-          {content}
-        </View>
-      )}
+        {/* Loading overlay */}
+        {loading && (
+          <View
+            className="absolute inset-0 items-center justify-center rounded-full"
+            style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
+          >
+            <ActivityIndicator color="#ffffff" size="small" />
+          </View>
+        )}
+      </View>
 
       {/* Edit badge */}
       {showEditBadge && (
         <View
-          className="absolute items-center justify-center rounded-full bg-white"
+          pointerEvents="none"
+          className="items-center justify-center rounded-full bg-white"
           style={{
+            position: 'absolute',
             width: badgeSize,
             height: badgeSize,
             bottom: 0,
@@ -144,6 +132,34 @@ export function Avatar({
           }}
         >
           <Ionicons name="camera" size={Math.round(badgeSize * 0.6)} color="#374151" />
+        </View>
+      )}
+    </>
+  );
+
+  return (
+    <View style={{ width: size, height: size }}>
+      {onPress ? (
+        <Pressable
+          onPress={onPress}
+          disabled={loading}
+          accessibilityRole="imagebutton"
+          accessibilityLabel={label}
+          accessibilityState={{ disabled: loading }}
+          accessibilityHint={showEditBadge ? t('a11y.change_profile_photo', { defaultValue: 'Cambiar foto de perfil' }) : undefined}
+        >
+          {content}
+        </Pressable>
+      ) : decorative ? (
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {content}
+        </View>
+      ) : (
+        <View
+          accessibilityRole="image"
+          accessibilityLabel={label}
+        >
+          {content}
         </View>
       )}
     </View>

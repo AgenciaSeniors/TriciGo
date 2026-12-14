@@ -1,15 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
-import { notFound } from 'next/navigation';
 import { getPublishedPostListServer } from '@/lib/blog-server';
-import { blogPageHref, blogPageSlice, parseBlogPage } from '@/lib/blogPagination';
+import { blogPageHref, blogPageSlice, parseBlogPage, searchBlogPosts } from '@/lib/blogPagination';
+import { readBlogView, type BlogIndexView } from '@/lib/blogView';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
 // Server-rendered so crawlers get the full post list (titles, excerpts, links)
-// in the initial HTML. ISR: revalidated hourly, matching the /blog Cache-Control
-// in next.config.ts. Spanish is the canonical locale (<html lang="es">).
-export const revalidate = 3600;
+// in the initial HTML. Rendered on every visit (it reads ?q= and ?page=); the
+// browser keeps it for an hour, by the /blog Cache-Control in next.config.ts.
+// Spanish is the canonical locale (<html lang="es">).
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('es-CU', {
@@ -43,6 +43,11 @@ export async function generateMetadata({
   };
 }
 
+async function firstPage(query: string): Promise<BlogIndexView> {
+  const all = await getPublishedPostListServer().catch(() => []);
+  return blogPageSlice(searchBlogPosts(all, query), 1)!;
+}
+
 export default async function BlogPage({
   searchParams,
 }: {
@@ -50,16 +55,11 @@ export default async function BlogPage({
 }) {
   const { q, page } = await searchParams;
   const query = (q ?? '').trim();
-  const pageNumber = parseBlogPage(page);
-  if (pageNumber === null) notFound();
-  const all = await getPublishedPostListServer();
-  const matches = query
-    ? all.filter((p) =>
-        `${p.title_es ?? ''} ${p.excerpt_es ?? ''}`.toLowerCase().includes(query.toLowerCase()),
-      )
-    : all;
-  const slice = blogPageSlice(matches, pageNumber);
-  if (!slice) notFound();
+  // Page 1 always exists: when its read fails it shows without the list. The
+  // others may not, so src/middleware.ts reads them. One that is missing does
+  // not get here, and one that could not be read is an error (TG-16).
+  const slice =
+    parseBlogPage(page) === 1 ? await firstPage(query) : await readBlogView<BlogIndexView>();
   const posts = slice.items;
 
   return (

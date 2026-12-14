@@ -138,6 +138,10 @@ export function AddFleetDriverForm({
   };
 
   const errorTexts = fleetMemberErrorTexts(errors, t);
+  const addDisabledReason = [
+    !form.name.trim() && t('fleet.add_driver_name_required'),
+    !form.phone.trim() && t('fleet.add_driver_phone_required'),
+  ].filter(Boolean).join(' ');
 
   return (
     <Screen
@@ -229,7 +233,8 @@ export function AddFleetDriverForm({
               size="lg"
               fullWidth
               loading={submitting}
-              disabled={submitting}
+              disabled={!!addDisabledReason}
+              disabledReason={addDisabledReason}
               onPress={handleAdd}
             />
           </View>

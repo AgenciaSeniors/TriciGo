@@ -136,7 +136,7 @@ export function MenuRow({
         <Ionicons
           name="chevron-forward"
           size={18}
-          color={isDark ? colors.neutral[600] : colors.neutral[400]}
+          color={colors.neutral[600]}
         />
       )}
     </Pressable>

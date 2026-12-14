@@ -34,7 +34,8 @@ export default function ChatPage() {
 
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [driverName, setDriverName] = useState('Conductor');
+  // The driver's first name; until it loads, the header says "Conductor".
+  const [driverName, setDriverName] = useState<string | null>(null);
   const [driverSubtitle, setDriverSubtitle] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -158,16 +159,24 @@ export default function ChatPage() {
     }
   }
 
-  const QUICK_REPLY_DEFAULTS: Record<string, string> = {
+  // The message a quick reply sends: the Cuban driver reads it, so it stays in
+  // Spanish whatever the page's language. The chip shows it translated.
+  const QUICK_REPLY_MESSAGES: Record<string, string> = {
     five_more_min: '5 minutos más',
     on_my_way: 'Voy en camino',
     wait_please: 'Espérame por favor',
     thank_you: '¡Gracias!',
   };
+  const QUICK_REPLY_LABELS: Record<string, string> = {
+    five_more_min: t('web:chat.quick_five_more_min', { defaultValue: '5 minutos más' }),
+    on_my_way: t('web:chat.quick_on_my_way', { defaultValue: 'Voy en camino' }),
+    wait_please: t('web:chat.quick_wait_please', { defaultValue: 'Espérame por favor' }),
+    thank_you: t('web:chat.quick_thank_you', { defaultValue: '¡Gracias!' }),
+  };
 
   async function sendQuick(key: string) {
     if (!userId || !rideId || sending) return;
-    const body = t('chat.quick_' + key, { defaultValue: QUICK_REPLY_DEFAULTS[key] ?? key });
+    const body = QUICK_REPLY_MESSAGES[key] ?? key;
     setSending(true);
     try {
       await sendMessage(body);
@@ -184,7 +193,7 @@ export default function ChatPage() {
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
             Trici<span style={{ color: 'var(--primary)' }}>Go</span>
           </div>
-          <p style={{ fontSize: '0.875rem' }}>Cargando...</p>
+          <p style={{ fontSize: '0.875rem' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
         </div>
       </div>
     );
@@ -206,7 +215,7 @@ export default function ChatPage() {
           </svg>
         </Link>
         <div>
-          <h1 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>{driverName}</h1>
+          <h1 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>{driverName ?? t('web:track.driver', { defaultValue: 'Conductor' })}</h1>
           <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>
             {/* Presence replaces the static subtitle only while the driver
                 actually has this chat open — and says exactly that, not the
@@ -353,7 +362,7 @@ export default function ChatPage() {
                 color: 'var(--text-secondary)', fontSize: '0.8rem', cursor: sending ? 'not-allowed' : 'pointer', flexShrink: 0,
               }}
             >
-              {t('chat.quick_' + qr.key, { defaultValue: QUICK_REPLY_DEFAULTS[qr.key] ?? qr.key })}
+              {QUICK_REPLY_LABELS[qr.key] ?? qr.key}
             </button>
           ))}
         </div>

@@ -238,6 +238,16 @@ const sos = (body: Row = {}, auth = 'Bearer user.jwt.test') =>
     ),
   );
 describe('broadcast-emergency handler', () => {
+  it('skips personal contacts and the daily SMS quota for the requester of a guest ride', async () => {
+    db.rows.rides[0].requester_rides_along = false;
+    const response = await sos();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, contacts_notified: 0 });
+    expect(db.queries.some(({ table }) => table === 'trusted_contacts')).toBe(false);
+    expect(limiter.rateLimit).not.toHaveBeenCalledWith(`broadcast-emergency:day:${USER}`, 10, 86_400_000);
+    expect(sent).toEqual([]);
+  });
+
   it('requires a session', async () => {
     await error(await sos({}, ''), 401, 'Authorization required');
     expect(sent).toEqual([]);
@@ -317,6 +327,22 @@ describe('broadcast-emergency handler', () => {
     expect(await response.json()).toMatchObject({ contacts_notified: 2, contacts_total: 2 });
     expect(sent.map((s) => s.body.phone).sort()).toEqual(['+5355550101', '+5355550104']);
   });
+  it.each([
+    ['without a position', { latitude: undefined, longitude: undefined }],
+    ['with null', { latitude: null, longitude: null }],
+    ['with 0,0 (an app that fell back to `?? 0`)', { latitude: 0, longitude: 0 }],
+    ['with a position out of range', { latitude: 123, longitude: -82.3 }],
+  ])('sends the SOS %s, saying the position is not known', async (_label, position) => {
+    db.rows.rides[0].customer_id = 'stranger';
+    db.rows.driver_profiles[0].user_id = USER;
+    const response = await sos(position as Row);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, contacts_notified: 1 });
+    expect(sent.map((s) => s.body.body)).toEqual([
+      'EMERGENCIA: Ana M. envió un SOS desde TriciGo. Ubicación: no disponible. Ride: 00000000.',
+    ]);
+  });
+
   it('includes the ride reference for its driver without passenger-only driver data', async () => {
     db.rows.rides[0].customer_id = 'stranger';
     db.rows.driver_profiles[0].user_id = USER;

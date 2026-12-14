@@ -9,6 +9,7 @@ import {
   type ImageSourcePropType,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useTranslation } from '@tricigo/i18n';
 
 /**
  * BUG-289 — animated splash overlay (Anchor + Pulse design).
@@ -73,6 +74,7 @@ export function AnimatedSplash({
   pinSource,
   wordmarkSource,
 }: AnimatedSplashProps) {
+  const { t } = useTranslation('common');
   const palette = PALETTE[variant];
 
   // Top-level fade for the entire overlay (in / out).
@@ -192,8 +194,8 @@ export function AnimatedSplash({
       setShouldRender(true);
       return;
     }
-    const t = setTimeout(() => setShouldRender(false), 300);
-    return () => clearTimeout(t);
+    const hideTimer = setTimeout(() => setShouldRender(false), 300);
+    return () => clearTimeout(hideTimer);
   }, [visible]);
 
   if (!shouldRender) return null;
@@ -203,7 +205,7 @@ export function AnimatedSplash({
       pointerEvents={visible ? 'auto' : 'none'}
       style={[StyleSheet.absoluteFillObject, { opacity: overlayOpacity, zIndex: 10000 }]}
       accessibilityRole="none"
-      accessibilityLabel="TriciGo cargando"
+      accessibilityLabel={t('splash.loading_a11y', { defaultValue: 'TriciGo cargando' })}
     >
       <LinearGradient
         colors={[palette.bgFrom, palette.bgTo]}

@@ -48,7 +48,7 @@ describe('copy', () => {
     Constants.expoConfig!.version = '9.8.7';
     try {
       await renderScreen(SupportScreen);
-      expect(screenText()).toContain('TriciGo v9.8.7');
+      expect(screenText()).toContain('Versión 9.8.7');
       expect(screenText()).not.toContain('v1.0.0');
     } finally {
       Constants.expoConfig!.version = before;

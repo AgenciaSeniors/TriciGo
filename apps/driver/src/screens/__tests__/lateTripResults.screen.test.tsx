@@ -457,6 +457,33 @@ describe('no late result touches what replaced its trip', () => {
       driverId: ACCOUNT_B.driver, vehiclePlate: 'QA-B',
     }));
   });
+
+  // 00713 puts the vehicle on the ride. The one at hand can be older: a choice that landed after the
+  // app gave up on it, or one made on another phone (cross-review of TG-6).
+  it.each([
+    ['the one the app has', 'v-a', 'QA-A'],
+    ['another one: it goes without the vehicle, never with the wrong one', 'v-other', null],
+  ])('the accept announces only the vehicle the server put on the ride (%s)', async (_case, rideVehicle, plate) => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/vehicles', (req) => restRowsResponse(req, [
+      { id: 'v-a', driver_id: ACCOUNT_A.driver, type: 'triciclo', plate_number: 'QA-A', make: 'A', model: 'A', color: 'azul', is_active: true },
+    ]));
+    useLocationStore.setState({ latitude: 23.13, longitude: -82.36 });
+    await renderScreen(TripWithPoll);
+    for (let i = 0; i < 4; i++) await flush();
+
+    vi.mocked(presenceService.broadcastDriverAccepted).mockClear();
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', () => json({ success: true }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      ride({ driver_id: ACCOUNT_A.driver, version: 30, vehicle_id: rideVehicle } as Partial<Ride>),
+    ]));
+    await press(getButton(ACCEPT));
+    for (let i = 0; i < 6; i++) await flush();
+
+    expect(presenceService.broadcastDriverAccepted).toHaveBeenCalledWith(RIDE_A, expect.objectContaining({
+      driverId: ACCOUNT_A.driver, vehiclePlate: plate, vehicleMake: plate && 'A',
+    }));
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -614,6 +641,37 @@ describe('the trip changes between two waits of the same action', () => {
     await bringB();
     await act(async () => { onChange(ride({ status: 'driver_en_route', version: 50 } as Partial<Ride>)); });
     expect(useDriverRideStore.getState().activeTrip).toMatchObject(B_UNTOUCHED);
+  });
+
+  it('announces a successful cancellation without an offer pause', async () => {
+    const cancel = hold(CANCEL_RPC);
+    useDriverRideStore.getState().setActiveTrip(ride());
+    await renderScreen(Trip);
+    await press(getButton(CANCEL));
+    expect(Toast.show).not.toHaveBeenCalled();
+    await cancel.answer(() => json({ success: true, driver_cancellation: {
+      kind: 'exempt_reason', counted: false, pause_minutes: 0, pause_until: null,
+    } }));
+    expect(cancelOutcome).toBe('cancelled');
+    expect(useDriverRideStore.getState().activeTrip).toBeNull();
+    expect(Toast.show).toHaveBeenLastCalledWith(expect.objectContaining({ text1: 'Cancelaste el viaje' }));
+    expect(useOfferPauseStore.getState().pausedUntil).toBeNull();
+  });
+
+  it('keeps the offer pause in the cancellation notice', async () => {
+    const until = new Date(Date.now() + 15 * 60_000).toISOString();
+    const cancel = hold(CANCEL_RPC);
+    useDriverRideStore.getState().setActiveTrip(ride());
+    await renderScreen(Trip);
+    await press(getButton(CANCEL));
+    await cancel.answer(() => json({ success: true, driver_cancellation: {
+      kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: until,
+    } }));
+    expect(cancelOutcome).toBe('cancelled');
+    expect(useOfferPauseStore.getState().pausedUntil).toBe(until);
+    expect(Toast.show).toHaveBeenLastCalledWith(expect.objectContaining({
+      text1: 'Cancelaste el viaje', text2: expect.stringContaining('No recibirás ofertas hasta las'), visibilityTime: 6000,
+    }));
   });
 
   it('the pause of a late cancellation is the driver\'s: it is kept with another ride on screen, never for another account', async () => {

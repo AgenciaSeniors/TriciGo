@@ -248,6 +248,10 @@ describe('helper inheritance', () => {
 });
 
 describe('the real map', () => {
+  test('R2 driver recharge credit conversion is money on its own', () => {
+    assert.deepEqual(ids(['apps/driver/src/lib/rechargeCredit.ts']), ['money']);
+  });
+
   test('wallet code is money', () => {
     assert.deepEqual(ids(['packages/api/src/services/wallet.service.ts']), ['money']);
   });
@@ -460,6 +464,7 @@ describe('CLI', () => {
     assert.ok(areasOf('apps/web/src/app/profile/corporate/page.tsx\n').includes('money'));
     // A driver screen that calls driverService (profile/pricing.tsx was removed in TG-93).
     assert.ok(areasOf('apps/driver/app/profile/settings.tsx\n').includes('money'));
+    assert.ok(areasOf('apps/driver/app/profile/edit-vehicle.tsx\n').includes('money'));
   });
 
   test('review checklists and AGENTS.md are access', () => {

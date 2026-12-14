@@ -106,6 +106,10 @@ export interface HomeBottomSheetProps {
   /** "HH:mm" when the pause of offers after cancelling a ride ends (00726), or null. */
   offerPauseTime?: string | null;
 
+  // ── The vehicle he works with (00745) ──
+  /** "Moto · P481516" ("Sin chapa" without a plate); null while unknown or with none chosen. */
+  workVehicleLabel?: string | null;
+
   // ── Callbacks ──
   onToggleOnline: () => void;
   onToggleBreak: () => void;
@@ -126,6 +130,8 @@ export interface HomeBottomSheetProps {
   onResendEmailLink?: () => void;
   /** "Ahora no": hide the e-mail banner for a while (persisted by the parent). */
   onDismissEmailNotice?: () => void;
+  /** Open "Mis vehículos" to choose another vehicle (offered only while offline). */
+  onChangeVehicle?: () => void;
 
   // ── Animations ──
   ctaScaleAnim: Animated.Value;
@@ -269,6 +275,8 @@ function SheetContent({
   whatsappGroupUrl,
   emailNotice,
   systemDropTime,
+  workVehicleLabel,
+  onChangeVehicle,
   offerPauseTime,
   onToggleOnline,
   onToggleBreak,
@@ -331,7 +339,26 @@ function SheetContent({
   // ── Banners ──────────────────────────────────────────────────
   const banners = (
     <>
-      {/* First on purpose: with notifications off, no ride offer can reach
+      {/* First: while offline this is the reason "Conectarme", right above, is off. */}
+      {isIneligible && (
+        <Banner
+          variant="danger"
+          icon="warning-outline"
+          message={t('home.ineligible_banner')}
+          // The message tells the driver to recharge; until now it gave them
+          // no way to get there, on the one screen where they are blocked
+          // from working. The eligibility check refetches on focus, so
+          // returning from the Wallet clears the banner on its own.
+          //
+          // `home.ineligible_recharge` already existed — written and
+          // translated into es/en/pt, and referenced by nothing. The label
+          // for this button was authored; the button was never built.
+          actionLabel={t('home.ineligible_recharge')}
+          onActionPress={() => router.push('/(tabs)/wallet')}
+          palette={palette}
+        />
+      )}
+      {/* Next on purpose: with notifications off, no ride offer can reach
           this driver at all, so every other banner is secondary. Shown while
           offline too — it is the thing to fix BEFORE starting a shift. */}
       {notificationsBlocked && (
@@ -376,7 +403,7 @@ function SheetContent({
       )}
       {/* The system took the driver offline because his location stopped arriving
           (usually the phone stopped the app, sometimes the network). The
-          "Conectarme" button right below is the way back, so no action here. */}
+          "Conectarme" button at the top is the way back, so no action here. */}
       {!isOnline && !!systemDropTime && (
         <Banner
           variant="warning"
@@ -409,24 +436,6 @@ function SheetContent({
           palette={palette}
         />
       )}
-      {isIneligible && (
-        <Banner
-          variant="danger"
-          icon="warning-outline"
-          message={t('home.ineligible_banner')}
-          // The message tells the driver to recharge; until now it gave them
-          // no way to get there, on the one screen where they are blocked
-          // from working. The eligibility check refetches on focus, so
-          // returning from the Wallet clears the banner on its own.
-          //
-          // `home.ineligible_recharge` already existed — written and
-          // translated into es/en/pt, and referenced by nothing. The label
-          // for this button was authored; the button was never built.
-          actionLabel={t('home.ineligible_recharge')}
-          onActionPress={() => router.push('/(tabs)/wallet')}
-          palette={palette}
-        />
-      )}
       {(needsSelfieCheck || isSelfieProcessing) && (
         <Banner
           variant="warning"
@@ -448,12 +457,12 @@ function SheetContent({
           icon="navigate"
           message={t('home.high_demand_zone', {
             seconds: navCountdown,
-            defaultValue: 'Navegando a zona en {{seconds}}s',
+            defaultValue: 'Navegando a zona con alta demanda en {{seconds}}s',
           })}
           subtitle={t('home.active_zone_nearby', {
             distance: nearestHotZone.distance,
           })}
-          actionLabel={t('home.stay_here', { defaultValue: 'Quedar' })}
+          actionLabel={t('home.stay_here', { defaultValue: 'Quedarme aquí' })}
           onActionPress={onCancelAutoNav}
           palette={palette}
         />
@@ -540,15 +549,12 @@ function SheetContent({
   // ── State 1: OFFLINE ──────────────────────────────────────────
   if (!isOnline) {
     const tod = getTimeOfDayKey();
-    const greetingKey = `home.greeting_${tod}`;
-    const greetingDefault =
-      tod === 'morning' ? 'Buen día' :
-      tod === 'afternoon' ? 'Buenas tardes' :
-      'Buenas noches';
+    const greeting =
+      tod === 'morning' ? t('home.greeting_morning', { defaultValue: 'Buen día' }) :
+      tod === 'afternoon' ? t('home.greeting_afternoon', { defaultValue: 'Buenas tardes' }) :
+      t('home.greeting_evening', { defaultValue: 'Buenas noches' });
     const firstName = userName ? (userName.split(' ')[0] ?? userName) : null;
-    const greetingFull = firstName
-      ? `${t(greetingKey, { defaultValue: greetingDefault })}, ${firstName}`
-      : t(greetingKey, { defaultValue: greetingDefault });
+    const greetingFull = firstName ? `${greeting}, ${firstName}` : greeting;
 
     return (
       <View style={styles.sheetContent}>
@@ -565,9 +571,10 @@ function SheetContent({
           {greetingFull}
         </RNText>
 
-        {banners}
-
-        {/* Primary CTA — Cuban gradient + glow */}
+        {/* Primary CTA — Cuban gradient + glow. Above the banners, never under them: the sheet
+            opens at 45 % and three notices (notifications off, "Te desconectamos a las…", the
+            WhatsApp group) pushed it out of sight (TG-96). However many notices there are, the
+            button stays where the sheet opens, and the notices follow it. */}
         <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
           <Pressable
             onPressIn={onCtaPressIn}
@@ -606,12 +613,18 @@ function SheetContent({
                 }}
               >
                 {toggling
-                  ? t('home.connecting', { defaultValue: 'Conectando…' })
+                  ? t('home.connecting', { defaultValue: 'Conectando...' })
                   : t('home.go_online', { defaultValue: 'Conectarme' })}
               </RNText>
             </LinearGradient>
           </Pressable>
         </Animated.View>
+
+        {!!workVehicleLabel && (
+          <WorkVehicleLine label={workVehicleLabel} onChange={onChangeVehicle} t={t} palette={palette} />
+        )}
+
+        <View style={{ marginTop: 16 }}>{banners}</View>
 
         {/* Yesterday recap */}
         {yesterdayEarnings && yesterdayEarnings.amount > 0 && (
@@ -653,6 +666,8 @@ function SheetContent({
         }
         palette={palette}
       />
+      {/* Online: the vehicle without "Cambiar" (it changes only offline). */}
+      {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} t={t} palette={palette} />}
 
       {/* Hero earnings card — Cuban gradient + orange glow corner */}
       <View
@@ -685,7 +700,7 @@ function SheetContent({
               marginBottom: 6,
             }}
           >
-            {t('home.earnings_today_label', { defaultValue: 'Hoy' })}
+            {t('home.earnings_today_label', { defaultValue: 'HOY' })}
           </RNText>
           <RNText
             style={{
@@ -836,7 +851,7 @@ function SheetContent({
                   marginBottom: 4,
                 }}
               >
-                {t('home.suggestion_label', { defaultValue: 'Sugerencia' })}
+                {t('home.suggestion_label', { defaultValue: 'SUGERENCIA' })}
               </RNText>
               <RNText
                 style={{
@@ -925,7 +940,7 @@ function SheetContent({
                 }}
               >
                 {toggling
-                  ? t('home.disconnecting', { defaultValue: 'Desconectando…' })
+                  ? t('home.disconnecting', { defaultValue: 'Desconectando...' })
                   : t('home.disconnect', { defaultValue: 'Desconectar' })}
               </RNText>
             </Pressable>
@@ -937,6 +952,45 @@ function SheetContent({
 }
 
 // ─── Subcomponents ─────────────────────────────────────────────────────────────
+
+/** 00745: "Trabajas con: Moto · P481516", and "Cambiar" while offline. */
+function WorkVehicleLine({
+  label,
+  onChange,
+  t,
+  palette,
+}: {
+  label: string;
+  onChange?: () => void;
+  t: SheetContentProps['t'];
+  palette: Palette;
+}) {
+  return (
+    <View
+      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 12, marginBottom: 4 }}
+    >
+      <Ionicons name="car-outline" size={15} color={palette.ink.secondary} />
+      <RNText
+        numberOfLines={1}
+        style={{ flexShrink: 1, fontSize: 13, color: palette.ink.secondary, marginLeft: 6 }}
+      >
+        {t('home.working_with', { defaultValue: 'Trabajas con: {{vehicle}}', vehicle: label })}
+      </RNText>
+      {onChange ? (
+        <Pressable
+          onPress={() => { triggerHaptic('light'); onChange(); }}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.change_vehicle_a11y', { defaultValue: 'Cambiar el vehículo con el que trabajas' })}
+        >
+          <RNText style={{ fontSize: 13, fontWeight: '700', color: colors.brand.orange, marginLeft: 10 }}>
+            {t('home.change_vehicle', { defaultValue: 'Cambiar' })}
+          </RNText>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
 
 interface BannerProps {
   variant: 'danger' | 'warning' | 'info';
@@ -964,6 +1018,7 @@ function Banner({
   dismissLabel,
   palette,
 }: BannerProps) {
+  const { t } = useTranslation('driver');
   const accent =
     variant === 'danger' ? STATE_DANGER :
     variant === 'warning' ? STATE_WARNING :
@@ -1022,7 +1077,7 @@ function Banner({
           onPress={onDismiss}
           hitSlop={14}
           accessibilityRole="button"
-          accessibilityLabel={dismissLabel ?? 'Cerrar'}
+          accessibilityLabel={dismissLabel ?? t('close', { ns: 'common', defaultValue: 'Cerrar' })}
           style={{ marginTop: 1 }}
         >
           <Ionicons name="close" size={16} color={palette.ink.secondary} />

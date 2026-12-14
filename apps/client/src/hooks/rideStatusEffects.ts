@@ -16,6 +16,7 @@ import { scheduleLocalNotification } from '@/services/push.service';
 import { useRideStore } from '@/stores/ride.store';
 import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
 import type { Ride } from '@tricigo/types';
+import type { RideWithRedispatch } from '@tricigo/api/services/ride';
 
 
 /**
@@ -25,9 +26,22 @@ import type { Ride } from '@tricigo/types';
  */
 let riderCancelInFlightUntil = 0;
 
+/** The ride whose cancellation the watcher kept quiet while the rider's own cancel was in flight. */
+let mutedCancelRideId: string | null = null;
+
 /** Mute the watcher's cancellation announcement for the next `ms`. */
 export function muteCancelAnnouncementFor(ms: number): void {
   riderCancelInFlightUntil = Date.now() + ms;
+}
+
+/**
+ * True once, when the watcher saw this ride canceled while the rider's own cancel was in flight and
+ * kept quiet: the cancel then has to say it itself (TG-114, UX-04), or nobody does.
+ */
+export function takeMutedCancelAnnouncement(rideId: string): boolean {
+  if (mutedCancelRideId !== rideId) return false;
+  mutedCancelRideId = null;
+  return true;
 }
 
 /** True while the rider's own cancel is still in flight. */
@@ -76,6 +90,10 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
   const isDelivery = isDeliveryRide(ride);
   const copy = (key: string) => i18next.t(rideCopyKey(key, isDelivery), { ns: 'rider' });
 
+  if (status === 'searching' && !ride.driver_id && (ride as RideWithRedispatch).driver_redispatch_at) {
+    Toast.show({ type: 'info', text1: i18next.t('ride.driver_redispatch_notice', { ns: 'rider' }) });
+  }
+
   if (status === 'accepted') {
     triggerHaptic('success');
     playSound('ride_accepted');
@@ -88,7 +106,10 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
     // photo, plate and rating instead of an empty shell.
     if (ride.driver_id) {
       rideService.getRideWithDriver(ride.id).then((rwd) => {
-        if (rwd) useRideStore.getState().setRideWithDriver(rwd);
+        const held = useRideStore.getState().activeRide;
+        if (rwd && held?.id === ride.id && held.driver_id === ride.driver_id && held.updated_at === ride.updated_at) {
+          useRideStore.getState().setRideWithDriver(rwd);
+        }
       }).catch(() => { /* retried on the next watcher tick */ });
     }
   }
@@ -161,7 +182,10 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
   if (status === 'canceled') {
     // The rider's own cancel already reports itself (rating impact toast in
     // cancelRide) — don't tell them their trip "was canceled" twice.
-    if (isRiderCancelInFlight()) return;
+    if (isRiderCancelInFlight()) {
+      mutedCancelRideId = ride.id;
+      return;
+    }
     // TG-80: an old cancellation is no longer news; the watcher just clears the screen.
     if (!isFreshCancellation(ride)) return;
 

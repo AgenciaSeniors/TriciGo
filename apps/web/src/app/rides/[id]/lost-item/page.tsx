@@ -27,18 +27,18 @@ import { WebEmptyState } from '@/components/WebEmptyState';
 import { redirectToLogin } from '@/lib/loginReturn';
 import { useRideHelpUrl } from '@/lib/useRideHelpUrl';
 
-// Spanish fallbacks match packages/i18n/src/locales/es/rider.json exactly —
-// real translations (es/en/pt) resolve from the shared `rider` namespace.
+// Each category with its key in the shared `rider` namespace (es/en/pt) and
+// the Spanish default, which matches packages/i18n/src/locales/es/rider.json.
 // Emojis replace the mobile Ionicons (web pages use emoji icons).
-const CATEGORIES: { key: LostItemCategory; emoji: string; fallback: string }[] = [
-  { key: 'phone', emoji: '📱', fallback: 'Teléfono' },
-  { key: 'wallet', emoji: '👛', fallback: 'Billetera' },
-  { key: 'bag', emoji: '🎒', fallback: 'Bolso / Mochila' },
-  { key: 'clothing', emoji: '👕', fallback: 'Ropa' },
-  { key: 'electronics', emoji: '💻', fallback: 'Electrónicos' },
-  { key: 'documents', emoji: '📄', fallback: 'Documentos' },
-  { key: 'keys', emoji: '🔑', fallback: 'Llaves' },
-  { key: 'other', emoji: '❓', fallback: 'Otro' },
+const CATEGORIES: { key: LostItemCategory; emoji: string; labelKey: string; defaultLabel: string }[] = [
+  { key: 'phone', emoji: '📱', labelKey: 'lost_found.category_phone', defaultLabel: 'Teléfono' },
+  { key: 'wallet', emoji: '👛', labelKey: 'lost_found.category_wallet', defaultLabel: 'Billetera' },
+  { key: 'bag', emoji: '🎒', labelKey: 'lost_found.category_bag', defaultLabel: 'Bolso / Mochila' },
+  { key: 'clothing', emoji: '👕', labelKey: 'lost_found.category_clothing', defaultLabel: 'Ropa' },
+  { key: 'electronics', emoji: '💻', labelKey: 'lost_found.category_electronics', defaultLabel: 'Electrónicos' },
+  { key: 'documents', emoji: '📄', labelKey: 'lost_found.category_documents', defaultLabel: 'Documentos' },
+  { key: 'keys', emoji: '🔑', labelKey: 'lost_found.category_keys', defaultLabel: 'Llaves' },
+  { key: 'other', emoji: '❓', labelKey: 'lost_found.category_other', defaultLabel: 'Otro' },
 ];
 
 const labelStyle: React.CSSProperties = {
@@ -123,7 +123,7 @@ export default function RideLostItemPage() {
       // Mirror the mobile duplicate handling (unique report per ride).
       const errObj = err as Record<string, unknown> | null;
       if (typeof errObj?.message === 'string' && (errObj.message.includes('duplicate') || errObj?.code === '23505')) {
-        setFormError(t('lost_found.already_reported', { defaultValue: 'Ya reportaste un objeto perdido para este viaje.' }));
+        setFormError(t('lost_found.already_reported', { defaultValue: 'Ya existe un reporte activo para este viaje' }));
       } else {
         setFormError(getErrorMessage(err));
       }
@@ -274,7 +274,7 @@ export default function RideLostItemPage() {
           >
             <span style={{ fontSize: '1.4rem' }} aria-hidden="true">{c.emoji}</span>
             <span style={{ fontSize: '0.7rem', fontWeight: category === c.key ? 600 : 400, color: category === c.key ? 'var(--primary)' : 'var(--text-secondary)', textAlign: 'center' }}>
-              {t(`lost_found.category_${c.key}`, { defaultValue: c.fallback })}
+              {t(c.labelKey, { defaultValue: c.defaultLabel })}
             </span>
           </button>
         ))}

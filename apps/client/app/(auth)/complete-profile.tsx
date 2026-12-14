@@ -12,18 +12,14 @@ import { Button } from '@tricigo/ui/Button';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { useTranslation } from '@tricigo/i18n';
 import { authService, referralService } from '@tricigo/api';
-import { logger } from '@tricigo/utils';
+import { logger, isUnreadablePickedPhoto } from '@tricigo/utils';
 import { colors, darkColors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { SwitchAccountFooter } from '@/components/auth/SwitchAccountFooter';
 import { ensurePickerPermission } from '@/lib/ensurePickerPermission';
 import { resizeImageForCrop } from '@/lib/compressImage';
-import {
-  markPickerLaunch,
-  clearPickerMarker,
-  consumeRecoveredPickerAsset,
-} from '@/lib/cameraRecovery';
+import { launchPickerWithRecovery, consumeRecoveredPickerAsset } from '@/lib/cameraRecovery';
 import { rememberMarketingAnswer } from '@/lib/marketingAnswer';
 
 const RECOVERY_FLOW = 'avatar-complete';
@@ -106,12 +102,12 @@ export default function CompleteProfileScreen() {
       // system picker ignores allowsEditing, so we never rely on it).
       // Mark the launch so the relaunched app can recover the photo if the OS
       // kills our process while the camera/gallery is open (cameraRecovery.ts).
-      await markPickerLaunch(RECOVERY_FLOW);
       // quality 0.8 (not 1): the crop modal outputs a 384px JPEG anyway.
-      const pickerResult = source === 'camera'
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 });
-      await clearPickerMarker(); // returned alive — no recovery needed
+      const pickerResult = await launchPickerWithRecovery(RECOVERY_FLOW, undefined, () =>
+        source === 'camera'
+          ? ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 })
+          : ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.8 }),
+      );
 
       if (pickerResult.canceled || !pickerResult.assets[0]) return;
       const asset = pickerResult.assets[0];
@@ -123,8 +119,8 @@ export default function CompleteProfileScreen() {
       // Android with a huge photo. Returns resized dims for correct crop geometry.
       const safe = await resizeImageForCrop(asset.uri, asset.width, asset.height);
       setPendingCrop({ uri: safe.uri, width: safe.width, height: safe.height });
-    } catch {
-      Alert.alert(t('error'), t('errors.generic'));
+    } catch (err) {
+      Alert.alert(t('error'), isUnreadablePickedPhoto(err) ? t('errors.photo_unreadable') : t('errors.generic'));
     }
   };
 

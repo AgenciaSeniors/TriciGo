@@ -1,10 +1,12 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowLeft, MailCheck } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
+import { signedInPanelHome } from '@/lib/panelAccountHome';
 import {
   AuthAlert,
   AuthShell,
@@ -26,6 +28,23 @@ export default function ForgotPasswordPage() {
   const loadingRef = useRef(false);
   const [error, setError] = useState<AuthErrorKey | null>(null);
   const [sent, setSent] = useState(false);
+  const router = useRouter();
+  /** Until the session is read, the form is not shown: an account of the panel goes to its home. */
+  const [checked, setChecked] = useState(false);
+
+  // An account that is already in the panel has nothing to recover here (TG-121). One
+  // with no panel role keeps the form: it may want the link for another address.
+  useEffect(() => {
+    let cancelled = false;
+    void signedInPanelHome(createBrowserClient()).then((home) => {
+      if (cancelled) return;
+      if (home) router.replace(home);
+      else setChecked(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,6 +89,17 @@ export default function ForgotPasswordPage() {
         description={<p role="status">{t('forgot_password.success_message', { email })}</p>}
       >
         {backToLogin}
+      </AuthShell>
+    );
+  }
+
+  if (!checked) {
+    return (
+      <AuthShell>
+        <p role="status" className="flex items-center gap-2.5 text-[15px] text-ink-muted">
+          <Spinner />
+          {t('no_access.checking')}
+        </p>
       </AuthShell>
     );
   }
