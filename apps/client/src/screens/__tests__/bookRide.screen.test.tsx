@@ -293,9 +293,19 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
       const { p_ride } = req.body as { p_ride: Record<string, unknown> };
       return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
     });
+    backend.onPath('/rest/v1/rpc/get_delivery_details_for_ride', () =>
+      json([{ ride_id: RIDE_ID, package_description: 'Un sobre con papeles', recipient_name: 'Ana Pérez' }]));
     const request = await fillDelivery();
     await press(request);
-    await waitFor(() => getByText('Buscando conductor cercano…'));
+    // TG-107: a delivery searches as a delivery, with what goes and to whom.
+    await waitFor(() => getByText('Buscando quién lleve tu paquete…'));
+    await waitFor(() => expect(screenText()).toContain('Paquete: Un sobre con papeles'));
+    const searching = screenText();
+    expect(searching).toContain('Para: Ana Pérez');
+    expect(searching).toContain('Paquete en camino');
+    expect(searching).not.toContain('En viaje');
+    expect(getButton('Cancelar envío')).toBeTruthy();
+    expect(searching).not.toContain('Cancelar viaje');
 
     const calls = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
     expect(calls).toHaveLength(1);
@@ -338,7 +348,7 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain('Tarifa mínima de zona');
 
     await press(request);
-    await waitFor(() => getByText('Buscando conductor cercano…'));
+    await waitFor(() => getByText('Buscando quién lleve tu paquete…'));
     const [call] = backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/create_ride_with_delivery'));
     expect((call!.body as { p_ride: object }).p_ride).toMatchObject({ ride_mode: 'cargo', estimated_fare_cup: own });
   }, 30000);
@@ -353,7 +363,7 @@ describe('rider books a ride from the home screen', { timeout: 30_000 }, () => {
     await waitFor(() =>
       expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', text2: SENTENCE })),
     );
-    expect(screenText()).not.toContain('Buscando conductor cercano…');
+    expect(screenText()).not.toContain('Buscando quién lleve tu paquete…');
     // Nothing to cancel: the function rolled the ride back with its details.
     expect(backend.requests.filter((r) => r.path.startsWith('/rest/v1/rpc/cancel_ride'))).toHaveLength(0);
     expect(rideInserts()).toHaveLength(0);

@@ -103,8 +103,10 @@ beforeEach(async () => {
 
 /** The same in-app sheet on both mobile platforms. */
 async function openSearchSheet(button = tr('ride.cancel_ride', { ns: 'rider' })) {
+  // A delivery says so in the header (TG-107).
+  const delivery = (useRideStore.getState().activeRide as { ride_mode?: string } | null)?.ride_mode === 'cargo';
   await renderScreen(HomeScreen);
-  await waitFor(() => getByText('Buscando conductor cercano…'));
+  await waitFor(() => getByText(delivery ? 'Buscando quién lleve tu paquete…' : 'Buscando conductor cercano…'));
   await press(getButton(button));
   expect(screenText()).toContain(tr('ride.cancel_search_title', { ns: 'rider' }));
   expect(screenText()).toContain(tr('ride.cancel_search_msg', { ns: 'rider' }));

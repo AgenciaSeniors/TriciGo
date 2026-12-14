@@ -4,8 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from '@tricigo/i18n';
+import { destinationArrivalBodyKey, destinationArrivalTitleKey } from '@/lib/arrivalCopy';
 import { colors } from '@tricigo/theme';
-import { rideCopyKey } from '@/lib/deliveryCopy';
 
 interface ArrivalBannerProps {
   /** Type of arrival event */
@@ -14,6 +14,8 @@ interface ArrivalBannerProps {
   driverName?: string | null;
   /** A delivery: the destination banner talks about the package (QA R9-05). */
   isDelivery?: boolean;
+  /** The driver marked the arrival away from the destination pin: no "Llegaste" (TG-107). */
+  farFromPin?: boolean;
   /** Vehicle description, e.g. "Honda Wave Azul · ABC-123" (only used for pickup_arrival type) */
   vehicleDescription?: string | null;
   /** Called when banner is dismissed (tap or auto) */
@@ -44,7 +46,7 @@ const AUTO_DISMISS_MS = 10_000;
  * Animated arrival banner that slides in from the top.
  * Shows when the driver arrives at pickup or the rider reaches the destination.
  */
-export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss, isDelivery = false }: ArrivalBannerProps) {
+export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss, isDelivery = false, farFromPin = false }: ArrivalBannerProps) {
   const { t } = useTranslation('rider');
   const insets = useSafeAreaInsets();
   const slideAnim = useRef(new Animated.Value(-100)).current;
@@ -87,7 +89,7 @@ export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss,
 
   const title = type === 'pickup_arrival'
     ? t('ride.pickup_arrival_title', { defaultValue: 'Tu conductor ha llegado' })
-    : t(rideCopyKey('ride.arrived_at_destination_title', isDelivery), { defaultValue: "You've arrived" });
+    : t(destinationArrivalTitleKey(isDelivery, farFromPin), { defaultValue: "You've arrived" });
 
   const body = type === 'pickup_arrival'
     ? t('ride.pickup_arrival_body', {
@@ -95,7 +97,10 @@ export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss,
         vehicle: vehicleDescription ?? '',
         defaultValue: '{{name}} te espera en {{vehicle}}',
       })
-    : '';
+    : (() => {
+        const key = destinationArrivalBodyKey(isDelivery, farFromPin);
+        return key ? t(key) : '';
+      })();
 
   const icon = ICONS[type];
 
@@ -120,7 +125,7 @@ export function ArrivalBanner({ type, driverName, vehicleDescription, onDismiss,
         <Animated.View style={styles.textContainer}>
           <Text style={styles.title}>{title}</Text>
           {body !== '' && (
-            <Text style={styles.body} numberOfLines={1}>{body}</Text>
+            <Text style={styles.body} numberOfLines={farFromPin ? 3 : 1}>{body}</Text>
           )}
         </Animated.View>
       </Animated.View>
