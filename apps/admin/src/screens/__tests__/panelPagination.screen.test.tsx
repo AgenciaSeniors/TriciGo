@@ -124,7 +124,8 @@ describe('panel list pagination', { timeout: 30_000 }, () => {
     const { container } = await renderPanel(PricingPage);
     const rows = () => pricingRows(container);
     await waitFor(() => expect(rows()).toHaveLength(20));
-    expect(requestedPage('pricing_rules', 0, 21)).toBe(true);
+    expect(requestedPage('pricing_rules', 0, 20)).toBe(true);
+    expect(requestedPage('pricing_rules', 20, 1)).toBe(true);
     expect(isDisabled(next())).toBe(count === 20);
     expect(rows().some((row) => row.textContent?.includes('Zona de prueba 21'))).toBe(false);
 
@@ -132,7 +133,7 @@ describe('panel list pagination', { timeout: 30_000 }, () => {
       await press(next());
       await waitFor(() => expect(rows()).toHaveLength(1));
       expect(rows()[0]?.textContent).toContain('Zona de prueba 21');
-      expect(requestedPage('pricing_rules', 20, 21)).toBe(true);
+      expect(requestedPage('pricing_rules', 20, 20)).toBe(true);
       expect(isDisabled(next())).toBe(true);
       expect(isDisabled(previous())).toBe(false);
     }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Gift, Plus } from 'lucide-react';
-import { adminService, getSupabaseClient } from '@tricigo/api';
+import { adminService } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { WalletTransfer } from '@tricigo/types';
@@ -19,26 +19,6 @@ import { useRequestGuard } from '@/hooks/useRequestGuard';
 const PAGE_SIZE = 20;
 
 type Filter = 'all' | 'gift' | 'reversed';
-
-async function fetchGiftPage(filter: Filter, offset: number): Promise<WalletTransfer[]> {
-  if (filter === 'all') return adminService.listGifts(PAGE_SIZE + 1, offset);
-
-  const query = getSupabaseClient()
-    .from('wallet_transfers')
-    .select(
-      'id, from_user_id, to_user_id, amount, transaction_id, note, kind, ' +
-      'reversed_at, reversed_by, reversal_of, created_at, ' +
-      'from_user:users!wallet_transfers_from_user_id_fkey(id, full_name, phone), ' +
-      'to_user:users!wallet_transfers_to_user_id_fkey(id, full_name, phone)',
-    )
-    .order('created_at', { ascending: false })
-    .range(offset, offset + PAGE_SIZE);
-  if (filter === 'gift') query.eq('kind', 'gift').is('reversed_at', null);
-  else query.or('reversed_at.not.is.null,kind.eq.gift_reversal');
-  const { data, error } = await query;
-  if (error) throw error;
-  return (data ?? []) as unknown as WalletTransfer[];
-}
 
 export default function GiftsPage() {
   const { t } = useTranslation('admin');
@@ -78,7 +58,8 @@ export default function GiftsPage() {
     setError(null);
     try {
       const [fetched, s] = await Promise.all([
-        fetchGiftPage(filter, page * PAGE_SIZE),
+        // One row past the page says whether «Siguiente» has anything to show.
+        adminService.listGifts(PAGE_SIZE + 1, page * PAGE_SIZE, filter),
         adminService.getGiftStats().catch(() => null),
       ]);
       if (!isLatest()) return;

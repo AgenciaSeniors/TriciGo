@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
-import { getSupabaseClient } from '@tricigo/api';
 import { adminService } from '@tricigo/api/services/admin';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
@@ -12,6 +11,7 @@ import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { STICKY_ACTION_CELL } from '@/components/data/DataTable';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
+import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
@@ -185,27 +185,20 @@ export default function PricingPage() {
     setLoading(true);
     setError(null);
     try {
-      const from = page * PAGE_SIZE;
-      let query = getSupabaseClient()
-        .from('pricing_rules')
-        .select('*')
-        .order('service_type')
-        .order('id')
-        .range(from, from + PAGE_SIZE);
-      if (filter !== 'all') query = query.eq('service_type', filter);
-
+      const serviceType = filter === 'all' ? undefined : filter;
       // The matrix keeps showing the unfiltered page when a service tab is selected.
-      const [{ data, error }, unfiltered] = await Promise.all([
-        query,
-        filter === 'all' ? null : adminService.getPricingRules(page, PAGE_SIZE),
+      const [result, unfiltered] = await Promise.all([
+        fetchPageWithLookahead(
+          (requestedPage, size) => adminService.getPricingRules(requestedPage, size, serviceType),
+          page,
+          PAGE_SIZE,
+        ),
+        serviceType ? adminService.getPricingRules(page, PAGE_SIZE) : null,
       ]);
       if (!isLatest()) return;
-      if (error) throw error;
-      const fetched = (data ?? []) as PricingRule[];
-      const visibleRules = fetched.slice(0, PAGE_SIZE);
-      setRules(visibleRules);
-      setMatrixRules(unfiltered ?? visibleRules);
-      setHasMore(fetched.length > PAGE_SIZE);
+      setRules(result.rows);
+      setMatrixRules(unfiltered ?? result.rows);
+      setHasMore(result.hasMore);
     } catch (err) {
       if (isLatest()) {
         setHasMore(false);
