@@ -155,7 +155,7 @@ export default function SafetyPage() {
             { labelKey: 'safety.ambulance_number', href: 'tel:104' },
             { labelKey: 'safety.fire_number', href: 'tel:105' },
           ].map(({ labelKey, href }) => (
-            <a key={href} href={href} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0.6rem 1.2rem', borderRadius: '0.6rem', background: '#e53e3e', color: '#fff', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}>
+            <a key={href} href={href} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0.6rem 1.2rem', borderRadius: '0.6rem', background: 'var(--error-button-bg)', color: '#fff', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}>
               {t(labelKey)}
             </a>
           ))}

@@ -1267,7 +1267,7 @@ function TrackedRide({ rideId, userId, authLoading }: {
               <button
                 type="button"
                 onClick={() => { ratingCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setShowRatingReminder(false); }}
-                style={{ padding: '0.4rem 0.8rem', borderRadius: '0.5rem', border: 'none', background: '#f59e0b', color: '#fff', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}
+                style={{ padding: '0.4rem 0.8rem', borderRadius: '0.5rem', border: 'none', background: '#f59e0b', color: 'var(--on-primary)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}
               >
                 {t('track.rate_now', { defaultValue: 'Calificar' })}
               </button>

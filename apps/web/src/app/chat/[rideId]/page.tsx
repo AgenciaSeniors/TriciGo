@@ -277,10 +277,9 @@ function RideChat({ rideId, userId, authLoading }: {
                     maxWidth: '70%',
                     padding: '0.75rem 1rem',
                     borderRadius: isMine ? '1rem 1rem 0.25rem 1rem' : '1rem 1rem 1rem 0.25rem',
-                    background: isMine ? 'var(--primary)' : 'var(--bg-card)',
+                    background: isMine ? (isPending ? 'var(--chat-pending-bg)' : 'var(--primary)') : 'var(--bg-card)',
                     color: isMine ? 'var(--on-primary)' : 'var(--text-primary)',
                     border: isMine ? 'none' : '1px solid var(--border-light)',
-                    opacity: isPending ? 0.6 : 1,
                   }}
                 >
                   <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.4 }}>{msg.body}</p>

@@ -159,6 +159,12 @@
   /* Primary with alpha */
   --primary-alpha-10: rgba(255, 77, 0, 0.1);
   --primary-alpha-20: rgba(255, 77, 0, 0.2);
+  /* TG-166: pending bubbles fade only their fill, preserving small-text contrast. */
+  --chat-pending-bg: rgba(255, 77, 0, 0.85);
+  /* Opaque status buttons with white text need stronger fills than status icons. */
+  --success-button-bg: #15803d;
+  --success-button-hover-bg: #166534;
+  --error-button-bg: #dc2626;
 }
 
 /* ── Dark Mode Foundation ─────────────────────── */
@@ -207,6 +213,7 @@
   --gradient-card: linear-gradient(180deg, var(--bg-card) 0%, var(--bg-light) 100%);
   --primary-alpha-10: rgba(255, 109, 56, 0.1);
   --primary-alpha-20: rgba(255, 109, 56, 0.2);
+  --chat-pending-bg: rgba(255, 109, 56, 0.85);
 }
 
 /* Fallback for a browser without JavaScript: the script in <head>
@@ -237,6 +244,7 @@
     --warning-bg: rgba(245, 158, 11, 0.14);
     --warning-border: rgba(245, 158, 11, 0.38);
     --warning-text: #fcd34d;
+    --chat-pending-bg: rgba(255, 109, 56, 0.85);
   }
 }
 
@@ -1986,7 +1994,8 @@ a.bento-tile:hover {
 }
 
 .profile-logout-btn:hover {
-  background: var(--error);
+  background: var(--error-button-bg);
+  border-color: var(--error-button-bg);
   color: #fff;
 }
 

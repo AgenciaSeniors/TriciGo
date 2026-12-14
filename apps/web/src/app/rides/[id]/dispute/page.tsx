@@ -447,7 +447,7 @@ export default function RideDisputePage() {
               aria-label={t('common.delete', { defaultValue: 'Eliminar' })}
               style={{
                 position: 'absolute', top: -8, right: -8, width: 22, height: 22, borderRadius: '50%',
-                background: '#ef4444', color: '#fff', border: 'none', cursor: 'pointer',
+                background: 'var(--error-button-bg)', color: '#fff', border: 'none', cursor: 'pointer',
                 fontSize: 11, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}
             >

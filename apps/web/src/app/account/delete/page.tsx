@@ -147,7 +147,7 @@ export default function AccountDeletePage() {
               disabled={!canDelete}
               style={{
                 padding: '0.75rem 1.5rem',
-                background: canDelete ? '#EF4444' : 'rgba(239,68,68,0.4)',
+                background: canDelete ? 'var(--error-button-bg)' : 'rgba(239,68,68,0.4)',
                 color: '#fff',
                 border: 'none',
                 borderRadius: 8,

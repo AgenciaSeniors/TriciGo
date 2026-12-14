@@ -758,7 +758,7 @@ export default function BookingMap({
                 padding: '0.7rem',
                 borderRadius: '0.5rem',
                 border: 'none',
-                background: selectionStep === 'pickup' ? '#22c55e' : '#FF4D00',
+                background: selectionStep === 'pickup' ? 'var(--success-button-bg)' : '#FF4D00',
                 color: selectionStep === 'pickup' ? 'white' : 'var(--on-primary)',
                 fontSize: '0.9rem',
                 fontWeight: 700,
