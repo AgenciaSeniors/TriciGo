@@ -269,7 +269,7 @@ export default function SavedLocationsScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={t('delete')}
                   >
-                    <Ionicons name="trash-outline" size={20} color={colors.error.DEFAULT} />
+                    <Ionicons name="trash-outline" size={20} color={isDark ? darkColors.text.secondary : colors.neutral[500]} />
                   </Pressable>
                 </View>
               </View>
@@ -422,6 +422,10 @@ export default function SavedLocationsScreen() {
               fullWidth
               loading={saving}
               disabled={saving || !newLabel.trim() || !selectedAddress}
+              disabledReason={[
+                !newLabel.trim() && t('profile.location_name_missing'),
+                !selectedAddress && t('profile.location_address_missing'),
+              ].filter(Boolean).join(' ')}
               onPress={handleSave}
             />
           </View>

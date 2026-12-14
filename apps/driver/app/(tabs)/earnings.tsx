@@ -52,6 +52,7 @@ import { EarningsByZoneChart } from '@/components/EarningsByZoneChart';
 import { useDriverEarningsByZone } from '@/hooks/useDriverEarningsByZone';
 import { useEarningsData, getDateRange, type Period } from '@/hooks/useEarningsData';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { periodEarningsStats } from '@/utils/periodEarningsStats';
 import { earningsChartSeries } from '@/utils/earningsChart';
 import { PeriodTabs } from '@/components/earnings/PeriodTabs';
 import { EarningsGoalCard } from '@/components/earnings/EarningsGoalCard';
@@ -138,41 +139,12 @@ function NativeEarningsScreen() {
   // up without a manual pull-to-refresh. `refetch` is stable (useCallback).
   useRefreshOnFocus(refetch);
 
-  // Per-period stats derived from the trips list.
-  const periodStats = useMemo(() => {
-    let totalEarnings = 0;
-    let totalCommission = 0;
-    let completedCount = 0;
-    let totalDurationSec = 0;
-
-    for (const trip of periodTrips) {
-      const fare = trip.final_fare_cup ?? trip.estimated_fare_cup;
-      totalEarnings += fare;
-      const serverCommission = (trip as Ride & { commission_amount?: number | null }).commission_amount;
-      totalCommission += serverCommission != null
-        ? serverCommission
-        : Math.round(fare * commissionRate);
-      completedCount++;
-      totalDurationSec += trip.actual_duration_s ?? trip.estimated_duration_s ?? 0;
-    }
-
-    const avgPerTrip = completedCount > 0 ? Math.round(totalEarnings / completedCount) : 0;
-    const netEarnings = totalEarnings - totalCommission;
-    const totalHours = totalDurationSec / 3600;
-    const ridesPerHour = totalHours > 0 ? completedCount / totalHours : 0;
-    const earningsPerHour = totalHours > 0 ? Math.round(netEarnings / totalHours) : 0;
-
-    return {
-      totalEarnings,
-      totalCommission,
-      netEarnings,
-      completedCount,
-      avgPerTrip,
-      totalHours,
-      ridesPerHour,
-      earningsPerHour,
-    };
-  }, [periodTrips, commissionRate]);
+  // Per-period stats derived from the trips list. Net includes tips, like the
+  // chart, the goal card and the previous period the trend compares against.
+  const periodStats = useMemo(
+    () => periodEarningsStats(periodTrips, commissionRate),
+    [periodTrips, commissionRate],
+  );
 
   const periodRange = useMemo(() => getDateRange(period), [period]);
   const { data: earningsByZone, loading: earningsByZoneLoading } = useDriverEarningsByZone({

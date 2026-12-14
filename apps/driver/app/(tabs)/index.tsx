@@ -383,7 +383,7 @@ function NativeDriverHomeScreen() {
 
       if (!failed) {
         heartbeatFailCountRef.current = 0;
-        logger.info('[Heartbeat] Sent', { driver_id: profile.id });
+        logger.debug('[Heartbeat] Sent', { driver_id: profile.id });
         return;
       }
 
@@ -457,7 +457,7 @@ function NativeDriverHomeScreen() {
         }
         // The tips go to the driver whole, on top of the net fares.
         const { amount, trips, gross } = homeEarnings(data ?? [], commissionRate);
-        console.log('[home/earnings] fetched', {
+        if (__DEV__) console.log('[home/earnings] fetched', {
           driver_id: profile.id,
           since_utc: sinceUtc.toISOString(),
           trips,

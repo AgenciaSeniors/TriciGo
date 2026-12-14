@@ -9,7 +9,9 @@ import dynamic from 'next/dynamic';
 import { useTranslation } from '@tricigo/i18n/web';
 import { AppError, getSupabaseClient, rideService, deliveryService, nearbyService, trustedContactService, incidentService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
-import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition } from '@tricigo/utils';
+import { cancellationReasonText, formatCUP, formatTRC, generateReceiptHTML, haversineDistance, isFinishAwaitingRider, riderChargedTotal, shouldOfferMotoFallback, rideCharge, usablePosition, canInviteToSplit, riderExpectedFareCup, riderExpectedFareTrc, settledSplitFare, requesterOwnPayment } from '@tricigo/utils';
+import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
+import { SplitChargeRows } from '@/components/SplitChargeRows';
 import type { RideWithDriver, RideStatus, Waypoint } from '@tricigo/types';
 import type { RideCancelExpectation, RideWithRedispatch } from '@tricigo/api/services/ride';
 import { useDriverPosition } from '../../../hooks/useDriverPosition';
@@ -187,6 +189,13 @@ function TrackedRide({ rideId, userId, authLoading }: {
 
   const [ride, setRide] = useState<RideWithRedispatch<RideWithDriver> | null>(null);
   const guest = useRideGuestLabel(ride, userId, true);
+  const canInvite = !!userId && userId === ride?.customer_id && ride.status !== 'searching' && canInviteToSplit(ride);
+  const splitRideId = userId && ride?.customer_id === userId && ride.status !== 'canceled'
+    && (ride.is_split || canInvite || (ride.status === 'in_progress' && ride.payment_method === 'tricicoin'))
+    ? ride.id
+    : undefined;
+  const splitPollMs = ride?.status === 'completed' || ride?.status === 'disputed' ? undefined : 20_000;
+  const { rows: splitRows, reload: reloadSplits } = useRideSplitRows(splitRideId, splitPollMs);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
@@ -860,6 +869,11 @@ function TrackedRide({ rideId, userId, authLoading }: {
   const isTerminal = isCanceled || isDisputed || ride.status === 'completed';
   // TG-123: "final" only for a ride that was charged.
   const charge = rideCharge(ride);
+  const splitFare = settledSplitFare(ride, splitRows ?? []);
+  // The wallet and cash the requester paid: with invitees, their own part only (TG-111).
+  const ownPayment = charge.kind === 'charged' && ride.payment_method === 'mixed'
+    ? requesterOwnPayment(ride, splitRows ?? null)
+    : null;
 
   const pickupLat = typeof ride.pickup_location === 'object' ? ride.pickup_location.latitude : 0;
   const pickupLng = typeof ride.pickup_location === 'object' ? ride.pickup_location.longitude : 0;
@@ -1228,8 +1242,16 @@ function TrackedRide({ rideId, userId, authLoading }: {
           {/* Dividir tarifa — gestión del solicitante en un viaje tricicoin
               activo (parity con FareSplitSheet). Sólo para el dueño del viaje, y
               cuando ya hay conductor (I25). */}
-          {ride.requester_rides_along !== false && !isTerminal && ride.status !== 'searching' && ride.payment_method === 'tricicoin' && userId === ride.customer_id && (
-            <FareSplitCard rideId={ride.id} userId={userId} estimatedFareTrc={ride.estimated_fare_trc ?? 0} />
+          {ride.requester_rides_along !== false && !isTerminal && userId && userId === ride.customer_id && (canInvite || !!splitRows?.length) && (
+            <FareSplitCard
+              key={ride.id}
+              rideId={ride.id}
+              userId={userId}
+              estimatedFareTrc={riderExpectedFareTrc(ride) ?? riderExpectedFareCup(ride)}
+              canInvite={canInvite}
+              splits={splitRows ?? []}
+              reload={reloadSplits}
+            />
           )}
 
           {/* Recordatorio de calificación — aparece 5 min después de completar
@@ -1516,14 +1538,22 @@ function TrackedRide({ rideId, userId, authLoading }: {
               <span className="track-fare-label">
                 {charge.kind === 'not_charged' ? t('common:ride_charge.not_charged')
                   : charge.kind === 'cancellation_fee' ? t('common:ride_charge.cancellation_fee')
+                  : splitFare ? t('rider:ride.split_your_share')
+                  : charge.kind === 'charged' && ride.is_split ? t('rider:ride.split_ride_total')
                   : charge.kind === 'charged' ? t('track.final_fare', { defaultValue: 'Tarifa final' })
                   : t('track.estimated_fare', { defaultValue: 'Tarifa estimada' })}
               </span>
               {/* The charged amount includes the tip (parity with rides/[id]). */}
               {charge.kind !== 'not_charged' && (
-                <span className="track-fare-amount">{formatCUP(charge.cup)}</span>
+                <span className="track-fare-amount">{formatCUP(splitFare?.requesterTrc ?? charge.cup)}</span>
               )}
             </div>
+            {splitFare && (
+              <p style={{ color: 'var(--text-secondary)' }}>
+                {t('rider:ride.split_ride_total')} {formatCUP(charge.cup)}
+              </p>
+            )}
+            {charge.kind === 'charged' && splitRows && <SplitChargeRows splits={splitRows} />}
             {/* Descuento aplicado (promo y/o compartir viaje) — parity con
                 RideCompleteView ("Descuento aplicado: -$X"). */}
             {!isCanceled && (ride.discount_amount_cup ?? 0) > 0 && (
@@ -1538,16 +1568,17 @@ function TrackedRide({ rideId, userId, authLoading }: {
             )}
             {/* Pago mixto: desglose billetera/efectivo (parity con RideCompleteView).
                 wallet_amount_cup / cash_amount_cup los computa complete_ride_and_pay,
-                así que antes del cobro no hay nada que repartir. */}
-            {charge.kind === 'charged' && ride.payment_method === 'mixed' && (
+                así que antes del cobro no hay nada que repartir. En un viaje dividido
+                es lo que pagó el solicitante, sin el efectivo de los invitados. */}
+            {ownPayment && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                   {t('track.paid_mixed_label', { defaultValue: 'Pago mixto' })}
                 </span>
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
                   {t('track.paid_mixed_value', {
-                    wallet: formatCUP(ride.wallet_amount_cup ?? 0),
-                    cash: formatCUP(ride.cash_amount_cup ?? 0),
+                    wallet: formatCUP(ownPayment.walletCup),
+                    cash: formatCUP(ownPayment.cashCup),
                   })}
                 </span>
               </div>

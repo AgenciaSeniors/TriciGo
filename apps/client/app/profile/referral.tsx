@@ -233,6 +233,7 @@ export default function ReferralScreen() {
                     onPress={handleApplyCode}
                     loading={submitting}
                     disabled={!inputCode.trim() || submitting}
+                    disabledReason={inputCode.trim() ? '' : t('profile.referral_code_missing')}
                     className="mt-2"
                   />
                 </Card>

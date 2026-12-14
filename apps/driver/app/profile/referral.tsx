@@ -196,7 +196,9 @@ export default function DriverReferralScreen() {
                     fullWidth
                     onPress={handleApplyCode}
                     loading={submitting}
+                    forceLight
                     disabled={!inputCode.trim() || submitting}
+                    disabledReason={inputCode.trim() ? '' : t('profile.referral_code_missing')}
                     className="mt-2"
                   />
                 </Card>

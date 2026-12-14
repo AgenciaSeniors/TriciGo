@@ -23,7 +23,7 @@
  * Microcopy unification + redundancy trim land in PR-C.
  */
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { View, Pressable, Linking, Alert, Animated, Platform, Modal, useWindowDimensions } from 'react-native';
+import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
@@ -102,7 +102,8 @@ import { TripBadgesRow } from './trip/TripBadgesRow';
 import { WaitTimer } from './trip/WaitTimer';
 import { TripCompleteView } from './trip/TripCompleteView';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '@/utils/tripStep';
-import { tripSheetSnapPoints, tripSheetTopInset } from '@/utils/tripSheet';
+import { tripSheetSnapPoints, tripSheetTopInset, tripSheetMapTopInset } from '@/utils/tripSheet';
+import { TripSheetViewport } from './trip/TripSheetViewport';
 import type { RideStatus } from '@tricigo/types';
 
 // ─── Local helpers (kept here because they're tightly coupled to the
@@ -558,7 +559,7 @@ export function DriverTripView() {
   });
 
   // ── Near-dropoff proximity + pulse — extracted to hook ──
-  const { nearDropoff, pulseAnim } = useNearDropoffPulse({
+  useNearDropoffPulse({
     rideId: activeTrip?.id,
     status: activeTrip?.status,
     dropoffLocation: activeTrip?.dropoff_location,
@@ -762,6 +763,7 @@ export function DriverTripView() {
   const insets = useSafeAreaInsets();
   const { height: windowH } = useWindowDimensions();
   const sheetTopInset = tripSheetTopInset(insets.top);
+  const mapSheetTopInset = tripSheetMapTopInset({ windowH, topInset: sheetTopInset });
   const sheetSnapPoints = tripSheetSnapPoints({ windowH, topInset: sheetTopInset, bottomInset: insets.bottom });
   // The wait box's free minutes and cap: the ones the server charges with (TG-96 point 13).
   const waitRules = useWaitRules(activeTrip?.service_type);
@@ -770,7 +772,14 @@ export function DriverTripView() {
 
   // Completed state
   if (activeTrip.status === 'completed') {
-    return <TripCompleteView />;
+    // The summary sheet replaces the trip sheet: it is the one the map measures now (R3).
+    return (
+      <TripCompleteView
+        sheetMeasure={Platform.OS !== 'web'
+          ? (topInset) => <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={topInset} />
+          : undefined}
+      />
+    );
   }
 
   const canCancel =
@@ -820,7 +829,7 @@ export function DriverTripView() {
       }).catch((err) => {
         logger.error('SOS report failed (driver, in-trip)', { error: String(err) });
         Toast.show({
-          type: 'error',
+          type: 'emergency',
           text1: t('trip.sos_report_failed', {
             defaultValue: 'No pudimos registrar el reporte. Llama al 106.',
           }),
@@ -842,7 +851,7 @@ export function DriverTripView() {
       // Nothing to attribute the report to. Say so instead of implying it was filed.
       logger.error('SOS with no driver user_id — report skipped', { ride_id: activeTrip.id });
       Toast.show({
-        type: 'error',
+        type: 'emergency',
         text1: t('trip.sos_report_failed', {
           defaultValue: 'No pudimos registrar el reporte. Llama al 106.',
         }),
@@ -931,7 +940,11 @@ export function DriverTripView() {
     finishAnswered: finishHasAnswer(finishRide.phase),
     pendingStop: !!nextWaypoint,
   });
-  const emphasis = stepEmphasis({ finishBannerShown });
+  const emphasis = stepEmphasis({
+    finishBannerShown,
+    status: nextWaypoint ? undefined : activeTrip.status,
+    withinArrivalRadius,
+  });
 
   // The step's action, pinned to the bottom of the sheet (TG-78): in view at every
   // snap point, and nothing that appears above it (the wait timer, a banner) can
@@ -941,18 +954,16 @@ export function DriverTripView() {
   // down on «Llegué» while the arrival landed by itself sent the departure on release.
   const stepAction =
     actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto ? (
-      <Animated.View style={{ transform: [{ scale: nearDropoff && emphasis === 'primary' ? pulseAnim : 1 }] }}>
-        <Button
-          testID={`trip-step-action-${emphasis}`}
-          title={actionLabel}
-          size="lg"
-          fullWidth
-          {...stepButtonLook(emphasis, actionButtonColor)}
-          onPress={debouncedAdvanceStatus}
-          loading={isAdvancing}
-          disabled={isAdvancing || finishRide.busy}
-        />
-      </Animated.View>
+      <Button
+        testID={`trip-step-action-${emphasis}`}
+        title={actionLabel}
+        size="lg"
+        fullWidth
+        {...stepButtonLook(emphasis, actionButtonColor)}
+        onPress={debouncedAdvanceStatus}
+        loading={isAdvancing}
+        disabled={isAdvancing || finishRide.busy}
+      />
     ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
       <Button
         key={`arrive-${nextWaypoint.id}`}
@@ -986,7 +997,7 @@ export function DriverTripView() {
       // mid-range Pixels. New: ['20%', '38%', '90%'] @ index 1 (38%)
       // recovers ~135px of map. The 90% snap is preserved for chat /
       // detailed actions when the driver pulls up. The percentages are of
-      // the height under the header (topInset), and the lowest one never
+      // the height below the header and visible map reserve (topInset), and the lowest one never
       // less than the handle and the pinned action (tripSheetSnapPoints).
       snapPoints={sheetSnapPoints}
       initialIndex={1}
@@ -996,12 +1007,12 @@ export function DriverTripView() {
       // reaches the physical bottom edge — pad the toolbar clear of the
       // home indicator / gesture bar.
       bottomSafeArea
-      topInset={sheetTopInset}
+      topInset={mapSheetTopInset}
       footer={stepAction}
-      onChange={(_index: number) => {
-        // Could track sheet position for analytics
-      }}
     >
+      {Platform.OS !== 'web' && (
+        <TripSheetViewport key={activeTrip.id} rideId={activeTrip.id} windowHeight={windowH} topInset={mapSheetTopInset} />
+      )}
       {/* UX: on web, the NavigationOverlay is absolutely positioned at top:0 z:50
           and overlaps the DraggableSheet (which on web is a fixed bottom panel
           with maxHeight 85%). Shift the sheet content down when nav is active

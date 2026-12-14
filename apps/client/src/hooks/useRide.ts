@@ -1007,9 +1007,6 @@ export function useRideActions() {
   }, [setActiveRide, setFlowStep, setLoading, setError, user?.id, clearFares, refreshEstimate]);
 
   const cancelRide = useCallback(async (reason?: string, displayed?: RideCancelExpectation, displayedRideId?: string) => {
-    // QA 2026-05-13: ride got auto-canceled at insert — trace the caller.
-    // eslint-disable-next-line no-console
-    console.log('[QA-DEBUG cancelRide] CALLED', { reason, stack: new Error().stack?.split('\n').slice(1, 8).join('\n') });
     const { activeRide, promoCode: codeBefore, promoResult: resultBefore } = useRideStore.getState();
     if (!activeRide || (displayedRideId && activeRide.id !== displayedRideId)) return false;
     const requestedRideId = displayedRideId ?? activeRide.id;

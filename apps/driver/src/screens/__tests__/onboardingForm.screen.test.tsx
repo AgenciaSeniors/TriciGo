@@ -18,6 +18,7 @@ import { router } from 'expo-router';
 import {
   getButton,
   getField,
+  isDisabled,
   press,
   renderScreen,
   screenText,
@@ -261,14 +262,25 @@ describe('vehicle info', () => {
     expect(() => getField(tr('onboarding.vehicle_make_placeholder', { ns: 'driver' }))).not.toThrow();
   });
 
-  it('"Siguiente" with an error focuses the first field with it', async () => {
+  it('"Siguiente" focuses the first invalid field when all required fields are filled', async () => {
+    useOnboardingStore.getState().setVehicle({
+      make: 'Minerva',
+      model: 'M1',
+      year: '1899',
+      color: 'Rojo',
+      plate_number: '123456',
+    });
     await renderScreen(VehicleInfoScreen);
     await press(document.querySelector<HTMLElement>('[data-testid="vehicle-type-auto"]')!);
-    const make = getField(tr('onboarding.vehicle_make', { ns: 'driver' }));
+    const year = getField(tr('onboarding.vehicle_year', { ns: 'driver' }));
+    const next = getButton('Siguiente');
 
-    await press(getButton('Siguiente'));
+    expect(isDisabled(next)).toBe(false);
+    await press(next);
 
-    await waitFor(() => expect(document.activeElement).toBe(make));
+    expect(screenText()).toContain(tr('onboarding.error_year_invalid', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('onboarding.error_plate_invalid', { ns: 'driver' }));
+    await waitFor(() => expect(document.activeElement).toBe(year));
     expect(scrolls.length).toBeGreaterThan(0);
     expect(router.push).not.toHaveBeenCalled();
   });
