@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { rideService, getSupabaseClient, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint } from '@tricigo/utils';
+import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
@@ -394,7 +394,7 @@ export default function RideDetailPage() {
                       pickupLng={pLng}
                       dropoffLat={dLat}
                       dropoffLng={dLng}
-                      vehicleType={ride.vehicle_type ?? undefined}
+                      vehicleType={rideDriverMarkerType(ride.service_type, ride.vehicle_type)}
                       rideStatus={ride.status}
                       trail={trail?.rideId === ride.id && ride.id === rideId ? trail.points : null}
                       style={{ width: '100%', height: '100%', borderRadius: 0 }}

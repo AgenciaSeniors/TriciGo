@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import {
@@ -11,8 +11,16 @@ import {
   MAP_COLORS,
   MARKER,
   ROUTE,
+  driverMarkerLook,
 } from '@tricigo/utils';
 import { MAPBOX_TOKEN, HAS_MAPBOX_TOKEN } from '@/config/mapbox';
+import {
+  addDriverGlow,
+  driverMarkerImageUrl,
+  glowingVehiclePx,
+  removeDriverGlow,
+  setDriverGlowPosition,
+} from '@/lib/driverMarkerGlow';
 import { useTranslation } from '@tricigo/i18n/web';
 import { MapUnavailable } from '@/components/MapUnavailable';
 import { createWebMap } from '@/lib/createWebMap';
@@ -28,6 +36,8 @@ export interface TrackingMapProps {
   driverLat?: number;
   driverLng?: number;
   driverHeading?: number;
+  /** Driver marker type: a vehicle type, or `moto_deportiva` for the moto
+   *  over the orange glow (TG-66; `rideDriverMarkerType` in @tricigo/utils). */
   vehicleType?: string;
   nearbyVehicles?: Array<{ latitude: number; longitude: number; heading?: number | null; vehicle_type?: string }>;
   /** Intermediate stops in visit order (pickup → waypoints → dropoff).
@@ -91,6 +101,13 @@ function createDropoffMarkerEl(): HTMLDivElement {
 
 function createDriverMarkerEl(vehicleType?: string): HTMLDivElement {
   const el = document.createElement('div');
+  // The Moto Deportiva: the moto alone, no circle, no pulse. Its glow is a
+  // map layer under the labels (see syncDriverGlow below).
+  if (vehicleType && driverMarkerLook(vehicleType).glow) {
+    const px = glowingVehiclePx(vehicleType);
+    el.innerHTML = `<img src="${driverMarkerImageUrl(vehicleType)}" style="display:block;width:${px}px;height:${px}px;object-fit:contain;" alt="" />`;
+    return el;
+  }
   const s = MARKER.driver.size;
   const r = MARKER.driver.ringSize;
   const vehicleImg = vehicleType
@@ -158,6 +175,8 @@ export default function TrackingMap({
   // The routes are drawn through it: a change of theme drops the sources for a
   // moment, and a route that arrives or ends then must not be lost.
   const appearanceRef = useRef<MapAppearance | null>(null);
+  // Goes up when a new theme's style is on the map, without the glow.
+  const [styleVersion, setStyleVersion] = useState(0);
 
   // BUG-279-web: cache the current polyline so the live-route effect can
   // measure how far the driver has deviated from it.
@@ -262,7 +281,12 @@ export default function TrackingMap({
       });
     });
 
-    const appearance = followPageAppearance(map, { ownSources: ['route', 'approach-route'] });
+    // The glow is not one of ownSources: those come back on top of the style,
+    // and it goes under the street names. Its own effect adds it again.
+    const appearance = followPageAppearance(map, {
+      ownSources: ['route', 'approach-route'],
+      onStyleChanged: () => setStyleVersion((v) => v + 1),
+    });
     appearanceRef.current = appearance;
     mapRef.current = map;
 
@@ -305,11 +329,42 @@ export default function TrackingMap({
      restarts the glide from the marker's current mid-glide position,
      so movement chains seamlessly. */
   const driverAnimRef = useRef<number | null>(null);
+  const hasDriverGlow = !!vehicleType && driverMarkerLook(vehicleType).glow;
+
+  // Moto Deportiva glow (TG-66): a symbol layer before the style's lowest
+  // label layer, so it sits under the street names and under the route
+  // (added on top of the style). The layer waits for its PNG; until then
+  // only the moto shows. Any other marker type takes it off. A new theme's
+  // style starts without the source, the layer and the PNG: they are added
+  // again, where the moto is now (a driver who waits sends no new position).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!hasDriverGlow || !vehicleType) {
+      removeDriverGlow(map);
+      return;
+    }
+    const cancel = addDriverGlow(map, vehicleType);
+    const marker = driverMarkerRef.current;
+    if (marker) {
+      const { lng, lat } = marker.getLngLat();
+      setDriverGlowPosition(map, { lng, lat, rotation: marker.getRotation() });
+    }
+    return cancel;
+  }, [mapReady, hasDriverGlow, vehicleType, styleVersion]);
+
+  // The DOM marker's position and rotation, set on the same animation frame.
+  const syncDriverGlow = useCallback((position: { lng: number; lat: number; rotation: number } | null) => {
+    if (!hasDriverGlow || !mapRef.current) return;
+    setDriverGlowPosition(mapRef.current, position);
+  }, [hasDriverGlow]);
+
   useEffect(() => {
     if (!mapRef.current || !mapReady) return;
 
     if (driverLat == null || driverLng == null) {
       if (driverMarkerRef.current) { driverMarkerRef.current.remove(); driverMarkerRef.current = null; }
+      syncDriverGlow(null);
       return;
     }
 
@@ -327,6 +382,7 @@ export default function TrackingMap({
       })
         .setLngLat([targetLng, targetLat])
         .addTo(mapRef.current);
+      syncDriverGlow({ lng: targetLng, lat: targetLat, rotation: targetRot });
       return;
     }
 
@@ -339,6 +395,7 @@ export default function TrackingMap({
     if (reducedMotion) {
       marker.setLngLat([targetLng, targetLat]);
       if (driverHeading != null) marker.setRotation(targetRot);
+      syncDriverGlow({ lng: targetLng, lat: targetLat, rotation: marker.getRotation() });
       return;
     }
 
@@ -355,11 +412,11 @@ export default function TrackingMap({
     const t0 = performance.now();
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / ANIM_MS);
-      marker.setLngLat([
-        fromLng + (targetLng - fromLng) * t,
-        fromLat + (targetLat - fromLat) * t,
-      ]);
+      const lng = fromLng + (targetLng - fromLng) * t;
+      const lat = fromLat + (targetLat - fromLat) * t;
+      marker.setLngLat([lng, lat]);
       if (driverHeading != null) marker.setRotation(fromRot + rotDelta * t);
+      syncDriverGlow({ lng, lat, rotation: marker.getRotation() });
       driverAnimRef.current = t < 1 ? requestAnimationFrame(step) : null;
     };
     driverAnimRef.current = requestAnimationFrame(step);
@@ -370,7 +427,7 @@ export default function TrackingMap({
         driverAnimRef.current = null;
       }
     };
-  }, [driverLat, driverLng, driverHeading, mapReady]);
+  }, [driverLat, driverLng, driverHeading, mapReady, syncDriverGlow]);
 
   /* ── Fetch and draw STATIC route (pickup → dropoff, used pre-trip) ── */
   // Stable dep key for waypoints so reference changes don't re-fetch.
