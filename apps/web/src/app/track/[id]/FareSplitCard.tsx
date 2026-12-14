@@ -7,11 +7,12 @@
 import { useState } from 'react';
 import { rideService, walletService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatCUP, getErrorMessage, equalSplitSharePct, requesterShareTrc, splitAmountTrc } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, equalSplitSharePct, requesterShareTrc, splitAmountTrc, canWithdrawSplit } from '@tricigo/utils';
 import type { RideSplit } from '@tricigo/types';
 
 interface Props {
   rideId: string;
+  rideStatus: string;
   userId: string;
   estimatedFareTrc: number;
   canInvite: boolean;
@@ -19,7 +20,7 @@ interface Props {
   reload: () => void;
 }
 
-export function FareSplitCard({ rideId, userId, estimatedFareTrc, canInvite, splits, reload }: Props) {
+export function FareSplitCard({ rideId, rideStatus, userId, estimatedFareTrc, canInvite, splits, reload }: Props) {
   const { t } = useTranslation('rider');
   const [phone, setPhone] = useState('');
   const [inviting, setInviting] = useState(false);
@@ -92,7 +93,7 @@ export function FareSplitCard({ rideId, userId, estimatedFareTrc, canInvite, spl
             </p>
           </div>
           <span>~{formatCUP(splitAmountTrc(estimatedFareTrc, split.share_pct))}</span>
-          {canInvite && <button
+          {canWithdrawSplit(rideStatus, split) && <button
             onClick={() => handleRemove(split)}
             style={{ background: 'none', border: '1px solid var(--border-light)', borderRadius: '0.4rem', padding: '0.3rem 0.6rem', fontSize: '0.78rem', color: 'var(--text-secondary)', cursor: 'pointer' }}
           >

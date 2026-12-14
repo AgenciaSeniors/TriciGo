@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import type { SplitInvite } from '@tricigo/types';
-import { splitAmountTrc } from '@tricigo/utils';
 import { rideService } from '../services/ride.service';
 
 export function useAcceptedSplitInvites(userId: string | null | undefined) {
@@ -51,12 +50,11 @@ export function useAcceptedSplitInvites(userId: string | null | undefined) {
   const accepted = current?.invites.flatMap((invite) => {
     const row = result?.tracked.userId === userId ? result?.rows.find(({ id }) => id === invite.id) : undefined;
     if ((!row && result?.tracked === current) || row?.payment_status === 'failed') return [];
-    const fare = invite.rides?.estimated_fare_trc;
     return [{
       invite,
-      estimated: row?.payment_status !== 'paid' && fare != null
-        ? splitAmountTrc(fare, row?.share_pct ?? invite.share_pct)
-        : null,
+      // The share the server holds now: adding another guest lowers the earlier
+      // ones to an equal part (00613), so the one accepted can be out of date.
+      sharePct: row?.share_pct ?? invite.share_pct,
       debited: row?.payment_status === 'paid' ? row.amount_trc : null,
     }];
   }) ?? [];

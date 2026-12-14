@@ -8,7 +8,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { rideService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { formatCUP, splitAmountTrc } from '@tricigo/utils';
+import { formatCUP, inviteeShareTrc } from '@tricigo/utils';
 import { useAcceptedSplitInvites } from '@tricigo/api/hooks/useAcceptedSplitInvites';
 import type { SplitInvite } from '@tricigo/types';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -100,17 +100,22 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1rem' }}>
-      {accepted.map(({ invite, estimated, debited }) => (
-        <div key={invite.id} style={inviteCardStyle}>
-          <p style={{ margin: '0 0 0.4rem', fontWeight: 700 }}>{t('rider:ride.split_invite_accepted_title')}</p>
-          {invite.rides?.pickup_address && <p style={{ margin: '0 0 0.4rem' }}>{shownAddress(invite.rides.pickup_address)}</p>}
-          {debited != null ? (
-            <p style={{ margin: 0 }}>{t('rider:ride.split_wallet_charge')}: {formatCUP(debited)}</p>
-          ) : estimated != null && (
-            <p style={{ margin: 0 }}>{t('rider:ride.split_estimated_share')}: {formatCUP(estimated)}</p>
-          )}
-        </div>
-      ))}
+      {accepted.map(({ invite, sharePct, debited }) => {
+        const estimated = inviteeShareTrc(invite.rides, sharePct);
+        return (
+          <div key={invite.id} style={inviteCardStyle}>
+            <p style={{ margin: '0 0 0.4rem', fontWeight: 700 }}>{t('rider:ride.split_invite_accepted_title')}</p>
+            {invite.rides?.pickup_address && <p style={{ margin: '0 0 0.4rem' }}>{shownAddress(invite.rides.pickup_address)}</p>}
+            {debited != null ? (
+              <p style={{ margin: 0 }}>{t('rider:ride.split_wallet_charge')}: {formatCUP(debited)}</p>
+            ) : estimated != null ? (
+              <p style={{ margin: 0 }}>{t('rider:ride.split_estimated_share')}: {formatCUP(estimated)}</p>
+            ) : (
+              <p style={{ margin: 0 }}>{sharePct}% {t('rider:ride.split_invite_amount_at_end')}</p>
+            )}
+          </div>
+        );
+      })}
       {goneNotice && (
         <p role="status" style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
           {t('split.invite_gone', {
@@ -120,8 +125,9 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
       )}
       {invites.map((invite) => {
         const isBusy = busy[invite.id] ?? false;
-        const fareTrc = invite.rides?.estimated_fare_trc ?? null;
-        const estimatedShare = fareTrc != null ? splitAmountTrc(fareTrc, invite.share_pct) : null;
+        // Only from a net estimate (00537 splits the fare after the discount);
+        // get_my_split_invites (00616) sends the gross one, so today: null.
+        const estimatedShare = inviteeShareTrc(invite.rides, invite.share_pct);
         return (
           <div key={invite.id} style={inviteCardStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
@@ -144,12 +150,21 @@ export function SplitInviteBanner({ userId }: { userId: string | null | undefine
               </p>
             )}
 
+            {/* The share only while no net amount is known (TG-84); with one, the CUP amount says it (TG-111). */}
+            {estimatedShare == null && (
+              <p style={{ margin: '0 0 0.4rem', color: 'var(--text-secondary)' }}>{invite.share_pct}%</p>
+            )}
             {estimatedShare != null && <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
               <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                 {t('rider:ride.split_estimated_share')}
               </span>
               <span style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--primary)' }}>{formatCUP(estimatedShare)}</span>
             </div>}
+            {estimatedShare == null && (
+              <p style={{ margin: '0 0 0.75rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                {t('rider:ride.split_invite_amount_at_end')}
+              </p>
+            )}
 
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button

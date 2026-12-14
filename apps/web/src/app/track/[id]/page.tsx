@@ -1240,6 +1240,7 @@ export default function TrackRidePage() {
             <FareSplitCard
               key={ride.id}
               rideId={ride.id}
+              rideStatus={ride.status}
               userId={userId}
               estimatedFareTrc={riderExpectedFareTrc(ride) ?? riderExpectedFareCup(ride)}
               canInvite={canInvite}

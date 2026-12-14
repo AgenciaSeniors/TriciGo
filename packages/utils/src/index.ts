@@ -245,7 +245,9 @@ export {
   splitAmountTrc,
   requesterShareTrc,
   canInviteToSplit,
+  canWithdrawSplit,
   completedSplitBreakdown,
+  inviteeShareTrc,
   settledSplitFare,
   requesterOwnPayment,
 } from './fareSplit';
@@ -253,6 +255,7 @@ export type {
   CompletedSplitStatus,
   CompletedSplitParticipant,
   CompletedSplitBreakdown,
+  InviteeFareInput,
 } from './fareSplit';
 export { isSilentPush } from './silentPush';
 export type { PushContentLike } from './silentPush';
