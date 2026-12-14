@@ -108,7 +108,7 @@ function fmtUsd(n: number): string {
   return `$${decPart ? `${grouped}.${decPart}` : grouped}`;
 }
 
-export function useNetopiaCheckout() {
+export function useNetopiaCheckout(formatAmount: (amount: number) => string = fmtUsd) {
   const { t } = useTranslation('common');
   const [active, setActive] = useState<{
     url: string;
@@ -425,7 +425,7 @@ export function useNetopiaCheckout() {
               <View style={styles.amountChip}>
                 <Ionicons name="card" size={12} color={PALETTE.orange} />
                 <Text style={styles.amountChipLabel}>{t('checkout.amount_label', { defaultValue: 'Recarga' })}</Text>
-                <Text style={styles.amountChipValue}>{fmtUsd(active.amountUsd)}</Text>
+                <Text style={styles.amountChipValue}>{formatAmount(active.amountUsd)}</Text>
               </View>
             ) : null}
           </View>

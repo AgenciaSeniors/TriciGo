@@ -36,7 +36,7 @@ import * as Location from 'expo-location';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
-import { triggerHaptic } from '@tricigo/utils';
+import { formatCUP, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
@@ -650,9 +650,9 @@ function SheetContent({
             }}
           >
             {t('home.yesterday_recap', {
-              amount: yesterdayEarnings.amount.toLocaleString(),
+              amount: formatCUP(yesterdayEarnings.amount),
               trips: yesterdayEarnings.trips,
-              defaultValue: 'Ayer ganaste ${{amount}} · {{trips}} viajes',
+              defaultValue: 'Ayer ganaste {{amount}} · {{trips}} viajes',
             })}
           </RNText>
         )}
@@ -726,7 +726,7 @@ function SheetContent({
             numberOfLines={1}
             adjustsFontSizeToFit
           >
-            ${todayEarnings.amount.toLocaleString()}
+            {formatCUP(todayEarnings.amount)}
           </RNText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 8, gap: 6 }}>
             {cmp.symbol && cmp.delta !== null && (

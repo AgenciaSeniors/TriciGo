@@ -22,6 +22,9 @@ import { fileURLToPath } from 'node:url';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
+/** Time budget of one screen test; see the comment where the projects use it. */
+export const SCREEN_TEST_TIMEOUT_MS = 30_000;
+
 /** Clears the app variables a developer's shell may hold; see tools/vitest/isolate-env.ts. */
 const ISOLATE_ENV_SETUP = here('../../../tools/vitest/isolate-env.setup.ts');
 
@@ -106,6 +109,10 @@ export function nativeScreenProject(appSrc) {
       // named any other way would run nowhere.
       include: ['src/**/*.test.tsx'],
       setupFiles: [ISOLATE_ENV_SETUP, here('./setup-native.ts')],
+      // 30 s per test, not vitest's 5 s: a whole screen mounts in well under a second
+      // alone, but with the suite and other checks loading the machine one passed 5 s
+      // (TG-156: cancelTripSheet and onboardingForm on the Windows review PC).
+      testTimeout: SCREEN_TEST_TIMEOUT_MS,
     },
   };
 }
