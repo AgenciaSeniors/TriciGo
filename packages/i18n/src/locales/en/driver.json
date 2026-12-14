@@ -662,7 +662,13 @@
     "tx_tip_received": "Tip received",
     "tx_tip_sent": "Tip sent",
     "tx_ride_earning": "Ride earning",
+    "breakdown_net": "You keep",
+    "breakdown_fares": "Fares collected",
+    "breakdown_tips": "Tips",
     "tx_commission": "Commission",
+    "tx_ride_to": "Ride to {{destination}}, {{date}}",
+    "tx_ride_on": "Ride on {{date}}",
+    "tx_cash_collected": "Cash collected {{amount}}",
     "tx_transfer_in": "Transfer received",
     "tx_transfer_out": "Transfer sent",
     "tx_promo_credit": "Promo credit",
@@ -1234,7 +1240,14 @@
     "export_dialog_title": "Export transactions",
     "recharge_credit_estimate": "You get about {{cup}} in TriciCoin",
     "recharge_credit_rate_note": "Approximate, at the current rate: 1 USD = {{rate}} CUP. The exact amount is set when the payment starts.",
-    "recharge_preset_a11y": "{{usd}} USD, you get about {{cup}}"
+    "recharge_preset_a11y": "{{usd}} USD, you get about {{cup}}",
+    "coverage_top_up": "Top up for your next ride",
+    "coverage_trips_one": "Covers 1 ride",
+    "coverage_trips_many": "Covers about {{count}} rides",
+    "coverage_trips_other": "Covers about {{count}} rides",
+    "recharge_coverage_trips_one": "≈ 1 ride",
+    "recharge_coverage_trips_many": "≈ {{count}} rides",
+    "recharge_coverage_trips_other": "≈ {{count}} rides"
   },
 
   "map": {

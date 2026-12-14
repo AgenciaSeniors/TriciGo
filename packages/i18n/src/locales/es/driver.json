@@ -662,7 +662,13 @@
     "tx_tip_received": "Propina recibida",
     "tx_tip_sent": "Propina enviada",
     "tx_ride_earning": "Ingreso por viaje",
+    "breakdown_net": "Te quedan",
+    "breakdown_fares": "Cobraste",
+    "breakdown_tips": "Propinas",
     "tx_commission": "Comisión",
+    "tx_ride_to": "Viaje a {{destination}}, {{date}}",
+    "tx_ride_on": "Viaje del {{date}}",
+    "tx_cash_collected": "Cobrado en efectivo {{amount}}",
     "tx_transfer_in": "Transferencia recibida",
     "tx_transfer_out": "Transferencia enviada",
     "tx_promo_credit": "Crédito promocional",
@@ -1234,7 +1240,14 @@
     "export_dialog_title": "Exportar movimientos",
     "recharge_credit_estimate": "Recibes aprox. {{cup}} en TriciCoin",
     "recharge_credit_rate_note": "Aproximado, con la tasa de ahora: 1 USD = {{rate}} CUP. El monto exacto se fija al iniciar el pago.",
-    "recharge_preset_a11y": "{{usd}} USD, recibes aprox. {{cup}}"
+    "recharge_preset_a11y": "{{usd}} USD, recibes aprox. {{cup}}",
+    "coverage_top_up": "Recarga para tu próximo viaje",
+    "coverage_trips_one": "Alcanza para 1 viaje",
+    "coverage_trips_many": "Alcanza para unos {{count}} viajes",
+    "coverage_trips_other": "Alcanza para unos {{count}} viajes",
+    "recharge_coverage_trips_one": "≈ 1 viaje",
+    "recharge_coverage_trips_many": "≈ {{count}} viajes",
+    "recharge_coverage_trips_other": "≈ {{count}} viajes"
   },
 
   "map": {

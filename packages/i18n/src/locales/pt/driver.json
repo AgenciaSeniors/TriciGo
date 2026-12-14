@@ -662,7 +662,13 @@
     "tx_tip_received": "Gorjeta recebida",
     "tx_tip_sent": "Gorjeta enviada",
     "tx_ride_earning": "Ganho de viagem",
+    "breakdown_net": "Você fica com",
+    "breakdown_fares": "Valor recebido",
+    "breakdown_tips": "Gorjetas",
     "tx_commission": "Comissão",
+    "tx_ride_to": "Viagem para {{destination}}, {{date}}",
+    "tx_ride_on": "Viagem de {{date}}",
+    "tx_cash_collected": "Recebido em dinheiro {{amount}}",
     "tx_transfer_in": "Transferência recebida",
     "tx_transfer_out": "Transferência enviada",
     "tx_promo_credit": "Crédito promocional",
@@ -1234,7 +1240,14 @@
     "export_dialog_title": "Exportar movimentações",
     "recharge_credit_estimate": "Você recebe aprox. {{cup}} em TriciCoin",
     "recharge_credit_rate_note": "Aproximado, com a taxa atual: 1 USD = {{rate}} CUP. O valor exato é definido ao iniciar o pagamento.",
-    "recharge_preset_a11y": "{{usd}} USD, você recebe aprox. {{cup}}"
+    "recharge_preset_a11y": "{{usd}} USD, você recebe aprox. {{cup}}",
+    "coverage_top_up": "Recarregue para a próxima viagem",
+    "coverage_trips_one": "Dá para 1 viagem",
+    "coverage_trips_many": "Dá para cerca de {{count}} viagens",
+    "coverage_trips_other": "Dá para cerca de {{count}} viagens",
+    "recharge_coverage_trips_one": "≈ 1 viagem",
+    "recharge_coverage_trips_many": "≈ {{count}} viagens",
+    "recharge_coverage_trips_other": "≈ {{count}} viagens"
   },
 
   "map": {
