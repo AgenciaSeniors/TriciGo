@@ -2562,12 +2562,16 @@ function IdleView({ online }: { online: boolean }) {
         // Center map immediately even before geocoding finishes
         if (!cancelled) setUserCenter([pos.coords.longitude, pos.coords.latitude]);
 
+        const rememberPickup = (address: string) => {
+          if (cancelled) return;
+          setPrefetchedPickup({ address, location: loc });
+          // The home screen can remount while a restored booking waits to be resumed.
+          if (!useRideStore.getState().bookingStep) setPickup(address, loc);
+        };
+
         // Show placeholder while geocoding resolves
         const placeholder = t('home.detecting_address', { defaultValue: 'Detectando dirección...' });
-        if (!cancelled) {
-          setPrefetchedPickup({ address: placeholder, location: loc });
-          setPickup(placeholder, loc);
-        }
+        rememberPickup(placeholder);
 
         // Retry geocoding up to 3 times (Mapbox can fail on cold start)
         let resolvedAddress: string | null = null;
@@ -2580,11 +2584,7 @@ function IdleView({ online }: { online: boolean }) {
           } catch { /* continue to next attempt */ }
         }
 
-        if (!cancelled) {
-          const finalAddress = resolvedAddress || `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`;
-          setPrefetchedPickup({ address: finalAddress, location: loc });
-          setPickup(finalAddress, loc);
-        }
+        rememberPickup(resolvedAddress || `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`);
       } catch {
         // Silently ignore — don't crash
       }
@@ -4094,13 +4094,17 @@ function SelectingView({ openPicker }: {
   // Android back does what the visible controls do: the search panel's arrow
   // closes the panel, and the ✕ goes home discarding the draft. Without this
   // the press reached nothing on the home tab and Android closed the app.
+  const closeBooking = () => {
+    resetDraft();
+    setFlowStep('idle');
+    useRideStore.getState().finishMotoReplacement();
+  };
   useAndroidBack(() => {
     if (searchingField) {
       setSearchingField(null);
       return true;
     }
-    resetDraft();
-    setFlowStep('idle');
+    closeBooking();
     return true;
   });
 
@@ -4521,7 +4525,7 @@ function SelectingView({ openPicker }: {
           {/* Close button — 44px touch target. Sticky-serviceType fix:
               closing SelectingView discards the whole draft (start fresh) so a
               half-configured mensajería order can't leak into the next trip. */}
-          <Pressable onPress={() => { resetDraft(); setFlowStep('idle'); }} accessibilityRole="button" accessibilityLabel={t('close', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, marginTop: 2 }}>
+          <Pressable onPress={closeBooking} accessibilityRole="button" accessibilityLabel={t('close', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, marginTop: 2 }}>
             <Ionicons name="close" size={22} color={colors.neutral[700]} />
           </Pressable>
 
@@ -6161,7 +6165,7 @@ function SearchingView() {
   const online = useOnlineStatus();
   const { isTablet, screenHeight } = useResponsive();
   const { isLoading, error, activeRide } = useRideStore();
-  const { cancelRide } = useRideActions();
+  const { cancelRide, cancelRideWithOutcome } = useRideActions();
   const [cancelSearchId, setCancelSearchId] = useState<string | null>(null);
   const [cancelSearchTried, setCancelSearchTried] = useState(false);
   const [cancelSearchDisplayed, setCancelSearchDisplayed] = useState<RideCancelExpectation | null>(null);
@@ -6307,35 +6311,15 @@ function SearchingView() {
     elapsedSeconds,
   });
   const switchToMoto = useCallback(async () => {
-    const saved = useRideStore.getState().draft;
-    // Rebuild the trip from the ride itself: the stored draft can be empty
-    // (cold start while searching), and the ride always has both endpoints.
     const ride = activeRide;
     if (!ride) return;
-    const fromRide = {
-      ...(ride?.pickup_location ? { pickup: { ...saved.pickup, address: ride.pickup_address ?? saved.pickup?.address ?? '', location: ride.pickup_location } } : {}),
-      ...(ride?.dropoff_location ? { dropoff: { ...saved.dropoff, address: ride.dropoff_address ?? saved.dropoff?.address ?? '', location: ride.dropoff_location } } : {}),
-    };
-    const canceled = await cancelRide('moto_deportiva_fallback', { status: ride.status,
+    const outcome = await cancelRideWithOutcome('moto_deportiva_fallback', { status: ride.status,
       driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null }, ride.id);
-    if (!canceled) return;
+    if (outcome !== 'canceled' || useAuthStore.getState().user?.id !== ride.customer_id) return;
     const state = useRideStore.getState();
-    if (state.activeRidesById[ride.id]) return;
-    if (state.trackingRideSlots || state.guestRidesEnabled) state.setActiveRide(null);
-    if (useRideStore.getState().activeRide) return;
-    // Chosen, not a default: after a cold start `saved` is the default draft, and the
-    // default vehicle would replace the Moto the button promised (TG-106).
-    const restore = () => useRideStore.setState({ draft: { ...saved, ...fromRide, serviceType: 'moto_standard', serviceTypeChosen: true,
-      paymentMethod: ride.payment_method,
-      guest: ride.requester_rides_along === false ? { name: '', phone: '' } : null } });
-    const reopen = () => { restore(); useRideStore.getState().setFlowStep('selecting'); };
-    reopen();
-    // resetAll may still be settling: set it again after the current tick if it came back empty.
-    setTimeout(() => {
-      const d = useRideStore.getState().draft;
-      if (!d.pickup || !d.dropoff) reopen();
-    }, 0);
-  }, [activeRide, cancelRide]);
+    if (state.activeRidesById[ride.id] || state.pendingReviewsById[ride.id] || state.activeRide?.id === ride.id) return;
+    state.startMotoReplacement(ride);
+  }, [activeRide, cancelRideWithOutcome]);
 
   // UBER-2.1: Progress bar over the TYPICAL wait (79 % of accepted rides land
   // inside it). Once it is full the wait is simply slower than most — not
@@ -6742,10 +6726,13 @@ function RideChoices() {
   const userId = useAuthStore((state) => state.user?.id);
   const rides = Object.values(activeRidesById).filter((ride) => ride.customer_id === userId);
   const reviews = Object.values(pendingReviewsById).filter((ride) => ride.customer_id === userId);
-  if (!rides.length && !reviews.length) return null;
-  if (!guestRidesEnabled && rides.length < 2 && !reviews.length
-    && !rides.some((ride) => ride.requester_rides_along === false)) return null;
   const booking = flowStep === 'selecting' || flowStep === 'reviewing';
+  const canResumeNativeBooking = Platform.OS !== 'web' && !!bookingStep && !booking;
+  if (!canResumeNativeBooking) {
+    if (!rides.length && !reviews.length) return null;
+    if (!guestRidesEnabled && rides.length < 2 && !reviews.length
+      && !rides.some((ride) => ride.requester_rides_along === false)) return null;
+  }
   return (
     <View className="flex-row flex-wrap gap-2 px-3 py-2">
       {[...rides, ...reviews].map((ride) => (

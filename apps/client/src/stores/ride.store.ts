@@ -238,6 +238,9 @@ interface RideState {
   closedReviewIds: Record<string, true>;
   selectedRideId: string | null;
   bookingStep: 'selecting' | 'reviewing' | null;
+  motoReplacement: { guestRequired: boolean; pausedBooking: PausedBooking | null } | null;
+  startMotoReplacement: (ride: Ride) => void;
+  finishMotoReplacement: () => void;
   setGuestContact: (guest: GuestRideContact | null) => void;
   replaceActiveRides: (rides: Record<string, Ride>) => void;
   queueRideReview: (ride: Ride) => void;
@@ -364,6 +367,9 @@ interface RideState {
   resetAll: () => void;
 }
 
+type PausedBooking = Pick<RideState, 'draft' | 'bookingStep' | 'fareEstimate' | 'fareEstimatedAt'
+  | 'allFareEstimates' | 'farePricedAt' | 'promoCode' | 'carriedPromoCode' | 'promoResult' | 'partnerDiscount'>;
+
 export const useRideStore = create<RideState>((set, get) => {
   const splitReader = createSplitReader(get, (splits) => set({ splits }));
   return {
@@ -379,6 +385,7 @@ export const useRideStore = create<RideState>((set, get) => {
   closedReviewIds: {},
   selectedRideId: null,
   bookingStep: null,
+  motoReplacement: null,
   rideWithDriver: null,
   isLoading: false,
   pendingFares: [],
@@ -408,6 +415,61 @@ export const useRideStore = create<RideState>((set, get) => {
   })),
 
   setGuestContact: (guest) => set((s) => ({ draft: { ...s.draft, guest } })),
+
+  startMotoReplacement: (ride) => {
+    const s = get();
+    const guestRequired = ride.requester_rides_along === false;
+    // A second fallback while this form is paused still owes the rider their original booking.
+    const pausedBooking = s.motoReplacement ? s.motoReplacement.pausedBooking : s.bookingStep && {
+      draft: s.draft,
+      bookingStep: s.bookingStep,
+      fareEstimate: s.fareEstimate,
+      fareEstimatedAt: s.fareEstimatedAt,
+      allFareEstimates: s.allFareEstimates,
+      farePricedAt: s.farePricedAt,
+      promoCode: s.promoCode,
+      carriedPromoCode: s.carriedPromoCode,
+      promoResult: s.promoResult,
+      partnerDiscount: s.partnerDiscount,
+    };
+    s.setActiveRide(null);
+    set({
+      motoReplacement: { guestRequired, pausedBooking },
+      flowStep: 'selecting',
+      bookingStep: s.guestRidesEnabled || s.trackingRideSlots ? 'selecting' : null,
+      draft: {
+        ...freshDraft(ride.payment_method),
+        ridePreferences: s.draft.ridePreferences,
+        pickup: ride.pickup_location ? {
+          address: ride.pickup_address ?? '', location: ride.pickup_location, notes: ride.pickup_notes ?? undefined,
+        } : null,
+        dropoff: ride.dropoff_location ? {
+          address: ride.dropoff_address ?? '', location: ride.dropoff_location, notes: ride.dropoff_notes ?? undefined,
+        } : null,
+        serviceType: 'moto_standard',
+        serviceTypeChosen: true,
+        paymentMethodChosen: true,
+        ...(ride.payment_method === 'mixed' && ride.wallet_ratio != null && { walletRatio: ride.wallet_ratio }),
+        guest: guestRequired ? { name: '', phone: '' } : null,
+      },
+      ...NO_FARES,
+      error: null,
+      partnerDiscount: null,
+      ...(pausedBooking && { promoCode: '', carriedPromoCode: null, promoResult: null }),
+    });
+  },
+
+  finishMotoReplacement: () => set((s) => {
+    if (!s.motoReplacement) return s;
+    return {
+      motoReplacement: null,
+      bookingStep: null,
+      draft: { ...s.draft, guest: null },
+      ...s.motoReplacement.pausedBooking,
+      pendingFares: [],
+      error: null,
+    };
+  }),
 
   replaceActiveRides: (activeRidesById) => set({ activeRidesById }),
 
@@ -940,6 +1002,7 @@ export const useRideStore = create<RideState>((set, get) => {
       closedReviewIds: {},
       selectedRideId: null,
       bookingStep: null,
+      motoReplacement: null,
       rideWithDriver: null,
       isLoading: false,
       error: null,

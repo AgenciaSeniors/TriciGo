@@ -9,6 +9,7 @@ import { useRideStore } from '@/stores/ride.store';
 export function NativeGuestRideForm() {
   const draft = useRideStore((state) => state.draft);
   const enabled = useRideStore((state) => state.guestRidesEnabled);
+  const required = useRideStore((state) => !!state.motoReplacement?.guestRequired);
   const setGuest = useRideStore((state) => state.setGuestContact);
   const eligible = enabled && allowsGuestRide({
     cargo: draft.serviceType === 'mensajeria' || draft.serviceType === 'triciclo_cargo',
@@ -17,13 +18,14 @@ export function NativeGuestRideForm() {
     corporate: !!draft.corporateAccountId,
     paymentMethod: draft.paymentMethod,
   });
-  useEffect(() => { if (!eligible && draft.guest) setGuest(null); }, [eligible, draft.guest, setGuest]);
-  return eligible ? <GuestRideForm value={draft.guest} onChange={setGuest} /> : null;
+  useEffect(() => { if (!required && !eligible && draft.guest) setGuest(null); }, [required, eligible, draft.guest, setGuest]);
+  return required || eligible ? <GuestRideForm value={draft.guest} onChange={setGuest} required={required} /> : null;
 }
 
-export function GuestRideForm({ value, onChange }: {
+export function GuestRideForm({ value, onChange, required = false }: {
   value: GuestRideContact | null;
   onChange: (guest: GuestRideContact | null) => void;
+  required?: boolean;
 }) {
   const { t } = useTranslation('rider');
   const tokens = useTokens();
@@ -34,10 +36,10 @@ export function GuestRideForm({ value, onChange }: {
   return (
     <View style={{ paddingVertical: 10, gap: 8 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <Pressable accessibilityRole="button" accessibilityState={{ selected: !value }}
+        {!required && <Pressable accessibilityRole="button" accessibilityState={{ selected: !value }}
           onPress={() => onChange(null)} style={inputStyle}>
           <Text color={value ? 'secondary' : 'accent'}>{t('guest_ride.self')}</Text>
-        </Pressable>
+        </Pressable>}
         <Pressable accessibilityRole="button" accessibilityState={{ selected: !!value }}
           onPress={() => { if (!value) onChange({ name: '', phone: '' }); }} style={inputStyle}>
           <Text color={value ? 'accent' : 'secondary'}>{t('guest_ride.guest')}</Text>
