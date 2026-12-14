@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   classifyPushPermission,
   describePushError,
+  isPushSheetDue,
   isRetryablePushTokenError,
   pushTokenRetryDelayMs,
   shouldSpendPushPrompt,
@@ -48,6 +49,33 @@ describe('classifyPushPermission — why a device has no push token', () => {
     expect(classifyPushPermission({})).toBe('denied');
     expect(classifyPushPermission({ status: null, canAskAgain: null })).toBe('denied');
     expect(classifyPushPermission({ status: 'provisional' })).toBe('denied');
+  });
+});
+
+describe('isPushSheetDue — when our own sheet comes back (TG-74)', () => {
+  const HOUR = 60 * 60 * 1000;
+  const answered = new Date(2026, 11, 10, 21, 30).getTime();
+  const due = (state: Parameters<typeof isPushSheetDue>[0], after: number) =>
+    isPushSheetDue(state, String(answered), answered + after);
+
+  it('while the system never asked, "Ahora no" lasts until the next day', () => {
+    expect(due('never_asked', 0)).toBe(false);
+    expect(due('never_asked', 2 * HOUR)).toBe(false); // 23:30, same day
+    expect(due('never_asked', 11 * HOUR)).toBe(true); // 8:30 the next morning
+    expect(due('never_asked', 48 * HOUR)).toBe(true);
+  });
+
+  it.each(['denied', 'blocked'] as const)('once the system asked (%s) it stays away for 7 days', (state) => {
+    expect(due(state, 24 * HOUR)).toBe(false);
+    expect(due(state, 7 * 24 * HOUR - 1)).toBe(false);
+    expect(due(state, 7 * 24 * HOUR)).toBe(true);
+  });
+
+  it('is due when it was never answered, and never with the permission on', () => {
+    expect(isPushSheetDue('never_asked', null)).toBe(true);
+    expect(isPushSheetDue('blocked', 'not a number')).toBe(true);
+    expect(isPushSheetDue('granted', null)).toBe(false);
+    expect(due('granted', 30 * 24 * HOUR)).toBe(false);
   });
 });
 

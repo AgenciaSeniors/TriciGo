@@ -319,6 +319,7 @@ export default function SettingsScreen() {
             icon="language-outline"
             tint="#3B82F6"
             label={t('profile.preferred_language')}
+            subtitle={t('profile.preferred_language_desc')}
             value={languageLabel}
             onPress={() => setLanguageSheetVisible(true)}
           />
@@ -361,6 +362,11 @@ export default function SettingsScreen() {
                 onPress={phonePermission.canAsk ? () => void handleNotificationToggle(true) : openPhoneSettings}
               />
             </View>
+          )}
+          {notificationsOn && (
+            <Text variant="caption" style={{ color: tokens.ink.secondary, paddingHorizontal: 16, paddingVertical: 8 }}>
+              {t('profile.notif_account_hint')}
+            </Text>
           )}
           {notificationsOn &&
             NOTIF_CATEGORIES.map((cat, idx) => (
@@ -421,21 +427,21 @@ export default function SettingsScreen() {
               />
             }
           />
-          {/* Marketing consent (SMS and email) */}
+          {/* Marketing consent: only the campaign emails read it (TG-93) */}
           {showMarketingRow && (
             <ProfileRow
               icon="megaphone-outline"
               tint="#FF4D00"
-              label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por SMS y correo' })}
+              label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}
               subtitle={t('profile.marketing_settings_subtitle', {
-                defaultValue: 'Promociones y avisos de TriciGo fuera de la app',
+                defaultValue: 'Las campañas de TriciGo con promociones y novedades',
               })}
               isLast
               right={
                 <Switch
                   value={marketingEnabled}
                   disabled={marketingPending !== null}
-                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por SMS y correo' })}
+                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}
                   onValueChange={handleMarketingToggle}
                 />
               }
