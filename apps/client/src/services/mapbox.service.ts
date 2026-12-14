@@ -44,6 +44,7 @@ export async function getRouteETA(
     const route = data.routes[0];
     const result: RouteETA = serviceType
       ? {
+        // A route with no distance (never seen) keeps Mapbox's own time rather than none.
         durationMinutes: vehicleTripMinutes(route.distance, serviceType) ?? Math.ceil(route.duration / 60),
         distanceKm: Math.round(route.distance / 100) / 10,
         nextStopMinutes: stops.length > 0 ? vehicleTripMinutes(route.legs?.[0]?.distance, serviceType) : null,

@@ -140,7 +140,8 @@ export function useETA({
     // Throttle and skip-if-not-moved, unless the destination changed (R6-04) or
     // the stops on the way did (TG-71).
     const now = Date.now();
-    const targetKey = [...stops, destination].map((p) => `${p.latitude},${p.longitude}`).join(';');
+    // The vehicle is part of the target: its minutes change with it (TG-107).
+    const targetKey = `${serviceType ?? ''}|${[...stops, destination].map((p) => `${p.latitude},${p.longitude}`).join(';')}`;
     if (!etaNeedsRecalc({
       now,
       lastCalcAt: lastCalcRef.current,
@@ -198,8 +199,9 @@ export function useETA({
   // pickup to dropoff, so it only stands in for the dropoff leg: before the pickup
   // it showed the trip as the driver's wait ("Llega en ~12 min" from a driver 2
   // minutes away, TG-71). The server counts the ride's stops in it.
+  // Rounded up like the booking card, so the first figure of the trip is the one booked (TG-107).
   const estimatedMinutes = etaMinutes === null && estimatedDurationS && rideStatus === 'in_progress'
-    ? toMinutes(estimatedDurationS)
+    ? (estimatedDurationS < 60 ? 0 : Math.ceil(estimatedDurationS / 60))
     : null;
 
   return useMemo(

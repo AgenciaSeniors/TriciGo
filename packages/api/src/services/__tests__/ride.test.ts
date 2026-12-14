@@ -292,6 +292,39 @@ describe('rideService.getLocalFareEstimate', () => {
     expect(motoEstimate.estimated_duration_s).toBeLessThan(triciEstimate.estimated_duration_s);
   });
 
+  // TG-107 (money review of the speed change): the rider's minutes follow the vehicle speed
+  // model, and the fare never does. Without a route, the price uses a neutral car duration.
+  it('without a route, the minutes follow the vehicle speed and the fare does not', async () => {
+    const { SPEED_PROFILES, calculateTripDuration } = await import('@tricigo/utils');
+    const chain = createMockQueryChain();
+    chain.single.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
+    mockFrom.mockImplementation(() => chain);
+    mockFetchRoute.mockResolvedValue(null);
+    // Points no other test uses, so no route is kept from an earlier estimate.
+    const params = {
+      service_type: 'triciclo_basico' as const,
+      pickup_lat: 23.1191, pickup_lng: -82.4123,
+      dropoff_lat: 23.1288, dropoff_lng: -82.3811,
+    };
+
+    const before = await rideService.getLocalFareEstimate(params);
+    expect(before.estimated_duration_s).toBe(calculateTripDuration(before.estimated_distance_m, 'triciclo_basico'));
+
+    const profile = SPEED_PROFILES.triciclo_basico;
+    const saved = { ...profile };
+    try {
+      profile.urban = profile.urban / 2; // a much slower triciclo
+      const slower = await rideService.getLocalFareEstimate(params);
+      expect(slower.estimated_duration_s).toBeGreaterThan(before.estimated_duration_s);
+      expect(slower.estimated_fare_cup).toBe(before.estimated_fare_cup);
+    } finally {
+      Object.assign(profile, saved);
+      const real = await vi.importActual<typeof import('@tricigo/utils')>('@tricigo/utils');
+      mockFetchRoute.mockImplementation(real.fetchRoute);
+    }
+  });
+
   it('throws when service config fetch fails', async () => {
     const chain = createMockQueryChain();
     chain.single.mockResolvedValue({ data: null, error: { message: 'Not found', code: 'PGRST116' } });
