@@ -16,6 +16,9 @@ import { getSupabaseClient } from '../client';
 // overwriting cachedRate).
 let cachedRate: number | null = null;
 let cacheTimestamp = 0;
+// Whether cachedRate was read (exchange_rates or the admin's fallback setting)
+// rather than taken from the built-in DEFAULT_EXCHANGE_RATE (TG-111).
+let cachedRateConfirmed = false;
 const CACHE_TTL_MS = 60 * 1000; // 60 seconds
 
 // AUD-002 (pre-launch audit): sanity bound on the USD/CUP rate, mirrored by the DB CHECK
@@ -42,36 +45,22 @@ export const exchangeRateService = {
 
   /**
    * Get just the numeric USD/CUP rate, with in-memory cache.
-   * Returns e.g. 520 (meaning 1 USD = 520 CUP).
+   * Returns e.g. 520 (meaning 1 USD = 520 CUP). When nothing can be read it
+   * still answers, with the last rate read or DEFAULT_EXCHANGE_RATE.
    */
   async getUsdCupRate(): Promise<number> {
-    const now = Date.now();
-    if (cachedRate !== null && now - cacheTimestamp < CACHE_TTL_MS) {
-      return cachedRate;
-    }
+    return (await readUsdCupRate(false)).rate;
+  },
 
-    try {
-      const rate = await this.getCurrentRate();
-      cachedRate = rate.usd_cup_rate;
-      cacheTimestamp = now;
-      return cachedRate;
-    } catch {
-      // Fallback: try platform_config
-      try {
-        const supabase = getSupabaseClient();
-        const { data } = await supabase
-          .from('platform_config')
-          .select('value')
-          .eq('key', 'exchange_rate_fallback_cup')
-          .single();
-        const fallback = Number(data?.value ?? DEFAULT_EXCHANGE_RATE);
-        cachedRate = fallback;
-        cacheTimestamp = now;
-        return fallback;
-      } catch {
-        return cachedRate ?? DEFAULT_EXCHANGE_RATE; // Ultimate fallback
-      }
-    }
+  /**
+   * The USD/CUP rate only when one was read: from exchange_rates, or the
+   * admin's exchange_rate_fallback_cup setting, now or earlier in this app.
+   * Null when neither answered, so a screen does not show dollars computed
+   * from the built-in constant as if it were the rate (TG-111).
+   */
+  async getConfirmedUsdCupRate(): Promise<number | null> {
+    const { rate, confirmed } = await readUsdCupRate(true);
+    return confirmed ? rate : null;
   },
 
   /**
@@ -120,6 +109,7 @@ export const exchangeRateService = {
     // Invalidate cache
     cachedRate = usdCupRate;
     cacheTimestamp = Date.now();
+    cachedRateConfirmed = true;
   },
 
   /**
@@ -152,5 +142,56 @@ export const exchangeRateService = {
   invalidateCache(): void {
     cachedRate = null;
     cacheTimestamp = 0;
+    cachedRateConfirmed = false;
   },
 };
+
+const isRate = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+/**
+ * The rate and whether it was read. A cached constant is not reused when the
+ * caller needs a read rate: it tries the server again.
+ */
+async function readUsdCupRate(requireConfirmed: boolean): Promise<{ rate: number; confirmed: boolean }> {
+  const now = Date.now();
+  if (
+    cachedRate !== null
+    && now - cacheTimestamp < CACHE_TTL_MS
+    && (cachedRateConfirmed || !requireConfirmed)
+  ) {
+    return { rate: cachedRate, confirmed: cachedRateConfirmed };
+  }
+
+  try {
+    const current = await exchangeRateService.getCurrentRate();
+    const rate = Number(current?.usd_cup_rate);
+    if (isRate(rate)) return remember(rate, true, now);
+  } catch {
+    // Fall through to the admin's fallback setting.
+  }
+
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('platform_config')
+      .select('value')
+      .eq('key', 'exchange_rate_fallback_cup')
+      .single();
+    const fallback = Number(data?.value);
+    if (!error && isRate(fallback)) return remember(fallback, true, now);
+  } catch {
+    // Nothing read.
+  }
+
+  // Nothing read now: a rate read earlier stays the best known one.
+  if (cachedRate !== null && cachedRateConfirmed) return remember(cachedRate, true, now);
+  return remember(DEFAULT_EXCHANGE_RATE, false, now);
+}
+
+function remember(rate: number, confirmed: boolean, at: number): { rate: number; confirmed: boolean } {
+  cachedRate = rate;
+  cacheTimestamp = at;
+  cachedRateConfirmed = confirmed;
+  return { rate, confirmed };
+}

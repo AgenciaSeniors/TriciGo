@@ -166,7 +166,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         <label style={labelStyle}>{t('corporate_form.name_label', { defaultValue: 'Nombre comercial *' })}</label>
         <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('corporate_form.name_placeholder', { defaultValue: 'Ej: Hotel Palmares S.A.' })} />
         <div style={{ height: '0.75rem' }} />
-        <label style={labelStyle}>{t('corporate_form.tax_id_label', { defaultValue: 'RUC / Tax ID' })}</label>
+        <label style={labelStyle}>{t('corporate_form.tax_id_label', { defaultValue: 'NIT' })}</label>
         <input style={inputStyle} value={taxId} onChange={(e) => setTaxId(e.target.value)} placeholder={t('corporate_form.optional', { defaultValue: 'Opcional' })} />
 
         <p style={{ ...labelStyle, marginTop: '0.85rem' }}>{t('corporate_form.sector_label', { defaultValue: 'Sector *' })}</p>
@@ -206,7 +206,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
           </p>
         )}
         <div style={{ height: '0.75rem' }} />
-        <label style={labelStyle}>{t('corporate_form.email_label', { defaultValue: 'Email' })}</label>
+        <label style={labelStyle}>{t('corporate_form.email_label', { defaultValue: 'Correo' })}</label>
         <input style={inputStyle} type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
       </div>
 

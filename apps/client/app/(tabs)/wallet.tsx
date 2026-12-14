@@ -36,6 +36,7 @@ import {
   signedLedgerAmountForAccount,
   classifyWalletTxn,
   walletTxnIcon,
+  walletUsdBreakdown,
 } from '@tricigo/utils';
 import type { LedgerTransaction, LedgerEntryType } from '@tricigo/types';
 import { useWalletRideLinks, walletRideId, walletRideFare, type WalletRide } from '@tricigo/utils/walletRideLinks';
@@ -118,6 +119,7 @@ const NO_BALANCE = {
   availableUsdCents: null, heldUsdCents: null,
   migrationRate: null, migrationBonusPct: null,
   anchorUsdCents: null,
+  unbackedCup: null,
 };
 
 function useDebouncePress(callback: (...args: unknown[]) => void, delayMs = 1000) {
@@ -732,6 +734,7 @@ function NativeWalletScreen() {
     migrationRate: number | null;
     migrationBonusPct: number | null;
     anchorUsdCents: number | null;
+    unbackedCup: number | null;
   }>(NO_BALANCE);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<TransactionWithAmount[]>([]);
@@ -820,6 +823,8 @@ function NativeWalletScreen() {
   const [isProcessing, setIsProcessing] = useState(false);
 
   const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
+  // TG-111: the dollar line needs a rate read, never DEFAULT_EXCHANGE_RATE.
+  const [usdRateRead, setUsdRateRead] = useState(false);
 
   // Wallet v2 PR 4: receipt index by payment_intent_id.
   const [receiptByPiId, setReceiptByPiId] = useState<Map<string, { receipt_no: string; pdf_storage_path: string | null }>>(new Map());
@@ -888,7 +893,7 @@ function NativeWalletScreen() {
         walletService.ensureAccount(userId),
         walletService.getBalance(userId),
         walletService.getAccount(userId),
-        exchangeRateService.getUsdCupRate().catch(() => null),
+        exchangeRateService.getConfirmedUsdCupRate().catch(() => null),
       ]);
       if (takes('balance')) {
         setBalance(balanceData);
@@ -898,7 +903,10 @@ function NativeWalletScreen() {
         setBalanceKind('live');
         void stored.save(balanceData);
         setAccountId(account?.id ?? null);
-        if (rate) setExchangeRate(rate);
+        if (rate) {
+          setExchangeRate(rate);
+          setUsdRateRead(true);
+        }
       }
 
       if (account?.id) {
@@ -1465,14 +1473,23 @@ function NativeWalletScreen() {
     : balanceKind === 'unknown'
       ? t('home.balance_unavailable', { ns: 'rider', defaultValue: 'Sin datos de saldo. Revisa tu conexión.' })
       : null;
-  // 00443: when the wallet is USD-anchored, show its protected dollar value
-  // (anchor) as the subtitle. CUP stays the primary figure; the dollar value
-  // is what's preserved against inflation.
+  // TG-111: value the whole CUP balance at today's rate and label its protected part separately.
+  // With no rate read the line is left out rather than priced at the constant.
+  const usd = usdRateRead
+    ? walletUsdBreakdown({
+      balanceCup: displayBalance, usdCupRate: exchangeRate,
+      anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
+    })
+    : null;
   const heroSubtitle = heroUsdMode
     ? formatCupApprox(balance.availableUsdCents ?? 0, heroRate)
-    : balance.anchorUsdCents != null
-      ? `≈ ${formatUSD(balance.anchorUsdCents / 100)}`
-      : `≈ ${formatUSD(trcToUsd(displayBalance, heroRate))}`;
+    : usd && `≈ ${formatUSD(usd.equivalentUsd)}${
+      usd.allProtected
+        ? ` · ${t('wallet.usd_protected_all', { ns: 'rider', defaultValue: 'con valor protegido' })}`
+        : usd.protectedUsd != null
+          ? ` · ${t('wallet.usd_protected_part', { ns: 'rider', amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
+          : ''
+    }`;
   const heroHasHeld = heroUsdMode ? (balance.heldUsdCents ?? 0) > 0 : balance.held > 0;
   const heroHeldText = heroUsdMode
     ? formatTriciCoinUsd(balance.heldUsdCents ?? 0)
@@ -1573,7 +1590,7 @@ function NativeWalletScreen() {
                       >
                         {heroPrimary}
                       </Text>
-                      {balanceKind !== 'unknown' && (
+                      {balanceKind !== 'unknown' && heroSubtitle && (
                         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
                           <View
                             style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.accent.warm, marginRight: 8 }}

@@ -140,7 +140,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
         />
         <View className="h-3" />
         <Input
-          label={t('corporate.form_tax_id_label', { defaultValue: 'RUC / Tax ID' })}
+          label={t('corporate.form_tax_id_label', { defaultValue: 'NIT' })}
           value={taxId}
           onChangeText={setTaxId}
           placeholder={t('corporate.form_optional', { defaultValue: 'Opcional' })}
@@ -190,7 +190,7 @@ export default function CorporateRequestForm({ onSubmitted, initialError }: Prop
         />
         <View className="h-3" />
         <Input
-          label={t('corporate.form_email_label', { defaultValue: 'Email' })}
+          label={t('corporate.form_email_label', { defaultValue: 'Correo' })}
           value={contactEmail}
           onChangeText={setContactEmail}
           keyboardType="email-address"

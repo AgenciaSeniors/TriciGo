@@ -12,8 +12,8 @@
 
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flush, getButton, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
-import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { flush, getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { refocusScreens, router } from '@tricigo/screen-test/expo-router';
 import { useEarningsData, type UseEarningsDataResult } from '@/hooks/useEarningsData';
 import {
   emptyRestResponse,
@@ -156,6 +156,51 @@ async function openDeepHistory() {
 }
 
 describe('driver Ganancias: Movimientos, one page after the other', () => {
+  // Allow for both pages, the deferred ride read and navigation under CI load.
+  it('links a cash commission to its ride in Cuba time and keeps an unlinked commission as text', async () => {
+    const rideId = 'ride-tg111-cash';
+    const completedAt = '2026-12-10T12:11:00Z';
+    const rideRead = deferred<Response>();
+    const rideLookups: string[] = [];
+    const commission = {
+      ...movement(1), type: 'commission', reference_type: 'ride', reference_id: rideId,
+      created_at: completedAt, ledger_entries: [{ account_id: ACCOUNT, amount: -123 }],
+    };
+    answers.push(() => json([
+      commission,
+      { ...commission, id: 'unlinked-commission', reference_id: null, ledger_entries: [{ account_id: ACCOUNT, amount: -99 }] },
+      { ...movement(2), reference_type: 'ride', reference_id: rideId },
+      ...movements(3, 7),
+    ]));
+    answers.push(() => json(movements(10, 1)));
+    backend.onPath('/rest/v1/rides', (req) => {
+      if (req.path.includes('completed_at=gte.')) return restRowsResponse(req, [trip()]);
+      const filter = new URL(`http://x${req.path}`).searchParams.get('id');
+      if (!filter) return emptyRestResponse(req);
+      rideLookups.push(filter);
+      return rideRead.promise;
+    });
+
+    await openMovements();
+    await soon(() => expect(screenText()).toContain('−123 CUP'));
+    expect(queryAllButtons(/123 CUP/)).toHaveLength(0);
+    await press(viewMore());
+    await soon(() => expect(shown()).toContain(10));
+    await act(async () => rideRead.resolve(json([{
+      id: rideId, created_at: '2026-12-10T11:55:00Z', completed_at: completedAt,
+      dropoff_address: 'Parque Central', final_fare_cup: 820, payment_method: 'cash',
+    }])));
+    const button = await soon(() => getButton(/Comisión.*Viaje a Parque Central.*10 dic.*8:11/));
+    expect(rideLookups).toEqual([`in.(${rideId})`]);
+    expect(button.textContent).toContain('Cobrado en efectivo 820 CUP');
+    expect(button.textContent).toContain('−123 CUP');
+    const unlinkedRow = getByText('−99 CUP').parentElement!;
+    expect(queryAllByText('Comisión').filter((label) => unlinkedRow.contains(label))).toHaveLength(1);
+    expect(queryAllButtons(/99 CUP/)).toHaveLength(0);
+    await press(button);
+    expect(router.push).toHaveBeenCalledWith(`/trip/${rideId}`);
+  }, 10_000);
+
   it('HIST-1 keeps all 1,010 movements on refresh and lets Ver más reach 1,100', async () => {
     const history = await openDeepHistory();
     const before = history.ids();

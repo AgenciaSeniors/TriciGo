@@ -40,11 +40,11 @@ beforeEach(async () => {
 const MARKETING_TITLE = () => tr('profile.marketing_prompt_title');
 
 describe('marketing question: asked once', { timeout: 30_000 }, () => {
-  it('shows a fictional invite code and asks for news by SMS and email', async () => {
+  it('shows a fictional invite code and asks for news by email', async () => {
     useAuthStore.getState().setUser({ ...RIDER, full_name: null } as never);
     await renderScreen(CompleteProfileScreen);
     expect(getField('Ej.: TRICI123')).toBeTruthy();
-    expect(screenText()).toContain('Quiero recibir novedades y promociones de TriciGo por SMS y correo.');
+    expect(screenText()).toContain('Quiero recibir novedades y promociones de TriciGo por correo.');
     expect(screenText()).not.toContain('WhatsApp');
   });
 

@@ -142,6 +142,4 @@ describe("TG-81: the driver's balance is TriciCoin", () => {
     await waitFor(() => expect(screenText()).toMatch(/\(= 300 TriciCoin\)/));
     expect(screenText()).toContain('1 CUP = 1 TriciCoin');
   }, 30000);
-
-
 });
