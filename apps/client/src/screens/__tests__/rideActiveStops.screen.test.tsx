@@ -61,7 +61,7 @@ vi.mock('@tricigo/utils', async (importOriginal) => {
   };
 });
 
-const driver = vi.hoisted(() => ({ current: null as GeoPoint | null, listeners: new Set<() => void>() }));
+const driver = vi.hoisted(() => ({ current: null as GeoPoint | null, stale: false, listeners: new Set<() => void>() }));
 vi.mock('@/hooks/useDriverPosition', async () => {
   const React = await import('react');
   const subscribe = (listener: () => void) => {
@@ -73,6 +73,7 @@ vi.mock('@/hooks/useDriverPosition', async () => {
       position: React.useSyncExternalStore(subscribe, () => driver.current),
       isCached: false,
       cachedAt: null,
+      isStale: React.useSyncExternalStore(subscribe, () => driver.stale),
     }),
     useDriverPosition: () => driver.current,
   };
@@ -206,6 +207,7 @@ beforeEach(async () => {
   mapbox.hold = false;
   mapbox.release = null;
   driver.current = DRIVER_AT; // the trip just started
+  driver.stale = false;
   useRideStore.getState().resetAll();
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
@@ -250,6 +252,26 @@ describe('the ride in progress with stops', { timeout: 30_000 }, () => {
     expect(mapbox.calls.at(-1)).toEqual([{ lat: PARQUE.latitude, lng: PARQUE.longitude }]);
   });
 
+  // Cross-review of #1505 (R1): the next-stop minutes are measured from the driver's position,
+  // so they hide while it is stale, like the trip estimates #1505 hides.
+  it('hides the next-stop minutes while the driver position is stale, and keeps the stop name', async () => {
+    await startTrip([stopRow(1, 'Parque Central', PARQUE)]);
+    await waitFor(() => expect(screenText()).toContain('Llegas a la parada en ~3 min'));
+
+    await act(async () => {
+      driver.stale = true;
+      driver.listeners.forEach((listener) => listener());
+    });
+    await waitFor(() => expect(document.querySelector('[data-testid="next-stop-eta"]')).toBeNull());
+    expect(screenText()).toContain('Próxima parada: Parque Central');
+
+    await act(async () => {
+      driver.stale = false;
+      driver.listeners.forEach((listener) => listener());
+    });
+    await waitFor(() => expect(screenText()).toContain('Llegas a la parada en ~3 min'));
+  });
+
   it('skips a departed stop and keeps the original number of the next pin', async () => {
     await startTrip([
       stopRow(1, 'Plaza de la Catedral', CATEDRAL, { departed: true }),
@@ -291,6 +313,14 @@ describe('the ride in progress with stops', { timeout: 30_000 }, () => {
     expect(map.getAttribute('data-statuses')).toBe('["completed"]');
     await waitFor(() => expect(mapbox.calls.at(-1)).toEqual([]));
     await waitFor(() => expect(screenText()).toContain('4.4 km restantes'));
+  });
+
+  // The server says the driver reached the stop: that does not depend on the position.
+  it('keeps "less than 1 min" at a stop already reached, even with a stale position', async () => {
+    driver.stale = true;
+    await startTrip([stopRow(1, 'Parque Central', PARQUE, { arrived: true })]);
+    await waitFor(() => expect(screenText()).toContain('Próxima parada: Parque Central'));
+    expect(screenText()).toContain('Llegas a la parada en menos de 1 min');
   });
 
   it('without Mapbox measures the polyline through the pending stop', async () => {

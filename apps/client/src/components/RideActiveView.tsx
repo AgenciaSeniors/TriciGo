@@ -1533,7 +1533,10 @@ export function RideActiveView() {
           <Text variant="body" testID="next-stop-name">
             {t('ride.next_stop_name', { name: shownAddress(nextStop.address) })}
           </Text>
-          {nextStopMinutes != null && (
+          {/* Measured from the driver's position, so hidden while it is stale (the trip
+              estimates do the same with #1505, TG-107). The stop name stays, and so does
+              "less than a minute" once the server says the driver reached the stop. */}
+          {nextStopMinutes != null && (!positionIsStale || nextStop.arrived_at) && (
             <Text variant="caption" color="secondary" testID="next-stop-eta">
               {nextStopMinutes < 1
                 ? t('ride.next_stop_less_than_minute')
