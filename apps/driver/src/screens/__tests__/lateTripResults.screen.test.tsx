@@ -643,6 +643,37 @@ describe('the trip changes between two waits of the same action', () => {
     expect(useDriverRideStore.getState().activeTrip).toMatchObject(B_UNTOUCHED);
   });
 
+  it('announces a successful cancellation without an offer pause', async () => {
+    const cancel = hold(CANCEL_RPC);
+    useDriverRideStore.getState().setActiveTrip(ride());
+    await renderScreen(Trip);
+    await press(getButton(CANCEL));
+    expect(Toast.show).not.toHaveBeenCalled();
+    await cancel.answer(() => json({ success: true, driver_cancellation: {
+      kind: 'exempt_reason', counted: false, pause_minutes: 0, pause_until: null,
+    } }));
+    expect(cancelOutcome).toBe('cancelled');
+    expect(useDriverRideStore.getState().activeTrip).toBeNull();
+    expect(Toast.show).toHaveBeenLastCalledWith(expect.objectContaining({ text1: 'Cancelaste el viaje' }));
+    expect(useOfferPauseStore.getState().pausedUntil).toBeNull();
+  });
+
+  it('keeps the offer pause in the cancellation notice', async () => {
+    const until = new Date(Date.now() + 15 * 60_000).toISOString();
+    const cancel = hold(CANCEL_RPC);
+    useDriverRideStore.getState().setActiveTrip(ride());
+    await renderScreen(Trip);
+    await press(getButton(CANCEL));
+    await cancel.answer(() => json({ success: true, driver_cancellation: {
+      kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: until,
+    } }));
+    expect(cancelOutcome).toBe('cancelled');
+    expect(useOfferPauseStore.getState().pausedUntil).toBe(until);
+    expect(Toast.show).toHaveBeenLastCalledWith(expect.objectContaining({
+      text1: 'Cancelaste el viaje', text2: expect.stringContaining('No recibirás ofertas hasta las'), visibilityTime: 6000,
+    }));
+  });
+
   it('the pause of a late cancellation is the driver\'s: it is kept with another ride on screen, never for another account', async () => {
     const until = new Date(Date.now() + 15 * 60_000).toISOString();
     const done = () => json({ success: true, driver_cancellation: { kind: 'counted', counted: true, strike: 1, pause_minutes: 15, pause_until: until } });
