@@ -515,8 +515,29 @@ describe('scrubUrlSecrets: card recharge id', () => {
     expect(serialized(page)).not.toContain(INTENT);
   });
 
+  it('redacts it in the query the server SDK keeps without its "?" (review TG154-R1-02)', () => {
+    const tail = INTENT.slice(1);
+    for (const query of [`intent=${INTENT}`, `intent=%65${tail}`, `intent=${INTENT}&x=1`]) {
+      const server = scrubUrlSecrets({
+        request: { url: `https://tricigo.com/wallet?${query}`, query_string: query },
+        contexts: { trace: { data: { 'http.target': `/wallet?${query}`, 'url.query': query } } },
+      });
+      expect(JSON.stringify(server)).not.toContain(tail);
+      const clean = query.endsWith('&x=1') ? 'intent=[Filtered]&x=1' : 'intent=[Filtered]';
+      expect(server.request.query_string).toBe(clean);
+      expect(server.contexts.trace.data['url.query']).toBe(clean);
+    }
+  });
+
   it('keeps other parameters that only contain the word', () => {
-    for (const text of ['/x?intention=1', '/x?payment_intent=pi_1', 'intent=1 in a log line']) {
+    for (const text of [
+      '/x?intention=1',
+      '/x?payment_intent=pi_1',
+      'intentional=1',
+      'payment_intent=pi_1&x=1',
+      'intention=1&intentional=2',
+      'a log line with intent=1',
+    ]) {
       expect(stripUrlSecrets(text)).toBe(text);
     }
   });

@@ -91,12 +91,14 @@ const TOKEN_PARAM_RE = new RegExp(
 
 /**
  * The recharge id of `?intent=` / `&intent=`, plain or URL-encoded (the `return=` of the login page
- * carries `/wallet%3Fintent%3D<id>`). Only a parameter named exactly `intent`. Like a token value, it may
- * hold percent escapes (`?intent=%65…` still reads as the id), up to the escape of a character that
- * ends it (ENDS_VALUE_ESCAPE, review TG154-R1-01).
+ * carries `/wallet%3Fintent%3D<id>`), and of `intent=` at the very start of a string: the server SDK
+ * keeps the query without its `?` in request.query_string and url.query (review TG154-R1-02). Only a
+ * parameter named exactly `intent`. Like a token value, it may hold percent escapes (`?intent=%65…`
+ * still reads as the id), up to the escape of a character that ends it (ENDS_VALUE_ESCAPE, review
+ * TG154-R1-01).
  */
 const INTENT_PARAM_RE = new RegExp(
-  `((?:[?&]|%3F|%26)intent(?:=|%3D))(?:%(?!${ENDS_VALUE_ESCAPE})|[^&#%"\\\\:,=;\\s'\`<>])+`,
+  `((?:^|[?&]|%3F|%26)intent(?:=|%3D))(?:%(?!${ENDS_VALUE_ESCAPE})|[^&#%"\\\\:,=;\\s'\`<>])+`,
   'gi',
 );
 
