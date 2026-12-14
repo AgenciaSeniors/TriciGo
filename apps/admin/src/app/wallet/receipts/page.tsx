@@ -21,6 +21,10 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { AdminEmptyState } from '@/components/ui/AdminEmptyState';
+import { STICKY_ACTION_CELL } from '@/components/data/DataTable';
+import { DataTablePagination } from '@/components/data/DataTablePagination';
+import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { formatAdminDate } from '@/lib/formatDate';
 
 type ReceiptRow = Awaited<ReturnType<typeof adminService.getRecentReceipts>>[number];
@@ -61,22 +65,34 @@ export default function AdminReceiptsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [downloading, setDownloading] = useState<string | null>(null);
 
+  const beginRequest = useRequestGuard();
   const load = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
-      const data = await adminService.getRecentReceipts(page, PAGE_SIZE, search);
-      setRows(data);
+      const result = await fetchPageWithLookahead(
+        (requestedPage, size) => adminService.getRecentReceipts(requestedPage, size, search),
+        page,
+        PAGE_SIZE,
+      );
+      if (!isLatest()) return;
+      setRows(result.rows);
+      setHasMore(result.hasMore);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (isLatest()) {
+        setHasMore(false);
+        setError(getErrorMessage(err));
+      }
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [page, search]);
+  }, [beginRequest, page, search]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -196,7 +212,7 @@ export default function AdminReceiptsPage() {
               <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_card', { defaultValue: 'Tarjeta' })}</th>
               <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_date', { defaultValue: 'Fecha' })}</th>
               <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_status', { defaultValue: 'PDF' })}</th>
-              <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('common.actions', { defaultValue: 'Acciones' })}</th>
+              <th className={`${STICKY_ACTION_CELL} px-3 py-2 text-right text-[12px] font-medium text-ink-muted`}>{t('common.actions', { defaultValue: 'Acciones' })}</th>
             </tr>
           </thead>
           <tbody>
@@ -219,11 +235,11 @@ export default function AdminReceiptsPage() {
                   <tr key={r.id} className="border-b border-line/60 hover:bg-surface-sunken">
                     <td className="px-3 py-2 font-mono text-[12px] font-semibold text-ink">{r.receipt_no}</td>
                     <td className="px-3 py-2 text-ink">
-                      <Link href={`/users/${r.user_id}`} className="hover:underline">
+                      <Link href={`/users/${r.user_id}`} title={r.user?.full_name ?? undefined} className="block max-w-48 truncate hover:underline">
                         {r.user?.full_name ?? '—'}
                       </Link>
                       {r.user?.email && (
-                        <p className="text-[11px] text-ink-muted">{r.user.email}</p>
+                        <p title={r.user.email} className="max-w-48 truncate text-[11px] text-ink-muted">{r.user.email}</p>
                       )}
                     </td>
                     <td className="px-3 py-2 text-right text-ink font-mono text-[12px]">{formatUsd(r.usd_charged)}</td>
@@ -243,7 +259,7 @@ export default function AdminReceiptsPage() {
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-800">{t('receipts.status_ready', { defaultValue: 'Listo' })}</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className={`${STICKY_ACTION_CELL} px-3 py-2 text-right`}>
                       <button
                         type="button"
                         onClick={() => handleDownload(r)}
@@ -263,27 +279,11 @@ export default function AdminReceiptsPage() {
         </table>
       </div>
 
-      {/* Pagination */}
-      {!loading && rows.length === PAGE_SIZE && (
-        <div className="flex justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-            disabled={page === 0}
-            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] text-ink hover:bg-surface-sunken disabled:opacity-40"
-          >
-            {t('common.previous', { defaultValue: 'Anterior' })}
-          </button>
-          <span className="self-center text-[12.5px] text-ink-muted">{t('common.page', { defaultValue: 'Página' })} {page + 1}</span>
-          <button
-            type="button"
-            onClick={() => setPage((p) => p + 1)}
-            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] text-ink hover:bg-surface-sunken"
-          >
-            {t('common.next', { defaultValue: 'Siguiente' })}
-          </button>
-        </div>
-      )}
+      <DataTablePagination
+        state={{ page, pageSize: PAGE_SIZE, hasMore }}
+        onChange={(next) => setPage(next.page)}
+        loading={loading}
+      />
     </div>
   );
 }
