@@ -5,7 +5,6 @@ export default function ProfileLayout() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="edit" />
       <Stack.Screen name="saved-locations" />
-      <Stack.Screen name="emergency-contact" />
       <Stack.Screen name="trusted-contacts" />
       <Stack.Screen name="safety" />
       <Stack.Screen name="ride-preferences" />

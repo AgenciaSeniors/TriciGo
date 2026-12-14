@@ -15,7 +15,7 @@ import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { setOnlineStatus } from '@tricigo/api';
+import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { clearLastBalances, loadLastBalance, saveLastBalance } from '@/hooks/useHomeBalance';
 import WalletScreen from '../../../app/(tabs)/wallet';
@@ -387,4 +387,51 @@ describe('buying TriciCoin by card', () => {
     expect(backend.calls('create-netopia-payment-intent')).toHaveLength(1);
     for (const [shown] of vi.mocked(Toast.show).mock.calls) expect(JSON.stringify(shown)).not.toMatch(/not available|contact abroad/i);
   }, 30000);
+});
+
+
+describe('TG-111: TriciCoin dollars and protected value', { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980, is_current: true }]));
+  });
+
+  it.each([
+    [5371, 148, 3925, '≈ $5.48 · $1.48 con valor protegido'],
+    [1446, 148, 0, '≈ $1.48 · con valor protegido'],
+    [5371, 148, null, '≈ $5.48 · $1.48 con valor protegido'],
+    [5371, null, 5371, '≈ $5.48'],
+    [0, 148, 0, '≈ $0.00'],
+  ])('shows balance %s, anchor %s and unbacked %s as %s', async (balance, anchor, unbacked, expected) => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      ...ACCOUNT, balance, anchor_usd_cents: anchor, unbacked_cup: unbacked,
+      // Legacy migration rates must not price a CUP wallet's current dollar value.
+      migration_rate: 500,
+    }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText(expected));
+    if (!expected.includes('protegido')) expect(screenText()).not.toContain('con valor protegido');
+    if (unbacked === 0) expect(screenText()).not.toContain('$1.48 con valor protegido');
+  });
+
+  it('shows no dollars when no rate could be read, not the built-in constant (review v1, R2)', async () => {
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/platform_config', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      ...ACCOUNT, balance: 9700, anchor_usd_cents: 1000, unbacked_cup: 0,
+    }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toMatch(/9[.,]?700/));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screenText()).not.toMatch(/≈ \$\d/);
+  });
+
+  it('keeps the USD-mode CUP subtitle', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      ...ACCOUNT, balance_usd_cents: 148, migration_rate: 500, anchor_usd_cents: 148, unbacked_cup: 0,
+    }]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => getByText('≈ 740 CUP'));
+    expect(screenText()).not.toContain('con valor protegido');
+  });
 });

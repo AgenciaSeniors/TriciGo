@@ -4,6 +4,8 @@ import type { ImageSourcePropType } from 'react-native';
 import { Text } from './Text';
 import { Card } from './Card';
 import { Ionicons } from '@expo/vector-icons';
+import { useColorScheme } from 'nativewind';
+import { colors } from '@tricigo/theme';
 
 export interface ServiceTypeCardProps {
   /** Service type slug identifier */
@@ -34,6 +36,7 @@ export function ServiceTypeCard({
   maxPassengers,
   compact = false,
 }: ServiceTypeCardProps) {
+  const { colorScheme } = useColorScheme();
   const iconSize = compact ? 48 : 64;
 
   return (
@@ -78,7 +81,7 @@ export function ServiceTypeCard({
 
         {maxPassengers != null && !compact && (
           <View className="flex-row items-center mt-1 gap-0.5">
-            <Ionicons name="person-outline" size={10} color="#9ca3af" />
+            <Ionicons name="person-outline" size={10} color={colorScheme === 'dark' ? '#9ca3af' : colors.text.tertiary} />
             <Text variant="caption" color="secondary" className="opacity-60 dark:opacity-100">
               {maxPassengers}
             </Text>

@@ -166,13 +166,14 @@ export type { OverlayStepInput, OverlayStep } from './overlayPermission';
 export { offlineQueue } from './offlineQueue';
 export { fuzzyMatch, stripAccents } from './fuzzyMatch';
 export { SHARE_BASE_URL, buildShareUrl } from './shareRide';
-export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';
+export { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_STYLE_NAV_NIGHT, MAP_STYLE_FIRST_LABEL_LAYER_ID, MARKER, ROUTE, GLASS, MAP_COLORS } from './mapStyles';
 export { estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance } from './mapCallout';
 export { stepVehicles } from './animateVehicles';
 export type { VehicleTarget, AnimatedVehicle, VehicleAnimState, StepOptions } from './animateVehicles';
 export { POI_SOURCE_ID, POI_SOURCE_LAYER, POI_LAYER_ID, POI_MAKI_HIDDEN, POI_FALLBACK_ICON, poiFilter, poiIconImage, poiNameFromFeature } from './mapPoiLayer';
 // BUG-295: per-vehicle-type rotation offset for misaligned marker assets.
-export { VEHICLE_MARKER_ROTATION_OFFSET_DEG, vehicleMarkerRotationOffset } from './markers';
+export { VEHICLE_MARKER_ROTATION_OFFSET_DEG, vehicleMarkerRotationOffset, MOTO_DEPORTIVA_MARKER, serviceMarkerType, rideDriverMarkerType, driverMarkerLook } from './markers';
+export type { DriverMarkerLook } from './markers';
 // BUG-296: POI category → visual group mapping (9 restrained groups).
 export { POI_VISUAL_GROUPS, POI_OTHER_GROUP, poiVisualGroup } from './poiCategories';
 export type { PoiVisualGroup } from './poiCategories';
@@ -217,7 +218,7 @@ export { jitterLocation } from './geo';
 export { searchAddressSearchBox, searchOverpassPOI, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, tricigoCategoryEmoji, mapExternalCategoryToTricigo, enrichWithCrossStreets, isGenericStreetAddress, isPlaceholderAddress, lookupIntersectionPoint, parseCubanAddress, suggestCrossStreetsSupabase } from './geo';
 export { coverScale, cropOffsetBounds, clampCropOffset, computeCropRect, computeDisplayRect } from './imageCrop';
 export type { CropInput, CropRect } from './imageCrop';
-export { classifyPushPermission, shouldSpendPushPrompt, describePushError, isRetryablePushTokenError, shouldFallbackToProxy, pushTokenRetryDelayMs, PUSH_DETAIL_MAX_LEN, PUSH_TOKEN_MAX_ATTEMPTS } from './pushRegistration';
+export { classifyPushPermission, shouldSpendPushPrompt, isPushSheetDue, PUSH_SHEET_RESHOW_MS, describePushError, isRetryablePushTokenError, shouldFallbackToProxy, pushTokenRetryDelayMs, PUSH_DETAIL_MAX_LEN, PUSH_TOKEN_MAX_ATTEMPTS } from './pushRegistration';
 export type { PushPermissionState, PushPermissionSnapshot, PushRegistrationOutcome } from './pushRegistration';
 export { RIDES_CHANNEL_ID, RIDE_OFFERS_CHANNEL_ID } from './pushChannels';
 
@@ -247,7 +248,9 @@ export {
   splitAmountTrc,
   requesterShareTrc,
   canInviteToSplit,
+  canWithdrawSplit,
   completedSplitBreakdown,
+  inviteeShareTrc,
   settledSplitFare,
   requesterOwnPayment,
 } from './fareSplit';
@@ -255,6 +258,7 @@ export type {
   CompletedSplitStatus,
   CompletedSplitParticipant,
   CompletedSplitBreakdown,
+  InviteeFareInput,
 } from './fareSplit';
 export { isSilentPush } from './silentPush';
 export type { PushContentLike } from './silentPush';
@@ -312,6 +316,7 @@ export { cancelPenaltyNotice } from './cancelPenaltyNotice';
 export type { CancelPenaltyNotice } from './cancelPenaltyNotice';
 
 export { localizeMapboxAddress } from './mapboxAddress';
+export { mapLabelLocale } from './mapLabelLocale';
 export { shouldSheetCloseOnBack } from './sheetBack';
 export * from './otpWait';
 

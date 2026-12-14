@@ -759,7 +759,7 @@ export default function BookingMap({
                 borderRadius: '0.5rem',
                 border: 'none',
                 background: selectionStep === 'pickup' ? '#22c55e' : '#FF4D00',
-                color: 'white',
+                color: selectionStep === 'pickup' ? 'white' : 'var(--on-primary)',
                 fontSize: '0.9rem',
                 fontWeight: 700,
                 cursor: centerAddressLoading ? 'wait' : 'pointer',
@@ -813,7 +813,7 @@ export default function BookingMap({
               borderRadius: '0.75rem',
               fontSize: '0.875rem',
               fontWeight: 600,
-              color: '#FF4D00',
+              color: '#fff',
             }}
           >
             {t('book.route_loading', { defaultValue: 'Calculando ruta...' })}

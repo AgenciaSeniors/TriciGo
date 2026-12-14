@@ -138,7 +138,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         borderRadius: '0.5rem',
         border: selected ? '1.5px solid var(--primary)' : '1px solid var(--border-light)',
         background: selected ? 'var(--primary)' : 'var(--bg-card)',
-        color: selected ? '#fff' : 'var(--text-secondary)',
+        color: selected ? 'var(--on-primary)' : 'var(--text-secondary)',
         fontSize: '0.8rem',
         fontWeight: 500,
         cursor: 'pointer',
@@ -166,7 +166,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         <label style={labelStyle}>{t('corporate_form.name_label', { defaultValue: 'Nombre comercial *' })}</label>
         <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('corporate_form.name_placeholder', { defaultValue: 'Ej: Hotel Palmares S.A.' })} />
         <div style={{ height: '0.75rem' }} />
-        <label style={labelStyle}>{t('corporate_form.tax_id_label', { defaultValue: 'RUC / Tax ID' })}</label>
+        <label style={labelStyle}>{t('corporate_form.tax_id_label', { defaultValue: 'NIT' })}</label>
         <input style={inputStyle} value={taxId} onChange={(e) => setTaxId(e.target.value)} placeholder={t('corporate_form.optional', { defaultValue: 'Opcional' })} />
 
         <p style={{ ...labelStyle, marginTop: '0.85rem' }}>{t('corporate_form.sector_label', { defaultValue: 'Sector *' })}</p>
@@ -206,7 +206,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
           </p>
         )}
         <div style={{ height: '0.75rem' }} />
-        <label style={labelStyle}>{t('corporate_form.email_label', { defaultValue: 'Email' })}</label>
+        <label style={labelStyle}>{t('corporate_form.email_label', { defaultValue: 'Correo' })}</label>
         <input style={inputStyle} type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
       </div>
 
@@ -240,7 +240,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
           <span style={{
             width: 20, height: 20, borderRadius: 4, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             border: requiresInvoice ? '2px solid var(--primary)' : '2px solid var(--border-light)',
-            background: requiresInvoice ? 'var(--primary)' : 'transparent', color: '#fff', fontSize: '0.7rem',
+            background: requiresInvoice ? 'var(--primary)' : 'transparent', color: requiresInvoice ? 'var(--on-primary)' : '#fff', fontSize: '0.7rem',
           }}>{requiresInvoice ? '✓' : ''}</span>
           <span style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>{t('corporate_form.invoice_label', { defaultValue: 'Requiero factura mensual' })}</span>
         </button>
@@ -262,7 +262,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         onClick={handleSubmit}
         disabled={!canSubmit}
         style={{
-          width: '100%', padding: '0.8rem', background: 'var(--primary)', color: '#fff',
+          width: '100%', padding: '0.8rem', background: 'var(--primary)', color: 'var(--on-primary)',
           border: 'none', borderRadius: '0.5rem', fontSize: '0.95rem', fontWeight: 700,
           cursor: canSubmit ? 'pointer' : 'not-allowed', opacity: canSubmit ? 1 : 0.55,
         }}

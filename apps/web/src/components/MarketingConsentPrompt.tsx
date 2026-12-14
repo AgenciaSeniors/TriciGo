@@ -161,7 +161,7 @@ export function MarketingConsentPrompt() {
     borderRadius: '0.75rem',
     border: primary ? 'none' : '1px solid var(--border)',
     background: primary ? 'var(--primary)' : 'transparent',
-    color: primary ? '#fff' : 'var(--text-primary)',
+    color: primary ? 'var(--on-primary)' : 'var(--text-primary)',
     fontWeight: 600,
     fontSize: '0.9rem',
     cursor: busy ? 'not-allowed' : 'pointer',

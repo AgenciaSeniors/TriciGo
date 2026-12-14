@@ -103,7 +103,7 @@ export default async function AirportHubPage() {
             display: 'inline-block',
             padding: '0.85rem 1.75rem',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',
             fontWeight: 700,
@@ -120,7 +120,7 @@ export default async function AirportHubPage() {
           {guides.map((g, i) => (
             <span key={g.slug}>
               {i === 0 ? '' : i === guides.length - 1 ? ' o ' : ', '}
-              <Link href={`/blog/${g.slug}`} style={{ color: 'var(--primary)' }}>{g.label}</Link>
+              <Link href={`/blog/${g.slug}`} style={{ color: 'var(--primary-text)' }}>{g.label}</Link>
             </span>
           ))}
           .

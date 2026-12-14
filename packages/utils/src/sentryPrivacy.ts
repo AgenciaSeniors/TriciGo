@@ -52,21 +52,55 @@ const RUN_RE = /[^\s"'`<>]+/g;
 const URL_START_AFTER = '(=:,;[{';
 
 /**
+ * After a `%`, the escapes of the characters that end a token value in their literal form: " # & ' , : ;
+ * < = > \ ` and every character JavaScript's \s matches, as UTF-8 (tab to carriage return, space,
+ * U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF). Without the
+ * whitespace ones a value ran over an encoded no-break space into the next parameter, and a second
+ * token after it stayed visible (TG-154, review TG154-01). Each alternative is a fixed string, so the
+ * lookahead costs constant time per `%`.
+ */
+const ENDS_VALUE_ESCAPE = [
+  '2[02367C]',
+  '3[A-E]',
+  '5C',
+  '60',
+  '0[9A-D]',
+  'C2%A0',
+  'E1%9A%80',
+  'E2%80%(?:8[0-9A]|A[89F])',
+  'E2%81%9F',
+  'E3%80%80',
+  'EF%BB%BF',
+].join('|');
+
+/**
  * The value of any parameter whose name ends in `token`, wherever it sits in a string: GoTrue's session
  * (access_token, refresh_token, provider_token, provider_refresh_token) in a fragment that is not part
  * of a URL, a query or a URL-encoded `return=`; ?token= of the e-mail confirmation;
  * share_token=eq.<value> in a PostgREST URL; "token","<value>" and \"token\":\"<value>\" in Next's
  * router tree, URL-encoded or not. After `token` comes a run of separators (= : , " \ or their %XX
- * forms) and then the value, which shares no character with the separators: a crafted run of
- * separators only backtracks over itself, so the match stays linear.
+ * forms) and then the value. The value may hold percent escapes (our e-mails write the first character
+ * of the confirmation token as one, ?token=%34…, TG-154), but not the escape of a character that ends
+ * it (space " # & ' , : ; < = > \ `, ENDS_VALUE_ESCAPE): an escape that can start the value is never a
+ * separator, so a crafted run of separators only backtracks over itself and the match stays linear.
  */
-const TOKEN_PARAM_RE = /(token(?:%22|%5C|%3A|%2C|%3D|["\\:,=])+)[^&#%"\\:,=;\s'`<>]+/gi;
+const TOKEN_PARAM_RE = new RegExp(
+  `(token(?:%22|%5C|%3A|%2C|%3D|["\\\\:,=])+)(?:%(?!${ENDS_VALUE_ESCAPE})|[^&#%"\\\\:,=;\\s'\`<>])+`,
+  'gi',
+);
 
 /**
  * The recharge id of `?intent=` / `&intent=`, plain or URL-encoded (the `return=` of the login page
- * carries `/wallet%3Fintent%3D<id>`). Only a parameter named exactly `intent`.
+ * carries `/wallet%3Fintent%3D<id>`), and of `intent=` at the very start of a string: the server SDK
+ * keeps the query without its `?` in request.query_string and url.query (review TG154-R1-02). Only a
+ * parameter named exactly `intent`. Like a token value, it may hold percent escapes (`?intent=%65…`
+ * still reads as the id), up to the escape of a character that ends it (ENDS_VALUE_ESCAPE, review
+ * TG154-R1-01).
  */
-const INTENT_PARAM_RE = /((?:[?&]|%3F|%26)intent(?:=|%3D))[^&#%"\\:,=;\s'`<>]+/gi;
+const INTENT_PARAM_RE = new RegExp(
+  `((?:^|[?&]|%3F|%26)intent(?:=|%3D))(?:%(?!${ENDS_VALUE_ESCAPE})|[^&#%"\\\\:,=;\\s'\`<>])+`,
+  'gi',
+);
 
 /**
  * The trip share token in a path, plain or URL-encoded. The segment is limited to URL-unreserved

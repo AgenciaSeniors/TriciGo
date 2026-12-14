@@ -24,6 +24,7 @@ import { getQuickRepliesForRole, cubaTimeZone, isRideChatOpen, shouldRefreshRide
 import { useChat } from '@/hooks/useChat';
 import { DriverSafetyActions } from '@/components/DriverSafetyActions';
 import { redirectToLogin } from '@/lib/loginReturn';
+import { messageMetaOpacity } from './messageMeta';
 
 const MAX_CHARS = 500;
 const CHAR_WARN = 400;
@@ -192,7 +193,7 @@ function RideChat({ rideId, userId, authLoading }: {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
         <div style={{ textAlign: 'center', color: 'var(--text-tertiary)' }}>
           <div style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-            Trici<span style={{ color: 'var(--primary)' }}>Go</span>
+            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
           </div>
           <p style={{ fontSize: '0.875rem' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
         </div>
@@ -277,7 +278,7 @@ function RideChat({ rideId, userId, authLoading }: {
                     padding: '0.75rem 1rem',
                     borderRadius: isMine ? '1rem 1rem 0.25rem 1rem' : '1rem 1rem 1rem 0.25rem',
                     background: isMine ? 'var(--primary)' : 'var(--bg-card)',
-                    color: isMine ? 'white' : 'var(--text-primary)',
+                    color: isMine ? 'var(--on-primary)' : 'var(--text-primary)',
                     border: isMine ? 'none' : '1px solid var(--border-light)',
                     opacity: isPending ? 0.6 : 1,
                   }}
@@ -286,7 +287,7 @@ function RideChat({ rideId, userId, authLoading }: {
                   <p style={{
                     margin: '0.25rem 0 0',
                     fontSize: '0.7rem',
-                    opacity: 0.7,
+                    opacity: messageMetaOpacity(isMine),
                     textAlign: 'right',
                   }}>
                     {isPending
@@ -301,7 +302,7 @@ function RideChat({ rideId, userId, authLoading }: {
                         aria-label={msg.read_at
                           ? t('chat.message_read', { defaultValue: 'Leído' })
                           : t('chat.message_sent', { defaultValue: 'Enviado' })}
-                        style={{ marginLeft: '0.35rem', opacity: msg.read_at ? 1 : 0.75 }}
+                        style={{ marginLeft: '0.35rem' }}
                       >
                         {msg.read_at ? '✓✓' : '✓'}
                       </span>
@@ -426,7 +427,7 @@ function RideChat({ rideId, userId, authLoading }: {
             borderRadius: '50%',
             border: 'none',
             background: text.trim() ? 'var(--primary)' : 'var(--border)',
-            color: 'white',
+            color: text.trim() ? 'var(--on-primary)' : 'white',
             cursor: text.trim() ? 'pointer' : 'not-allowed',
             display: 'flex',
             alignItems: 'center',

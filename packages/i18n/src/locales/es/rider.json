@@ -20,6 +20,10 @@
     "arrival_yes": "Sí, ya llegó",
     "arrival_no": "No puedo confirmarlo"
   },
+  "wallet": {
+    "usd_protected_part": "{{amount}} con valor protegido",
+    "usd_protected_all": "con valor protegido"
+  },
   "moto_deportiva": {
     "busy": "Ocupada · en un viaje",
     "unavailable": "No disponible ahora",
@@ -596,6 +600,7 @@
     "cancel_fee_driver_compensated": "El conductor recibirá una compensación por su tiempo",
     "split_fare": "Dividir tarifa",
     "split_your_share": "Tu parte",
+    "split_invite_amount_at_end": "El monto final se calcula al terminar el viaje.",
     "split_explanation": "La tarifa se divide en partes iguales. La otra persona tiene que aceptar la invitación. Cada persona paga su parte con su TriciCoin.",
     "split_wallet_charge": "Cobrado en TriciCoin",
     "split_estimated_share": "Tu parte estimada",
@@ -607,6 +612,7 @@
     "split_accepted": "Aceptado",
     "split_pending": "Pendiente",
     "split_user_not_found": "Usuario no encontrado",
+    "split_phone_invalid": "Ese número no es válido. Escribe un móvil cubano o, si es de otro país, + y el código del país.",
     "split_cant_invite_self": "No puedes invitarte a ti mismo",
     "split_only_tricicoin": "Dividir tarifa solo disponible con TriciCoin",
     "split_with_count_one": "Dividido con {{count}} persona",
@@ -1167,7 +1173,7 @@
     "form_intro": "Completa los datos de tu empresa para solicitar una cuenta corporativa. Te contactaremos en 1–2 días hábiles.",
     "form_name_label": "Nombre comercial *",
     "form_name_placeholder": "Ej: Hotel Palmares S.A.",
-    "form_tax_id_label": "RUC / Tax ID",
+    "form_tax_id_label": "NIT",
     "form_optional": "Opcional",
     "form_sector_label": "Sector *",
     "form_size_label": "Tamaño (empleados) *",
@@ -1180,7 +1186,7 @@
     "sector_other": "Otro",
     "form_contact_name_label": "Nombre del responsable",
     "form_phone_label": "Teléfono *",
-    "form_email_label": "Email",
+    "form_email_label": "Correo",
     "form_operation_section": "Operación",
     "form_estimated_rides_label": "Viajes estimados por mes",
     "form_estimated_rides_placeholder": "Ej: 200",

@@ -213,7 +213,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
         />
         <View className="h-3" />
         <Input
-          label={t('fleet.request_tax_id', { defaultValue: 'RUC / Tax ID' })}
+          label={t('fleet.request_tax_id', { defaultValue: 'NIT' })}
           value={taxId}
           onChangeText={setTaxId}
         />
@@ -247,7 +247,7 @@ export function FleetRequestForm({ ownerUserId, ownerPhone, onSubmitted }: Props
         />
         <View className="h-3" />
         <Input
-          label={t('fleet.request_contact_email', { defaultValue: 'Email de contacto' })}
+          label={t('fleet.request_contact_email', { defaultValue: 'Correo de contacto' })}
           value={responsibleEmail}
           onChangeText={checkedField('responsibleEmail', setResponsibleEmail)}
           keyboardType="email-address"

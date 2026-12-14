@@ -72,6 +72,14 @@ export interface SplitInvite extends RideSplit {
     pickup_address: string;
     dropoff_address: string;
     estimated_fare_trc: number | null;
+    /**
+     * The net estimate, if the server sends it: what complete_ride_and_pay
+     * splits is the fare minus the discount (00537). get_my_split_invites
+     * (00616) returns neither field today, so both are absent and the card
+     * shows only the share.
+     */
+    estimated_fare_cup?: number | null;
+    discount_amount_cup?: number | null;
   };
 }
 

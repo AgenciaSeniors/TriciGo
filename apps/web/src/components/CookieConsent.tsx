@@ -152,7 +152,7 @@ export function CookieConsent() {
         <h2 style={{ fontSize: '0.95rem', fontWeight: 700, margin: '0 0 0.35rem' }}>{t('cookie_consent.title')}</h2>
         <p style={{ fontSize: '0.85rem', lineHeight: 1.5, color: 'var(--text-secondary)', margin: '0 0 0.85rem' }}>
           {t(view === 'ask' ? 'cookie_consent.body' : 'cookie_consent.not_saved')}{' '}
-          <Link href="/cookies" style={{ color: 'var(--primary)', fontWeight: 600 }}>
+          <Link href="/cookies" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
             {t('cookie_consent.more')}
           </Link>
         </p>
@@ -183,7 +183,7 @@ export function CookieConsent() {
                   borderRadius: '0.6rem',
                   border: 'none',
                   background: 'var(--primary)',
-                  color: '#fff',
+                  color: 'var(--on-primary)',
                   fontSize: '0.85rem',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -201,7 +201,7 @@ export function CookieConsent() {
                 borderRadius: '0.6rem',
                 border: 'none',
                 background: 'var(--primary)',
-                color: '#fff',
+                color: 'var(--on-primary)',
                 fontSize: '0.85rem',
                 fontWeight: 700,
                 cursor: 'pointer',

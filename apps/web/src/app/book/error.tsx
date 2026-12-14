@@ -40,7 +40,7 @@ export default function BookError({
           onClick={() => window.location.reload()}
           style={{
             background: '#FF4D00',
-            color: 'white',
+            color: 'var(--on-primary)',
             border: 'none',
             padding: '0.65rem 1.5rem',
             borderRadius: '0.5rem',
@@ -55,7 +55,7 @@ export default function BookError({
           onClick={reset}
           style={{
             background: 'transparent',
-            color: '#FF4D00',
+            color: 'var(--primary-text)',
             border: '2px solid #FF4D00',
             padding: '0.65rem 1.5rem',
             borderRadius: '0.5rem',

@@ -77,7 +77,7 @@ export default function SupportHelp() {
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{CONTACT_PHONE}</span>
           </a>
         </div>
-        <Link href="/contact" style={{ color: 'var(--primary)', fontWeight: 600, fontSize: '0.9rem', textDecoration: 'none' }}>
+        <Link href="/contact" style={{ color: 'var(--primary-text)', fontWeight: 600, fontSize: '0.9rem', textDecoration: 'none' }}>
           {t('support.contact_page_link')}
         </Link>
       </section>

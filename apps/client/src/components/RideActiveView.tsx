@@ -9,7 +9,7 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition } from '@tricigo/utils';
+import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
@@ -937,7 +937,7 @@ export function RideActiveView() {
               // Tres acciones SOS en paralelo:
               //   1. createSOSReport      → registra el incidente en DB
               //   2. broadcastEmergency   → SMS automático a trusted
-              //                              contacts con auto_share=true
+              //                              contacts con auto_share o is_emergency
               //                              (vía edge function)
               //   3. Linking.openURL(tel) → línea cubana 106 (policía)
               // Antes solo se hacían (1) y (3) — los contactos de
@@ -1292,14 +1292,8 @@ export function RideActiveView() {
           // BUG-232: derive vehicleType from the ride's service_type so the
           // driver marker renders the correct vehicle icon (almendrón for
           // auto, triciclo, etc.) instead of the generic blue dot fallback.
-          vehicleType={(() => {
-            const slug = activeRide.service_type ?? '';
-            if (slug.startsWith('auto_confort')) return 'confort';
-            if (slug.startsWith('auto_')) return 'auto';
-            if (slug.startsWith('moto_')) return 'moto';
-            if (slug.startsWith('triciclo_')) return 'triciclo';
-            return 'auto';
-          })()}
+          // TG-66: the Moto Deportiva gets its own marker (moto + glow).
+          vehicleType={serviceMarkerType(activeRide.service_type)}
           height={mapHeight}
           show3dBuildings={mapDetail}
         />
