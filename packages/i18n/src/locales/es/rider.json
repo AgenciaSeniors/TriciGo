@@ -91,6 +91,7 @@
     "toggle_theme": "Cambiar tema",
     "location_denied_title": "Activa tu ubicación para encontrar viajes",
     "balance_label": "Saldo disponible",
+    "balance_zero_explanation": "El saldo en TriciCoin te sirve para pagar viajes en TriciGo.",
     "balance_last_known": "Último saldo conocido. No pudimos actualizarlo.",
     "balance_last_known_at": "Último saldo conocido a las {{time}}.",
     "balance_unavailable": "Sin datos de saldo. Revisa tu conexión.",

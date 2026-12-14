@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import type { GeoPoint } from '@tricigo/utils';
+import { tripLeftGuessM, vehicleTripMinutes, type GeoPoint } from '@tricigo/utils';
 import { rideService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
@@ -87,14 +87,17 @@ vi.mock('@/hooks/useDriverToPickupRoute', () => ({
 // Mapbox Directions: the stops it was asked to go through, and minutes to match.
 const mapbox = vi.hoisted(() => ({
   calls: [] as Array<Array<{ lat: number; lng: number }>>,
+  /** The vehicle each request asked minutes for (TG-107). */
+  vehicles: [] as Array<string | undefined>,
   unavailable: false,
   failure: null as Promise<null> | null,
   hold: false,
   release: null as null | (() => void),
 }));
 vi.mock('@/services/mapbox.service', () => ({
-  getRouteETA: async (_origin: unknown, _target: unknown, via: Array<{ lat: number; lng: number }> = []) => {
+  getRouteETA: async (_origin: unknown, _target: unknown, via: Array<{ lat: number; lng: number }> = [], vehicle?: string) => {
     mapbox.calls.push(via);
+    mapbox.vehicles.push(vehicle);
     if (mapbox.failure) return mapbox.failure;
     if (mapbox.unavailable) return null;
     if (mapbox.hold && via.length) await new Promise<void>((resolve) => { mapbox.release = resolve; });
@@ -201,6 +204,7 @@ beforeEach(async () => {
   router.calls.length = 0;
   router.unavailable = false;
   mapbox.calls.length = 0;
+  mapbox.vehicles.length = 0;
   mapbox.unavailable = false;
   mapbox.failure = null;
   driver.listeners.clear();
@@ -250,6 +254,9 @@ describe('the ride in progress with stops', { timeout: 30_000 }, () => {
     expect(map.getAttribute('data-numbers')).toBe('[1]');
     expect(map.getAttribute('data-statuses')).toBe('["current"]');
     expect(mapbox.calls.at(-1)).toEqual([{ lat: PARQUE.latitude, lng: PARQUE.longitude }]);
+    // TG-107: the minutes are asked for the ride's own vehicle, the booking card's model.
+    expect(mapbox.vehicles.length).toBeGreaterThan(0);
+    expect(new Set(mapbox.vehicles)).toEqual(new Set(['triciclo_basico']));
   });
 
   // Cross-review of #1505 (R1): the next-stop minutes are measured from the driver's position,
@@ -328,7 +335,8 @@ describe('the ride in progress with stops', { timeout: 30_000 }, () => {
     await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
     await waitFor(() => expect(screenText()).toContain('5.5 km restantes'));
     expect(screenText()).toContain('Próxima parada: Plaza de la Revolución');
-    expect(screenText()).toContain('Llegas a la parada en ~11 min');
+    // TG-107: the guess to the stop goes at the triciclo's speed, like every figure here.
+    expect(screenText()).toContain(`Llegas a la parada en ~${vehicleTripMinutes(tripLeftGuessM(DRIVER_AT, [], PLAZA_REVOLUCION), 'triciclo_basico')} min`);
   });
 
   it('without either route estimates the remaining kilometers through the stop', async () => {
@@ -336,7 +344,8 @@ describe('the ride in progress with stops', { timeout: 30_000 }, () => {
     router.unavailable = true;
     await startTrip([stopRow(1, 'Plaza de la Revolución', PLAZA_REVOLUCION)]);
     await waitFor(() => expect(screenText()).toContain('7.1 km restantes'));
-    expect(screenText()).toContain('Llegas a la parada en ~11 min');
+    // TG-107: the guess to the stop goes at the triciclo's speed, like every figure here.
+    expect(screenText()).toContain(`Llegas a la parada en ~${vehicleTripMinutes(tripLeftGuessM(DRIVER_AT, [], PLAZA_REVOLUCION), 'triciclo_basico')} min`);
     expect(mapStops()).toBe('1');
   });
 

@@ -22,7 +22,7 @@ import { Alert, Linking } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { tr } from '@tricigo/screen-test/i18n';
 import { noteServerDate, resetServerClock } from '@tricigo/api/serverClock';
-import { formatArrivalTime, haversineDistance, polylineLengthM, type GeoPoint, type TripRoute } from '@tricigo/utils';
+import { formatArrivalTime, haversineDistance, polylineLengthM, vehicleTripMinutes, type GeoPoint, type TripRoute } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { RideActiveView } from '@/components/RideActiveView';
@@ -411,18 +411,19 @@ describe('a stop added during the trip', () => {
     let answer!: (minutes: number) => void;
     mapbox.viaStop = () => new Promise((resolve) => { answer = resolve; });
     await startAt('in_progress', point(3));
-    await waitFor(() => expect(screenText()).toContain('~10 min'), 3000);
+    await waitFor(() => expect(screenText()).toContain('Quedan ~10 min'), 3000);
 
     await setStops();
     // Asked, not answered yet: no figure is better than the one without the stop.
-    await waitFor(() => expect(screenText()).not.toContain('~10 min'), 3000);
+    // ("Quedan": the next-stop line can say "~10 min" for the stop itself.)
+    await waitFor(() => expect(screenText()).not.toContain('Quedan ~10 min'), 3000);
     await act(async () => { answer(25); });
-    await waitFor(() => expect(screenText()).toContain('~25 min'), 3000);
+    await waitFor(() => expect(screenText()).toContain('Quedan ~25 min'), 3000);
 
     // The driver leaves the stop: straight to the dropoff again.
     mapbox.toDropoffMin = 6;
     await setStops(new Date().toISOString());
-    await waitFor(() => expect(screenText()).toContain('~6 min'), 3000);
+    await waitFor(() => expect(screenText()).toContain('Quedan ~6 min'), 3000);
   }, 20_000);
 
   it('when Mapbox does not answer, the other source counts the stop', async () => {
@@ -431,16 +432,16 @@ describe('a stop added during the trip', () => {
     await waitFor(() => expect(screenText()).toContain('~10 min'), 3000);
 
     await setStops();
-    // No service answers in this test: the guess through the stop, at 20 km/h.
-    const km = ((haversineDistance(point(3), STOP) + haversineDistance(STOP, DROPOFF)) * 1.3) / 1000;
-    await waitFor(() => expect(screenText()).toContain(`~${Math.round((km / 20) * 60)} min`), 8000);
+    // No service answers in this test: the guess through the stop, at the moto's speed (TG-107).
+    const m = (haversineDistance(point(3), STOP) + haversineDistance(STOP, DROPOFF)) * 1.3;
+    await waitFor(() => expect(screenText()).toContain(`Quedan ~${vehicleTripMinutes(m, 'moto_standard')} min`), 8000);
   }, 20_000);
 
-  /** What the other source says with no service: the straight line as a road, at 20 km/h. */
+  /** What the other source says with no service: the straight line as a road, at the moto's speed (TG-107). */
   const guess = (...points: GeoPoint[]) => {
     let m = 0;
     for (let i = 1; i < points.length; i++) m += haversineDistance(points[i - 1]!, points[i]!);
-    return `~${Math.round(((m * 1.3) / 20_000) * 60)} min`;
+    return `Quedan ~${vehicleTripMinutes(m * 1.3, 'moto_standard')} min`;
   };
 
   it('left, and Mapbox does not answer: the minutes through the stop do not stay', async () => {
@@ -521,7 +522,7 @@ describe('a stop added during the trip', () => {
     await setStops(null, STOP, new Date().toISOString());
     const km = (haversineDistance(point(3), DROPOFF) * 1.3) / 1000;
     await waitFor(() => expect(screenText()).toContain(`${km.toFixed(1)} km restantes`), 3000);
-    await waitFor(() => expect(screenText()).toContain(mapboxMin ? `~${mapboxMin} min` : `~${Math.round((km / 20) * 60)} min`), 8000);
+    await waitFor(() => expect(screenText()).toContain(mapboxMin ? `Quedan ~${mapboxMin} min` : `Quedan ~${vehicleTripMinutes(km * 1000, 'moto_standard')} min`), 8000);
     expect(screenText()).toContain('YA LLEGÓ');
     expect(screenText()).not.toContain('incluida');
   }, 20_000);

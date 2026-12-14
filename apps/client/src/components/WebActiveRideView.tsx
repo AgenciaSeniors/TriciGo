@@ -93,6 +93,8 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
     pickupLocation: pickupLocation,
     dropoffLocation: dropoffLocation,
     rideStatus: activeRide?.status ?? null,
+    // TG-107: the vehicle's minutes, as at booking.
+    serviceType: activeRide?.service_type ?? null,
   });
 
   // Share handler
