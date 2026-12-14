@@ -101,6 +101,8 @@ it.each(['light', 'dark'] as const)('keeps pressed gift and recharge labels at A
       const color = parseColor(getComputedStyle(label).color)!;
       const painted = over({ ...color, a: color.a * opacity }, background);
       expect.soft(contrast(painted, background), `${key} pressed in ${scheme}`).toBeGreaterThanOrEqual(4.5);
+      // iOS has no ripple: the pressed action must still show it was touched.
+      expect.soft(getComputedStyle(button).transform, `${key} pressed feedback`).toContain('scale(0.96)');
     } finally {
       await act(async () => {
         button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));

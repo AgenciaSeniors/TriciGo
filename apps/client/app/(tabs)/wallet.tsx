@@ -91,6 +91,12 @@ const QUICK_ACTION_STYLE = {
 } as const;
 
 /**
+ * Pressed feedback for the quick actions. android_ripple only paints on Android, so iOS
+ * needs its own; a slight scale keeps the label's opacity, and so its contrast (TG-103).
+ */
+const QUICK_ACTION_PRESSED_SCALE = 0.96;
+
+/**
  * BUG-280 — wallet filter set realigned with actual customer-side
  * LedgerEntryType values:
  *   - 'commission' removed (driver-only, never matches customer rows)
@@ -1631,7 +1637,11 @@ function NativeWalletScreen() {
                     onPress={handleRecharge}
                     accessibilityRole="button"
                     accessibilityLabel={t('wallet.recharge')}
-                    style={{ ...QUICK_ACTION_STYLE, backgroundColor: colors.brand.orange }}
+                    style={({ pressed }) => ({
+                      ...QUICK_ACTION_STYLE,
+                      backgroundColor: colors.brand.orange,
+                      transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                    })}
                     android_ripple={{ color: tokens.line, foreground: true }}
                   >
                     <View style={{ alignItems: 'center' }}>
@@ -1657,11 +1667,12 @@ function NativeWalletScreen() {
                     accessibilityRole="button"
                     accessibilityState={{ disabled: noGiftBalance }}
                     accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}
-                    style={{
+                    style={({ pressed }) => ({
                       ...QUICK_ACTION_STYLE,
                       backgroundColor: tokens.bg.elev2,
                       opacity: noGiftBalance ? 0.45 : 1,
-                    }}
+                      transform: [{ scale: pressed ? QUICK_ACTION_PRESSED_SCALE : 1 }],
+                    })}
                     android_ripple={{ color: tokens.line, foreground: true }}
                   >
                     <View style={{ alignItems: 'center' }}>
