@@ -1039,38 +1039,20 @@ export function useRideActions() {
       const result = await rideService.cancelRide(requestedRideId, user?.id, reason, expected);
       const watcherKeptQuiet = takeMutedCancelAnnouncement(requestedRideId);
       const shownNow = useRideStore.getState().activeRide;
-      if (shownNow?.id !== requestedRideId) {
-        // With several rides, the canceled one leaves the choices even when another is on screen (TG-10).
-        if (dual) dismiss();
-        // Another ride on the screen, or a reset (sign-out, another account): nothing to say. But
-        // when the watcher saw this same cancellation first, cleared the screen and kept quiet for
-        // us, the rider still hears it once, now that the server confirmed it (UX-04).
-        if (shownNow || !watcherKeptQuiet || useAuthStore.getState().user?.id !== user?.id) return true;
-      }
-      channelRef.current?.unsubscribe();
-      channelRef.current = null;
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
       const impact = result?.ratingImpact;
-      trackEvent('ride_canceled', {
-        ride_id: activeRide.id,
-        reason,
-        rating_penalized: impact?.rating_penalized ?? false,
-        stars_after: impact?.stars_after ?? null,
-      });
-      // The watcher already cleared the screen; a reset now could wipe a booking started since.
-      if (shownNow) dismiss();
-      // After the watcher cleared it, the late answer only tells the rider: the code goes back to an
-      // untouched home, never over a booking or a code started since (TG-114 review v5, R1-01).
-      const now = useRideStore.getState();
-      const untouched = now.flowStep === 'idle' && !now.promoCode.trim() && !now.promoResult;
-      if (codeToCarry && (shownNow || untouched)) now.carryPromoCode(codeToCarry);
-
-      // Cancelling no longer charges money — inform the rider about the
-      // reputation impact instead (only when their rating actually moved).
-      if (!impact?.rating_penalized) {
-        Toast.show({ type: 'info', ...riderCancelNotice(activeRide) });
-      }
-      if (impact?.rating_penalized) {
+      const announce = () => {
+        trackEvent('ride_canceled', {
+          ride_id: activeRide.id,
+          reason,
+          rating_penalized: impact?.rating_penalized ?? false,
+          stars_after: impact?.stars_after ?? null,
+        });
+        // Cancelling no longer charges money — inform the rider about the
+        // reputation impact instead (only when their rating actually moved).
+        if (!impact?.rating_penalized) {
+          Toast.show({ type: 'info', ...riderCancelNotice(activeRide) });
+          return;
+        }
         Toast.show({
           type: 'info',
           text1: i18next.t('rider:ride.cancel_title'),
@@ -1082,7 +1064,32 @@ export function useRideActions() {
                 defaultValue: 'Tu calificación bajó por cancelar tarde.',
               }),
         });
+      };
+      if (shownNow?.id !== requestedRideId) {
+        // With several rides, the canceled one leaves the choices even when another is on screen (TG-10).
+        if (dual) dismiss();
+        // A reset (sign-out, another account), or another ride on screen before the watcher saw the
+        // cancellation: nothing to say. But when the watcher saw this same cancellation first and kept
+        // quiet for us, the rider still hears it once, now that the server confirmed it (UX-04), also
+        // when the watcher moved the screen to their other ride (TG-10 review v5, R1). That ride, and
+        // any booking or code started since, stay as they are.
+        if (!watcherKeptQuiet || useAuthStore.getState().user?.id !== user?.id) return true;
+        if (shownNow) {
+          announce();
+          return true;
+        }
       }
+      channelRef.current?.unsubscribe();
+      channelRef.current = null;
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      // The watcher already cleared the screen; a reset now could wipe a booking started since.
+      if (shownNow) dismiss();
+      // After the watcher cleared it, the late answer only tells the rider: the code goes back to an
+      // untouched home, never over a booking or a code started since (TG-114 review v5, R1-01).
+      const now = useRideStore.getState();
+      const untouched = now.flowStep === 'idle' && !now.promoCode.trim() && !now.promoResult;
+      if (codeToCarry && (shownNow || untouched)) now.carryPromoCode(codeToCarry);
+      announce();
     } catch (err) {
       if (useRideStore.getState().activeRide?.id !== requestedRideId) return false;
       if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {

@@ -164,6 +164,14 @@ export function fareRouteOf(draft: Pick<RideRequestDraft, 'pickup' | 'dropoff' |
 }
 
 /** No price, neither shown nor on its way. */
+/**
+ * Where a paused booking resumes. A confirmation with no price left would render empty, so the trip
+ * form, which prices it again, takes its place (TG-10 review v5, B1).
+ */
+function pausedBookingStep(s: { bookingStep: 'selecting' | 'reviewing' | null; fareEstimate: unknown }) {
+  return s.bookingStep === 'reviewing' && !s.fareEstimate ? 'selecting' : s.bookingStep;
+}
+
 const NO_FARES = {
   fareEstimate: null,
   fareEstimatedAt: null,
@@ -424,7 +432,7 @@ export const useRideStore = create<RideState>((set, get) => {
     if (next) s.selectRide(next.id);
     else {
       s.setActiveRide(null);
-      set({ flowStep: s.bookingStep ?? 'idle' });
+      s.setFlowStep(pausedBookingStep(get()) ?? 'idle');
     }
   },
 
@@ -439,7 +447,7 @@ export const useRideStore = create<RideState>((set, get) => {
       }
     }
     s.setActiveRide(null);
-    s.setFlowStep(s.bookingStep ?? 'selecting');
+    s.setFlowStep(pausedBookingStep(get()) ?? 'selecting');
   },
 
   // BUG-253 (Capa 3.4): refuse to mutate pickup/dropoff while a ride is
@@ -664,7 +672,10 @@ export const useRideStore = create<RideState>((set, get) => {
       // activeRide/rideWithDriver, NOT the draft — verified). Only the draft's
       // mode is reset; pickup/dropoff are left untouched.
       // The prices go with the trip they were for.
-      set((s) => ({
+      // With several rides, a booking paused on its form or confirmation (bookingStep) owns the
+      // draft and the prices, not the ride that completed: they stay for when the rider resumes it
+      // (TG-10 review v5, B1).
+      set((s) => (s.bookingStep ? { flowStep: 'completed' } : {
         flowStep: 'completed',
         ...NO_FARES,
         draft: { ...s.draft, serviceType: 'triciclo_basico', serviceTypeChosen: false, delivery: { ...defaultDelivery } },

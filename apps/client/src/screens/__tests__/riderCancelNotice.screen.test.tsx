@@ -22,7 +22,7 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import { useRideActions } from '@/hooks/useRide';
-import { startRideWatcher } from '@/hooks/rideWatcher';
+import { startGuestRideWatcher, startRideWatcher } from '@/hooks/rideWatcher';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -381,6 +381,56 @@ describe('the rider cancels with a driver on the way', () => {
       await advance(1000);
       expect(await pending).toBe(true);
       expect(toastTitles()).not.toContain(RIDE_CANCELED);
+    });
+
+    // TG-10 review v5, R1: with two rides the watcher drops the canceled one and puts the other on
+    // screen before cancel_ride answers. The rider still hears the real rating drop, once, and the
+    // other ride stays on screen.
+    it('says the rating drop once when the watcher moved to the other ride first', async () => {
+      const other = { ...DRIVER_ON_THE_WAY, id: '55555555-5555-4555-8555-555555555555',
+        requester_rides_along: false, passenger_name: 'Mara Prueba', dropoff_address: 'Destino invitado' };
+      let rows: Array<Record<string, unknown>> = [{ ...DRIVER_ON_THE_WAY }, other];
+      backend.onPath('/rest/v1/rides', (req) => {
+        const params = new URL(req.path, 'https://screen.test').searchParams;
+        const id = params.get('id');
+        if (id) return restRowsResponse(req, rows.filter((ride) => 'eq.' + String(ride.id) === id));
+        const status = params.get('status') ?? '';
+        return restRowsResponse(req, rows.filter((ride) => status.includes(String(ride.status))));
+      });
+      backend.onPath('/rest/v1/rpc/cancel_ride', () => new Promise<Response>((resolve) => { answer = resolve; }));
+      vi.useFakeTimers();
+      useRideStore.setState({ guestRidesEnabled: true });
+      useRideStore.getState().replaceActiveRides({ [RIDE.id]: DRIVER_ON_THE_WAY as never, [other.id]: other as never });
+      useRideStore.getState().selectRide(RIDE.id);
+      await renderScreen(RideActions);
+      stop = startGuestRideWatcher(RIDER.id);
+      await advance(100);
+      let pending!: Promise<boolean>;
+      await act(async () => { pending = actions.cancelRide('changed_plans'); });
+      await flush();
+      expect(cancelRequests()).toHaveLength(1);
+      rows = rows.map((ride) => ride.id === RIDE.id
+        ? { ...ride, status: 'canceled', canceled_at: new Date().toISOString(), cancellation_reason: 'changed_plans' }
+        : ride);
+      await advance(3100);
+      expect(useRideStore.getState().selectedRideId).toBe(other.id);
+      expect(toastTitles()).not.toContain(RIDE_CANCELED);
+
+      await act(async () => {
+        answer(json({ ...NO_PENALTY, rating_penalized: true, is_grace: false, cancel_count_24h: 1, rating_value: 3, stars_after: 4.6 }));
+      });
+      await advance(1000);
+      expect(await pending).toBe(true);
+      const dropped = vi.mocked(Toast.show).mock.calls.filter(([params]) =>
+        (params as { text2?: string }).text2 === tr('ride.cancel_rating_dropped_to', { ns: 'rider', stars: '4.6' }));
+      expect(dropped).toHaveLength(1);
+      expect(toastTitles()).not.toContain(RIDE_CANCELED);
+      expect(useRideStore.getState().selectedRideId).toBe(other.id);
+      expect(useRideStore.getState().activeRidesById[RIDE.id]).toBeUndefined();
+
+      await advance(6100);
+      expect(vi.mocked(Toast.show).mock.calls.filter(([params]) =>
+        (params as { text2?: string }).text2 === tr('ride.cancel_rating_dropped_to', { ns: 'rider', stars: '4.6' }))).toHaveLength(1);
     });
   });
 });
