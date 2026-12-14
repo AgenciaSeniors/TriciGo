@@ -18,6 +18,14 @@ describe('formatPhoneForDisplay', () => {
     expect(formatPhoneForDisplay('63234567')).toBe('+53 6323 4567');
   });
 
+  it('reads an 8-digit Cuban landline saved without +53 as Cuban, not as a foreign code', () => {
+    // Delivery recipients saved before 00717 keep local landlines (deliveryForm accepts them).
+    expect(formatPhoneForDisplay('78123456')).toBe('+53 7812 3456'); // Havana, not Russia (+7)
+    expect(formatPhoneForDisplay('24123456')).toBe('+53 2412 3456'); // Holguín, not Gabon (+241)
+    expect(formatPhoneForDisplay('7 812 3456')).toBe('+53 7812 3456');
+    expect(formatPhoneForDisplay(formatPhoneForDisplay('78123456'))).toBe('+53 7812 3456');
+  });
+
   it('puts back the + and splits the country code of a foreign number', () => {
     expect(formatPhoneForDisplay('12025550146')).toBe('+1 202 555 0146');
     expect(formatPhoneForDisplay('+12025550146')).toBe('+1 202 555 0146');

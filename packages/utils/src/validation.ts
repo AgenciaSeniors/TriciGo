@@ -203,9 +203,11 @@ function groupSubscriberDigits(digits: string): string {
  * A phone number as people read it: "+53 5123 4567", "+1 202 555 0146".
  * Display only: store and send the E.164 value. Takes E.164 with or without the
  * "+" (GoTrue keeps auth.users.phone as digits without it), with spaces, dashes
- * or parentheses, the 00 international prefix, and an 8-digit Cuban mobile
- * saved without +53. Anything that is not 8 to 15 digits comes back as it was,
- * trimmed.
+ * or parentheses, the 00 international prefix, and an 8-digit Cuban number
+ * saved without +53: a mobile (5 or 6) or a landline from before migration
+ * 00717 normalized phones (78123456, 24123456). Without "+" or "00", 8 digits
+ * are always read as Cuban, never as a foreign country code. Anything that is
+ * not 8 to 15 digits comes back as it was, trimmed.
  */
 export function formatPhoneForDisplay(phone: string | null | undefined): string {
   if (!phone) return '';
@@ -213,7 +215,7 @@ export function formatPhoneForDisplay(phone: string | null | undefined): string 
   if (/[^\d\s\-().+]/.test(trimmed)) return trimmed;
   let digits = trimmed.replace(/\D/g, '');
   if (!trimmed.startsWith('+') && digits.startsWith('00')) digits = digits.slice(2);
-  if (!trimmed.startsWith('+') && digits.length === 8 && /^[56]/.test(digits)) digits = `53${digits}`;
+  if (!trimmed.startsWith('+') && digits.length === 8) digits = `53${digits}`;
   if (digits.length < 8 || digits.length > 15) return trimmed;
   const codeLength = digits[0] === '1' || digits[0] === '7' ? 1 : TWO_DIGIT_COUNTRY_CODES.has(digits.slice(0, 2)) ? 2 : 3;
   return `+${digits.slice(0, codeLength)} ${groupSubscriberDigits(digits.slice(codeLength))}`;

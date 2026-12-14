@@ -5,7 +5,14 @@ import { getButton, press, renderScreen, screenText } from '@tricigo/screen-test
 import { tr } from '@tricigo/screen-test/i18n';
 import { DeliveryDetailsCard } from '@/components/trip/DeliveryDetailsCard';
 
-it.each(['5351234567', '+5351234567'])('shows a saved recipient phone %s and dials its original value', async (phone) => {
+// 78123456 and 24123456: Cuban landlines saved before 00717, which the delivery
+// form still accepts. They read as Cuban, not as +7 or +241 (TG-102).
+it.each([
+  ['5351234567', '+53 5123 4567'],
+  ['+5351234567', '+53 5123 4567'],
+  ['78123456', '+53 7812 3456'],
+  ['24123456', '+53 2412 3456'],
+])('shows a saved recipient phone %s as %s and dials its original value', async (phone, shown) => {
   const details: DeliveryDetails = {
     id: 'delivery-1',
     ride_id: 'ride-1',
@@ -30,8 +37,8 @@ it.each(['5351234567', '+5351234567'])('shows a saved recipient phone %s and dia
   try {
     await renderScreen(DeliveryDetailsCard, { details });
 
-    expect(screenText()).toContain('+53 5123 4567');
-    await press(getButton(`${tr('delivery.tap_to_call', { ns: 'driver' })} +53 5123 4567`));
+    expect(screenText()).toContain(shown);
+    await press(getButton(`${tr('delivery.tap_to_call', { ns: 'driver' })} ${shown}`));
     expect(openURL).toHaveBeenCalledWith(`tel:${phone}`);
   } finally {
     openURL.mockRestore();
