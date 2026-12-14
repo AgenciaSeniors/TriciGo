@@ -64,6 +64,39 @@ describe('disabled colours', () => {
 });
 
 describe('<Button disabled>', () => {
+  it('applies labelColor inline on an enabled button', async () => {
+    await renderScreen(Harness, { labelColor: colors.brand.black });
+    expect(toHex(parts().label.style.color)).toBe(colors.brand.black.toLowerCase());
+    expect(parts().labelColor).toBe(colors.brand.black.toLowerCase());
+  });
+
+  it.each([false, true])('keeps the disabled palette over labelColor (forceDark=%s)', async (forceDark) => {
+    await renderScreen(Harness, { disabled: true, forceDark, labelColor: colors.brand.black });
+    const dc = buttonDisabledColors[forceDark ? 'dark' : 'light'];
+    expect(parts().labelColor).toBe(dc.label.toLowerCase());
+    expect(toHex(parts().fill.backgroundColor)).toBe(dc.fill.toLowerCase());
+  });
+
+  it('keeps labelColor on the label and the spinner while loading (the fill does not change)', () => {
+    const children = React.Children.toArray(
+      pressableProps({ title: 'Enviar', loading: true, disabled: true, labelColor: colors.brand.black }).children as React.ReactNode,
+    ) as React.ReactElement<{ className?: string; style?: { color?: string }; color?: string }>[];
+    expect(children[0]!.props.color).toBe(colors.brand.black);
+    expect(children.at(-1)!.props.style).toEqual({ color: colors.brand.black });
+    const plain = React.Children.toArray(
+      pressableProps({ title: 'Enviar', loading: true, disabled: true }).children as React.ReactNode,
+    ) as React.ReactElement<{ style?: unknown; color?: string }>[];
+    expect(plain[0]!.props.color).toBe(colors.brand.white);
+    expect(plain.at(-1)!.props.style).toBeUndefined();
+  });
+
+  it('keeps the primary label class and has no inline override without labelColor', () => {
+    const children = React.Children.toArray(pressableProps({ title: 'Enviar' }).children as React.ReactNode);
+    const label = children.at(-1) as React.ReactElement<{ className: string; style?: unknown }>;
+    expect(label.props.className).toBe('text-base font-bold text-white text-center');
+    expect(label.props.style).toBeUndefined();
+  });
+
   it('is grey with a readable label, at full opacity, and ignores a press', async () => {
     const onPress = vi.fn();
     await renderScreen(Harness, { disabled: true, onPress });

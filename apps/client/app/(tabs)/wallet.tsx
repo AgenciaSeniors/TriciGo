@@ -1634,23 +1634,21 @@ function NativeWalletScreen() {
                     style={{ ...QUICK_ACTION_STYLE, backgroundColor: colors.brand.orange }}
                     android_ripple={{ color: tokens.line, foreground: true }}
                   >
-                    {({ pressed }) => (
-                      <View style={{ alignItems: 'center', opacity: pressed ? 0.8 : 1 }}>
-                        <Ionicons name="add-circle" size={28} color={colors.brand.black} />
-                        <Text
-                          style={{
-                            color: colors.brand.black,
-                            fontFamily: 'Montserrat_700Bold',
-                            fontSize: 15,
-                            marginTop: 8,
-                            letterSpacing: 0.3,
-                            textAlign: 'center',
-                          }}
-                        >
-                          {t('wallet.recharge')}
-                        </Text>
-                      </View>
-                    )}
+                    <View style={{ alignItems: 'center' }}>
+                      <Ionicons name="add-circle" size={28} color={colors.brand.black} />
+                      <Text
+                        style={{
+                          color: colors.brand.black,
+                          fontFamily: 'Montserrat_700Bold',
+                          fontSize: 15,
+                          marginTop: 8,
+                          letterSpacing: 0.3,
+                          textAlign: 'center',
+                        }}
+                      >
+                        {t('wallet.recharge')}
+                      </Text>
+                    </View>
                   </Pressable>
 
                   <Pressable
@@ -1666,23 +1664,21 @@ function NativeWalletScreen() {
                     }}
                     android_ripple={{ color: tokens.line, foreground: true }}
                   >
-                    {({ pressed }) => (
-                      <View style={{ alignItems: 'center', opacity: pressed ? 0.8 : 1 }}>
-                        <Ionicons name="gift" size={28} color={giftLabelColor} />
-                        <Text
-                          style={{
-                            color: giftLabelColor,
-                            fontFamily: 'Montserrat_700Bold',
-                            fontSize: 15,
-                            marginTop: 8,
-                            letterSpacing: 0.3,
-                            textAlign: 'center',
-                          }}
-                        >
-                          {t('wallet.gift', { defaultValue: 'Regalar' })}
-                        </Text>
-                      </View>
-                    )}
+                    <View style={{ alignItems: 'center' }}>
+                      <Ionicons name="gift" size={28} color={giftLabelColor} />
+                      <Text
+                        style={{
+                          color: giftLabelColor,
+                          fontFamily: 'Montserrat_700Bold',
+                          fontSize: 15,
+                          marginTop: 8,
+                          letterSpacing: 0.3,
+                          textAlign: 'center',
+                        }}
+                      >
+                        {t('wallet.gift', { defaultValue: 'Regalar' })}
+                      </Text>
+                    </View>
                   </Pressable>
                 </View>
                 {noGiftBalance && (

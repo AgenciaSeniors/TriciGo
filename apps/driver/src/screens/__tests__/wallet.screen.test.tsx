@@ -26,7 +26,13 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
-import { contrast, hex, parseColor } from './support/nativewindColors';
+import { contrast, hex, over, parseColor } from './support/nativewindColors';
+
+const theme = vi.hoisted(() => ({ scheme: 'light' }));
+vi.mock('react-native', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-native')>(),
+  useColorScheme: () => theme.scheme,
+}));
 
 vi.mock('expo-linear-gradient', () => ({
   LinearGradient: ({ children }: { children?: ReactNode }) =>
@@ -66,9 +72,41 @@ function wallet(opts: { anchorUsdCents: string | null; unbackedCup: number | nul
 afterEach(() => vi.restoreAllMocks());
 
 beforeEach(async () => {
+  theme.scheme = 'light';
   backend = installFakeSupabase();
   await backend.signIn({ id: DRIVER });
   useAuthStore.setState({ user: { id: DRIVER } as never, isAuthenticated: true });
+});
+
+it.each(['light', 'dark'] as const)('keeps pressed gift and recharge labels at AA contrast in %s', async (scheme) => {
+  theme.scheme = scheme;
+  wallet({ anchorUsdCents: null, unbackedCup: 5371 });
+  await renderScreen(WalletScreen);
+  const gift = await waitFor(() => getButton(tr('wallet.gift', { ns: 'driver' })));
+  const recharge = getButton(tr('wallet.recharge_a11y', { ns: 'driver' }));
+
+  for (const [button, key] of [[gift, 'gift'], [recharge, 'recharge']] as const) {
+    await act(async () => {
+      button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1 }));
+      // react-native-web activates the pressed state after 50 ms.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    try {
+      const label = getByText(tr(`wallet.${key}`, { ns: 'driver' }));
+      const background = parseColor(getComputedStyle(button).backgroundColor)!;
+      let opacity = 1;
+      for (let node: HTMLElement | null = label; node && button.contains(node); node = node.parentElement) {
+        opacity *= Number(getComputedStyle(node).opacity || 1);
+      }
+      const color = parseColor(getComputedStyle(label).color)!;
+      const painted = over({ ...color, a: color.a * opacity }, background);
+      expect.soft(contrast(painted, background), `${key} pressed in ${scheme}`).toBeGreaterThanOrEqual(4.5);
+    } finally {
+      await act(async () => {
+        button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+      });
+    }
+  }
 });
 
 it('gives recharge and gift equal width with space between them and a stronger recharge fill', async () => {

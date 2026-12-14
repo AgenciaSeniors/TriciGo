@@ -26,6 +26,10 @@ import * as serverClock from '@tricigo/api/serverClock';
 import { tr } from '@tricigo/screen-test/i18n';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { colors, midnightEmber } from '@tricigo/theme';
+import { allClasses, compileNativewind, contrast, paints, textColor } from './support/nativewindColors';
+
+vi.mock('react-native', async (importOriginal) =>
+  (await import('./support/nativewindColors')).classNameRecorder(await importOriginal()));
 
 // Only the native map renderer is replaced. The screen, loading lifecycle and camera padding run.
 const mapSignals = vi.hoisted(() => ({
@@ -455,6 +459,15 @@ describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
       sample.style.backgroundColor = colors.brand.orange;
       expect(stepAction('primary'), status).toBe(tr(`trip.${action}`, D));
       expect(stepActionBackground('primary'), status).toBe(sample.style.backgroundColor);
+
+      const button = getButton(tr(`trip.${action}`, D));
+      const label = getByText(tr(`trip.${action}`, D));
+      const nw = await compileNativewind(allClasses(button));
+      for (const scheme of ['light', 'dark'] as const) {
+        const background = paints(button, 'backgroundColor', nw, scheme)!.color;
+        const foreground = textColor(label, nw, scheme)!.color;
+        expect.soft(contrast(foreground, background), `${status} label in ${scheme}`).toBeGreaterThanOrEqual(4.5);
+      }
 
       const rail = getByText(tr(`trip.${step}`, D)).previousElementSibling!;
       const activeDot = Array.from(rail.querySelectorAll<HTMLElement>('div')).find((dot) => dot.style.width === '24px');

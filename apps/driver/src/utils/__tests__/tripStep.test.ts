@@ -1,5 +1,6 @@
 // TG-96 point 8: one notice and one main button per step (rule from TG-108).
 import { describe, expect, it } from 'vitest';
+import { colors } from '@tricigo/theme';
 import { finishHasAnswer, showFinishBanner, stepButtonLook, stepEmphasis } from '../tripStep';
 
 const base = { offerFinish: true, awaitingRider: false, finishAnswered: false, pendingStop: false };
@@ -47,6 +48,16 @@ describe('finishHasAnswer', () => {
 });
 
 describe('stepButtonLook', () => {
+  it('uses a black label only for the primary brand-orange phase button', () => {
+    expect(stepButtonLook('primary', colors.brand.orange)).toEqual({
+      variant: 'primary', forceDark: false, labelColor: colors.brand.black,
+      style: { backgroundColor: colors.brand.orange, minHeight: 56 },
+    });
+    expect(stepButtonLook('secondary', colors.brand.orange)).toEqual({
+      variant: 'outline', forceDark: true, style: { minHeight: 56 },
+    });
+  });
+
   it('is the full button in the phase\'s color at full weight', () => {
     expect(stepButtonLook('primary', '#f97316')).toEqual({
       variant: 'primary', forceDark: false, style: { backgroundColor: '#f97316', minHeight: 56 },

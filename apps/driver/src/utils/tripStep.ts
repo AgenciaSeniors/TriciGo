@@ -1,3 +1,5 @@
+import { colors } from '@tricigo/theme';
+
 /**
  * One notice and one main button per step of the driver's trip (TG-96 point 8; the rule
  * comes from Lucía's TG-108 branch, adapted to the leg's measurement of TG-78).
@@ -63,6 +65,7 @@ export function stepEmphasis({ finishBannerShown, status, withinArrivalRadius }:
 export interface StepButtonLook {
   variant: 'primary' | 'outline';
   forceDark: boolean;
+  labelColor?: string;
   /** The phase's color as the background, at full weight only; an outlined button has none. */
   style?: { backgroundColor: string; minHeight: number } | { minHeight: number };
 }
@@ -75,5 +78,9 @@ export function stepButtonLook(emphasis: StepEmphasis, phaseColor?: string): Ste
   if (emphasis === 'secondary') {
     return { variant: 'outline', forceDark: true, ...(phaseColor ? { style: { minHeight: 56 } } : {}) };
   }
-  return { variant: 'primary', forceDark: false, ...(phaseColor ? { style: { backgroundColor: phaseColor, minHeight: 56 } } : {}) };
+  return {
+    variant: 'primary', forceDark: false,
+    ...(phaseColor === colors.brand.orange ? { labelColor: colors.brand.black } : {}),
+    ...(phaseColor ? { style: { backgroundColor: phaseColor, minHeight: 56 } } : {}),
+  };
 }

@@ -7,7 +7,7 @@ import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
-import { contrast, sameColour } from './colour';
+import { contrast, over, parseColour, sameColour } from './colour';
 
 const platform = vi.hoisted(() => ({ os: 'android' }));
 vi.mock('react-native', async (importOriginal) => {
@@ -63,6 +63,30 @@ it.each(['light', 'dark'] as const)('gives native wallet actions equal width and
     const giftContrast = contrast(getComputedStyle(getByText('Regalar')).color, giftStyle.backgroundColor);
     expect(giftContrast).toBeGreaterThanOrEqual(4.5);
     expect(rechargeContrast).toBeGreaterThan(giftContrast);
+
+    for (const button of [gift, recharge]) {
+      await act(async () => {
+        button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1 }));
+        // react-native-web activates the pressed state after 50 ms.
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      });
+      try {
+        const label = getByText(button === gift ? 'Regalar' : 'Recargar');
+        const background = getComputedStyle(button).backgroundColor;
+        // Opacity on the content wrapper fades the label even if its own color is opaque.
+        let opacity = 1;
+        for (let node: HTMLElement | null = label; node && button.contains(node); node = node.parentElement) {
+          opacity *= Number(getComputedStyle(node).opacity || 1);
+        }
+        const [r, g, b, a] = parseColour(getComputedStyle(label).color);
+        const painted = over(`rgba(${r}, ${g}, ${b}, ${a * opacity})`, background);
+        expect.soft(contrast(painted, background), `${label.textContent} pressed in ${scheme}`).toBeGreaterThanOrEqual(4.5);
+      } finally {
+        await act(async () => {
+          button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+        });
+      }
+    }
   } finally {
     await screen.unmount();
     themeStore.setState({ resolvedScheme: originalScheme });
