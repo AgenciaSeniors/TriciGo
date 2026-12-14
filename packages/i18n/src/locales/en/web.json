@@ -965,6 +965,8 @@
     "migration_ack": "Got it",
     "loading_balance": "Loading balance...",
     "available_balance": "Available balance",
+    "usd_protected_part": "{{amount}} with protected value",
+    "usd_protected_all": "with protected value",
     "protected_value": "protected value",
     "held": "Held: {{amount}}",
     "gift_aria": "Send a TriciCoin gift",

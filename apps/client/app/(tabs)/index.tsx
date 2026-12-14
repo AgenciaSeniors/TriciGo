@@ -14,7 +14,7 @@ import { BalanceBadge } from '@tricigo/ui/BalanceBadge';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { ServiceTypeCard } from '@tricigo/ui/ServiceTypeCard';
 import Toast from 'react-native-toast-message';
-import { formatTRC, formatCUP, balanceUsdValue, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
+import { formatTRC, formatCUP, walletUsdBreakdown, triggerSelection, triggerHaptic, suggestPickupPoint, logger, haversineDistance, findNearestPreset, estimateVehicleEtaMinutes, formatArrivalTime, serviceTypeToVehicleType, tricigoCategoryEmoji, deliveryVehicleToSlug, INCOMPATIBILITY_REASON_LABELS, MAP_STYLE_LIGHT, MAP_COLORS, fetchRoute, plausibleRoute, resolveAnnouncementCta, formatRating, SEARCH_TYPICAL_WAIT_S, searchWaitView, discountBaseCup, riderExpectedFareCup, riderExpectedFareTrc, isSignupPromoCode, signupPromoAction, shouldOfferMotoFallback, shouldSpendPushPrompt, motoDeportivaCard as buildMotoDeportivaCard, deliveryAmount, DELIVERY_MAX_DESCRIPTION, DELIVERY_MAX_RECIPIENT_NAME, DELIVERY_MAX_INSTRUCTIONS, deliveryDetailsErrorText, estimateForRideMode, isLocationInCuba } from '@tricigo/utils';
 import * as Location from 'expo-location';
 import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -2246,15 +2246,13 @@ function IdleView({ online }: { online: boolean }) {
   const [userCenter, setUserCenter] = useState<[number, number] | null>(null);
   const userLocationSet = useRef(false);
   // TG-91: the last known balance, or "sin datos", never a made-up 0. Read on
-  // focus and on return to the app. The USD anchor (00443/00458) makes the home
-  // card show the same dollar value as the wallet screen (QA R2-09).
+  // focus and on return to the app. Dollars represent the whole balance at
+  // the current rate, as on the wallet screen (TG-111).
   const homeBalance = useHomeBalance(user?.id);
   const walletBalance = homeBalance.available;
   const walletAnchorUsdCents = homeBalance.anchorUsdCents;
-  // BUG-wallet-desync Cambio 4: usar exchange rate live en lugar del
-  // hardcode /500 del BalanceHeroCard. Si el fetch falla, mantiene 500
-  // (comportamiento previo) → sin regresión.
-  const [usdCupRate, setUsdCupRate] = useState(500);
+  // Hide the dollar equivalent until the exchange-rate read returns.
+  const [usdCupRate, setUsdCupRate] = useState<number | null>(null);
   // Home content feed — promotions + blog posts + campañas shown on idle view
   // (after recents, before services). See docs/superpowers/specs/
   // 2026-04-29-home-content-cards-design.md.
@@ -2721,7 +2719,7 @@ function IdleView({ online }: { online: boolean }) {
         {/* ── Balance ── */}
         <BalanceHeroCard
           balanceTc={walletBalance}
-          balanceUsd={walletBalance === null ? null : balanceUsdValue(walletBalance, walletAnchorUsdCents, usdCupRate)}
+          balanceUsd={walletBalance === null || usdCupRate === null ? null : walletUsdBreakdown({ balanceCup: walletBalance, usdCupRate, anchorUsdCents: walletAnchorUsdCents, unbackedCup: null }).equivalentUsd}
           mode={mode}
           label={t('home.balance_label', { defaultValue: 'Saldo disponible' })}
           note={

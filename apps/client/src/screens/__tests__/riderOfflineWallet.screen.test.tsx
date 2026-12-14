@@ -12,6 +12,7 @@
 // "no internet" is a fake backend whose requests fail like a dead network.
 // ============================================================
 
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
@@ -23,7 +24,7 @@ import {
   restRowsResponse,
   type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
-import { setOnlineStatus } from '@tricigo/api';
+import { exchangeRateService, setOnlineStatus } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -75,6 +76,7 @@ function goOffline(): void {
 
 beforeEach(async () => {
   setOnlineStatus(true);
+  exchangeRateService.invalidateCache();
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   backend.onPath('/rest/v1/rpc/', () => json(null));
@@ -140,6 +142,39 @@ describe('TG-91: searching for a driver without internet', () => {
     setOnlineStatus(true);
     await waitFor(() => expect(screenText()).not.toContain('Sin conexión. Seguimos buscando'));
   }, 30000);
+});
+
+describe('TG-111: home dollars represent the whole balance', { timeout: 30_000 }, () => {
+  it('values promo-only TriciCoin at the rate read, even with a zero anchor', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      balance: 2251, held_balance: 0, anchor_usd_cents: 0, unbacked_cup: 2251,
+    }]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true }]));
+
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toContain('$2.32 USD'));
+    expect(screenText()).not.toContain('$0.00');
+  });
+
+  it('hides dollars until the rate arrives instead of using the initial 500', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      balance: 2251, held_balance: 0, anchor_usd_cents: null,
+    }]));
+    let answer: () => void = () => undefined;
+    backend.onPath('/rest/v1/exchange_rates', (req) => new Promise<Response>((resolve) => {
+      const previous = answer;
+      answer = () => { previous(); resolve(restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true }])); };
+    }));
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(screenText()).toMatch(/2[.,]?251/));
+    // Resolve even if the assertion fails, so pending reads cannot leak into another test.
+    try {
+      expect(screenText()).not.toMatch(/↗.*USD/);
+    } finally {
+      await act(async () => answer());
+    }
+    await waitFor(() => expect(screenText()).toContain('$2.32 USD'));
+  });
 });
 
 describe('TG-91: the home balance without internet', () => {
@@ -265,12 +300,14 @@ describe('TG-113: losing and regaining the connection', { timeout: 30_000 }, () 
       JSON.stringify({ available: 4150, anchorUsdCents: 830, readAt: Date.parse('2026-12-10T18:05:00Z') }),
     );
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [ENOUGH_BALANCE]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true }]));
     setOnlineStatus(false);
     await renderScreen(HomeScreen);
 
     await waitFor(() => getByText('Último saldo conocido a las 14:05.'));
     expect(screenText()).toMatch(/4[.,\s]?150/);
-    expect(screenText()).toContain('$8.30 USD');
+    // TG-111: the rate read values the whole cached balance, not just its $8.30 anchor.
+    expect(screenText()).toContain('$4.28 USD');
     // Home also looks up the wallet account itself. Count the card's balance
     // query, which selects explicit columns, rather than the account lookup.
     const balanceWasRequested = () => backend.requests.some(({ path }) => {

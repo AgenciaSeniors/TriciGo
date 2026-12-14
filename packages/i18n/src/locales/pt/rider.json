@@ -1,4 +1,8 @@
 {
+  "wallet": {
+    "usd_protected_part": "{{amount}} com valor protegido",
+    "usd_protected_all": "com valor protegido"
+  },
   "moto_deportiva": {
     "busy": "Ocupada · em uma viagem",
     "unavailable": "Indisponível agora",

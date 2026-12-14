@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { exchangeRateService } from '@tricigo/api';
 import WalletPage from '@/app/wallet/page';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -67,5 +68,29 @@ describe('web wallet ride movements', { timeout: 30_000 }, () => {
     await renderScreen(WalletPage);
     await waitFor(() => expect(screenText()).toContain('No pudimos cargar tus movimientos'));
     expect(screenText()).not.toContain('Los viajes en efectivo se ven en Mis viajes.');
+  });
+});
+
+
+describe('TG-111: web wallet dollars and protected value', { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    exchangeRateService.invalidateCache();
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 980, is_current: true }]));
+  });
+
+  it.each([
+    [5371, 148, 3925, '≈ $5.48 USD · $1.48 con valor protegido'],
+    [1446, 148, 0, '≈ $1.48 USD · con valor protegido'],
+    [5371, null, 5371, '≈ $5.48 USD'],
+    [2251, 0, 2251, '≈ $2.30 USD'],
+  ])('shows balance %s, anchor %s and unbacked %s as %s', async (balance, anchor, unbacked, expected) => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      id: ACCOUNT, user_id: RIDER, account_type: 'customer_cash', balance, held_balance: 0,
+      anchor_usd_cents: anchor, unbacked_cup: unbacked, migration_rate: 500,
+    }]));
+    await renderScreen(WalletPage);
+    await waitFor(() => getByText(expected));
+    if (!expected.includes('protegido')) expect(screenText()).not.toContain('con valor protegido');
+    if (unbacked === 0) expect(screenText()).not.toContain('$1.48 con valor protegido');
   });
 });
