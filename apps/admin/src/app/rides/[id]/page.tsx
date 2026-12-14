@@ -8,6 +8,7 @@ import { cancellationReasonText, formatCUP, rideCharge } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import type { Ride, RidePricingSnapshot, RideStatus, RideTransition } from '@tricigo/types';
+import { rideService, useGuestRidesEnabled } from '@tricigo/api';
 import type { DeliveryDetails, AdminRideMessage } from '@tricigo/api';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
@@ -85,6 +86,18 @@ function AdminRideDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [detail, setDetail] = useState<RideDetail | null>(null);
+  const guestRidesEnabled = useGuestRidesEnabled();
+  const guestRideId = guestRidesEnabled && detail?.ride.id === id
+    && detail.ride.requester_rides_along === false ? id : null;
+  const [guestName, setGuestName] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => {
+    if (!guestRideId) return;
+    let current = true;
+    void rideService.getRideGuestDetails(guestRideId).then((guest) => {
+      if (current) setGuestName(guest ? { id: guestRideId, name: guest.passenger_display_name } : null);
+    }).catch(() => { if (current) setGuestName(null); });
+    return () => { current = false; };
+  }, [guestRideId]);
   const [loading, setLoading] = useState(true);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -347,8 +360,12 @@ function AdminRideDetailPage() {
         <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
           <h2 className="text-lg font-bold mb-4">{t('rides.people_section')}</h2>
           <dl className="space-y-3">
+            {guestRideId && <div>
+              <dt className="text-sm text-ink-muted">{t('guest_ride.title')}</dt>
+              {guestName?.id === guestRideId && <dd className="text-sm font-medium">{guestName.name}</dd>}
+            </div>}
             <div>
-              <dt className="text-sm text-ink-muted">{t('rides.label_customer')}</dt>
+              <dt className="text-sm text-ink-muted">{t(guestRideId ? 'guest_ride.requester' : 'rides.label_customer')}</dt>
               <dd className="text-sm font-medium">
                 {customerInfo ? `${customerInfo.name} (${customerInfo.phone})` : ride.customer_id.slice(0, 8)}
               </dd>

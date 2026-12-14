@@ -1,4 +1,25 @@
 {
+  "guest_ride": {
+    "self": "Para mí",
+    "guest": "Para otra persona",
+    "name": "Nombre de quien viaja",
+    "phone": "Teléfono de quien viaja",
+    "invalid_name": "Escribe un nombre válido de hasta 60 caracteres.",
+    "invalid_phone": "Escribe un móvil cubano o un número con el código de su país.",
+    "unavailable": "Por ahora no puedes pedir un viaje para otra persona.",
+    "payer": "Tú pagas este viaje.",
+    "own_ride": "Viaje para mí",
+    "guest_ride": "Viaje para otra persona",
+    "book_another": "Pedir otro viaje",
+    "resume": "Continuar con la reserva",
+    "rate": "Calificar el viaje",
+    "confirm_arrival": "Confirma con quien viaja que el conductor ya llegó.",
+    "slot_busy": "Ya tienes un viaje activo de este tipo.",
+    "sos_body": "Vas a llamar a emergencias y enviar un reporte sobre este viaje. ¿Confirmas?",
+    "sos_started": "SOS activado.",
+    "arrival_yes": "Sí, ya llegó",
+    "arrival_no": "No puedo confirmarlo"
+  },
   "moto_deportiva": {
     "busy": "Ocupada · en un viaje",
     "unavailable": "No disponible ahora",

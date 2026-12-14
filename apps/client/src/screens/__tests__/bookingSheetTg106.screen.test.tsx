@@ -29,6 +29,8 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { tr } from '@tricigo/screen-test/i18n';
+import type { Ride } from '@tricigo/types';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -123,6 +125,7 @@ beforeEach(async () => {
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
   useRideStore.getState().resetAll();
+  useRideStore.setState({ guestRidesEnabled: false, trackingRideSlots: false });
   useAuthStore.getState().setUser(RIDER as never);
   await backend.signIn(RIDER);
 });
@@ -279,7 +282,15 @@ describe('the vehicle selected before a tap', () => {
     await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]), 10000);
     await sleep(100);
     expect(useRideStore.getState().draft.serviceType).toBe('moto_standard');
-    await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
+    const request = await waitFor(() => getButton('Solicitar viaje Moto · 580 CUP'));
+    await press(request);
+    const insert = await waitFor(() => {
+      const posted = requests('/rest/v1/rides').find((req) => req.method === 'POST');
+      expect(posted).toBeDefined();
+      return posted;
+    });
+    expect(insert?.body).toMatchObject({ service_type: 'moto_standard' });
+    expect(insert?.body).not.toHaveProperty('requester_rides_along');
   }, 30000);
 
   it('requesting a ride remembers its vehicle for the next booking', async () => {
@@ -289,6 +300,169 @@ describe('the vehicle selected before a tap', () => {
     await waitFor(() => getByText('Buscando conductor cercano…'));
     await waitFor(async () => expect(await AsyncStorage.getItem(LAST_SERVICE)).toBe('auto_standard'));
   }, 30000);
+});
+
+describe('Moto Deportiva replacement with ride slots', { timeout: 30_000 }, () => {
+  const label = (key: string) => tr('guest_ride.' + key, { ns: 'rider' });
+  const motoRequest = 'Solicitar viaje Moto · 580 CUP';
+  const inserts = () => requests('/rest/v1/rides').filter((req) => req.method === 'POST');
+
+  function searchingMoto(overrides: Partial<Ride> = {}): Ride {
+    return {
+      id: '55555555-5555-4555-8555-555555555555', customer_id: RIDER.id,
+      status: 'searching', driver_id: null, service_type: 'moto_deportiva',
+      requester_rides_along: false, payment_method: 'cash', ride_mode: 'passenger',
+      pickup_location: { latitude: 23.1357, longitude: -82.3666 }, pickup_address: 'Guest origin',
+      dropoff_location: { latitude: 23.1375, longitude: -82.3964 }, dropoff_address: 'Guest destination',
+      created_at: new Date(Date.now() - 200_000).toISOString(), estimated_fare_cup: 380,
+      ...overrides,
+    } as Ride;
+  }
+
+  it.each([false, true])('replaces a restored guest ride with guest booking flag %s (B1)', async (enabled) => {
+    useRideStore.setState({ guestRidesEnabled: enabled, trackingRideSlots: true });
+    useRideStore.getState().setActiveRide(searchingMoto());
+    useRideStore.getState().setFlowStep('searching');
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton('Cambiar a Moto')));
+    const request = await waitFor(() => getButton(motoRequest));
+    // On a cold start the contact is entered again, as in the web booking form.
+    const phone = document.querySelector<HTMLInputElement>(`input[aria-label="${label('phone')}"]`);
+    if (phone) {
+      await typeInto(getField(label('name')), 'Mara Prueba');
+      await typeInto(phone, '5 000 0100');
+    }
+    await press(request);
+    await waitFor(() => expect(inserts()).toHaveLength(1));
+    expect(inserts()[0]?.body).toMatchObject({
+      service_type: 'moto_standard', requester_rides_along: false,
+      passenger_name: 'Mara Prueba', passenger_phone: '+5350000100',
+    });
+  });
+
+  it('leaves a completed ride selected for review instead of replacing it (B2)', async () => {
+    const moto = searchingMoto();
+    const own = searchingMoto({ id: RIDE_ID, requester_rides_along: true });
+    useRideStore.setState({ trackingRideSlots: true });
+    useRideStore.getState().setActiveRide(own);
+    useRideStore.getState().setActiveRide(moto);
+    useRideStore.getState().setFlowStep('searching');
+    backend.onPath('/rest/v1/rpc/cancel_ride', () => json({ error: 'ride_already_closed', status: 'completed' }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, req.path.includes(`id=eq.${moto.id}`)
+      ? [{ ...moto, status: 'completed' }]
+      : []));
+
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton('Cambiar a Moto')));
+    await waitFor(() => expect(useRideStore.getState().pendingReviewsById[moto.id]?.status).toBe('completed'));
+    expect(useRideStore.getState()).toMatchObject({
+      flowStep: 'completed', selectedRideId: moto.id, activeRide: { id: moto.id, status: 'completed' },
+      activeRidesById: { [own.id]: own },
+    });
+    expect(screenText()).toContain(label('rate'));
+    expect(queryAllButtons(/^Solicitar viaje/)).toHaveLength(0);
+    expect(inserts()).toHaveLength(0);
+  });
+
+  it.each(['submitted', 'abandoned'])('restores the paused reservation after the replacement is %s (R1)', async (outcome) => {
+    useRideStore.setState({ guestRidesEnabled: true, trackingRideSlots: true });
+    const store = useRideStore.getState();
+    store.setPickup('Paused origin', { latitude: 23.1426, longitude: -82.381 }, 'Meet at the side entrance');
+    store.setDropoff('Paused destination', { latitude: 23.1406, longitude: -82.421 });
+    store.setServiceType('auto_standard');
+    store.setPaymentMethod('tricicoin');
+    store.setGuestContact({ name: 'Mara Prueba', phone: '+5350000100' });
+    store.setPromoCode('PAUSED');
+    store.setFlowStep('selecting');
+    const paused = useRideStore.getState().draft;
+    const moto = searchingMoto({ requester_rides_along: true });
+    store.setActiveRide(moto);
+    store.selectRide(moto.id);
+
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton('Cambiar a Moto')));
+    const request = await waitFor(() => getButton(motoRequest));
+    if (outcome === 'submitted') {
+      await press(request);
+    } else {
+      await press(getButton(tr('close', { ns: 'common' })));
+      // Let the home screen finish looking up the fake phone's location before resuming.
+      await waitFor(() => expect(useRideStore.getState().prefetchedPickup?.address).toBe('23.13520, -82.35970'), 10_000);
+    }
+    await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toBe('Paused origin'));
+    expect(useRideStore.getState().draft).toEqual(paused);
+    expect(useRideStore.getState().promoCode).toBe('PAUSED');
+    await press(getButton(label('resume')));
+    expect(useRideStore.getState().flowStep).toBe('selecting');
+    expect(useRideStore.getState().draft).toEqual(paused);
+    if (outcome === 'submitted') {
+      expect(inserts()[0]?.body).toMatchObject({ pickup_address: 'Guest origin', dropoff_address: 'Guest destination' });
+      expect(inserts()[0]?.body).not.toHaveProperty('requester_rides_along');
+    } else expect(inserts()).toHaveLength(0);
+  });
+
+  const STOP = { address: 'Parada Prado', location: { latitude: 23.1395, longitude: -82.3601 } };
+  const serveStops = (rideId: string) => backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json([{
+    id: '66666666-6666-4666-8666-666666666666', ride_id: rideId, sort_order: 1, address: STOP.address,
+    latitude: STOP.location.latitude, longitude: STOP.location.longitude, created_at: new Date().toISOString(),
+  }]));
+
+  it.each([false, true])('the Moto keeps the stops of the replaced ride, with a paused booking %s (B3)', async (paused) => {
+    useRideStore.setState({ guestRidesEnabled: true, trackingRideSlots: true });
+    backend.onPath('/rest/v1/rpc/preview_stops_surcharge', () => json(164));
+    backend.onPath('/rest/v1/rpc/create_ride_with_stops', (req) => json({
+      ...(req.body as { p_ride: object }).p_ride, id: RIDE_ID, status: 'searching', created_at: new Date().toISOString(),
+    }));
+    const moto = searchingMoto({ requester_rides_along: true });
+    serveStops(moto.id);
+    const store = useRideStore.getState();
+    if (paused) {
+      store.setPickup('Paused origin', { latitude: 23.1426, longitude: -82.381 });
+      store.setDropoff('Paused destination', { latitude: 23.1406, longitude: -82.421 });
+      store.addWaypoint();
+      store.updateWaypoint(0, 'Paused stop', { latitude: 23.1225, longitude: -82.3854 });
+      store.setFlowStep('selecting');
+    }
+    const pausedDraft = useRideStore.getState().draft;
+    store.setActiveRide(moto);
+    if (paused) store.selectRide(moto.id);
+    else store.setFlowStep('searching');
+
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton('Cambiar a Moto')));
+    // The stop is in the new booking and in its price: 580 + 164.
+    const request = await waitFor(() => getButton('Solicitar viaje Moto · 744 CUP'), 10_000);
+    expect(useRideStore.getState().draft.waypoints).toEqual([STOP]);
+    await press(request);
+    const created = await waitFor(() => {
+      const calls = requests('/rest/v1/rpc/create_ride_with_stops');
+      expect(calls).toHaveLength(1);
+      return calls[0];
+    });
+    expect(created?.body).toMatchObject({
+      p_ride: { service_type: 'moto_standard', pickup_address: 'Guest origin' },
+      p_waypoints: [{ address: STOP.address }],
+    });
+    if (paused) {
+      await waitFor(() => expect(useRideStore.getState().draft.pickup?.address).toBe('Paused origin'));
+      expect(useRideStore.getState().draft).toEqual(pausedDraft);
+    }
+  });
+
+  it('stops it cannot read leave the ride searching: nothing is canceled (B3)', async () => {
+    useRideStore.setState({ trackingRideSlots: true });
+    backend.onPath('/rest/v1/rpc/get_ride_waypoints_with_coords', () => json({ code: 'XX000', message: 'boom' }, { status: 500 }));
+    const moto = searchingMoto({ requester_rides_along: true });
+    useRideStore.getState().setActiveRide(moto);
+    useRideStore.getState().setFlowStep('searching');
+
+    await renderScreen(HomeScreen);
+    await press(await waitFor(() => getButton('Cambiar a Moto')));
+    await waitFor(() => expect(requests('/rest/v1/rpc/get_ride_waypoints_with_coords')).toHaveLength(1));
+    await sleep(100);
+    expect(requests('/rest/v1/rpc/cancel_ride')).toHaveLength(0);
+    expect(useRideStore.getState()).toMatchObject({ flowStep: 'searching', activeRide: { id: moto.id } });
+  });
 });
 
 describe('"Compartir viaje" with the server\'s terms', () => {

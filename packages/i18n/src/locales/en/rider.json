@@ -1,4 +1,25 @@
 {
+  "guest_ride": {
+    "self": "For me",
+    "guest": "For someone else",
+    "name": "Passenger name",
+    "phone": "Passenger phone",
+    "invalid_name": "Enter a valid name up to 60 characters.",
+    "invalid_phone": "Enter a Cuban mobile number or a number with its country code.",
+    "unavailable": "Booking for someone else is currently unavailable.",
+    "payer": "You pay for this ride.",
+    "own_ride": "Ride for me",
+    "guest_ride": "Ride for someone else",
+    "book_another": "Request another ride",
+    "resume": "Continue booking",
+    "rate": "Rate this ride",
+    "confirm_arrival": "Check with the passenger that the driver has arrived.",
+    "slot_busy": "You already have an active ride of this type.",
+    "sos_body": "You will call emergency services and send a report about this ride. Continue?",
+    "sos_started": "SOS activated.",
+    "arrival_yes": "Yes, the driver arrived",
+    "arrival_no": "I cannot confirm"
+  },
   "wallet": {
     "usd_protected_part": "{{amount}} with protected value",
     "usd_protected_all": "with protected value"

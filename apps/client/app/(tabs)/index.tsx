@@ -1,3 +1,5 @@
+import { GuestRideForm, NativeGuestRideForm } from '@/components/GuestRideForm';
+import { allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import { View, Pressable, ActivityIndicator, Platform, Switch, Image, Animated, ScrollView, StyleSheet, TextInput, Alert, Linking, AppState, StatusBar } from 'react-native';
@@ -74,7 +76,7 @@ import { useRecentAddresses } from '@/hooks/useRecentAddresses';
 import { useDestinationPredictions } from '@/hooks/useDestinationPredictions';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
 import { SplitInviteCard } from '@/components/SplitInviteCard';
-import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount } from '@tricigo/types';
+import type { SavedLocation, ServiceTypeSlug, CorporateAccount, PackageCategory, PartnerDiscount, Waypoint } from '@tricigo/types';
 import { PACKAGE_CATEGORIES } from '@tricigo/types';
 import type { PredictedDestination } from '@tricigo/utils';
 import { useCorporateAccounts } from '@/hooks/useCorporateAccounts';
@@ -218,6 +220,13 @@ const WEB_SEARCH_MESSAGES = [
   { msgKey: 'home.web_search_expanding', defaultMsg: 'Ampliando el radio de búsqueda...' },
   { msgKey: 'home.few_drivers', defaultMsg: 'Ningún conductor aceptó todavía. Seguimos buscando...' },
 ];
+
+/** A ride's point, when it has one: a row read without its coordinates maps them to 0, 0. */
+function knownPoint(point: { latitude: number; longitude: number } | null | undefined): LocationPreset | null {
+  if (!point || !Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)) return null;
+  if (point.latitude === 0 && point.longitude === 0) return null;
+  return { latitude: point.latitude, longitude: point.longitude };
+}
 
 /* ── Premium Web Searching State ── */
 function WebSearchingState({
@@ -749,22 +758,38 @@ function WebHomeScreen() {
 
   const [allEstimates, setAllEstimates] = useState<Record<string, any>>({});
   const [estimateLoading, setEstimateLoading] = useState(false);
+  const estimateGeneration = useRef(0);
+  const [fallbackStops, setFallbackStops] = useState<Waypoint[]>([]);
+  const fallbackStopPoints = useMemo(() => fallbackStops.length > 0
+    ? fallbackStops.map(({ location }) => ({ lat: location.latitude, lng: location.longitude }))
+    : undefined, [fallbackStops]);
   const [deliveryVehicle, setDeliveryVehicle] = useState<ServiceTypeSlug>('moto_standard');
 
   // Route
   const [routeCoords, setRouteCoords] = useState<[number, number][]>([]);
+  /** The points and route of each ride booked from this form, by ride ID. The insert answer has no
+   *  readable coordinates, and the form may hold another booking by the time its search is shown. */
+  const bookedRoutesRef = useRef<Record<string, {
+    pickup: LocationPreset | null; dropoff: LocationPreset | null; routeCoords: [number, number][];
+    guest: GuestRideContact | null;
+  }>>({});
+  // A fallback temporarily borrows the form; the booking paused there keeps its own state.
+  const pausedWebBookingRef = useRef<(() => void) | null>(null);
   const [routeInfo, setRouteInfo] = useState<{ distance_m: number; duration_s: number } | null>(null);
 
   // Promo
   const [promoCode, setPromoCode] = useState('');
   const [promoResult, setPromoResult] = useState<{ valid: boolean; discount: number; promoId?: string; error?: string } | null>(null);
   const [promoValidating, setPromoValidating] = useState(false);
+  const restoredPromoRef = useRef<{ serviceType: ServiceTypeSlug; result: typeof promoResult } | null>(null);
 
   // PASS #3 PROMO-STALE (web): clear a validated promo when the service type
   // changes — the discount was validated against the previous service's fare,
   // so leaving it would show a stale (possibly free-looking) price.
   useEffect(() => {
-    setPromoResult(null);
+    const restored = restoredPromoRef.current;
+    restoredPromoRef.current = null;
+    setPromoResult(restored?.serviceType === serviceType ? restored.result : null);
   }, [serviceType]);
 
   // Schedule
@@ -804,9 +829,9 @@ function WebHomeScreen() {
   // charged amount is recomputed server-side from the ride's dropoff, so
   // nothing here is sent with createRide.
   const [partnerDiscount, setPartnerDiscount] = useState<PartnerDiscount | null>(null);
+  const discountableFare = discountBaseCup(selectedEstimate);
   useEffect(() => {
-    const fare = selectedEstimate?.estimated_fare_cup ?? 0;
-    if (!dropoff || fare <= 0) { setPartnerDiscount(null); return; }
+    if (!dropoff || discountableFare <= 0) { setPartnerDiscount(null); return; }
     let cancelled = false;
     // The service degrades to { found: false } on any error, so a missing or
     // not-yet-applied RPC costs the passenger a discount label, never the page.
@@ -814,14 +839,14 @@ function WebHomeScreen() {
       .getDiscountForDropoff(
         dropoff.latitude,
         dropoff.longitude,
-        fare,
+        discountableFare,
         // A delivery gets no partner discount (00564); previewing one would
         // bill more than was shown.
         serviceType === 'mensajeria' ? 'cargo' : 'passenger',
       )
       .then((d) => { if (!cancelled) setPartnerDiscount(d.found ? d : null); });
     return () => { cancelled = true; };
-  }, [dropoff, selectedEstimate?.estimated_fare_cup, serviceType]);
+  }, [dropoff, discountableFare, serviceType]);
 
   // Promo and partner do NOT stack — the larger wins, exactly as the server
   // trigger resolves it, so the price on screen is the price charged.
@@ -925,6 +950,7 @@ function WebHomeScreen() {
   // Auto-fetch estimates when both locations set
   const handleEstimateAll = useCallback(async () => {
     if (!pickup || !dropoff || estimateLoading) return;
+    const generation = estimateGeneration.current;
     setEstimateLoading(true);
     setAllEstimates({});
     const serviceTypes: ServiceTypeSlug[] = ['triciclo_basico', 'moto_standard', 'auto_standard', 'auto_confort'];
@@ -939,6 +965,7 @@ function WebHomeScreen() {
             dropoff_lat: dropoff.latitude,
             dropoff_lng: dropoff.longitude,
             service_type: st,
+            waypoints: fallbackStopPoints,
           }),
         ),
       );
@@ -951,17 +978,17 @@ function WebHomeScreen() {
         if (!r) { estimates[st] = null; return; }
         estimates[st] = r.status === 'fulfilled' ? r.value : null;
       });
-      setAllEstimates(estimates);
+      if (estimateGeneration.current === generation) setAllEstimates(estimates);
     } catch { /* silent */ } finally {
       setEstimateLoading(false);
     }
-  }, [pickup, dropoff, estimateLoading]);
+  }, [pickup, dropoff, estimateLoading, fallbackStopPoints]);
 
   useEffect(() => {
     if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) {
-      handleEstimateAll();
+      void handleEstimateAll();
     }
-  }, [pickup?.latitude, pickup?.longitude, dropoff?.latitude, dropoff?.longitude]);
+  }, [pickup, dropoff, allEstimates, estimateLoading, handleEstimateAll]);
 
   // Moto Deportiva: leave the selection when it stops being requestable, and
   // re-estimate when it becomes requestable so its price appears.
@@ -977,10 +1004,6 @@ function WebHomeScreen() {
     if (!prevMotoRequestableRef.current && motoCard.requestable && pickup && dropoff) setAllEstimates({});
     prevMotoRequestableRef.current = motoCard.requestable;
   }, [motoCard.requestable]);
-  useEffect(() => {
-    if (pickup && dropoff && Object.keys(allEstimates).length === 0 && !estimateLoading) handleEstimateAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allEstimates]);
   const onNotifyMotoDeportiva = async () => {
     try { await setMotoWaitlist(true); } catch { /* best effort */ }
   };
@@ -995,7 +1018,7 @@ function WebHomeScreen() {
       const result = await rideService.validatePromoCode({
         code,
         userId: user?.id || '',
-        fareAmount: selectedEstimate.estimated_fare_cup,
+        fareAmount: discountableFare,
       });
       if (result.valid && result.promotion) {
         setPromoResult({ valid: true, promoId: result.promotion.id, discount: result.discountAmount });
@@ -1021,8 +1044,33 @@ function WebHomeScreen() {
     }
   };
 
+  const guestRidesEnabled = useRideStore((state) => state.guestRidesEnabled);
+  const trackingSlots = useRideStore((state) => state.trackingRideSlots);
+  const [guest, setGuest] = useState<GuestRideContact | null>(null);
+  const [fallbackGuestRequired, setFallbackGuestRequired] = useState(false);
+  const showGuestRideForm = (guestRidesEnabled || fallbackGuestRequired) && allowsGuestRide({
+    cargo: serviceType === 'mensajeria' || serviceType === 'triciclo_cargo',
+    scheduled: isScheduled,
+    paymentMethod,
+  });
+  useEffect(() => { if (!showGuestRideForm) setGuest(null); }, [showGuestRideForm]);
+  useEffect(() => {
+    setGuest(null);
+    setFallbackGuestRequired(false);
+    setFallbackStops([]);
+    bookedRoutesRef.current = {};
+    pausedWebBookingRef.current = null;
+    restoredPromoRef.current = null;
+  }, [user?.id]);
+
   // Request ride handler
   const handleRequest = async () => {
+    const contact = showGuestRideForm ? guest : null;
+    const problem = fallbackGuestRequired && !contact ? 'invalid_name' : contact && guestRideContactError(contact);
+    if (problem) {
+      setError(t(problem === 'invalid_name' ? 'guest_ride.invalid_name' : 'guest_ride.invalid_phone'));
+      return;
+    }
     if (!pickup || !dropoff || !selectedEstimate) return;
 
     // Validate TriciCoin balance
@@ -1063,6 +1111,7 @@ function WebHomeScreen() {
           pickup_lng: pickup.longitude,
           dropoff_lat: dropoff.latitude,
           dropoff_lng: dropoff.longitude,
+          waypoints: fallbackStopPoints,
         });
         setAllEstimates((prev) => ({ ...prev, [activeSlug]: reEstimated }));
         freshEstimate = estimateForRideMode(reEstimated, serviceType === 'mensajeria') ?? reEstimated;
@@ -1081,6 +1130,7 @@ function WebHomeScreen() {
       } catch { /* proceed with original */ }
 
       const ride = await rideService.createRide({
+        ...guestRideFields(contact),
         service_type: activeSlug,
         payment_method: paymentMethod,
         // Only meaningful for 'mixed'; the completion RPCs multiply the fare
@@ -1105,6 +1155,13 @@ function WebHomeScreen() {
         estimated_fare_cup: freshEstimate.estimated_fare_cup,
         estimated_distance_m: freshEstimate.estimated_distance_m,
         estimated_duration_s: freshEstimate.estimated_duration_s,
+        stops_surcharge_cup: freshEstimate.stops_surcharge_cup,
+        waypoints: fallbackStops.length > 0 ? fallbackStops.map((stop, index) => ({
+          sort_order: index + 1,
+          latitude: stop.location.latitude,
+          longitude: stop.location.longitude,
+          address: stop.address,
+        })) : undefined,
         // BUG-fare-audit B1/L2: pasar el breakdown del estimate snapshot
         // (mismo patrón que useRide.confirmRide). createRide lo persiste
         // en `ride_pricing_snapshots` y el RPC lo lee al cobrar.
@@ -1129,10 +1186,35 @@ function WebHomeScreen() {
             delivery_vehicle_type: deliveryVehicle,
           },
         }),
-      });
+      }, { recoverResponse: guestRidesEnabled, expectedCustomerId: guestRidesEnabled ? user?.id : undefined });
       // Store the ride and subscribe to realtime updates so status changes propagate
+      if (useAuthStore.getState().user?.id !== user?.id) return;
+      // The searching panel draws the route of the ride this form booked (TG-10 review v6, B1).
+      bookedRoutesRef.current[ride.id] = { pickup, dropoff, routeCoords, guest: contact };
       useRideStore.getState().setActiveRide(ride);
-      useRideStore.getState().setFlowStep('searching');
+      // The booking is sent: no paused form is left to resume, with guest rides on or with two rides
+      // followed (TG-10 review v6, R1).
+      const restorePausedBooking = pausedWebBookingRef.current;
+      pausedWebBookingRef.current = null;
+      if (restorePausedBooking) restorePausedBooking();
+      else {
+        if (guestRidesEnabled || useRideStore.getState().trackingRideSlots) {
+          useRideStore.setState({ bookingStep: null });
+          if (fallbackStops.length > 0) {
+            estimateGeneration.current += 1;
+            setFallbackStops([]);
+            setAllEstimates({});
+          }
+        }
+        if (guestRidesEnabled || fallbackGuestRequired) setGuest(null);
+      }
+      setFallbackGuestRequired(false);
+      // A lost answer can bring back a ride that already moved on: it opens where it is, a completed
+      // one on its rating and a canceled one closed, never on the search (TG-10 review v6, B2).
+      if (guestRidesEnabled && ride.status !== 'searching') {
+        useRideStore.getState().updateRideFromRealtime(ride);
+        if (['completed', 'canceled', 'disputed'].includes(ride.status)) return;
+      } else useRideStore.getState().setFlowStep('searching');
 
       // Subscribe to ride updates for status transitions (searching → accepted → etc)
       const channel = rideService.subscribeToRide(ride.id, (updated) => {
@@ -1144,7 +1226,16 @@ function WebHomeScreen() {
       setRequestSuccess(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
+      if ((err as { code?: string } | null)?.code === 'GUEST_RIDES_DISABLED') {
+        setError(t('guest_ride.unavailable'));
+      } else if (guestRidesEnabled && msg.includes('customer_has_active_ride') && user?.id) {
+        const existing = await rideService.getActiveRideInSlot(user.id, !!contact).catch(() => null);
+        if (existing && useAuthStore.getState().user?.id === user.id) {
+          const store = useRideStore.getState();
+          store.setActiveRide(existing);
+          store.selectRide(existing.id);
+        } else setError(t('guest_ride.slot_busy'));
+      } else if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         setError(msg);
         void motoDeportivaService.getStatus().then((st) => useMotoDeportivaStore.getState().setStatus(st));
       } else if ((err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID') {
@@ -1191,6 +1282,8 @@ function WebHomeScreen() {
   };
 
   const handleReset = () => {
+    estimateGeneration.current += 1;
+    setFallbackStops([]);
     setPickup(null);
     setDropoff(null);
     setPickupAddress('');
@@ -1203,10 +1296,76 @@ function WebHomeScreen() {
     setRequestSuccess(false);
   };
 
+  // A cancel answered "already closed" may hide a ride that completed: it goes to the rides to rate,
+  // the other ride stays, and a failed read keeps the ride on screen (TG-10 review v7, B2).
+  const settleClosedWebRide = async (rideId: string): Promise<'completed' | 'closed' | 'unknown'> => {
+    const final = await rideService.getRideWithDriver(rideId).catch(() => undefined);
+    if (useAuthStore.getState().user?.id !== user?.id || final === undefined) return 'unknown';
+    if (final?.status !== 'completed') return 'closed';
+    const state = useRideStore.getState();
+    const active = { ...state.activeRidesById };
+    delete active[rideId];
+    state.replaceActiveRides(active);
+    state.queueRideReview(final);
+    if (state.selectedRideId === rideId) {
+      state.updateRideFromRealtime(final);
+      state.setRideWithDriver(final);
+    }
+    return 'completed';
+  };
+
   // Moto Deportiva fallback: cancel (free while searching) and go back to the
   // selection with the same trip and the regular moto preselected.
+  const handleCancelWebSearch = async () => {
+    if (!trackingSlots && !guestRidesEnabled) {
+      handleReset();
+      return;
+    }
+    if (!displayedRide) return;
+    const { id, status, driver_id, driver_redispatch_at } = displayedRide;
+    try {
+      await rideService.cancelRide(id, user?.id, 'rider_canceled', {
+        status, driver_id, driver_redispatch_at: driver_redispatch_at ?? null,
+      });
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
+        const fresh = await rideService.getRideById(id, user?.id).catch(() => null);
+        if (fresh) useRideStore.getState().updateRideFromRealtime(fresh);
+        return;
+      }
+      // The searching panel has no error area (setError only shows in the form): tell the rider with
+      // the same alert as the Moto fallback (TG-10 review v13, R1).
+      if ((err as { code?: string } | null)?.code !== 'RIDE_ALREADY_CLOSED') {
+        window.alert(t('home.web_cancel_failed'));
+        return;
+      }
+      const settled = await settleClosedWebRide(id);
+      if (settled === 'unknown') {
+        if (useAuthStore.getState().user?.id === user?.id) window.alert(t('home.web_cancel_failed'));
+        return;
+      }
+      if (settled === 'completed') return;
+    }
+    if (useAuthStore.getState().user?.id !== user?.id) return;
+    const store = useRideStore.getState();
+    store.dismissRide(id);
+    if (!store.bookingStep) handleReset();
+  };
+
   const handleSwitchToMoto = async () => {
     const displayed = displayedRide;
+    const rideId = displayed?.id;
+    const booked = rideId ? bookedRoutesRef.current[rideId] : undefined;
+    let stops: Waypoint[] = [];
+    try {
+      if (displayed) stops = await rideService.getRideWaypoints(displayed.id);
+    } catch {
+      window.alert(t('home.web_cancel_failed', {
+        defaultValue: 'No se pudo cancelar el viaje. Verifica tu conexión e intenta de nuevo.',
+      }));
+      return;
+    }
+    if (useAuthStore.getState().user?.id !== user?.id) return;
     try {
       if (displayed) await rideService.cancelRide(displayed.id, user?.id, 'moto_deportiva_fallback', {
         status: displayed.status, driver_id: displayed.driver_id,
@@ -1214,7 +1373,7 @@ function WebHomeScreen() {
       });
     } catch (err) {
       if ((err as { code?: string } | null)?.code === 'RIDE_CANCEL_VERSION_CHANGED') {
-        const fresh = user?.id ? await rideService.getActiveRide(user.id).catch(() => null) : null;
+        const fresh = user?.id && rideId ? await rideService.getRideById(rideId, user.id).catch(() => null) : null;
         if (fresh) useRideStore.getState().updateRideFromRealtime(fresh);
         return;
       }
@@ -1227,10 +1386,63 @@ function WebHomeScreen() {
         );
         return;
       }
+      // With several rides, one that completed goes to its rating instead (TG-10 review v7, B2).
+      if ((trackingSlots || guestRidesEnabled) && rideId) {
+        const settled = await settleClosedWebRide(rideId);
+        if (settled === 'unknown') {
+          window.alert(t('home.web_cancel_failed', {
+            defaultValue: 'No se pudo cancelar el viaje. Verifica tu conexión e intenta de nuevo.',
+          }));
+          return;
+        }
+        if (settled === 'completed') return;
+      }
     }
-    useRideStore.getState().resetAll();
+    if (useAuthStore.getState().user?.id !== user?.id) return;
+    const store = useRideStore.getState();
+    // Rebuild from the selected ride, never the unrelated form (TG-10 review v9, B2/B3).
+    // The insert response may lack coordinates; its per-ID cache still owns the original route.
+    if (displayed) {
+      if ((store.bookingStep || (!requestSuccess && (pickup || dropoff))) && !pausedWebBookingRef.current) {
+        if (!store.bookingStep) useRideStore.setState({ bookingStep: 'selecting' });
+        pausedWebBookingRef.current = () => {
+          estimateGeneration.current += 1;
+          setFallbackStops([]);
+          setPickup(pickup); setDropoff(dropoff);
+          setPickupAddress(pickupAddress); setDropoffAddress(dropoffAddress);
+          setRouteCoords(routeCoords); setRouteInfo(routeInfo); setSelectionStep(selectionStep);
+          setServiceType(serviceType); setAllEstimates(allEstimates); setGuest(guest);
+          setPaymentMethod(paymentMethod); setIsScheduled(isScheduled); setScheduleDate(scheduleDate);
+          restoredPromoRef.current = { serviceType, result: promoResult };
+          setPromoCode(promoCode); setPromoResult(promoResult);
+        };
+      }
+      setPickup(knownPoint(displayed.pickup_location) ?? booked?.pickup ?? null);
+      setDropoff(knownPoint(displayed.dropoff_location) ?? booked?.dropoff ?? null);
+      setPickupAddress(displayed.pickup_address ?? '');
+      setDropoffAddress(displayed.dropoff_address ?? '');
+      setRouteCoords(booked?.routeCoords ?? []);
+      setRouteInfo(null);
+      setSelectionStep('done');
+      const forGuest = displayed.requester_rides_along === false;
+      setFallbackGuestRequired(forGuest);
+      setFallbackStops([...stops].sort((a, b) => a.sort_order - b.sort_order));
+      setGuest(forGuest ? booked?.guest ?? { name: '', phone: '' } : null);
+      setPaymentMethod(displayed.payment_method === 'tricicoin' ? 'tricicoin' : 'cash');
+      setIsScheduled(false); setScheduleDate('');
+      setPromoCode(''); setPromoResult(null);
+    }
+    if ((trackingSlots || guestRidesEnabled) && rideId) {
+      store.dismissRide(rideId);
+      if (pausedWebBookingRef.current) {
+        store.setActiveRide(null);
+        useRideStore.setState({ flowStep: 'selecting' });
+      } else store.resumeBooking();
+    } else store.resetAll();
     setRequestSuccess(false);
     setServiceType('moto_standard');
+    // A quote for the form that was just replaced cannot price the fallback.
+    estimateGeneration.current += 1;
     setAllEstimates({});
     setError(null);
   };
@@ -1284,33 +1496,76 @@ function WebHomeScreen() {
   // touchSearchingRide swallows its own errors, and a missed beat only costs
   // us one of many before the threshold.
   useEffect(() => {
-    if (flowStep !== 'searching' || !activeRideId) return;
+    if (trackingSlots || flowStep !== 'searching' || !activeRideId) return;
     rideService.touchSearchingRide(activeRideId).catch(() => {});
     const heartbeat = setInterval(() => {
       rideService.touchSearchingRide(activeRideId).catch(() => {});
     }, 10_000);
     return () => clearInterval(heartbeat);
-  }, [flowStep, activeRideId]);
+  }, [flowStep, activeRideId, trackingSlots]);
+
+  // The rating needs the driver of the finished ride on screen (TG-10 review v7, B1).
+  useEffect(() => {
+    if (flowStep !== 'completed' || !(trackingSlots || guestRidesEnabled) || !activeRideId) return;
+    const { activeRide: shown, rideWithDriver: loaded } = useRideStore.getState();
+    if (!shown?.driver_id || loaded?.id === shown.id) return;
+    let live = true;
+    void rideService.getRideWithDriver(shown.id).then((detail) => {
+      if (live && detail) useRideStore.getState().setRideWithDriver(detail);
+    }).catch(() => { /* the ride watcher retries */ });
+    return () => { live = false; };
+  }, [flowStep, activeRideId, trackingSlots, guestRidesEnabled]);
 
   // Reset requestSuccess when ride completes or is canceled
   useEffect(() => {
-    if (requestSuccess && (flowStep === 'completed' || flowStep === 'idle')) {
+    if (requestSuccess && (flowStep === 'completed' || flowStep === 'idle' || ((trackingSlots || guestRidesEnabled) && flowStep === 'selecting'))) {
       setRequestSuccess(false);
     }
-  }, [flowStep, requestSuccess]);
+  }, [flowStep, requestSuccess, guestRidesEnabled, trackingSlots]);
 
-  // Show completed view (rating)
+  // Show completed view (rating). With several rides a finished one is rated here, on the same
+  // screen as on the phone, for the ride chosen (TG-10 review v7, B1).
   if (flowStep === 'completed') {
-    return <WebActiveRideView onReset={handleReset} />;
+    if (trackingSlots || guestRidesEnabled) {
+      return (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
+          <RideCompleteView key={activeRideId ?? undefined} />
+        </ScrollView>
+      );
+    }
+    return <WebActiveRideView key={activeRideId} onReset={handleReset} />;
   }
 
   if (flowStep === 'active') {
-    return <WebActiveRideView onReset={handleReset} />;
+    return <WebActiveRideView key={activeRideId} onReset={handleReset} />;
   }
 
   // Success state — Premium searching UI
-  if (requestSuccess) {
-    return <WebSearchingState
+  if ((trackingSlots || guestRidesEnabled) && flowStep === 'searching' && displayedRide) {
+    // With several rides the form may hold another booking, paused: the panel shows the ride the
+    // cancel button cancels, never the form (TG-10 review v6, B1).
+    const booked = bookedRoutesRef.current[displayedRide.id];
+    return <WebSearchingState key={activeRideId}
+      pickup={knownPoint(displayedRide.pickup_location) ?? booked?.pickup ?? null}
+      dropoff={knownPoint(displayedRide.dropoff_location) ?? booked?.dropoff ?? null}
+      pickupAddress={displayedRide.pickup_address ?? ''}
+      dropoffAddress={displayedRide.dropoff_address ?? ''}
+      routeCoords={booked?.routeCoords ?? []}
+      selectedEstimate={{
+        estimated_fare_cup: displayedRide.estimated_fare_cup,
+        estimated_fare_trc: displayedRide.estimated_fare_trc ?? undefined,
+        estimated_distance_m: displayedRide.estimated_distance_m,
+        estimated_duration_s: displayedRide.estimated_duration_s,
+      }}
+      serviceType={displayedRide.service_type}
+      onReset={handleCancelWebSearch}
+      onSwitchToMoto={handleSwitchToMoto}
+      font={font}
+      paymentMethod={displayedRide.payment_method}
+    />;
+  }
+  if ((trackingSlots || guestRidesEnabled) ? flowStep === 'searching' : requestSuccess) {
+    return <WebSearchingState key={activeRideId}
       pickup={pickup}
       dropoff={dropoff}
       pickupAddress={pickupAddress}
@@ -1318,7 +1573,7 @@ function WebHomeScreen() {
       routeCoords={routeCoords}
       selectedEstimate={selectedEstimate}
       serviceType={activeRideServiceType ?? serviceType}
-      onReset={handleReset}
+      onReset={handleCancelWebSearch}
       onSwitchToMoto={handleSwitchToMoto}
       font={font}
       paymentMethod={paymentMethod}
@@ -1370,6 +1625,12 @@ function WebHomeScreen() {
                   <Ionicons name="swap-vertical" size={18} color={c.textMuted} />
                 </Pressable>
               </div>
+
+              {fallbackStops.map((stop, index) => (
+                <div key={stop.id} style={{ fontSize: 13, color: c.textMuted, paddingLeft: 12 }}>
+                  {t('ride.stop_n', { n: index + 1, defaultValue: 'Parada {{n}}' })}{' · '}{shownAddress(stop.address)}
+                </div>
+              ))}
 
               <div style={{ position: 'relative', zIndex: 20 }}>
                 <WebAddressInput
@@ -1861,6 +2122,9 @@ function WebHomeScreen() {
               )}
             </div>
 
+            {showGuestRideForm && <GuestRideForm value={guest} onChange={(contact) =>
+              setGuest(fallbackGuestRequired && !contact ? { name: '', phone: '' } : contact)} />}
+
             {/* Error */}
             {error && (
               /* UX: plain-text error got lost between the promo + schedule
@@ -2042,6 +2306,7 @@ function NativeHomeScreen() {
   useRiderLocationSharing();
 
   const flowStep = useRideStore((s) => s.flowStep);
+  const selectedRideId = useRideStore((s) => s.selectedRideId);
   // Reset driver-bound polls, chat and overlays even if polling skips the intervening search.
   const assignmentKey = useRideStore((s) => `${s.activeRide?.id ?? ''}:${s.activeRide?.driver_id ?? ''}`);
   const draft = useRideStore((s) => s.draft);
@@ -2179,9 +2444,9 @@ function NativeHomeScreen() {
         <Screen bg="cuban" padded scroll={enableScroll} edges={screenEdges}>
           <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
             {flowStep === 'reviewing' && <ReviewingView />}
-            {flowStep === 'searching' && <SearchingView />}
+            {flowStep === 'searching' && <SearchingView key={selectedRideId ?? undefined} />}
             {flowStep === 'active' && <RideActiveView key={assignmentKey} />}
-            {flowStep === 'completed' && <RideCompleteView />}
+            {flowStep === 'completed' && <RideCompleteView key={selectedRideId ?? undefined} />}
           </Animated.View>
           {showOnboarding && (
             <OnboardingOverlay onComplete={completeOnboarding} />
@@ -2341,12 +2606,16 @@ function IdleView({ online }: { online: boolean }) {
         // Center map immediately even before geocoding finishes
         if (!cancelled) setUserCenter([pos.coords.longitude, pos.coords.latitude]);
 
+        const rememberPickup = (address: string) => {
+          if (cancelled) return;
+          setPrefetchedPickup({ address, location: loc });
+          // The home screen can remount while a restored booking waits to be resumed.
+          if (!useRideStore.getState().bookingStep) setPickup(address, loc);
+        };
+
         // Show placeholder while geocoding resolves
         const placeholder = t('home.detecting_address', { defaultValue: 'Detectando dirección...' });
-        if (!cancelled) {
-          setPrefetchedPickup({ address: placeholder, location: loc });
-          setPickup(placeholder, loc);
-        }
+        rememberPickup(placeholder);
 
         // Retry geocoding up to 3 times (Mapbox can fail on cold start)
         let resolvedAddress: string | null = null;
@@ -2359,11 +2628,7 @@ function IdleView({ online }: { online: boolean }) {
           } catch { /* continue to next attempt */ }
         }
 
-        if (!cancelled) {
-          const finalAddress = resolvedAddress || `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`;
-          setPrefetchedPickup({ address: finalAddress, location: loc });
-          setPickup(finalAddress, loc);
-        }
+        rememberPickup(resolvedAddress || `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`);
       } catch {
         // Silently ignore — don't crash
       }
@@ -3872,13 +4137,17 @@ function SelectingView({ openPicker }: {
   // Android back does what the visible controls do: the search panel's arrow
   // closes the panel, and the ✕ goes home discarding the draft. Without this
   // the press reached nothing on the home tab and Android closed the app.
+  const closeBooking = () => {
+    resetDraft();
+    setFlowStep('idle');
+    useRideStore.getState().finishMotoReplacement();
+  };
   useAndroidBack(() => {
     if (searchingField) {
       setSearchingField(null);
       return true;
     }
-    resetDraft();
-    setFlowStep('idle');
+    closeBooking();
     return true;
   });
 
@@ -4299,7 +4568,7 @@ function SelectingView({ openPicker }: {
           {/* Close button — 44px touch target. Sticky-serviceType fix:
               closing SelectingView discards the whole draft (start fresh) so a
               half-configured mensajería order can't leak into the next trip. */}
-          <Pressable onPress={() => { resetDraft(); setFlowStep('idle'); }} accessibilityRole="button" accessibilityLabel={t('close', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, marginTop: 2 }}>
+          <Pressable onPress={closeBooking} accessibilityRole="button" accessibilityLabel={t('close', { ns: 'common' })} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, marginTop: 2 }}>
             <Ionicons name="close" size={22} color={colors.neutral[700]} />
           </Pressable>
 
@@ -4845,6 +5114,8 @@ function SelectingView({ openPicker }: {
                 </Pressable>
               </View>
             )}
+
+            <NativeGuestRideForm />
 
             {/* Passenger count selector. Hidden when the nested "Compartir
                 viaje" seats stepper is showing (tricycle + sharing on) so the
@@ -5487,6 +5758,7 @@ function ReviewingView() {
       )}
 
       {/* Bug 29: Disable confirm button while promo is validating */}
+      <NativeGuestRideForm />
       <Button
         title={confirmLabel}
         size="lg"
@@ -5936,7 +6208,7 @@ function SearchingView() {
   const online = useOnlineStatus();
   const { isTablet, screenHeight } = useResponsive();
   const { isLoading, error, activeRide } = useRideStore();
-  const { cancelRide } = useRideActions();
+  const { cancelRide, cancelRideWithOutcome } = useRideActions();
   const [cancelSearchId, setCancelSearchId] = useState<string | null>(null);
   const [cancelSearchTried, setCancelSearchTried] = useState(false);
   const [cancelSearchDisplayed, setCancelSearchDisplayed] = useState<RideCancelExpectation | null>(null);
@@ -5972,13 +6244,13 @@ function SearchingView() {
   const onProposalDone = useCallback(
     async (proposalId: string, accepted: boolean) => {
       dismissProposal(proposalId);
-      if (!accepted || !customerId) return;
+      if (!accepted || !customerId || !activeRide) return;
       // Show the new type and price now, not at the next 3 s poll. Only while still searching:
       // a status change belongs to the poll, which fires its sounds and notices.
-      const fresh = await rideService.getActiveRide(customerId).catch(() => null);
+      const fresh = await rideService.getRideById(activeRide.id, customerId).catch(() => null);
       if (fresh?.status === 'searching') useRideStore.getState().updateRideFromRealtime(fresh);
     },
-    [dismissProposal, customerId],
+    [dismissProposal, customerId, activeRide],
   );
 
   // Live countdown based on earliest_expires_at. Ticks every 500ms.
@@ -6082,30 +6354,25 @@ function SearchingView() {
     elapsedSeconds,
   });
   const switchToMoto = useCallback(async () => {
-    const saved = useRideStore.getState().draft;
-    // Rebuild the trip from the ride itself: the stored draft can be empty
-    // (cold start while searching), and the ride always has both endpoints.
     const ride = activeRide;
-    const fromRide = {
-      ...(ride?.pickup_location ? { pickup: { ...saved.pickup, address: ride.pickup_address ?? saved.pickup?.address ?? '', location: ride.pickup_location } } : {}),
-      ...(ride?.dropoff_location ? { dropoff: { ...saved.dropoff, address: ride.dropoff_address ?? saved.dropoff?.address ?? '', location: ride.dropoff_location } } : {}),
-    };
     if (!ride) return;
-    const canceled = await cancelRide('moto_deportiva_fallback', { status: ride.status,
+    // The Moto is the same trip, stops included. They come from the server: the draft can
+    // be another booking, or empty after a cold start. Unread, the ride is not canceled.
+    let stops: Awaited<ReturnType<typeof rideService.getRideWaypoints>>;
+    try {
+      stops = await rideService.getRideWaypoints(ride.id);
+    } catch {
+      return;
+    }
+    const outcome = await cancelRideWithOutcome('moto_deportiva_fallback', { status: ride.status,
       driver_id: ride.driver_id, driver_redispatch_at: ride.driver_redispatch_at ?? null }, ride.id);
-    if (!canceled) return;
-    // cancelRide resets the store only when the cancel went through.
-    if (useRideStore.getState().activeRide) return;
-    // Chosen, not a default: after a cold start `saved` is the default draft, and the
-    // default vehicle would replace the Moto the button promised (TG-106).
-    const restore = () => useRideStore.setState({ draft: { ...saved, ...fromRide, serviceType: 'moto_standard', serviceTypeChosen: true }, flowStep: 'selecting' });
-    restore();
-    // resetAll may still be settling: set it again after the current tick if it came back empty.
-    setTimeout(() => {
-      const d = useRideStore.getState().draft;
-      if (!d.pickup || !d.dropoff) restore();
-    }, 0);
-  }, [activeRide, cancelRide]);
+    if (outcome !== 'canceled' || useAuthStore.getState().user?.id !== ride.customer_id) return;
+    const state = useRideStore.getState();
+    if (state.activeRidesById[ride.id] || state.pendingReviewsById[ride.id] || state.activeRide?.id === ride.id) return;
+    state.startMotoReplacement(ride, [...stops]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((stop) => ({ address: stop.address, location: stop.location })));
+  }, [activeRide, cancelRideWithOutcome]);
 
   // UBER-2.1: Progress bar over the TYPICAL wait (79 % of accepted rides land
   // inside it). Once it is full the wait is simply slower than most — not
@@ -6330,7 +6597,7 @@ function SearchingView() {
               ride={activeRide}
               onRaised={() => {
                 if (!customerId) return;
-                void rideService.getActiveRide(customerId).then((fresh) => {
+                void rideService.getRideById(activeRide.id, customerId).then((fresh) => {
                   if (fresh?.status === 'searching') useRideStore.getState().updateRideFromRealtime(fresh);
                 }).catch(() => {});
               }}
@@ -6507,6 +6774,46 @@ function SearchingView() {
   );
 }
 
+function RideChoices() {
+  const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
+  const { activeRidesById, pendingReviewsById, selectRide, resumeBooking, selectedRideId, bookingStep, flowStep, isLoading, guestRidesEnabled } = useRideStore();
+  const userId = useAuthStore((state) => state.user?.id);
+  const rides = Object.values(activeRidesById).filter((ride) => ride.customer_id === userId);
+  const reviews = Object.values(pendingReviewsById).filter((ride) => ride.customer_id === userId);
+  const booking = flowStep === 'selecting' || flowStep === 'reviewing';
+  const canResumeNativeBooking = Platform.OS !== 'web' && !!bookingStep && !booking;
+  if (!canResumeNativeBooking) {
+    if (!rides.length && !reviews.length) return null;
+    if (!guestRidesEnabled && rides.length < 2 && !reviews.length
+      && !rides.some((ride) => ride.requester_rides_along === false)) return null;
+  }
+  return (
+    <View className="flex-row flex-wrap gap-2 px-3 py-2">
+      {[...rides, ...reviews].map((ride) => (
+        <Pressable key={ride.id} accessibilityRole="button" disabled={isLoading}
+          accessibilityState={{ selected: ride.id === selectedRideId }}
+          className="rounded-lg border border-neutral-300 px-3 py-2"
+          onPress={() => selectRide(ride.id)}>
+          <Text color={selectedRideId === ride.id ? 'accent' : 'secondary'}>
+            {t(ride.status === 'completed' ? 'guest_ride.rate'
+              : ride.requester_rides_along === false ? 'guest_ride.guest_ride' : 'guest_ride.own_ride')}
+          </Text>
+          <Text variant="caption" color="secondary" numberOfLines={1}>{shownAddress(ride.dropoff_address)}</Text>
+          {ride.status !== 'completed' && <Text variant="caption" color="secondary">
+            {t(ride.status === 'searching' ? 'ride.searching_driver' : 'ride.status_' + ride.status)}
+          </Text>}
+        </Pressable>
+      ))}
+      {!booking && (bookingStep || (rides.length < 2 && (guestRidesEnabled
+        || rides.every((ride) => ride.requester_rides_along === false)))) && <Pressable accessibilityRole="button" disabled={isLoading}
+        className="rounded-lg border border-neutral-300 px-3 py-2" onPress={resumeBooking}>
+        <Text color="accent">{t(bookingStep ? 'guest_ride.resume' : 'guest_ride.book_another')}</Text>
+      </Pressable>}
+    </View>
+  );
+}
+
 /** TG-65: the search a cancel sheet was opened on is still the one on screen. */
 function isSameSearch(
   shown: RideCancelExpectation | null,
@@ -6517,6 +6824,6 @@ function isSameSearch(
 }
 
 export default function HomeScreen() {
-  if (Platform.OS === 'web') return <WebHomeScreen />;
-  return <NativeHomeScreen />;
+  const content = Platform.OS === 'web' ? <WebHomeScreen /> : <NativeHomeScreen />;
+  return <><RideChoices />{content}</>;
 }

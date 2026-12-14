@@ -7,6 +7,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api/services/ride';
+import { useGuestRidesEnabled } from '@tricigo/api';
 import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, formatTime, generateHistoryCSV, getRelativeDay, getErrorMessage, triggerSelection, logger, formatTimestamp, riderChargedTotal, riderChargedTotalTrc, rideCharge, rideHistoryStatus, type RideHistoryStatus, appendNewById } from '@tricigo/utils';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { AnimatedCard, StaggeredList } from '@tricigo/ui/AnimatedCard';
@@ -101,6 +102,7 @@ function webGroupRidesByDate(
 const HISTORY_SERVICE_TYPES = ['triciclo_basico', 'moto_standard', 'moto_deportiva', 'auto_standard', 'auto_confort', 'mensajeria'] as const;
 
 function WebRidesScreen() {
+  const guestRidesEnabled = useGuestRidesEnabled();
   const { shownAddress } = useShownAddress();
   const { t } = useTranslation('common');
   const userId = useAuthStore((s) => s.user?.id);
@@ -341,6 +343,7 @@ function WebRidesScreen() {
                         ? formatTRC(rTrc)
                         : formatCUP(rCup ?? 0);
                     const serviceType = ride.service_type ?? '';
+                    const guestLabel = guestRidesEnabled && ride.requester_rides_along === false ? t('rider:guest_ride.guest_ride') : null;
                     const isCompleted = ride.status === 'completed';
 
                     return (
@@ -359,6 +362,7 @@ function WebRidesScreen() {
                         onMouseLeave={(e) => { e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.transform = 'translateY(0)'; }}
                       >
                         {/* Header */}
+                        {guestLabel && <div style={{ color: c.textMuted, marginBottom: 8 }}>{guestLabel}</div>}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                           <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                             <div style={{
@@ -484,6 +488,7 @@ function WebRidesScreen() {
 }
 
 function NativeRidesScreen() {
+  const guestRidesEnabled = useGuestRidesEnabled();
   const screenEdges = useTabScreenEdges('rides');
   const { t } = useTranslation('rider');
   const { shownAddress } = useShownAddress();
@@ -733,7 +738,8 @@ function NativeRidesScreen() {
           ? t('rides_history.disputed', { defaultValue: 'En disputa' })
           : t(noCharge ? 'rides_history.canceled_without_charge' : 'rides_history.canceled');
     const dayLabel = `${getRelativeDay(item.created_at, t('common.today'), t('common.yesterday'))} · ${formatTime(item.created_at)}`;
-    const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}` : dayLabel;
+    const dayAndKind = isDelivery ? `${dayLabel} · ${t('delivery_trip.list_label')}`
+      : guestRidesEnabled && item.requester_rides_along === false ? `${dayLabel} · ${t('guest_ride.guest_ride')}` : dayLabel;
     // TG-112: a cancellation is not an alarm, so it is grey; completed and disputed keep their colours.
     const statusColor = rowStatus === 'canceled' ? tokens.ink.subtle : HISTORY_STATUS_COLORS[rowStatus].tint;
     const statusDarker = rowStatus === 'canceled'
@@ -879,7 +885,7 @@ function NativeRidesScreen() {
         </Pressable>
       </AnimatedCard>
     );
-  }, [t, tokens, isDark, CARD_SHADOW, shownAddress]);
+  }, [t, tokens, isDark, CARD_SHADOW, shownAddress, guestRidesEnabled]);
 
   return (
     <Screen bg="cuban" padded edges={screenEdges}>

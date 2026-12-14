@@ -44,6 +44,7 @@ export interface PendingAccountDeletability {
   summary: PendingAccountSummary;
 }
 
+import { RIDE_COLUMNS, readRideWithGuest, type ProjectedRide } from './_ride-projection';
 import type {
   AdminAction,
   AuditLog,
@@ -620,7 +621,7 @@ export const adminService = {
     const query = applyRideListFilters(
       supabase
         .from('rides')
-        .select('*')
+        .select<string, ProjectedRide>(RIDE_COLUMNS)
         .order('created_at', { ascending: false })
         .range(from, to),
       filters,
@@ -628,7 +629,7 @@ export const adminService = {
 
     const { data, error } = await query;
     if (error) throw error;
-    return data as Ride[];
+    return data as unknown as Ride[];
   },
 
   /**
@@ -1531,11 +1532,11 @@ export const adminService = {
     const supabase = getSupabaseClient();
 
     const [rideRes, transitionsRes, pricingRes] = await Promise.all([
-      supabase
+      readRideWithGuest((columns) => supabase
         .from('rides')
-        .select('*')
+        .select<string, ProjectedRide>(columns)
         .eq('id', rideId)
-        .single(),
+        .single()),
       supabase
         .from('ride_transitions')
         .select('*')
@@ -1551,7 +1552,7 @@ export const adminService = {
     ]);
 
     if (rideRes.error) throw rideRes.error;
-    const ride = rideRes.data as Ride;
+    const ride = rideRes.data as unknown as Ride;
 
     // Fetch driver info if assigned
     let driverInfo: { name: string; phone: string } | null = null;

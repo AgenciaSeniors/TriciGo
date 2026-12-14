@@ -717,8 +717,8 @@ export function RideActiveView() {
       // the new fare + ETA instantly. Best-effort: the watcher (which now
       // detects estimated_* changes) covers it within ~3s if this fails.
       try {
-        const fresh = await rideService.getActiveRide(activeRide.customer_id);
-        if (fresh) useRideStore.getState().setActiveRide(fresh);
+        const fresh = await rideService.getRideById(activeRide.id, activeRide.customer_id);
+        if (fresh) useRideStore.getState().updateRideFromRealtime(fresh);
       } catch {
         /* watcher will catch up */
       }
@@ -776,14 +776,17 @@ export function RideActiveView() {
   const { sharedByRider, markShared: markTripShared, clearShared } = useRideSharedMark(activeRide?.id);
   const [autoShareContacts, setAutoShareContacts] = useState(0);
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || activeRide?.requester_rides_along === false) return;
     let cancelled = false;
     trustedContactService.getContacts(userId)
       .then((cs) => { if (!cancelled) setAutoShareContacts(cs.filter((c) => c.auto_share).length); })
       .catch(() => { /* no contacts known */ });
     return () => { cancelled = true; };
-  }, [userId]);
-  const tripShared = isTripShared({ shareToken: activeRide?.share_token, sharedByRider, autoShareContacts });
+  }, [userId, activeRide?.requester_rides_along]);
+  const tripShared = isTripShared({
+    shareToken: activeRide?.share_token, sharedByRider,
+    autoShareContacts: activeRide?.requester_rides_along === false ? 1 : autoShareContacts,
+  });
   // Every button that sends the tracking link shares through here (R2-06).
   const shareDeps = useMemo(() => rideShareDeps(markTripShared), [markTripShared]);
 
@@ -923,7 +926,7 @@ export function RideActiveView() {
     triggerHaptic('heavy');
     Alert.alert(
       t('ride.sos_title'),
-      t('ride.sos_body'),
+      t(activeRide.requester_rides_along === false ? 'guest_ride.sos_body' : 'ride.sos_body'),
       [
         { text: t('ride.sos_cancel'), style: 'cancel' },
         {
@@ -967,7 +970,7 @@ export function RideActiveView() {
               const at =
                 usablePosition(driverPosition?.latitude, driverPosition?.longitude) ??
                 usablePosition(activeRide.pickup_location?.latitude, activeRide.pickup_location?.longitude);
-              trustedContactService.broadcastEmergency({
+              if (activeRide.requester_rides_along !== false) void trustedContactService.broadcastEmergency({
                 rideId: activeRide.id,
                 latitude: at?.latitude ?? null,
                 longitude: at?.longitude ?? null,
@@ -1212,14 +1215,14 @@ export function RideActiveView() {
             </Text>
           </View>
           <Text variant="caption" color="secondary" className="mb-3">
-            {t('ride.gps_check_body', {
+            {activeRide.requester_rides_along === false ? t('guest_ride.confirm_arrival') : t('ride.gps_check_body', {
               driverName: rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' }),
               distance: (activeRide as any).gps_check_distance_m ?? '?',
             })}
           </Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button
-              title={t('ride.gps_check_yes', { defaultValue: 'Sí, lo veo' })}
+              title={activeRide.requester_rides_along === false ? t('guest_ride.arrival_yes') : t('ride.gps_check_yes', { defaultValue: 'Sí, lo veo' })}
               size="md"
               onPress={async () => {
                 if (!activeRide.id) return;
@@ -1233,7 +1236,7 @@ export function RideActiveView() {
                   // taps the button.
                   if (userId) {
                     try {
-                      const fresh = await rideService.getActiveRide(userId);
+                      const fresh = await rideService.getRideById(activeRide.id, userId);
                       if (fresh) useRideStore.getState().updateRideFromRealtime(fresh);
                     } catch { /* polling will catch up within 3 s */ }
                   }
@@ -1244,7 +1247,7 @@ export function RideActiveView() {
               style={{ flex: 1 }}
             />
             <Button
-              title={t('ride.gps_check_no', { defaultValue: 'No lo veo' })}
+              title={activeRide.requester_rides_along === false ? t('guest_ride.arrival_no') : t('ride.gps_check_no', { defaultValue: 'No lo veo' })}
               variant="outline"
               size="md"
               onPress={() => {
@@ -2120,6 +2123,7 @@ export function RideActiveView() {
         visible={safetySheetVisible}
         onClose={() => setSafetySheetVisible(false)}
         rideId={activeRide.id}
+        guestRide={activeRide.requester_rides_along === false}
         driverId={rideWithDriver?.driver_user_id ?? null}
         userId={userId!}
         driverPhone={rideWithDriver?.driver_phone ?? null}

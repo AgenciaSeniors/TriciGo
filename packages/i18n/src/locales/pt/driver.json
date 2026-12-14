@@ -1,4 +1,9 @@
 {
+  "guest_ride": {
+    "pickup": "Você vai buscar {{name}}",
+    "call_passenger": "Ligar para quem vai viajar",
+    "call_requester": "Ligar para quem pediu a viagem"
+  },
   "errors": {
     "generic": "Ocorreu um erro. Tente novamente."
   },

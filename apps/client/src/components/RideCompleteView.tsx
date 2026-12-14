@@ -102,7 +102,11 @@ export function RideCompleteView() {
   const updateSplit = useRideStore((s) => s.updateSplit);
   const refreshSplits = useRideStore((s) => s.refreshSplits);
   const addConfirmedTip = useRideStore((s) => s.addConfirmedTip);
-  const resetAll = useRideStore((s) => s.resetAll);
+  const resetAll = () => {
+    const state = useRideStore.getState();
+    if ((state.guestRidesEnabled || state.trackingRideSlots) && activeRide?.id) state.dismissRide(activeRide.id);
+    else state.resetAll();
+  };
   const userId = useAuthStore((s) => s.user?.id);
 
   // QA R9-05: a delivery ends with who received the package, not like a ride.
@@ -357,6 +361,9 @@ export function RideCompleteView() {
       setSubmitted(true);
       triggerHaptic('success');
       trackEvent('ride_rated', { ride_id: activeRide.id, rating: selectedRating });
+
+      const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
+      if (guestRidesEnabled || trackingRideSlots) useRideStore.getState().clearRideReview(activeRide.id);
 
       // F009: Clear pending review — review submitted successfully
       AsyncStorage.removeItem('@tricigo/pending_review_ride_id').catch(() => {});

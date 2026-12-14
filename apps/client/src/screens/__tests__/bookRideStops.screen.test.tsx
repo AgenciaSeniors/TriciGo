@@ -84,6 +84,11 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/ride_waypoints', (req) =>
     req.method === 'POST' ? json(null, { status: 201 }) : emptyRestResponse(req),
   );
+  // A ride with stops is created with them in one call (00773, TG-10).
+  backend.onPath('/rest/v1/rpc/create_ride_with_stops', (req) => {
+    const { p_ride } = req.body as { p_ride: object };
+    return json({ ...p_ride, id: RIDE_ID, created_at: new Date().toISOString() });
+  });
 
   await AsyncStorage.setItem('@tricigo/onboarding_completed', 'true');
   useRideStore.getState().resetAll();
@@ -146,14 +151,18 @@ describe('booking a ride with a stop', { timeout: 30_000 }, () => {
     await press(getButton('Solicitar viaje Triciclo · 1,414 CUP'));
     await waitFor(() => getByText('Buscando conductor cercano…'));
 
-    // The fare is unchanged: the ride goes at the direct fare and the server
-    // adds the stop's 164 CUP when it inserts it (00633).
-    expect(posts('/rest/v1/rides')).toHaveLength(1);
-    expect(posts('/rest/v1/rides')[0]!.body).toMatchObject({ estimated_fare_cup: 1250 });
+    // The ride and its stop go in one call (00773). The fare is unchanged: the
+    // ride goes at the direct fare and the server adds the stop's 164 CUP when
+    // it inserts it (00633).
+    const created = posts('/rest/v1/rpc/create_ride_with_stops');
+    expect(created).toHaveLength(1);
+    expect(posts('/rest/v1/rides')).toHaveLength(0);
+    expect(posts('/rest/v1/ride_waypoints')).toHaveLength(0);
+    const body = created[0]!.body as { p_ride: object; p_waypoints: object[] };
+    expect(body.p_ride).toMatchObject({ estimated_fare_cup: 1250 });
     // The stop is saved with its name.
-    expect(posts('/rest/v1/ride_waypoints')).toHaveLength(1);
-    expect(posts('/rest/v1/ride_waypoints')[0]!.body).toEqual([
-      expect.objectContaining({ ride_id: RIDE_ID, sort_order: 1, address: PARQUE_CENTRAL }),
+    expect(body.p_waypoints).toEqual([
+      expect.objectContaining({ sort_order: 1, address: PARQUE_CENTRAL }),
     ]);
   }, 30000);
 

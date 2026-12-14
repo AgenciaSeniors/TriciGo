@@ -1,4 +1,8 @@
 {
+  "guest_ride": {
+    "title": "Ride for someone else",
+    "requester": "Person who booked"
+  },
   "moto_deportiva": {
     "activate": "Activate",
     "activate_message": "People can request it while the pilot is online. If a pilot is online now, the people on the list ({{n}}) will be notified.",

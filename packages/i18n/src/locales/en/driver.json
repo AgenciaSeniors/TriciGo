@@ -1,4 +1,9 @@
 {
+  "guest_ride": {
+    "pickup": "Picking up {{name}}",
+    "call_passenger": "Call the passenger",
+    "call_requester": "Call the person who booked"
+  },
   "errors": {
     "generic": "Something went wrong. Please try again."
   },

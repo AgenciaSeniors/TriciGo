@@ -127,6 +127,9 @@ export interface Ride {
   // Scheduling
   scheduled_at: string | null;
   is_scheduled: boolean;
+  scheduled_notified?: boolean;
+  /** Absent on a server from before 00769. Only explicit false identifies a guest ride. */
+  requester_rides_along?: boolean;
 
   // Timestamps
   accepted_at: string | null;

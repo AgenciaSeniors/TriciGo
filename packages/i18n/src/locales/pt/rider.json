@@ -1,4 +1,25 @@
 {
+  "guest_ride": {
+    "self": "Para mim",
+    "guest": "Para outra pessoa",
+    "name": "Nome de quem vai viajar",
+    "phone": "Telefone de quem vai viajar",
+    "invalid_name": "Digite um nome v?lido de at? 60 caracteres.",
+    "invalid_phone": "Digite um celular cubano ou um n?mero com o c?digo do pa?s.",
+    "unavailable": "No momento você não pode pedir uma viagem para outra pessoa.",
+    "payer": "Você paga esta viagem.",
+    "own_ride": "Viagem para mim",
+    "guest_ride": "Viagem para outra pessoa",
+    "book_another": "Pedir outra viagem",
+    "resume": "Continuar a reserva",
+    "rate": "Avaliar a viagem",
+    "confirm_arrival": "Confirme com quem viaja que o motorista j? chegou.",
+    "slot_busy": "Voc? j? tem uma viagem ativa desse tipo.",
+    "sos_body": "Você vai ligar para a emergência e enviar um relato sobre esta viagem. Confirma?",
+    "sos_started": "SOS ativado.",
+    "arrival_yes": "Sim, chegou",
+    "arrival_no": "Não consigo confirmar"
+  },
   "wallet": {
     "usd_protected_part": "{{amount}} com valor protegido",
     "usd_protected_all": "com valor protegido"
