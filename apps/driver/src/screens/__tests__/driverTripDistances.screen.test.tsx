@@ -15,6 +15,7 @@
 
 import { act, createElement, type ReactNode } from 'react';
 import { Dimensions, Text } from 'react-native';
+import { i18n } from '@tricigo/i18n';
 import type { Ride } from '@tricigo/types';
 import type { GeoPoint, NavigationRouteResult, NavigationStep } from '@tricigo/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +34,7 @@ const mapSignals = vi.hoisted(() => ({
   styleReady: undefined as (() => void) | undefined,
   frameReady: undefined as (() => void) | undefined,
   fail: undefined as (() => void) | undefined,
+  localizeLabels: undefined as { locale: string } | undefined,
 }));
 const sheetSignals = vi.hoisted(() => ({
   position: 399.28,
@@ -72,15 +74,17 @@ vi.mock('@/lib/nativeMapbox', async () => {
   const { createElement, forwardRef, useImperativeHandle } = await import('react');
   const { View } = await import('react-native');
   const Plain = ({ children }: { children?: ReactNode }) => createElement(View, null, children);
-  const MapView = ({ children, onDidFinishLoadingStyle, onDidFinishRenderingMapFully, onDidFailLoadingMap }: {
+  const MapView = ({ children, onDidFinishLoadingStyle, onDidFinishRenderingMapFully, onDidFailLoadingMap, localizeLabels }: {
     children?: ReactNode;
     onDidFinishLoadingStyle?: () => void;
     onDidFinishRenderingMapFully?: () => void;
     onDidFailLoadingMap?: () => void;
+    localizeLabels?: { locale: string };
   }) => {
     mapSignals.styleReady = onDidFinishLoadingStyle;
     mapSignals.frameReady = onDidFinishRenderingMapFully;
     mapSignals.fail = onDidFailLoadingMap;
+    mapSignals.localizeLabels = localizeLabels;
     return createElement(View, null, children);
   };
   const Camera = forwardRef<unknown, { padding?: object }>(function Camera({ padding }, ref) {
@@ -403,6 +407,7 @@ beforeEach(() => {
   mapSignals.styleReady = undefined;
   mapSignals.frameReady = undefined;
   mapSignals.fail = undefined;
+  mapSignals.localizeLabels = undefined;
   sheetSignals.position = 399.28;
   sheetSignals.move = undefined;
   useTripSheetStore.setState({ rideId: null, height: 0 });
@@ -847,6 +852,18 @@ describe('driver trip screen (TG-78)', { timeout: 30_000 }, () => {
 
     await waitFor(() => expect(footerText()).toContain(tr('trip.arrive_at_stop', { ...D, n: 1 })), WAIT_MS);
     expect(footerText()).not.toContain(tr('trip.action_arrived_destination', D));
+  });
+});
+
+describe('driver map label language (TG-84)', () => {
+  it.each([false, true])('updates the mounted map when the app language changes (darkStyle: %s)', async (darkStyle) => {
+    vi.useFakeTimers();
+    await renderScreen(() => <RideMapView darkStyle={darkStyle} />);
+    await advance(2500); // Release the token gate in the empty test environment.
+    expect(mapSignals.localizeLabels).toEqual({ locale: 'es' });
+
+    await act(async () => { await i18n.changeLanguage('en'); });
+    expect(mapSignals.localizeLabels).toEqual({ locale: 'en' });
   });
 });
 

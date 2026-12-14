@@ -3,7 +3,7 @@ import { View, Text, Animated, AppState, Platform, Image, TouchableOpacity, Pres
 import { Ionicons } from '@expo/vector-icons';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
+import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID, mapLabelLocale } from '@tricigo/utils';
 import { PlacesLayer } from './PlacesLayer';
 import { StopMarker } from '@tricigo/ui';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
@@ -224,7 +224,7 @@ function RideMapViewInner({
 }: RideMapViewProps, ref: React.Ref<RideMapViewHandle>) {
   ensureMapboxToken();
   const MapboxGL = getMapboxGL();
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   // The app theme, not the OS one: a rider who forces light or dark in
   // Settings expects the map to follow that choice like the rest of the UI.
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
@@ -1019,6 +1019,7 @@ function RideMapViewInner({
         ref={mapRef}
         style={{ flex: 1 }}
         styleURL={styleURL}
+        localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
         attributionEnabled={false}
         logoEnabled={false}
         compassEnabled={false}

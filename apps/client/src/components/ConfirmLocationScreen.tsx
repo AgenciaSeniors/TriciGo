@@ -13,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 const ROUTE_PIN_ASSET = require('../../assets/markers/dropoff-pin.png');
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
-import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor } from '@tricigo/utils';
+import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale } from '@tricigo/utils';
 import { PlacesLayer } from './PlacesLayer';
 import type { GeoPoint, StructuredAddress } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
@@ -86,7 +86,7 @@ export function ConfirmLocationScreen({
 }: ConfirmLocationScreenProps) {
   ensureMapboxToken();
   const MapboxGL = getMapboxGL();
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const insets = useSafeAreaInsets();
@@ -368,6 +368,7 @@ export function ConfirmLocationScreen({
         ref={mapRef}
         style={{ flex: 1 }}
         styleURL={styleURL}
+        localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
         onLayout={(e: { nativeEvent: { layout: { width: number; height: number } } }) => {
           mapLayoutRef.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
         }}

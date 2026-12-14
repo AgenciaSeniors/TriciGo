@@ -313,6 +313,7 @@ export { cancelPenaltyNotice } from './cancelPenaltyNotice';
 export type { CancelPenaltyNotice } from './cancelPenaltyNotice';
 
 export { localizeMapboxAddress } from './mapboxAddress';
+export { mapLabelLocale } from './mapLabelLocale';
 export { shouldSheetCloseOnBack } from './sheetBack';
 export * from './otpWait';
 
