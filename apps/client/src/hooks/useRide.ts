@@ -366,14 +366,15 @@ export function useRideActions() {
   }, [draft, setError, setPromoResult, setPartnerDiscount, setFare, dropFares, setPendingFares, clearFares]);
 
   /**
-   * `opts.auto`: the signup code's promotion validated without a tap (00665);
+   * `opts.auto`: a promotion validated without a tap;
    * not counted as `promo_applied`. Checked with `=== true` so a press event
    * passed as the first argument can never count as one.
    */
   const validatePromo = useCallback(async (opts?: { auto?: boolean }) => {
     const state = useRideStore.getState();
-    const { promoCode } = state;
-    if (!promoCode.trim() || !user || validatingPromo) return;
+    const { promoCode, homePromoPrefill } = state;
+    if (!promoCode.trim() || !user || validatingPromoRef.current) return;
+    const fromHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' && homePromoPrefill.code === promoCode;
 
     // The fare the user is LOOKING AT, not the primary estimate. SelectingView
     // renders `allFareEstimates[serviceType]`, so validating against
@@ -390,6 +391,7 @@ export function useRideActions() {
     // (fare × pct = 0) and the UI cheerfully announced "¡Descuento de 0
     // aplicado!". Ask for a destination first instead.
     if (fareAmount <= 0) {
+      if (fromHome && opts?.auto === true) return;
       setPromoResult({
         valid: false,
         discountAmount: 0,
@@ -416,7 +418,14 @@ export function useRideActions() {
         promoEstimateOf(now) !== estimate ||
         now.fareEstimate !== primary ||
         isSelectedFarePending(now) ||
-        now.promoCode.trim().toUpperCase() !== code
+        now.promoCode.trim().toUpperCase() !== code ||
+        (fromHome && (
+          now.homePromoPrefill !== homePromoPrefill ||
+          now.flowStep !== 'selecting' ||
+          now.draft.serviceType === 'mensajeria' ||
+          !!now.draft.corporateAccountId ||
+          useAuthStore.getState().user?.id !== user.id
+        ))
       );
     };
 
@@ -429,6 +438,10 @@ export function useRideActions() {
         fareAmount,
       });
       if (isStale()) return;
+      if (fromHome && !result.valid) {
+        state.setPromoCode('');
+        return;
+      }
       // The service returns the RAW error key ('already_used', 'first_ride_only',
       // …) — untranslated it rendered literally in ReviewingView. Map to copy.
       const errorMsgs: Record<string, string> = {
@@ -450,12 +463,13 @@ export function useRideActions() {
       }
     } catch {
       if (isStale()) return;
-      setPromoResult({ valid: false, discountAmount: 0, error: i18next.t('rider:ride.promo_invalid') });
+      if (fromHome) state.setPromoCode('');
+      else setPromoResult({ valid: false, discountAmount: 0, error: i18next.t('rider:ride.promo_invalid') });
     } finally {
       setValidatingPromo(false);
       validatingPromoRef.current = false;
     }
-  }, [user, validatingPromo, setPromoResult]);
+  }, [user, setPromoResult]);
 
   /**
    * The 60 s re-price of the booking screen (BUG-223). Unlike requestEstimate

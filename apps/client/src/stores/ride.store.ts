@@ -267,6 +267,8 @@ interface RideState {
   // Promo state
   promoCode: string;
   promoResult: PromoResult | null;
+  /** A rider edit or a rejected prefill prevents another prefill in this draft. */
+  homePromoPrefill: { code: string } | 'dismissed' | null;
   /**
    * 00665: the promotion of the user's signup code, as the server would apply
    * it now. Account-level, so draft resets keep it; the booking sheet reloads
@@ -331,6 +333,7 @@ interface RideState {
   clearFares: () => void;
   setError: (error: string | null) => void;
   setPromoCode: (code: string) => void;
+  prefillHomePromo: (code: string) => void;
   setPromoResult: (result: PromoResult | null) => void;
   setSignupPromo: (promo: SignupPromotion | null) => void;
   /** TG-106: keep an applied code for the next booking after the rider cancels. */
@@ -396,6 +399,7 @@ export const useRideStore = create<RideState>((set, get) => {
   defaultPaymentMethod: 'cash',
   promoCode: '',
   promoResult: null,
+  homePromoPrefill: null,
   signupPromo: null,
   carriedPromoCode: null,
 
@@ -814,6 +818,7 @@ export const useRideStore = create<RideState>((set, get) => {
         promoCode: '',
         carriedPromoCode: null,
         promoResult: null,
+        homePromoPrefill: null,
 
         partnerDiscount: null,
         splits: [],
@@ -853,13 +858,18 @@ export const useRideStore = create<RideState>((set, get) => {
   // on screen or rides with the booking under another code. The same code is a
   // no-op (returning `s` skips the update).
   setPromoCode: (promoCode) =>
-    set((s) => (s.promoCode === promoCode ? s : { promoCode, promoResult: null })),
+    set((s) => (s.promoCode === promoCode ? s : { promoCode, promoResult: null, homePromoPrefill: 'dismissed' })),
+  prefillHomePromo: (code) =>
+    set((s) => {
+      if (s.promoCode.trim() || s.homePromoPrefill !== null) return s;
+      return { promoCode: code, promoResult: null, homePromoPrefill: { code } };
+    }),
   setPromoResult: (promoResult) => set({ promoResult }),
   setSignupPromo: (signupPromo) => set({ signupPromo }),
   carryPromoCode: (code) =>
     set(() => {
       const c = code.trim();
-      return c ? { promoCode: c, promoResult: null, carriedPromoCode: c } : {};
+      return c ? { promoCode: c, promoResult: null, carriedPromoCode: c, homePromoPrefill: 'dismissed' } : {};
     }),
   setPartnerDiscount: (partnerDiscount) => set({ partnerDiscount }),
   setCorporateAccount: (corporateAccountId) =>
@@ -976,6 +986,7 @@ export const useRideStore = create<RideState>((set, get) => {
       promoCode: '',
       carriedPromoCode: null,
       promoResult: null,
+      homePromoPrefill: null,
 
       partnerDiscount: null,
       splits: [],
@@ -1011,6 +1022,7 @@ export const useRideStore = create<RideState>((set, get) => {
       promoCode: '',
       carriedPromoCode: null,
       promoResult: null,
+      homePromoPrefill: null,
       signupPromo: null,
 
       partnerDiscount: null,
