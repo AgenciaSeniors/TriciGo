@@ -18,6 +18,10 @@ CI (`.github/workflows/migration-rehearsal.yml`) runs it on Postgres 17 + PostGI
   copies the template, not an older runner.
 - `run.sh supabase/migrations/<file>` must exit **0**: applied twice (idempotent), every check holds.
 
+Before each planned RED or GREEN run, the CI driver drops extra databases and roles so each
+runner starts with a clean cluster. **Use a disposable cluster locally** and reset it between
+runs if you invoke `run.sh` directly, since roles are shared across databases.
+
 What else CI runs:
 
 - a migration the PR **changes** (allowed by the PR gate with a `Migration edit:` line) and a
