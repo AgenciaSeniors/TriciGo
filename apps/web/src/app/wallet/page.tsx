@@ -198,6 +198,21 @@ export default function WalletPage() {
   const [exchangeRate, setExchangeRate] = useState<number>(DEFAULT_EXCHANGE_RATE);
   // TG-111: the dollar line needs a rate read, never DEFAULT_EXCHANGE_RATE.
   const [usdRateRead, setUsdRateRead] = useState(false);
+  // The rate is read again with the balance (first load, focus, back from a
+  // recharge), so the dollars never mix a fresh balance with an old rate. Only
+  // the newest read is applied, and a failed read (null) never clears a rate
+  // already shown; with none shown yet, the next refresh tries again.
+  const rateReadSeq = useRef(0);
+  const refreshUsdRate = useCallback(() => {
+    const seq = ++rateReadSeq.current;
+    exchangeRateService.getConfirmedUsdCupRate()
+      .then((rate) => {
+        if (seq !== rateReadSeq.current || rate === null) return;
+        setExchangeRate(rate);
+        setUsdRateRead(true);
+      })
+      .catch(() => {});
+  }, []);
   const usd = usdRateRead
     ? walletUsdBreakdown({
       balanceCup: balance.available, usdCupRate: exchangeRate,
@@ -229,20 +244,16 @@ export default function WalletPage() {
       setBalanceLoading(true);
       try {
         await walletService.ensureAccount(userId!);
-        const [bal, acct, rate, activeProvider] = await Promise.all([
+        refreshUsdRate();
+        const [bal, acct, activeProvider] = await Promise.all([
           walletService.getBalance(userId!),
           walletService.getAccount(userId!),
-          exchangeRateService.getConfirmedUsdCupRate(),
           paymentService.getActivePaymentProvider(),
         ]);
         const config = await paymentService.getPaymentProviderConfig(activeProvider);
         if (!cancelled) {
           setBalance(bal);
           setAccount(acct);
-          if (rate !== null) {
-            setExchangeRate(rate);
-            setUsdRateRead(true);
-          }
           setProviderConfig(config);
         }
       } catch (err) {
@@ -254,7 +265,7 @@ export default function WalletPage() {
 
     loadWallet();
     return () => { cancelled = true; };
-  }, [userId]);
+  }, [userId, refreshUsdRate]);
 
   // ── Load transactions ──
   const loadTransactions = useCallback(async (acctId: string, page: number) => {
@@ -331,6 +342,7 @@ export default function WalletPage() {
       // (not the captured state): the account may load after this runs.
       const uid = userIdRef.current;
       if (uid) {
+        refreshUsdRate();
         void (async () => {
           try {
             const bal = await walletService.getBalance(uid);
@@ -390,6 +402,7 @@ export default function WalletPage() {
     const refresh = () => {
       if (document.hidden) return;
       walletService.getBalance(userId).then(setBalance).catch(() => {});
+      refreshUsdRate();
       if (account) {
         walletService.getTransactions(account.id, 0, 20)
           .then((d) => { setTxFailed(false); setTransactions(d); setTxPage(0); setTxHasMore(d.length >= 20); })
@@ -402,7 +415,7 @@ export default function WalletPage() {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [userId, account]);
+  }, [userId, account, refreshUsdRate]);
 
   // "Ir a recargar" in /wallet/receipts links to #wallet-recharge, which does
   // not exist yet when the browser looks for it (the page waits for the session

@@ -105,4 +105,55 @@ describe('TG-111: web wallet dollars and protected value', { timeout: 30_000 }, 
     await waitFor(() => expect(screenText()).toMatch(/9[.,]?700 TriciCoin/));
     expect(screenText()).not.toMatch(/≈ \$\d+\.\d\d USD/);
   });
+
+  /** The balance and the rate the fake server answers; a test changes them while the page is open. */
+  function serveBalanceAndRate(state: { balance: number; rate: number | null }) {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{
+      id: ACCOUNT, user_id: RIDER, account_type: 'customer_cash', balance: state.balance, held_balance: 0,
+      anchor_usd_cents: null, unbacked_cup: state.balance, migration_rate: null,
+    }]));
+    backend.onPath('/rest/v1/exchange_rates', (req) => state.rate === null
+      ? json({ message: 'unavailable' }, { status: 503 })
+      : restRowsResponse(req, [{ usd_cup_rate: state.rate, is_current: true }]));
+  }
+
+  /** Focus the tab a minute later, past the rate cache, as the reviewer did. */
+  async function focusAMinuteLater(check: () => void) {
+    const realNow = Date.now.bind(Date);
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 61_000);
+    try {
+      window.dispatchEvent(new Event('focus'));
+      await waitFor(check);
+    } finally {
+      now.mockRestore();
+    }
+  }
+
+  it('reads the rate again with the balance when the tab comes back, so the dollars use today\'s rate (review v2, R1)', async () => {
+    const server = { balance: 9700, rate: 970 as number | null };
+    serveBalanceAndRate(server);
+    await renderScreen(WalletPage);
+    await waitFor(() => getByText('≈ $10.00 USD'));
+
+    server.balance = 10000;
+    server.rate = 800;
+    // 10,000 at the old 970 would read $10.31; at today's 800 it is $12.50.
+    await focusAMinuteLater(() => {
+      expect(screenText()).toMatch(/10[.,]?000 TriciCoin/);
+      getByText('≈ $12.50 USD');
+    });
+    expect(screenText()).not.toContain('$10.31');
+  });
+
+  it('shows the dollars on a later focus when the first rate read failed (review v2, R1)', async () => {
+    backend.onPath('/rest/v1/platform_config', () => json({ message: 'unavailable' }, { status: 503 }));
+    const server = { balance: 9700, rate: null as number | null };
+    serveBalanceAndRate(server);
+    await renderScreen(WalletPage);
+    await waitFor(() => expect(screenText()).toMatch(/9[.,]?700 TriciCoin/));
+    expect(screenText()).not.toMatch(/≈ \$\d+\.\d\d USD/);
+
+    server.rate = 970;
+    await focusAMinuteLater(() => getByText('≈ $10.00 USD'));
+  });
 });
