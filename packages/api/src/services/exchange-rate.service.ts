@@ -22,9 +22,12 @@ let cachedRateConfirmed = false;
 const CACHE_TTL_MS = 60 * 1000; // 60 seconds
 // Reads can answer out of order: a slow answer can arrive after a newer one
 // (TG-111). Each read that goes to the server takes a number when it starts,
-// and the cache keeps a value only from a read newer than the one it holds.
-// setManualRate and invalidateCache count as writes, so a read that started
-// before them cannot put an older rate back.
+// and the cache keeps a server answer only from a read newer than the one it
+// holds. setManualRate and invalidateCache count as writes, so a read that
+// started before them cannot put an older rate back. A read that got nothing
+// from the server answers with a local stand-in (the last confirmed rate or
+// DEFAULT_EXCHANGE_RATE): that fills the cache but never blocks an older read
+// that did get the rate from the server.
 let readSeq = 0;
 let writtenSeq = 0;
 
@@ -195,23 +198,25 @@ async function readUsdCupRate(requireConfirmed: boolean): Promise<{ rate: number
   }
 
   // Nothing read now: a rate read earlier stays the best known one.
-  if (cachedRate !== null && cachedRateConfirmed) return remember(cachedRate, true, now, seq);
-  return remember(DEFAULT_EXCHANGE_RATE, false, now, seq);
+  if (cachedRate !== null && cachedRateConfirmed) return remember(cachedRate, true, now, seq, false);
+  return remember(DEFAULT_EXCHANGE_RATE, false, now, seq, false);
 }
 
 /**
  * Answers the caller with what its read got, and keeps it in the cache only
- * when no newer read, setManualRate or invalidateCache has written since this
- * read started.
+ * when no newer server answer, setManualRate or invalidateCache has written
+ * since this read started. Only a server answer moves writtenSeq: a local
+ * stand-in leaves it, so an older read that reaches the server still writes.
  */
 function remember(
   rate: number,
   confirmed: boolean,
   at: number,
   seq: number,
+  fromServer = true,
 ): { rate: number; confirmed: boolean } {
   if (seq > writtenSeq) {
-    writtenSeq = seq;
+    if (fromServer) writtenSeq = seq;
     cachedRate = rate;
     cacheTimestamp = at;
     cachedRateConfirmed = confirmed;

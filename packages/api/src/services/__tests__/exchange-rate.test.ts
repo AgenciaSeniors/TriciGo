@@ -35,9 +35,13 @@ vi.mock('../../client', () => ({
   getSupabaseClient: () => ({ from, rpc }),
 }));
 
+import { DEFAULT_EXCHANGE_RATE } from '@tricigo/utils';
 import { exchangeRateService } from '../exchange-rate.service';
 
 const answer = (index: number, rate: number) => pending[index]!({ data: { usd_cup_rate: rate }, error: null });
+// The exchange_rates read fails; the fallback setting has no row either, so the
+// read answers with a local stand-in.
+const fail = (index: number) => pending[index]!({ data: null, error: { code: '08006', message: 'network down' } });
 const rateReads = () => queries.filter((table) => table === 'exchange_rates').length;
 
 beforeEach(() => {
@@ -104,6 +108,53 @@ describe('exchangeRateService cache order (TG-111)', () => {
     exchangeRateService.invalidateCache();
     answer(0, 970);
     await expect(older).resolves.toBe(970);
+
+    const next = exchangeRateService.getUsdCupRate();
+    expect(pending).toHaveLength(2);
+    answer(1, 800);
+    await expect(next).resolves.toBe(800);
+  });
+
+  it('a newer read that reaches no server does not block an older one that did (empty cache)', async () => {
+    const older = exchangeRateService.getUsdCupRate();
+    const newer = exchangeRateService.getUsdCupRate();
+    fail(1);
+    // The built-in constant, not a rate anyone read.
+    await expect(newer).resolves.toBe(DEFAULT_EXCHANGE_RATE);
+    answer(0, 970);
+    await expect(older).resolves.toBe(970);
+
+    const before = rateReads();
+    await expect(exchangeRateService.getUsdCupRate()).resolves.toBe(970);
+    await expect(exchangeRateService.getConfirmedUsdCupRate()).resolves.toBe(970);
+    expect(rateReads()).toBe(before);
+  });
+
+  it('a newer read that reaches no server does not keep an expired rate over a fresh one', async () => {
+    const first = exchangeRateService.getUsdCupRate();
+    answer(0, 900);
+    await expect(first).resolves.toBe(900);
+
+    clock += 60_000;
+    const older = exchangeRateService.getUsdCupRate();
+    const newer = exchangeRateService.getUsdCupRate();
+    fail(2);
+    // The last confirmed rate stands in while nothing newer is known.
+    await expect(newer).resolves.toBe(900);
+    answer(1, 800);
+    await expect(older).resolves.toBe(800);
+
+    const before = rateReads();
+    await expect(exchangeRateService.getUsdCupRate()).resolves.toBe(800);
+    await expect(exchangeRateService.usdToTrc(1)).resolves.toBe(800);
+    expect(rateReads()).toBe(before);
+  });
+
+  it('a read that reaches no server, started before invalidateCache, does not refill the cache', async () => {
+    const older = exchangeRateService.getUsdCupRate();
+    exchangeRateService.invalidateCache();
+    fail(0);
+    await older;
 
     const next = exchangeRateService.getUsdCupRate();
     expect(pending).toHaveLength(2);
