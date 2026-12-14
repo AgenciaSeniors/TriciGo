@@ -2,6 +2,7 @@ import type { RideCancelExpectation, RideWithRedispatch } from '@tricigo/api/ser
 import { useEffect, useRef, useCallback, useState } from 'react';
 import i18next from 'i18next';
 import Toast from 'react-native-toast-message';
+import { riderCancelNotice } from '@/lib/riderCancelNotice';
 import { rideService, walletService, corporateService, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import type { FareEstimate, ServiceTypeSlug } from '@tricigo/types';
 import { trackEvent, getErrorMessage, logger, mapLogger, haversineDistance, isPlaceholderAddress, reverseGeocode, trimNotes, discountBaseCup, isLocationInCuba, normalizeRecipientPhone, deliveryAmount, deliveryDetailsErrorText } from '@tricigo/utils';
@@ -13,7 +14,7 @@ import { rememberLastService } from '@/services/lastService';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareOf, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { isMotoDeportivaRequestable, useMotoDeportivaStore } from '@/hooks/useMotoDeportivaStatus';
-import { muteCancelAnnouncementFor } from '@/hooks/rideStatusEffects';
+import { muteCancelAnnouncementFor, takeMutedCancelAnnouncement } from '@/hooks/rideStatusEffects';
 import { startRideWatcher } from '@/hooks/rideWatcher';
 import { isNetworkError, walletCoversFare } from '@tricigo/utils';
 import { getOnlineStatus } from '@tricigo/api';
@@ -914,7 +915,14 @@ export function useRideActions() {
     muteCancelAnnouncementFor(15_000);
     try {
       const result = await rideService.cancelRide(requestedRideId, user?.id, reason, expected);
-      if (useRideStore.getState().activeRide?.id !== requestedRideId) return true;
+      const watcherKeptQuiet = takeMutedCancelAnnouncement(requestedRideId);
+      const shownNow = useRideStore.getState().activeRide;
+      if (shownNow?.id !== requestedRideId) {
+        // Another ride on the screen, or a reset (sign-out, another account): nothing to say. But
+        // when the watcher saw this same cancellation first, cleared the screen and kept quiet for
+        // us, the rider still hears it once, now that the server confirmed it (UX-04).
+        if (shownNow || !watcherKeptQuiet || useAuthStore.getState().user?.id !== user?.id) return true;
+      }
       channelRef.current?.unsubscribe();
       channelRef.current = null;
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -925,11 +933,19 @@ export function useRideActions() {
         rating_penalized: impact?.rating_penalized ?? false,
         stars_after: impact?.stars_after ?? null,
       });
-      resetAll();
-      if (codeToCarry) useRideStore.getState().carryPromoCode(codeToCarry);
+      // The watcher already cleared the screen; a reset now could wipe a booking started since.
+      if (shownNow) resetAll();
+      // After the watcher cleared it, the late answer only tells the rider: the code goes back to an
+      // untouched home, never over a booking or a code started since (TG-114 review v5, R1-01).
+      const now = useRideStore.getState();
+      const untouched = now.flowStep === 'idle' && !now.promoCode.trim() && !now.promoResult;
+      if (codeToCarry && (shownNow || untouched)) now.carryPromoCode(codeToCarry);
 
       // Cancelling no longer charges money — inform the rider about the
       // reputation impact instead (only when their rating actually moved).
+      if (!impact?.rating_penalized) {
+        Toast.show({ type: 'info', ...riderCancelNotice(activeRide) });
+      }
       if (impact?.rating_penalized) {
         Toast.show({
           type: 'info',

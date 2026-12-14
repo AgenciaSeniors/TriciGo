@@ -26,9 +26,22 @@ import type { RideWithRedispatch } from '@tricigo/api/services/ride';
  */
 let riderCancelInFlightUntil = 0;
 
+/** The ride whose cancellation the watcher kept quiet while the rider's own cancel was in flight. */
+let mutedCancelRideId: string | null = null;
+
 /** Mute the watcher's cancellation announcement for the next `ms`. */
 export function muteCancelAnnouncementFor(ms: number): void {
   riderCancelInFlightUntil = Date.now() + ms;
+}
+
+/**
+ * True once, when the watcher saw this ride canceled while the rider's own cancel was in flight and
+ * kept quiet: the cancel then has to say it itself (TG-114, UX-04), or nobody does.
+ */
+export function takeMutedCancelAnnouncement(rideId: string): boolean {
+  if (mutedCancelRideId !== rideId) return false;
+  mutedCancelRideId = null;
+  return true;
 }
 
 /** True while the rider's own cancel is still in flight. */
@@ -169,7 +182,10 @@ export function fireRideStatusEffects(prevStatus: string | null | undefined, rid
   if (status === 'canceled') {
     // The rider's own cancel already reports itself (rating impact toast in
     // cancelRide) — don't tell them their trip "was canceled" twice.
-    if (isRiderCancelInFlight()) return;
+    if (isRiderCancelInFlight()) {
+      mutedCancelRideId = ride.id;
+      return;
+    }
     // TG-80: an old cancellation is no longer news; the watcher just clears the screen.
     if (!isFreshCancellation(ride)) return;
 
