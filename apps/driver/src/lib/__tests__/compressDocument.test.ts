@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { compressDocument } from '../compressDocument';
 
 const mocks = vi.hoisted(() => ({
@@ -10,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     getInfoAsync: vi.fn(),
     makeDirectoryAsync: vi.fn(),
     moveAsync: vi.fn(),
+    copyAsync: vi.fn(),
     readDirectoryAsync: vi.fn(),
     deleteAsync: vi.fn(),
   },
@@ -78,7 +82,7 @@ describe('compressDocument pending uploads', () => {
     const result = await compressDocument('file:///app/cache/picker/original.png');
     expect(result.wasCompressed).toBe(false);
     expect(result.uri).toMatch(/^file:\/\/\/app\/documents\/pending-uploads\/.+\.png$/);
-    expect(mocks.fs.moveAsync).toHaveBeenCalledWith({ from: 'file:///app/cache/picker/original.png', to: result.uri });
+    expect(mocks.fs.copyAsync).toHaveBeenCalledWith({ from: 'file:///app/cache/picker/original.png', to: result.uri });
   });
 
   it.each(['file:///gallery/original.png', 'content://media/photo', 'file:///app/cache-other/photo.jpg'])(
@@ -96,7 +100,7 @@ describe('compressDocument pending uploads', () => {
     const result = await compressDocument('file:///app/cache/original.jpg');
     expect(result).toMatchObject({ wasCompressed: false, compressedBytes: 1000 });
     expect(result.uri.startsWith(pending)).toBe(true);
-    expect(mocks.fs.moveAsync).toHaveBeenCalledWith({ from: 'file:///app/cache/original.jpg', to: result.uri });
+    expect(mocks.fs.copyAsync).toHaveBeenCalledWith({ from: 'file:///app/cache/original.jpg', to: result.uri });
   });
 
   it('uses distinct file names for concurrent uploads', async () => {
@@ -160,7 +164,68 @@ describe('PDF retention', () => {
     const result = await compressDocument('file:///app/cache/picker/license.pdf', 'application/pdf');
     expect(result).toMatchObject({ originalBytes: 1000, compressedBytes: 1000, wasCompressed: false });
     expect(result.uri).toMatch(/^file:\/\/\/app\/documents\/pending-uploads\/.+\.pdf$/);
-    expect(mocks.fs.moveAsync).toHaveBeenCalledWith({ from: 'file:///app/cache/picker/license.pdf', to: result.uri });
+    expect(mocks.fs.copyAsync).toHaveBeenCalledWith({ from: 'file:///app/cache/picker/license.pdf', to: result.uri });
     expect(mocks.manipulateAsync).not.toHaveBeenCalled();
+  });
+});
+
+// Exercise the filesystem boundary with real files: rename removes its source,
+// copy keeps it, and cleanup unlinks files that subsequent reads must still use.
+describe('pending upload file lifecycle', () => {
+  let root: string;
+  let output = 0;
+  const path = (uri: string) => join(root, uri.replace('file:///app/', ''));
+  const put = (uri: string, bytes: number) => {
+    mkdirSync(join(path(uri), '..'), { recursive: true });
+    writeFileSync(path(uri), Buffer.alloc(bytes, 7));
+    const seconds = Date.now() / 1000;
+    utimesSync(path(uri), seconds, seconds);
+    return uri;
+  };
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'pending-upload-'));
+    output = 0;
+    mocks.fs.makeDirectoryAsync.mockImplementation(async (uri: string) => { mkdirSync(path(uri), { recursive: true }); });
+    mocks.fs.getInfoAsync.mockImplementation(async (uri: string) => {
+      if (!existsSync(path(uri))) return { exists: false, uri };
+      const info = statSync(path(uri));
+      return { exists: true, uri, size: info.size, isDirectory: info.isDirectory(), modificationTime: info.mtimeMs / 1000 };
+    });
+    mocks.fs.moveAsync.mockImplementation(async ({ from, to }: { from: string; to: string }) => { renameSync(path(from), path(to)); });
+    mocks.fs.copyAsync.mockImplementation(async ({ from, to }: { from: string; to: string }) => { copyFileSync(path(from), path(to)); });
+    mocks.fs.deleteAsync.mockImplementation(async (uri: string) => { rmSync(path(uri), { force: true }); });
+    mocks.fs.readDirectoryAsync.mockImplementation(async (uri: string) => existsSync(path(uri)) ? readdirSync(path(uri)) : []);
+    mocks.manipulateAsync.mockImplementation(async () => ({ uri: put(`file:///app/cache/derived-${output++}.jpg`, 200) }));
+  });
+  afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+  it.each([false, true])('keeps two selected photos after 25 hours and a third pick (concurrent: %s)', async (concurrent) => {
+    const a = put('file:///app/cache/a.jpg', 1000);
+    const b = put('file:///app/cache/b.jpg', 1000);
+    const selected = concurrent
+      ? await Promise.all([compressDocument(a), compressDocument(b)])
+      : [await compressDocument(a), await compressDocument(b)];
+    // An abandoned file from an earlier process must still be collected.
+    const abandoned = put(`${pending}abandoned.jpg`, 100);
+    vi.mocked(Date.now).mockReturnValue(now + 25 * 60 * 60 * 1000);
+    await compressDocument(put('file:///app/cache/c.jpg', 1000));
+    await vi.waitFor(() => expect(existsSync(path(abandoned))).toBe(false));
+    for (const photo of selected) {
+      expect(existsSync(path(photo.uri))).toBe(true);
+      expect(readFileSync(path(photo.uri))).toEqual(Buffer.alloc(200, 7));
+    }
+    expect(existsSync(path('file:///app/cache/derived-0.jpg'))).toBe(false);
+  });
+
+  it.each(['larger', 'failed'])('keeps the picker source readable for recovery when compression is %s', async (outcome) => {
+    const original = put('file:///app/cache/picker.jpg', 1000);
+    if (outcome === 'failed') mocks.manipulateAsync.mockRejectedValue(new Error('cannot manipulate'));
+    else mocks.manipulateAsync.mockImplementation(async () => ({ uri: put(`file:///app/cache/large-${output++}.jpg`, 2000) }));
+    const first = await compressDocument(original);
+    expect(readFileSync(path(first.uri))).toEqual(Buffer.alloc(1000, 7));
+    expect(existsSync(path(original))).toBe(true);
+    const retry = await compressDocument(original);
+    expect(readFileSync(path(retry.uri))).toEqual(Buffer.alloc(1000, 7));
   });
 });

@@ -1,6 +1,7 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient, FunctionsFetchError } from '@supabase/supabase-js';
 import { i18n } from '@tricigo/i18n';
-import { AppError, setSupabaseClient, uploadFileFromUri } from '@tricigo/api';
+import { AppError, driverService, setSupabaseClient, uploadFileFromUri } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { bootI18n } from '../i18nStartup';
 import { documentUploadErrorMessage } from '../documentUploadError';
@@ -13,6 +14,8 @@ const invoke = vi.fn();
 
 beforeAll(() => {
   bootI18n();
+});
+beforeEach(() => {
   // Only what setSupabaseClient and the upload helper touch.
   const client = {
     functions: { invoke },
@@ -41,6 +44,48 @@ async function refusedUpload(): Promise<unknown> {
 }
 
 describe('documentUploadErrorMessage', () => {
+  it('shows the missing-file key after a real document upload exhausts its transport retries', async () => {
+    vi.useFakeTimers();
+    try {
+      const failures = [new Error('ENOENT: first open failed'), new Error('ENOENT: final open failed')];
+      let attempts = 0;
+      const transport = vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('/functions/v1/storage-upload')) throw failures[attempts++];
+        // uploadDocument checks its stable id after a failure; no row was saved.
+        return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+      });
+      const client = createClient('https://upload.test', 'test-key', {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: { fetch: transport },
+      });
+      setSupabaseClient(client);
+      const error = driverService.uploadDocument(
+        'driver-test', 'vehicle_photo', 'file:///missing.jpg', 'photo.jpg', 'image/jpeg',
+        'vehicle-test', '00000000-0000-4000-8000-000000000162',
+      ).catch((err: unknown) => err);
+      await vi.advanceTimersByTimeAsync(3_000);
+      const err = await error;
+      expect(attempts).toBe(2);
+      expect((err as Error).cause).toBeInstanceOf(FunctionsFetchError);
+      expect(((err as Error).cause as FunctionsFetchError).context).toBe(failures[1]);
+      const t = vi.fn((key: string) => key);
+      expect(documentUploadErrorMessage(err, t)).toBe('driver:errors.upload_file_missing');
+      expect(vehicleErrorText(err, t)).toBe('errors.upload_file_missing');
+      expect(t).toHaveBeenLastCalledWith('errors.upload_file_missing', { ns: 'driver' });
+      for (const [lng, text] of [
+        ['es', 'Vuelve a elegir la foto.'],
+        ['en', 'Choose the photo again.'],
+        ['pt', 'Escolha a foto de novo.'],
+      ] as const) {
+        expect(i18n.getResource(lng, 'driver', 'errors.upload_file_missing')).toBe(text);
+        expect(documentUploadErrorMessage(err, i18n.getFixedT(lng, 'common'))).toBe(text);
+        expect(vehicleErrorText(err, i18n.getFixedT(lng, 'driver'))).toBe(text);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     new Error('ENOENT: open failed'),
     new Error('java.io.FileNotFoundException: photo.jpg'),

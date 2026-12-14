@@ -25,9 +25,14 @@ const LOCALES = join(REPO, 'packages/i18n/src/locales');
 
 const LOST_ACCENT = /\p{L}\?\p{L}|\p{L}\? \p{Ll}|�/u;
 
+function hasLostAccent(text: string): boolean {
+  // A URL's query delimiter is valid even when letters touch both sides.
+  return LOST_ACCENT.test(text.replace(/https?:\/\/[^\s<>"']+/giu, ''));
+}
+
 function brokenStrings(value: unknown, key: string, out: string[]): void {
   if (typeof value === 'string') {
-    if (LOST_ACCENT.test(value)) out.push(`${key} = ${value}`);
+    if (hasLostAccent(value)) out.push(`${key} = ${value}`);
   } else if (value && typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) brokenStrings(v, key ? `${key}.${k}` : k, out);
   }
@@ -53,9 +58,11 @@ describe('locale strings keep their accented letters', () => {
     ['texto con �', true],
     ['¿Confirmas el viaje? Te avisamos al llegar.', false],
     ['Did the driver arrive?', false],
+    ['Learn more: https://tricigo.com/help?lang=en.', false],
+    ['Saiba mais: https://tricigo.com/ajuda?idioma=pt.', false],
     ['¿Seguro?', false],
     ['Confirma? "Sim"', false],
   ])('flags %j: %s', (text, broken) => {
-    expect(LOST_ACCENT.test(text)).toBe(broken);
+    expect(hasLostAccent(text)).toBe(broken);
   });
 });

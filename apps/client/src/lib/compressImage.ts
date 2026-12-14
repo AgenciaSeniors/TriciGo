@@ -32,6 +32,9 @@ const JPEG_QUALITY = 0.7;
 
 const PENDING_UPLOAD_MAX_AGE_SECONDS = 24 * 60 * 60;
 let uploadSequence = 0;
+// Form fields and recovery can hold these for longer than the cleanup age.
+// Keep every file retained by this process until the session ends.
+const sessionPendingUploads = new Set<string>();
 
 /** Best-effort housekeeping, deliberately not awaited by compression. */
 async function cleanPendingUploads(directory: string, currentUri: string): Promise<void> {
@@ -40,10 +43,13 @@ async function cleanPendingUploads(directory: string, currentUri: string): Promi
     const names = await FileSystem.readDirectoryAsync(directory);
     for (const name of names) {
       const uri = directory + name;
-      if (uri === currentUri) continue;
+      if (uri === currentUri || sessionPendingUploads.has(uri)) continue;
       try {
         const info = await FileSystem.getInfoAsync(uri);
-        if (info.exists && !info.isDirectory && info.modificationTime < cutoff) {
+        if (
+          info.exists && !info.isDirectory && info.modificationTime < cutoff &&
+          !sessionPendingUploads.has(uri)
+        ) {
           await FileSystem.deleteAsync(uri, { idempotent: true });
         }
       } catch {
@@ -61,8 +67,11 @@ function startPendingUploadCleanup(currentUri: string): void {
   }
 }
 
-/** Android may evict cache while the user fills the form. Keep uploads in documents. */
-async function retainPendingUpload(uri: string): Promise<string> {
+/**
+ * Android may evict cache while the user fills the form. Keep uploads in documents.
+ * Picker originals remain readable for recovery; only our derived output may move.
+ */
+async function retainPendingUpload(uri: string, moveDerived = false): Promise<string> {
   if (
     Platform.OS === 'web' || !FileSystem.documentDirectory || !FileSystem.cacheDirectory ||
     !uri.startsWith(FileSystem.cacheDirectory)
@@ -73,8 +82,16 @@ async function retainPendingUpload(uri: string): Promise<string> {
     // Preserve the extension, with a fresh name even for simultaneous picks of the same photo.
     const extension = /\.[a-z0-9]{1,10}$/i.exec(uri)?.[0] ?? '';
     const target = `${directory}${Date.now()}-${uploadSequence++}-${Math.random().toString(36).slice(2)}${extension}`;
-    await FileSystem.moveAsync({ from: uri, to: target });
-    return target;
+    // Register before the async write so concurrent housekeeping cannot collect it.
+    sessionPendingUploads.add(target);
+    try {
+      if (moveDerived) await FileSystem.moveAsync({ from: uri, to: target });
+      else await FileSystem.copyAsync({ from: uri, to: target });
+      return target;
+    } catch {
+      sessionPendingUploads.delete(target);
+      return uri;
+    }
   } catch {
     // Keeping cache is better than blocking the upload if the disk is full.
     return uri;
@@ -119,7 +136,7 @@ export async function compressImage(uri: string): Promise<CompressResult> {
         wasCompressed: false,
       };
     }
-    return { uri: await retainPendingUpload(manipulated.uri), originalBytes, compressedBytes, wasCompressed: true };
+    return { uri: await retainPendingUpload(manipulated.uri, manipulated.uri !== uri), originalBytes, compressedBytes, wasCompressed: true };
   } catch {
     return {
       uri: await retainPendingUpload(uri),
