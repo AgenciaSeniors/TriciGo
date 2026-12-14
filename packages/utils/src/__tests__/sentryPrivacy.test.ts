@@ -489,6 +489,27 @@ describe('scrubUrlSecrets: card recharge id', () => {
     }
   });
 
+  it('redacts a value written with percent escapes, up to the next parameter (review TG154-R1-01)', () => {
+    const tail = INTENT.slice(1);
+    for (const [raw, clean] of [
+      [`https://tricigo.com/wallet?intent=%65${tail}`, 'https://tricigo.com/wallet?intent=[Filtered]'],
+      [`https://tricigo.com/wallet?intent=e0000000-0000%2D4000-8000-000000000001&x=1`, 'https://tricigo.com/wallet?intent=[Filtered]&x=1'],
+      [`/login?return=/wallet%3Fintent%3D%65${tail}%26x%3D1`, '/login?return=/wallet%3Fintent%3D[Filtered]%26x%3D1'],
+      [`/x?token=%34abc&intent=%65${tail}&token=def`, '/x?token=[Filtered]&intent=[Filtered]&token=[Filtered]'],
+      [`/x?intent=%65${tail}%20next`, '/x?intent=[Filtered]%20next'],
+    ]) {
+      expect(stripUrlSecrets(raw!)).toBe(clean);
+    }
+  });
+
+  it('stays fast on a long crafted value of escapes', () => {
+    for (const unit of ['%65', '%2', '%', 'a%', '%3D', '%E2%80']) {
+      const t0 = performance.now();
+      stripUrlSecrets(`?intent=${unit.repeat(100_000)}"`);
+      expect(performance.now() - t0).toBeLessThan(250);
+    }
+  });
+
   it('leaves no trace of it in a pageload transaction of the page it comes back to', () => {
     const page = scrubUrlSecrets(pageloadTransaction(`https://tricigo.com/app/client/wallet?intent=${INTENT}`, ''));
     expect(serialized(page)).not.toContain(INTENT);

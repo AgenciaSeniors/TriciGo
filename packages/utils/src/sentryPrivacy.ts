@@ -91,9 +91,14 @@ const TOKEN_PARAM_RE = new RegExp(
 
 /**
  * The recharge id of `?intent=` / `&intent=`, plain or URL-encoded (the `return=` of the login page
- * carries `/wallet%3Fintent%3D<id>`). Only a parameter named exactly `intent`.
+ * carries `/wallet%3Fintent%3D<id>`). Only a parameter named exactly `intent`. Like a token value, it may
+ * hold percent escapes (`?intent=%65…` still reads as the id), up to the escape of a character that
+ * ends it (ENDS_VALUE_ESCAPE, review TG154-R1-01).
  */
-const INTENT_PARAM_RE = /((?:[?&]|%3F|%26)intent(?:=|%3D))[^&#%"\\:,=;\s'`<>]+/gi;
+const INTENT_PARAM_RE = new RegExp(
+  `((?:[?&]|%3F|%26)intent(?:=|%3D))(?:%(?!${ENDS_VALUE_ESCAPE})|[^&#%"\\\\:,=;\\s'\`<>])+`,
+  'gi',
+);
 
 /**
  * The trip share token in a path, plain or URL-encoded. The segment is limited to URL-unreserved
