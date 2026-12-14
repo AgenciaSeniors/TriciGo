@@ -234,13 +234,17 @@ export default function VehicleInfoScreen() {
 
   return (
     <Screen edges={['left', 'right', 'bottom']} bg="dark" statusBarStyle="light-content" padded={false}>
+      {/* On iOS the ScrollView below handles the keyboard: it measures the keyboard in
+          window coordinates and scrolls the focused field into view. KeyboardAvoidingView
+          measures from its parent and misses the stack header, which left fields under the keyboard. */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? undefined : 'height'}
         className="flex-1"
       >
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}
+          automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
