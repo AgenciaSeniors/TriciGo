@@ -167,3 +167,16 @@ describe.each([
     expect(cards[1]!.textContent).not.toContain('Efectivo');
   });
 });
+
+it('shows the time the trip began in Cuba, using the official UTC−4 clock', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-14T12:00:00Z'));
+  try {
+    const ride = { ...TRIPS[0]!, created_at: '2026-12-10T12:11:00Z' };
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride]));
+    await renderScreen(TripsScreen);
+    await waitFor(() => expect(cardOf(ride.pickup_address).textContent).toMatch(/10 dic\.? · 8:11/));
+  } finally {
+    vi.useRealTimers();
+  }
+});

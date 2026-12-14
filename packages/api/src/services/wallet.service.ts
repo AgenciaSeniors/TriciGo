@@ -13,6 +13,7 @@ import type {
   WalletRechargeRequest,
   WalletTransfer,
   DriverQuotaStatus,
+  Ride,
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { validate, rechargeSchema, sendGiftSchema, giftCodeSchema, contactPhoneSchema } from '../schemas';
@@ -20,6 +21,8 @@ import { logger } from '@tricigo/utils';
 import { NotFoundError, NetworkError, isPostgrestTransportError } from '../errors';
 import { readCorporateBalance } from './_corporate-balance';
 import type { WalletRide } from '@tricigo/utils/walletRideLinks';
+
+export type WalletTransactionRide = WalletRide & Pick<Ride, 'created_at' | 'completed_at' | 'dropoff_address'>;
 
 /** getTransactions fell back to the direct read once already (logged once per process). */
 let warnedTxnsFallback = false;
@@ -150,13 +153,13 @@ export const walletService = {
   },
 
   /** Rides the signed-in reader can open from a wallet movement. */
-  async getTransactionRides(rideIds: string[]): Promise<WalletRide[]> {
+  async getTransactionRides(rideIds: string[]): Promise<WalletTransactionRide[]> {
     const { data, error } = await getSupabaseClient()
       .from('rides')
-      .select('id, final_fare_cup, payment_method')
+      .select('id, created_at, completed_at, final_fare_cup, payment_method, dropoff_address')
       .in('id', rideIds);
     if (error) throw error;
-    return (data ?? []) as WalletRide[];
+    return (data ?? []) as WalletTransactionRide[];
   },
 
   /**

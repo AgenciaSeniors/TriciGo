@@ -35,14 +35,11 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
     expect(Math.round(((stats.netEarnings - prevPeriodEarnings) / prevPeriodEarnings) * 100)).toBe(0);
   });
 
-  it('counts the tips in the earnings per hour', () => {
-    expect(periodEarningsStats(trips, 0.15).earningsPerHour).toBe(9000);
-  });
-
-  it('keeps the fares, the commission and the average per trip without tips', () => {
+  it('reports tips separately from fares, commission and average per trip', () => {
     expect(periodEarningsStats(trips, 0.15)).toMatchObject({
       totalEarnings: 10000,
       totalCommission: 1500,
+      totalTips: 500,
       completedCount: 2,
       avgPerTrip: 5000,
       totalHours: 1,
@@ -54,12 +51,12 @@ describe('periodEarningsStats (the main figure of the earnings tab)', () => {
     expect(periodEarningsStats([], 0.15)).toEqual({
       totalEarnings: 0,
       totalCommission: 0,
+      totalTips: 0,
       netEarnings: 0,
       completedCount: 0,
       avgPerTrip: 0,
       totalHours: 0,
       ridesPerHour: 0,
-      earningsPerHour: 0,
     });
   });
 });
