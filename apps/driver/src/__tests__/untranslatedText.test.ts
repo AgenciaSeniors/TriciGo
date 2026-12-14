@@ -19,7 +19,6 @@ const ALLOWED: Allowed[] = [
   { text: 'min', reason: 'a unit, the same in every language (trip detail, trip summary and wait timer)' },
   { text: 'min)', reason: 'a unit, the same in every language (trip detail and wait timer)' },
   { text: 'SOS activado por conductor durante viaje', reason: 'the SOS description sent to the server; the team reads it in Spanish (profile/safety and the trip screen)' },
-  { text: 'Cuba +53', file: 'app/(auth)/login.tsx', reason: 'a country\'s name and its dialing code, the same in every language' },
   { text: 'TriciGo', file: 'app/(auth)/login.tsx', reason: 'the brand name, the label of the logo' },
   { text: 'Vehículos de prueba', file: 'app/(tabs)/index.tsx', reason: 'the vehicle preview switch only dev and demo builds show, never a store build' },
   { text: 'Reportado por el conductor desde el chat del viaje.', file: 'app/chat/[rideId].tsx', reason: 'the description of the report sent to the server; the team reads it in Spanish' },

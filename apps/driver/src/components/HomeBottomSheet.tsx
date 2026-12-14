@@ -25,6 +25,7 @@ import {
   View,
   Pressable,
   Animated,
+  Image,
   StyleSheet,
   Text as RNText,
   useColorScheme,
@@ -37,6 +38,8 @@ import { triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
+import type { VehicleType } from '@tricigo/types';
+import { workVehicle } from '@/utils/offerVehicle';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -109,6 +112,7 @@ export interface HomeBottomSheetProps {
   // ── The vehicle he works with (00745) ──
   /** "Moto · P481516" ("Sin chapa" without a plate); null while unknown or with none chosen. */
   workVehicleLabel?: string | null;
+  workVehicleType?: VehicleType;
 
   // ── Callbacks ──
   onToggleOnline: () => void;
@@ -276,6 +280,7 @@ function SheetContent({
   emailNotice,
   systemDropTime,
   workVehicleLabel,
+  workVehicleType,
   onChangeVehicle,
   offerPauseTime,
   onToggleOnline,
@@ -621,7 +626,7 @@ function SheetContent({
         </Animated.View>
 
         {!!workVehicleLabel && (
-          <WorkVehicleLine label={workVehicleLabel} onChange={onChangeVehicle} t={t} palette={palette} />
+          <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} onChange={onChangeVehicle} t={t} palette={palette} />
         )}
 
         <View style={{ marginTop: 16 }}>{banners}</View>
@@ -667,7 +672,7 @@ function SheetContent({
         palette={palette}
       />
       {/* Online: the vehicle without "Cambiar" (it changes only offline). */}
-      {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} t={t} palette={palette} />}
+      {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} t={t} palette={palette} />}
 
       {/* Hero earnings card — Cuban gradient + orange glow corner */}
       <View
@@ -956,20 +961,30 @@ function SheetContent({
 /** 00745: "Trabajas con: Moto · P481516", and "Cambiar" while offline. */
 function WorkVehicleLine({
   label,
+  type,
   onChange,
   t,
   palette,
 }: {
   label: string;
+  type?: VehicleType;
   onChange?: () => void;
   t: SheetContentProps['t'];
   palette: Palette;
 }) {
+  const vehicle = workVehicle(type);
   return (
     <View
       style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 12, marginBottom: 4 }}
     >
-      <Ionicons name="car-outline" size={15} color={palette.ink.secondary} />
+      {vehicle ? (
+        <Image
+          source={vehicle.image}
+          accessibilityLabel={t(vehicle.labelKey)}
+          style={{ width: 32, height: 24 }}
+          resizeMode="contain"
+        />
+      ) : null}
       <RNText
         numberOfLines={1}
         style={{ flexShrink: 1, fontSize: 13, color: palette.ink.secondary, marginLeft: 6 }}

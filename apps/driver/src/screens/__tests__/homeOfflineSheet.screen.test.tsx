@@ -12,8 +12,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Animated, AppState } from 'react-native';
-import { advance, renderScreen, screenText } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
+import { advance, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('@react-native-community/netinfo', () => ({
@@ -136,5 +136,33 @@ describe('home off shift: "Te desconectamos a las…" leaves when its time is up
     expect(screenText()).toContain(title());
     await act(async () => { for (const fn of [...listeners]) fn('active'); });
     expect(screenText()).not.toContain(title());
+  });
+});
+
+
+describe('home: selected vehicle drawing (TG-104)', { timeout: 30_000 }, () => {
+  it.each(['triciclo', 'moto'] as const)('passes the selected %s from the backend to the home sheet', async (type) => {
+    const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'QA Driver', role: 'driver' };
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+    backend.onPath('/rest/v1/rpc/', () => json(null));
+    backend.onPath('/rest/v1/vehicles', (req) => restRowsResponse(req, [{
+      id: '33333333-3333-4333-8333-333333333333',
+      driver_id: '22222222-2222-4222-8222-222222222222',
+      type, plate_number: 'TEST', has_plate: true, is_active: true,
+    }]));
+    await backend.signIn(user);
+    useAuthStore.getState().setUser(user as never);
+    useDriverStore.setState({
+      profile: {
+        id: '22222222-2222-4222-8222-222222222222', user_id: user.id,
+        status: 'approved', is_online: false,
+      } as never,
+      isOnline: false,
+      isProfileLoaded: true,
+    });
+    await renderScreen(HomeScreen);
+    await waitFor(() => expect(document.querySelector(`[aria-label="${tr(`home.offer_vehicle_${type}`, { ns: 'driver' })}"]`)).not.toBeNull());
+    expect(document.body.innerHTML).toContain(`vehicles/selection/${type}.png`);
   });
 });

@@ -261,3 +261,13 @@ describe('rider login: a number from another country (TG-130)', () => {
     expect(router.push).toHaveBeenCalledWith({ pathname: '/(auth)/verify-otp', params: { phone: '+5350000001' } });
   });
 });
+
+
+describe('rider login: integrated phone prefix (TG-104)', { timeout: 30_000 }, () => {
+  it('puts +53 inside the field and draws no flag', async () => {
+    await renderScreen(LoginScreen);
+    expect(getField(PHONE_FIELD).parentElement?.textContent).toContain('+53');
+    expect(screenText()).not.toContain('🇨🇺');
+    expect(document.querySelector('[data-icon="Ionicons:flag"]')).toBeNull();
+  });
+});
