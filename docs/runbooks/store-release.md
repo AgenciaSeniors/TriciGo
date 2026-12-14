@@ -47,6 +47,30 @@ Settings > Environments > New environment `stores`:
 Then run the workflow in `check` mode from master. GitHub lists a manual workflow only once it
 is on the default branch, so this first run happens after the merge.
 
+### Sentry token in EAS
+
+A store build uploads the source map of the JS bundle it embeds, so that the errors of that
+version show the code in Sentry (TG-55). The Sentry Expo plugin in each `app.json` does it
+inside Gradle and Xcode, on the EAS servers, which never see the GitHub secrets. It reads the
+token from an EAS environment variable:
+
+- Sentry > Settings > Auth Tokens (organization `agencia-senores`): a new organization token. It
+  covers source maps and debug files, and nothing else. The same rotation as TG-22: the
+  `SENTRY_AUTH_TOKEN` secret in GitHub can take this same token.
+- expo.dev > account `edua2005` > Environment variables (account level, so it covers both
+  apps), or each project's Environment variables: `SENTRY_AUTH_TOKEN`, visibility **Secret**,
+  environment **production** only. Never in `eas.json` or `app.json`: they are public.
+
+Without it, every production build fails while it bundles the JS, with `Auth token is required
+for this request` in the log. That is on purpose: a 2.0.0 whose errors arrive minified is caught
+before it reaches the stores. If Sentry itself is down on release day, a production-environment
+variable `SENTRY_ALLOW_FAILURE=true` lets the build finish without the maps; delete it right
+after, because the maps of that build are lost (EAS does not keep them).
+
+Preview builds (`eas.json`, profile `preview`) and the QA APK of `android-apk.yml` set
+`SENTRY_DISABLE_AUTO_UPLOAD=true`: they have no token and their maps are not wanted. Debug
+builds (dev clients) never upload.
+
 ## Who launches and who approves
 
 - Eduardo approves every `stores` deployment, from GitHub (web or app). **No agent approves
@@ -83,6 +107,7 @@ is on the default branch, so this first run happens after the merge.
 | `Play will not send these changes to review automatically` | Send them from Play Console |
 | `... is inProgress in production` (or `halted`) | Finish or halt the staged rollout in Play Console, then run again |
 | `No finished EAS production build of <sha>` | The build job failed or was cancelled; run the workflow again |
+| EAS build log: `error: sentry-cli - ... Auth token is required` | Add `SENTRY_AUTH_TOKEN` in EAS (Sentry token in EAS, above), then run again |
 | `the GitHub environment "stores" does not exist` (or `has no required reviewer`) | Set up `stores` as above |
 | `store-release.yml or scripts/release differ from master` | Merge master into the release branch |
 | `The version may already be submitted` | Look in App Store Connect before running again |
@@ -105,3 +130,5 @@ binary: this repository and its logs are public.
 - That Play accepts the ~126 MB `.aab` through the simple media upload. If it does not, the
   upload in `scripts/release/google-play.mjs` moves to the resumable protocol.
 - How Play Console shows a `draft` production release next to the live one.
+- That the build log of each app and platform shows the Sentry upload (`sentry-cli` lines in the
+  JS bundle step), and that a test error from the store build shows the code in `tricigo-mobile`.

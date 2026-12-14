@@ -143,11 +143,17 @@ export const presenceService = {
       });
 
     // Attach the user JWT to the realtime socket, then subscribe, unless the passenger left the
-    // search while the socket was being authorized.
+    // search while the socket was being authorized. A channel that dropped keeps its last presence
+    // state: forget who was looking until it joins again and syncs (TG-107: the searching screen
+    // hides "Pide ayuda" while a driver has the offer open, and must not with nobody looking).
+    const logStatus = realtimeStatusLogger('ride_search_drivers');
     quiet(
       supabase.realtime.setAuth().then(() => {
         if (activeChannels.get(rideId) !== channel) return;
-        channel.subscribe(realtimeStatusLogger('ride_search_drivers'));
+        channel.subscribe((status, err) => {
+          logStatus(status, err);
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') onSync([]);
+        });
       }),
     );
 

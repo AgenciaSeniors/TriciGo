@@ -5,9 +5,10 @@
 // ============================================================
 
 import React, { useEffect, useMemo, useRef } from 'react';
-import { View, Image, Animated, StyleSheet } from 'react-native';
+import { View, Animated, StyleSheet } from 'react-native';
 import { Text } from '@tricigo/ui/Text';
-import { getInitials, formatRating, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
+import { Avatar } from '@tricigo/ui/Avatar';
+import { formatRating, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import type { SearchingDriverPresence } from '@tricigo/types';
@@ -149,16 +150,7 @@ function DriverMarker({
         }}
       >
         <View style={[styles.markerContainer, { borderColor }]}>
-          {driver.avatarUrl ? (
-            <Image
-              source={{ uri: driver.avatarUrl }}
-              style={styles.avatar}
-            />
-          ) : (
-            <View style={styles.initialsContainer}>
-              <Text style={styles.initials}>{getInitials(driver.name)}</Text>
-            </View>
-          )}
+          <Avatar uri={driver.avatarUrl} name={driver.name} size={31} decorative />
         </View>
         {/* Small rating badge below */}
         <View style={styles.ratingBadge}>
@@ -283,24 +275,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 4,
     elevation: 4,
-  },
-  avatar: {
-    width: 31,
-    height: 31,
-    borderRadius: 16,
-  },
-  initialsContainer: {
-    width: 31,
-    height: 31,
-    borderRadius: 16,
-    backgroundColor: colors.brand.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initials: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '700',
   },
   ratingBadge: {
     position: 'absolute',

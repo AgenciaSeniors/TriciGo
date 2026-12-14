@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { adminService, onboardingService, reviewService, DOC_REJECTION_PRESETS } from '@tricigo/api';
+import {
+  AppError,
+  adminService,
+  onboardingService,
+  reviewService,
+  vehicleReviewService,
+  DOC_REJECTION_PRESETS,
+  VEHICLES_UNAVAILABLE,
+  type VehicleReviewCard as VehicleCard,
+} from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdjustWalletModal, type WalletAccountType } from '@/components/ui/AdjustWalletModal';
@@ -21,6 +30,7 @@ import type {
 import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
 import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -32,8 +42,10 @@ import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
 import { approvalToast } from '@/lib/approvalBonus';
 import { DriverDetailReadOnly } from '@/components/panel/DriverDetailReadOnly';
+import { VehicleReviewCard, useVehicleDocumentUrls } from '@/components/vehicles/VehicleReviewCard';
 import {
   ArrowLeft,
+  ChevronDown,
   FileText,
   Car,
   Bike,
@@ -43,7 +55,6 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  MoreVertical,
   ExternalLink,
   Download,
   Shield,
@@ -71,6 +82,25 @@ type DriverDetail = {
   documents: DriverDocument[];
   scoreEvents: DriverScoreEvent[];
 };
+
+/**
+ * Every vehicle of the driver (00745, ops_vehicles), or why they could not be read. 'unavailable':
+ * 00745 is not applied yet, so the page shows the single "Vehículo" card as before.
+ */
+type DriverVehicles =
+  | { status: 'ready'; cards: VehicleCard[] }
+  | { status: 'unavailable' }
+  | { status: 'error' };
+
+/** Never throws: the rest of the driver page does not depend on it. */
+async function loadDriverVehicles(driverId: string): Promise<DriverVehicles> {
+  try {
+    return { status: 'ready', cards: await vehicleReviewService.getDriverVehicles(driverId) };
+  } catch (err) {
+    if (err instanceof AppError && err.code === VEHICLES_UNAVAILABLE) return { status: 'unavailable' };
+    return { status: 'error' };
+  }
+}
 
 // ─── Status visual tokens ─────────────────────────────────────
 const STATUS_STYLES: Record<DriverStatus, { dot: string; text: string; bg: string; gradient: string }> = {
@@ -133,17 +163,20 @@ function AdminDriverDetailPage() {
   const [rejectingDocId, setRejectingDocId] = useState<string | null>(null);
   const [selectedCodes, setSelectedCodes] = useState<Record<string, Set<string>>>({});
   const [topTags, setTopTags] = useState<ReviewTagSummaryItem[]>([]);
-  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletAdjusting, setWalletAdjusting] = useState(false);
   const [deleteAccountModalOpen, setDeleteAccountModalOpen] = useState(false);
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [contract, setContract] = useState<DriverContract | null>(null);
   const [generatingContract, setGeneratingContract] = useState(false);
-  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingUploadDocTypeRef = useRef<string | null>(null);
   const [uploadingDocType, setUploadingDocType] = useState<string | null>(null);
+  const [vehicles, setVehicles] = useState<DriverVehicles | null>(null);
+  const [showRemovedVehicles, setShowRemovedVehicles] = useState(false);
+  // The same array while the vehicles do not change, so their documents are signed once per load.
+  const vehicleCards = vehicles?.status === 'ready' ? vehicles.cards : null;
+  const vehicleDocUrls = useVehicleDocumentUrls(vehicleCards);
 
   const history = useAccountHistory(driver?.profile.user_id);
   const openRides = useOpenRides(driver?.profile.user_id, showReasonModal === 'suspend');
@@ -159,12 +192,14 @@ function AdminDriverDetailPage() {
 
     (async () => {
       try {
-        const [data, checks, reviewSummary, contractRow] = await Promise.all([
+        const [data, checks, reviewSummary, contractRow, vehicleList] = await Promise.all([
           adminService.getDriverDetail(id),
           adminService.getDriverSelfieChecks(id).catch(() => [] as SelfieCheck[]),
           reviewService.getReviewSummary(id).catch(() => null),
           // Tolerates the 00405 migration not being applied yet (returns null).
           adminService.getDriverContract(id).catch(() => null),
+          // Tolerates 00745 not being applied yet (the old single vehicle card).
+          loadDriverVehicles(id),
         ]);
         if (!cancelled) {
           if (isLatest()) {
@@ -172,6 +207,7 @@ function AdminDriverDetailPage() {
             setSelfieChecks(checks);
           }
           setContract(contractRow);
+          setVehicles(vehicleList);
           if (reviewSummary?.top_tags) setTopTags(reviewSummary.top_tags);
           adminService.getDriverChurnRisk(id).then((risk) => {
             if (!cancelled && risk) setChurnRisk(risk);
@@ -215,18 +251,6 @@ function AdminDriverDetailPage() {
     };
   }, [driver?.documents]);
 
-  // Close actions menu on outside click
-  useEffect(() => {
-    if (!actionsMenuOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
-        setActionsMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [actionsMenuOpen]);
-
   // Close modal on ESC
   useEffect(() => {
     if (!showReasonModal) return;
@@ -241,13 +265,27 @@ function AdminDriverDetailPage() {
   const refreshDriver = async () => {
     if (!id) return;
     const isLatest = beginRead();
-    const [data, checks] = await Promise.all([
+    const [data, checks, vehicleList] = await Promise.all([
       adminService.getDriverDetail(id),
       adminService.getDriverSelfieChecks(id).catch(() => [] as SelfieCheck[]),
+      // Approving a driver approves his vehicle too (00745): read them again with the profile.
+      loadDriverVehicles(id),
     ]);
     if (!isLatest()) return;
     setDriver(data);
     setSelfieChecks(checks);
+    setVehicles(vehicleList);
+  };
+
+  // After a vehicle decision, or when the server said a vehicle changed meanwhile: the vehicles, and
+  // the profile and documents with them. If the profile cannot be read again, the vehicles still are.
+  const handleVehicleChanged = async () => {
+    if (!id) return;
+    try {
+      await refreshDriver();
+    } catch {
+      setVehicles(await loadDriverVehicles(id));
+    }
   };
 
   // The answer of the action is enough to show the new status: waiting for the re-read left the old
@@ -381,14 +419,12 @@ function AdminDriverDetailPage() {
     // 00491: a driver cannot be approved without a registered active vehicle.
     // Block early with a clear message (the service + DB trigger enforce it too).
     if (!driver?.vehicle) {
-      setActionsMenuOpen(false);
       showToast('error', t('drivers.approve_needs_vehicle', {
         defaultValue: 'No se puede aprobar: el conductor no tiene un vehículo registrado. Debe completar el registro del vehículo primero.',
       }));
       return;
     }
     setActionLoading(true);
-    setActionsMenuOpen(false);
     try {
       // 00686: a first approval also pays the approval bonus; the toast says what happened to it.
       const { bonus } = await onboardingService.setDriverStatus(id, 'approved', driver.profile.status);
@@ -492,10 +528,16 @@ function AdminDriverDetailPage() {
   // Coming back from a suspension does not go through the document review again: a driver approved
   // before the five were required could never be reinstated. The server never asked for them.
   const reinstating = status === 'suspended';
+  const approvable = status === 'under_review' || status === 'pending_verification' || status === 'rejected' || status === 'suspended';
   const missingDocs = REQUIRED_DOC_TYPES.filter((type) => !documents.some((d) => d.document_type === type && d.is_verified));
   const blocked = profile.users.is_active === false;
   const blockedBy = lastDecision(history.entries, 'block_user');
   const VIcon = vehicleIcon(vehicle?.type);
+  // 00745: every vehicle, the chosen one first (the server's order); the removed ones are folded.
+  const currentVehicles = vehicleCards?.filter((c) => !c.removed_at) ?? [];
+  const removedVehicles = vehicleCards?.filter((c) => !!c.removed_at) ?? [];
+  // Until 00745 is applied, or when the vehicles could not be read: the single card, as before.
+  const showLegacyVehicle = vehicles?.status !== 'ready';
 
   return (
     <div className="pb-16">
@@ -544,83 +586,53 @@ function AdminDriverDetailPage() {
             </div>
           </div>
 
-          {/* Actions menu */}
+          {/* Header actions (TG-140): "Aprobar" is a primary button you can see, with the reason
+              it is disabled written next to it; money stays visible; what rejects, suspends or
+              deletes the account lives in its own menu. */}
           {(canReview || canMoney || canDeletePending) && (
-            <div className="relative" ref={actionsMenuRef}>
-              <button
-                onClick={() => setActionsMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-line bg-surface-elevated text-sm font-medium text-ink hover:bg-surface-sunken transition-colors"
-              >
-                {t('drivers.actions', { defaultValue: 'Acciones' })}
-                <MoreVertical size={14} />
-              </button>
-              {actionsMenuOpen && (
-                <div className="absolute left-0 sm:left-auto sm:right-0 mt-1 w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-surface-elevated shadow-lg overflow-hidden z-20">
-                  {canReview && (status === 'under_review' || status === 'pending_verification' || status === 'rejected' || status === 'suspended') && (
-                    <button
-                      onClick={reinstating ? () => { setReapproveOpen(true); setActionsMenuOpen(false); } : handleApprove}
-                      disabled={actionLoading || (!reinstating && !allDocsVerified)}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-green-700 hover:bg-green-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left"
-                      title={!reinstating && !allDocsVerified ? `Debe verificar los documentos requeridos (${requiredVerifiedCount}/${REQUIRED_DOC_TYPES.length})` : ''}
-                    >
-                      <CheckCircle2 size={14} />
-                      {t(reinstating ? 'drivers.action_reapprove' : 'drivers.action_approve')}
-                      {!reinstating && !allDocsVerified && <span className="ml-auto text-xs text-ink-subtle">{requiredVerifiedCount}/{REQUIRED_DOC_TYPES.length}</span>}
-                    </button>
-                  )}
-                  {canReview && (status === 'under_review' || status === 'pending_verification') && (
-                    <button
-                      onClick={() => { setShowReasonModal('reject'); setActionsMenuOpen(false); }}
-                      disabled={actionLoading}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-40 transition-colors text-left"
-                    >
-                      <XCircle size={14} />
-                      {t('drivers.action_reject', { defaultValue: 'Rechazar conductor' })}
-                    </button>
-                  )}
-                  {canReview && status === 'approved' && (
-                    <button
-                      onClick={() => { setShowReasonModal('suspend'); setActionsMenuOpen(false); }}
-                      disabled={actionLoading}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-orange-700 hover:bg-orange-50 disabled:opacity-40 transition-colors text-left"
-                    >
-                      <AlertTriangle size={14} />
-                      {t('drivers.action_suspend', { defaultValue: 'Suspender conductor' })}
-                    </button>
-                  )}
-
-                  {/* Wallet ops — money.act only */}
-                  {canMoney && (
-                    <>
-                      <div className="border-t border-line my-1" />
-                      <button
-                        onClick={() => { setWalletModalOpen(true); setActionsMenuOpen(false); }}
-                        disabled={actionLoading}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-primary-700 hover:bg-primary-50 disabled:opacity-40 transition-colors text-left"
-                      >
-                        <span className="text-base leading-none">±</span>
-                        {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
-                      </button>
-                    </>
-                  )}
-
-                  {/* Delete pending/empty account — frees the phone for re-registration.
-                      The EF re-checks a strict safety gate (refuses if balance/rides). */}
-                  {canDeletePending && (
-                    <>
-                      <div className="border-t border-line my-1" />
-                      <button
-                        onClick={() => { setDeleteAccountModalOpen(true); setActionsMenuOpen(false); }}
-                        disabled={actionLoading}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-40 transition-colors text-left"
-                      >
-                        <XCircle size={14} />
-                        {t('users.delete_account_btn', { defaultValue: 'Eliminar cuenta' })}
-                      </button>
-                    </>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {canReview && approvable && (
+                <div className="flex flex-col items-end gap-1">
+                  <button
+                    onClick={reinstating ? () => setReapproveOpen(true) : handleApprove}
+                    disabled={actionLoading || (!reinstating && !allDocsVerified)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-green-700 px-4 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+                  >
+                    <CheckCircle2 size={14} />
+                    {t(reinstating ? 'drivers.action_reapprove' : 'drivers.action_approve')}
+                  </button>
+                  {!reinstating && !allDocsVerified && (
+                    <span className="text-xs text-ink-muted">
+                      {t('drivers.approve_missing_docs', { done: requiredVerifiedCount, total: REQUIRED_DOC_TYPES.length })}
+                    </span>
                   )}
                 </div>
               )}
+              {canMoney && (
+                <button
+                  onClick={() => setWalletModalOpen(true)}
+                  disabled={actionLoading}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface-elevated px-3 text-sm font-medium text-ink hover:bg-surface-sunken disabled:opacity-40 transition-colors"
+                >
+                  <span className="text-base leading-none">±</span>
+                  {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
+                </button>
+              )}
+              <ActionsMenu
+                label={t('common.more_actions')}
+                items={[
+                  ...(canReview && (status === 'under_review' || status === 'pending_verification')
+                    ? [{ key: 'reject', label: t('drivers.action_reject', { defaultValue: 'Rechazar conductor' }), icon: <XCircle size={14} />, tone: 'danger' as const, disabled: actionLoading, onSelect: () => setShowReasonModal('reject') }]
+                    : []),
+                  ...(canReview && status === 'approved'
+                    ? [{ key: 'suspend', label: t('drivers.action_suspend', { defaultValue: 'Suspender conductor' }), icon: <AlertTriangle size={14} />, tone: 'warning' as const, disabled: actionLoading, onSelect: () => setShowReasonModal('suspend') }]
+                    : []),
+                  // Frees the phone for re-registration. The EF re-checks a strict safety gate (refuses if balance/rides).
+                  ...(canDeletePending
+                    ? [{ key: 'delete', label: t('users.delete_account_btn', { defaultValue: 'Eliminar cuenta' }), icon: <XCircle size={14} />, tone: 'danger' as const, disabled: actionLoading, onSelect: () => setDeleteAccountModalOpen(true) }]
+                    : []),
+                ]}
+              />
             </div>
           )}
         </div>
@@ -889,6 +901,76 @@ function AdminDriverDetailPage() {
             </div>
           </section>
 
+          {/* Vehicles (00745): each one with its status, its documents and its review */}
+          {vehicles && vehicles.status !== 'unavailable' && (
+            <section className="bg-surface-elevated rounded-xl border border-line p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider">
+                  {t('vehicle_review.section_title')}
+                </h2>
+                {vehicles.status === 'ready' && (
+                  <span className="text-xs text-ink-muted tabular-nums">
+                    {t('vehicle_review.section_count', { n: currentVehicles.length })}
+                  </span>
+                )}
+              </div>
+              {vehicles.status === 'error' ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/10 px-3 py-2">
+                  <p className="text-xs text-amber-800 dark:text-amber-400">{t('vehicle_review.section_error')}</p>
+                  <button
+                    type="button"
+                    onClick={() => void handleVehicleChanged()}
+                    className="rounded-md border border-line px-2.5 py-1 text-xs font-medium text-ink hover:bg-surface-sunken transition-colors"
+                  >
+                    {t('vehicle_review.retry')}
+                  </button>
+                </div>
+              ) : currentVehicles.length === 0 && removedVehicles.length === 0 ? (
+                <p className="text-sm text-ink-subtle">{t('vehicle_review.section_none')}</p>
+              ) : (
+                <div className="space-y-3">
+                  {currentVehicles.map((card) => (
+                    <VehicleReviewCard
+                      key={card.id}
+                      card={card}
+                      urls={vehicleDocUrls}
+                      canReview={canReview}
+                      showDriver={false}
+                      onChanged={handleVehicleChanged}
+                    />
+                  ))}
+                  {removedVehicles.length > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowRemovedVehicles((v) => !v)}
+                        aria-expanded={showRemovedVehicles}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink transition-colors"
+                      >
+                        <ChevronDown size={14} className={`transition-transform ${showRemovedVehicles ? 'rotate-180' : ''}`} />
+                        {t('vehicle_review.section_removed', { n: removedVehicles.length })}
+                      </button>
+                      {showRemovedVehicles && (
+                        <div className="mt-3 space-y-3">
+                          {removedVehicles.map((card) => (
+                            <VehicleReviewCard
+                              key={card.id}
+                              card={card}
+                              urls={vehicleDocUrls}
+                              canReview={canReview}
+                              showDriver={false}
+                              onChanged={handleVehicleChanged}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Contract (T&C acceptance — 00405) */}
           <section className="bg-surface-elevated rounded-xl border border-line p-5">
             <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">
@@ -1095,8 +1177,8 @@ function AdminDriverDetailPage() {
             )}
           </section>
 
-          {/* Vehicle */}
-          {vehicle && (
+          {/* Vehicle: the one he works with, while the "Vehículos" section is not available (00745) */}
+          {showLegacyVehicle && vehicle && (
             <section className="bg-surface-elevated rounded-xl border border-line p-5">
               <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">
                 {t('drivers.vehicle_section', { defaultValue: 'Vehículo' })}

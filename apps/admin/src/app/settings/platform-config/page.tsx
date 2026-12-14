@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
-import { notificationService } from '@tricigo/api';
+import { notificationService, PushBatchError } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { parseFareRaiseSteps, parseSupportPhones, SUPPORT_PHONES_CONFIG_KEY } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
@@ -197,6 +197,8 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },
   support_offer_ttl_s: { type: 'number', helpKey: 'platform_config.support_offer_ttl_s_help' },
   support_proposal_ttl_s: { type: 'number', helpKey: 'platform_config.support_proposal_ttl_s_help' },
+  netopia_close_enabled: { type: 'select', helpKey: 'platform_config.netopia_close_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  netopia_retry_unprocessed: { type: 'select', helpKey: 'platform_config.netopia_retry_unprocessed_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   fare_raise_enabled: { type: 'select', helpKey: 'platform_config.fare_raise_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   fare_raise_after_s: { type: 'number', helpKey: 'platform_config.fare_raise_after_s_help' },
   fare_raise_steps_pct: { type: 'text', helpKey: 'platform_config.fare_raise_steps_pct_help' },
@@ -320,10 +322,12 @@ export default function PlatformConfigPage() {
         count: res.sent,
         defaultValue: `Invitación enviada a ${res.sent} conductor(es).`,
       }));
-    } catch {
-      showToast('error', t('platform_config.whatsapp_invite_error', {
-        defaultValue: 'No se pudo enviar la invitación.',
-      }));
+    } catch (err) {
+      showToast('error', err instanceof PushBatchError
+        ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+        : t('platform_config.whatsapp_invite_error', {
+          defaultValue: 'No se pudo enviar la invitación.',
+        }));
     } finally {
       setInvitingDrivers(false);
     }

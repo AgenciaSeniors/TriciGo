@@ -19,6 +19,7 @@ import { validate, rechargeSchema, sendGiftSchema, giftCodeSchema, contactPhoneS
 import { logger } from '@tricigo/utils';
 import { NotFoundError, NetworkError, isPostgrestTransportError } from '../errors';
 import { readCorporateBalance } from './_corporate-balance';
+import type { WalletRide } from '@tricigo/utils/walletRideLinks';
 
 /** getTransactions fell back to the direct read once already (logged once per process). */
 let warnedTxnsFallback = false;
@@ -146,6 +147,16 @@ export const walletService = {
       .range(from, to);
     if (error) throw error;
     return data as LedgerTransaction[];
+  },
+
+  /** Rides the signed-in reader can open from a wallet movement. */
+  async getTransactionRides(rideIds: string[]): Promise<WalletRide[]> {
+    const { data, error } = await getSupabaseClient()
+      .from('rides')
+      .select('id, final_fare_cup, payment_method')
+      .in('id', rideIds);
+    if (error) throw error;
+    return (data ?? []) as WalletRide[];
   },
 
   /**

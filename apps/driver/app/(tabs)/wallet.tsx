@@ -256,13 +256,16 @@ export default function WalletScreen() {
       );
       const cacheDir = FileSystem.cacheDirectory;
       if (!cacheDir) {
-        Alert.alert('Error', 'No se puede acceder al almacenamiento');
+        Alert.alert(
+          t('common.error', { defaultValue: 'Error' }),
+          t('common.storage_unavailable', { defaultValue: 'No se puede acceder al almacenamiento' }),
+        );
         return;
       }
       const today = new Date().toISOString().slice(0, 10);
       const fileUri = `${cacheDir}tricigo-wallet-${today}.csv`;
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Exportar wallet' });
+      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: t('wallet.export_dialog_title', { defaultValue: 'Exportar movimientos' }) });
     } catch (err) {
       console.error('Error exporting wallet CSV:', err);
       Alert.alert(
@@ -712,8 +715,8 @@ export default function WalletScreen() {
               {/* ── Stats row ──────────────────────────────────────── */}
               <Animated.View style={[sectionStyle(2), { flexDirection: 'row', gap: 12, marginBottom: 24 }]}>
                 {[
-                  { label: t('wallet.total_earned', { defaultValue: 'Total ganado' }), value: totalEarned, icon: 'trending-up' as const, tint: '#22C55E' },
-                  { label: t('wallet.total_spent', { defaultValue: 'Total gastado' }), value: totalSpent, icon: 'trending-down' as const, tint: '#EF4444' },
+                  { label: t('wallet.total_earned', { defaultValue: 'Entró' }), value: totalEarned, icon: 'trending-up' as const, tint: '#22C55E' },
+                  { label: t('wallet.total_spent', { defaultValue: 'Salió' }), value: totalSpent, icon: 'trending-down' as const, tint: '#EF4444' },
                 ].map((stat) => (
                   <View
                     key={stat.label}

@@ -81,7 +81,7 @@ export function TripBadgesRow({ isCargo, isCorporate, isMotoDeportiva = false }:
       {isCargo && (
         <Badge
           icon="cube"
-          label="CARGO"
+          label={t('trip.cargo_badge', { defaultValue: 'CARGO' })}
           bgColor={midnightEmber.accent[500]}
           fgColor={midnightEmber.map.text.onAccent}
         />

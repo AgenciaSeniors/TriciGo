@@ -254,6 +254,19 @@ describe('presenceService, rider side', () => {
     await authorize();
     expect(created()[0]!.subscribe).toHaveBeenCalledTimes(1);
   });
+
+  // TG-107: the searching screen hides "Pide ayuda" while a driver has the offer open. A channel
+  // that dropped keeps its last presence state, so it would hide the button with nobody looking.
+  it.each(['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'])('forgets who was looking when the channel reports %s', async (status) => {
+    const onSync = vi.fn();
+    presenceService.subscribeToSearchingDrivers('r1', onSync, vi.fn());
+    await authorize();
+    const report = created()[0]!.subscribe.mock.calls[0]![0] as (status: string, err?: Error) => void;
+    report('SUBSCRIBED');
+    expect(onSync).not.toHaveBeenCalled();
+    report(status);
+    expect(onSync).toHaveBeenCalledExactlyOnceWith([]);
+  });
 });
 
 describe('presenceService, the accept broadcast', () => {

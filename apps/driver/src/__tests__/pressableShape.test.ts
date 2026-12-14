@@ -7,7 +7,9 @@ import { expect, it } from 'vitest';
 // had happened on Android in some places (CLAUDE.md, "Una función-estilo de Pressable"). react-native-web
 // applies it, so a rendered test cannot see the difference: this reads what each button is given.
 
-const source = (file: string) => readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), 'utf8');
+// A Windows checkout has the files in CRLF; the markers and the end of a tag are written with \n.
+const source = (file: string) =>
+  readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 /** The opening tag, with all its props, of the button that has `marker` in it or inside it. */
 function buttonTag(file: string, marker: string): string {

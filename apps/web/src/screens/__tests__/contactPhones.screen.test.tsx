@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
-import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -62,8 +62,10 @@ describe('web: phones from abroad', () => {
   });
 
   it('gift by phone', async () => {
+    // Exercise phone validation with enough balance to open the gift flow (TG-111).
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ balance: 1500, held_balance: 0 }]));
     await renderScreen(WalletGiftPage);
-    await press(getButton(tr('gift.by_phone')));
+    await press(await waitFor(() => getButton(tr('gift.by_phone'))));
     await typeInto(getField('+53XXXXXXXX'), '612345678');
     await press(getButton(tr('gift.search')));
     expect(screenText()).toContain(tr(INVALID));

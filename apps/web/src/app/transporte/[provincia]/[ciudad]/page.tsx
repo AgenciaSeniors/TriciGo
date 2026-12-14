@@ -38,6 +38,9 @@ function blogLinksFor(provinceValue: string): { slug: string; label: string }[] 
 
 // Hourly, like the list of published posts it reads (lib/blog-server.ts).
 export const revalidate = 3600;
+// The list is complete: Next answers any other address with the whole 404 page.
+// notFound() alone would send its HTML empty (src/middleware.ts).
+export const dynamicParams = false;
 
 export function generateStaticParams() {
   return getAllCityParams();

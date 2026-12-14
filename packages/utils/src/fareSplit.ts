@@ -1,3 +1,5 @@
+import type { Ride, RideSplit } from '@tricigo/types';
+
 /**
  * Fare split shares, as the server computes them.
  *
@@ -119,7 +121,7 @@ export function completedSplitBreakdown(
   ride?: { payment_method?: string | null; cash_amount_cup?: number | null } | null,
 ): CompletedSplitBreakdown {
   const fare = Math.max(0, Math.round(fareTrc));
-  const accepted = splits.filter((s) => s.accepted_at != null || s.payment_status === 'paid');
+  const accepted = splits.filter(isSplitInvitee);
   const participants = accepted.map((s): CompletedSplitParticipant => {
     const expectedTrc = splitAmountTrc(fare, s.share_pct);
     if (s.payment_status !== 'paid' || s.amount_trc == null) {
@@ -142,4 +144,42 @@ export function completedSplitBreakdown(
   const walletTrc = share - cashTrc + tip;
   const status = cashTrc === 0 ? 'paid' : walletTrc === 0 ? 'cash' : 'partly_cash';
   return { requesterTrc: share + tip, requester: { walletTrc, cashTrc, status }, participants };
+}
+
+/** An invitation counts once the person accepted it or the server charged it. */
+function isSplitInvitee(split: { accepted_at?: string | null; payment_status?: string | null }): boolean {
+  return split.accepted_at != null || split.payment_status === 'paid';
+}
+
+/**
+ * What the requester paid from the wallet and in cash, never an invitee's cash (TG-111).
+ * With no invitee left the ride's own figures are all the requester's. Null while it is not
+ * known: the splits have not loaded, or an invitee has not settled yet.
+ */
+export function requesterOwnPayment(
+  ride: Ride,
+  splits: readonly RideSplit[] | null,
+): { walletCup: number; cashCup: number } | null {
+  const own = {
+    walletCup: Math.max(0, Math.round(ride.wallet_amount_cup ?? 0)),
+    cashCup: Math.max(0, Math.round(ride.cash_amount_cup ?? 0)),
+  };
+  if (!ride.is_split) return own;
+  if (splits == null) return null;
+  if (!splits.some(isSplitInvitee)) return own;
+  const settled = settledSplitFare(ride, splits);
+  return settled ? { walletCup: settled.requester.walletTrc, cashCup: settled.requester.cashTrc } : null;
+}
+
+/** A settled split can replace the ride total with the requester's own share. */
+export function settledSplitFare(ride: Ride, splits: readonly RideSplit[]) {
+  if (!ride.is_split || (ride.status !== 'completed' && ride.status !== 'disputed')) return null;
+  if (ride.payment_method !== 'tricicoin' && ride.payment_method !== 'mixed') return null;
+  if (ride.final_fare_cup == null) return null;
+  const fare = ride.final_fare_trc ?? ride.final_fare_cup;
+
+  const breakdown = completedSplitBreakdown(fare, ride.tip_amount ?? 0, splits, ride);
+  return breakdown.participants.length > 0 && breakdown.participants.every((p) => p.status !== 'accepted')
+    ? breakdown
+    : null;
 }

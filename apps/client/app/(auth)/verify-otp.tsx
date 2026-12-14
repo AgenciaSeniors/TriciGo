@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, ScrollView } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
+import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { authService, deviceService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
@@ -15,7 +17,6 @@ import {
   isValidOTP,
   otpCountdownLeft,
   otpResendSeconds,
-  otpWait,
   parseOtpResendWait,
   startOtpCountdown,
   tickOtpCountdown,
@@ -25,6 +26,7 @@ import { colors, darkColors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { getDeviceInfo } from '@/lib/device';
+import { otpWaitText } from '@/lib/otpWaitText';
 
 export default function VerifyOTPScreen() {
   const { t } = useTranslation('common');
@@ -36,6 +38,13 @@ export default function VerifyOTPScreen() {
   const isDark = resolvedScheme === 'dark';
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
+  const navigation = useNavigation();
+  // Block back actions during verification, but let auth guards finish sign-in.
+  usePreventRemove(loading, ({ data }) => {
+    if (!['GO_BACK', 'POP', 'POP_TO_TOP'].includes(data.action.type)) {
+      navigation.dispatch(data.action);
+    }
+  });
   const [error, setError] = useState('');
   // The resend button counts down to a deadline, not by ticks (JS timers stop in the
   // background, and after a 429 the wait can be hours). It starts with the `wait` param,
@@ -150,14 +159,8 @@ export default function VerifyOTPScreen() {
       if (isRateLimitError(err)) {
         // The exact wait goes in the error line: a toast shows one line, and "unos minutos"
         // read wrong next to a countdown that can be hours after the day cap.
-        const sec = otpResendSeconds(err.retryAfterSec);
-        holdResend(sec);
-        const wait = otpWait(sec);
-        setError(
-          t(wait.unit === 'hours' ? 'auth.otp_rate_limited_wait_hours' : 'auth.otp_rate_limited_wait_minutes', {
-            count: wait.count,
-          }),
-        );
+        holdResend(otpResendSeconds(err.retryAfterSec));
+        setError(otpWaitText(t, err));
         Toast.show({
           type: 'error',
           text1: t('auth.otp_rate_limited_title', { defaultValue: 'Demasiados códigos' }),
@@ -204,85 +207,91 @@ export default function VerifyOTPScreen() {
         style={{ height: 4 }}
       />
 
-      <View className="flex-1 justify-center px-6">
-        {/* Back button */}
-        <Pressable
-          onPress={() => router.back()}
-          className="flex-row items-center mb-6"
-          hitSlop={16}
-        >
-          <Ionicons name="arrow-back" size={20} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
-          <Text variant="bodySmall" color="secondary" className="ml-1">
-            {t('auth.back_to_login', { defaultValue: 'Volver' })}
-          </Text>
-        </Pressable>
+      <KeyboardAwareView>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 16 }}>
+          <View className="px-6">
+            {/* Back button */}
+            <Pressable
+              onPress={() => router.back()}
+              disabled={loading}
+              accessibilityState={{ disabled: loading }}
+              className="flex-row items-center mb-3"
+              hitSlop={16}
+            >
+              <Ionicons name="arrow-back" size={20} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
+              <Text variant="bodySmall" color="secondary" className="ml-1">
+                {t('auth.back_to_login', { defaultValue: 'Volver' })}
+              </Text>
+            </Pressable>
 
-        {/* Shield icon */}
-        <View
-          className="w-20 h-20 rounded-full items-center justify-center mb-6"
-          style={{
-            backgroundColor: isDark ? 'rgba(255, 77, 0, 0.15)' : 'rgba(255, 77, 0, 0.08)',
-          }}
-        >
-          <Ionicons name="shield-checkmark-outline" size={40} color={colors.brand.orange} />
-        </View>
+            {/* Shield icon */}
+            <View
+              className="w-12 h-12 rounded-full items-center justify-center mb-3"
+              style={{
+                backgroundColor: isDark ? 'rgba(255, 77, 0, 0.15)' : 'rgba(255, 77, 0, 0.08)',
+              }}
+            >
+              <Ionicons name="shield-checkmark-outline" size={26} color={colors.brand.orange} />
+            </View>
 
-        <Text variant="h3" className="mb-2">
-          {t('auth.otp_title')}
-        </Text>
-        <Text variant="body" color="secondary" className="mb-2">
-          {openedAfterRateLimit
-            ? t('auth.otp_subtitle_existing_code', { phone })
-            : t('auth.otp_subtitle', { phone })}
-        </Text>
+            <Text variant="h3" className="mb-2">
+              {t('auth.otp_title')}
+            </Text>
+            <Text variant="body" color="secondary" className="mb-2">
+              {openedAfterRateLimit
+                ? t('auth.otp_subtitle_existing_code', { phone })
+                : t('auth.otp_subtitle', { phone })}
+            </Text>
 
-        {/* Phone number display */}
-        <View className="bg-neutral-50 dark:bg-neutral-800 rounded-xl px-4 py-2.5 flex-row items-center mb-8 self-start">
-          <Ionicons name="call-outline" size={16} color={colors.brand.orange} />
-          <Text variant="body" className="ml-2 font-semibold">{phone}</Text>
-        </View>
+            {/* Phone number display */}
+            <View className="bg-neutral-50 dark:bg-neutral-800 rounded-xl px-4 py-2.5 flex-row items-center mb-4 self-start">
+              <Ionicons name="call-outline" size={16} color={colors.brand.orange} />
+              <Text variant="body" className="ml-2 font-semibold">{phone}</Text>
+            </View>
 
-        <Input
-          label={t('auth.otp_placeholder')}
-          placeholder="000000"
-          keyboardType="number-pad"
-          maxLength={6}
-          value={code}
-          onChangeText={(v) => {
-            // UX: clear any stale error the moment the user starts
-            // retyping — seeing "Código inválido" while typing the
-            // corrected value felt punitive. Pattern from driver R5.
-            if (error) setError('');
-            setCode(v);
-          }}
-          leftIcon={<Ionicons name="keypad-outline" size={20} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />}
-          autoFocus
-        />
+            <Input
+              label={t('auth.otp_placeholder')}
+              placeholder="000000"
+              keyboardType="number-pad"
+              maxLength={6}
+              value={code}
+              onChangeText={(v) => {
+                // UX: clear any stale error the moment the user starts
+                // retyping — seeing "Código inválido" while typing the
+                // corrected value felt punitive. Pattern from driver R5.
+                if (error) setError('');
+                setCode(v);
+              }}
+              leftIcon={<Ionicons name="keypad-outline" size={20} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />}
+              autoFocus
+            />
 
-        {error ? (
-          <Text variant="bodySmall" color="error" className="mb-2">
-            {error}
-          </Text>
-        ) : null}
+            {error ? (
+              <Text variant="bodySmall" color="error" className="mb-2">
+                {error}
+              </Text>
+            ) : null}
 
-        <Button
-          title={t('auth.verify')}
-          onPress={handleVerify}
-          loading={loading}
-          disabled={code.length !== 6 || loading}
-          fullWidth
-          size="lg"
-        />
+            <Button
+              title={t('auth.verify')}
+              onPress={handleVerify}
+              loading={loading}
+              disabled={code.length !== 6 || loading}
+              fullWidth
+              size="lg"
+            />
 
-        <Button
-          title={counting ? `${t('auth.resend_code')} (${formatOtpCountdown(resendTimer)})` : t('auth.resend_code')}
-          variant="ghost"
-          onPress={handleResend}
-          disabled={counting || loading}
-          className="mt-4"
-          fullWidth
-        />
-      </View>
+            <Button
+              title={counting ? `${t('auth.resend_code')} (${formatOtpCountdown(resendTimer)})` : t('auth.resend_code')}
+              variant="ghost"
+              onPress={handleResend}
+              disabled={counting || loading}
+              className="mt-4"
+              fullWidth
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAwareView>
     </Screen>
   );
 }

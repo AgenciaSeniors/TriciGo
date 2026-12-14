@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isValidContactPhone, normalizeContactPhone } from '../contactPhone';
+import { hasOwnCountryCode, isValidContactPhone, normalizeContactPhone, withoutCubanCode } from '../contactPhone';
 
 describe('contact phone', () => {
   it.each([
@@ -28,8 +28,30 @@ describe('contact phone', () => {
     ['+1234567890123456', 'more than 15 digits'],
     ['+34abc345678', 'letters'],
     ['+51234567', 'the database would store it as a Cuban mobile'],
+    ['+500 51234', 'Falkland Islands, 8 digits: the same'],
+    ['+53 +34612345678', 'the +53 of the field was left in front'],
   ])('refuses %s (%s)', (raw) => {
     expect(isValidContactPhone(raw)).toBe(false);
     expect(normalizeContactPhone(raw)).toBe(raw.trim());
+  });
+});
+
+describe('a field with "+53" next to it', () => {
+  it.each([
+    ['+53 5123 4567', '5123 4567'],
+    [' +5351234567', '51234567'],
+    ['+53', ''],
+    ['+34 612', '+34 612'],
+    ['+5', '+5'],
+    ['53512345', '53512345'],
+  ])('%j is kept as %j', (typed, kept) => {
+    expect(withoutCubanCode(typed)).toBe(kept);
+  });
+
+  it('only a number that starts with + brings its own country code', () => {
+    expect(hasOwnCountryCode('+')).toBe(true);
+    expect(hasOwnCountryCode(' +34 612')).toBe(true);
+    expect(hasOwnCountryCode('')).toBe(false);
+    expect(hasOwnCountryCode('5123 4567')).toBe(false);
   });
 });

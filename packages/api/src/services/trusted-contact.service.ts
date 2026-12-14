@@ -136,8 +136,10 @@ export const trustedContactService = {
    */
   async broadcastEmergency(params: {
     rideId?: string;
-    latitude: number;
-    longitude: number;
+    /** Null when the app has no position: the SOS still goes out, and the SMS says the
+     *  position is not known. Never 0,0 (see usablePosition). */
+    latitude: number | null;
+    longitude: number | null;
     driverName?: string | null;
     vehiclePlate?: string | null;
     riderName?: string | null;

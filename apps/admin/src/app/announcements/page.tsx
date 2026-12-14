@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Megaphone, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { announcementService, notificationService } from '@tricigo/api';
+import { announcementService, notificationService, PushBatchError } from '@tricigo/api';
 import type { HomeAnnouncement } from '@tricigo/api';
 import { ANNOUNCEMENT_CTA_TARGETS, getErrorMessage, isValidAnnouncementCta } from '@tricigo/utils';
 import { havanaLocalToUtcIso, utcIsoToHavanaLocal } from '@tricigo/utils/date';
@@ -231,9 +231,11 @@ export default function AnnouncementsAdminPage() {
     } catch (err) {
       showToast(
         'error',
-        err instanceof Error
-          ? err.message
-          : t('announcements.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
+        err instanceof PushBatchError
+          ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+          : err instanceof Error
+            ? err.message
+            : t('announcements.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
       );
     }
   };

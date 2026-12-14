@@ -6,6 +6,7 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { useColorScheme } from 'nativewind';
+import { colors } from '@tricigo/theme';
 
 export interface InputProps extends TextInputProps {
   label?: string;
@@ -39,7 +40,8 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
     const textColor = isDark ? 'text-white' : 'text-neutral-900';
     const labelColor = isDark ? 'text-neutral-300' : 'text-neutral-700';
     const hintColor = isDark ? 'text-neutral-400' : 'text-neutral-500';
-    const placeholderColor = isDark ? '#737373' : '#A3A3A3';
+    // Light: 5.7:1 on the white field (#A3A3A3 was 2.5:1, TG-100). Dark: TG-101.
+    const placeholderColor = isDark ? '#737373' : colors.text.tertiary;
 
     return (
       <View className={`mb-4 ${className ?? ''}`}>

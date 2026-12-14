@@ -15,7 +15,7 @@ import { act, createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen } from '@tricigo/screen-test/dom';
 
-type Camera = { bounds?: { ne: number[]; sw: number[]; paddingTop: number }; centerCoordinate?: number[] };
+type Camera = { bounds?: { ne: number[]; sw: number[]; paddingTop: number; paddingBottom: number }; centerCoordinate?: number[] };
 const mapbox = vi.hoisted(() => ({
   cameras: [] as Record<string, unknown>[],
   touch: undefined as undefined | (() => void),
@@ -24,7 +24,14 @@ const mapbox = vi.hoisted(() => ({
 
 vi.mock('@/lib/mapbox', async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
+  const React = await import('react');
   const Nothing = () => null;
+  // Android draws a PointAnnotation's children into a bitmap once and keeps it until the size changes
+  // (RNMBXPointAnnotation.kt): a stop marker keeps what it showed when it first mounted.
+  const StopPin = ({ id, coordinate, children }: { id: string; coordinate: number[]; children?: ReactNode }) => {
+    const [bitmap] = React.useState(() => children);
+    return createElement('div', { 'data-stop-pin': id, 'data-coordinate': coordinate.join(',') }, bitmap);
+  };
   const parts: Record<string, unknown> = {
     MapView: ({ children, onTouchStart }: { children?: ReactNode; onTouchStart?: () => void }) => {
       mapbox.touch = onTouchStart;
@@ -34,9 +41,9 @@ vi.mock('@/lib/mapbox', async (importOriginal) => {
       mapbox.cameras.push(props);
       return null;
     },
-    PointAnnotation: ({ id, onDragEnd }: { id: string; onDragEnd?: (payload: unknown) => void }) => {
-      if (onDragEnd) mapbox.drag[id] = onDragEnd;
-      return null;
+    PointAnnotation: (props: { id: string; coordinate: number[]; children?: ReactNode; onDragEnd?: (payload: unknown) => void }) => {
+      if (props.onDragEnd) mapbox.drag[props.id] = props.onDragEnd;
+      return props.id.startsWith('waypoint-') ? createElement(StopPin, props) : null;
     },
     StyleURL: {},
   };
@@ -49,6 +56,8 @@ import { RideMapView } from '@/components/RideMapView';
 const CAPITOLIO = { latitude: 23.1352, longitude: -82.3597 };
 const HOTEL_NACIONAL = { latitude: 23.1428, longitude: -82.3829 };
 const COPPELIA = { latitude: 23.139, longitude: -82.3826 };
+// North of the whole trip, so a frame that holds it has it as its top edge.
+const MALECON = { latitude: 23.1465, longitude: -82.365 };
 const route = (...extra: Array<{ latitude: number; longitude: number }>) => [CAPITOLIO, ...extra, HOTEL_NACIONAL];
 
 const camera = () => mapbox.cameras.at(-1) as Camera;
@@ -109,6 +118,34 @@ describe('what the camera frames', () => {
     expect(camera().bounds?.sw[0]).toBe(COPPELIA.longitude);
   });
 
+  // TG-106: a stop is part of the trip. Adding or removing one frames the trip again.
+  it('a stop added to the trip is framed, and the trip again once it is removed', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    const before = camera().bounds;
+    expect(before?.ne[1]).toBe(HOTEL_NACIONAL.latitude);
+    await setProps({ waypointLocations: [MALECON] });
+    expect(camera().bounds?.ne[1]).toBe(MALECON.latitude);
+    await setProps({ waypointLocations: [] });
+    expect(camera().bounds).toEqual(before);
+  });
+
+  it('a new route, or a new list with the same stops, does not move the camera (BUG-286)', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, waypointLocations: [MALECON] });
+    const before = camera().bounds;
+    expect(before?.ne[1]).toBe(MALECON.latitude);
+    await setProps({ waypointLocations: [{ ...MALECON }], routeCoordinates: route(MALECON, { latitude: 23.2, longitude: -82.4 }) });
+    expect(camera().bounds).toEqual(before);
+  });
+
+  it('a stop added after the follow ended does not send the camera to the whole trip', async () => {
+    const trip = { pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, driverLocation: COPPELIA, rideStatus: 'in_progress' };
+    await renderMap(trip);
+    expect(camera().centerCoordinate).toBeTruthy();
+    await setProps({ driverLocation: null, rideStatus: 'arrived_at_destination' });
+    await setProps({ driverLocation: null, rideStatus: 'arrived_at_destination', waypointLocations: [MALECON] });
+    expect(camera().bounds).toBeUndefined();
+  });
+
   it('during the trip the camera follows the driver, and a finger on the map does not send it to the whole trip', async () => {
     await renderMap({
       pickupLocation: CAPITOLIO,
@@ -160,8 +197,68 @@ describe('what the camera frames', () => {
       expect(onDropoffDragEnd).toHaveBeenCalledWith(COPPELIA.longitude, COPPELIA.latitude);
       await setProps({ dropoffLocation: COPPELIA });
       expect(camera().bounds).toBeUndefined();
+      // TG-106: a stop added afterwards is framed, with the pin where the finger left it.
+      await setProps({ dropoffLocation: COPPELIA, waypointLocations: [MALECON] });
+      expect(camera().bounds?.ne[1]).toBe(MALECON.latitude);
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// TG-106: on the booking screen the address card and the sheet cover the map. The trip is fitted into the
+// band between them (bookingMapPadding), not 60 pt from the edges with half of it under the sheet.
+describe('the band the booking leaves free', () => {
+  it('without a padding the camera keeps 60 pt on every side, as before', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    expect(camera().bounds).toMatchObject({ paddingTop: 60, paddingBottom: 60 });
+  });
+
+  it('fits the trip into the band it is given', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, fitPadding: { top: 191, bottom: 406 } });
+    expect(camera().bounds).toMatchObject({ paddingTop: 191, paddingBottom: 406 });
+  });
+
+  it('a new band moves the camera, a change under 8 pt does not', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    await setProps({ fitPadding: { top: 191, bottom: 406 } });
+    expect(camera().bounds).toMatchObject({ paddingTop: 191, paddingBottom: 406 });
+    await setProps({ fitPadding: { top: 194, bottom: 400 } });
+    expect(camera().bounds).toMatchObject({ paddingTop: 191, paddingBottom: 406 });
+    await setProps({ fitPadding: { top: 191, bottom: 469 } });
+    expect(camera().bounds).toMatchObject({ paddingTop: 191, paddingBottom: 469 });
+  });
+
+  it('"hold" keeps the last framing while there is no room (the keyboard is open)', async () => {
+    await renderMap({ pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, fitPadding: { top: 191, bottom: 406 } });
+    const before = camera().bounds;
+    await setProps({ fitPadding: 'hold' });
+    expect(camera().bounds).toEqual(before);
+    await setProps({ fitPadding: { top: 191, bottom: 406 } });
+    expect(camera().bounds).toEqual(before);
+  });
+});
+
+describe('the stop markers', () => {
+  const pins = () => Array.from(document.querySelectorAll('[data-stop-pin]')).map((pin) => ({
+    coordinate: pin.getAttribute('data-coordinate'),
+    label: pin.textContent,
+  }));
+
+  it('once the first of two stops is left behind, the marker that stays shows 2 (TG-87)', async () => {
+    await renderMap({
+      pickupLocation: CAPITOLIO,
+      dropoffLocation: HOTEL_NACIONAL,
+      waypointLocations: [MALECON, COPPELIA],
+      waypointNumbers: [1, 2],
+    });
+    expect(pins()).toEqual([
+      { coordinate: `${MALECON.longitude},${MALECON.latitude}`, label: '1' },
+      { coordinate: `${COPPELIA.longitude},${COPPELIA.latitude}`, label: '2' },
+    ]);
+
+    await setProps({ waypointLocations: [COPPELIA], waypointNumbers: [2] });
+
+    expect(pins()).toEqual([{ coordinate: `${COPPELIA.longitude},${COPPELIA.latitude}`, label: '2' }]);
   });
 });

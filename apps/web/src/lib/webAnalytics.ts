@@ -7,8 +7,8 @@
 // analytics in the banner, never before, so without consent no PostHog code
 // runs and nothing of PostHog is stored in the browser.
 //
-// What it records: page views (the URL with the secrets of share and login
-// links removed, see before_send), clicks on the store links, the events the
+// What it records: page views (the page as its route and the campaign, see
+// before_send and lib/analyticsPrivacy.ts), clicks on the store links, the events the
 // shared code sends with trackEvent, and, when the visitor is signed in, the
 // account id and the real email ($identify, like the apps). No
 // autocapture, no session recording, no surveys, no scripts from PostHog's
@@ -18,6 +18,7 @@
 import type { CaptureResult, PostHog, PostHogConfig } from 'posthog-js';
 import { initAnalytics } from '@tricigo/utils/analytics';
 import { scrubUrlSecrets } from '@tricigo/utils/sentryPrivacy';
+import { AD_IDS, cleanEvent } from './analyticsPrivacy';
 import { analyticsGrant } from './cookieConsent';
 
 /** The PostHog hosts the Content-Security-Policy allows (next.config.ts). */
@@ -69,6 +70,12 @@ export function posthogOptions(host: string): Partial<PostHogConfig> {
     person_profiles: 'identified_only',
     // Closing the page uses fetch (keepalive), which checks the consent; a beacon cannot.
     disable_beacon: true,
+    // before_send decides what is sent (cleanEvent). These keep the click ids of
+    // the ads, the secrets of the query and the login fragment out of what
+    // posthog-js stores in the browser too, as the first page of the person.
+    mask_personal_data_properties: true,
+    custom_personal_data_properties: ['token', 'code', 'ref', 'promo', 'intent', 'return', 'q', ...AD_IDS],
+    disable_capture_url_hashes: true,
   };
 }
 
@@ -90,6 +97,9 @@ interface Run {
 }
 let current: Run | null = null;
 let runs = 0;
+
+/** How long posthog-js waits for an answer before it sends a request again. */
+const REQUEST_TIMEOUT_MS = 60_000;
 
 /**
  * May this run measure now? Asked before init, before every capture and change
@@ -130,14 +140,16 @@ export function setAnalyticsAccount(next: AnalyticsAccount | null): void {
 
 /**
  * Drops the event without consent, or when it carries an account that is not
- * the one signed in, and cleans its URLs like Sentry's (@tricigo/utils/sentryPrivacy).
+ * the one signed in. Of an address it keeps the page as its route and the
+ * campaign (lib/analyticsPrivacy.ts), and then cleans it like Sentry's
+ * (@tricigo/utils/sentryPrivacy).
  */
 function beforeSend(run: Run) {
   return (event: CaptureResult | null): CaptureResult | null => {
     if (!event || !isAllowed(run)) return null;
     const carried: unknown = event.properties?.[ACCOUNT_PROPERTY];
     if (carried && carried !== account?.id) return null;
-    return scrubUrlSecrets(event);
+    return scrubUrlSecrets(cleanEvent(event));
   };
 }
 
@@ -148,12 +160,22 @@ function beforeSend(run: Run) {
  * there too: with an aborted signal the browser makes no request, and one
  * already on its way is cut. Chromium does not cut a keepalive request, so only
  * the ones made while the page closes, which need it, are keepalive.
+ *
+ * The signal takes the place of the one of posthog-js, which ends a request
+ * without an answer after a minute so that it is sent again: each request gets
+ * its own, which does that too and is cut with the run.
  */
 function fetchOptions(run: Run): PostHogConfig['fetch_options'] {
   const options = {
     get signal() {
       if (!isAllowed(run)) run.aborter.abort();
-      return run.aborter.signal;
+      const request = new AbortController();
+      if (run.aborter.signal.aborted) request.abort();
+      else {
+        setTimeout(() => request.abort(), REQUEST_TIMEOUT_MS);
+        run.aborter.signal.addEventListener('abort', () => request.abort(), { signal: request.signal });
+      }
+      return request.signal;
     },
     get keepalive() {
       return window.event?.type === 'pagehide';

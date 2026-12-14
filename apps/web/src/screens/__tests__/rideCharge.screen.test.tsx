@@ -73,6 +73,13 @@ const COMPLETED = {
   status: 'completed', completed_at: '2026-12-08T15:30:00Z',
   final_fare_cup: 3612, final_fare_trc: 3612, tip_amount: 100,
 };
+const SPLIT = {
+  id: '44444444-4444-4444-8444-444444444444',
+  user_id: '55555555-5555-4555-8555-555555555555',
+  ride_id: RIDE_ID,
+  share_pct: 50,
+  accepted_at: '2026-12-08T15:04:00Z',
+};
 
 let backend: FakeSupabase;
 
@@ -121,6 +128,58 @@ describe.each([
     const text = await show(Page, COMPLETED);
     expect(tight(text)).toMatch(/(Tarifafinal|Totalfinal)3,712CUP/);
     expect(text).not.toContain('Tarifa estimada');
+  });
+
+  it('shows the requester share with the tip and only the recorded TriciCoin debit for the invitee', { timeout: 30_000 }, async () => {
+    backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [
+      { ...SPLIT, payment_status: 'paid', amount_trc: 1500 },
+      { ...SPLIT, id: 'pending', share_pct: 25, accepted_at: null, payment_status: 'pending', amount_trc: null },
+    ]));
+    await show(Page, {
+      ...COMPLETED, payment_method: 'mixed', is_split: true,
+      final_fare_cup: 4569, final_fare_trc: 4569, cash_amount_cup: 785, wallet_amount_cup: 3784,
+    });
+    await waitFor(() => expect(tight(screenText())).toContain('Tuparte2,384CUP'));
+    expect(tight(screenText())).toContain('Totaldelviaje4,669CUP');
+    expect(tight(screenText())).toContain('CobradoenTriciCoin:1,500CUP');
+    expect(screenText()).not.toContain('785 CUP');
+    expect(screenText()).not.toContain('50%');
+  });
+});
+
+describe('web tracking splits', { timeout: 30_000 }, () => {
+  // TG-111 B1: the "Pago mixto" line is the requester's own wallet and cash, never an invitee's.
+  it.each([
+    ['an invitee paid their part', [{ ...SPLIT, payment_status: 'paid', amount_trc: 2285 }],
+      { wallet_amount_cup: 3285, cash_amount_cup: 1284 }, '1,000 CUP TriciCoin + 1,284 CUP efectivo'],
+    ['no invitee is left', [{ ...SPLIT, accepted_at: null, payment_status: 'pending', amount_trc: null }],
+      { wallet_amount_cup: 1000, cash_amount_cup: 3569 }, '1,000 CUP TriciCoin + 3,569 CUP efectivo'],
+  ] as const)('a mixed split ride says what the requester paid in cash when %s', async (_name, rows, money, expected) => {
+    backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [...rows]));
+    await show(TrackRidePage, {
+      ...COMPLETED, payment_method: 'mixed', is_split: true,
+      final_fare_cup: 4569, final_fare_trc: 4569, tip_amount: 0, ...money,
+    });
+    await waitFor(() => expect(screenText()).toContain(expected));
+  });
+
+  it('explains equal shares, acceptance and TriciCoin before an invitation', async () => {
+    await show(TrackRidePage, { status: 'accepted', payment_method: 'tricicoin' });
+    expect(screenText()).toContain('La tarifa se divide en partes iguales.');
+    expect(screenText()).toContain('La otra persona tiene que aceptar la invitación.');
+    expect(screenText()).toContain('Cada persona paga su parte con su TriciCoin.');
+  });
+
+  it('keeps the estimates in CUP after pickup and removes the invite controls', async () => {
+    backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [{ ...SPLIT, payment_status: 'pending' }]));
+    await show(TrackRidePage, {
+      status: 'in_progress', payment_method: 'tricicoin', is_split: true,
+      estimated_fare_cup: 4569, estimated_fare_trc: 4569, discount_amount_cup: 0,
+    });
+    await waitFor(() => expect(tight(screenText())).toContain('Tuparteestimada2,284CUP'));
+    expect(screenText()).toContain('2,285 CUP');
+    expect(screenText()).not.toContain('50%');
+    expect([...document.querySelectorAll('button')].map((button) => button.textContent?.trim())).not.toContain('Invitar');
   });
 });
 
