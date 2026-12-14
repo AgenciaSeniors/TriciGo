@@ -1142,6 +1142,15 @@
     "privacy_link": "Política de privacidad"
   },
   "web": {
+    "search_categories": "Buscar cerca",
+    "cat_hospitals": "Hospitales",
+    "cat_pharmacies": "Farmacias",
+    "cat_restaurants": "Restaurantes",
+    "cat_hotels": "Hoteles",
+    "cat_parks": "Parques",
+    "cat_terminals": "Terminales",
+    "cat_banks": "Bancos",
+    "cat_cafes": "Cafeterías",
     "loading_map": "Cargando mapa...",
     "address_origin": "Origen",
     "address_destination": "Destino",

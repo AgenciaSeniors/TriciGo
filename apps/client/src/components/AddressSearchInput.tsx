@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -62,16 +62,16 @@ function SkeletonRows() {
  * matter the UI language: `search_pois_smart`'s category detection speaks
  * Cuban Spanish, and the term is a query, not copy. Labels translate.
  */
-const SEARCH_CATEGORIES = [
-  { key: 'hospitals', term: 'hospital', icon: 'medkit-outline', tint: '#EF4444' },
-  { key: 'pharmacies', term: 'farmacia', icon: 'bandage-outline', tint: '#10B981' },
-  { key: 'restaurants', term: 'restaurante', icon: 'restaurant-outline', tint: '#FF4D00' },
-  { key: 'hotels', term: 'hotel', icon: 'bed-outline', tint: '#3B82F6' },
-  { key: 'parks', term: 'parque', icon: 'leaf-outline', tint: '#22C55E' },
-  { key: 'terminals', term: 'terminal de ómnibus', icon: 'bus-outline', tint: '#F59E0B' },
-  { key: 'banks', term: 'banco', icon: 'card-outline', tint: '#8B5CF6' },
-  { key: 'cafes', term: 'cafetería', icon: 'cafe-outline', tint: '#A16207' },
-] as const;
+const CATEGORY_STYLES = {
+  hospitals: { icon: 'medkit-outline', tint: '#EF4444' },
+  pharmacies: { icon: 'bandage-outline', tint: '#10B981' },
+  restaurants: { icon: 'restaurant-outline', tint: '#FF4D00' },
+  hotels: { icon: 'bed-outline', tint: '#3B82F6' },
+  parks: { icon: 'leaf-outline', tint: '#22C55E' },
+  terminals: { icon: 'bus-outline', tint: '#F59E0B' },
+  banks: { icon: 'card-outline', tint: '#8B5CF6' },
+  cafes: { icon: 'cafe-outline', tint: '#A16207' },
+} as const;
 
 interface AddressSearchInputProps {
   placeholder?: string;
@@ -1420,8 +1420,8 @@ function AddressSearchInputInner({
                 >
                   {({ pressed }) => (
                     <View style={{ alignItems: 'center', opacity: pressed ? 0.6 : 1 }}>
-                      <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: `${c.tint}1A`, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
-                        <Ionicons name={c.icon as never} size={22} color={c.tint} />
+                      <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: `${CATEGORY_STYLES[c.key].tint}1A`, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
+                        <Ionicons name={CATEGORY_STYLES[c.key].icon as never} size={22} color={CATEGORY_STYLES[c.key].tint} />
                       </View>
                       <Text variant="caption" color="secondary" style={{ fontSize: 11 }} numberOfLines={1}>
                         {t(`ride.cat_${c.key}`)}
