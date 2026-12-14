@@ -60,3 +60,65 @@ describe('out-of-order home unread counts (TG-116 R2)', () => {
     expect(getButton('Notificaciones, 2').textContent).toBe('2');
   });
 });
+
+describe('a notification that arrives while the count fails (TG-116 review v4, R2)', { timeout: 30_000 }, () => {
+  const NOTICE = { id: 'n1', read: false } as never;
+
+  async function homeWithCounts(answer: (index: number) => Response | Promise<Response>) {
+    const backend = installFakeSupabase();
+    await backend.signIn({ id: USER });
+    let heads = 0;
+    backend.onPath('/rest/v1/notifications', (req) => {
+      expect(req.method).toBe('HEAD');
+      return answer(heads++);
+    });
+    let deliver!: (notice: unknown) => void;
+    vi.spyOn(notificationService, 'subscribeToNotifications').mockImplementation((_userId, onNotification) => {
+      deliver = (notice) => onNotification(notice as never);
+      return { unsubscribe: vi.fn() } as never;
+    });
+    await renderScreen(HomeBell);
+    await waitFor(() => expect(heads).toBe(1), 2000);
+    await flush();
+    return { deliver: (notice: unknown) => act(async () => { deliver(notice); }), heads: () => heads };
+  }
+
+  it('shows the notification when its count fails, and a later count sets the total', async () => {
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(0)
+      : index === 1
+        ? new Response(JSON.stringify({ message: 'Count unavailable' }), { status: 503 })
+        : countResponse(2)));
+    expect(getButton('Notificaciones').textContent).toBe('');
+
+    await home.deliver(NOTICE);
+    await waitFor(() => expect(home.heads()).toBe(2), 2000);
+    await flush();
+    expect(useNotificationStore.getState().unreadCount).toBe(1);
+    expect(getButton('Notificaciones, 1').textContent).toBe('1');
+
+    // The failed count asks again by itself; the server's total replaces the local one.
+    await waitFor(() => expect(home.heads()).toBe(3), 5000);
+    await waitFor(() => expect(getButton('Notificaciones, 2').textContent).toBe('2'), 2000);
+    expect(useNotificationStore.getState().unreadCount).toBe(2);
+  });
+
+  it('counts a notification delivered twice once', async () => {
+    const pending: ((response: Response) => void)[] = [];
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(0)
+      : new Promise<Response>((resolve) => pending.push(resolve))));
+
+    await home.deliver(NOTICE);
+    await home.deliver(NOTICE);
+    await waitFor(() => expect(pending).toHaveLength(1), 2000);
+    await flush();
+    expect(useNotificationStore.getState().unreadCount).toBe(1);
+    expect(home.heads()).toBe(2);
+
+    await act(async () => { pending[0]!(countResponse(1)); });
+    await flush();
+    expect(useNotificationStore.getState().unreadCount).toBe(1);
+    expect(getButton('Notificaciones, 1').textContent).toBe('1');
+  });
+});
