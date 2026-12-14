@@ -2965,6 +2965,60 @@ describe('rideService.getRideWithRider — the riders it remembers belong to one
     expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
   });
 
+  /** A read of the ride whose profile answer waits until `answer` is called. */
+  function readWithProfileOnHold() {
+    let answer!: (value: { data: unknown; error: null }) => void;
+    const profile = createMockQueryChain();
+    profile.maybeSingle = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: { id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, error: null }));
+    mockRpc.mockReturnValueOnce(profile);
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    const pending = rideService.getRideWithRider(rideId);
+    return { pending, profile, answer: (value: unknown) => answer({ data: value, error: null }) };
+  }
+
+  it.each([
+    ['A already remembered the rider', true],
+    ['A had not remembered any rider yet', false],
+  ])("an older read's late answer does not put back a rider a newer read was refused (%s)", async (_case, before) => {
+    signedInAs(ACCOUNT_A);
+    if (before) {
+      serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+      await rideService.getRideWithRider(rideId);
+    } else {
+      rideService.forgetKnownRiders();
+    }
+
+    const older = readWithProfileOnHold();
+    await vi.waitFor(() => expect(older.profile.maybeSingle).toHaveBeenCalled());
+    // A newer read: the server no longer shows this ride to A.
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    expect(await rideService.getRideWithRider(rideId)).toBeNull();
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+
+    older.answer({ ...RIDER_A, rider_name: 'Synthetic revoked rider' });
+    await older.pending;
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it("an older read's late refusal does not drop the rider a newer read learned", async () => {
+    signedInAs(ACCOUNT_A);
+    let answerRide!: (value: { data: unknown; error: null }) => void;
+    const rides = createMockQueryChain();
+    rides.maybeSingle = vi.fn(() => new Promise((resolve) => { answerRide = resolve; }));
+    mockFrom.mockReturnValueOnce(rides);
+    const older = rideService.getRideWithRider(rideId);
+    await vi.waitFor(() => expect(rides.maybeSingle).toHaveBeenCalled());
+
+    serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
+    await rideService.getRideWithRider(rideId);
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)?.rider_name).toBe(RIDER_A.rider_name);
+
+    answerRide({ data: null, error: null });
+    expect(await older).toBeNull();
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)?.rider_name).toBe(RIDER_A.rider_name);
+  });
+
   it('without a session nothing is remembered', async () => {
     signedInAs(null);
     serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);

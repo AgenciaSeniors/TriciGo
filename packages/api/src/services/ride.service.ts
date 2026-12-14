@@ -268,6 +268,8 @@ function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
 // (the session when the call started), a read gives them only to that account, the app empties
 // them on sign-out (forgetKnownRiders, in the driver's SIGNED_OUT handler), and an answer that
 // arrives after a sign-out or an account change is dropped: `_knownRidersEpoch` moves on each one.
+// About one ride, the newest answer wins: each read takes a ticket when it starts, and an older
+// answer arriving late never puts back a rider a newer read was refused (or replaces a newer one).
 
 /** What identifies the rider of a ride on the driver's screens. */
 export interface KnownRider {
@@ -281,15 +283,40 @@ const _knownRiders = new Map<string, KnownRider>();
 let _knownRidersOwner: string | null = null;
 let _knownRidersEpoch = 0;
 const KNOWN_RIDERS_MAX = 20;
+let _knownRiderTicket = 0;
+/** Per ride, the ticket of the newest read whose answer was applied (remembered or forgotten). */
+const _knownRiderAnswered = new Map<string, number>();
+const KNOWN_RIDER_ANSWERS_MAX = 100;
 
 function forgetKnownRiders(): void {
   _knownRiders.clear();
+  _knownRiderAnswered.clear();
   _knownRidersOwner = null;
   _knownRidersEpoch += 1;
 }
 
-/** `epoch` is `_knownRidersEpoch` when the call that learned the rider started. */
-function rememberRider(ownerId: string, epoch: number, rideId: string, rider: KnownRider): void {
+/** True, and recorded, when no read of this ride that started later has had its answer applied. */
+function isNewestRiderAnswer(rideId: string, ticket: number): boolean {
+  if ((_knownRiderAnswered.get(rideId) ?? 0) > ticket) return false;
+  _knownRiderAnswered.delete(rideId);
+  _knownRiderAnswered.set(rideId, ticket);
+  if (_knownRiderAnswered.size > KNOWN_RIDER_ANSWERS_MAX) {
+    _knownRiderAnswered.delete(_knownRiderAnswered.keys().next().value as string);
+  }
+  return true;
+}
+
+/**
+ * `epoch` is `_knownRidersEpoch` and `ticket` the read's ticket (`++_knownRiderTicket`) when the
+ * call that learned the rider started.
+ */
+function rememberRider(
+  ownerId: string,
+  epoch: number,
+  ticket: number,
+  rideId: string,
+  rider: KnownRider,
+): void {
   if (epoch !== _knownRidersEpoch) return; // asked before a sign-out or an account change
   if (_knownRidersOwner !== ownerId) {
     // Another account signed in without a sign-out: the previous one's riders go, and so do its
@@ -297,6 +324,8 @@ function rememberRider(ownerId: string, epoch: number, rideId: string, rider: Kn
     if (_knownRidersOwner !== null) forgetKnownRiders();
     _knownRidersOwner = ownerId;
   }
+  // A newer read of this ride already answered (perhaps that this account cannot see it).
+  if (!isNewestRiderAnswer(rideId, ticket)) return;
   _knownRiders.delete(rideId);
   _knownRiders.set(rideId, rider);
   if (_knownRiders.size > KNOWN_RIDERS_MAX) {
@@ -1614,6 +1643,7 @@ export const rideService = {
     const supabase = getSupabaseClient();
     // Which account this call may remember the rider for, and when it started (see rememberRider).
     const epoch = _knownRidersEpoch;
+    const ticket = ++_knownRiderTicket;
     const ownerId = await currentCallerId(supabase);
 
     const { data: ride, error: rideError } = await supabase
@@ -1623,8 +1653,15 @@ export const rideService = {
       .maybeSingle();
     if (rideError) throw rideError;
     if (!ride) {
-      // The server says this account does not see the ride: nothing about its rider stays.
-      if (ownerId && ownerId === _knownRidersOwner) _knownRiders.delete(rideId);
+      // The server says this account does not see the ride: nothing about its rider stays, and an
+      // older read of it still on the way may not put the rider back (see isNewestRiderAnswer).
+      // The refusal is recorded even before this account remembers any rider.
+      if (
+        ownerId && epoch === _knownRidersEpoch && isNewestRiderAnswer(rideId, ticket)
+        && ownerId === _knownRidersOwner
+      ) {
+        _knownRiders.delete(rideId);
+      }
       return null;
     }
 
@@ -1642,7 +1679,7 @@ export const rideService = {
         rider_rating: number;
       }>();
     if (ownerId && parties?.rider_name) {
-      rememberRider(ownerId, epoch, rideId, {
+      rememberRider(ownerId, epoch, ticket, rideId, {
         customer_id: rideData.customer_id,
         rider_name: parties.rider_name,
         rider_avatar_url: parties.rider_avatar_url ?? null,
