@@ -267,9 +267,12 @@ function dedupe<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
 // the photo of a passenger only A could see. So the riders belong to the account that asked
 // (the session when the call started), a read gives them only to that account, the app empties
 // them on sign-out (forgetKnownRiders, in the driver's SIGNED_OUT handler), and an answer that
-// arrives after a sign-out or an account change is dropped: `_knownRidersEpoch` moves on each one.
-// About one ride, the newest answer wins: each read takes a ticket when it starts, and an older
-// answer arriving late never puts back a rider a newer read was refused (or replaces a newer one).
+// arrives after a sign-out is dropped: `_knownRidersEpoch` moves on each one.
+// Each read takes a ticket when it starts. About one ride and one account, the newest answer wins:
+// an older answer arriving late never puts back a rider a newer read was refused (or replaces a
+// newer one). Another account signing in without a sign-out is told apart by the tickets too: its
+// answer takes the riders over only when its read started after the owner's newest answer applied,
+// and its own earlier answers keep their order through the change (TG-96 review v4, R1).
 
 /** What identifies the rider of a ride on the driver's screens. */
 export interface KnownRider {
@@ -284,7 +287,9 @@ let _knownRidersOwner: string | null = null;
 let _knownRidersEpoch = 0;
 const KNOWN_RIDERS_MAX = 20;
 let _knownRiderTicket = 0;
-/** Per ride, the ticket of the newest read whose answer was applied (remembered or forgotten). */
+/** The newest ticket among the owner's answers applied. */
+let _knownRidersOwnerTicket = 0;
+/** Per account and ride (`account:ride`), the ticket of the newest read whose answer was applied. */
 const _knownRiderAnswered = new Map<string, number>();
 const KNOWN_RIDER_ANSWERS_MAX = 100;
 
@@ -292,17 +297,20 @@ function forgetKnownRiders(): void {
   _knownRiders.clear();
   _knownRiderAnswered.clear();
   _knownRidersOwner = null;
+  _knownRidersOwnerTicket = 0;
   _knownRidersEpoch += 1;
 }
 
-/** True, and recorded, when no read of this ride that started later has had its answer applied. */
-function isNewestRiderAnswer(rideId: string, ticket: number): boolean {
-  if ((_knownRiderAnswered.get(rideId) ?? 0) > ticket) return false;
-  _knownRiderAnswered.delete(rideId);
-  _knownRiderAnswered.set(rideId, ticket);
+/** True, and recorded, when no read of this ride by this account that started later has had its answer applied. */
+function isNewestRiderAnswer(ownerId: string, rideId: string, ticket: number): boolean {
+  const key = ownerId + ':' + rideId;
+  if ((_knownRiderAnswered.get(key) ?? 0) > ticket) return false;
+  _knownRiderAnswered.delete(key);
+  _knownRiderAnswered.set(key, ticket);
   if (_knownRiderAnswered.size > KNOWN_RIDER_ANSWERS_MAX) {
     _knownRiderAnswered.delete(_knownRiderAnswered.keys().next().value as string);
   }
+  if (ownerId === _knownRidersOwner) _knownRidersOwnerTicket = Math.max(_knownRidersOwnerTicket, ticket);
   return true;
 }
 
@@ -317,15 +325,22 @@ function rememberRider(
   rideId: string,
   rider: KnownRider,
 ): void {
-  if (epoch !== _knownRidersEpoch) return; // asked before a sign-out or an account change
+  if (epoch !== _knownRidersEpoch) return; // asked before a sign-out
   if (_knownRidersOwner !== ownerId) {
-    // Another account signed in without a sign-out: the previous one's riders go, and so do its
-    // answers still on the way (the epoch moves).
-    if (_knownRidersOwner !== null) forgetKnownRiders();
+    // Another account, without a sign-out. Asked before the owner's newest answer: that account was
+    // replaced since, so the answer is late. Otherwise it takes over: the previous account's riders
+    // and answers go, and this account's answers stay, a refusal it got before this rider included.
+    if (_knownRidersOwner !== null && ticket < _knownRidersOwnerTicket) return;
+    _knownRiders.clear();
     _knownRidersOwner = ownerId;
+    _knownRidersOwnerTicket = ticket;
+    for (const [key, answered] of [..._knownRiderAnswered]) {
+      if (!key.startsWith(ownerId + ':')) _knownRiderAnswered.delete(key);
+      else _knownRidersOwnerTicket = Math.max(_knownRidersOwnerTicket, answered);
+    }
   }
   // A newer read of this ride already answered (perhaps that this account cannot see it).
-  if (!isNewestRiderAnswer(rideId, ticket)) return;
+  if (!isNewestRiderAnswer(ownerId, rideId, ticket)) return;
   _knownRiders.delete(rideId);
   _knownRiders.set(rideId, rider);
   if (_knownRiders.size > KNOWN_RIDERS_MAX) {
@@ -1657,7 +1672,7 @@ export const rideService = {
       // older read of it still on the way may not put the rider back (see isNewestRiderAnswer).
       // The refusal is recorded even before this account remembers any rider.
       if (
-        ownerId && epoch === _knownRidersEpoch && isNewestRiderAnswer(rideId, ticket)
+        ownerId && epoch === _knownRidersEpoch && isNewestRiderAnswer(ownerId, rideId, ticket)
         && ownerId === _knownRidersOwner
       ) {
         _knownRiders.delete(rideId);

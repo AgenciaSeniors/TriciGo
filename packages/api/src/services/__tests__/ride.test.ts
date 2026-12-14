@@ -3019,6 +3019,75 @@ describe('rideService.getRideWithRider — the riders it remembers belong to one
     expect(rideService.getKnownRider(rideId, ACCOUNT_A)?.rider_name).toBe(RIDER_A.rider_name);
   });
 
+  // Review v4, R1: another account signs in without a sign-out while reads are on their way.
+  const RIDER_B = { rider_name: 'Synthetic rider B', rider_avatar_url: null, rider_rating: 5 };
+  const accepted = () => ({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' });
+  /** A read of the ride that waits for the ride itself until `answer` is called. */
+  function readWithRideOnHold() {
+    let answer!: (value: { data: unknown; error: null }) => void;
+    const rides = createMockQueryChain();
+    rides.maybeSingle = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    mockFrom.mockReturnValueOnce(rides);
+    const pending = rideService.getRideWithRider(rideId);
+    return { pending, rides, answer: (value: unknown) => answer({ data: value, error: null }) };
+  }
+
+  it("the new account's refusal holds when its older read brings the first rider after it", async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers(accepted(), RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    signedInAs(ACCOUNT_B);
+    const older = readWithProfileOnHold();
+    await vi.waitFor(() => expect(older.profile.maybeSingle).toHaveBeenCalled());
+    mockFrom.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    expect(await rideService.getRideWithRider(rideId)).toBeNull();
+
+    older.answer({ ...RIDER_A, rider_name: 'Synthetic revoked B' });
+    await older.pending;
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)).toBeNull();
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
+  it("the new account's refusal still applies when it lands after that account's first rider", async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers(accepted(), RIDER_A);
+    await rideService.getRideWithRider(rideId);
+
+    signedInAs(ACCOUNT_B);
+    const first = readWithProfileOnHold();
+    await vi.waitFor(() => expect(first.profile.maybeSingle).toHaveBeenCalled());
+    const refusal = readWithRideOnHold();
+    await vi.waitFor(() => expect(refusal.rides.maybeSingle).toHaveBeenCalled());
+
+    first.answer(RIDER_B);
+    await first.pending;
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)?.rider_name).toBe(RIDER_B.rider_name);
+    refusal.answer(null);
+    expect(await refusal.pending).toBeNull();
+    expect(rideService.getKnownRider(rideId, ACCOUNT_B)).toBeNull();
+  });
+
+  it("a read the previous account started before the new account's rider never takes the riders back", async () => {
+    signedInAs(ACCOUNT_A);
+    serverAnswers(accepted(), RIDER_A);
+    await rideService.getRideWithRider(rideId);
+    const late = readWithRideOnHold();
+    await vi.waitFor(() => expect(late.rides.maybeSingle).toHaveBeenCalled());
+
+    signedInAs(ACCOUNT_B);
+    const rideOfB = `${rideId.slice(0, -1)}b`;
+    serverAnswers({ id: rideOfB, customer_id: UUID.USER_2, status: 'accepted' }, RIDER_B);
+    await rideService.getRideWithRider(rideOfB);
+
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: RIDER_A, error: null }));
+    mockRpc.mockReturnValueOnce(createMockQueryChain({ data: null, error: null }));
+    late.answer(accepted());
+    await late.pending;
+    expect(rideService.getKnownRider(rideOfB, ACCOUNT_B)?.rider_name).toBe(RIDER_B.rider_name);
+    expect(rideService.getKnownRider(rideId, ACCOUNT_A)).toBeNull();
+  });
+
   it('without a session nothing is remembered', async () => {
     signedInAs(null);
     serverAnswers({ id: rideId, customer_id: UUID.USER_1, status: 'accepted' }, RIDER_A);
