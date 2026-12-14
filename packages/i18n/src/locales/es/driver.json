@@ -2,7 +2,7 @@
   "guest_ride": {
     "pickup": "Recoges a {{name}}",
     "call_passenger": "Llamar a quien viaja",
-    "call_requester": "Llamar a quien pidi? el viaje"
+    "call_requester": "Llamar a quien pidió el viaje"
   },
   "errors": {
     "upload_file_missing": "Vuelve a elegir la foto.",
