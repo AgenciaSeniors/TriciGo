@@ -15,8 +15,9 @@ interface NotificationState {
   /** Ticket of the newest async count applied, so an older answer never replaces a newer one. */
   unreadAppliedTicket: number;
   /**
-   * Notifications the total already counts: the newest unread ones of the count applied, and each
-   * one added since. A late delivery of one of them adds nothing (TG-116 review v5, R1).
+   * Notifications a total already counted: the newest unread ones of every count applied since
+   * sign-in, and each one added since. A late delivery of one of them adds nothing (TG-116 review
+   * v5, R1), also after it was read (review v7, R1). Cleared only by `reset`.
    */
   unreadCountedIds: string[];
   /**
@@ -59,7 +60,13 @@ export const useNotificationStore = create<NotificationState>((set) => ({
   // was applied. Applying one does not bump the generation, so a newer count running at the
   // same time still lands.
   setUnreadCount: (count, request, counted) => set((s) => {
-    const has = { unreadCountedIds: counted?.ids ?? [], unreadCountedBefore: counted?.countedBefore ?? null };
+    // The ids are kept across counts: a notification seen by any count is already in a total, so
+    // a late delivery of it adds nothing even after it was read and left the counts (review v7, R1).
+    const fresh = new Set(counted?.ids ?? []);
+    const has = {
+      unreadCountedIds: [...s.unreadCountedIds.filter((id) => !fresh.has(id)), ...fresh].slice(-COUNTED_IDS_MAX),
+      unreadCountedBefore: counted?.countedBefore ?? null,
+    };
     if (!request) return { unreadCount: count, unreadGeneration: s.unreadGeneration + 1, ...has };
     if (request.generation !== s.unreadGeneration || request.ticket <= s.unreadAppliedTicket) return s;
     return { unreadCount: count, unreadAppliedTicket: request.ticket, ...has };

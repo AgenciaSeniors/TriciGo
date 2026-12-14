@@ -161,4 +161,33 @@ describe('a notification that arrives while the count fails (TG-116 review v4, R
     expect(useNotificationStore.getState().unreadCount).toBe(52);
     expect(getButton('Notificaciones, 52').textContent).toBe('52');
   });
+
+  it('a late delivery of one read since, after a count without it, adds nothing (review v7, R1)', async () => {
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(1, ['n1'])
+      : new Response(JSON.stringify({ message: 'Count unavailable' }), { status: 503 })));
+    await waitFor(() => expect(getButton('Notificaciones, 1').textContent).toBe('1'), 2000);
+
+    // Read on the inbox, which then counts again: none unread, so the count brings no ids.
+    await act(async () => {
+      useNotificationStore.getState().markAllRead();
+      useNotificationStore.getState().setUnreadCount(0, undefined, { ids: [], countedBefore: null });
+    });
+    await flush();
+    expect(getButton('Notificaciones').textContent).toBe('');
+
+    // n1's delivery comes after all that: it is read, so the bell stays empty.
+    await home.deliver(NOTICE);
+    await flush();
+    expect(useNotificationStore.getState().unreadCount).toBe(0);
+    expect(getButton('Notificaciones').textContent).toBe('');
+    expect(home.heads()).toBe(1);
+
+    // A new one still shows at once, with its count failing.
+    await home.deliver({ id: 'n2', read: false });
+    await waitFor(() => expect(home.heads()).toBe(2), 2000);
+    await flush();
+    expect(useNotificationStore.getState().unreadCount).toBe(1);
+    expect(getButton('Notificaciones, 1').textContent).toBe('1');
+  });
 });
