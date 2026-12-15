@@ -14,6 +14,7 @@ import { DataTable, type DataColumn, type SortState } from '@/components/data/Da
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { formatAdminDate } from '@/lib/formatDate';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 
 const PAGE_SIZE = 20;
 
@@ -33,6 +34,7 @@ export default function GiftsPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
   // Senders with a frozen wallet. null: it could not be read, so both actions stay available.
@@ -49,40 +51,46 @@ export default function GiftsPage() {
     variant?: 'danger' | 'warning' | 'default';
   }>({ open: false, action: () => {}, title: '', message: '' });
 
+  const beginRequest = useRequestGuard();
   const fetchData = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
-      const [rows, s] = await Promise.all([
-        adminService.listGifts(PAGE_SIZE, page * PAGE_SIZE),
+      const [fetched, s] = await Promise.all([
+        // One row past the page says whether «Siguiente» has anything to show.
+        adminService.listGifts(PAGE_SIZE + 1, page * PAGE_SIZE, filter),
         adminService.getGiftStats().catch(() => null),
       ]);
+      if (!isLatest()) return;
+      const rows = fetched.slice(0, PAGE_SIZE);
       const senders = [...new Set(rows.map((g) => g.from_user_id).filter((id): id is string => !!id))];
       const frozenIds = await adminService.getFrozenWalletUserIds(senders).catch(() => null);
+      if (!isLatest()) return;
       setFrozen(frozenIds && new Set(frozenIds));
       setGifts(rows);
+      setHasMore(fetched.length > PAGE_SIZE);
       if (s) setStats(s);
     } catch (err) {
+      if (!isLatest()) return;
       setGifts([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [page, t]);
+  }, [beginRequest, filter, page]);
 
   useEffect(() => {
     void fetchData();
   }, [fetchData]);
 
-  const filtered = useMemo(() => {
-    let rows = gifts;
-    if (filter === 'gift') rows = rows.filter((g) => g.kind === 'gift' && !g.reversed_at);
-    else if (filter === 'reversed') rows = rows.filter((g) => !!g.reversed_at || g.kind === 'gift_reversal');
-    if (!sort) return rows;
+  const sortedGifts = useMemo(() => {
+    if (!sort) return gifts;
     const dir = sort.direction === 'asc' ? 1 : -1;
     const key = sort.columnId as keyof WalletTransfer;
-    return [...rows].sort((a, b) => String(a[key] ?? '').localeCompare(String(b[key] ?? '')) * dir);
-  }, [gifts, filter, sort]);
+    return [...gifts].sort((a, b) => String(a[key] ?? '').localeCompare(String(b[key] ?? '')) * dir);
+  }, [gifts, sort]);
 
   const handleReverse = (g: WalletTransfer) => {
     setConfirmModal({
@@ -166,13 +174,14 @@ export default function GiftsPage() {
     () => [
       {
         id: 'from_user_id',
+        truncate: { maxWidth: '12rem', text: (g) => g.from_user?.full_name },
         header: t('gifts.col_from', { defaultValue: 'De' }),
         cell: (g) =>
           g.from_user_id ? (
             <div className="flex flex-col">
               <Link
                 href={`/users/${g.from_user_id}`}
-                className="font-medium text-ink hover:text-primary-600 hover:underline"
+                className="truncate font-medium text-ink hover:text-primary-600 hover:underline"
               >
                 {g.from_user?.full_name?.trim() || `${g.from_user_id.substring(0, 8)}…`}
               </Link>
@@ -188,12 +197,13 @@ export default function GiftsPage() {
       },
       {
         id: 'to_user_id',
+        truncate: { maxWidth: '12rem', text: (g) => g.to_user?.full_name },
         header: t('gifts.col_to', { defaultValue: 'Para' }),
         cell: (g) => (
           <div className="flex flex-col">
             <Link
               href={`/users/${g.to_user_id}`}
-              className="text-ink hover:text-primary-600 hover:underline"
+              className="truncate text-ink hover:text-primary-600 hover:underline"
             >
               {g.to_user?.full_name?.trim() || `${g.to_user_id.substring(0, 8)}…`}
             </Link>
@@ -288,7 +298,6 @@ export default function GiftsPage() {
       </div>
 
       <FilterBar<Filter>
-        sticky
         tabs={TABS}
         activeTab={filter}
         onTabChange={(id) => {
@@ -299,7 +308,7 @@ export default function GiftsPage() {
 
       <DataTable<WalletTransfer>
         columns={columns}
-        rows={filtered}
+        rows={sortedGifts}
         keyField="id"
         loading={loading}
         error={error}
@@ -311,7 +320,8 @@ export default function GiftsPage() {
         }}
         sort={sort}
         onSortChange={setSort}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: gifts.length === PAGE_SIZE }}
+        pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
+        pageSizes={[]}
         onPaginationChange={(next) => setPage(next.page)}
         rowActions={[
           {

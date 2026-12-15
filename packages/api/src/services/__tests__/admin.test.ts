@@ -1274,6 +1274,46 @@ describe('adminService', () => {
 
       await expect(adminService.getPricingRules()).rejects.toEqual(err);
     });
+
+    it('breaks ties by id and filters one service before paginating', async () => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.getPricingRules(1, 20, 'moto_standard');
+
+      expect(chain.order).toHaveBeenNthCalledWith(1, 'service_type');
+      expect(chain.order).toHaveBeenNthCalledWith(2, 'id');
+      expect(chain.range).toHaveBeenCalledWith(20, 39);
+      expect(chain.eq).toHaveBeenCalledWith('service_type', 'moto_standard');
+    });
+
+    it('does not filter by service when none is given', async () => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.getPricingRules(0, 20);
+
+      expect(chain.eq).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('listGifts', () => {
+    it.each([
+      ['all', [], [], []],
+      ['gift', [['kind', 'gift']], [['reversed_at', null]], []],
+      ['reversed', [], [], [['reversed_at.not.is.null,kind.eq.gift_reversal']]],
+    ] as const)('applies the %s tab on the server', async (filter, eqCalls, isCalls, orCalls) => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.listGifts(21, 40, filter);
+
+      expect(mockFrom).toHaveBeenCalledWith('wallet_transfers');
+      expect(chain.range).toHaveBeenCalledWith(40, 60);
+      expect(chain.eq.mock.calls).toEqual(eqCalls);
+      expect(chain.is.mock.calls).toEqual(isCalls);
+      expect(chain.or.mock.calls).toEqual(orCalls);
+    });
   });
 
   describe('createPricingRule', () => {

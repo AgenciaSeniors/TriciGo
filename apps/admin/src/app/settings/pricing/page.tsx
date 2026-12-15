@@ -9,7 +9,11 @@ import type { PricingRule, Zone, ServiceTypeSlug } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { STICKY_ACTION_CELL } from '@/components/data/DataTable';
+import { DataTablePagination } from '@/components/data/DataTablePagination';
+import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
 
 const PAGE_SIZE = 20;
@@ -134,11 +138,14 @@ export default function PricingPage() {
   // to 0 rows without error and the edit silently reverts.
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
   const [rules, setRules] = useState<PricingRule[]>([]);
+  const [matrixRules, setMatrixRules] = useState<PricingRule[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [zones, setZones] = useState<ZoneRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [filter, setFilter] = useState('all');
+  const beginRequest = useRequestGuard();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<Partial<PricingRule>>({});
   const [saving, setSaving] = useState(false);
@@ -174,24 +181,39 @@ export default function PricingPage() {
   }, []);
 
   const fetchRules = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
+    setError(null);
     try {
-      const data = await adminService.getPricingRules(page, PAGE_SIZE);
-      setRules(data);
+      const serviceType = filter === 'all' ? undefined : filter;
+      // The matrix keeps showing the unfiltered page when a service tab is selected.
+      const [result, unfiltered] = await Promise.all([
+        fetchPageWithLookahead(
+          (requestedPage, size) => adminService.getPricingRules(requestedPage, size, serviceType),
+          page,
+          PAGE_SIZE,
+        ),
+        serviceType ? adminService.getPricingRules(page, PAGE_SIZE) : null,
+      ]);
+      if (!isLatest()) return;
+      setRules(result.rows);
+      setMatrixRules(unfiltered ?? result.rows);
+      setHasMore(result.hasMore);
     } catch (err) {
-      // Error handled by UI
-      setError(getErrorMessage(err));
+      if (isLatest()) {
+        setHasMore(false);
+        setError(getErrorMessage(err));
+      }
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [page]);
+  }, [beginRequest, filter, page]);
 
   useEffect(() => {
     fetchRules();
   }, [fetchRules]);
 
   const zoneMap = new Map(zones.map((z) => [z.id, z.name]));
-  const filtered = filter === 'all' ? rules : rules.filter((r) => r.service_type === filter);
 
   function startEdit(rule: PricingRule) {
     setEditingId(rule.id);
@@ -314,9 +336,6 @@ export default function PricingPage() {
     );
   }
 
-  const canGoPrev = page > 0;
-  const canGoNext = rules.length === PAGE_SIZE;
-
   return (
     <div>
       <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
@@ -359,7 +378,7 @@ export default function PricingPage() {
       </div>
 
       {/* Pricing Matrix */}
-      <PricingMatrix rules={rules} t={t} />
+      <PricingMatrix rules={matrixRules} t={t} />
 
       {/* Create form */}
       {showCreate && (
@@ -506,7 +525,7 @@ export default function PricingPage() {
       </div>
 
       <div className="bg-surface-elevated rounded-xl shadow-sm border border-line overflow-x-auto">
-        <table className="w-full text-sm min-w-[900px]">
+        <table className="w-full min-w-[900px] text-sm">
           <thead className="bg-surface-sunken border-b border-line">
             <tr>
               <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('pricing.col_zone')}</th>
@@ -517,21 +536,23 @@ export default function PricingPage() {
               <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('pricing.col_min')}</th>
               <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('pricing.col_time_window')}</th>
               <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('pricing.col_active')}</th>
-              <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('common.actions')}</th>
+              <th className={`${STICKY_ACTION_CELL} px-4 py-3 text-left font-medium text-ink-muted`}>{t('common.actions')}</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {loading || rules.length === 0 ? (
               <tr>
                 <td colSpan={9} className="text-center py-12 text-ink-subtle">
                   {loading ? t('common.loading') : t('pricing.no_rules')}
                 </td>
               </tr>
             ) : (
-              filtered.map((r) => (
+              rules.map((r) => (
                 <tr key={r.id} className="border-b border-line hover:bg-surface-sunken">
-                  <td className="px-4 py-3 text-ink-muted">
-                    {r.zone_id ? (zoneMap.get(r.zone_id) ?? t('pricing.zone_label')) : t('pricing.global_zone')}
+                  <td className="px-4 py-3 text-ink-muted" title={r.zone_id ? zoneMap.get(r.zone_id) : undefined}>
+                    <span className="block max-w-48 truncate">
+                      {r.zone_id ? (zoneMap.get(r.zone_id) ?? t('pricing.zone_label')) : t('pricing.global_zone')}
+                    </span>
                   </td>
                   <td className="px-4 py-3">{labelFor(t, SERVICE_TYPE_LABEL, r.service_type)}</td>
                   <td className="px-4 py-3">
@@ -613,7 +634,7 @@ export default function PricingPage() {
                       {r.is_active ? t('common.active') : t('common.inactive')}
                     </button>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={`${STICKY_ACTION_CELL} px-4 py-3`}>
                     {editingId === r.id ? (
                       <div className="flex gap-2">
                         <button
@@ -658,28 +679,11 @@ export default function PricingPage() {
         </table>
       </div>
 
-      {/* Pagination */}
-      <div className="flex items-center justify-between mt-4">
-        <button
-          onClick={() => setPage((p) => p - 1)}
-          disabled={!canGoPrev}
-          aria-label={t('common.previous', { defaultValue: 'Anterior' })}
-          className="px-4 py-2 rounded-lg text-sm border border-line text-ink disabled:opacity-30"
-        >
-          {t('common.previous', { defaultValue: 'Anterior' })}
-        </button>
-        <span className="text-sm text-ink-muted" aria-live="polite">
-          {t('common.page', { defaultValue: 'Página' })} <strong>{page + 1}</strong>
-        </span>
-        <button
-          onClick={() => setPage((p) => p + 1)}
-          disabled={!canGoNext}
-          aria-label={t('common.next')}
-          className="px-4 py-2 rounded-lg text-sm border border-line text-ink disabled:opacity-30"
-        >
-          {t('common.next')}
-        </button>
-      </div>
+      <DataTablePagination
+        state={{ page, pageSize: PAGE_SIZE, hasMore }}
+        onChange={(next) => setPage(next.page)}
+        loading={loading}
+      />
 
       <AdminConfirmModal
         open={confirmModal.open}

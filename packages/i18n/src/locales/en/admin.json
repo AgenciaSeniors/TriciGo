@@ -3952,5 +3952,10 @@
     "reject_title": "Reject this place",
     "reject_message": "“{{name}}” is not added to the map. Whoever suggested it will see the reason.",
     "reject_reason": "Reason for rejecting"
+  },
+  "pagination": {
+    "page_size": "Per page",
+    "empty": "No results",
+    "range": "{{from}} to {{to}} of {{total}}"
   }
 }

@@ -1,15 +1,14 @@
 'use client';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useTranslation } from '@tricigo/i18n';
 
 export type PaginationState = {
   page: number; // zero-indexed
   pageSize: number;
-  /** Total rows across pages (if known). If omitted, next-page becomes
-   *  "keep going while current page is full". */
+  /** Total rows across pages, when known. */
   total?: number;
-  /** Whether the current page has a full batch — used to allow next-page
-   *  when `total` is unknown. */
+  /** Whether a row exists beyond the current page, when the total is unknown. */
   hasMore?: boolean;
 };
 
@@ -19,46 +18,53 @@ type Props = {
   /** Shown above the controls, e.g. "6 viajes". Optional. */
   summaryLabel?: (args: { from: number; to: number; total?: number }) => string;
   pageSizes?: number[];
+  loading?: boolean;
 };
 
-const DEFAULT_SIZES = [10, 25, 50, 100];
+export const ADMIN_PAGE_SIZES = [10, 20, 25, 50, 100];
+
+const buttonClass = 'inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2 text-ink-muted transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line';
 
 export function DataTablePagination({
   state,
   onChange,
   summaryLabel,
-  pageSizes = DEFAULT_SIZES,
+  pageSizes,
+  loading,
 }: Props) {
+  const { t } = useTranslation('admin');
   const { page, pageSize, total, hasMore } = state;
-  const from = page * pageSize + 1;
-  const to = total ? Math.min(total, (page + 1) * pageSize) : (page + 1) * pageSize;
-  const totalPages = total ? Math.max(1, Math.ceil(total / pageSize)) : undefined;
+  const from = total === 0 ? 0 : page * pageSize + 1;
+  const to = Math.min(total ?? Infinity, (page + 1) * pageSize);
+  const totalPages = total === undefined ? undefined : Math.max(1, Math.ceil(total / pageSize));
 
-  const canPrev = page > 0;
-  const canNext = total !== undefined ? page < (totalPages ?? 1) - 1 : Boolean(hasMore);
+  const canPrev = !loading && page > 0;
+  const canNext = !loading && (totalPages === undefined ? Boolean(hasMore) : page + 1 < totalPages);
+  const pageSizeLabel = t('pagination.page_size', { defaultValue: 'Por página' });
 
-  const defaultSummary = () => {
-    if (total === 0) return 'Sin resultados';
-    if (total !== undefined) return `${from}–${to} de ${total}`;
-    return `Página ${page + 1}`;
-  };
-
-  const summary = summaryLabel
-    ? summaryLabel({ from, to, total })
-    : defaultSummary();
+  let summary: string;
+  if (summaryLabel) summary = summaryLabel({ from, to, total });
+  else if (total === 0) summary = t('pagination.empty', { defaultValue: 'Sin resultados' });
+  else if (total !== undefined) {
+    summary = t('pagination.range', { from, to, total, defaultValue: '{{from}} a {{to}} de {{total}}' });
+  } else {
+    summary = `${t('common.page', { defaultValue: 'Página' })} ${page + 1}`;
+  }
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3 text-[12px] text-ink-muted">
       <div className="flex items-center gap-3">
-        <span className="font-mono tabular" data-tabular>
+        <span className="font-mono tabular" aria-live="polite" data-tabular>
           {summary}
         </span>
-        {total !== 0 && (
-          <label className="hidden items-center gap-1.5 sm:inline-flex">
-            <span className="text-ink-subtle">Por página</span>
+        {!!pageSizes?.length && total !== 0 && (
+          <label className="inline-flex items-center gap-1.5">
+            <span className="text-ink-subtle">{pageSizeLabel}</span>
             <select
               value={pageSize}
-              onChange={(e) => onChange({ ...state, pageSize: Number(e.target.value), page: 0 })}
+              aria-label={pageSizeLabel}
+              disabled={loading}
+              onChange={(e) => onChange({ page: 0, pageSize: Number(e.target.value), total })}
               className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-[12px] text-ink focus:border-primary-500 focus:outline-none"
             >
               {pageSizes.map((s) => (
@@ -74,30 +80,26 @@ export function DataTablePagination({
       <div className="flex items-center gap-1">
         <button
           type="button"
-          onClick={() => canPrev && onChange({ ...state, page: page - 1 })}
+          onClick={() => onChange({ ...state, page: page - 1 })}
           disabled={!canPrev}
-          aria-label="Página anterior"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-ink-muted transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line"
+          className={buttonClass}
         >
-          <ChevronLeft className="h-4 w-4" />
+          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          {t('common.previous')}
         </button>
-        {totalPages !== undefined ? (
-          <span className="min-w-[80px] px-2 text-center font-mono text-[11px] text-ink-muted" data-tabular>
+        {totalPages !== undefined && (
+          <span className="px-2 text-center font-mono text-[11px] text-ink-muted" data-tabular>
             {page + 1} / {totalPages}
-          </span>
-        ) : (
-          <span className="min-w-[60px] px-2 text-center font-mono text-[11px] text-ink-muted" data-tabular>
-            {page + 1}
           </span>
         )}
         <button
           type="button"
-          onClick={() => canNext && onChange({ ...state, page: page + 1 })}
+          onClick={() => onChange({ ...state, page: page + 1 })}
           disabled={!canNext}
-          aria-label="Página siguiente"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-ink-muted transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line"
+          className={buttonClass}
         >
-          <ChevronRight className="h-4 w-4" />
+          {t('common.next')}
+          <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
     </div>

@@ -8,13 +8,15 @@ import type { User, UserRole } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { ADMIN_PAGE_SIZES } from '@/components/data/DataTablePagination';
+import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
 import { formatAdminDate } from '@/lib/formatDate';
 import { exportToCsv } from '@/lib/exportCsv';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { USER_ROLE_LABEL, labelFor } from '@/lib/labels';
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 
 type RoleFilter = UserRole | 'all';
 
@@ -42,6 +44,8 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [hasMore, setHasMore] = useState(false);
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [filters, setFilters] = useState<AdvancedFilters>({ ...EMPTY_FILTERS });
   const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
@@ -68,17 +72,23 @@ export default function UsersPage() {
       if (filters.dateFrom) query.dateFrom = filters.dateFrom;
       if (filters.dateTo) query.dateTo = filters.dateTo;
       if (filters.isActive) query.isActive = filters.isActive === 'true';
-      const data = await adminService.getUsers(page, PAGE_SIZE, query);
+      const result = await fetchPageWithLookahead(
+        (requestedPage, size) => adminService.getUsers(requestedPage, size, query),
+        page,
+        pageSize,
+      );
       if (!isLatest()) return;
-      setUsers(data);
+      setUsers(result.rows);
+      setHasMore(result.hasMore);
     } catch (err) {
       if (!isLatest()) return;
       setUsers([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
       if (isLatest()) setLoading(false);
     }
-  }, [page, roleFilter, debouncedSearch, filters.dateFrom, filters.dateTo, filters.isActive, beginRequest]);
+  }, [page, pageSize, roleFilter, debouncedSearch, filters.dateFrom, filters.dateTo, filters.isActive, beginRequest]);
 
   useEffect(() => {
     void fetchUsers();
@@ -144,6 +154,7 @@ export default function UsersPage() {
     () => [
       {
         id: 'full_name',
+        truncate: { maxWidth: '14rem', text: (u) => [u.full_name, u.email].filter(Boolean).join(' · ') },
         header: t('users.col_name', { defaultValue: 'Nombre' }),
         cell: (u) => (
           <span className="flex min-w-0 flex-col">
@@ -231,7 +242,6 @@ export default function UsersPage() {
       </div>
 
       <FilterBar<RoleFilter>
-        sticky
         tabs={ROLE_TABS}
         activeTab={roleFilter}
         onTabChange={(id) => {
@@ -323,12 +333,12 @@ export default function UsersPage() {
         rowHref={(u) => `/users/${u.id}`}
         sort={sort}
         onSortChange={setSort}
-        pagination={{
-          page,
-          pageSize: PAGE_SIZE,
-          hasMore: users.length === PAGE_SIZE,
+        pagination={{ page, pageSize, hasMore }}
+        pageSizes={ADMIN_PAGE_SIZES}
+        onPaginationChange={(next) => {
+          setPage(next.page);
+          setPageSize(next.pageSize);
         }}
-        onPaginationChange={(next) => setPage(next.page)}
       />
     </div>
   );
