@@ -360,9 +360,12 @@ The coordinator also checks the changed files, driver regressions and locale par
 
 ## Coordinator decisions (2026-12-14)
 
-- **One PR**, in the implementation order above. If the implementation runs long, finding 5 (the
-  pending close marker and the old `ride.complete` queue entries) may land as a second PR on top of the
-  first, never before it: the guard of finding 4 alone must not leave a lost reply without a read.
+- **One PR, never split.** Finding 5 is part of the first and only PR: blocking the replay of old
+  `ride.complete` queue entries, keeping them durably as pending checks, and the read-only recovery
+  of both close paths. The shared queue starts processing at app start
+  (`src/providers/app-providers.tsx`, `packages/api/src/lib/offlineQueue.ts`) and replays an old entry
+  through `completeRide` with no tap, so a PR without step 5 would keep the automatic charge this task
+  removes. (Plan review round 1, P1-01.)
 - **No migration and no server request key.** Recovery stays read-only with an explicit new
   confirmation, as written in Risks. A repeatable server result is a separate ticket if a real double
   charge ever shows up.
@@ -376,5 +379,7 @@ The coordinator also checks the changed files, driver regressions and locale par
 
 ## Plan review
 
-Draft for Claude and subsequent cross-plan review covering dispatch and money. Work ID and verdict
-pending. Record each round here before implementation.
+Work ID `tg113d-plan`, areas dispatch and money.
+
+- Round 1: BLOQUEADO. P1-01: the coordinator decision allowed finding 5 in a second PR, which would
+  keep the automatic replay of old `ride.complete` entries. Fixed: one PR, finding 5 required.
