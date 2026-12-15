@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
   panelReadService,
   type DriverConnectionFilter,
@@ -13,6 +13,7 @@ import {
 import { useTranslation } from '@tricigo/i18n';
 import type { DriverStatus } from '@tricigo/types';
 import { CUBA_PROVINCES } from '@tricigo/utils';
+import { personLabel } from '@/components/data/PersonCell';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
@@ -85,7 +86,6 @@ function formatRelative(iso: string, t: (k: string, o?: Record<string, unknown>)
 }
 
 export default function DriversPage() {
-  const router = useRouter();
   const { t } = useTranslation('admin');
 
   const [search, setSearch] = useState('');
@@ -347,22 +347,27 @@ export default function DriversPage() {
                   const vehicle = driver.vehicles?.[0];
                   const VIcon = vehicleIcon(vehicle?.type);
                   const status = STATUS_STYLES[driver.status] ?? STATUS_STYLES.pending_verification;
+                  const name = personLabel(driver.id, driver.users);
                   return (
                     <tr
                       key={driver.id}
-                      onClick={() => router.push(`/drivers/${driver.id}`)}
-                      className="group h-14 border-b border-line last:border-0 hover:bg-surface-sunken cursor-pointer transition-colors border-l-2 border-l-transparent hover:border-l-primary-500"
+                      className="group relative h-14 border-b border-line last:border-0 hover:bg-surface-sunken cursor-pointer transition-colors border-l-2 border-l-transparent hover:border-l-primary-500"
                     >
                       <td className="pl-4">
                         <div className={`w-8 h-8 rounded-full bg-gradient-to-br ${status.gradient} flex items-center justify-center text-white text-xs font-semibold`}>
-                          {getInitials(driver.users?.full_name)}
+                          {getInitials(name)}
                         </div>
                       </td>
                       <td className="px-4">
-                        <div className="font-medium text-sm text-ink leading-tight">
-                          {driver.users?.full_name || t('common.no_name', { defaultValue: 'Sin nombre' })}
-                        </div>
-                        <div className="text-xs text-ink-muted mt-0.5">{driver.users?.phone || '—'}</div>
+                        <Link
+                          href={`/drivers/${driver.id}`}
+                          className="text-sm font-medium leading-tight text-ink after:absolute after:inset-0 group-hover:underline"
+                        >
+                          {name}
+                        </Link>
+                        {driver.users?.full_name?.trim() && (
+                          <div className="mt-0.5 text-xs text-ink-muted">{driver.users.phone || '—'}</div>
+                        )}
                       </td>
                       <td className="px-4">
                         {vehicle ? (
@@ -430,21 +435,22 @@ export default function DriversPage() {
           drivers.map((driver) => {
             const vehicle = driver.vehicles?.[0];
             const status = STATUS_STYLES[driver.status] ?? STATUS_STYLES.pending_verification;
+            const name = personLabel(driver.id, driver.users);
             return (
-              <button
+              <Link
                 key={driver.id}
-                onClick={() => router.push(`/drivers/${driver.id}`)}
+                href={`/drivers/${driver.id}`}
                 className="w-full text-left bg-surface-elevated rounded-xl border border-line p-3 flex items-center gap-3 hover:bg-surface-sunken transition-colors active:scale-[0.99]"
               >
                 <div className={`w-10 h-10 rounded-full bg-gradient-to-br ${status.gradient} flex items-center justify-center text-white text-sm font-semibold shrink-0`}>
-                  {getInitials(driver.users?.full_name)}
+                  {getInitials(name)}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="font-medium text-sm text-ink truncate">
-                    {driver.users?.full_name || '—'}
+                    {name}
                   </div>
                   <div className="text-xs text-ink-muted truncate mt-0.5">
-                    {driver.users?.phone || '—'} {vehicle && <>· {vehicle.plate_number}</>}
+                    {[driver.users?.full_name?.trim() && driver.users.phone, vehicle?.plate_number].filter(Boolean).join(' · ')}
                   </div>
                   <div className="mt-1 inline-flex items-center gap-1.5">
                     <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
@@ -452,7 +458,7 @@ export default function DriversPage() {
                   </div>
                 </div>
                 <ChevronRight size={16} className="text-ink-subtle shrink-0" />
-              </button>
+              </Link>
             );
           })
         )}

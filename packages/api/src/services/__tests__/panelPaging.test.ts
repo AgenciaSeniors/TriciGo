@@ -219,8 +219,9 @@ it('does not report zero for a failed or malformed sum', async () => {
 const requester = 'users!wallet_recharge_requests_user_id_fkey!inner(full_name)';
 contract('wallet_recharge_requests', input => admin.getPendingRechargesPage(input),
   signal => admin.getPendingRechargesTotal({}, signal), 'created_at', '*, ' + requester, 'id, ' + requester);
+const ledgerOwners = '*, ledger_entries!ledger_entries_transaction_id_fkey(amount, account:wallet_accounts!ledger_entries_account_id_fkey(user_id, owner:users!wallet_accounts_user_id_fkey(full_name, phone, email)))';
 contract('ledger_transactions', input => admin.getAdminTransactionsPage(input),
-  signal => admin.getAdminTransactionsTotal({}, signal), 'created_at', '*, ledger_entries(amount)');
+  signal => admin.getAdminTransactionsTotal({}, signal), 'created_at', ledgerOwners);
 
 it('limits both requester reads to pending and orders by amount', async () => {
   const rows = response([{ users: { full_name: 'Sample' } }]);
@@ -235,10 +236,12 @@ it('limits both requester reads to pending and orders by amount', async () => {
 it('counts ledger parents with the same filters and preserves all positive entry legs', async () => {
   const filters = { type: 'recharge', status: 'posted', dateFrom: '2026-01-01', dateTo: '2026-01-03',
     reference: '00000000-0000-4000-8000-000000000001' } as const;
-  const rows = response([{ ledger_entries: [{ amount: -300 }, { amount: 220 }, { amount: '80' }] }]);
+  const owner = { user_id: 'u1', owner: { full_name: 'Sample', phone: null, email: null } };
+  const rows = response([{ ledger_entries: [{ amount: -300, account: owner }, { amount: 220 }, { amount: '80', account: owner }] }]);
   const count = response([], 1);
   const page = await admin.getAdminTransactionsPage({ ...options, filters, sort: { columnId: 'amount', direction: 'asc' } });
-  expect(page.rows).toEqual([{ amount: 300 }]);
+  // The page keeps each wallet owner once, as the ledger page shows them (TG-145 part A).
+  expect(page.rows).toEqual([{ amount: 300, participants: [owner] }]);
   expect(rows.order.mock.calls[0][0]).toBe('created_at');
   expect(await admin.getAdminTransactionsTotal(filters)).toBe(1);
   for (const q of [rows, count]) {

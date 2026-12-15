@@ -15,7 +15,7 @@ import { USER_LEVEL_LABEL, USER_ROLE_LABEL, labelFor } from '@/lib/labels';
 import { notifySupportRidesChanged } from '@/lib/supportRides';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { isPanelRole } from '@tricigo/utils/adminPanelAccess';
-import { UserDetailReadOnly } from '@/components/panel/UserDetailReadOnly';
+import { DriverProfileLink, UserDetailReadOnly } from '@/components/panel/UserDetailReadOnly';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
 import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
@@ -245,6 +245,7 @@ function AdminUserDetailPage() {
       <div className="flex items-center justify-between mb-8">
         <div>
           <h1 className="text-3xl font-bold">{user.full_name || '—'}</h1>
+          <DriverProfileLink userId={user.id} />
           <div className="flex items-center gap-2 mt-2">
             <span
               className={`inline-block px-3 py-1 rounded-full text-sm font-medium ${

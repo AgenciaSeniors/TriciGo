@@ -1,4 +1,11 @@
 {
+  "people": {
+    "platform": "Plataforma",
+    "user": "Usuário",
+    "wallet_owners": "Titulares",
+    "driver_record": "Ver perfil do motorista",
+    "user_record": "Ver perfil do usuário"
+  },
   "gifts": {
     "summary_all": "Todos os presentes"
   },

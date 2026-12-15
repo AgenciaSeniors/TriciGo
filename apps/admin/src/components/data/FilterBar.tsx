@@ -85,7 +85,7 @@ export function FilterBar<TId extends string = string>({
         {tabs && tabs.length > 0 && (
           <nav
             aria-label={t('filters.status_filters_aria', { defaultValue: 'Filtros de estado' })}
-            className="-mx-1 flex min-w-0 flex-1 basis-full flex-wrap items-center gap-1 px-1 md:basis-0"
+            className="-mx-1 flex min-w-0 flex-1 basis-full flex-wrap items-center gap-1 px-1 xl:basis-0"
           >
             {tabs.map((tab) => {
               const active = tab.id === activeTab;

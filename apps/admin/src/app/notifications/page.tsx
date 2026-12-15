@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, Plus, Send, X } from 'lucide-react';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService, PushBatchError } from '@tricigo/api';
 import { adminService } from '@tricigo/api';
 import { getSupabaseClient } from '@tricigo/api';
-import type { User, AppNotification } from '@tricigo/types';
+import type { User, AppNotification, NotificationLog } from '@tricigo/types';
 import { getErrorMessage, havanaMidnightUtc } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
@@ -16,17 +17,6 @@ import { SectionCard } from '@/components/dashboard/SectionCard';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PUSH_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 import { usePanelCan } from '@/lib/usePanelCan';
-
-type NotificationLog = {
-  id: string;
-  title: string;
-  body: string;
-  target_type: string;
-  target_user_id: string | null;
-  sent_by: string;
-  sent_count: number;
-  created_at: string;
-};
 
 export default function NotificationsPage() {
   const { t } = useTranslation('admin');
@@ -224,12 +214,14 @@ export default function NotificationsPage() {
       {
         id: 'target_type',
         header: t('notifications.col_audience', { defaultValue: 'Audiencia' }),
-        cell: (n) => (
+        cell: (n) => n.target_user_id ? (
+          <PersonCell id={n.target_user_id} person={n.recipient} />
+        ) : (
           <span className="inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-400">
             {audienceLabel(n.target_type)}
           </span>
         ),
-        width: '150px',
+        width: '200px',
       },
       {
         id: 'sent_count',

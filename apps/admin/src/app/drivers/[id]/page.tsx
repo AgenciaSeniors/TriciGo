@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, useRef } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
   AppError,
@@ -571,6 +572,9 @@ function AdminDriverDetailPage() {
                   </span>
                 )}
               </div>
+              <Link href={`/users/${profile.user_id}`} className="text-sm text-primary-700 hover:underline dark:text-primary-400">
+                {t('people.user_record')}
+              </Link>
               <p className="text-sm text-ink-muted mt-1 flex items-center gap-1.5 flex-wrap">
                 <Phone size={12} />
                 {profile.users.phone}

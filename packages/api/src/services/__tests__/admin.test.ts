@@ -1015,6 +1015,7 @@ describe('adminService', () => {
       const result = await adminService.getAdminActions(0, 50, {});
 
       expect(mockFrom).toHaveBeenCalledWith('admin_actions');
+      expect(chain.select).toHaveBeenCalledWith('*, actor:users!admin_actions_admin_id_fkey(full_name, phone, email, role)');
       expect(chain.range).toHaveBeenCalledWith(0, 49);
       expect(result).toEqual(actions);
     });
@@ -1069,9 +1070,27 @@ describe('adminService', () => {
       const result = await adminService.getAdminTransactions(0, 20);
 
       expect(mockFrom).toHaveBeenCalledWith('ledger_transactions');
-      expect(chain.select).toHaveBeenCalledWith('*, ledger_entries(amount)');
+      expect(chain.select).toHaveBeenCalledWith(
+        '*, ledger_entries!ledger_entries_transaction_id_fkey(amount, account:wallet_accounts!ledger_entries_account_id_fkey(user_id, owner:users!wallet_accounts_user_id_fkey(full_name, phone, email)))',
+      );
       expect(chain.range).toHaveBeenCalledWith(0, 19);
-      expect(result).toEqual([{ id: 'lt-1', type: 'recharge', amount: 5000 }]);
+      expect(result).toEqual([{ id: 'lt-1', type: 'recharge', amount: 5000, participants: [] }]);
+    });
+
+    it('keeps distinct account owners, including unreadable users, without changing the amount', async () => {
+      const sender = { user_id: 'sender', owner: { full_name: 'Test Sender' } };
+      const recipient = { user_id: 'recipient', owner: null };
+      const ledger_entries = [
+        { amount: -100, account: sender },
+        { amount: 60, account: recipient },
+        { amount: 30, account: recipient },
+        { amount: 10, account: null },
+      ];
+      mockFrom.mockReturnValueOnce(createMockQueryChain({ data: [{ ledger_entries }], error: null }));
+
+      expect(await adminService.getAdminTransactions()).toEqual([
+        { amount: 100, participants: [sender, recipient] },
+      ]);
     });
 
     it('throws on supabase error', async () => {

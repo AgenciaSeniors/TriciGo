@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { cancellationReasonText, formatCUP, rideCharge } from '@tricigo/utils';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import type { Ride, RidePricingSnapshot, RideStatus, RideTransition } from '@tricigo/types';
@@ -367,13 +368,23 @@ function AdminRideDetailPage() {
             <div>
               <dt className="text-sm text-ink-muted">{t(guestRideId ? 'guest_ride.requester' : 'rides.label_customer')}</dt>
               <dd className="text-sm font-medium">
-                {customerInfo ? `${customerInfo.name} (${customerInfo.phone})` : ride.customer_id.slice(0, 8)}
+                <PersonCell
+                  id={ride.customer_id}
+                  person={{ full_name: customerInfo?.name, phone: customerInfo?.phone }}
+                  showPhone
+                />
               </dd>
             </div>
             <div>
               <dt className="text-sm text-ink-muted">{t('rides.label_driver')}</dt>
               <dd className="text-sm font-medium">
-                {driverInfo ? `${driverInfo.name} (${driverInfo.phone})` : ride.driver_id ? ride.driver_id.slice(0, 8) : t('rides.no_driver_assigned')}
+                <PersonCell
+                  driver
+                  id={ride.driver_id}
+                  person={{ full_name: driverInfo?.name, phone: driverInfo?.phone }}
+                  emptyLabel={t('rides.no_driver_assigned')}
+                  showPhone
+                />
               </dd>
             </div>
           </dl>

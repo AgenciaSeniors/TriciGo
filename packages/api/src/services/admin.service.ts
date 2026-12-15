@@ -340,10 +340,14 @@ export function validLedgerReference(value: string) {
   return !value || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
+// Each entry's wallet owner, so the ledger can say whose money moved (TG-145 part A).
+const LEDGER_WITH_OWNERS =
+  '*, ledger_entries!ledger_entries_transaction_id_fkey(amount, account:wallet_accounts!ledger_entries_account_id_fkey(user_id, owner:users!wallet_accounts_user_id_fkey(full_name, phone, email)))';
+
 function ledgerQuery(filters: LedgerFilters, head = false) {
   if (filters.reference && !validLedgerReference(filters.reference)) throw new Error('invalid_reference');
   const table = getSupabaseClient().from('ledger_transactions');
-  let query = head ? table.select('id', exactHead) : table.select('*, ledger_entries(amount)');
+  let query = head ? table.select('id', exactHead) : table.select(LEDGER_WITH_OWNERS);
   if (filters.type) query = query.eq('type', filters.type);
   if (filters.status) query = query.eq('status', filters.status);
   if (filters.reference) query = query.eq('reference_id', filters.reference);
@@ -360,9 +364,15 @@ function pendingQuery(head = false) {
 }
 
 function ledgerRow(tx: Record<string, unknown>) {
+  type Participant = NonNullable<LedgerTransaction['participants']>[number];
   const entries = Array.isArray(tx.ledger_entries)
-    ? (tx.ledger_entries as Array<{ amount: number | string }>)
+    ? (tx.ledger_entries as Array<{ amount: number | string; account?: Participant | null }>)
     : [];
+  // The creator can be a staff member. A transfer can involve several wallets per person.
+  const participants = new Map<string, Participant>();
+  for (const { account } of entries) {
+    if (account?.user_id) participants.set(account.user_id, account);
+  }
   // Gross magnitude moved = sum of the positive (credit) legs. For a
   // balanced double-entry txn this equals one leg's magnitude; for a
   // multi-leg txn (e.g. transfer + commission split) it reflects the full
@@ -372,7 +382,7 @@ function ledgerRow(tx: Record<string, unknown>) {
     return a > 0 ? sum + a : sum;
   }, 0);
   const { ledger_entries: _entries, ...rest } = tx;
-  return { ...rest, amount } as LedgerTransaction;
+  return { ...rest, amount, participants: [...participants.values()] } as LedgerTransaction;
 }
 
 function rechargeRow(row: Record<string, unknown>) {
@@ -856,7 +866,7 @@ export const adminService = {
 
     let query = supabase
       .from('admin_actions')
-      .select('*')
+      .select('*, actor:users!admin_actions_admin_id_fkey(full_name, phone, email, role)')
       .order('created_at', { ascending: false })
       .limit(pageSize);
 
@@ -944,7 +954,7 @@ export const adminService = {
     // ledger shows a "Monto" and the CSV export is not blank.
     const { data, error } = await supabase
       .from('ledger_transactions')
-      .select('*, ledger_entries(amount)')
+      .select(LEDGER_WITH_OWNERS)
       .order('created_at', { ascending: false })
       .range(from, to);
     if (error) throw error;
