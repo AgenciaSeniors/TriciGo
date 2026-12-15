@@ -12,6 +12,7 @@ import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
   formatTRC,
+  formatUSDWithCode,
   getErrorMessage,
   logger,
   computeRechargeFeeUsd,
@@ -57,7 +58,7 @@ export default function RechargeScreen() {
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
   const { present: presentNetopiaCheckout, prewarm: prewarmNetopiaProxy, checkoutElement: netopiaCheckoutElement } =
-    useNetopiaCheckout();
+    useNetopiaCheckout(formatUSDWithCode);
 
   // Single source of truth: preset chips AND the input write the same state,
   // so tapping a preset fills the amount field (was two states — the preset
@@ -221,7 +222,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `$${selectedAmount.toFixed(2)} USD → +${result.amountCupCredited.toLocaleString('es-CU')} TriciCoin`,
+          text2: `${formatUSDWithCode(selectedAmount)} → +${result.amountCupCredited.toLocaleString('es-CU')} TriciCoin`,
         });
 
         // Fire-and-forget receipt poll. Stops as soon as the PDF row appears.
@@ -377,7 +378,7 @@ export default function RechargeScreen() {
               {t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' })}
             </Text>
             <Text variant="body" color="secondary" style={{ color: midnightEmber.map.text.secondary, textAlign: 'center', marginBottom: 4 }}>
-              ${successView.chargeUsd.toFixed(2)} USD
+              {formatUSDWithCode(successView.chargeUsd)}
             </Text>
             <Text
               variant="metric"
@@ -506,6 +507,7 @@ export default function RechargeScreen() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
           {PRESET_AMOUNTS_USD.map((preset) => {
             const isSelected = amount === String(preset);
+            const presetLabel = formatUSDWithCode(preset, { omitWholeDecimals: true });
             const presetCreditCup = rechargeCreditCup(preset, creditRate);
             const tripsCovered = coveredTrips(presetCreditCup, averageCommission);
             const coverageLabel = tripsCovered == null ? undefined : t('wallet.recharge_coverage_trips', { count: tripsCovered });
@@ -522,11 +524,11 @@ export default function RechargeScreen() {
                 accessibilityLabel={
                   presetCreditCup != null
                     ? t('wallet.recharge_preset_a11y', {
-                        defaultValue: '{{usd}} USD, recibes aprox. {{cup}}',
-                        usd: `$${preset}`,
+                        defaultValue: '{{usd}}, recibes aprox. {{cup}}',
+                        usd: presetLabel,
                         cup: formatCUP(presetCreditCup),
                       })
-                    : `$${preset} USD`
+                    : presetLabel
                 }
               >
                 {({ pressed }) => (
@@ -547,7 +549,7 @@ export default function RechargeScreen() {
                       variant="metric"
                       style={{ color: isSelected ? colors.brand.orange : '#fff' }}
                     >
-                      ${preset}
+                      {presetLabel}
                     </Text>
                     {presetCreditCup != null && (
                       <Text
@@ -589,14 +591,14 @@ export default function RechargeScreen() {
         {/* Charge breakdown (additive fee) */}
         {selectedAmount > 0 && (() => {
           const fee = computeRechargeFeeUsd(selectedAmount);
-          const charge = computeRechargeChargeUsd(selectedAmount).toFixed(2);
+          const charge = computeRechargeChargeUsd(selectedAmount);
           return (
             <View style={{ backgroundColor: '#1a1a2e', borderRadius: 12, padding: 12, marginTop: 12 }}>
               <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
                 {t('wallet.recharge_charge_note', {
-                  defaultValue: 'Pagarás ${{charge}} USD (incluye ${{fee}} de comisión de servicio)',
-                  charge,
-                  fee: fee.toFixed(2),
+                  defaultValue: 'Pagarás {{charge}} (incluye {{fee}} de comisión de servicio)',
+                  charge: formatUSDWithCode(charge),
+                  fee: formatUSDWithCode(fee),
                 })}
               </Text>
               {selectedCreditCup != null && creditRate != null && (

@@ -32,6 +32,14 @@ describe('notificationService', () => {
     vi.clearAllMocks();
   });
 
+  it('selects the push recipient without dropping broadcasts', async () => {
+    const range = vi.fn().mockResolvedValue({ data: [], error: null });
+    const select = vi.fn(() => ({ order: () => ({ range }) }));
+    mockFrom.mockReturnValueOnce({ select });
+    await notificationService.getNotificationHistory();
+    expect(select).toHaveBeenCalledWith('*, recipient:users!notification_log_target_user_id_fkey(full_name, phone, email)');
+  });
+
   describe('registerPushToken', () => {
     it('calls supabase upsert with correct parameters', async () => {
       const mockUpsertFn = vi.fn().mockResolvedValue({ error: null });

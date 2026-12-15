@@ -144,6 +144,7 @@ export default function MissedRidesPage() {
   const columns: DataColumn<MissedRider>[] = useMemo(() => [
     {
       id: 'person',
+      truncate: { maxWidth: '13rem', text: (r) => r.full_name },
       header: t('missed_rides.col_person', { defaultValue: 'Persona' }),
       primary: true,
       cell: (r) => (
@@ -159,6 +160,12 @@ export default function MissedRidesPage() {
     },
     {
       id: 'last_failure',
+      truncate: {
+        maxWidth: '15rem',
+        text: (r) => r.last_failed_at
+          ? [formatAdminDate(r.last_failed_at), r.last_pickup, r.last_dropoff].filter(Boolean).join(' · ')
+          : undefined,
+      },
       header: t('missed_rides.col_last_failure', { defaultValue: 'Último pedido sin chofer' }),
       cell: (r) => r.last_failed_at ? (
         <span className="flex min-w-0 flex-col">
@@ -206,6 +213,7 @@ export default function MissedRidesPage() {
     },
     {
       id: 'actions',
+      stickyRight: true,
       header: t('missed_rides.col_actions', { defaultValue: 'Acciones' }),
       align: 'right',
       cell: (r) => {

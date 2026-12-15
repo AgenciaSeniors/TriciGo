@@ -236,12 +236,17 @@ describe('TG-111: home dollars come from a rate read, kept current with the bala
 });
 
 describe('the home balance', { timeout: 30_000 }, () => {
-  it('explains what a zero TriciCoin balance is for', async () => {
+  it('explains a zero TriciCoin balance and shows its dollar equivalent without an arrow', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) =>
       restRowsResponse(req, [{ balance: 0, held_balance: 0, anchor_usd_cents: null }]),
     );
+    backend.onPath('/rest/v1/exchange_rates', (req) =>
+      restRowsResponse(req, [{ usd_cup_rate: 970, is_current: true }]),
+    );
     await renderScreen(HomeScreen);
     await waitFor(() => getByText('El saldo en TriciCoin te sirve para pagar viajes en TriciGo.'));
+    await waitFor(() => expect(screenText()).toContain('$0.00 USD'));
+    expect(screenText()).not.toContain('↗');
   });
 
   it('shows the last balance read on this phone, and says so', async () => {

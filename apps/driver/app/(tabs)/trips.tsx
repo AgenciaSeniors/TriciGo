@@ -31,7 +31,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { driverService } from '@tricigo/api/services/driver';
 import {
   formatTRC,
-  formatUSD,
+  formatUSDWithCode,
   formatCUP,
   DEFAULT_EXCHANGE_RATE,
   generateHistoryCSV,
@@ -432,7 +432,7 @@ function NativeTripsScreen() {
                   {formatCUP(chargedCup)}
                 </Text>
                 <Text style={{ color: palette.ink.subtle, fontSize: 11, marginTop: 3, ...TABULAR }}>
-                  ≈ {formatUSD(primaryUsd)}
+                  ≈ {formatUSDWithCode(primaryUsd)}
                 </Text>
               </>
             )}

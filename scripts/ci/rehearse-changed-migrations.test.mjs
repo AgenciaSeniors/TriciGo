@@ -22,12 +22,30 @@ const commit = (message) => {
   g('add', '-A');
   g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', message);
 };
-const cli = (...args) =>
-  spawnSync(process.execPath, [join(ROOT, 'scripts/ci/rehearse-changed-migrations.mjs'), ...args], {
+// Give every driver invocation (including the timeout test) a stand-in for the destructive cleanup.
+const bin = mkdtempSync(join(tmpdir(), 'cleanup-psql-'));
+after(() => rmSync(bin, { recursive: true, force: true }));
+writeFileSync(
+  join(bin, 'psql'),
+  `#!/usr/bin/env bash
+echo cleanup >> .git/events
+echo "$@" > .git/args
+cat > .git/cleanup.sql
+if [ "$FAIL_CLEANUP" = 1 ]; then echo "database is busy" >&2; exit 3; fi
+`,
+  { mode: 0o755 },
+);
+const log = (name) => readFileSync(join(repo, '.git', name), 'utf8').trim();
+const cli = ({ head = 'HEAD', env = {} } = {}) => {
+  write('.git/events', '');
+  write('.git/args', '');
+  write('.git/cleanup.sql', '');
+  return spawnSync(process.execPath, [join(ROOT, 'scripts/ci/rehearse-changed-migrations.mjs'), '--base', 'master', '--head', head], {
     cwd: repo,
     encoding: 'utf8',
-    env: { ...process.env, GITHUB_ACTIONS: '' },
+    env: { ...process.env, GITHUB_ACTIONS: '', PGHOST: '', PGPORT: '', PGUSER: '', PGBIN: bin, FAIL_CLEANUP: '', ...env },
   });
+};
 // A fake runner: `red` runs for `run.sh none`, `green` for `run.sh <migration>`.
 const runner = (red, green) => `#!/usr/bin/env bash\nif [ "$1" = none ]; then ${red}; else ${green}; fi\n`;
 const GOOD_RED = 'echo "FAIL  T1 the column is missing"; exit 1';
@@ -46,28 +64,114 @@ const branch = (name, number, red, green) => {
 
 test('a runner that fails without the migration and passes with it is accepted', () => {
   branch('good', '00002', GOOD_RED, GOOD_GREEN);
-  const r = cli('--base', 'master', '--head', 'HEAD');
+  const r = cli();
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /1 rehearsal\(s\) run, 0 problem\(s\)/);
 });
 
+test('cluster cleanup runs before each RED and GREEN with the runner connection defaults', () => {
+  branch('order', '00008', `echo RED >> .git/events; ${GOOD_RED}`, `echo GREEN >> .git/events; ${GOOD_GREEN}`);
+  const r = cli();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(log('events').split(/\r?\n/), ['cleanup', 'RED', 'cleanup', 'GREEN']);
+  assert.match(log('args'), /-h 127\.0\.0\.1 -p 5433 -U pgtest -d postgres\b/);
+});
+
+test('cluster cleanup quotes identifiers and preserves system databases, built-in roles and the connected user', () => {
+  branch('cleanup-sql', '00009', GOOD_RED, GOOD_GREEN);
+  const r = cli({ env: { PGHOST: 'localhost', PGPORT: '6543', PGUSER: 'other' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(log('args'), /-h localhost -p 6543 -U other -d postgres\b/);
+  assert.match(log('args'), /-v ON_ERROR_STOP=1/);
+  const [databases, roles, rest] = log('cleanup.sql').split('\\gexec');
+  assert.match(databases, /format\('ALTER DATABASE %I IS_TEMPLATE false', datname\)/);
+  assert.match(databases, /format\('DROP DATABASE %I WITH \(FORCE\)', datname\)/);
+  assert.match(databases, /datname NOT IN \('postgres', 'template0', 'template1'\)/);
+  assert.match(roles, /format\('DROP OWNED BY %I', rolname\),\s*format\('DROP ROLE %I', rolname\)/);
+  assert.match(roles, /rolname <> current_user/);
+  assert.match(roles, /rolname !~ '\^pg_'/);
+  assert.match(roles, /oid >= 16384/);
+  assert.equal(rest, '');
+});
+
+test('cluster cleanup checks the disposable mark before any DROP', () => {
+  branch('cleanup-guard', '00011', GOOD_RED, GOOD_GREEN);
+  const r = cli();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const sql = log('cleanup.sql');
+  const guard = sql.indexOf("IS DISTINCT FROM 'tricigo-rehearsal-disposable'");
+  assert.ok(guard > 0, sql);
+  assert.match(sql, /shobj_description\(\(SELECT oid FROM pg_database WHERE datname = 'postgres'\), 'pg_database'\)/);
+  assert.match(sql.slice(guard), /RAISE EXCEPTION/);
+  assert.ok(guard < sql.indexOf('DROP'), 'the guard must come before the first DROP');
+});
+
+for (const host of ['shared-db.example.invalid', '10.0.0.5', 'db.supabase.co']) {
+  test(`cluster cleanup refuses a host that is not local (${host}) with exit 2, without psql or the runner`, () => {
+    branch(`cleanup-remote-${host}`, '00012', `echo RED >> .git/events; ${GOOD_RED}`, `echo GREEN >> .git/events; ${GOOD_GREEN}`);
+    const r = cli({ env: { PGHOST: host, PGPORT: '5432', PGUSER: 'postgres' } });
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, new RegExp(`refusing to clean ${host.replace(/\./g, '\\.')}`));
+    assert.equal(log('events'), '');
+    assert.equal(log('cleanup.sql'), '');
+  });
+}
+
+for (const addr of ['172.17.0.2', '10.0.0.5']) {
+  test(`cluster cleanup refuses a PGHOSTADDR that is not local (${addr}) even with a local PGHOST`, () => {
+    branch(`cleanup-hostaddr-${addr}`, '00013', `echo RED >> .git/events; ${GOOD_RED}`, `echo GREEN >> .git/events; ${GOOD_GREEN}`);
+    const r = cli({ env: { PGHOST: '127.0.0.1', PGHOSTADDR: addr } });
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, new RegExp(`refusing to clean PGHOSTADDR ${addr.replace(/\./g, '\\.')}`));
+    assert.equal(log('events'), '');
+    assert.equal(log('cleanup.sql'), '');
+  });
+}
+
+for (const name of ['PGSERVICE', 'PGSERVICEFILE']) {
+  test(`cluster cleanup refuses ${name} even with a local PGHOST and PGHOSTADDR`, () => {
+    branch(`cleanup-${name.toLowerCase()}`, '00015', `echo RED >> .git/events; ${GOOD_RED}`, `echo GREEN >> .git/events; ${GOOD_GREEN}`);
+    const r = cli({ env: { PGHOST: '127.0.0.1', PGHOSTADDR: '127.0.0.1', [name]: name === 'PGSERVICE' ? 'remote' : '/tmp/pg_service.conf' } });
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, new RegExp(`refusing to clean with ${name} set`));
+    assert.equal(log('events'), '');
+    assert.equal(log('cleanup.sql'), '');
+  });
+}
+
+test('a local PGHOSTADDR with a local PGHOST still cleans and runs', () => {
+  branch('cleanup-hostaddr-local', '00014', GOOD_RED, GOOD_GREEN);
+  const r = cli({ env: { PGHOST: 'localhost', PGHOSTADDR: '127.0.0.1' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(log('cleanup.sql').includes('DROP DATABASE'));
+});
+
+test('cluster cleanup failure stops the driver with exit 2 before starting the runner', () => {
+  branch('cleanup-error', '00010', `echo RED >> .git/events; ${GOOD_RED}`, `echo GREEN >> .git/events; ${GOOD_GREEN}`);
+  const r = cli({ env: { FAIL_CLEANUP: '1' } });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /could not clean.*00010\/run\.sh none/);
+  assert.match(r.stderr, /database is busy/);
+  assert.equal(log('events'), 'cleanup');
+});
+
 test('a runner that passes without the migration does not test it', () => {
   branch('red-passes', '00003', 'echo PASS; exit 0', GOOD_GREEN);
-  const r = cli('--base', 'master', '--head', 'HEAD');
+  const r = cli();
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /run\.sh none exited 0 without a FAIL line/);
 });
 
 test('exit 1 without a FAIL line (an infrastructure error) does not count as RED', () => {
   branch('red-broken', '00004', 'echo "scaffold failed"; exit 1', GOOD_GREEN);
-  const r = cli('--base', 'master', '--head', 'HEAD');
+  const r = cli();
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /run\.sh none exited 1 without a FAIL line/);
 });
 
 test('a GREEN run that fails is reported', () => {
   branch('green-fails', '00005', GOOD_RED, 'echo "FAIL  T1"; exit 1');
-  const r = cli('--base', 'master', '--head', 'HEAD');
+  const r = cli();
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /00005_change\.sql failed \(exit 1\)/);
 });
@@ -75,11 +179,7 @@ test('a GREEN run that fails is reported', () => {
 test('a run that hangs is stopped at its time limit, even when a child process holds the output', () => {
   branch('hangs', '00007', 'sleep 30; exit 1', GOOD_GREEN);
   const started = Date.now();
-  const r = spawnSync(
-    process.execPath,
-    [join(ROOT, 'scripts/ci/rehearse-changed-migrations.mjs'), '--base', 'master', '--head', 'HEAD'],
-    { cwd: repo, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', REHEARSAL_RUN_TIMEOUT_MS: '1500' } },
-  );
+  const r = cli({ env: { REHEARSAL_RUN_TIMEOUT_MS: '1500' } });
   const seconds = (Date.now() - started) / 1000;
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /run\.sh none ran out of time/);
@@ -88,7 +188,7 @@ test('a run that hangs is stopped at its time limit, even when a child process h
 
 test('--head must be the checked-out commit, because the runners run from the working tree', () => {
   branch('elsewhere', '00006', GOOD_RED, GOOD_GREEN);
-  const r = cli('--base', 'master', '--head', 'master');
+  const r = cli({ head: 'master' });
   assert.equal(r.status, 2, r.stdout + r.stderr);
   assert.match(r.stderr, /not the checked-out commit/);
 });

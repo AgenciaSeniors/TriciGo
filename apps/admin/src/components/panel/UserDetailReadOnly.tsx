@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { panelReadService, type PanelUserDetail } from '@tricigo/api';
+import Link from 'next/link';
+import { getSupabaseClient, panelReadService, type PanelUserDetail } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { SectionCard } from '@/components/dashboard/SectionCard';
@@ -12,6 +13,32 @@ import { formatAdminDate } from '@/lib/formatDate';
 import { USER_LEVEL_LABEL, USER_ROLE_LABEL, labelFor } from '@/lib/labels';
 import { Field } from './Field';
 import { ReviewsReadOnly } from './ReviewsReadOnly';
+
+/** Both detail pages can look up the profile id here, including for a user with another role. */
+export function DriverProfileLink({ userId }: { userId: string }) {
+  const { t } = useTranslation('admin');
+  const [profile, setProfile] = useState<{ id: string; user_id: string } | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    void getSupabaseClient()
+      .from('panel_driver_profiles')
+      .select('id, user_id')
+      .eq('user_id', userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (current) setProfile(data);
+      });
+    return () => { current = false; };
+  }, [userId]);
+
+  if (!profile || profile.user_id !== userId) return null;
+  return (
+    <Link href={`/drivers/${profile.id}`} className="text-sm text-primary-700 hover:underline dark:text-primary-400">
+      {t('people.driver_record')}
+    </Link>
+  );
+}
 
 /** A user as marketing sees it (00663): no wallet, transfers, penalties or actions. */
 export function UserDetailReadOnly({ userId }: { userId: string }) {
@@ -58,6 +85,7 @@ export function UserDetailReadOnly({ userId }: { userId: string }) {
         <header className="flex flex-wrap items-center gap-3">
           <h1 className="text-lg font-semibold text-ink">{u.full_name || '—'}</h1>
           <span className="text-[12.5px] text-ink-muted">{labelFor(t, USER_ROLE_LABEL, u.role)}</span>
+          <DriverProfileLink userId={u.id} />
         </header>
         <SectionCard title={t('panel_view.user_profile', { defaultValue: 'Datos' })}>
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

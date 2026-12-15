@@ -466,7 +466,7 @@ export default function LaunchPulsePage() {
           <div
             role="group"
             aria-label={t('launch_pulse.weeks_aria', { defaultValue: 'Cantidad de semanas' })}
-            className="inline-flex items-center gap-0.5 rounded-full border border-line bg-surface p-0.5"
+            className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-line bg-surface p-0.5"
           >
             {WEEK_OPTIONS.map((n) => (
               <button
@@ -835,7 +835,7 @@ export default function LaunchPulsePage() {
           )}
 
           {/* ── Week by week ──────────────────────────────────────────── */}
-          <section className="admin-card overflow-hidden">
+          <section className="admin-card min-w-0 overflow-hidden">
             <div className="px-5 pb-3 pt-5">
               <h2 className="font-display text-[17px] font-semibold tracking-tight text-ink">
                 {t('launch_pulse.table_title', { defaultValue: 'Semana a semana' })}
@@ -853,8 +853,8 @@ export default function LaunchPulsePage() {
                 ))}
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-max border-separate border-spacing-0 text-[12.5px]">
+              <div className="w-full overflow-x-auto">
+                <table className="w-full border-separate border-spacing-0 text-[12.5px]">
                   <thead>
                     <tr>
                       <th
@@ -881,7 +881,7 @@ export default function LaunchPulsePage() {
                           key={c.id}
                           scope="col"
                           title={c.title}
-                          className={`whitespace-nowrap border-b border-line px-3 py-2 text-right font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-subtle ${
+                          className={`border-b border-line px-3 py-2 text-right font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-subtle ${
                             c.groupStart ? 'border-l' : ''
                           } ${c.title ? 'cursor-help' : ''}`}
                         >

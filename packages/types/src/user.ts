@@ -5,6 +5,14 @@
 import type { Language, PaymentMethod, UserLevel, UserRole } from './enums';
 import type { RidePreferences } from './ride';
 
+/** Contact fields selected by panel lists. The parent row supplies the record id. */
+export interface PanelPerson {
+  full_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  role?: UserRole;
+}
+
 export interface User {
   id: string;
   /**

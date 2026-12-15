@@ -10,12 +10,15 @@ import type { WalletTransfer } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { SendGiftModal } from '@/components/ui/SendGiftModal';
-import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { formatAdminDate } from '@/lib/formatDate';
+import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
-const PAGE_SIZE = 20;
+const countAll = (signal: AbortSignal) => adminService.getGiftsTotal({ tab: 'all' }, signal);
+const countActive = (signal: AbortSignal) => adminService.getGiftsTotal({ tab: 'gift' }, signal);
+const countReversed = (signal: AbortSignal) => adminService.getGiftsTotal({ tab: 'reversed' }, signal);
 
 type Filter = 'all' | 'gift' | 'reversed';
 
@@ -23,23 +26,23 @@ export default function GiftsPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
 
-  const TABS: StatusTab<Filter>[] = useMemo(() => [
-    { id: 'all', label: t('gifts.filter_all', { defaultValue: 'Todos' }) },
-    { id: 'gift', label: t('gifts.filter_gifts', { defaultValue: 'Regalos' }), tone: 'success' },
-    { id: 'reversed', label: t('gifts.filter_reversed', { defaultValue: 'Revertidos' }), tone: 'danger' },
-  ], [t]);
+  const { filters, filter, rows: gifts, error, loading, sort, setSort, pagination, paginate, total, refresh, revision } =
+    usePanelList({ tab: 'all' as Filter }, adminService.getGiftsPage, adminService.getGiftsTotal);
+  const stats = usePanelMetadata(adminService.getGiftStats, revision);
+  const unavailable = t('pagination.total_unavailable');
+  const all = usePanelMetadata(countAll, revision, filters.tab !== 'all');
+  const active = usePanelMetadata(countActive, revision, filters.tab !== 'gift');
+  const reversed = usePanelMetadata(countReversed, revision, filters.tab !== 'reversed');
+  const tabs: StatusTab<Filter>[] = [
+    { id: 'all', label: t('gifts.filter_all', { defaultValue: 'Todos' }), count: (filters.tab === 'all' ? total : all) ?? undefined },
+    { id: 'gift', label: t('gifts.filter_gifts', { defaultValue: 'Regalos' }), tone: 'success', count: (filters.tab === 'gift' ? total : active) ?? undefined },
+    { id: 'reversed', label: t('gifts.filter_reversed', { defaultValue: 'Revertidos' }), tone: 'danger', count: (filters.tab === 'reversed' ? total : reversed) ?? undefined },
+  ];
 
-  const [gifts, setGifts] = useState<WalletTransfer[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(0);
-  const [filter, setFilter] = useState<Filter>('all');
-  const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
   // Senders with a frozen wallet. null: it could not be read, so both actions stay available.
   const [frozen, setFrozen] = useState<Set<string> | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
   const [sending, setSending] = useState(false);
-  const [stats, setStats] = useState({ total_gifts: 0, reversed: 0, volume_cup: 0, gifts_7d: 0, distinct_senders: 0 });
   const [freezeModal, setFreezeModal] = useState<{ open: boolean; userId: string; reason: string }>({ open: false, userId: '', reason: '' });
   const [confirmModal, setConfirmModal] = useState<{
     open: boolean;
@@ -49,40 +52,16 @@ export default function GiftsPage() {
     variant?: 'danger' | 'warning' | 'default';
   }>({ open: false, action: () => {}, title: '', message: '' });
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [rows, s] = await Promise.all([
-        adminService.listGifts(PAGE_SIZE, page * PAGE_SIZE),
-        adminService.getGiftStats().catch(() => null),
-      ]);
-      const senders = [...new Set(rows.map((g) => g.from_user_id).filter((id): id is string => !!id))];
-      const frozenIds = await adminService.getFrozenWalletUserIds(senders).catch(() => null);
-      setFrozen(frozenIds && new Set(frozenIds));
-      setGifts(rows);
-      if (s) setStats(s);
-    } catch (err) {
-      setGifts([]);
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, t]);
-
   useEffect(() => {
-    void fetchData();
-  }, [fetchData]);
-
-  const filtered = useMemo(() => {
-    let rows = gifts;
-    if (filter === 'gift') rows = rows.filter((g) => g.kind === 'gift' && !g.reversed_at);
-    else if (filter === 'reversed') rows = rows.filter((g) => !!g.reversed_at || g.kind === 'gift_reversal');
-    if (!sort) return rows;
-    const dir = sort.direction === 'asc' ? 1 : -1;
-    const key = sort.columnId as keyof WalletTransfer;
-    return [...rows].sort((a, b) => String(a[key] ?? '').localeCompare(String(b[key] ?? '')) * dir);
-  }, [gifts, filter, sort]);
+    let current = true;
+    setFrozen(null);
+    if (!gifts.length) return;
+    const senders = [...new Set(gifts.map(g => g.from_user_id).filter((id): id is string => !!id))];
+    void adminService.getFrozenWalletUserIds(senders).then(ids => {
+      if (current) setFrozen(new Set(ids));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [gifts]);
 
   const handleReverse = (g: WalletTransfer) => {
     setConfirmModal({
@@ -97,7 +76,7 @@ export default function GiftsPage() {
         try {
           await adminService.reverseGift(g.id);
           showToast('success', t('gifts.reverse_success', { defaultValue: 'Regalo revertido' }));
-          await fetchData();
+          refresh();
         } catch (err) {
           showToast('error', getErrorMessage(err));
         }
@@ -116,7 +95,7 @@ export default function GiftsPage() {
       await adminService.freezeWallet(freezeModal.userId, freezeModal.reason.trim());
       showToast('success', t('gifts.freeze_success', { defaultValue: 'Billetera congelada' }));
       setFreezeModal({ open: false, userId: '', reason: '' });
-      await fetchData();
+      refresh();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     }
@@ -134,7 +113,7 @@ export default function GiftsPage() {
         try {
           await adminService.unfreezeWallet(uid);
           showToast('success', t('gifts.unfreeze_success', { defaultValue: 'Billetera descongelada' }));
-          await fetchData();
+          refresh();
         } catch (err) {
           showToast('error', getErrorMessage(err));
         }
@@ -148,7 +127,7 @@ export default function GiftsPage() {
       await adminService.sendGift(args.toUserId, args.amount, args.note);
       showToast('success', t('gifts.send_success', { defaultValue: 'Regalo enviado' }));
       setSendOpen(false);
-      await fetchData();
+      refresh();
     } catch (err) {
       showToast('error', getErrorMessage(err));
     } finally {
@@ -156,23 +135,24 @@ export default function GiftsPage() {
     }
   };
 
-  const kindLabel = (kind: string): string => {
+  const kindLabel = useCallback((kind: string): string => {
     if (kind === 'gift_reversal') return t('gifts.kind_reversal', { defaultValue: 'Reversión' });
     if (kind === 'transfer') return t('gifts.kind_transfer', { defaultValue: 'Transferencia' });
     return t('gifts.kind_gift', { defaultValue: 'Regalo' });
-  };
+  }, [t]);
 
   const columns: DataColumn<WalletTransfer>[] = useMemo(
     () => [
       {
         id: 'from_user_id',
+        truncate: { maxWidth: '12rem', text: (g) => g.from_user?.full_name },
         header: t('gifts.col_from', { defaultValue: 'De' }),
         cell: (g) =>
           g.from_user_id ? (
             <div className="flex flex-col">
               <Link
                 href={`/users/${g.from_user_id}`}
-                className="font-medium text-ink hover:text-primary-600 hover:underline"
+                className="truncate font-medium text-ink hover:text-primary-600 hover:underline"
               >
                 {g.from_user?.full_name?.trim() || `${g.from_user_id.substring(0, 8)}…`}
               </Link>
@@ -188,12 +168,13 @@ export default function GiftsPage() {
       },
       {
         id: 'to_user_id',
+        truncate: { maxWidth: '12rem', text: (g) => g.to_user?.full_name },
         header: t('gifts.col_to', { defaultValue: 'Para' }),
         cell: (g) => (
           <div className="flex flex-col">
             <Link
               href={`/users/${g.to_user_id}`}
-              className="text-ink hover:text-primary-600 hover:underline"
+              className="truncate text-ink hover:text-primary-600 hover:underline"
             >
               {g.to_user?.full_name?.trim() || `${g.to_user_id.substring(0, 8)}…`}
             </Link>
@@ -242,7 +223,7 @@ export default function GiftsPage() {
         width: '170px',
       },
     ],
-    [t],
+    [t, kindLabel],
   );
 
   return (
@@ -269,41 +250,32 @@ export default function GiftsPage() {
         </button>
       </div>
 
+      <h2 className="text-sm font-medium text-ink">{t('gifts.summary_all')}</h2>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <KpiCard label={t('gifts.kpi_total', { defaultValue: 'Total regalos' })} value={String(stats.total_gifts)} loading={loading} />
+        <KpiCard label={t('gifts.kpi_total', { defaultValue: 'Total regalos' })} value={stats ? String(stats.total_gifts) : unavailable} />
         <KpiCard
           label={t('gifts.kpi_reversed', { defaultValue: 'Revertidos' })}
-          value={String(stats.reversed)}
-          tone={stats.reversed > 0 ? 'danger' : 'default'}
-          loading={loading}
+          value={stats ? String(stats.reversed) : unavailable}
+          tone={stats && stats.reversed > 0 ? 'danger' : 'default'}
         />
         <KpiCard
           label={t('gifts.kpi_volume', { defaultValue: 'Volumen activo' })}
-          value={formatCUP(stats.volume_cup).replace('CUP', '').trim()}
-          unit="CUP"
+          value={stats ? formatCUP(stats.volume_cup).replace('CUP', '').trim() : unavailable}
+          unit={stats ? 'CUP' : undefined}
           tone="primary"
-          loading={loading}
         />
-        <KpiCard label={t('gifts.kpi_7d', { defaultValue: 'Últimos 7 días' })} value={String(stats.gifts_7d)} loading={loading} />
+        <KpiCard label={t('gifts.kpi_7d', { defaultValue: 'Últimos 7 días' })} value={stats ? String(stats.gifts_7d) : unavailable} />
       </div>
 
-      <FilterBar<Filter>
-        sticky
-        tabs={TABS}
-        activeTab={filter}
-        onTabChange={(id) => {
-          setFilter(id);
-          setPage(0);
-        }}
-      />
+      <FilterBar<Filter> tabs={tabs} activeTab={filters.tab} onTabChange={tab => filter({ tab })} />
 
       <DataTable<WalletTransfer>
         columns={columns}
-        rows={filtered}
+        rows={gifts}
         keyField="id"
         loading={loading}
         error={error}
-        onRetry={() => void fetchData()}
+        onRetry={refresh}
         empty={{
           icon: Gift,
           title: t('gifts.empty_title', { defaultValue: 'Sin regalos' }),
@@ -311,8 +283,9 @@ export default function GiftsPage() {
         }}
         sort={sort}
         onSortChange={setSort}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: gifts.length === PAGE_SIZE }}
-        onPaginationChange={(next) => setPage(next.page)}
+        pagination={pagination}
+        pageSizes={PANEL_PAGE_SIZES}
+        onPaginationChange={paginate}
         rowActions={[
           {
             label: t('gifts.action_reverse', { defaultValue: 'Revertir' }),

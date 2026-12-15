@@ -173,15 +173,15 @@ describe('driver Credit tab: the dollar line under the balance', () => {
     wallet({ anchorUsdCents: '148.0000', unbackedCup: 3925 });
     await renderScreen(WalletScreen);
 
-    await waitFor(() => expect(screenText()).toContain('≈ $5.48 · $1.48 con valor protegido'));
-    expect(screenText()).not.toContain('≈ $1.48 · valor protegido');
+    await waitFor(() => expect(screenText()).toContain('≈ 5.48 USD · 1.48 USD con valor protegido'));
+    expect(screenText()).not.toMatch(/[$↗]/);
   });
 
   it('no anchor: only the equivalent', async () => {
     wallet({ anchorUsdCents: null, unbackedCup: 5371 });
     await renderScreen(WalletScreen);
 
-    await waitFor(() => expect(screenText()).toContain('≈ $5.48'));
+    await waitFor(() => expect(screenText()).toContain('≈ 5.48 USD'));
     expect(screenText()).not.toContain('valor protegido');
   });
 
@@ -189,7 +189,7 @@ describe('driver Credit tab: the dollar line under the balance', () => {
     wallet({ anchorUsdCents: '548.0000', unbackedCup: 0 });
     await renderScreen(WalletScreen);
 
-    await waitFor(() => expect(screenText()).toContain('≈ $5.48 · con valor protegido'));
+    await waitFor(() => expect(screenText()).toContain('≈ 5.48 USD · con valor protegido'));
   });
 
   it('lists the approval bonus, which the old direct read never returned', async () => {
