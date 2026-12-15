@@ -10,7 +10,29 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AudienceConfirmModal } from '@/components/ui/AudienceConfirmModal';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 
-type ConfigEntry = { key: string; value: string };
+// PostgREST returns the jsonb value as-is, including objects, lists and null.
+type ConfigEntry = { key: string; value: unknown };
+
+// The same rule as public.platform_config_is_secret (00517), so the panel masks exactly what the
+// database keeps from anon. Change both together.
+const SECRET_KEYS = new Set([
+  'eltoque_api_token',
+  'infobip_api_key',
+  'openweather_api_key',
+  'smspm_token',
+  'smspm_hash',
+  'netopia_live_signature',
+  'netopia_sandbox_signature',
+]);
+const isSecretKey = (key: string) =>
+  !/publishable/i.test(key) && (SECRET_KEYS.has(key) || /(_token|_secret|_signature|_hash|_api_key|_password)$/.test(key));
+const isScalar = (value: unknown): value is string | number | boolean =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+const isScalarList = (value: unknown): value is (string | number | boolean)[] =>
+  Array.isArray(value) && value.every(isScalar);
+const isEditableValue = (value: unknown) => isScalar(value) || isScalarList(value);
+const inputValue = (value: unknown): string =>
+  isScalarList(value) ? value.join(', ') : isScalar(value) ? String(value) : '';
 
 /** Well-known config keys with input type + help text key */
 type KnownKey = {
@@ -224,6 +246,7 @@ export default function PlatformConfigPage() {
   const [configs, setConfigs] = useState<ConfigEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [editValues, setEditValues] = useState<Record<string, string>>({});
+  const [replacingSecrets, setReplacingSecrets] = useState<Record<string, boolean>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
@@ -232,9 +255,9 @@ export default function PlatformConfigPage() {
 
   // Current WhatsApp group invite link (saved value, not the in-progress
   // edit). Strip any jsonb quoting defensively.
-  const whatsappGroupUrl = (
-    configs.find((c) => c.key === 'driver_whatsapp_group_url')?.value ?? ''
-  ).replace(/^"|"$/g, '').trim();
+  const whatsappValue = configs.find((c) => c.key === 'driver_whatsapp_group_url')?.value;
+  const whatsappGroupUrl = typeof whatsappValue === 'string'
+    ? whatsappValue.replace(/^"|"$/g, '').trim() : '';
 
   useEffect(() => {
     let cancelled = false;
@@ -244,7 +267,9 @@ export default function PlatformConfigPage() {
         if (!cancelled) {
           setConfigs(data);
           const vals: Record<string, string> = {};
-          data.forEach((c) => { vals[c.key] = c.value; });
+          data.forEach((c: ConfigEntry) => {
+            if (isEditableValue(c.value) && !isSecretKey(c.key)) vals[c.key] = inputValue(c.value);
+          });
           setEditValues(vals);
         }
       } catch (err) {
@@ -259,11 +284,12 @@ export default function PlatformConfigPage() {
 
   async function handleSave(key: string) {
     const raw = editValues[key];
-    if (raw === undefined) return;
+    const config = configs.find((c) => c.key === key);
+    if (raw === undefined || !config || !isEditableValue(config.value)) return;
 
     // The support numbers are stored as "+<digits>, +<digits>". A value the apps
     // could not open is refused here instead of silently falling back on every phone.
-    // The raise steps go in as a jsonb array, the form raise_ride_fare and the apps read.
+    // Fare steps are validated here and stored as a jsonb numeric array.
     const steps = key === 'fare_raise_steps_pct' ? parseFareRaiseSteps(raw) : undefined;
     const value = key === SUPPORT_PHONES_CONFIG_KEY
       ? parseSupportPhones(raw)?.join(', ') ?? null
@@ -282,11 +308,16 @@ export default function PlatformConfigPage() {
     setErrorKey(null);
 
     try {
-      await adminService.updatePlatformConfig(key, steps ?? value);
+      const storedValue = steps ?? value;
+      await adminService.updatePlatformConfig(key, storedValue);
       setConfigs((prev) =>
-        prev.map((c) => c.key === key ? { ...c, value } : c),
+        prev.map((c) => c.key === key ? { ...c, value: storedValue } : c),
       );
-      setEditValues((prev) => ({ ...prev, [key]: value }));
+      if (isSecretKey(key)) {
+        closeSecretEditor(key);
+      } else {
+        setEditValues((prev) => ({ ...prev, [key]: value }));
+      }
       setSavedKey(key);
       showToast('success', t('platform_config.saved'));
       setTimeout(() => setSavedKey(null), 3000);
@@ -295,6 +326,15 @@ export default function PlatformConfigPage() {
     } finally {
       setSavingKey(null);
     }
+  }
+
+  function closeSecretEditor(key: string) {
+    setReplacingSecrets((prev) => ({ ...prev, [key]: false }));
+    setEditValues((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   }
 
   async function handleInviteDrivers() {
@@ -427,15 +467,21 @@ export default function PlatformConfigPage() {
         <div className="space-y-4">
           {configs.map((config) => {
             const known = KNOWN_KEYS[config.key];
-            const isEdited = editValues[config.key] !== config.value;
+            const secret = isSecretKey(config.key);
+            const editable = isEditableValue(config.value);
+            const list = isScalarList(config.value);
+            const replacing = replacingSecrets[config.key];
+            const isEdited = editable && (secret
+              ? replacing && !!editValues[config.key]
+              : editValues[config.key] !== inputValue(config.value));
 
             return (
               <div
                 key={config.key}
                 className="bg-surface-elevated rounded-xl p-6 shadow-sm border border-line"
               >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex-1 min-w-0">
                     <p className="font-semibold text-ink">
                       {getLabel(config.key)}
                     </p>
@@ -448,46 +494,81 @@ export default function PlatformConfigPage() {
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
-                    {known?.type === 'select' && known.options ? (
-                      <select
-                        aria-label={getLabel(config.key)}
-                        className="w-32 px-3 py-2 border border-line bg-surface text-ink rounded-lg text-sm"
-                        value={String(editValues[config.key] ?? config.value ?? '').replace(/^"|"$/g, '')}
-                        onChange={(e) =>
-                          setEditValues((prev) => ({ ...prev, [config.key]: e.target.value }))
-                        }
+                  {!editable ? (
+                    <div className="w-full min-w-0">
+                      <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-surface-sunken p-3 text-sm font-mono text-ink">
+                        {secret ? '••••••••' : JSON.stringify(config.value, null, 2)}
+                      </pre>
+                      <p className="text-sm text-ink-muted mt-2">{t('platform_config.database_only')}</p>
+                    </div>
+                  ) : secret && !replacing ? (
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-sm text-ink">••••••••</span>
+                      <button
+                        onClick={() => {
+                          setEditValues((prev) => ({ ...prev, [config.key]: '' }));
+                          setReplacingSecrets((prev) => ({ ...prev, [config.key]: true }));
+                          setErrorKey(null);
+                          setSavedKey(null);
+                        }}
+                        disabled={!isSuperAdmin}
+                        className="px-4 py-2 rounded-lg text-sm font-medium bg-surface-sunken text-ink disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        {known.options.map((opt) => (
-                          <option key={opt.value} value={opt.value}>{opt.label}</option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        type={known?.type ?? 'text'}
-                        step={known?.type === 'number' ? 'any' : undefined}
-                        aria-label={getLabel(config.key)}
-                        className="w-32 px-3 py-2 border border-line bg-surface text-ink rounded-lg text-sm text-right font-mono"
-                        value={editValues[config.key] ?? config.value}
-                        onChange={(e) =>
-                          setEditValues((prev) => ({
-                            ...prev,
-                            [config.key]: e.target.value,
-                          }))
-                        }
-                      />
-                    )}
-                    <button
-                      onClick={() => handleSave(config.key)}
-                      disabled={!isEdited || savingKey === config.key || !isSuperAdmin}
-                      title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
-                      className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-                    >
-                      {savingKey === config.key
-                        ? t('platform_config.saving')
-                        : t('platform_config.save')}
-                    </button>
-                  </div>
+                        {t('platform_config.replace_secret')}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!secret && !list && known?.type === 'select' && known.options ? (
+                        <select
+                          aria-label={getLabel(config.key)}
+                          className="w-32 px-3 py-2 border border-line bg-surface text-ink rounded-lg text-sm"
+                          value={String(editValues[config.key] ?? config.value ?? '').replace(/^"|"$/g, '')}
+                          onChange={(e) =>
+                            setEditValues((prev) => ({ ...prev, [config.key]: e.target.value }))
+                          }
+                        >
+                          {known.options.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type={secret ? 'password' : list ? 'text' : known?.type ?? 'text'}
+                          autoComplete={secret ? 'new-password' : undefined}
+                          step={!list && known?.type === 'number' ? 'any' : undefined}
+                          aria-label={getLabel(config.key)}
+                          className="w-32 px-3 py-2 border border-line bg-surface text-ink rounded-lg text-sm text-right font-mono"
+                          value={editValues[config.key] ?? ''}
+                          onChange={(e) =>
+                            setEditValues((prev) => ({
+                              ...prev,
+                              [config.key]: e.target.value,
+                            }))
+                          }
+                        />
+                      )}
+                      <button
+                        onClick={() => handleSave(config.key)}
+                        disabled={!isEdited || savingKey === config.key || !isSuperAdmin}
+                        title={!isSuperAdmin ? t('platform_config.requires_super_admin', { defaultValue: 'Solo super_admin puede guardar' }) : undefined}
+                        className="px-4 py-2 rounded-lg text-sm font-medium bg-primary-500 text-white hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                      >
+                        {savingKey === config.key
+                          ? t('platform_config.saving')
+                          : t('platform_config.save')}
+                      </button>
+                      {secret && (
+                        <button
+                          onClick={() => closeSecretEditor(config.key)}
+                          disabled={savingKey === config.key}
+                          className="px-4 py-2 rounded-lg text-sm font-medium bg-surface-sunken text-ink disabled:opacity-50"
+                        >
+                          {t('common.cancel')}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {savedKey === config.key && (
