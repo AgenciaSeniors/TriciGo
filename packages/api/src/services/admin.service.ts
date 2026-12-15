@@ -800,15 +800,20 @@ export const adminService = {
 
   // ==================== PRICING RULES ====================
 
-  async getPricingRules(page = 0, pageSize = 20): Promise<PricingRule[]> {
+  async getPricingRules(page = 0, pageSize = 20, serviceType?: string): Promise<PricingRule[]> {
     const supabase = getSupabaseClient();
     const from = page * pageSize;
     const to = from + pageSize - 1;
-    const { data, error } = await supabase
+    let query = supabase
       .from('pricing_rules')
       .select('*')
       .order('service_type')
+      // Rules of one service share the first key; the id keeps pages from overlapping.
+      .order('id')
       .range(from, to);
+    // Filter before paginating, so a service tab never shows a page of another service's rules.
+    if (serviceType) query = query.eq('service_type', serviceType);
+    const { data, error } = await query;
     if (error) throw error;
     return data as PricingRule[];
   },
@@ -2180,9 +2185,13 @@ export const adminService = {
    * List gifts for the admin audit view (newest first). Admin RLS on
    * wallet_transfers grants full read access (00009).
    */
-  async listGifts(limit = 100, offset = 0): Promise<WalletTransfer[]> {
+  async listGifts(
+    limit = 100,
+    offset = 0,
+    filter: 'all' | 'gift' | 'reversed' = 'all',
+  ): Promise<WalletTransfer[]> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    let query = supabase
       .from('wallet_transfers')
       .select(
         'id, from_user_id, to_user_id, amount, transaction_id, note, kind, ' +
@@ -2192,6 +2201,10 @@ export const adminService = {
       )
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
+    // Filter before paginating, so a tab never shows a page cut from the unfiltered list.
+    if (filter === 'gift') query = query.eq('kind', 'gift').is('reversed_at', null);
+    else if (filter === 'reversed') query = query.or('reversed_at.not.is.null,kind.eq.gift_reversal');
+    const { data, error } = await query;
     if (error) throw error;
     return (data ?? []) as unknown as WalletTransfer[];
   },

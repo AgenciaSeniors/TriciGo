@@ -9,6 +9,8 @@ import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { ADMIN_PAGE_SIZES } from '@/components/data/DataTablePagination';
+import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PAYMENT_LABEL, labelFor } from '@/lib/labels';
@@ -24,7 +26,7 @@ import { utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { canAssistRide, rideAssistHref } from '@/lib/rideAssist';
 import { usePanelRole } from '@/lib/panelRole';
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 
 const STATUS_IDS = ['searching', 'accepted', 'in_progress', 'completed', 'canceled', 'disputed'] as const;
 type StatusFilter = 'all' | (typeof STATUS_IDS)[number];
@@ -42,11 +44,6 @@ const EMPTY_FILTERS = {
 };
 
 type AdvancedFilters = typeof EMPTY_FILTERS;
-
-function truncate(str: string | null | undefined, len: number) {
-  if (!str) return '—';
-  return str.length > len ? str.slice(0, len) + '…' : str;
-}
 
 export default function RidesPage() {
   const { t } = useTranslation('admin');
@@ -70,6 +67,8 @@ export default function RidesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [hasMore, setHasMore] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [filters, setFilters] = useState<AdvancedFilters>({ ...EMPTY_FILTERS });
   const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
@@ -114,17 +113,23 @@ export default function RidesPage() {
       if (filters.dateTo) query.dateTo = filters.dateTo;
       if (debouncedSearch) query.search = debouncedSearch;
       if (selectedCity) query.cityId = selectedCity;
-      const data = await panelReadService.getRides(query, page, PAGE_SIZE);
+      const result = await fetchPageWithLookahead(
+        (requestedPage, size) => panelReadService.getRides(query, requestedPage, size),
+        page,
+        pageSize,
+      );
       if (!isLatest()) return;
-      setRides(data);
+      setRides(result.rows);
+      setHasMore(result.hasMore);
     } catch (err) {
       if (!isLatest()) return;
       setRides([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
       if (isLatest()) setLoading(false);
     }
-  }, [page, statusFilter, filters.serviceType, filters.rideMode, filters.paymentMethod, filters.dateFrom, filters.dateTo, debouncedSearch, selectedCity, beginRequest]);
+  }, [page, pageSize, statusFilter, filters.serviceType, filters.rideMode, filters.paymentMethod, filters.dateFrom, filters.dateTo, debouncedSearch, selectedCity, beginRequest]);
 
   useEffect(() => {
     void fetchRides();
@@ -194,11 +199,12 @@ export default function RidesPage() {
     {
       id: 'pickup_address',
       header: t('rides.col_route', { defaultValue: 'Ruta' }),
+      truncate: { maxWidth: '15rem', text: (r) => [r.pickup_address, r.dropoff_address].filter(Boolean).join(' → ') },
       cell: (r) => (
         <span className="flex min-w-0 flex-col">
-          <span className="truncate font-medium text-ink">{truncate(r.pickup_address, 34)}</span>
+          <span className="truncate font-medium text-ink">{r.pickup_address || '-'}</span>
           <span className="truncate text-[11.5px] text-ink-muted">
-            → {truncate(r.dropoff_address, 34)}
+            → {r.dropoff_address || '-'}
           </span>
         </span>
       ),
@@ -349,7 +355,6 @@ export default function RidesPage() {
       </div>
 
       <FilterBar<StatusFilter>
-        sticky
         tabs={STATUS_TABS}
         activeTab={statusFilter}
         onTabChange={(id) => {
@@ -489,12 +494,12 @@ export default function RidesPage() {
         ] : undefined}
         sort={sort}
         onSortChange={setSort}
-        pagination={{
-          page,
-          pageSize: PAGE_SIZE,
-          hasMore: rides.length === PAGE_SIZE,
+        pagination={{ page, pageSize, hasMore }}
+        pageSizes={ADMIN_PAGE_SIZES}
+        onPaginationChange={(next) => {
+          setPage(next.page);
+          setPageSize(next.pageSize);
         }}
-        onPaginationChange={(next) => setPage(next.page)}
       />
     </div>
   );

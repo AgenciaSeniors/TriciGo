@@ -15,6 +15,10 @@ export type DataColumn<T> = {
   sortKey?: string;
   align?: 'left' | 'right' | 'center';
   width?: string;
+  /** Pins the last column when its cells contain custom actions. */
+  stickyRight?: boolean;
+  /** Limits text width on desktop. Provide the title text when the cell renders JSX. */
+  truncate?: { maxWidth: string; text?: (row: T) => string | null | undefined };
   /** Below this breakpoint, column is hidden on desktop table. Rendered in card view as a label/value pair unless `hideInCard` is true. */
   hideBelow?: 'sm' | 'md' | 'lg' | 'xl';
   /** Drop from the mobile card layout entirely */
@@ -85,6 +89,11 @@ type Props<T> = {
   /** Pagination state (controlled). If omitted, pagination footer is hidden. */
   pagination?: PaginationState;
   onPaginationChange?: (next: PaginationState) => void;
+  /**
+   * Page sizes for the «Por página» selector. Opt-in: only a page whose query uses the chosen
+   * size passes them (ADMIN_PAGE_SIZES); without them the list has a fixed size and no selector.
+   */
+  pageSizes?: number[];
 
   /** When true, the <thead> sticks to the top of its scroll container */
   stickyHeader?: boolean;
@@ -101,6 +110,8 @@ const HIDE_CLASSES: Record<NonNullable<DataColumn<unknown>['hideBelow']>, string
   lg: 'hidden lg:table-cell',
   xl: 'hidden xl:table-cell',
 };
+
+export const STICKY_ACTION_CELL = 'sticky right-0 z-10 bg-surface-elevated shadow-[-1px_0_0_rgb(var(--line))]';
 
 function alignClass(a?: DataColumn<unknown>['align']) {
   return a === 'right' ? 'text-right' : a === 'center' ? 'text-center' : 'text-left';
@@ -121,6 +132,7 @@ export function DataTable<T>({
   onSortChange,
   pagination,
   onPaginationChange,
+  pageSizes = [],
   stickyHeader,
   density = 'comfortable',
   className = '',
@@ -176,7 +188,7 @@ export function DataTable<T>({
   const showEmpty = showTable && rows.length === 0 && !!empty;
 
   return (
-    <div className={`admin-card flex flex-col overflow-hidden ${className}`}>
+    <div className={`admin-card flex min-w-0 flex-col overflow-hidden ${className}`}>
       {error && (
         <div className="flex items-start gap-3 border-b border-line bg-red-500/5 px-5 py-3">
           <AlertCircle className="mt-0.5 h-4 w-4 text-red-500" />
@@ -220,21 +232,23 @@ export function DataTable<T>({
         <>
           {/* Desktop table */}
           <div className="hidden md:block">
-            <div className="relative w-full overflow-x-auto">
+            <div className={`relative isolate w-full overflow-x-auto ${stickyHeader ? 'max-h-[70vh]' : ''}`}>
               <table className="w-full border-separate border-spacing-0">
-                <thead className={stickyHeader ? 'sticky top-0 z-10 bg-surface-elevated' : ''}>
+                <thead className={stickyHeader ? 'sticky top-0 z-20 bg-surface-elevated' : ''}>
                   <tr>
                     {columns.map((col) => (
                       <th
                         key={col.id}
-                        className={`border-b border-line px-4 py-2.5 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle ${col.hideBelow ? HIDE_CLASSES[col.hideBelow] : ''} ${alignClass(col.align)}`}
+                        className={`border-b border-line px-4 py-2.5 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle ${col.hideBelow ? HIDE_CLASSES[col.hideBelow] : ''} ${alignClass(col.align)} ${col.stickyRight ? STICKY_ACTION_CELL : ''}`}
                         style={col.width ? { width: col.width } : undefined}
                       >
                         {renderHeader(col)}
                       </th>
                     ))}
                     {rowActions && rowActions.length > 0 && (
-                      <th className="w-[1%] border-b border-line px-4 py-2.5"></th>
+                      <th scope="col" className={`${STICKY_ACTION_CELL} w-[1%] border-b border-line px-4 py-2.5`}>
+                        <span className="sr-only">{t('common.actions')}</span>
+                      </th>
                     )}
                   </tr>
                 </thead>
@@ -244,23 +258,32 @@ export function DataTable<T>({
                     const baseCls = `transition-colors ${isInteractive ? 'cursor-pointer hover:bg-surface-sunken/60' : ''}`;
                     const cells = (
                       <>
-                        {columns.map((col) => (
-                          <td
-                            key={col.id}
-                            className={`
-                              border-b border-line px-4 ${padY}
-                              text-[13px] text-ink
-                              ${col.mono ? 'font-mono tabular' : ''}
-                              ${col.hideBelow ? HIDE_CLASSES[col.hideBelow] : ''}
-                              ${alignClass(col.align)}
-                              ${i === rows.length - 1 ? 'border-b-0' : ''}
-                            `}
-                          >
-                            {col.cell(row)}
-                          </td>
-                        ))}
+                        {columns.map((col) => {
+                          const content = col.cell(row);
+                          const title = col.truncate && (col.truncate.text?.(row) ??
+                            (typeof content === 'string' || typeof content === 'number' ? String(content) : undefined));
+                          return (
+                            <td
+                              key={col.id}
+                              title={title}
+                              className={`
+                                border-b border-line px-4 ${padY}
+                                text-[13px] text-ink
+                                ${col.mono ? 'font-mono tabular' : ''}
+                                ${col.hideBelow ? HIDE_CLASSES[col.hideBelow] : ''}
+                                ${alignClass(col.align)}
+                                ${col.stickyRight ? STICKY_ACTION_CELL : ''}
+                                ${i === rows.length - 1 ? 'border-b-0' : ''}
+                              `}
+                            >
+                              {col.truncate ? (
+                                <div className="truncate" style={{ maxWidth: col.truncate.maxWidth }}>{content}</div>
+                              ) : content}
+                            </td>
+                          );
+                        })}
                         {rowActions && rowActions.length > 0 && (
-                          <td className={`border-b border-line px-2 ${padY} text-right ${i === rows.length - 1 ? 'border-b-0' : ''}`}>
+                          <td className={`${STICKY_ACTION_CELL} border-b border-line px-2 ${padY} text-right ${i === rows.length - 1 ? 'border-b-0' : ''}`}>
                             <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                               {visibleActions(rowActions, row).map((a, ai) => (
                                 <button
@@ -317,12 +340,12 @@ export function DataTable<T>({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       {primaryCol && (
-                        <div className={`text-[14px] font-medium text-ink ${primaryCol.mono ? 'font-mono tabular' : ''}`}>
+                        <div className={`break-words text-[14px] font-medium text-ink ${primaryCol.mono ? 'font-mono tabular' : ''}`}>
                           {primaryCol.cell(row)}
                         </div>
                       )}
                       {secondaryCol && (
-                        <div className={`mt-0.5 text-[11.5px] text-ink-muted ${secondaryCol.mono ? 'font-mono tabular' : ''}`}>
+                        <div className={`mt-0.5 break-words text-[11.5px] text-ink-muted ${secondaryCol.mono ? 'font-mono tabular' : ''}`}>
                           {secondaryCol.cell(row)}
                         </div>
                       )}
@@ -331,11 +354,11 @@ export function DataTable<T>({
                   {detailCols.length > 0 && (
                     <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px]">
                       {detailCols.map((col) => (
-                        <div key={col.id} className="flex flex-col">
+                        <div key={col.id} className={`flex min-w-0 flex-col ${col.stickyRight ? 'col-span-2' : ''}`}>
                           <dt className="font-mono text-[9px] uppercase tracking-[0.12em] text-ink-subtle">
                             {col.cardLabel ?? col.header}
                           </dt>
-                          <dd className={`text-ink ${col.mono ? 'font-mono tabular' : ''}`}>
+                          <dd className={`break-words text-ink ${col.mono ? 'font-mono tabular' : ''}`}>
                             {col.cell(row)}
                           </dd>
                         </div>
@@ -403,8 +426,8 @@ export function DataTable<T>({
         </>
       )}
 
-      {pagination && onPaginationChange && !error && rows.length > 0 && (
-        <DataTablePagination state={pagination} onChange={onPaginationChange} />
+      {pagination && onPaginationChange && (
+        <DataTablePagination state={pagination} onChange={onPaginationChange} pageSizes={pageSizes} loading={loading} />
       )}
     </div>
   );
