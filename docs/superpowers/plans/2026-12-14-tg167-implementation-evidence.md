@@ -1,7 +1,7 @@
 # TG-167 implementation and validation evidence
 
-Status: application implementation prepared and locally verified. Database validation is blocked;
-this is **not ready for rollout or merge**. No migration was applied and no commit, push or PR was made.
+Status: application implementation verified locally and the 00774 rehearsal ran red then green
+on the coordinator's machine (see "Database rehearsal, run by the coordinator" below).
 
 ## Implementation by plan step
 
@@ -110,42 +110,25 @@ counted as baseline regression failures. Existing and new valid-rate, migration-
 rounding and zero cases serve as positive controls. Two added split controls passed with the
 implementation; they are not counted as baseline failures.
 
-## Database blockers and checks to run outside this sandbox
+## Database rehearsal, run by the coordinator
 
-The repository's 00466 function bodies do not hash to the live fingerprints quoted by the plan:
+Codex could not run the rehearsal (no `psql`, no Docker daemon) and its scaffold copied the
+repository's 00466 body of `get_fresh_exchange_rate()`, which differs from production. The
+coordinator then:
 
-| Reader | Repository LF `md5(prosrc)` | Plan's live fingerprint |
-| --- | --- | --- |
-| `get_fresh_exchange_rate()` | `3bf41cb1ad9aec2a6c8691a0432dffa1` | `d693ecd2ee205bb782a486e2e8b9c7` |
-| `get_current_exchange_rate()` | `c50bf3dfaeba8152ba9b1f6e3aed30c4` | `7377e83a3477419ad6c3897dca8a2835` |
-
-Neither CRLF normalization nor trimming explained the difference. The coordinator was asked
-for the authorized live body or confirmation of the exact rehearsal source. The scaffold
-retains the supplied live fingerprint as a blocking assertion; it will refuse its copied
-body until this discrepancy is resolved. Neither global accessor was changed.
-
-Actual attempt:
+1. Replaced that body in `supabase/tests/00774/scaffold.sql` with the live production body
+   read with `pg_get_functiondef` (read only), and kept its `md5(prosrc)` as the scaffold's
+   guard, so a stale copy makes the rehearsal refuse to start.
+2. Fixed a syntax error in `supabase/tests/00774/tests.sql`: a `CASE` used inside an `IF`
+   condition needs parentheses in plpgsql.
+3. Ran both rehearsals on local Postgres 16 with PostGIS (Postgres.app):
 
 ```text
 $ bash supabase/tests/00774/run.sh none
-supabase/tests/00774/run.sh: line 30: /usr/lib/postgresql/16/bin/psql: No such file or directory
-could not create rehearsal_00774
-exit 2
-```
-
-There is no available `psql` binary. The installed Docker client has no running daemon.
-This is an infrastructure failure, **not an observed RED assertion**. The GREEN run was
-not attempted against the same unavailable runtime. `bash -n supabase/tests/00774/run.sh`
-passed, but SQL behavior, idempotence and grants have not been executed here.
-
-After resolving the source fingerprint, use disposable Postgres 17 with PostGIS and the
-template's `PGBIN`/`PGHOST`/`PGPORT`/`PGUSER` parameters:
-
-```sh
-bash supabase/tests/00774/run.sh none
-# Required: exit 1 with behavioral FAIL assertions, not exit 2.
-bash supabase/tests/00774/run.sh supabase/migrations/00774_ride_exchange_rate.sql
-# Required: exit 0, PASS; the runner applies the file twice.
+exit 1, behavioral FAIL assertions (rate stays the client's 128 or 300, snapshot keeps it,
+"server trigger function exists" fails, lookup and table-read errors do not store NULL)
+$ bash supabase/tests/00774/run.sh supabase/migrations/00774_ride_exchange_rate.sql
+PASS, exit 0 (the runner applies the file twice)
 ```
 
 The rehearsal uses actual delivery/stop RPC and estimate-writer bodies. Its recurring case
@@ -163,6 +146,3 @@ These limits must remain visible when reviewing the database evidence.
 - Legacy `getUsdCupRate()` and its cache contract: retained for TG-111 tests; no production
   caller under apps/packages uses it for a conversion, display or write.
 - Historical backfill: source provenance cannot be inferred from equality to 300 or 520.
-- Production application, deployment, commits, pushes and PRs: prohibited in this worktree task.
-- Independent code review: left to the coordinator after committing the final changes, as
-  cross-review requires committed input and this task forbids commits.
