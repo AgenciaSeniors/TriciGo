@@ -1,4 +1,7 @@
 {
+  "gifts": {
+    "summary_all": "Todos os presentes"
+  },
   "guest_ride": {
     "title": "Viagem para outra pessoa",
     "requester": "Quem pediu a viagem"
@@ -555,6 +558,7 @@
     "approve_missing_docs": "Faltam documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
+    "sort_estimated_fare": "Ordenar por tarifa estimada",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversa",
     "chat_empty": "Passageiro e motorista não trocaram mensagens nesta viagem.",
@@ -837,6 +841,32 @@
     "work_wallet": "Saldo de trabalho (TC)"
   },
   "wallet_admin": {
+    "filter_type": "Tipo de movimento",
+    "filter_status": "Estado do movimento",
+    "filter_from": "Desde",
+    "filter_to": "Até",
+    "filter_reference": "Referência",
+    "invalid_reference": "Insira uma referência válida",
+    "clear_filters": "Limpar filtros",
+    "ledger_status_pending": "Pendente",
+    "ledger_status_posted": "Contabilizado",
+    "ledger_status_archived": "Arquivado",
+    "ledger_status_reversed": "Revertido",
+    "ltype_recharge": "Recarga",
+    "ltype_ride_payment": "Pagamento de viagem",
+    "ltype_ride_hold": "Reserva de viagem",
+    "ltype_ride_hold_release": "Liberação de reserva",
+    "ltype_commission": "Comissão",
+    "ltype_transfer_in": "Transferência recebida",
+    "ltype_transfer_out": "Transferência enviada",
+    "ltype_promo_credit": "Crédito promocional",
+    "ltype_redemption": "Resgate",
+    "ltype_adjustment": "Ajuste",
+    "ltype_fx_revaluation": "Reavaliação cambial",
+    "ltype_insurance_premium": "Prêmio de seguro",
+    "ltype_refund": "Reembolso",
+    "ltype_quota_deduction": "Desconto de cota",
+    "ltype_quota_recharge": "Recarga de cota",
     "recharge_status_pending": "Pendente",
     "recharge_status_approved": "Aprovada",
     "recharge_status_rejected": "Recusada",
@@ -3947,6 +3977,10 @@
     "reject_reason": "Motivo da rejeição"
   },
   "pagination": {
+    "range_unknown": "{{from}} a {{to}}",
+    "previous_page": "Página anterior",
+    "next_page": "Próxima página",
+    "total_unavailable": "Total indisponível",
     "page_size": "Por página",
     "empty": "Sem resultados",
     "range": "{{from}} a {{to}} de {{total}}"

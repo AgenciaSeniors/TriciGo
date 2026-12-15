@@ -13,6 +13,7 @@ export type DataColumn<T> = {
   header: ReactNode;
   cell: (row: T) => ReactNode;
   sortKey?: string;
+  sortHint?: string;
   align?: 'left' | 'right' | 'center';
   width?: string;
   /** Pins the last column when its cells contain custom actions. */
@@ -170,6 +171,8 @@ export function DataTable<T>({
     return (
       <button
         type="button"
+        title={col.sortHint}
+        aria-label={col.sortHint}
         onClick={() => {
           const next: SortState =
             active && sort?.direction === 'asc'
