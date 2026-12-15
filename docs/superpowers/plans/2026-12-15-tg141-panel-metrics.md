@@ -138,8 +138,9 @@ then operator. 00654 and 00663 already contain marketing checks. Later lists suc
    unknown categories. Peak = mean requests by Havana creation hour across N dates including zero
    dates. Platform commission = final snapshot commission on completed rides by completed_at.
    Use 00737's commission_today for both Home and Earnings today, with the same role gate and cache.
-   Keep month to date and the configured rate from get_platform_earnings. Choose **last seven Havana
-   dates including today** for the weekly card. Platform balance and wallet statistics remain separate
+   Keep month to date and the configured rate from get_platform_earnings. The weekly card keeps the value
+   get_platform_earnings returns today, which starts at Havana today minus seven (eight dates including
+   today, 00479:88), and is labelled with its real start, "Desde el {{date}}", never as seven days or a week. Platform balance and wallet statistics remain separate
    snapshots. Display monetary values with `formatCUP` (`packages/utils/src/currency.ts:4-9,129-132`),
    whole pesos, once, no conversion or division by 100. Never infer driver net or collected commission
    from gross fares. Top ten = existing all-time approved-driver ranking, explicitly labelled, one
@@ -172,7 +173,7 @@ All paths use the inventory prefixes. Test names below are proposed under
 | 3 | R and new `components/panel/ReportBars.tsx`. Reuse one vertical layout. Give each intermediate wrapper full height and bottom alignment with flex. Scale positive values against the plot maximum. True zero stays at zero. Preserve tooltip, accessible value and hour labels. | `reportsMetrics.screen.test.tsx` checks all three actual wrapper/bar pairs and zero cases. Browser measurement below. |
 | 4 | R, PF, MetricPeriod, panel-metrics.service.ts, P. Remove cities fetch, state and filter. One parent selection drives all period data, PF and export. Keep PF's request guard. Remove copied Home grid, its RPC fetch and both health counts, keep availability checks. Move ranking ownership to E. Show actuals once and exactly seven future bars with total in the forecast. Separate snapshots visually. | `reportsMetrics.screen.test.tsx`, update `panelHome.screen.test.tsx:307-322` to assert absence, keep Home/role checks. Verify one selector, all request parameters, no city read, no duplicate cards or actual dates, export bounds and stale-response handling. |
 | 5 | R, L, PF, Ls and new `components/panel/PushReach.tsx`. Replace active-period fractions with shared current fractions. Isolate failure from the rest of Reports. | `launch-pulse.test.ts` and reports screen. Supply incompatible active fractions, 3/10 users and 1/4 approved in Pulse. Both pages show 30% and 25%, fractions and same precision. Test 0/0 unavailable. |
-| 6 | E, A and R. Use shared daily commission, explicit seven-date label, range and CUP units. Show top ten once, with lifetime label, PersonCell, rating and gross CUP. Surface failure independently from empty results. | `admin.test.ts`, `earningsMetrics.screen.test.tsx`. Home and E both show 235 CUP. Distinct gross, balance, month, seven-day and legacy eight-date values catch swaps. Assert period text, unit, link and ranking failure. |
+| 6 | E, A and R. Use shared daily commission, the "Desde el {{date}}" label with the real start (today minus seven), range and CUP units. Show top ten once, with lifetime label, PersonCell, rating and gross CUP. Surface failure independently from empty results. | `admin.test.ts`, `earningsMetrics.screen.test.tsx`. Home and E both show 235 CUP. Distinct gross, balance, month, seven-day and legacy eight-date values catch swaps. Assert period text, unit, link and ranking failure. |
 | 7 | L:645-659. Move latest.signups into a sibling total KPI. Keep rider_signups and driver_signups independent. Use the same completed week as the other tiles. | `panelMetrics.screen.test.tsx`. Supply 244 total, 201 riders and 31 new profiles plus different current-week values. Assert total once as its own labelled value outside the rider tile. |
 | 8 | N and Ns. Replace latest-ten sample with paginated inbox history. Select id, user_id, type, title, body, read, created_at only. Use a projected AppNotification type, newest first then id, exact total, controlled page and size. Keep getNotificationHistory as a distinct send log. Refresh authorized views after success. | `notification.test.ts`, `notificationHistory.screen.test.tsx`. Seed different log and inbox titles, more than ten saved rows, tied dates and two pages. Assert order, range, refresh, error, retry, empty and role matrix. |
 
@@ -337,7 +338,9 @@ Pop-Location
 1. **No migration in this PR.** Take every "Alternative without a migration" in the risks table,
    with honest labels. Acceptance history: exact HEAD counts on `panel_rides` with `accepted_at`
    bounds, labeled as recorded acceptances; the comparison it cannot prove is shown as unavailable.
-   Earnings: the actual range "Desde el {{date}}" (seven dates ending today), never called a week.
+   Earnings: the existing value, labelled with its real start "Desde el {{date}}" = Havana today minus
+   seven (eight dates including today, as 00479:88 computes it). No test or contract asks for seven dates
+   on that card, and it is never called a week (plan review B1).
    Ranking: lifetime scope, labeled as such.
 2. **Reports grouping in the service.** Daily, service, payment and hour buckets come from one bounded,
    fully paged `panel_rides` projection over the same creation-date window, with zero-filled hours.
@@ -351,4 +354,12 @@ Pop-Location
    on master after it and reuse `usePanelList` and `DataTablePagination`; do not fork paging.
 6. Server aggregates for full acceptance history stay out of scope; if wanted later, they get their
    own task and migration.
+7. **Havana day bounds (plan review B2).** `havanaMidnightOf` in `packages/utils/src/date.ts` takes the
+   offset observed at 12:00 UTC and applies it at midnight, which is wrong on the dates the clock changes
+   (Cuba changes at local midnight: 00:00 is skipped in March and repeated in November). Fix the helper in
+   this PR, keeping `cubaTimeZone`: find the first UTC instant whose Havana calendar date is the requested
+   date, checking the offset at the candidate instant itself. Add tests for a skipped midnight (8 March
+   2026 starts at 05:00Z, so 04:00Z still belongs to 7 March) and a repeated one (7 November 2027: a ride at
+   04:30Z, local 00:30 on 7 November, is inside the day), plus an ordinary date in each offset. Every new
+   period filter and the existing callers of `havanaDayRangeUtc` get the fix.
 
