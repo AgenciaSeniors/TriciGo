@@ -196,6 +196,26 @@ the label "Movimiento vinculado". A transfer keeps its two entries; never fold t
 A missing, duplicated or incomplete read shows "Monto y sentido no disponibles" and offers retry, without
 hiding the action or changing its count. Late responses after navigation are ignored.
 
+**Validation per action (plan review round 2, P1-01).** A link is shown only after the transaction and its
+entries are proven to belong to that event and its accounts; any mismatch shows "Monto y sentido no
+disponibles", never another movement:
+
+| Action | Link | The transaction must | The entries must |
+| --- | --- | --- | --- |
+| Paid dispute refund | `refund_transaction_id` in the audit payload | be `posted`, of the type the dispute writer uses, with its reference pointing to the audit row's dispute (`target_id`) when the writer sets one | include a credit to the wallet account of that dispute's rider, of the recorded `refund_amount_trc` |
+| Gift reversal | key `gift_reversal:<target_id>` | be `posted` and carry exactly that key | be two opposite entries on the accounts of the transfer's receiver (debit) and sender (credit), as stored on `wallet_transfers` row `target_id` |
+| Approved recharge | key `recharge:<target_id>` | be `posted` and carry exactly that key | include a credit to the wallet account of the recharge request's user |
+
+Before coding, confirm each writer's type and reference fields against the live function bodies (read
+only, `pg_get_functiondef`) and write them into the evidence. An action whose writer cannot be confirmed
+stays unlinked. The accounts are resolved from the target record (dispute, transfer or recharge request)
+in the same bounded batch, never from the ledger itself.
+
+Negative acceptance, all showing the unavailable state without hiding the row: an explicit ID that points
+to a different `posted` transaction (another dispute's refund, an `adjustment`); a matching key whose
+entries hit accounts that are not the expected ones; a transaction that is not `posted`; an amount that
+differs from the recorded refund; and a target record that cannot be read.
+
 Every `adjust_wallet` row, current or historical, has no explicit link: it shows the recorded reason and
 "Sin vínculo con el movimiento", with no amount, sign or balance, and makes no ledger read.
 
@@ -509,4 +529,13 @@ git status --short
 4. **TG-146.** #1534 (server paging) merges before implementation; build on master after it and reuse
    its list hook and pagination contract.
 5. Names and roles come from the current user record and are labeled as current, as the plan says.
+
+## Plan review record
+
+- Round 1 (`tg147-plan`): BLOQUEADO, P1-01: the algorithm still inferred ledger matches against the
+  explicit-link decision. Fixed in commit a6fa970cf (section 5, explicit links only).
+- Round 2: FIX_NAO_CONFIRMADO, P1-01 incomplete: no per-action check that a linked transaction belongs to
+  the event and its accounts, and no negative acceptance. Added above ("Validation per action"). The two
+  plan-review rounds are used up; the code review of the implementation PR must confirm this table and
+  its negative cases.
 
