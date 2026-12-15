@@ -5,18 +5,13 @@ import { Download, Users, UserX } from 'lucide-react';
 import { adminService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import type { User, UserRole } from '@tricigo/types';
-import { getErrorMessage } from '@tricigo/utils';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
-import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
-import { ADMIN_PAGE_SIZES } from '@/components/data/DataTablePagination';
-import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
+import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { formatAdminDate } from '@/lib/formatDate';
 import { exportToCsv } from '@/lib/exportCsv';
+import { usePanelList, PANEL_PAGE_SIZES } from '@/hooks/usePanelList';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
-import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { USER_ROLE_LABEL, labelFor } from '@/lib/labels';
-
-const DEFAULT_PAGE_SIZE = 20;
 
 type RoleFilter = UserRole | 'all';
 
@@ -40,15 +35,13 @@ type AdvancedFilters = typeof EMPTY_FILTERS;
 
 export default function UsersPage() {
   const { t } = useTranslation('admin');
-  const [users, setUsers] = useState<User[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [hasMore, setHasMore] = useState(false);
-  const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
-  const [filters, setFilters] = useState<AdvancedFilters>({ ...EMPTY_FILTERS });
-  const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const { filters: query, filter, rows: users, loading, error, refresh, sort, setSort, pagination, paginate } =
+    usePanelList({ ...EMPTY_FILTERS, isActive: undefined as boolean | undefined, role: 'all' as RoleFilter },
+      adminService.getUsersPage, adminService.getUsersTotal);
+  const { role: roleFilter, dateFrom, dateTo, isActive } = query;
+  const filters = { search, dateFrom, dateTo, isActive: isActive === undefined ? '' : String(isActive) };
 
   const ROLE_TABS: StatusTab<RoleFilter>[] = useMemo(() => [
     { id: 'all', label: t('users.filter_all', { defaultValue: 'Todos' }) },
@@ -57,76 +50,25 @@ export default function UsersPage() {
     { id: 'admin', label: t('users.filter_admin', { defaultValue: 'Administradores' }), tone: 'primary' },
   ], [t]);
 
-  // Debounce the free-text search so typing doesn't fire a fetch per keystroke.
-  const debouncedSearch = useDebouncedValue(filters.search, 300);
-  const beginRequest = useRequestGuard();
-
-  const fetchUsers = useCallback(async () => {
-    const isLatest = beginRequest();
-    setLoading(true);
-    setError(null);
-    try {
-      const query: Record<string, unknown> = {};
-      if (roleFilter !== 'all') query.role = roleFilter;
-      if (debouncedSearch) query.search = debouncedSearch;
-      if (filters.dateFrom) query.dateFrom = filters.dateFrom;
-      if (filters.dateTo) query.dateTo = filters.dateTo;
-      if (filters.isActive) query.isActive = filters.isActive === 'true';
-      const result = await fetchPageWithLookahead(
-        (requestedPage, size) => adminService.getUsers(requestedPage, size, query),
-        page,
-        pageSize,
-      );
-      if (!isLatest()) return;
-      setUsers(result.rows);
-      setHasMore(result.hasMore);
-    } catch (err) {
-      if (!isLatest()) return;
-      setUsers([]);
-      setHasMore(false);
-      setError(getErrorMessage(err));
-    } finally {
-      if (isLatest()) setLoading(false);
-    }
-  }, [page, pageSize, roleFilter, debouncedSearch, filters.dateFrom, filters.dateTo, filters.isActive, beginRequest]);
-
   useEffect(() => {
-    void fetchUsers();
-  }, [fetchUsers]);
+    if (search === debouncedSearch && debouncedSearch !== query.search) filter({ search: debouncedSearch });
+  }, [search, debouncedSearch, query.search, filter]);
 
-  const sortedUsers = useMemo(() => {
-    if (!sort) return users;
-    const dir = sort.direction === 'asc' ? 1 : -1;
-    const key = sort.columnId as keyof User;
-    return [...users].sort((a, b) => {
-      const av = a[key] as unknown;
-      const bv = b[key] as unknown;
-      return String(av ?? '').localeCompare(String(bv ?? '')) * dir;
-    });
-  }, [users, sort]);
+  const activeFilterCount = Object.values(filters).filter(Boolean).length;
+  function updateFilter(key: keyof AdvancedFilters, value: string) {
+    if (key === 'search') setSearch(value);
+    else if (key === 'isActive') filter({ isActive: value ? value === 'true' : undefined });
+    else filter({ [key]: value });
+  }
 
-  const activeFilterCount = useMemo(
-    () =>
-      (Object.keys(filters) as (keyof AdvancedFilters)[]).reduce(
-        (acc, k) => acc + (filters[k] ? 1 : 0),
-        0,
-      ),
-    [filters],
-  );
-
-  const updateFilter = useCallback(<K extends keyof AdvancedFilters>(key: K, value: AdvancedFilters[K]) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
-    setPage(0);
-  }, []);
-
-  const clearFilters = useCallback(() => {
-    setFilters({ ...EMPTY_FILTERS });
-    setPage(0);
-  }, []);
+  function clearFilters() {
+    setSearch('');
+    filter({ ...EMPTY_FILTERS, isActive: undefined, role: 'all' });
+  }
 
   const handleExportCsv = useCallback(() => {
     exportToCsv(
-      sortedUsers.map((u) => ({ ...u, role: labelFor(t, USER_ROLE_LABEL, u.role) })) as unknown as Record<string, unknown>[],
+      users.map((u) => ({ ...u, role: labelFor(t, USER_ROLE_LABEL, u.role) })) as unknown as Record<string, unknown>[],
       [
         { key: 'full_name', label: t('users.col_name', { defaultValue: 'Nombre' }) },
         { key: 'phone', label: t('users.col_phone', { defaultValue: 'Teléfono' }) },
@@ -148,7 +90,7 @@ export default function UsersPage() {
       ],
       'users',
     );
-  }, [sortedUsers, t]);
+  }, [users, t]);
 
   const columns: DataColumn<User>[] = useMemo(
     () => [
@@ -233,7 +175,7 @@ export default function UsersPage() {
         <button
           type="button"
           onClick={handleExportCsv}
-          disabled={sortedUsers.length === 0}
+          disabled={users.length === 0}
           className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Download className="h-3.5 w-3.5" />
@@ -245,8 +187,7 @@ export default function UsersPage() {
         tabs={ROLE_TABS}
         activeTab={roleFilter}
         onTabChange={(id) => {
-          setRoleFilter(id);
-          setPage(0);
+          filter({ role: id });
         }}
         search={{
           value: filters.search,
@@ -308,14 +249,11 @@ export default function UsersPage() {
 
       <DataTable<User>
         columns={columns}
-        rows={sortedUsers}
+        rows={users}
         keyField="id"
         loading={loading}
         error={error}
-        onRetry={() => {
-          setError(null);
-          void fetchUsers();
-        }}
+        onRetry={refresh}
         empty={
           activeFilterCount > 0 || roleFilter !== 'all'
             ? {
@@ -333,12 +271,9 @@ export default function UsersPage() {
         rowHref={(u) => `/users/${u.id}`}
         sort={sort}
         onSortChange={setSort}
-        pagination={{ page, pageSize, hasMore }}
-        pageSizes={ADMIN_PAGE_SIZES}
-        onPaginationChange={(next) => {
-          setPage(next.page);
-          setPageSize(next.pageSize);
-        }}
+        pagination={pagination}
+        pageSizes={PANEL_PAGE_SIZES}
+        onPaginationChange={paginate}
       />
     </div>
   );

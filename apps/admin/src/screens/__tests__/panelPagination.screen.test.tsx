@@ -99,24 +99,19 @@ describe('panel list pagination', { timeout: 30_000 }, () => {
   it.each([
     { Page: RidesPage, table: 'panel_rides', rows: rides },
     { Page: UsersPage, table: 'users', rows: users },
-  ])('requests and shows 10 rows after resizing $table', async ({ Page, table, rows }) => {
+  ])('requests a sentinel and shows 20 rows before resizing $table', async ({ Page, table, rows }) => {
     serveRows(table, rows);
     const { container } = await renderPanel(Page);
     await waitFor(() => expect(container.querySelectorAll('tbody tr')).toHaveLength(20));
-
-    const size = getSelect('Por página');
-    expect(size.value).toBe('20');
-    await selectOption(size, '10');
-
-    await waitFor(() => expect(container.querySelectorAll('tbody tr')).toHaveLength(10));
-    expect(requestedPage(table, 0, 10)).toBe(true);
+    expect(requestedPage(table, 0, 21)).toBe(true);
     expect(isDisabled(next())).toBe(false);
     await press(next());
-    await waitFor(() => expect(requestedPage(table, 10, 10)).toBe(true));
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
-    await press(next());
-    await waitFor(() => expect(container.querySelectorAll('tbody tr')).toHaveLength(1));
+    await waitFor(() => expect(requestedPage(table, 20, 21)).toBe(true));
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
     expect(isDisabled(next())).toBe(true);
+    await selectOption(getSelect('Por página'), '50');
+    await waitFor(() => expect(container.querySelectorAll('tbody tr')).toHaveLength(21));
+    expect(requestedPage(table, 0, 51)).toBe(true);
   });
 
   it.each([20, 21])('uses a lookahead and lists every rule once with %i pricing rules', async (count) => {
@@ -124,8 +119,7 @@ describe('panel list pagination', { timeout: 30_000 }, () => {
     const { container } = await renderPanel(PricingPage);
     const rows = () => pricingRows(container);
     await waitFor(() => expect(rows()).toHaveLength(20));
-    expect(requestedPage('pricing_rules', 0, 20)).toBe(true);
-    expect(requestedPage('pricing_rules', 20, 1)).toBe(true);
+    expect(requestedPage('pricing_rules', 0, 21)).toBe(true);
     expect(isDisabled(next())).toBe(count === 20);
     expect(rows().some((row) => row.textContent?.includes('Zona de prueba 21'))).toBe(false);
 
@@ -133,7 +127,7 @@ describe('panel list pagination', { timeout: 30_000 }, () => {
       await press(next());
       await waitFor(() => expect(rows()).toHaveLength(1));
       expect(rows()[0]?.textContent).toContain('Zona de prueba 21');
-      expect(requestedPage('pricing_rules', 20, 20)).toBe(true);
+      expect(requestedPage('pricing_rules', 20, 21)).toBe(true);
       expect(isDisabled(next())).toBe(true);
       expect(isDisabled(previous())).toBe(false);
     }
@@ -170,7 +164,7 @@ describe('panel list pagination', { timeout: 30_000 }, () => {
     const rows = () => container.querySelectorAll('tbody tr');
     await waitFor(() => expect(rows()).toHaveLength(size));
     expect(isDisabled(previous())).toBe(true);
-    expect(container.querySelector('select')).toBeNull();
+    expect(getSelect('Por página').value).toBe(String(size));
     await press(next());
     await waitFor(() => expect(rows()[0]?.textContent).toContain(lastLabel));
     expect(rows()).toHaveLength(1);
