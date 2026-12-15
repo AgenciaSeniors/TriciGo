@@ -85,7 +85,7 @@ export function useHomePromo({
     if (store.homePromoPrefill !== prefill || store.promoCode !== prefill.code) return;
     if (!eligible) {
       store.setPromoCode('');
-    } else if (fareCup > 0 && !validatingPromo && !hasResult && !prefill.awaitingManualRetry) {
+    } else if (fareCup > 0 && !validatingPromo && !hasResult) {
       void validatePromo({ auto: true });
     }
   }, [prefill, eligible, fareCup, validatingPromo, hasResult, validatePromo]);

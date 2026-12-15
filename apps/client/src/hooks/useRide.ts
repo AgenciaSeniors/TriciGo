@@ -371,9 +371,13 @@ export function useRideActions() {
   const validatePromo = useCallback(async (opts?: { auto?: boolean }) => {
     const state = useRideStore.getState();
     const { promoCode, homePromoPrefill } = state;
-    if (!promoCode.trim() || !user || state.promoValidating) return;
-    const fromHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' && homePromoPrefill.code === promoCode;
+    const code = promoCode.trim().toUpperCase();
+    if (!code || !user || state.promoValidating) return;
+    const fromHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' &&
+      homePromoPrefill.code.trim().toUpperCase() === code;
     const autoHome = fromHome && opts?.auto === true;
+    // Signup, carried codes and fare refreshes can also trigger this validation.
+    if (autoHome && homePromoPrefill.awaitingManualRetry) return;
 
     // The fare the user is LOOKING AT, not the primary estimate. SelectingView
     // renders `allFareEstimates[serviceType]`, so validating against
@@ -382,7 +386,6 @@ export function useRideActions() {
     // Mensajería is priced by the chosen VEHICLE, same rule as
     // ride.store.setServiceType (BUG-213).
     const estimate = promoEstimateOf(state);
-    const code = promoCode.trim().toUpperCase();
     // The fare the server applies the promo to: without the stops (00633).
     const fareAmount = discountBaseCup(estimate);
 
