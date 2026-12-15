@@ -9,9 +9,10 @@ Read `docs/review/{general,access,money}.md` and `CLAUDE.md:101,502,3179,3221,32
 
 An administrator investigating one Havana day can isolate the recorded person, action and object across
 all pages, open the right record, recognize automated activity and compare the recorded values. For a
-wallet adjustment, show the signed movement and balances with their source. **The current writer does
-not persist a transaction link.** A unique ledger match can be shown as such. A guarantee for every
-adjustment requires a writer change for future rows and cannot be promised for ambiguous history.
+money action, show the ledger movement only when the audit row links to it explicitly (defined in
+section 5). **The current `adjust_wallet` writer does not persist a transaction link**, so those rows
+show the recorded reason and "Sin vínculo con el movimiento", with no amount, sign or balance. Nothing is
+inferred by account, amount, time, actor or reason.
 
 ## Evidence and scope
 
@@ -174,38 +175,37 @@ at `apps/admin/src/components/ui/AdjustWalletModal.tsx:84–97,192`. Commission 
 this RPC (`00211:415–427`) inherit its audit shape.
 
 `00001:181–204,450–460` gives all three rows transaction-stable `now()` defaults, the unique key on
-transactions and entry indexes by account/time and transaction. There is **no unique constraint**
-relating an event to a posting. Use this conservative read-only rule for existing rows.
+transactions and entry indexes by account/time and transaction. There is **no unique constraint** relating an event to a posting, so this PR never correlates
+by account, time, actor, amount or reason (coordinator decision 1, plan review P1-01).
 
-1. Load the page first. For valid `adjust_wallet` / `wallet_account` rows only, collect distinct account
-   UUIDs and exact timestamp strings, preserving Postgres microseconds. Fetch in bounded chunks
-   (at most 20 input rows per chunk, limited concurrency). In parallel read the corresponding
-   `admin_actions` adjustment IDs, actors, targets, reasons and timestamps **without page filters**,
-   and `ledger_entries` by account and timestamp with the transaction via
-   `ledger_entries_transaction_id_fkey`. Use separate typed `in` filters and match pairs again locally.
-   Select only the matching fields below, amount and balance. See `admin.service.ts:744–752` for the
-   existing FK. Do not use its generic transaction summary or query once per row.
-2. Require complete responses for both sets (bounded range with exact count matching returned length,
-   otherwise decline that chunk). Group by account, exact database instant, admin and exact reason.
-   Require exactly one matching audit row including this ID, even across page boundaries, and exactly
-   one candidate entry. Its transaction and entry times must equal the audit instant. Require
-   `type=adjustment`, `status=posted`, `reference_type=admin_action`, `created_by=reference_id=admin_id`,
-   `description=reason` and the exact `admin_adjust:<uuid>` key shape. Validate a nonzero safe integer
-   amount, safe integer balance and safe difference. No nearest-time, rounded date, substring,
-   same-admin-only or current-balance fallback. Never submit the reason as a URL filter.
-3. Label a unique result “Coincidencia en el libro mayor”. Show `balance_after − amount` before,
-   `balance_after` after, and an explicit signed amount with “Crédito” or “Débito” in CUP, the RPC's
-   amount unit. Keep the product name TriciCoin where applicable. This is a correlation, never a
-   certified FK. Zero matches, duplicates, invalid data, missing embeds or incomplete reads show
-   “Monto y sentido no disponibles” with unavailable balances. A failed or timed-out enrichment
-   offers retry without hiding the action or changing its count. Ignore late responses after navigation.
+**Explicit link, the only accepted kind.** A ledger transaction is linked to an audit row only when one
+of these holds, read from the audit row itself:
+
+1. The audit payload stores the transaction ID: a paid dispute's `refund_transaction_id` (`00673:698`).
+2. The transaction's idempotency key is a deterministic function of the audit row's own `target_id`:
+   `gift_reversal:<target_id>` for a gift reversal (`00468:342–371`) and `recharge:<target_id>` for an
+   approved recharge (`00211:223`).
+
+`reference_id` and `created_by` point to the admin, not to the event, so they are never a link. Random
+keys (`admin_adjust:<uuid>`, `admin_gift:<random>`) are never a link.
+
+For a linked row, read that one transaction and its entries by ID or exact key in one bounded batch per
+page (`in` filter, at most 20 keys per request), require `status=posted` and a complete response, and
+show each entry's signed amount, `balance_after − amount` before and `balance_after` after, in CUP, with
+the label "Movimiento vinculado". A transfer keeps its two entries; never fold them into one signed change.
+A missing, duplicated or incomplete read shows "Monto y sentido no disponibles" and offers retry, without
+hiding the action or changing its count. Late responses after navigation are ignored.
+
+Every `adjust_wallet` row, current or historical, has no explicit link: it shows the recorded reason and
+"Sin vínculo con el movimiento", with no amount, sign or balance, and makes no ledger read.
+
 4. Other writers have different evidence. `reverse_gift` has a deterministic
    `gift_reversal:<transfer_id>` and two opposite entries (`00468:342–371`). Approved recharge uses
    `recharge:<request_id>` (`00211:223`, `Admin:1733–1771`). Gift credits use `admin_gift:<random>`
    (`00415:161–184`). A paid dispute records `refund_amount_trc` and `refund_transaction_id`
    (`00673:698`), a proposed one only `suggested_trc`. Display recorded amounts with their own units
-   and meaning. Keep ledger reconstruction scoped to `adjust_wallet`. Do not assign a single signed
-   change to a transfer, apply the adjustment matcher to gifts, or treat a proposal as money paid.
+   and meaning. Show only explicitly linked transactions. Do not assign a single signed change to a transfer,
+   and do not treat a proposal as money paid.
 
 **Decision for review.** If the requirement is authoritative signed data on every new adjustment,
 the durable fix is a separately approved migration to the live RPC body, writing the transaction ID,
@@ -376,7 +376,8 @@ A minus sign in an amount is mathematical. The principal new strings under `audi
 | protected | Valor protegido | Protected value | Valor protegido |
 | credit | Crédito | Credit | Crédito |
 | debit | Débito | Debit | Débito |
-| ledger_match | Coincidencia en el libro mayor | Matching ledger entry | Lançamento correspondente no livro razão |
+| ledger_linked | Movimiento vinculado | Linked movement | Movimento vinculado |
+| ledger_unlinked | Sin vínculo con el movimiento | Not linked to a movement | Sem vínculo com o movimento |
 | amount_unknown | Monto y sentido no disponibles | Amount and direction unavailable | Valor e sentido indisponíveis |
 
 ## Coexistence with TG-146
@@ -433,7 +434,7 @@ at `admin.test.ts:1009–1037`, replacing the two assertions that currently requ
 | S3 / L1 | Verify every catalog entry and target key in all three dictionaries, including all four 00745 codes. Assert actor name, current role and actor link alongside a different object link. Exercise all six detail paths, the ticket query link, grace-trip user ID, support staff, deleted user, malformed ID, null embed, unknown action and no-link types. Verify Spanish labels and no raw enum leakage. | Vehicle labels are missing and targets are spans. |
 | S4 | Distinguish platform config from human config, all four auto actions, staff auto-close, the inviter case and an ordinary null embed. Verify both admin roles, and no audit, suggestion or ledger requests for a pending role, operator or marketing. | No automation or attribution markers and no page-level request gating. |
 | S5 | Expand a status change, proposed fare, zero refund, false flag, role change, one-sided and empty snapshots. Check protected config, nested input and deletion fields are absent from rendered HTML. Check an unknown shape and a reason without snapshots. | No comparison UI. |
-| A3 / S5 | Same reason and account, different instants, `+1` from 10 to 11 and `−1` from 11 to 10. Assert distinct signs, words, unit, provenance and both balances. Include microsecond neighbors, duplicate actions outside this page, two candidate entries, wrong actor/account/key/status, missing data, count mismatch, timeout, retry and late results. No fallback to current balance. No ledger reads without adjustments. No writes. | No adjustment lookup or signed summary. |
+| A3 / S5 | An `adjust_wallet` row shows the reason and "Sin vínculo con el movimiento", no amount or balance, and makes no ledger request, even when an entry with the same account, instant, actor and reason exists. A paid dispute with `refund_transaction_id`, a gift reversal and an approved recharge each show their linked entries with sign, unit and both balances; a transfer shows two entries. Missing, duplicated or incomplete reads, timeout, retry and late results show the unavailable state without hiding the action. `reference_id` equal to the admin is not a link. No writes. | No linked movement shown, or an inferred one. |
 
 Keep `panelLabels.screen.test.tsx:120–123,213` and `panelPeople.screen.test.tsx:66` as existing
 regressions. Ensure their role fixtures allow an audit read. Red tests must exercise observable behavior
@@ -499,6 +500,7 @@ git status --short
 1. **Financial attribution: explicit links only.** An adjustment row shows its ledger movement only
    when the stored payload or reference links them. Historical rows without that link stay visible
    with "Sin vínculo con el movimiento"; no inferred match by amount, account or time is shown.
+   Section 5, "Explicit link, the only accepted kind", defines the fields that count as a link.
 2. **No index and no migration.** Measure action-only and type-only filters after release; any index
    is a separate task.
 3. **Access unchanged.** `/audit` stays super_admin and admin only; operator and marketing get nothing
