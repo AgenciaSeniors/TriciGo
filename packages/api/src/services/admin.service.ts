@@ -1784,8 +1784,10 @@ export const adminService = {
   async updatePlatformConfig(key: string, value: string | number | boolean | number[]): Promise<void> {
     const numericList = Array.isArray(value)
       && Array.from(value).every((item) => typeof item === 'number' && Number.isFinite(item));
-    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean' && !numericList) {
-      throw new TypeError('Platform config values must be text, a number, a boolean or a finite numeric list');
+    // JSON has no NaN or Infinity: supabase-js would send them as null.
+    const finiteNumber = typeof value === 'number' && Number.isFinite(value);
+    if (typeof value !== 'string' && !finiteNumber && typeof value !== 'boolean' && !numericList) {
+      throw new TypeError('Platform config values must be text, a finite number, a boolean or a finite numeric list');
     }
     const supabase = getSupabaseClient();
     const { error } = await supabase

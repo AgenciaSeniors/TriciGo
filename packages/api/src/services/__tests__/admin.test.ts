@@ -1359,9 +1359,18 @@ describe('adminService', () => {
       );
     });
 
-    it.each([{}, null, [1, 'a'], ['1'], [[1]], [NaN], [Infinity], [-Infinity]].map((value) => ({ value })))('rejects unsupported JSON before accessing the table: $value', async ({ value }) => {
+    it.each([{}, null, [1, 'a'], ['1'], [[1]], [NaN], [Infinity], [-Infinity], NaN, Infinity, -Infinity].map((value) => ({ value })))('rejects unsupported JSON before accessing the table: $value', async ({ value }) => {
       await expect(adminService.updatePlatformConfig('sample', value as never)).rejects.toThrow(TypeError);
       expect(mockFrom).not.toHaveBeenCalled();
+    });
+
+    it.each([0, 12.5, -3].map((value) => ({ value })))('stores a finite scalar number unchanged: $value', async ({ value }) => {
+      const chain = createMockQueryChain({ data: null, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.updatePlatformConfig('commission_rate', value);
+
+      expect(chain.upsert).toHaveBeenCalledWith({ key: 'commission_rate', value }, { onConflict: 'key' });
     });
 
     it('updates platform config', async () => {
