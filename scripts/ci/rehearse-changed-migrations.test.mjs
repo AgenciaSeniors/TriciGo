@@ -97,6 +97,10 @@ test('--head must be the checked-out commit, because the runners run from the wo
 // A call that runs tests.sql exits with FAKE_RC, after letting the first FAKE_PASS_FIRST such calls
 // through. Every other call succeeds and prints nothing, except a count of pg_locks, which reads 1:
 // 00743 waits for another session to hold a lock before its L checks, and would stop with exit 2.
+// 00732 also checks its scaffold's two body hashes before it can run tests.sql.
+// 00731 must refuse N1's late trigger to reach its CRLF checks; remember that setup for the next
+// migration call (matched without a slash: on Windows the path reaches bash with backslashes). 00734 and 00741 record a tests.sql error in rehearsal._t_fail, so retain just
+// those failure labels for the final read (their other negative checks are outside this fake).
 const fake = mkdtempSync(join(tmpdir(), 'fake-psql-'));
 after(() => rmSync(fake, { recursive: true, force: true }));
 writeFileSync(
@@ -108,6 +112,17 @@ for a in "$@"; do
       echo x >> "$FAKE_CALLS"
       [ "$(wc -l < "$FAKE_CALLS")" -le "$FAKE_PASS_FIRST" ] || exit "$FAKE_RC" ;;
     *"FROM pg_locks"*) echo 1 ;;
+    *"SELECT string_agg(md5(prosrc), ',' ORDER BY proname)"*)
+      echo 'd20d12828bc22e58cadc2445f6cc5af6,3e0f20ffb58b3a944e45754dfbbf54c5' ;;
+    *"CREATE TRIGGER zzz_late"*) touch "$FAKE_LATE_TRIGGER" ;;
+    *00731_*.sql)
+      if [ -f "$FAKE_LATE_TRIGGER" ]; then rm -f "$FAKE_LATE_TRIGGER"; exit 3; fi ;;
+    *"INSERT INTO rehearsal._t_fail VALUES ("*"N2 tests.sql runs on the CRLF copy"*)
+      echo 'N2 tests.sql runs on the CRLF copy' >> "$FAKE_FAILURES" ;;
+    *"INSERT INTO rehearsal._t_fail VALUES ("*"N1 tests.sql runs on the CRLF copy"*)
+      echo 'N1 tests.sql runs on the CRLF copy' >> "$FAKE_FAILURES" ;;
+    *"SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1"*)
+      cat "$FAKE_FAILURES" ;;
   esac
 done
 `,
@@ -115,15 +130,25 @@ done
 );
 const realRunner = (folder, target, { rc, passFirst = 0 }) => {
   const calls = join(fake, 'calls');
+  const failures = join(fake, 'failures');
+  const lateTrigger = join(fake, 'late-trigger');
   writeFileSync(calls, '');
+  writeFileSync(failures, '');
+  rmSync(lateTrigger, { force: true });
   const r = spawnSync('bash', [join(ROOT, 'supabase/tests', folder, 'run.sh'), target], {
     encoding: 'utf8',
-    env: { ...process.env, PGBIN: fake, TMPDIR: fake, FAKE_CALLS: calls, FAKE_RC: String(rc), FAKE_PASS_FIRST: String(passFirst) },
+    env: { ...process.env, PGBIN: fake, TMPDIR: fake, FAKE_CALLS: calls, FAKE_FAILURES: failures,
+      FAKE_LATE_TRIGGER: lateTrigger, FAKE_RC: String(rc), FAKE_PASS_FIRST: String(passFirst) },
   });
   return { ...r, calls: readFileSync(calls, 'utf8').split('\n').length - 1 };
 };
 // The template and the runners copied from it that tell a lost connection from a failed check.
-const RUNNERS = ['_template', '00693', '00694', '00695', '00696', '00698', '00699', '00702', '00725', '00736', '00743'];
+const RUNNERS = [
+  '_template', '00693', '00694', '00695', '00696', '00698', '00699',
+  '00700', '00701', '00702', '00703', '00704', '00705', '00708', '00710', '00711', '00712',
+  '00713', '00715', '00723', '00724', '00725', '00726', '00727', '00728', '00729', '00730',
+  '00731', '00732', '00734', '00736', '00737', '00738', '00741', '00743', '00745',
+];
 
 for (const folder of RUNNERS) {
   test(`${folder}/run.sh: only an error raised by tests.sql is a FAIL`, () => {
@@ -147,7 +172,7 @@ for (const folder of RUNNERS) {
 }
 
 // The CRLF copy is N1 of these runners, N6 of 00725's.
-for (const folder of ['00698', '00699', '00702', '00725', '00743']) {
+for (const folder of ['00698', '00699', '00702', '00704', '00711', '00715', '00725', '00729', '00743']) {
   test(`${folder}/run.sh: the same rule on the second run of tests.sql, after the CRLF copy`, () => {
     const file = readdirSync(join(ROOT, 'supabase/migrations')).find((f) => f.startsWith(`${folder}_`));
     const migration = join(ROOT, 'supabase/migrations', file);
@@ -164,3 +189,48 @@ for (const folder of ['00698', '00699', '00702', '00725', '00743']) {
     assert.match(raised.stdout, /^FAIL N\d+ tests\.sql raised an error after a CRLF copy$/m);
   });
 }
+
+// These runners keep different failure labels: 00731 prints directly, while 00734 and 00741
+// insert the label into rehearsal._t_fail. Check their exact messages without weakening the
+// assertions above for runners that accumulate "raised an error after a CRLF copy".
+for (const [folder, failure] of [
+  ['00731', 'N2 tests.sql raised an error'],
+  ['00734', 'N2 tests.sql runs on the CRLF copy'],
+  ['00741', 'N1 tests.sql runs on the CRLF copy'],
+]) {
+  test(`${folder}/run.sh: infrastructure errors on the CRLF copy cannot become a FAIL`, () => {
+    const file = readdirSync(join(ROOT, 'supabase/migrations')).find((f) => f.startsWith(`${folder}_`));
+    const migration = join(ROOT, 'supabase/migrations', file);
+
+    for (const rc of [1, 2, 137]) {
+      const broken = realRunner(folder, migration, { rc, passFirst: 1 });
+      assert.equal(broken.calls, 2);
+      assert.equal(broken.status, 2, broken.stdout + broken.stderr);
+      assert.equal(broken.stdout, '');
+      assert.match(broken.stderr, new RegExp(`could not run tests\\.sql \\(psql exited ${rc}\\)`));
+    }
+
+    const raised = realRunner(folder, migration, { rc: 3, passFirst: 1 });
+    assert.equal(raised.calls, 2);
+    assert.equal(raised.status, 1, raised.stdout + raised.stderr);
+    assert.ok(raised.stdout.split('\n').includes(`FAIL ${failure}`), raised.stdout);
+  });
+}
+
+test('00731/run.sh: the third run of tests.sql also preserves infrastructure errors', () => {
+  const file = readdirSync(join(ROOT, 'supabase/migrations')).find((f) => f.startsWith('00731_'));
+  const migration = join(ROOT, 'supabase/migrations', file);
+
+  for (const rc of [1, 2, 137]) {
+    const broken = realRunner('00731', migration, { rc, passFirst: 2 });
+    assert.equal(broken.calls, 3);
+    assert.equal(broken.status, 2, broken.stdout + broken.stderr);
+    assert.equal(broken.stdout, '');
+    assert.match(broken.stderr, new RegExp(`could not run tests\\.sql \\(psql exited ${rc}\\)`));
+  }
+
+  const raised = realRunner('00731', migration, { rc: 3, passFirst: 2 });
+  assert.equal(raised.calls, 3);
+  assert.equal(raised.status, 1, raised.stdout + raised.stderr);
+  assert.equal(raised.stdout, 'FAIL N3 tests.sql raised an error\n');
+});

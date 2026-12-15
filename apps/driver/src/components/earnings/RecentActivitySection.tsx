@@ -20,11 +20,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
-import { formatCUP, classifyWalletTxn, walletTxnIcon, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, classifyWalletTxn, walletTxnIcon } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import type { LedgerTransaction } from '@tricigo/types';
 import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
-import { walletRidePresentation } from '@/utils/walletRidePresentation';
+import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 
 export type TransactionWithAmount = LedgerTransaction & {
   ledger_entries: { account_id: string; amount: number }[];
@@ -155,7 +155,8 @@ export function RecentActivitySection({
               const ride = view.kind === 'commission' && tx.reference_type === 'ride' && tx.reference_id
                 ? rides?.get(tx.reference_id)
                 : undefined;
-              const details = ride ? walletRidePresentation(ride, t) : undefined;
+              const date = formatWalletMovementDate(tx.created_at);
+              const details = ride ? walletRidePresentation(ride, date, t) : undefined;
               const label = driverTxLabel(view, t);
               const title = details ? `${label} · ${details.label}` : label;
               const signedAmount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(amount))}`;
@@ -182,9 +183,7 @@ export function RecentActivitySection({
                     </Text>
                     {(!details || details.cashLabel) && (
                       <Text variant="badge" style={{ color: midnightEmber.screen.text.secondary }}>
-                        {details?.cashLabel ?? new Date(tx.created_at).toLocaleString('es', {
-                          day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: cubaTimeZone(tx.created_at),
-                        })}
+                        {details?.cashLabel ?? date}
                       </Text>
                     )}
                   </View>

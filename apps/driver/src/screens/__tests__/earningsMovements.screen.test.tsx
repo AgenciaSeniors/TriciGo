@@ -26,6 +26,7 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import EarningsScreen from '../../../app/(tabs)/earnings';
+import WalletScreen from '../../../app/(tabs)/wallet';
 
 // react-native-svg is native code. The day view, which this file opens, has no bar chart.
 vi.mock('@/components/EarningsBarChart', () => ({ EarningsBarChart: () => null }));
@@ -109,10 +110,11 @@ function shown(): number[] {
     .filter((n) => n >= 0);
 }
 
-async function openMovements(): Promise<void> {
-  await renderScreen(EarningsScreen);
+async function openMovements() {
+  const screen = await renderScreen(EarningsScreen);
   const header = await waitFor(() => getButton('Movimientos'));
   await press(header);
+  return screen;
 }
 
 const viewMore = () => getButton('Ver más');
@@ -156,15 +158,15 @@ async function openDeepHistory() {
 }
 
 describe('driver Ganancias: Movimientos, one page after the other', () => {
-  // Allow for both pages, the deferred ride read and navigation under CI load.
-  it('links a cash commission to its ride in Cuba time and keeps an unlinked commission as text', async () => {
+  // Allow time to render both screens and resolve the deferred ride read under CI load.
+  it('shows the same Cuba commission time on Earnings and Credit even when its ride ended earlier', async () => {
     const rideId = 'ride-tg111-cash';
-    const completedAt = '2026-12-10T12:11:00Z';
+    const commissionAt = '2026-12-06T16:22:00Z';
     const rideRead = deferred<Response>();
     const rideLookups: string[] = [];
     const commission = {
       ...movement(1), type: 'commission', reference_type: 'ride', reference_id: rideId,
-      created_at: completedAt, ledger_entries: [{ account_id: ACCOUNT, amount: -123 }],
+      created_at: commissionAt, ledger_entries: [{ account_id: ACCOUNT, amount: -123 }],
     };
     answers.push(() => json([
       commission,
@@ -178,28 +180,40 @@ describe('driver Ganancias: Movimientos, one page after the other', () => {
       const filter = new URL(`http://x${req.path}`).searchParams.get('id');
       if (!filter) return emptyRestResponse(req);
       rideLookups.push(filter);
-      return rideRead.promise;
+      return rideRead.promise.then((response) => response.clone());
     });
 
-    await openMovements();
+    const earnings = await openMovements();
     await soon(() => expect(screenText()).toContain('−123 CUP'));
+    expect(getByText('−123 CUP').parentElement!.textContent).toContain('12:22');
     expect(queryAllButtons(/123 CUP/)).toHaveLength(0);
     await press(viewMore());
     await soon(() => expect(shown()).toContain(10));
     await act(async () => rideRead.resolve(json([{
-      id: rideId, created_at: '2026-12-10T11:55:00Z', completed_at: completedAt,
+      id: rideId, created_at: '2026-12-06T14:55:00Z', completed_at: '2026-12-06T15:22:00Z',
       dropoff_address: 'Parque Central', final_fare_cup: 820, payment_method: 'cash',
     }])));
-    const button = await soon(() => getButton(/Comisión.*Viaje a Parque Central.*10 dic.*8:11/));
+    const button = await soon(() => getButton(/Comisión.*Viaje a Parque Central.*6 dic.*12:22/));
     expect(rideLookups).toEqual([`in.(${rideId})`]);
     expect(button.textContent).toContain('Cobrado en efectivo 820 CUP');
     expect(button.textContent).toContain('−123 CUP');
     const unlinkedRow = getByText('−99 CUP').parentElement!;
     expect(queryAllByText('Comisión').filter((label) => unlinkedRow.contains(label))).toHaveLength(1);
     expect(queryAllButtons(/99 CUP/)).toHaveLength(0);
+    expect(screenText()).not.toMatch(/[$↗]/);
     await press(button);
     expect(router.push).toHaveBeenCalledWith(`/trip/${rideId}`);
-  }, 10_000);
+
+    await earnings.unmount();
+    backend.onPath('/rest/v1/rpc/get_wallet_summary', () => json([{
+      available_balance: 5000, held_balance: 0, total_earned: 5123, total_spent: 123,
+      currency: 'TRC', account_id: ACCOUNT,
+    }]));
+    answers.push(() => json([commission]));
+    await renderScreen(WalletScreen);
+    const creditRow = await soon(() => getButton(/Comisión.*Viaje a Parque Central.*6 dic.*12:22/));
+    expect(creditRow.textContent).toContain('−123 CUP');
+  }, 30_000);
 
   it('HIST-1 keeps all 1,010 movements on refresh and lets Ver más reach 1,100', async () => {
     const history = await openDeepHistory();
