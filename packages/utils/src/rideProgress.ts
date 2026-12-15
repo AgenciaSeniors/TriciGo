@@ -204,7 +204,7 @@ function sliceRoute(route: ReadonlyArray<GeoPoint>, fromM: number, toM: number):
 }
 
 /** How close counts as on the route: the two carriageways of an avenue plus GPS error. */
-const LEG_MATCH_M = 50;
+export const LEG_MATCH_M = 50;
 
 interface PlaceOnRoute {
   /** Meters of the route behind the driver. */
