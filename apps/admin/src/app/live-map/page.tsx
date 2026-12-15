@@ -24,7 +24,7 @@
 
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { adminService, getSupabaseClient } from '@tricigo/api';
+import { adminService, getSupabaseClient, parsePostgisPoint } from '@tricigo/api';
 import type { Ride, OnlineFleetDriver, VehicleType } from '@tricigo/types';
 import dynamic from 'next/dynamic';
 import { hasRecentSignal } from '@tricigo/utils';
@@ -60,6 +60,8 @@ const MapZoomWatcherDynamic = dynamic(
   { ssr: false },
 );
 
+const MapFitBoundsDynamic = dynamic(() => import('@/components/maps/MapFitBounds'), { ssr: false });
+
 // ---- Rides layer ----
 const STATUS_COLORS: Record<string, string> = {
   searching: '#EAB308',     // yellow
@@ -81,21 +83,6 @@ const ACTIVE_STATUSES = ['searching', 'accepted', 'driver_en_route', 'arrived_at
     first paint already uses the right tier (no mount-time size jump). */
 const INITIAL_CENTER: [number, number] = [21.5, -79.5];
 const INITIAL_ZOOM = 7;
-
-function parseLocation(loc: unknown): { lat: number; lng: number } | null {
-  if (!loc) return null;
-  if (typeof loc === 'object' && loc !== null) {
-    const obj = loc as Record<string, unknown>;
-    if (typeof obj.coordinates === 'object' && obj.coordinates !== null) {
-      const coords = obj.coordinates as number[];
-      return { lat: coords[1] ?? 0, lng: coords[0] ?? 0 };
-    }
-    if (typeof obj.latitude === 'number' && typeof obj.longitude === 'number') {
-      return { lat: obj.latitude, lng: obj.longitude };
-    }
-  }
-  return null;
-}
 
 // ---- Drivers layer ----
 const DRIVER_STATES = ['idle', 'en_route', 'in_progress', 'on_break', 'no_signal'] as const;
@@ -156,6 +143,7 @@ export default function LiveMapPage() {
   // Layer toggles (both on by default)
   const [showDrivers, setShowDrivers] = useState(true);
   const [showRides, setShowRides] = useState(true);
+  const [fitAttempt, setFitAttempt] = useState(0);
 
   // Marker size follows the zoom: divIcons are fixed px, so a street-level
   // badge is kilometres wide at country zoom. Seeded with the map's initial
@@ -260,6 +248,16 @@ export default function LiveMapPage() {
     () => (driverFilter === 'all' ? drivers : drivers.filter((d) => getDriverState(d) === driverFilter)),
     [drivers, driverFilter],
   );
+  const visibleDrivers = filteredDrivers.filter(d => parsePostgisPoint({ latitude: d.lat, longitude: d.lng }));
+  const visibleRidePoints = filteredRides.flatMap(ride => {
+    const point = parsePostgisPoint(ride.pickup_location);
+    return point ? [{ ride, point }] : [];
+  });
+  const visiblePoints = [
+    ...(showDrivers ? visibleDrivers.map(d => ({ latitude: d.lat, longitude: d.lng })) : []),
+    ...(showRides ? visibleRidePoints.map(row => row.point) : []),
+  ];
+  const fitKey = `${showDrivers}:${showRides}:${driverFilter}:${rideFilter}:${fitAttempt}`;
   const driverStateCounts = useMemo(() => {
     const c: Record<DriverState, number> = { idle: 0, en_route: 0, in_progress: 0, on_break: 0, no_signal: 0 };
     for (const d of drivers) c[getDriverState(d)]++;
@@ -418,6 +416,8 @@ export default function LiveMapPage() {
             <p className="text-ink-subtle">{t('common.loading')}</p>
           </div>
         ) : (
+          <>
+          <button type="button" onClick={() => setFitAttempt(value => value + 1)} className="absolute right-3 top-3 z-[1000] rounded border border-line bg-surface-elevated px-3 py-2 text-sm text-ink">{t('records.fit_points')}</button>
           <MapContainer
             center={INITIAL_CENTER}
             zoom={INITIAL_ZOOM}
@@ -428,12 +428,13 @@ export default function LiveMapPage() {
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             />
+            <MapFitBoundsDynamic points={visiblePoints} fitKey={fitKey} />
             <MapZoomWatcherDynamic onZoomChange={handleZoomChange} />
 
             {/* Drivers — vehicle badge (ring = state color), or a plain
                 solid dot when the vehicle type is unknown (no active
                 vehicle row / enrichment failed). Both scale with zoom. */}
-            {showDrivers && filteredDrivers.map((d) => {
+            {showDrivers && visibleDrivers.map((d) => {
               const state = getDriverState(d);
               const color = STATE_COLORS[state];
               return d.vehicle_type ? (
@@ -461,14 +462,12 @@ export default function LiveMapPage() {
             })}
 
             {/* Rides — hollow rings */}
-            {showRides && filteredRides.map((ride) => {
-              const pickup = parseLocation(ride.pickup_location);
-              if (!pickup) return null;
+            {showRides && visibleRidePoints.map(({ ride, point: pickup }) => {
               const color = STATUS_COLORS[ride.status] ?? '#999';
               return (
                 <CircleMarkerDynamic
                   key={`ride-${ride.id}`}
-                  center={[pickup.lat, pickup.lng]}
+                  center={[pickup.latitude, pickup.longitude]}
                   radius={7}
                   pathOptions={{ fillColor: color, color, weight: 3, fillOpacity: 0.15 }}
                 >
@@ -484,6 +483,7 @@ export default function LiveMapPage() {
               );
             })}
           </MapContainer>
+          </>
         )}
       </div>
 

@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
+import { RecordRides } from '@/components/panel/RecordRides';
+import { RecordWalletEntries } from '@/components/panel/RecordWalletEntries';
+
 import { useParams, useRouter } from 'next/navigation';
 import {
   AppError,
   adminService,
   onboardingService,
-  reviewService,
   vehicleReviewService,
   DOC_REJECTION_PRESETS,
   VEHICLES_UNAVAILABLE,
@@ -27,11 +29,13 @@ import type {
   DriverStatus,
   SelfieCheck,
   ReviewTagSummaryItem,
+  ReviewSummary,
 } from '@tricigo/types';
 import { AccountHistoryCard, AccountStoppedNotice, lastDecision, useAccountHistory } from '@/components/accounts/AccountHistory';
 import { OpenRidesNotice, useOpenRides } from '@/components/accounts/OpenRides';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { ActionsMenu } from '@/components/ui/ActionsMenu';
+import { personLabel } from '@/components/data/PersonCell';
 import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { isReasonValid } from '@/lib/actionReason';
 import { formatAdminDate } from '@/lib/formatDate';
@@ -42,6 +46,8 @@ import {
 import { usePanelCan } from '@/lib/usePanelCan';
 import { opsErrorMessage } from '@/lib/opsErrors';
 import { approvalToast } from '@/lib/approvalBonus';
+import { RecordRating, RecordLastRide, RecordDocumentSummary } from '@/components/panel/RecordPersonSummary';
+import { RecordSectionState } from '@/components/panel/RecordSectionState';
 import { DriverDetailReadOnly } from '@/components/panel/DriverDetailReadOnly';
 import { VehicleReviewCard, useVehicleDocumentUrls } from '@/components/vehicles/VehicleReviewCard';
 import {
@@ -82,6 +88,9 @@ type DriverDetail = {
   wallet: DriverWallet | null;
   documents: DriverDocument[];
   scoreEvents: DriverScoreEvent[];
+  documentsUnavailable: boolean;
+  documentsIncomplete: boolean;
+  scoreEventsUnavailable: boolean;
 };
 
 /**
@@ -155,6 +164,8 @@ function AdminDriverDetailPage() {
   const [docUrls, setDocUrls] = useState<Record<string, string>>({});
   const [selfieChecks, setSelfieChecks] = useState<SelfieCheck[]>([]);
   const [verifyingDoc, setVerifyingDoc] = useState<string | null>(null);
+  const [churnUnavailable, setChurnUnavailable] = useState(false);
+  const [churnLoaded, setChurnLoaded] = useState(false);
   const [churnRisk, setChurnRisk] = useState<{ churn_risk_score: number; risk_level: string; days_since_last_ride: number; earnings_this_week: number } | null>(null);
   const [docNotes, setDocNotes] = useState<Record<string, string>>({});
   // PR-4 chip multi-select state — drives the inline rejection panel.
@@ -164,6 +175,7 @@ function AdminDriverDetailPage() {
   const [rejectingDocId, setRejectingDocId] = useState<string | null>(null);
   const [selectedCodes, setSelectedCodes] = useState<Record<string, Set<string>>>({});
   const [topTags, setTopTags] = useState<ReviewTagSummaryItem[]>([]);
+  const receiveReviewSummary = useCallback((summary: ReviewSummary) => setTopTags(summary.top_tags ?? []), []);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletAdjusting, setWalletAdjusting] = useState(false);
   const [deleteAccountModalOpen, setDeleteAccountModalOpen] = useState(false);
@@ -193,10 +205,9 @@ function AdminDriverDetailPage() {
 
     (async () => {
       try {
-        const [data, checks, reviewSummary, contractRow, vehicleList] = await Promise.all([
+        const [data, checks, contractRow, vehicleList] = await Promise.all([
           adminService.getDriverDetail(id),
           adminService.getDriverSelfieChecks(id).catch(() => [] as SelfieCheck[]),
-          reviewService.getReviewSummary(id).catch(() => null),
           // Tolerates the 00405 migration not being applied yet (returns null).
           adminService.getDriverContract(id).catch(() => null),
           // Tolerates 00745 not being applied yet (the old single vehicle card).
@@ -209,10 +220,9 @@ function AdminDriverDetailPage() {
           }
           setContract(contractRow);
           setVehicles(vehicleList);
-          if (reviewSummary?.top_tags) setTopTags(reviewSummary.top_tags);
           adminService.getDriverChurnRisk(id).then((risk) => {
-            if (!cancelled && risk) setChurnRisk(risk);
-          }).catch(() => {});
+            if (!cancelled && isLatest()) { setChurnRisk(risk); setChurnUnavailable(false); setChurnLoaded(true); }
+          }).catch(() => { if (!cancelled && isLatest()) { setChurnUnavailable(true); setChurnLoaded(true); } });
         }
       } catch (err) {
         if (!cancelled) setApiError(getErrorMessage(err));
@@ -276,6 +286,10 @@ function AdminDriverDetailPage() {
     setDriver(data);
     setSelfieChecks(checks);
     setVehicles(vehicleList);
+    try {
+      const risk = await adminService.getDriverChurnRisk(id);
+      if (isLatest()) { setChurnRisk(risk); setChurnUnavailable(false); setChurnLoaded(true); }
+    } catch { if (isLatest()) { setChurnRisk(null); setChurnUnavailable(true); setChurnLoaded(true); } }
   };
 
   // After a vehicle decision, or when the server said a vehicle changed meanwhile: the vehicles, and
@@ -505,8 +519,6 @@ function AdminDriverDetailPage() {
   const { profile, vehicle, wallet, documents, scoreEvents } = driver;
   const status = profile.status as DriverStatus;
   const statusStyle = STATUS_STYLES[status];
-  const verifiedDocsCount = documents.filter((d) => d.is_verified).length;
-  const totalDocsCount = documents.length;
   // Approval gates on REQUIRED doc types only. Kept in sync with the driver
   // onboarding `optional` flag (onboarding.store.ts) and the auto-admin EF
   // REQUIRED_DOCS. Required set (2026-07-03): national_id, drivers_license,
@@ -560,7 +572,7 @@ function AdminDriverDetailPage() {
             <div>
               <div className="flex items-center gap-3 flex-wrap">
                 <h1 className="text-2xl font-semibold tracking-tight text-ink">
-                  {profile.users.full_name || '—'}
+                  {personLabel(profile.user_id, profile.users)}
                 </h1>
                 <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${statusStyle.bg} ${statusStyle.text}`}>
                   <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
@@ -607,7 +619,7 @@ function AdminDriverDetailPage() {
                   </button>
                   {!reinstating && !allDocsVerified && (
                     <span className="text-xs text-ink-muted">
-                      {t('drivers.approve_missing_docs', { done: requiredVerifiedCount, total: REQUIRED_DOC_TYPES.length })}
+                      {driver.documentsIncomplete ? t('panel_view.not_available') : t('drivers.approve_missing_docs', { done: requiredVerifiedCount, total: REQUIRED_DOC_TYPES.length })}
                     </span>
                   )}
                 </div>
@@ -659,6 +671,8 @@ function AdminDriverDetailPage() {
         />
       )}
 
+      <div className="mb-5 grid gap-5 lg:grid-cols-2"><RecordRides id={profile.id} driver refreshKey={driver} /><RecordWalletEntries userId={profile.user_id} driver driverRecord refreshKey={driver} /></div>
+
       {/* ─── Main grid ───────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         {/* ─── LEFT COLUMN ──────────────────────────────── */}
@@ -669,11 +683,7 @@ function AdminDriverDetailPage() {
               <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider">
                 {t('drivers.documents_section', { defaultValue: 'Documentos' })}
               </h2>
-              {totalDocsCount > 0 && (
-                <div className="text-xs text-ink-muted tabular-nums">
-                  {verifiedDocsCount}/{totalDocsCount} {t('drivers.verified', { defaultValue: 'verificados' })}
-                </div>
-              )}
+              <RecordDocumentSummary documents={documents} unavailable={driver.documentsUnavailable || driver.documentsIncomplete} retry={() => void refreshDriver()} />
             </div>
 
             {/* Hidden file input shared by all doc upload buttons */}
@@ -685,7 +695,7 @@ function AdminDriverDetailPage() {
               onChange={handleFileSelected}
             />
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {driver.documentsUnavailable ? <RecordSectionState retry={() => void refreshDriver()} /> : <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {orderedDocTypes.map((docType) => {
                 const doc = docsByType[docType];
                 const url = doc ? docUrls[doc.id] : undefined;
@@ -902,7 +912,7 @@ function AdminDriverDetailPage() {
                   </div>
                 );
               })}
-            </div>
+            </div>}
           </section>
 
           {/* Vehicles (00745): each one with its status, its documents and its review */}
@@ -1221,7 +1231,7 @@ function AdminDriverDetailPage() {
             <div className="grid grid-cols-3 gap-3">
               <Metric
                 label={t('drivers.label_rating', { defaultValue: 'Calificación' })}
-                value={Number(profile.rating_avg).toFixed(1)}
+                value={<RecordRating userId={profile.user_id} onSummary={receiveReviewSummary} />}
                 icon={<Star size={12} className="fill-amber-500 text-amber-500" />}
               />
               <Metric
@@ -1320,12 +1330,15 @@ function AdminDriverDetailPage() {
                 <span className="text-xs text-neutral-500">/100</span>
               </div>
               <p className="text-xs text-ink-muted">
-                {churnRisk.days_since_last_ride} {t('drivers.days_since_ride_short', { defaultValue: 'días sin viaje' })}
                 {churnRisk.earnings_this_week > 0 && <> · {formatCUP(churnRisk.earnings_this_week)} esta semana</>}
               </p>
             </section>
           )}
 
+          {!churnRisk && <section><h3>{t('drivers.churn_risk')}</h3>{churnUnavailable || !churnLoaded ? <RecordSectionState loading={!churnLoaded} retry={() => void refreshDriver()} /> : <p>{t('records.no_churn')}</p>}</section>}
+          <section><h3>{t('records.last_ride')}</h3><RecordLastRide driverId={profile.id} /></section>
+          {driver.scoreEventsUnavailable && <section><h3>{t('panel_view.driver_score_events')}</h3><RecordSectionState retry={() => void refreshDriver()} /></section>}
+          {showLegacyVehicle && <section><h3>{t('records.duplicate_plate')}</h3><RecordSectionState /></section>}
           {/* Financial */}
           <section className="bg-surface-elevated rounded-xl border border-line p-5">
             <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">
@@ -1490,7 +1503,7 @@ function Field({
 }: {
   icon?: React.ComponentType<{ size?: number; className?: string }>;
   label: string;
-  value: string;
+  value: React.ReactNode;
   mono?: boolean;
 }) {
   return (
@@ -1504,7 +1517,7 @@ function Field({
   );
 }
 
-function Metric({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
+function Metric({ label, value, icon }: { label: string; value: React.ReactNode; icon?: React.ReactNode }) {
   return (
     <div className="text-center">
       <div className="flex items-center justify-center gap-1 text-lg font-bold text-ink tabular-nums">
@@ -1525,5 +1538,5 @@ export default function DriverDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { can, ready } = usePanelCan();
   if (!ready) return null;
-  return can('detail.full') ? <AdminDriverDetailPage /> : <DriverDetailReadOnly driverId={id} />;
+  return can('detail.full') ? <AdminDriverDetailPage key={id} /> : <DriverDetailReadOnly key={id} driverId={id} />;
 }

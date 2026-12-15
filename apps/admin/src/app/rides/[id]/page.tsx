@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { RecordSectionState } from '@/components/panel/RecordSectionState';
+import { RideRecordTimeline } from '@/components/panel/RideRecordTimeline';
+import { RideRecordOffers } from '@/components/panel/RideRecordOffers';
+import { RideRecordMap } from '@/components/panel/RideRecordMap';
 import { adminService } from '@tricigo/api/services/admin';
 import { cancellationReasonText, formatCUP, rideCharge } from '@tricigo/utils';
 import { PersonCell } from '@/components/data/PersonCell';
@@ -73,6 +77,9 @@ const PACKAGE_CATEGORY_KEY: Record<string, string> = {
 type RideDetail = {
   ride: Ride;
   transitions: RideTransition[];
+  transitionsUnavailable: boolean;
+  pricingUnavailable: boolean;
+  mapPoints: import('@/components/panel/RideRecordMapCanvas').RideMapPoints;
   pricing: RidePricingSnapshot | null;
   driverInfo: { name: string; phone: string } | null;
   customerInfo: { name: string; phone: string } | null;
@@ -579,6 +586,7 @@ function AdminRideDetailPage() {
         )}
       </div>
 
+      {detail.pricingUnavailable && ride.status !== 'canceled' && <section className="mb-5"><h2>{t('panel_view.ride_pricing')}</h2><RecordSectionState retry={() => void refetch()} /></section>}
       {/* Pricing snapshot. A canceled ride has none to show (TG-123). */}
       {pricing && ride.status !== 'canceled' && (
         <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
@@ -632,72 +640,12 @@ function AdminRideDetailPage() {
         </div>
       )}
 
-      {/* Transitions timeline */}
-      {transitions.length > 0 && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
-          <h2 className="text-lg font-bold mb-4">{t('rides.status_history')}</h2>
-          <div className="space-y-3">
-            {transitions.map((tr) => (
-              <div key={tr.id} className="flex items-center gap-4">
-                <div className="w-2.5 h-2.5 rounded-full bg-primary-500" />
-                <div className="flex-1">
-                  <span className="text-sm font-medium">
-                    {STATUS_LABEL_KEY[tr.to_status] ? t(STATUS_LABEL_KEY[tr.to_status]!) : otherLabel(t)}
-                  </span>
-                  {tr.reason && (
-                    <span className="text-xs text-ink-subtle ml-2">({tr.reason})</span>
-                  )}
-                </div>
-                <span className="text-xs text-ink-subtle">{formatAdminDate(tr.created_at)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Timestamps grid */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
-        <h2 className="text-lg font-bold mb-4">{t('rides.timestamps')}</h2>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-          <div>
-            <p className="text-sm text-ink-muted">{t('rides.label_created')}</p>
-            <p className="text-sm font-medium">{formatAdminDate(ride.created_at)}</p>
-          </div>
-          {ride.accepted_at && (
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_accepted')}</p>
-              <p className="text-sm font-medium">{formatAdminDate(ride.accepted_at)}</p>
-            </div>
-          )}
-          {ride.driver_arrived_at && (
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_driver_arrived')}</p>
-              <p className="text-sm font-medium">{formatAdminDate(ride.driver_arrived_at)}</p>
-            </div>
-          )}
-          {ride.pickup_at && (
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_pickup')}</p>
-              <p className="text-sm font-medium">{formatAdminDate(ride.pickup_at)}</p>
-            </div>
-          )}
-          {ride.completed_at && (
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_completed_at')}</p>
-              <p className="text-sm font-medium">{formatAdminDate(ride.completed_at)}</p>
-            </div>
-          )}
-          {ride.canceled_at && (
-            <div>
-              <p className="text-sm text-ink-muted">{t('rides.label_canceled_at')}</p>
-              <p className="text-sm font-medium">{formatAdminDate(ride.canceled_at)}</p>
-              {canceledBecause && (
-                <p className="text-xs text-ink-subtle">{canceledBecause}</p>
-              )}
-            </div>
-          )}
-        </div>
+      <div className="mb-8 grid gap-5 lg:grid-cols-2">
+        <RideRecordMap rideId={ride.id} driverId={ride.driver_id} endpoints={detail.mapPoints} refreshKey={detail} />
+        <RideRecordOffers rideId={ride.id} refreshKey={detail} />
       </div>
+      {canceledBecause && <p className="mb-4 text-sm text-ink-muted">{canceledBecause}</p>}
+      <RideRecordTimeline ride={ride} transitions={transitions} unavailable={detail.transitionsUnavailable} retry={() => void refetch()} />
 
       <AdminConfirmModal
         open={cancelOpen}
@@ -730,5 +678,5 @@ export default function RideDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { can, ready } = usePanelCan();
   if (!ready) return null;
-  return can('detail.full') ? <AdminRideDetailPage /> : <RideDetailReadOnly rideId={id} />;
+  return can('detail.full') ? <AdminRideDetailPage key={id} /> : <RideDetailReadOnly key={id} rideId={id} />;
 }
