@@ -59,10 +59,14 @@ WHERE oid >= 16384 AND rolname <> current_user AND rolname !~ '^pg_'
 `;
 
 function cleanCluster(runner, arg) {
-  const { PGHOST, PGPORT, PGUSER } = process.env;
+  const { PGHOST, PGHOSTADDR, PGPORT, PGUSER } = process.env;
   const host = PGHOST || '127.0.0.1';
   if (!LOCAL_HOSTS.has(host)) {
     fail(`refusing to clean ${host} before ${runner} ${arg}: the cleanup only runs on a local disposable cluster`);
+  }
+  // libpq connects to PGHOSTADDR instead of resolving PGHOST, so a local PGHOST proves nothing on its own.
+  if (PGHOSTADDR && !LOCAL_HOSTS.has(PGHOSTADDR)) {
+    fail(`refusing to clean PGHOSTADDR ${PGHOSTADDR} before ${runner} ${arg}: the cleanup only runs on a local disposable cluster`);
   }
   // Resolve PGBIN in the same shell as the runners, including Git Bash on Windows.
   const result = spawnSync('bash', [

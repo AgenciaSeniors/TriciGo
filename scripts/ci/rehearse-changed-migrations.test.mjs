@@ -117,6 +117,24 @@ for (const host of ['shared-db.example.invalid', '10.0.0.5', 'db.supabase.co']) 
   });
 }
 
+for (const addr of ['172.17.0.2', '10.0.0.5']) {
+  test(`cluster cleanup refuses a PGHOSTADDR that is not local (${addr}) even with a local PGHOST`, () => {
+    branch(`cleanup-hostaddr-${addr}`, '00013', `echo RED >> .git/events; ${GOOD_RED}`, `echo GREEN >> .git/events; ${GOOD_GREEN}`);
+    const r = cli({ env: { PGHOST: '127.0.0.1', PGHOSTADDR: addr } });
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, new RegExp(`refusing to clean PGHOSTADDR ${addr.replace(/\./g, '\\.')}`));
+    assert.equal(log('events'), '');
+    assert.equal(log('cleanup.sql'), '');
+  });
+}
+
+test('a local PGHOSTADDR with a local PGHOST still cleans and runs', () => {
+  branch('cleanup-hostaddr-local', '00014', GOOD_RED, GOOD_GREEN);
+  const r = cli({ env: { PGHOST: 'localhost', PGHOSTADDR: '127.0.0.1' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(log('cleanup.sql').includes('DROP DATABASE'));
+});
+
 test('cluster cleanup failure stops the driver with exit 2 before starting the runner', () => {
   branch('cleanup-error', '00010', `echo RED >> .git/events; ${GOOD_RED}`, `echo GREEN >> .git/events; ${GOOD_GREEN}`);
   const r = cli({ env: { FAIL_CLEANUP: '1' } });
