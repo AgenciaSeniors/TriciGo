@@ -270,7 +270,6 @@ export default function SupportPage() {
       </div>
 
       <FilterBar<Filter>
-        sticky
         tabs={TABS}
         activeTab={statusFilter}
         onTabChange={(id) => {

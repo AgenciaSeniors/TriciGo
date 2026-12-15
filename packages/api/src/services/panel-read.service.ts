@@ -20,6 +20,7 @@ import type {
   User,
   VehicleType,
 } from '@tricigo/types';
+import { exactHead, exactTotal, readPage, type PanelPageOptions } from '../pagination';
 import { getSupabaseClient } from '../client';
 import { optionalRead } from './_optional-read';
 import { DRIVER_SIGNAL_MAX_AGE_MS } from '@tricigo/utils';
@@ -313,7 +314,63 @@ export function parseProductFailures(raw: unknown): ProductFailures {
   };
 }
 
+function ridesQuery(filters: PanelRideFilters, head = false) {
+  const table = getSupabaseClient().from('panel_rides');
+  if (head) return applyRideListFilters(table.select<string, Pick<PanelRide, 'id'>>('id', exactHead), filters);
+  return applyRideListFilters(table.select<string, PanelRide>('*'), filters);
+}
+
+function driversQuery(filters: PanelDriverFilters, now: number, head = false, subset?: 'online' | 'pending') {
+  const table = getSupabaseClient().from('panel_driver_profiles');
+  let query = head ? table.select('id', exactHead) : table.select('*');
+  if (filters.status && filters.status !== 'all') query = query.eq('status', filters.status);
+  const search = filters.search ? driverSearch(filters.search) : null;
+  if (search?.kind === 'phone') query = query.ilike('phone', search.pattern);
+  if (search?.kind === 'text') query = query.or(search.or);
+  if (filters.ratingMin !== undefined && filters.ratingMin > 0) query = query.gte('rating_avg', filters.ratingMin);
+  if (filters.cityId) query = query.eq('city_id', filters.cityId);
+  if (filters.province) query = query.eq('province', filters.province);
+  if (filters.vehicleType) query = query.eq('vehicle_type', filters.vehicleType);
+
+  const sevenDaysAgo = new Date(now - 7 * DAY_MS).toISOString();
+  // "Online now" needs a recent heartbeat too, as the home's count (get_admin_dashboard_metrics, 00737).
+  if (filters.connection === 'online' || subset === 'online') {
+    query = query
+      .eq('is_online', true)
+      .gte('last_heartbeat_at', new Date(now - DRIVER_SIGNAL_MAX_AGE_MS).toISOString());
+  }
+  // last_heartbeat_at is never null on driver_profiles (measured 2026-11-27), so lt() misses nobody.
+  if (filters.connection === 'active_7d') query = query.gte('last_heartbeat_at', sevenDaysAgo);
+  if (filters.connection === 'inactive_7d') query = query.lt('last_heartbeat_at', sevenDaysAgo);
+  // total_rides_completed is the maintained counter (NOT NULL DEFAULT 0); total_rides is legacy.
+  if (filters.trips === 'none') query = query.eq('total_rides_completed', 0);
+  if (filters.trips === 'some') query = query.gt('total_rides_completed', 0);
+  if (filters.registered === 'last_7d') query = query.gte('created_at', sevenDaysAgo);
+  if (filters.registered === 'last_30d') {
+    query = query.gte('created_at', new Date(now - 30 * DAY_MS).toISOString());
+  }
+  if (subset === 'pending') query = query.eq('status', 'under_review');
+  return query;
+}
+
 export const panelReadService = {
+  getDriversPage(options: PanelPageOptions<PanelDriverFilters>) {
+    return readPage(driversQuery(options.filters ?? {}, options.now ?? Date.now()), options,
+      ['created_at', 'status', 'rating_avg'], row => toListItem(row as unknown as PanelDriverRow));
+  },
+
+  getDriversTotal(filters: PanelDriverFilters = {}, signal?: AbortSignal, now = Date.now(), subset?: 'online' | 'pending') {
+    return exactTotal(() => driversQuery(filters, now, true, subset), signal);
+  },
+
+  getRidesPage(options: PanelPageOptions<PanelRideFilters>) {
+    return readPage<PanelRide>(ridesQuery(options.filters ?? {}), options, ['created_at', 'status', 'estimated_fare_cup']);
+  },
+
+  getRidesTotal(filters: PanelRideFilters = {}, signal?: AbortSignal) {
+    return exactTotal(() => ridesQuery(filters, true), signal);
+  },
+
   /** The rides list: panel_rides, with the admin list's filters. */
   async getRides(filters: PanelRideFilters = {}, page = 0, pageSize = 20): Promise<PanelRide[]> {
     const supabase = getSupabaseClient();
@@ -334,42 +391,10 @@ export const panelReadService = {
 
   /** The drivers list: panel_driver_profiles, with the admin list's filters. */
   async getDrivers(page = 0, pageSize = 20, filters: PanelDriverFilters = {}): Promise<PanelDriverListItem[]> {
-    const supabase = getSupabaseClient();
     const from = page * pageSize;
-    let query = supabase
-      .from('panel_driver_profiles')
-      .select('*')
+    const query = driversQuery(filters, Date.now())
       .order('created_at', { ascending: false })
       .range(from, from + pageSize - 1);
-
-    if (filters.status && filters.status !== 'all') query = query.eq('status', filters.status);
-    const search = filters.search ? driverSearch(filters.search) : null;
-    if (search?.kind === 'phone') query = query.ilike('phone', search.pattern);
-    if (search?.kind === 'text') query = query.or(search.or);
-    if (filters.ratingMin !== undefined && filters.ratingMin > 0) query = query.gte('rating_avg', filters.ratingMin);
-    if (filters.cityId) query = query.eq('city_id', filters.cityId);
-    if (filters.province) query = query.eq('province', filters.province);
-    if (filters.vehicleType) query = query.eq('vehicle_type', filters.vehicleType);
-
-    const now = Date.now();
-    const sevenDaysAgo = new Date(now - 7 * DAY_MS).toISOString();
-    // "Online now" needs a recent heartbeat too, as the home's count (get_admin_dashboard_metrics, 00737).
-    if (filters.connection === 'online') {
-      query = query
-        .eq('is_online', true)
-        .gte('last_heartbeat_at', new Date(now - DRIVER_SIGNAL_MAX_AGE_MS).toISOString());
-    }
-    // last_heartbeat_at is never null on driver_profiles (measured 2026-11-27), so lt() misses nobody.
-    if (filters.connection === 'active_7d') query = query.gte('last_heartbeat_at', sevenDaysAgo);
-    if (filters.connection === 'inactive_7d') query = query.lt('last_heartbeat_at', sevenDaysAgo);
-    // total_rides_completed is the maintained counter (NOT NULL DEFAULT 0); total_rides is legacy.
-    if (filters.trips === 'none') query = query.eq('total_rides_completed', 0);
-    if (filters.trips === 'some') query = query.gt('total_rides_completed', 0);
-    if (filters.registered === 'last_7d') query = query.gte('created_at', sevenDaysAgo);
-    if (filters.registered === 'last_30d') {
-      query = query.gte('created_at', new Date(now - 30 * DAY_MS).toISOString());
-    }
-
     const { data, error } = await query;
     if (error) throw error;
     return (data as PanelDriverRow[]).map(toListItem);

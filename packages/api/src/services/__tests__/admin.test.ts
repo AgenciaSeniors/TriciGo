@@ -1274,6 +1274,46 @@ describe('adminService', () => {
 
       await expect(adminService.getPricingRules()).rejects.toEqual(err);
     });
+
+    it('breaks ties by id and filters one service before paginating', async () => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.getPricingRules(1, 20, 'moto_standard');
+
+      expect(chain.order).toHaveBeenNthCalledWith(1, 'service_type');
+      expect(chain.order).toHaveBeenNthCalledWith(2, 'id');
+      expect(chain.range).toHaveBeenCalledWith(20, 39);
+      expect(chain.eq).toHaveBeenCalledWith('service_type', 'moto_standard');
+    });
+
+    it('does not filter by service when none is given', async () => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.getPricingRules(0, 20);
+
+      expect(chain.eq).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('listGifts', () => {
+    it.each([
+      ['all', [], [], []],
+      ['gift', [['kind', 'gift']], [['reversed_at', null]], []],
+      ['reversed', [], [], [['reversed_at.not.is.null,kind.eq.gift_reversal']]],
+    ] as const)('applies the %s tab on the server', async (filter, eqCalls, isCalls, orCalls) => {
+      const chain = createMockQueryChain({ data: [], error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.listGifts(21, 40, filter);
+
+      expect(mockFrom).toHaveBeenCalledWith('wallet_transfers');
+      expect(chain.range).toHaveBeenCalledWith(40, 60);
+      expect(chain.eq.mock.calls).toEqual(eqCalls);
+      expect(chain.is.mock.calls).toEqual(isCalls);
+      expect(chain.or.mock.calls).toEqual(orCalls);
+    });
   });
 
   describe('createPricingRule', () => {
@@ -1366,6 +1406,32 @@ describe('adminService', () => {
   });
 
   describe('updatePlatformConfig', () => {
+    it.each([[10, 20, 30], []].map((value) => ({ value })))('stores a finite numeric list unchanged: $value', async ({ value }) => {
+      const chain = createMockQueryChain({ data: null, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.updatePlatformConfig('fare_raise_steps_pct', value);
+
+      expect(chain.upsert).toHaveBeenCalledWith(
+        { key: 'fare_raise_steps_pct', value },
+        { onConflict: 'key' },
+      );
+    });
+
+    it.each([{}, null, [1, 'a'], ['1'], [[1]], [NaN], [Infinity], [-Infinity], NaN, Infinity, -Infinity].map((value) => ({ value })))('rejects unsupported JSON before accessing the table: $value', async ({ value }) => {
+      await expect(adminService.updatePlatformConfig('sample', value as never)).rejects.toThrow(TypeError);
+      expect(mockFrom).not.toHaveBeenCalled();
+    });
+
+    it.each([0, 12.5, -3].map((value) => ({ value })))('stores a finite scalar number unchanged: $value', async ({ value }) => {
+      const chain = createMockQueryChain({ data: null, error: null });
+      mockFrom.mockReturnValueOnce(chain);
+
+      await adminService.updatePlatformConfig('commission_rate', value);
+
+      expect(chain.upsert).toHaveBeenCalledWith({ key: 'commission_rate', value }, { onConflict: 'key' });
+    });
+
     it('updates platform config', async () => {
       const chain = createMockQueryChain({ data: null, error: null });
       mockFrom.mockReturnValueOnce(chain);

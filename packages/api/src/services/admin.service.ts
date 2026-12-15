@@ -93,7 +93,8 @@ export interface AdminRideMessage {
 import { exchangeRateService } from './exchange-rate.service';
 import { onboardingService } from './onboarding.service';
 import { buildRejectionMessage } from './_driverDocRejectionPresets';
-import { applyRideListFilters, escapeLikePattern, type RideListFilters } from './_search';
+import { exactHead, exactTotal, readPage, type PanelPageOptions } from '../pagination';
+import { applyRideListFilters, escapeLikePattern, postgrestQuote, type RideListFilters } from './_search';
 import { AppError } from '../errors';
 
 /**
@@ -232,6 +233,168 @@ export function parseDashboardMetrics(row: unknown): DashboardMetrics {
   };
 }
 
+interface UserListFilters {
+  search?: string;
+  role?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  isActive?: boolean;
+}
+
+function usersQuery(filters: UserListFilters, head = false) {
+  const table = getSupabaseClient().from('users');
+  let query = head ? table.select('id', exactHead) : table.select('*');
+  if (filters.role && filters.role !== 'all') {
+    query = query.eq('role', filters.role);
+  }
+  if (filters.search) {
+    const escaped = escapeLikePattern(filters.search);
+    query = query.or(`full_name.ilike.%${escaped}%,phone.ilike.%${escaped}%`);
+  }
+  // Date inputs are Havana calendar days ('YYYY-MM-DD'); raw strings would
+  // be read as UTC midnight (4-5h off Cuba's day).
+  if (filters.dateFrom) {
+    query = query.gte('created_at', havanaDayRangeUtc(filters.dateFrom).start.toISOString());
+  }
+  if (filters.dateTo) {
+    query = query.lt('created_at', havanaDayRangeUtc(filters.dateTo).end.toISOString());
+  }
+  if (filters.isActive !== undefined) {
+    query = query.eq('is_active', filters.isActive);
+  }
+  return query;
+}
+
+function pricingQuery(serviceType?: string, head = false) {
+  const table = getSupabaseClient().from('pricing_rules');
+  const query = head ? table.select('id', exactHead) : table.select('*');
+  return serviceType ? query.eq('service_type', serviceType) : query;
+}
+
+type GiftTab = 'all' | 'gift' | 'reversed';
+type ReceiptFilters = { search?: string };
+type ReceiptRow = {
+  id: string;
+  receipt_no: string;
+  payment_intent_id: string;
+  user_id: string;
+  usd_charged: string;
+  fee_usd: string;
+  net_usd: string;
+  tc_credited: string;
+  exchange_rate: string;
+  cup_equivalent: string;
+  card_brand: string | null;
+  card_last4: string | null;
+  pdf_storage_path: string | null;
+  pdf_generated_at: string | null;
+  email_sent_at_user: string | null;
+  email_sent_at_admin: string | null;
+  created_at: string;
+  user: { full_name: string | null; email: string | null; phone: string | null } | null;
+};
+
+const GIFT_COLUMNS = 'id, from_user_id, to_user_id, amount, transaction_id, note, kind, ' +
+  'reversed_at, reversed_by, reversal_of, created_at, ' +
+  'from_user:users!wallet_transfers_from_user_id_fkey(id, full_name, phone), ' +
+  'to_user:users!wallet_transfers_to_user_id_fkey(id, full_name, phone)';
+const RECEIPT_COLUMNS = 'id, receipt_no, payment_intent_id, user_id, usd_charged, fee_usd, net_usd, ' +
+  'tc_credited, exchange_rate, cup_equivalent, card_brand, card_last4, ' +
+  'pdf_storage_path, pdf_generated_at, email_sent_at_user, email_sent_at_admin, ' +
+  'created_at, ' +
+  'user:users!wallet_receipts_user_id_fkey(full_name, email, phone)';
+
+function giftsQuery(tab: GiftTab = 'all', head = false) {
+  const table = getSupabaseClient().from('wallet_transfers');
+  const query = head ? table.select('id', exactHead) : table.select(GIFT_COLUMNS);
+  if (tab === 'gift') return query.eq('kind', 'gift').is('reversed_at', null);
+  if (tab === 'reversed') return query.or('reversed_at.not.is.null,kind.eq.gift_reversal');
+  return query;
+}
+
+function receiptsQuery(filters: ReceiptFilters, mode: 'rows' | 'head' | 'money') {
+  const table = getSupabaseClient().from('wallet_receipts');
+  const query = mode === 'rows' ? table.select(RECEIPT_COLUMNS)
+    : mode === 'head' ? table.select('id', exactHead)
+    : table.select('usd_charged,tc_credited', { count: 'exact' });
+  const term = filters.search?.trim();
+  if (!term) return query;
+  const value = postgrestQuote('%' + escapeLikePattern(term) + '%');
+  return query.or('receipt_no.ilike.' + value + ',stripe_payment_intent_id.ilike.' + value);
+}
+
+// numeric(10,2) fits in safe integer cents even across 1,000 receipts.
+function receiptCents(value: unknown) {
+  const match = /^(-?)(\d{1,8})(?:\.(\d{1,2}))?$/.exec(String(value));
+  if (!match) return NaN;
+  return (match[1] ? -1 : 1) * (Number(match[2]) * 100 + Number((match[3] ?? '').padEnd(2, '0')));
+}
+
+export interface LedgerFilters {
+  type?: LedgerTransaction['type'];
+  status?: LedgerTransaction['status'];
+  dateFrom?: string;
+  dateTo?: string;
+  reference?: string;
+}
+
+export function validLedgerReference(value: string) {
+  return !value || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+// Each entry's wallet owner, so the ledger can say whose money moved (TG-145 part A).
+const LEDGER_WITH_OWNERS =
+  '*, ledger_entries!ledger_entries_transaction_id_fkey(amount, account:wallet_accounts!ledger_entries_account_id_fkey(user_id, owner:users!wallet_accounts_user_id_fkey(full_name, phone, email)))';
+
+function ledgerQuery(filters: LedgerFilters, head = false) {
+  if (filters.reference && !validLedgerReference(filters.reference)) throw new Error('invalid_reference');
+  const table = getSupabaseClient().from('ledger_transactions');
+  let query = head ? table.select('id', exactHead) : table.select(LEDGER_WITH_OWNERS);
+  if (filters.type) query = query.eq('type', filters.type);
+  if (filters.status) query = query.eq('status', filters.status);
+  if (filters.reference) query = query.eq('reference_id', filters.reference);
+  if (filters.dateFrom) query = query.gte('created_at', havanaDayRangeUtc(filters.dateFrom).start.toISOString());
+  if (filters.dateTo) query = query.lt('created_at', havanaDayRangeUtc(filters.dateTo).end.toISOString());
+  return query;
+}
+
+function pendingQuery(head = false) {
+  const table = getSupabaseClient().from('wallet_recharge_requests');
+  const requester = 'users!wallet_recharge_requests_user_id_fkey!inner(full_name)';
+  const query = head ? table.select('id, ' + requester, exactHead) : table.select('*, ' + requester);
+  return query.eq('status', 'pending');
+}
+
+function ledgerRow(tx: Record<string, unknown>) {
+  type Participant = NonNullable<LedgerTransaction['participants']>[number];
+  const entries = Array.isArray(tx.ledger_entries)
+    ? (tx.ledger_entries as Array<{ amount: number | string; account?: Participant | null }>)
+    : [];
+  // The creator can be a staff member. A transfer can involve several wallets per person.
+  const participants = new Map<string, Participant>();
+  for (const { account } of entries) {
+    if (account?.user_id) participants.set(account.user_id, account);
+  }
+  // Gross magnitude moved = sum of the positive (credit) legs. For a
+  // balanced double-entry txn this equals one leg's magnitude; for a
+  // multi-leg txn (e.g. transfer + commission split) it reflects the full
+  // amount instead of just the largest single leg (max-abs hid that).
+  const amount = entries.reduce((sum, e) => {
+    const a = Number(e.amount) || 0;
+    return a > 0 ? sum + a : sum;
+  }, 0);
+  const { ledger_entries: _entries, ...rest } = tx;
+  return { ...rest, amount, participants: [...participants.values()] } as LedgerTransaction;
+}
+
+function rechargeRow(row: Record<string, unknown>) {
+  const usr = row.users as Record<string, string> | undefined;
+  return {
+    ...(row as unknown as WalletRechargeRequest),
+    user_name: usr?.full_name ?? 'Desconocido',
+  };
+}
+
 export interface RecordWalletEntry {
   id: string;
   account_id: string;
@@ -243,6 +406,76 @@ export interface RecordWalletEntry {
 }
 
 export const adminService = {
+  async getAdminTransactionsPage(options: PanelPageOptions<LedgerFilters>) {
+    return readPage(ledgerQuery(options.filters ?? {}), options, ['created_at'], ledgerRow);
+  },
+
+  getAdminTransactionsTotal(filters: LedgerFilters = {}, signal?: AbortSignal) {
+    return exactTotal(() => ledgerQuery(filters, true), signal);
+  },
+
+  getPendingRechargesPage(options: PanelPageOptions<unknown>) {
+    return readPage(pendingQuery(), options, ['created_at', 'amount'], rechargeRow);
+  },
+
+  getPendingRechargesTotal(_filters: unknown = {}, signal?: AbortSignal) {
+    return exactTotal(() => pendingQuery(true), signal);
+  },
+
+  getGiftsPage(options: PanelPageOptions<{ tab?: GiftTab }>) {
+    return readPage<WalletTransfer>(giftsQuery(options.filters?.tab), options, ['created_at']);
+  },
+
+  getGiftsTotal(filters: { tab?: GiftTab } = {}, signal?: AbortSignal) {
+    return exactTotal(() => giftsQuery(filters.tab, true), signal);
+  },
+
+  getReceiptsPage(options: PanelPageOptions<ReceiptFilters>) {
+    return readPage<ReceiptRow>(receiptsQuery(options.filters ?? {}, 'rows'), options, ['created_at'], undefined, 50);
+  },
+
+  getReceiptsTotal(filters: ReceiptFilters = {}, signal?: AbortSignal) {
+    return exactTotal(() => receiptsQuery(filters, 'head'), signal);
+  },
+
+  getReceiptPdfTotal(filters: ReceiptFilters, signal?: AbortSignal) {
+    return exactTotal(() => receiptsQuery(filters, 'head').not('pdf_storage_path', 'is', null), signal);
+  },
+
+  async getReceiptSums(filters: ReceiptFilters, signal?: AbortSignal) {
+    try {
+      const query = receiptsQuery(filters, 'money').range(0, 999);
+      const { data, count, error } = await (signal ? query.abortSignal(signal) : query);
+      // Only this GET's count proves completeness. The separate HEAD may be older.
+      if (signal?.aborted || error || !Array.isArray(data) || count == null || count > 1000 || count !== data.length) return null;
+      let usd = 0;
+      let tc = 0;
+      for (const row of data as unknown as Pick<ReceiptRow, 'usd_charged' | 'tc_credited'>[]) {
+        usd += receiptCents(row.usd_charged);
+        tc += receiptCents(row.tc_credited);
+      }
+      return Number.isSafeInteger(usd) && Number.isSafeInteger(tc) ? { usd: usd / 100, tc: tc / 100 } : null;
+    } catch {
+      return null;
+    }
+  },
+
+  getPricingRulesPage(options: PanelPageOptions<{ serviceType?: string }>) {
+    return readPage<PricingRule>(pricingQuery(options.filters?.serviceType), options, ['service_type']);
+  },
+
+  getPricingRulesTotal(filters: { serviceType?: string } = {}, signal?: AbortSignal) {
+    return exactTotal(() => pricingQuery(filters.serviceType, true), signal);
+  },
+
+  getUsersPage(options: PanelPageOptions<UserListFilters>) {
+    return readPage<User>(usersQuery(options.filters ?? {}), options, ['created_at', 'full_name']);
+  },
+
+  getUsersTotal(filters: UserListFilters = {}, signal?: AbortSignal) {
+    return exactTotal(() => usersQuery(filters, true), signal);
+  },
+
   /**
    * Get dashboard metrics.
    */
@@ -576,42 +809,12 @@ export const adminService = {
   async getUsers(
     page = 0,
     pageSize = 20,
-    filters: {
-      search?: string;
-      role?: string;
-      dateFrom?: string;
-      dateTo?: string;
-      isActive?: boolean;
-    } = {},
+    filters: UserListFilters = {},
   ): Promise<User[]> {
-    const supabase = getSupabaseClient();
     const from = page * pageSize;
-    const to = from + pageSize - 1;
-
-    let query = supabase
-      .from('users')
-      .select('*')
+    const query = usersQuery(filters)
       .order('created_at', { ascending: false })
-      .range(from, to);
-
-    if (filters.role && filters.role !== 'all') {
-      query = query.eq('role', filters.role);
-    }
-    if (filters.search) {
-      const escaped = escapeLikePattern(filters.search);
-      query = query.or(`full_name.ilike.%${escaped}%,phone.ilike.%${escaped}%`);
-    }
-    // Date inputs are Havana calendar days ('YYYY-MM-DD'); raw strings would
-    // be read as UTC midnight (4-5h off Cuba's day).
-    if (filters.dateFrom) {
-      query = query.gte('created_at', havanaDayRangeUtc(filters.dateFrom).start.toISOString());
-    }
-    if (filters.dateTo) {
-      query = query.lt('created_at', havanaDayRangeUtc(filters.dateTo).end.toISOString());
-    }
-    if (filters.isActive !== undefined) {
-      query = query.eq('is_active', filters.isActive);
-    }
+      .range(from, from + pageSize - 1);
 
     const { data, error } = await query;
     if (error) throw error;
@@ -697,11 +900,15 @@ export const adminService = {
   /**
    * Get wallet system stats for admin overview.
    */
-  async getWalletStats() {
+  async getWalletStats(signal?: AbortSignal) {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('get_admin_wallet_stats');
+    const query = supabase.rpc('get_admin_wallet_stats');
+    const { data, error } = await (signal ? query.abortSignal(signal) : query);
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
+    if (signal && (row?.total_in_circulation == null || !Number.isFinite(Number(row.total_in_circulation)))) {
+      throw new Error('Missing circulation');
+    }
     return (row ?? {
       total_in_circulation: 0,
       pending_redemptions_count: 0,
@@ -759,33 +966,11 @@ export const adminService = {
     // ledger shows a "Monto" and the CSV export is not blank.
     const { data, error } = await supabase
       .from('ledger_transactions')
-      .select(
-        '*, ledger_entries!ledger_entries_transaction_id_fkey(amount, account:wallet_accounts!ledger_entries_account_id_fkey(user_id, owner:users!wallet_accounts_user_id_fkey(full_name, phone, email)))',
-      )
+      .select(LEDGER_WITH_OWNERS)
       .order('created_at', { ascending: false })
       .range(from, to);
     if (error) throw error;
-    return (data ?? []).map((tx: Record<string, unknown>) => {
-      type Participant = NonNullable<LedgerTransaction['participants']>[number];
-      const entries = Array.isArray(tx.ledger_entries)
-        ? (tx.ledger_entries as Array<{ amount: number | string; account?: Participant | null }>)
-        : [];
-      // The creator can be a staff member. A transfer can involve several wallets per person.
-      const participants = new Map<string, Participant>();
-      for (const { account } of entries) {
-        if (account?.user_id) participants.set(account.user_id, account);
-      }
-      // Gross magnitude moved = sum of the positive (credit) legs. For a
-      // balanced double-entry txn this equals one leg's magnitude; for a
-      // multi-leg txn (e.g. transfer + commission split) it reflects the full
-      // amount instead of just the largest single leg (max-abs hid that).
-      const amount = entries.reduce((sum, e) => {
-        const a = Number(e.amount) || 0;
-        return a > 0 ? sum + a : sum;
-      }, 0);
-      const { ledger_entries: _entries, ...rest } = tx;
-      return { ...rest, amount, participants: [...participants.values()] } as LedgerTransaction;
-    });
+    return (data ?? []).map(ledgerRow);
   },
 
   // ==================== SERVICE TYPE CONFIGS ====================
@@ -820,15 +1005,20 @@ export const adminService = {
 
   // ==================== PRICING RULES ====================
 
-  async getPricingRules(page = 0, pageSize = 20): Promise<PricingRule[]> {
+  async getPricingRules(page = 0, pageSize = 20, serviceType?: string): Promise<PricingRule[]> {
     const supabase = getSupabaseClient();
     const from = page * pageSize;
     const to = from + pageSize - 1;
-    const { data, error } = await supabase
+    let query = supabase
       .from('pricing_rules')
       .select('*')
       .order('service_type')
+      // Rules of one service share the first key; the id keeps pages from overlapping.
+      .order('id')
       .range(from, to);
+    // Filter before paginating, so a service tab never shows a page of another service's rules.
+    if (serviceType) query = query.eq('service_type', serviceType);
+    const { data, error } = await query;
     if (error) throw error;
     return data as PricingRule[];
   },
@@ -1729,13 +1919,7 @@ export const adminService = {
       .range(from, to);
     if (error) throw error;
 
-    return (data ?? []).map((row: Record<string, unknown>) => {
-      const usr = row.users as Record<string, string> | undefined;
-      return {
-        ...(row as unknown as WalletRechargeRequest),
-        user_name: usr?.full_name ?? 'Desconocido',
-      };
-    });
+    return (data ?? []).map(rechargeRow);
   },
 
   async processRecharge(
@@ -1809,10 +1993,16 @@ export const adminService = {
   },
 
   /**
-   * Update a platform config value (upsert). A string is stored as a jsonb string; a list (the
-   * steps of fare_raise_steps_pct) as a jsonb array.
+   * Update a scalar or finite numeric list (upsert). Other JSON is edited in the database.
    */
-  async updatePlatformConfig(key: string, value: string | number[]): Promise<void> {
+  async updatePlatformConfig(key: string, value: string | number | boolean | number[]): Promise<void> {
+    const numericList = Array.isArray(value)
+      && Array.from(value).every((item) => typeof item === 'number' && Number.isFinite(item));
+    // JSON has no NaN or Infinity: supabase-js would send them as null.
+    const finiteNumber = typeof value === 'number' && Number.isFinite(value);
+    if (typeof value !== 'string' && !finiteNumber && typeof value !== 'boolean' && !numericList) {
+      throw new TypeError('Platform config values must be text, a finite number, a boolean or a finite numeric list');
+    }
     const supabase = getSupabaseClient();
     const { error } = await supabase
       .from('platform_config')
@@ -2210,18 +2400,15 @@ export const adminService = {
    * List gifts for the admin audit view (newest first). Admin RLS on
    * wallet_transfers grants full read access (00009).
    */
-  async listGifts(limit = 100, offset = 0): Promise<WalletTransfer[]> {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('wallet_transfers')
-      .select(
-        'id, from_user_id, to_user_id, amount, transaction_id, note, kind, ' +
-        'reversed_at, reversed_by, reversal_of, created_at, ' +
-        'from_user:users!wallet_transfers_from_user_id_fkey(id, full_name, phone), ' +
-        'to_user:users!wallet_transfers_to_user_id_fkey(id, full_name, phone)',
-      )
+  async listGifts(
+    limit = 100,
+    offset = 0,
+    filter: 'all' | 'gift' | 'reversed' = 'all',
+  ): Promise<WalletTransfer[]> {
+    const query = giftsQuery(filter)
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
+    const { data, error } = await query;
     if (error) throw error;
     return (data ?? []) as unknown as WalletTransfer[];
   },
@@ -2229,7 +2416,7 @@ export const adminService = {
   /**
    * Global gift KPIs for the admin Regalos panel (00346 get_gift_stats).
    */
-  async getGiftStats(): Promise<{
+  async getGiftStats(signal?: AbortSignal): Promise<{
     total_gifts: number;
     reversed: number;
     volume_cup: number;
@@ -2237,9 +2424,12 @@ export const adminService = {
     distinct_senders: number;
   }> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('get_gift_stats');
+    const query = supabase.rpc('get_gift_stats');
+    const { data, error } = await (signal ? query.abortSignal(signal) : query);
     if (error) throw error;
     const r = (data ?? {}) as Record<string, unknown>;
+    if (signal && ['total_gifts', 'reversed', 'volume_cup', 'gifts_7d'].some(key =>
+      r[key] == null || !Number.isFinite(Number(r[key])))) throw new Error('Missing gift stats');
     return {
       total_gifts: Number(r.total_gifts ?? 0),
       reversed: Number(r.reversed ?? 0),
@@ -2378,45 +2568,12 @@ export const adminService = {
    * Joined with the user's email/full_name for display.
    */
   async getRecentReceipts(page = 0, pageSize = 50, search?: string) {
-    const supabase = getSupabaseClient();
     const from = page * pageSize;
-    const to = from + pageSize - 1;
-    let query = supabase
-      .from('wallet_receipts')
-      .select(
-        'id, receipt_no, payment_intent_id, user_id, usd_charged, fee_usd, net_usd, ' +
-        'tc_credited, exchange_rate, cup_equivalent, card_brand, card_last4, ' +
-        'pdf_storage_path, pdf_generated_at, email_sent_at_user, email_sent_at_admin, ' +
-        'created_at, ' +
-        'user:users!wallet_receipts_user_id_fkey(full_name, email, phone)',
-      )
+    const { data, error } = await receiptsQuery({ search }, 'rows')
       .order('created_at', { ascending: false })
-      .range(from, to);
-    if (search && search.trim().length > 0) {
-      query = query.or(`receipt_no.ilike.%${search.trim()}%,stripe_payment_intent_id.ilike.%${search.trim()}%`);
-    }
-    const { data, error } = await query;
+      .range(from, from + pageSize - 1);
     if (error) throw error;
-    return (data ?? [] as unknown[]) as unknown as Array<{
-      id: string;
-      receipt_no: string;
-      payment_intent_id: string;
-      user_id: string;
-      usd_charged: string;
-      fee_usd: string;
-      net_usd: string;
-      tc_credited: string;
-      exchange_rate: string;
-      cup_equivalent: string;
-      card_brand: string | null;
-      card_last4: string | null;
-      pdf_storage_path: string | null;
-      pdf_generated_at: string | null;
-      email_sent_at_user: string | null;
-      email_sent_at_admin: string | null;
-      created_at: string;
-      user: { full_name: string | null; email: string | null; phone: string | null } | null;
-    }>;
+    return (data ?? []) as unknown as ReceiptRow[];
   },
 
   /**

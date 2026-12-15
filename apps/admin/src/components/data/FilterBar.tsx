@@ -81,11 +81,11 @@ export function FilterBar<TId extends string = string>({
       `}
     >
       {/* Top row: tabs + search + filters toggle + actions */}
-      <div className="flex flex-wrap items-center gap-3 px-4 py-3 md:flex-nowrap">
+      <div className="flex flex-wrap items-center gap-3 px-4 py-3">
         {tabs && tabs.length > 0 && (
           <nav
             aria-label={t('filters.status_filters_aria', { defaultValue: 'Filtros de estado' })}
-            className="-mx-1 flex flex-1 items-center gap-1 overflow-x-auto px-1"
+            className="-mx-1 flex min-w-0 flex-1 basis-full flex-wrap items-center gap-1 px-1 xl:basis-0"
           >
             {tabs.map((tab) => {
               const active = tab.id === activeTab;
@@ -97,14 +97,14 @@ export function FilterBar<TId extends string = string>({
                   onClick={() => onTabChange?.(tab.id)}
                   aria-pressed={active}
                   className={`
-                    inline-flex flex-shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-all
+                    inline-flex min-w-0 max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-all
                     ${active
                       ? 'border-line-strong bg-surface shadow-elev-1'
                       : 'border-transparent hover:bg-surface-sunken'}
                     ${toneCls}
                   `}
                 >
-                  <span className="whitespace-nowrap">{tab.label}</span>
+                  <span className="break-words">{tab.label}</span>
                   {typeof tab.count === 'number' && (
                     <span
                       className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
@@ -123,7 +123,7 @@ export function FilterBar<TId extends string = string>({
 
         {/* Search */}
         {search && (
-          <div className="relative flex-1 md:max-w-xs">
+          <div className="relative min-w-0 flex-1 md:flex-[0_1_14rem]">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
             <input
               type="search"
