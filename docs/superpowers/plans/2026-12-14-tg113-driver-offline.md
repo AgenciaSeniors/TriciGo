@@ -383,3 +383,4 @@ Work ID `tg113d-plan`, areas dispatch and money.
 
 - Round 1: BLOQUEADO. P1-01: the coordinator decision allowed finding 5 in a second PR, which would
   keep the automatic replay of old `ride.complete` entries. Fixed: one PR, finding 5 required.
+- Round 2: FIX_CONFIRMADO for P1-01 (commit a1d8a2d5f). No other findings.
