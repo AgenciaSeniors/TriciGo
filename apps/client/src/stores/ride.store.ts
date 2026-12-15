@@ -270,7 +270,7 @@ interface RideState {
   /** Owned by the pending validation, across mounts and draft resets. */
   promoValidating: boolean;
   /** A rider edit or a rejected prefill prevents another prefill in this draft. */
-  homePromoPrefill: { code: string } | 'dismissed' | null;
+  homePromoPrefill: { code: string; awaitingManualRetry?: boolean } | 'dismissed' | null;
   /**
    * 00665: the promotion of the user's signup code, as the server would apply
    * it now. Account-level, so draft resets keep it; the booking sheet reloads

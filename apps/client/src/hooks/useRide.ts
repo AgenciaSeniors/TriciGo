@@ -373,6 +373,7 @@ export function useRideActions() {
     const { promoCode, homePromoPrefill } = state;
     if (!promoCode.trim() || !user || state.promoValidating) return;
     const fromHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' && homePromoPrefill.code === promoCode;
+    const autoHome = fromHome && opts?.auto === true;
 
     // The fare the user is LOOKING AT, not the primary estimate. SelectingView
     // renders `allFareEstimates[serviceType]`, so validating against
@@ -389,7 +390,7 @@ export function useRideActions() {
     // (fare × pct = 0) and the UI cheerfully announced "¡Descuento de 0
     // aplicado!". Ask for a destination first instead.
     if (fareAmount <= 0) {
-      if (fromHome && opts?.auto === true) return;
+      if (autoHome) return;
       setPromoResult({
         valid: false,
         discountAmount: 0,
@@ -435,9 +436,12 @@ export function useRideActions() {
         fareAmount,
       });
       if (isStale()) return;
-      if (fromHome && !result.valid) {
+      if (autoHome && result.valid === false) {
         state.setPromoCode('');
         return;
+      }
+      if (fromHome && homePromoPrefill.awaitingManualRetry) {
+        useRideStore.setState({ homePromoPrefill: { code: promoCode } });
       }
       // The service returns the RAW error key ('already_used', 'first_ride_only',
       // …) — untranslated it rendered literally in ReviewingView. Map to copy.
@@ -460,8 +464,20 @@ export function useRideActions() {
       }
     } catch {
       if (isStale()) return;
-      if (fromHome) state.setPromoCode('');
-      else setPromoResult({ valid: false, discountAmount: 0, error: i18next.t('rider:ride.promo_invalid') });
+      if (autoHome) {
+        // Releasing the lock with no result would immediately trigger useHomePromo again.
+        // Drop any discount from the previous quote and wait for an explicit retry.
+        useRideStore.setState({
+          homePromoPrefill: { code: promoCode, awaitingManualRetry: true },
+          promoResult: null,
+        });
+      } else {
+        setPromoResult({
+          valid: false,
+          discountAmount: 0,
+          error: i18next.t(opts?.auto === true ? 'rider:ride.promo_invalid' : 'rider:ride.promo_error_generic'),
+        });
+      }
     } finally {
       useRideStore.getState().setPromoValidating(false);
     }

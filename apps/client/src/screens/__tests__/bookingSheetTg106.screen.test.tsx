@@ -715,6 +715,47 @@ describe('the first promo on rider home', { timeout: 30_000 }, () => {
     return getField('Ingresa un código');
   }
 
+  const outage = () => json({ code: 'XX000', message: 'temporary outage' }, { status: 503 });
+
+  it.each([
+    ['expired', () => json({ valid: false, error: 'expired' }), 'Código expirado'],
+    ['503', outage, 'Error al validar código'],
+  ] as const)('shows a manual %s error and keeps the previously accepted home code', async (_, respond, message) => {
+    await showHomePromos('REVIEW25');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    const field = await openPromoField();
+    backend.onPath('/rest/v1/rpc/validate_promo_code', respond);
+    await press(getButton('Aplicar'));
+    await waitFor(() => {
+      expect(checks()).toBe(2);
+      expect(useRideStore.getState().promoValidating).toBe(false);
+    });
+    expect(screenText()).toContain(message);
+    expect(field.value).toBe('REVIEW25');
+    expect(useRideStore.getState().promoResult).toMatchObject({ valid: false, discountAmount: 0 });
+    getButton('Solicitar viaje Triciclo · 1,250 CUP');
+  });
+
+  it('keeps the home code after an automatic 503 and waits for a tap to retry', async () => {
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1
+      ? outage()
+      : json({ valid: true, discount_amount: 125 }));
+    await showHomePromos('REVIEW25');
+    await waitFor(() => {
+      expect(checks()).toBe(1);
+      expect(useRideStore.getState().promoValidating).toBe(false);
+    });
+    const field = await openPromoField();
+    expect(field.value).toBe('REVIEW25');
+    expect(useRideStore.getState().homePromoPrefill).toMatchObject({ code: 'REVIEW25' });
+    expect(useRideStore.getState().promoResult).toBeNull();
+    expect(isDisabled(getButton('Aplicar'))).toBe(false);
+    expect(checks()).toBe(1);
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    expect(checks()).toBe(2);
+  });
+
   it.each(['empty', 'failed', 'edited', 'another account'] as const)(
     'settles home history during booking: %s', async (outcome) => {
       const history = deferredResponse();
