@@ -49,6 +49,32 @@ Part B (map and trail in `/rides/[id]`, rides and ledger in the records, searche
    (plan review R2).
 6. **Copy**: new panel strings in `packages/i18n/src/locales/{es,en,pt}/admin.json`, in tú, no em dash.
 
+## Read matrix of `users` per role (recorded after implementation, code review R1)
+
+Which panel role opens each page comes from `packages/utils/src/adminPanelAccess.ts` (`MARKETING_ROUTES`,
+`OPERATOR_ROUTES`; admin and super_admin open every page). Which `users` rows each role reads comes from the
+repository policies cited in step 3 of Design. The last two columns are the production check described below.
+
+| Page | Embed (parent table) | admin, super_admin | operator | marketing | Production rows / with person (super_admin · operator · marketing) |
+| --- | --- | --- | --- | --- | --- |
+| `/audit` | `actor` (`admin_actions.admin_id`) | opens; all users | does not open | does not open | 7,419/7,419 · 0/0 · 0/0 |
+| `/fraud` | `user` (`fraud_alerts.user_id`) | opens; all users | opens; `users_select_operator` | does not open | 1/1 · 1/1 · 0/0 |
+| `/support` | `requester` (`support_tickets.user_id`) | opens; all users | opens; `users_select_operator` | opens; `users_select_marketing` | 39/39 · 39/39 · 39/39 |
+| `/referrals` | `referrer`, `referee` (`referrals`) | opens; all users | opens; `users_select_operator` | opens; `users_select_marketing` | 52/52 each, for all three |
+| `/notifications` | `recipient` (`notification_log.target_user_id`) | opens; all users | opens; `users_select_operator` | does not open | 1,307/1,307 · 1,307/1,307 · 0/0 |
+| `/wallet` (ledger) | `owner` (`ledger_entries` → `wallet_accounts` → `users`) | opens; all users | opens; `users_select_operator` | does not open | 3,317/3,305 · 3,317/3,305 · 0/0 |
+
+The 12 ledger entries without a person belong to platform accounts (`wallet_accounts.user_id` is null): the
+cell shows the platform label, as designed. Where a role cannot read a parent table, RLS returns no rows, so no
+person is shown and nothing errors.
+
+**Production check (2026-12-14, read-only).** All nine foreign keys named by the embeds exist with the expected
+tables, and `authenticated` has `SELECT` on `users.id`, `full_name`, `phone`, `email` and `role`. Each embed was
+then run as the equivalent `LEFT JOIN LATERAL` in a transaction with `SET LOCAL ROLE authenticated` and the JWT
+claims of a real super_admin, operator and marketing account (no `admin` account exists today; its policies are
+the super_admin ones). Every query answered without error and kept every parent row, with or without the
+person. This emulates PostgREST's many-to-one embed; it is not a call through PostgREST itself.
+
 ## Files
 
 - New: `apps/admin/src/components/data/PersonCell.tsx` and its test.
