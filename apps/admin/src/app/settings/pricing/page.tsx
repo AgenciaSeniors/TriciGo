@@ -11,12 +11,9 @@ import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { STICKY_ACTION_CELL } from '@/components/data/DataTable';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
-import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
-import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
-
-const PAGE_SIZE = 20;
+import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
 // 'mensajeria' is deliberately absent from both lists. A delivery is priced as
 // the vehicle the rider picks (#419): the ride is created with that vehicle's
@@ -137,15 +134,12 @@ export default function PricingPage() {
   // RLS in the UI: without this, a regular admin's UPDATE/DELETE filters
   // to 0 rows without error and the edit silently reverts.
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
-  const [rules, setRules] = useState<PricingRule[]>([]);
-  const [matrixRules, setMatrixRules] = useState<PricingRule[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const { rows: rules, error, loading, filters, filter: changeFilter, pagination, paginate, refresh, dismissError, revision } =
+    usePanelList({ serviceType: '' }, adminService.getPricingRulesPage, adminService.getPricingRulesTotal,
+      { initialSort: { columnId: 'service_type', direction: 'asc' } });
+  const filter = filters.serviceType || 'all';
   const [zones, setZones] = useState<ZoneRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [filter, setFilter] = useState('all');
-  const beginRequest = useRequestGuard();
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<Partial<PricingRule>>({});
   const [saving, setSaving] = useState(false);
@@ -180,38 +174,11 @@ export default function PricingPage() {
     adminService.getZones().then(setZones).catch(() => {});
   }, []);
 
-  const fetchRules = useCallback(async () => {
-    const isLatest = beginRequest();
-    setLoading(true);
-    setError(null);
-    try {
-      const serviceType = filter === 'all' ? undefined : filter;
-      // The matrix keeps showing the unfiltered page when a service tab is selected.
-      const [result, unfiltered] = await Promise.all([
-        fetchPageWithLookahead(
-          (requestedPage, size) => adminService.getPricingRules(requestedPage, size, serviceType),
-          page,
-          PAGE_SIZE,
-        ),
-        serviceType ? adminService.getPricingRules(page, PAGE_SIZE) : null,
-      ]);
-      if (!isLatest()) return;
-      setRules(result.rows);
-      setMatrixRules(unfiltered ?? result.rows);
-      setHasMore(result.hasMore);
-    } catch (err) {
-      if (isLatest()) {
-        setHasMore(false);
-        setError(getErrorMessage(err));
-      }
-    } finally {
-      if (isLatest()) setLoading(false);
-    }
-  }, [beginRequest, filter, page]);
-
-  useEffect(() => {
-    fetchRules();
-  }, [fetchRules]);
+  // The matrix keeps its unfiltered page independently of the service tab.
+  const { page, pageSize } = pagination;
+  const unfiltered = usePanelMetadata(useCallback(() =>
+    adminService.getPricingRules(page, pageSize), [page, pageSize]), revision, filter !== 'all');
+  const matrixRules = filter === 'all' ? rules : unfiltered ?? [];
 
   const zoneMap = new Map(zones.map((z) => [z.id, z.name]));
 
@@ -244,7 +211,7 @@ export default function PricingPage() {
     setSaving(true);
     try {
       await adminService.updatePricingRule(editingId, editForm);
-      await fetchRules();
+      refresh();
       setEditingId(null);
     } catch (err) {
       // Error handled by UI
@@ -257,7 +224,7 @@ export default function PricingPage() {
   async function toggleActive(rule: PricingRule) {
     try {
       await adminService.updatePricingRule(rule.id, { is_active: !rule.is_active });
-      setRules((prev) => prev.map((r) => r.id === rule.id ? { ...r, is_active: !r.is_active } : r));
+      refresh();
     } catch (err) {
       // The comment here used to read "Error handled by UI" — no UI handled it.
       // Every other handler on this screen toasts; only this one stayed quiet,
@@ -271,7 +238,7 @@ export default function PricingPage() {
       setConfirmModal(prev => ({...prev, open: false}));
       try {
         await adminService.deletePricingRule(rule.id);
-        await fetchRules();
+        refresh();
       } catch (err) {
         showToast('error', t('pricing.error_deleting'));
       }
@@ -296,7 +263,7 @@ export default function PricingPage() {
         day_of_week: createForm.day_of_week.length > 0 ? createForm.day_of_week : null,
         is_active: true,
       });
-      await fetchRules();
+      refresh();
       setShowCreate(false);
       setFormErrors({});
       setCreateForm({
@@ -344,8 +311,8 @@ export default function PricingPage() {
       {error && (
         <AdminErrorBanner
           message={error}
-          onRetry={() => { setError(null); fetchRules(); }}
-          onDismiss={() => setError(null)}
+          onRetry={refresh}
+          onDismiss={dismissError}
         />
       )}
       <div className="flex items-center justify-between mb-6">
@@ -510,7 +477,7 @@ export default function PricingPage() {
         {SERVICE_TAB_KEYS.map((tab) => (
           <button
             key={tab.value}
-            onClick={() => { setFilter(tab.value); setPage(0); }}
+            onClick={() => { changeFilter({ serviceType: tab.value === 'all' ? '' : tab.value }); }}
             aria-pressed={filter === tab.value}
             aria-label={t(tab.labelKey)}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -680,8 +647,9 @@ export default function PricingPage() {
       </div>
 
       <DataTablePagination
-        state={{ page, pageSize: PAGE_SIZE, hasMore }}
-        onChange={(next) => setPage(next.page)}
+        state={pagination}
+        pageSizes={PANEL_PAGE_SIZES}
+        onChange={paginate}
         loading={loading}
       />
 

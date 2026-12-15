@@ -6,6 +6,9 @@
     "driver_record": "View driver profile",
     "user_record": "View user profile"
   },
+  "gifts": {
+    "summary_all": "All gifts"
+  },
   "guest_ride": {
     "title": "Ride for someone else",
     "requester": "Person who booked"
@@ -562,6 +565,7 @@
     "approve_missing_docs": "Missing documents: {{done}} of {{total}} verified"
   },
   "rides": {
+    "sort_estimated_fare": "Sort by estimated fare",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversation",
     "chat_empty": "Passenger and driver exchanged no messages on this ride.",
@@ -844,6 +848,32 @@
     "work_wallet": "Work balance (TC)"
   },
   "wallet_admin": {
+    "filter_type": "Transaction type",
+    "filter_status": "Transaction status",
+    "filter_from": "From",
+    "filter_to": "To",
+    "filter_reference": "Reference",
+    "invalid_reference": "Enter a valid reference",
+    "clear_filters": "Clear filters",
+    "ledger_status_pending": "Pending",
+    "ledger_status_posted": "Posted",
+    "ledger_status_archived": "Archived",
+    "ledger_status_reversed": "Reversed",
+    "ltype_recharge": "Top up",
+    "ltype_ride_payment": "Ride payment",
+    "ltype_ride_hold": "Ride hold",
+    "ltype_ride_hold_release": "Hold release",
+    "ltype_commission": "Commission",
+    "ltype_transfer_in": "Incoming transfer",
+    "ltype_transfer_out": "Outgoing transfer",
+    "ltype_promo_credit": "Promotional credit",
+    "ltype_redemption": "Redemption",
+    "ltype_adjustment": "Adjustment",
+    "ltype_fx_revaluation": "Currency revaluation",
+    "ltype_insurance_premium": "Insurance premium",
+    "ltype_refund": "Refund",
+    "ltype_quota_deduction": "Quota deduction",
+    "ltype_quota_recharge": "Quota top up",
     "recharge_status_pending": "Pending",
     "recharge_status_approved": "Approved",
     "recharge_status_rejected": "Rejected",
@@ -3958,6 +3988,10 @@
     "reject_reason": "Reason for rejecting"
   },
   "pagination": {
+    "range_unknown": "{{from}} to {{to}}",
+    "previous_page": "Previous page",
+    "next_page": "Next page",
+    "total_unavailable": "Total unavailable",
     "page_size": "Per page",
     "empty": "No results",
     "range": "{{from}} to {{to}} of {{total}}"

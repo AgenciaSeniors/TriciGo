@@ -18,6 +18,19 @@ CI (`.github/workflows/migration-rehearsal.yml`) runs it on Postgres 17 + PostGI
   copies the template, not an older runner.
 - `run.sh supabase/migrations/<file>` must exit **0**: applied twice (idempotent), every check holds.
 
+Before each planned RED or GREEN run, the CI driver drops extra databases and roles so each
+runner starts with a clean cluster. **Use a disposable cluster locally** and reset it between
+runs if you invoke `run.sh` directly, since roles are shared across databases.
+
+The cleanup only touches a local host (`127.0.0.1`, `localhost` or `::1`) whose `postgres`
+database carries the disposable mark; anywhere else the driver exits 2 before sending any
+DROP. The workflow marks its container when it starts. To run the driver against a local
+disposable cluster, mark it once:
+
+```sh
+psql -h 127.0.0.1 -p 5433 -U pgtest -d postgres -c "COMMENT ON DATABASE postgres IS 'tricigo-rehearsal-disposable'"
+```
+
 What else CI runs:
 
 - a migration the PR **changes** (allowed by the PR gate with a `Migration edit:` line) and a
