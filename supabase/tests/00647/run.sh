@@ -157,8 +157,8 @@ val "H6 the request body and headers keep their keys" \
           SELECT count(*) FROM (SELECT public.check_cron_http_failures(), public.check_exchange_rate_freshness(),
                                        public.check_poi_sync_freshness(), public.check_database_health()) x;
           SELECT count(*) || ':' || string_agg(DISTINCT
-                   (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(convert_from(body, 'UTF8')::jsonb) AS k) || '|' ||
-                   (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(headers) AS k), ';')
+                   (SELECT string_agg(k, ',' ORDER BY k COLLATE \"C\") FROM jsonb_object_keys(convert_from(body, 'UTF8')::jsonb) AS k) || '|' ||
+                   (SELECT string_agg(k, ',' ORDER BY k COLLATE \"C\") FROM jsonb_object_keys(headers) AS k), ';')
           FROM net.http_request_queue;")" \
   "1;8:data,recipient_email,subject,template|Authorization,Content-Type,apikey"
 

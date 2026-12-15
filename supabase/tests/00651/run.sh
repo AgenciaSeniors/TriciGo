@@ -143,8 +143,8 @@ val "H2 a second failure inside the 6 h cooldown sends nothing" \
 val "H3 the request body and headers keep their keys, subject and escaping" \
   "$(txn "SELECT count(*) FROM (SELECT $CALL) x;
           SELECT count(*) || ':' || string_agg(DISTINCT
-                   (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(convert_from(body, 'UTF8')::jsonb) AS k) || '|' ||
-                   (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(headers) AS k), ';')
+                   (SELECT string_agg(k, ',' ORDER BY k COLLATE \"C\") FROM jsonb_object_keys(convert_from(body, 'UTF8')::jsonb) AS k) || '|' ||
+                   (SELECT string_agg(k, ',' ORDER BY k COLLATE \"C\") FROM jsonb_object_keys(headers) AS k), ';')
           FROM net.http_request_queue;
           SELECT DISTINCT (convert_from(body, 'UTF8')::jsonb ->> 'subject') || '|'
                  || (position('step 3 &lt;failed&gt;' IN convert_from(body, 'UTF8')::jsonb ->> 'template') > 0)

@@ -69,7 +69,9 @@ LIST="INSERT INTO public.platform_config (key, value)
   VALUES ('support_alert_email', '\"ops@tricigo.com, soporte@tricigo.com\"'::jsonb);"
 LABELS="SELECT coalesce(string_agg(label, ',' ORDER BY id), 'none') FROM public.test_pushes;"
 EMAILS="SELECT count(*) FROM public.test_pushes WHERE label = 'support-help-email';"
-DIGEST_MAILS="SELECT count(*) FROM public.test_pushes WHERE label = 'support-alert-email';"
+# Measure wait times from each digest's transaction, even on a slow runner.
+FRESH_RIDES="UPDATE public.rides SET created_at = now();"
+DIGEST_MAILS="SELECT count(*) FROM public.test_pushes WHERE label = 'support-alert-email'"
 STAMP="SELECT (help_email_sent_at IS NOT NULL)::text FROM public.ride_assist WHERE ride_id = '$R1';"
 FAILED="SELECT coalesce(string_agg(rpc_name || ':' || outcome, ',' ORDER BY rpc_name), 'none')
   FROM public.rpc_attempt_log WHERE rpc_name = '_support_help_email';"
@@ -109,7 +111,7 @@ val "E2 the e-mail names the ride and links its assist page" \
         FROM public.test_pushes WHERE label = 'support-help-email';")" \
     "true;ops@tricigo.com,soporte@tricigo.com;[TriciGo] Pasajero pide ayuda · Triciclo · B6880000;true"
 val "E3 the next digest does not send it again" \
-    "$(tx "$LIST $HELP SELECT public.notify_support_waiting_rides(); $DIGEST_MAILS $EMAILS")" \
+    "$(tx "$LIST $FRESH_RIDES $HELP SELECT public.notify_support_waiting_rides(); $DIGEST_MAILS; $EMAILS")" \
     "true;0;0;2"
 val "E4 a second tap sends nothing more" \
     "$(tx "$LIST $HELP $HELP $EMAILS")" \
@@ -126,11 +128,16 @@ val "F1 no address list: no e-mail, no stamp, the tap still works" \
     "$(tx "$HELP $EMAILS $STAMP")" \
     "true;0;false"
 val "F2 no service key: no e-mail, no stamp, logged, the tap still works" \
-    "$(tx "$LIST SET LOCAL test.no_key = '1'; $HELP $EMAILS $STAMP $FAILED")" \
+    "$(tx "$LIST SET LOCAL client_min_messages = error; SET LOCAL test.no_key = '1'; $HELP $EMAILS $STAMP $FAILED")" \
     "true;0;false;_support_help_email:alert_failed"
+# The cron returns the number of new wait alerts. Only R2 crosses the 60 s threshold.
+# Both digest e-mails must also include R1, whose immediate e-mail failed.
 val "F3 the HTTP queue fails: nothing kept, logged, and the next digest sends it" \
-    "$(tx "$LIST SET LOCAL test.http_fail = '1'; $HELP $EMAILS $STAMP $FAILED
-      SET LOCAL test.http_fail = '0'; SELECT public.notify_support_waiting_rides(); $DIGEST_MAILS")" \
+    "$(tx "$LIST $FRESH_RIDES SET LOCAL client_min_messages = error;
+      UPDATE public.rides SET created_at = now() - interval '2 minutes' WHERE id = '$R2';
+      SET LOCAL test.http_fail = '1'; $HELP $EMAILS $STAMP $FAILED
+      SET LOCAL test.http_fail = '0'; SELECT public.notify_support_waiting_rides();
+      $DIGEST_MAILS HAVING bool_and(coalesce(body ->> 'template', '') LIKE '%/rides/$R1/assist%');")" \
     "true;0;false;_support_help_email:alert_failed;1;2"
 val "F4 a rider over the help cap (3 in an hour): no push, no e-mail" \
     "$(tx "$LIST INSERT INTO public.ride_assist (ride_id, help_requested_at, help_alert_sent_at)
