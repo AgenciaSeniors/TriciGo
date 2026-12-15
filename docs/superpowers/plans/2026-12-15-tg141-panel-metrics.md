@@ -268,11 +268,11 @@ Use the TG-146 pagination API available at that point.
   non-Havana host and across month/year rollover. A ride created before the start but accepted at the
   start counts at step 4. One created inside but accepted at the end does not. Include canceled before
   acceptance, canceled after acceptance, open, completed, driver_id alone and duplicate offers.
-* In a SQL rehearsal use the same fixtures, a test customer, a ride requested before midnight and completed
-  after it, and an hour empty on six dates. Prove same-scope daily sums, group counts, gross and CSV
-  agree, Pulse partitions sum to requests, the time-bounded completed subset never exceeds accepted,
-  and the oldest eighth commission date is excluded. Compare against 00737's existing parity assertion in
-  `supabase/tests/00737/tests.sql:82-96`. Fake RPC responses alone cannot prove SQL filters.
+* No SQL rehearsal: this PR has no migration (coordinator decision 1), so the server-side variant and its
+  rehearsal are rejected alternatives. Earnings acceptance for the approved solution: on 2026-12-15 the card
+  shows the value get_platform_earnings returns, unchanged, whose window includes 08/12 (eight dates,
+  00479:88), labelled "Desde el 08/12", and never presented as seven days or a week. No test excludes the
+  eighth date.
 * Render real pages with `@tricigo/screen-test`, installFakeSupabase, backend.onPath, renderScreen,
   press and waitFor following `panelHome.screen.test.tsx:9-10,56-80`. Inspect request bodies, filters,
   HEAD counts and DOM. Stub health and channels locally. Test admin, super_admin, operator, marketing
@@ -362,4 +362,13 @@ Pop-Location
    2026 starts at 05:00Z, so 04:00Z still belongs to 7 March) and a repeated one (7 November 2027: a ride at
    04:30Z, local 00:30 on 7 November, is inside the day), plus an ordinary date in each offset. Every new
    period filter and the existing callers of `havanaDayRangeUtc` get the fix.
+
+## Plan review record
+
+- Round 1 (`tg141-plan`): BLOQUEADO. B1: Earnings asked for seven dates from an RPC that sums eight. B2: the
+  Havana day-bounds helper is wrong on clock-change dates. Both fixed in commit 7edc34e9e.
+- Round 2: B2 CORRIGIDO. B1 NAO_CORRIGIDO: a test bullet still excluded the eighth date. Fixed here: that
+  bullet belonged to the rejected migration variant and now requires the eight-date window labelled
+  "Desde el 08/12". The two plan-review rounds are used up; the code review of the implementation PR must
+  confirm that no test or text asks for seven dates on that card.
 
