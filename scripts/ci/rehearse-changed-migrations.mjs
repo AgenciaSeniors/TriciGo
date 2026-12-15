@@ -68,6 +68,13 @@ function cleanCluster(runner, arg) {
   if (PGHOSTADDR && !LOCAL_HOSTS.has(PGHOSTADDR)) {
     fail(`refusing to clean PGHOSTADDR ${PGHOSTADDR} before ${runner} ${arg}: the cleanup only runs on a local disposable cluster`);
   }
+  // A connection service (pg_service.conf) can set its own host or hostaddr and override both
+  // checks above, for the cleanup and for every runner. Rehearsals never need one.
+  for (const name of ['PGSERVICE', 'PGSERVICEFILE']) {
+    if (process.env[name]) {
+      fail(`refusing to clean with ${name} set before ${runner} ${arg}: a connection service can point at another host`);
+    }
+  }
   // Resolve PGBIN in the same shell as the runners, including Git Bash on Windows.
   const result = spawnSync('bash', [
     '-c', 'exec "${PGBIN:-/usr/lib/postgresql/16/bin}/psql" "$@"', 'psql',

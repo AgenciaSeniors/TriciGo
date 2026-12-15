@@ -128,6 +128,17 @@ for (const addr of ['172.17.0.2', '10.0.0.5']) {
   });
 }
 
+for (const name of ['PGSERVICE', 'PGSERVICEFILE']) {
+  test(`cluster cleanup refuses ${name} even with a local PGHOST and PGHOSTADDR`, () => {
+    branch(`cleanup-${name.toLowerCase()}`, '00015', `echo RED >> .git/events; ${GOOD_RED}`, `echo GREEN >> .git/events; ${GOOD_GREEN}`);
+    const r = cli({ env: { PGHOST: '127.0.0.1', PGHOSTADDR: '127.0.0.1', [name]: name === 'PGSERVICE' ? 'remote' : '/tmp/pg_service.conf' } });
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, new RegExp(`refusing to clean with ${name} set`));
+    assert.equal(log('events'), '');
+    assert.equal(log('cleanup.sql'), '');
+  });
+}
+
 test('a local PGHOSTADDR with a local PGHOST still cleans and runs', () => {
   branch('cleanup-hostaddr-local', '00014', GOOD_RED, GOOD_GREEN);
   const r = cli({ env: { PGHOST: 'localhost', PGHOSTADDR: '127.0.0.1' } });
