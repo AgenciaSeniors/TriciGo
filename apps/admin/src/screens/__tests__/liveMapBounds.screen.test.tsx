@@ -50,6 +50,17 @@ it('keeps ride points usable when the fleet read fails and rejects invalid ride 
   await waitFor(() => expect(map.setView).toHaveBeenCalledWith([23, -82], 14));
   expect(document.querySelectorAll('[data-point]')).toHaveLength(1);
 });
+it('frames both layers when the first fleet answer arrives after the rides', async () => {
+  let release!: () => void;
+  const fleetGate = new Promise<void>(resolve => { release = resolve; });
+  backend.onPath('/rest/v1/rpc/admin_get_online_fleet', async () => { await fleetGate; return json(fleet); });
+  await renderScreen(LiveMap);
+  await waitFor(() => expect(map.setView).toHaveBeenCalledWith([23, -82], 14));
+  expect(map.fitBounds).not.toHaveBeenCalled();
+  release();
+  await waitFor(() => expect(document.querySelector('[data-point="22,-81"]')).not.toBeNull());
+  await waitFor(() => expect(map.fitBounds).toHaveBeenLastCalledWith([[22, -81], [23, -82]], { padding: [32, 32], maxZoom: 15 }));
+});
 it('preserves manual framing across a normal 30 second poll and honors the fit action', async () => {
   vi.useFakeTimers();
   try {

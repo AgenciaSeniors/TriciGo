@@ -139,6 +139,9 @@ export default function LiveMapPage() {
   const [drivers, setDrivers] = useState<OnlineFleetDriver[]>([]);
   const [driverFilter, setDriverFilter] = useState<'all' | DriverState>('all');
   const [fleetUnavailable, setFleetUnavailable] = useState(false);
+  // Flips once, after the first fleet read settles (data or error), so the
+  // initial framing also covers a fleet answer that arrives after the rides.
+  const [fleetSettled, setFleetSettled] = useState(false);
 
   // Layer toggles (both on by default)
   const [showDrivers, setShowDrivers] = useState(true);
@@ -183,6 +186,8 @@ export default function LiveMapPage() {
     } catch {
       setDrivers([]);
       setFleetUnavailable(true);
+    } finally {
+      setFleetSettled(true);
     }
   };
 
@@ -257,7 +262,10 @@ export default function LiveMapPage() {
     ...(showDrivers ? visibleDrivers.map(d => ({ latitude: d.lat, longitude: d.lng })) : []),
     ...(showRides ? visibleRidePoints.map(row => row.point) : []),
   ];
-  const fitKey = `${showDrivers}:${showRides}:${driverFilter}:${rideFilter}:${fitAttempt}`;
+  // `loading` and `fleetSettled` each change once, when that layer's first read
+  // settles: the initial framing covers whichever layer answers last, and the
+  // 30 s polls after that keep the key (and any manual pan) unchanged.
+  const fitKey = `${showDrivers}:${showRides}:${driverFilter}:${rideFilter}:${fitAttempt}:${loading}:${fleetSettled}`;
   const driverStateCounts = useMemo(() => {
     const c: Record<DriverState, number> = { idle: 0, en_route: 0, in_progress: 0, on_break: 0, no_signal: 0 };
     for (const d of drivers) c[getDriverState(d)]++;
