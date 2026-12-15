@@ -17,11 +17,18 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB=pr631
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 RIDER=a0000000-0000-4000-8000-000000000001     # customer
 RIDER2=a0000000-0000-4000-8000-000000000002    # customer
@@ -52,24 +59,24 @@ ceiling(){ echo "SELECT ceil(GREATEST($5, $2 + $3 * (ST_Distance($PICK, $6) / 10
                                      + $4 * (ST_Distance($PICK, $6) / 1000.0 * 4 + 5) * 6) * 1.5)::int"; }
 complete(){ echo "UPDATE public.rides SET driver_id = '$2', status = 'completed' WHERE id = '$1';"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "
   INSERT INTO public.users (id, role, full_name) VALUES
     ('$RIDER', 'customer', 'Rider'), ('$RIDER2', 'customer', 'Rider Two'), ('$BETO', 'customer', 'Beto'),
     ('$CARA', 'customer', 'Cara'), ('$CIRO', 'customer', 'Ciro'), ('$DIEGO', 'driver', 'Diego'), ('$EVA', 'admin', 'Eva');
   INSERT INTO public.driver_profiles (id, user_id) VALUES ('$DP_BETO', '$BETO'), ('$DP_DIEGO', '$DIEGO');
   INSERT INTO public.promotions (id, code, type, discount_percent) VALUES ('$PROMO', 'SUPERFLA', 'percentage_discount', 25);
-  INSERT INTO public.referral_codes (user_id, code) VALUES ('$BETO', 'BETO1');" >/dev/null 2>&1; }
+  INSERT INTO public.referral_codes (user_id, code) VALUES ('$BETO', 'BETO1');" >/dev/null 2>&1 || { check_psql_status "$?" "query setup" || exit 2; }; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 bodies(){ echo "SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN
   ('tg_rides_validate_estimated_fare', 'tg_rides_validate_promo_discount', 'trg_referral_reward_on_complete', 'admin_send_gift')"; }
 OLD_MD5="2654fff52873011b822f4d44db72ef7d,4dda5399794d28088b3537488516073d,ae9f33f11fe3b6a3cd0f118e3bf7a0c4,7f5dcb0663accaf345f2e16374a0545c"
 NEW_MD5="8aac30f1c704121c8f7152b2f310f7ec,bd038e5d88e99e3377b5d8787d8f68b1,b70dc359fccf82f5d5b3209ca03e9816,2f0a51cac7603e1c7bda7228e06e97f6"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 if [ "$MIG" = "none" ]; then
   val "S0 the scaffold carries prod's bodies of the four functions" "$(bodies)" "$OLD_MD5"
 fi
@@ -82,8 +89,8 @@ if [ "$MIG" != "none" ]; then
   val "S1 the four bodies are the 00631 ones" "$(bodies)" "$NEW_MD5"
 fi
 
-CEIL300=$(run $DB "$(ceiling auto_standard 599 947 77 3288 "$D300")")
-CEIL300M=$(run $DB "$(ceiling mensajeria 453 300 30 2038 "$D300")")
+CEIL300=$(run $DB "$(ceiling auto_standard 599 947 77 3288 "$D300")") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+CEIL300M=$(run $DB "$(ceiling mensajeria 453 300 30 2038 "$D300")") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 echo "   (ceiling for 300 m: auto_standard $CEIL300, mensajeria $CEIL300M)"
 
 echo "== 1. fare ceiling and surge at ride creation =="
@@ -173,28 +180,30 @@ if [ "$MIG" != "none" ]; then
   NEG=pr631n
   fresh $NEG
   run $NEG "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.tg_rides_validate_promo_discount()'::regprocedure),
-            E'  RETURN NEW;\nEND;', E'  RETURN NEW; -- local edit\nEND;'); END \$x\$;" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "unexpected body of tg_rides_validate_promo_discount" \
+            E'  RETURN NEW;\nEND;', E'  RETURN NEW; -- local edit\nEND;'); END \$x\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $NEG "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "unexpected body of tg_rides_validate_promo_discount" \
     && ok "N1 a body it does not know is not replaced" || ko "N1" "got [$r]"
   fresh $NEG
-  run $NEG "SET ROLE tricigo_owner; CREATE POLICY ref_update ON public.referrals FOR UPDATE USING (true);" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "referrals still has a write policy" \
+  run $NEG "SET ROLE tricigo_owner; CREATE POLICY ref_update ON public.referrals FOR UPDATE USING (true);" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $NEG "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "referrals still has a write policy" \
     && ok "N2 a leftover write policy on referrals aborts it" || ko "N2" "got [$r]"
   fresh $NEG
-  run $NEG "SET ROLE tricigo_owner; GRANT INSERT ON public.referrals TO PUBLIC;" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "can still write referrals" \
+  run $NEG "SET ROLE tricigo_owner; GRANT INSERT ON public.referrals TO PUBLIC;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $NEG "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "can still write referrals" \
     && ok "N3 a write grant through PUBLIC aborts it" || ko "N3" "got [$r]"
   fresh $NEG
-  run $NEG "SET ROLE tricigo_owner; ALTER TABLE public.rides DISABLE TRIGGER trg_rides_validate_estimated_fare;" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "missing or disabled" \
+  run $NEG "SET ROLE tricigo_owner; ALTER TABLE public.rides DISABLE TRIGGER trg_rides_validate_estimated_fare;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err $NEG "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "missing or disabled" \
     && ok "N4 a disabled ceiling trigger aborts it" || ko "N4" "got [$r]"
   fresh $NEG
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  r=$(apply_err $NEG "$CRLF"); rm -f "$CRLF"
-  if [ "$r" = applied ] && [ "$(run $NEG "$(bodies)")" = "$NEW_MD5" ] \
-     && [ "$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0")" = "0" ]; then
+  r=$(apply_err $NEG "$CRLF") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; rm -f "$CRLF"
+  checked_bodies=$(run $NEG "$(bodies)") || exit 2
+  checked_crs=""; if [ "$r" = applied ]; then checked_crs=$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0") || exit 2; fi
+  if [ "$r" = applied ] && [ "$checked_bodies" = "$NEW_MD5" ] \
+     && [ "$checked_crs" = "0" ]; then
     ok "N5 pasted with CRLF line ends, the bodies still match git"
-  else ko "N5" "apply [$r], bodies [$(run $NEG "$(bodies)")]"; fi
+  else ko "N5" "apply [$r], bodies [$checked_bodies]"; fi
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $NEG" >/dev/null 2>&1
 fi
 

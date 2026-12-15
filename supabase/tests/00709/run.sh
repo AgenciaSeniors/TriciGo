@@ -23,10 +23,14 @@ CONN="-h ${PGHOST:-127.0.0.1} -p ${PGPORT:-5433} -U ${PGUSER:-pgtest}"
 DB="rehearsal_00709"
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-hasv(){ local r; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
+val(){ local r rc=0 CHECK_NAME="$1"; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}") || rc=$?; check_rc "$rc" "$1"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+hasv(){ local r rc=0 CHECK_NAME="$1"; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -; exit "${PIPESTATUS[0]}") || rc=$?; check_rc "$rc" "$1"; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
 as(){ printf "SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticated;" "$1"; }
 
 DRIVER_A=a0000000-0000-4000-8000-0000000000d1
@@ -40,9 +44,9 @@ B_FILE="driver-docs/$DP_B/drivers_license/1760000000001-new.jpg"
 build(){
   local p="$BIN/psql $CONN -d $1 -qAt -v ON_ERROR_STOP=1"
   $BIN/psql $CONN -d postgres -qAt -v ON_ERROR_STOP=1 \
-    -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" -c "CREATE DATABASE $1" >/dev/null || { echo "could not create $1"; exit 2; }
-  $p -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 2; }
-  $p -f "$DIR/seed.sql" >/dev/null || { echo "seed failed"; exit 2; }
+    -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" -c "CREATE DATABASE $1" >/dev/null || { echo "could not create $1" >&2; exit 2; }
+  $p -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed" >&2; exit 2; }
+  $p -f "$DIR/seed.sql" >/dev/null || { echo "seed failed" >&2; exit 2; }
 }
 drop_db(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" >/dev/null 2>&1; }
 
@@ -124,7 +128,7 @@ if [ "$MIG" != "none" ]; then
   NEG="${DB}_neg"; build "$NEG"
   PN="$BIN/psql $CONN -d $NEG -qAt -v ON_ERROR_STOP=1"
   neg(){ # neg NAME "SETUP SQL" EXPECTED-TEXT
-    local r; r=$($PN -1 -c "SET ROLE postgres; $2" -f "$MIG" 2>&1 | tr -d '\r')
+    local r; r=$($PN -1 -c "SET ROLE postgres; $2" -f "$MIG" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
     if echo "$r" | grep -qF "$3"; then ok "$1"; else ko "$1" "$r"; fi; }
   neg "G1 a DELETE policy that names no bucket stops the migration" \
     "CREATE POLICY own_delete ON storage.objects FOR DELETE TO authenticated USING (owner = auth.uid());" \
@@ -156,11 +160,11 @@ if [ "$MIG" != "none" ]; then
   neg "G10 a known policy given to another role stops the migration" \
     "RESET ROLE; ALTER POLICY \"Users can update own avatar\" ON storage.objects TO authenticated, anon; SET ROLE postgres;" \
     "does not know: Users can update own avatar (UPDATE)"
-  r=$($PN -1 -c "SET ROLE postgres; $(sed -n '/^-- 3\. Checks -/,$p' "$MIG")" 2>&1 | tr -d '\r')
+  r=$($PN -1 -c "SET ROLE postgres; $(sed -n '/^-- 3\. Checks -/,$p' "$MIG")" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if echo "$r" | grep -qF "does not know: driver_documents_insert (INSERT), driver_documents_update (UPDATE)"; then
     ok "G7 the checks alone see the two driver policies"; else ko "G7 checks alone" "$r"; fi
   r=$($PN -c "SELECT (SELECT count(*) FROM public.admin_actions) || '|' || (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage'
-        AND policyname IN ('driver_documents_insert', 'driver_documents_update'))" 2>&1 | tr -d '\r')
+        AND policyname IN ('driver_documents_insert', 'driver_documents_update'))" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if [ "$r" = "0|2" ]; then ok "G8 a stopped migration leaves nothing behind"; else ko "G8 rollback" "got [$r]"; fi
   drop_db "$NEG"
 
@@ -168,8 +172,12 @@ if [ "$MIG" != "none" ]; then
   # storage and auth on the path it prints foldername() and uid() unqualified: the check has to set
   # its own path, or it stops a good migration.
   SP="${DB}_sp"; build "$SP"
-  if $BIN/psql $CONN -d $SP -qAt -v ON_ERROR_STOP=1 -1 -c "SET ROLE postgres; SET search_path = storage, auth, public;" -f "$MIG" >/dev/null 2>&1 \
-     && [ "$($BIN/psql $CONN -d $SP -qAt -c "SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND policyname IN ('driver_documents_insert', 'driver_documents_update')")" = "0" ]; then
+  search_path_ok=0
+  if $BIN/psql $CONN -d $SP -qAt -v ON_ERROR_STOP=1 -1 -c "SET ROLE postgres; SET search_path = storage, auth, public;" -f "$MIG" >/dev/null 2>&1; then
+    policy_count=$($BIN/psql $CONN -d $SP -qAt -c "SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND policyname IN ('driver_documents_insert', 'driver_documents_update')"); check_rc "$?" "G11 search_path"
+    [ "$policy_count" != "0" ] || search_path_ok=1
+  fi
+  if [ "$search_path_ok" = 1 ]; then
     ok "G11 the check does not depend on the session's search_path"
   else ko "G11 search_path" "the migration stopped with search_path = storage, auth, public"; fi
   drop_db "$SP"
@@ -184,10 +192,10 @@ if [ "$MIG" != "none" ]; then
   S1=$!
   sleep 1
   $PR -1 -c "SET ROLE postgres" -f "$MIG" >/dev/null 2>&1; MRC=$?
-  wait $S1
+  wait $S1; check_rc "$?" "RC1 review session"
   r=$($PR -c "SELECT is_verified || '|' || (verified_at > '2026-11-01') || '|' ||
                 (SELECT count(*) FROM public.admin_actions WHERE target_id = 'dd000000-0000-4000-8000-000000000001')
-              FROM public.driver_documents WHERE id = 'dd000000-0000-4000-8000-000000000001'" 2>&1 | tr -d '\r')
+              FROM public.driver_documents WHERE id = 'dd000000-0000-4000-8000-000000000001'" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if [ "$MRC" = "0" ] && [ "$r" = "true|true|0" ]; then ok "RC1 the concurrent review stays and is not logged as reopened"
   else ko "RC1 race" "migration exit [$MRC], d1 [$r]"; fi
   drop_db "$RACE"
@@ -200,7 +208,7 @@ if [ "$MIG" != "none" ]; then
   if $PX -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1; then
     r=$($PX -c "SELECT (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND policyname LIKE 'driver_documents_%')
                  || '|' || (SELECT count(*) FROM public.admin_actions)
-                 || '|' || (SELECT reason FROM public.admin_actions LIMIT 1)" | tr -d '\r')
+                 || '|' || (SELECT reason FROM public.admin_actions LIMIT 1)" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
     if [ "$r" = "1|4|00709 (TG-25): el archivo cambió después de la revisión" ]; then
       ok "X1 a CRLF copy applies the same"; else ko "X1 CRLF" "got [$r]"; fi
   else

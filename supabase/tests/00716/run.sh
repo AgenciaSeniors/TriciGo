@@ -22,14 +22,19 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 BASE_MD5=028212856e674508b0f386c9b836a1d6
 NEW_MD5=169dbc8b959c8366565eca55a08ab6fc
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+run(){ local out rc=0; out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}" ) || rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out"; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_rc "$?" "apply_err"; echo "$out" | tr -d '\r' | grep -m1 ERROR || true; fi; }
 # A fresh database at the state prod will be in once 00714 is applied.
-fresh(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
+fresh(){ fresh_setup "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+fresh_setup(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00714/scaffold.sql" -f "$DIR/scaffold-extra.sql" >/dev/null 2>&1 || return 1
          [ "$(apply_err "$1" "$BASE_MIG")" = applied ]; }
 
@@ -69,14 +74,14 @@ checks(){
 
   # T2 a triciclo delivery whose delivery_details row is not there yet: dispatch does not offer
   # it (00512), so it wakes nobody; with the row, D4.
-  run "$db" "$SEED $(ride 2 triciclo_basico cargo)" >/dev/null
+  run "$db" "$SEED $(ride 2 triciclo_basico cargo)" >/dev/null || exit 2
   val "T2 a delivery without delivery_details wakes nobody" "$CALL" "0" "$db"
-  run "$db" "INSERT INTO delivery_details (ride_id, package_category, estimated_weight_kg) VALUES ($(R 2), 'paquete_grande', 50);" >/dev/null
+  run "$db" "INSERT INTO delivery_details (ride_id, package_category, estimated_weight_kg) VALUES ($(R 2), 'paquete_grande', 50);" >/dev/null || exit 2
   val "T2 with the row, D4" "$CALL" "1" "$db"
   val "T2 the triciclo delivery text" "$BATCHES" "4|📦 Un envío está buscando triciclo|$ENVIO_BODY" "$db"
 
   # T3 a passenger moto ride: every moto driver, as before.
-  run "$db" "$SEED $(ride 3 moto_standard passenger)" >/dev/null
+  run "$db" "$SEED $(ride 3 moto_standard passenger)" >/dev/null || exit 2
   val "T3 a passenger ride wakes every moto driver" "$CALL" "5" "$db"
   val "T3 one batch, with passenger text" "$BATCHES" "1,2,3,5,6|🚕 Un pasajero está buscando moto|$VIAJE_BODY" "$db"
 
@@ -97,7 +102,7 @@ checks(){
   run "$db" "$SEED $(ride 1 moto_standard cargo)
              INSERT INTO delivery_details (ride_id, package_category, estimated_weight_kg, package_length_cm) VALUES ($(R 1), 'comida', 10, 70);" >/dev/null
   val "T6 a package longer than any moto takes wakes nobody" "$CALL" "0" "$db"
-  run "$db" "UPDATE delivery_details SET package_length_cm = 50;" >/dev/null
+  run "$db" "UPDATE delivery_details SET package_length_cm = 50;" >/dev/null || exit 2
   val "T6 at 50 cm, D2" "$CALL" "1" "$db"
 
   # T9 a delivery that states nothing about the package still needs a vehicle that accepts
@@ -125,13 +130,13 @@ checks(){
   run "$db" "$SEED $(ride 1 moto_standard cargo)
              INSERT INTO delivery_details (ride_id, package_category, estimated_weight_kg) VALUES ($(R 1), 'comida', 10);" >/dev/null
   val "T7 D2 is reminded" "$CALL" "1" "$db"
-  run "$db" "$COOL UPDATE driver_reactivation_pushes SET pushes_today = 2, push_day = (now() AT TIME ZONE 'America/Havana')::date;" >/dev/null
+  run "$db" "$COOL UPDATE driver_reactivation_pushes SET pushes_today = 2, push_day = (now() AT TIME ZONE 'America/Havana')::date;" >/dev/null || exit 2
   val "T7 the daily cap still holds" "$CALL" "0" "$db"
 
   # T8 the kill switch still stops everything.
-  run "$db" "$COOL UPDATE platform_config SET value = 'false' WHERE key = 'reactivation_push_enabled';" >/dev/null
+  run "$db" "$COOL UPDATE platform_config SET value = 'false' WHERE key = 'reactivation_push_enabled';" >/dev/null || exit 2
   val "T8 the kill switch" "$CALL" "0" "$db"
-  run "$db" "UPDATE platform_config SET value = 'true' WHERE key = 'reactivation_push_enabled';" >/dev/null
+  run "$db" "UPDATE platform_config SET value = 'true' WHERE key = 'reactivation_push_enabled';" >/dev/null || exit 2
 }
 
 echo "== reset database =="
@@ -139,8 +144,8 @@ fresh $DB || { echo "scaffold or 00714 failed"; exit 1; }
 val "S0 the scaffold carries the body 00714 leaves" "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'notify_offline_drivers_for_searching_rides'" "$BASE_MD5"
 
 if [ "$MIG" != "none" ]; then
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M0 the migration applies" || { ko "M0 the migration applies" "$r"; exit 1; }
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M1 the migration re-applies (idempotent)" || ko "M1 the migration re-applies" "$r"
+  r=$(apply_err $DB "$MIG") || exit 2; [ "$r" = applied ] && ok "M0 the migration applies" || { ko "M0 the migration applies" "$r"; exit 1; }
+  r=$(apply_err $DB "$MIG") || exit 2; [ "$r" = applied ] && ok "M1 the migration re-applies (idempotent)" || ko "M1 the migration re-applies" "$r"
   val "M2 the patched body" "SELECT md5(prosrc) || '/' || prosecdef FROM pg_proc WHERE proname = 'notify_offline_drivers_for_searching_rides'" "$NEW_MD5/true"
 fi
 
@@ -150,23 +155,23 @@ checks $DB
 if [ "$MIG" != "none" ]; then
   echo "== CRLF copy =="
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  fresh ${DB}w || { echo "scaffold failed"; exit 1; }
-  r=$(apply_err ${DB}w "$CRLF")
+  fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}w "$CRLF") || exit 2
   if [ "$r" = applied ]; then ok "C0 a CRLF copy applies"; else ko "C0 a CRLF copy applies" "$r"; fi
   val "C1 and leaves the same body" "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'notify_offline_drivers_for_searching_rides'" "$NEW_MD5" ${DB}w
   rm -f "$CRLF"
 
   echo "== negative proofs =="
   # Prod as it is today, without 00714: the migration refuses to patch.
-  "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}n" -c "CREATE DATABASE ${DB}n" >/dev/null 2>&1
-  "$BIN/psql" $CONN -d ${DB}n -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00714/scaffold.sql" -f "$DIR/scaffold-extra.sql" >/dev/null 2>&1
-  r=$(apply_err ${DB}n "$MIG")
+  "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}n" -c "CREATE DATABASE ${DB}n" >/dev/null 2>&1 || { echo "could not create scaffold database" >&2; exit 2; }
+  "$BIN/psql" $CONN -d ${DB}n -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00714/scaffold.sql" -f "$DIR/scaffold-extra.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}n "$MIG") || exit 2
   if echo "$r" | grep -q "apply 00714 first"; then ok "N1 without 00714 the migration stops"; else ko "N1 without 00714 the migration stops" "$r"; fi
   val "N1 and leaves the body as it was" "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'notify_offline_drivers_for_searching_rides'" "dc738b434302e9f010ca8ff28d72b125" ${DB}n
   # A body someone else changed after 00714: the migration refuses too.
-  fresh ${DB}m || { echo "scaffold failed"; exit 1; }
-  run ${DB}m "SET ROLE tricigo_owner; DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('public.notify_offline_drivers_for_searching_rides()'::regprocedure), 'v_total        INT := 0;', 'v_total        INT := 0; -- someone else'); END \$m\$;" >/dev/null
-  r=$(apply_err ${DB}m "$MIG")
+  fresh ${DB}m || { echo "scaffold failed" >&2; exit 2; }
+  run ${DB}m "SET ROLE tricigo_owner; DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('public.notify_offline_drivers_for_searching_rides()'::regprocedure), 'v_total        INT := 0;', 'v_total        INT := 0; -- someone else'); END \$m\$;" >/dev/null || exit 2
+  r=$(apply_err ${DB}m "$MIG") || exit 2
   if echo "$r" | grep -q "not the body 00714 leaves"; then ok "N2 an unknown body stops the migration"; else ko "N2 an unknown body stops the migration" "$r"; fi
 fi
 
