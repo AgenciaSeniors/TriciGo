@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClipboardList, ShieldCheck } from 'lucide-react';
 import { adminService } from '@tricigo/api/services/admin';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import type { AdminAction } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
@@ -75,10 +76,8 @@ export default function AuditPage() {
       {
         id: 'admin_id',
         header: t('audit.col_admin', { defaultValue: 'Admin' }),
-        cell: (a) => `${a.admin_id.slice(0, 8)}…`,
-        mono: true,
-        hideBelow: 'md',
-        width: '120px',
+        cell: (a) => <PersonCell id={a.admin_id} person={a.actor} />,
+        width: '200px',
       },
       {
         id: 'reason',

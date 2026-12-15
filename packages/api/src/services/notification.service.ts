@@ -1,6 +1,6 @@
 import { getSupabaseClient } from '../client';
 import { AppError } from '../errors';
-import type { AppNotification, NotificationType } from '@tricigo/types';
+import type { AppNotification, NotificationLog, NotificationType } from '@tricigo/types';
 import { realtimeStatusLogger } from './_realtime-status';
 import { realEmail, PUSH_DETAIL_MAX_LEN } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
@@ -518,36 +518,18 @@ export const notificationService = {
   async getNotificationHistory(
     page = 0,
     pageSize = 20,
-  ): Promise<Array<{
-    id: string;
-    title: string;
-    body: string;
-    target_type: string;
-    target_user_id: string | null;
-    sent_by: string;
-    sent_count: number;
-    created_at: string;
-  }>> {
+  ): Promise<NotificationLog[]> {
     const supabase = getSupabaseClient();
     const from = page * pageSize;
     const to = from + pageSize - 1;
 
     const { data, error } = await supabase
       .from('notification_log')
-      .select('*')
+      .select('*, recipient:users!notification_log_target_user_id_fkey(full_name, phone, email)')
       .order('created_at', { ascending: false })
       .range(from, to);
     if (error) throw error;
-    return (data ?? []) as Array<{
-      id: string;
-      title: string;
-      body: string;
-      target_type: string;
-      target_user_id: string | null;
-      sent_by: string;
-      sent_count: number;
-      created_at: string;
-    }>;
+    return (data ?? []) as NotificationLog[];
   },
 
   /**

@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react';
 import { DollarSign, TrendingUp, Users, Wallet } from 'lucide-react';
 import { adminService } from '@tricigo/api/services/admin';
 import { formatTriciCoin, formatTriciCoinNumber, getErrorMessage } from '@tricigo/utils';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
@@ -67,7 +68,7 @@ export default function EarningsPage() {
     {
       id: 'driver_name',
       header: t('earnings.col_driver', { defaultValue: 'Conductor' }),
-      cell: (r) => <span className="font-medium text-ink">{r.driver_name || '—'}</span>,
+      cell: (r) => <PersonCell driver id={r.driver_id} person={{ full_name: r.driver_name }} />,
       primary: true,
     },
     {

@@ -663,7 +663,7 @@ export const adminService = {
 
     let query = supabase
       .from('admin_actions')
-      .select('*')
+      .select('*, actor:users!admin_actions_admin_id_fkey(full_name, phone, email, role)')
       .order('created_at', { ascending: false })
       .limit(pageSize);
 
@@ -747,14 +747,22 @@ export const adminService = {
     // ledger shows a "Monto" and the CSV export is not blank.
     const { data, error } = await supabase
       .from('ledger_transactions')
-      .select('*, ledger_entries(amount)')
+      .select(
+        '*, ledger_entries!ledger_entries_transaction_id_fkey(amount, account:wallet_accounts!ledger_entries_account_id_fkey(user_id, owner:users!wallet_accounts_user_id_fkey(full_name, phone, email)))',
+      )
       .order('created_at', { ascending: false })
       .range(from, to);
     if (error) throw error;
     return (data ?? []).map((tx: Record<string, unknown>) => {
+      type Participant = NonNullable<LedgerTransaction['participants']>[number];
       const entries = Array.isArray(tx.ledger_entries)
-        ? (tx.ledger_entries as Array<{ amount: number | string }>)
+        ? (tx.ledger_entries as Array<{ amount: number | string; account?: Participant | null }>)
         : [];
+      // The creator can be a staff member. A transfer can involve several wallets per person.
+      const participants = new Map<string, Participant>();
+      for (const { account } of entries) {
+        if (account?.user_id) participants.set(account.user_id, account);
+      }
       // Gross magnitude moved = sum of the positive (credit) legs. For a
       // balanced double-entry txn this equals one leg's magnitude; for a
       // multi-leg txn (e.g. transfer + commission split) it reflects the full
@@ -764,7 +772,7 @@ export const adminService = {
         return a > 0 ? sum + a : sum;
       }, 0);
       const { ledger_entries: _entries, ...rest } = tx;
-      return { ...rest, amount } as LedgerTransaction;
+      return { ...rest, amount, participants: [...participants.values()] } as LedgerTransaction;
     });
   },
 

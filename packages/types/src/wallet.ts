@@ -8,6 +8,7 @@
 // USD conversion via eltoque exchange rate.
 // ============================================================
 
+import type { PanelPerson } from './user';
 import type {
   LedgerEntryType,
   LedgerTransactionStatus,
@@ -52,6 +53,8 @@ export interface LedgerTransaction {
    * ledger view/CSV so the "Monto" is visible (PASS #3 ADMIN-LEDGER-AMOUNT).
    */
   amount?: number;
+  /** Distinct wallet owners involved in the transaction shown in the panel. */
+  participants?: { user_id: string; owner?: PanelPerson | null }[];
 }
 
 export interface LedgerEntry {
@@ -110,6 +113,7 @@ export type FraudSeverity = 'low' | 'medium' | 'high' | 'critical';
 export interface FraudAlert {
   id: string;
   user_id: string;
+  user?: PanelPerson | null;
   alert_type: FraudAlertType;
   severity: FraudSeverity;
   details: Record<string, unknown> | null;

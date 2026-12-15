@@ -78,6 +78,9 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
           <h1 className="text-lg font-semibold text-ink">{p.full_name || '—'}</h1>
           <StatusBadge domain="driver" status={p.status} size="md" />
           {p.phone ? <span className="text-[12.5px] text-ink-muted">{p.phone}</span> : null}
+          <Link href={`/users/${p.user_id}`} className="text-sm text-primary-700 hover:underline dark:text-primary-400">
+            {t('people.user_record')}
+          </Link>
         </header>
 
         <SectionCard title={t('panel_view.driver_profile', { defaultValue: 'Perfil' })}>

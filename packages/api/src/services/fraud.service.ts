@@ -17,7 +17,7 @@ export const fraudService = {
     const supabase = getSupabaseClient();
     let query = supabase
       .from('fraud_alerts')
-      .select('*')
+      .select('*, user:users!fraud_alerts_user_id_fkey(full_name, phone, email, role)')
       .order('created_at', { ascending: false })
       .limit(params?.limit ?? 50);
 
