@@ -29,6 +29,42 @@ the fare formula, settlement, ledger, FX sync, wallet revaluation or payment aut
 5. No production caller under `apps/` or `packages/` uses `getUsdCupRate()` for a conversion,
    display or write. Keep the legacy getter and its TG-111 cache contract isolated and tested.
 
+## Coordinator decisions (2026-12-14)
+
+Production facts, read once and read-only on 2026-12-14 (about 00:50 UTC):
+
+- `get_fresh_exchange_rate()` and `get_current_exchange_rate()` both exist, both
+  `SECURITY INVOKER`, and both answer 970 right now. Live `md5(prosrc)`:
+  `d693ecd2ee205bb782a486e2e8e8b9c7` (fresh) and `7377e83a3477419ad6c3897dca8a2835` (current).
+  The implementation compares these with the repository bodies before relying on them.
+- The fallback is not hypothetical. In the last 90 days, 3 rides stored exactly 520
+  (2026-10-06 to 2026-11-24) and 37 stored NULL (2026-11-16 to 2026-12-13); the other rides
+  of the last 30 days stored real rates between 915 and 985.
+- `rides` has these BEFORE INSERT triggers today (they fire in name order):
+  `rides_enforce_active_city`, `rides_fare_raise_insert_reset`, `rides_guest_booking_validate`,
+  `rides_moto_deportiva_guard`, `rides_normalize_scheduling`, `rides_promo_grant`,
+  `rides_scheduled_limit`, `rides_set_vehicle`, `rides_signup_promo`, `rides_sync_coords_trg`,
+  `rides_validate_promo_discount`, `trg_enforce_one_active_ride_per_customer`,
+  `trg_rides_address_backstop`, `trg_rides_rate_limit`, `trg_rides_validate_corporate`,
+  `trg_rides_validate_estimated_fare`, `trg_rides_validate_insurance`, `zz_rides_version`.
+  AFTER INSERT: `audit_rides`, `rides_create_estimate_snapshot`, `trg_on_ride_insert_dispatch`,
+  `trg_rides_learn_poi_picks`. The new trigger's name must sort before `zz_rides_version`.
+- No ride used TropiPay in the last 90 days, so `create-ride-payment-link`'s 520 for that
+  legacy route stays out of scope (named in Risks only).
+- Migration numbers: master ends at `00773`; the open PRs reach `00740`. The proposed number
+  is `00774`, re-checked against master, open PRs and production right before it is applied.
+
+Decisions:
+
+1. **No-fail first.** The trigger may never make a ride insert fail: any error in the optional
+   rate lookup leaves `exchange_rate_usd_cup` NULL and the insert continues. Unrelated errors
+   from other triggers stay as they are.
+2. One implementation PR, as proposed. The migration is applied (md5 of the live bodies,
+   rehearsal with ROLLBACK, apply, verify) before the app code merges; the app already stores
+   NULL safely before that.
+3. The completion-time fallback (a NULL booking rate replaced by the current rate at
+   completion) is not changed here; it is a separate settlement question.
+
 ## Evidence on master
 
 ### Rate sources and repository history
