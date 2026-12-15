@@ -121,6 +121,8 @@ describe('platform config safety', () => {
   const secretKeys = [
     'eltoque_api_token', 'openweather_api_key', 'netopia_live_signature', 'netopia_sandbox_signature',
     'another_token', 'another_secret', 'another_signature', 'another_api_key', 'another_password',
+    // platform_config_is_secret (00517) also hides these from anon (code review R2).
+    'smspm_hash', 'smspm_token', 'infobip_api_key', 'another_hash',
   ];
   it.each(secretKeys)('masks %s and supports an empty replacement editor, cancellation and saving', async (key) => {
     const oldValue = 'ab'.repeat(15);
@@ -146,6 +148,12 @@ describe('platform config safety', () => {
     expect(document.body.innerHTML).not.toContain(newValue);
     expect(document.body.innerHTML).not.toContain(oldValue);
   });
+});
+
+it.each(['stripe_publishable_key', 'netopia_publishable_hash'])('shows %s as a normal value, like the database does', async (key) => {
+  serve('/rest/v1/platform_config', [{ key, value: 'pk_sample_value' }]);
+  await open(PlatformConfigPage);
+  expect(configRow(key).querySelector('input')!.value).toBe('pk_sample_value');
 });
 
 describe('feature flag effects', () => {

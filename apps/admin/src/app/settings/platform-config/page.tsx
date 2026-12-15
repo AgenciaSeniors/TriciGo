@@ -13,13 +13,19 @@ import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 // PostgREST returns the jsonb value as-is, including objects, lists and null.
 type ConfigEntry = { key: string; value: unknown };
 
+// The same rule as public.platform_config_is_secret (00517), so the panel masks exactly what the
+// database keeps from anon. Change both together.
 const SECRET_KEYS = new Set([
   'eltoque_api_token',
+  'infobip_api_key',
   'openweather_api_key',
+  'smspm_token',
+  'smspm_hash',
   'netopia_live_signature',
   'netopia_sandbox_signature',
 ]);
-const isSecretKey = (key: string) => SECRET_KEYS.has(key) || /_(token|secret|signature|api_key|password)$/.test(key);
+const isSecretKey = (key: string) =>
+  !/publishable/i.test(key) && (SECRET_KEYS.has(key) || /(_token|_secret|_signature|_hash|_api_key|_password)$/.test(key));
 const isScalar = (value: unknown): value is string | number | boolean =>
   typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 const isScalarList = (value: unknown): value is (string | number | boolean)[] =>
