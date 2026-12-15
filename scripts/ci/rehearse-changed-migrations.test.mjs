@@ -79,9 +79,9 @@ test('cluster cleanup runs before each RED and GREEN with the runner connection 
 
 test('cluster cleanup quotes identifiers and preserves system databases, built-in roles and the connected user', () => {
   branch('cleanup-sql', '00009', GOOD_RED, GOOD_GREEN);
-  const r = cli({ env: { PGHOST: 'test.invalid', PGPORT: '6543', PGUSER: 'other' } });
+  const r = cli({ env: { PGHOST: 'localhost', PGPORT: '6543', PGUSER: 'other' } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(log('args'), /-h test\.invalid -p 6543 -U other -d postgres\b/);
+  assert.match(log('args'), /-h localhost -p 6543 -U other -d postgres\b/);
   assert.match(log('args'), /-v ON_ERROR_STOP=1/);
   const [databases, roles, rest] = log('cleanup.sql').split('\\gexec');
   assert.match(databases, /format\('ALTER DATABASE %I IS_TEMPLATE false', datname\)/);
@@ -93,6 +93,29 @@ test('cluster cleanup quotes identifiers and preserves system databases, built-i
   assert.match(roles, /oid >= 16384/);
   assert.equal(rest, '');
 });
+
+test('cluster cleanup checks the disposable mark before any DROP', () => {
+  branch('cleanup-guard', '00011', GOOD_RED, GOOD_GREEN);
+  const r = cli();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const sql = log('cleanup.sql');
+  const guard = sql.indexOf("IS DISTINCT FROM 'tricigo-rehearsal-disposable'");
+  assert.ok(guard > 0, sql);
+  assert.match(sql, /shobj_description\(\(SELECT oid FROM pg_database WHERE datname = 'postgres'\), 'pg_database'\)/);
+  assert.match(sql.slice(guard), /RAISE EXCEPTION/);
+  assert.ok(guard < sql.indexOf('DROP'), 'the guard must come before the first DROP');
+});
+
+for (const host of ['shared-db.example.invalid', '10.0.0.5', 'db.supabase.co']) {
+  test(`cluster cleanup refuses a host that is not local (${host}) with exit 2, without psql or the runner`, () => {
+    branch(`cleanup-remote-${host}`, '00012', `echo RED >> .git/events; ${GOOD_RED}`, `echo GREEN >> .git/events; ${GOOD_GREEN}`);
+    const r = cli({ env: { PGHOST: host, PGPORT: '5432', PGUSER: 'postgres' } });
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, new RegExp(`refusing to clean ${host.replace(/\./g, '\\.')}`));
+    assert.equal(log('events'), '');
+    assert.equal(log('cleanup.sql'), '');
+  });
+}
 
 test('cluster cleanup failure stops the driver with exit 2 before starting the runner', () => {
   branch('cleanup-error', '00010', `echo RED >> .git/events; ${GOOD_RED}`, `echo GREEN >> .git/events; ${GOOD_GREEN}`);

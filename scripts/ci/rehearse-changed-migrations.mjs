@@ -2,7 +2,9 @@
 // Runs the migration rehearsals a PR needs (scripts/ci/lib/rehearsal-plan.mjs) against the
 // Postgres of PGHOST/PGPORT (the runners default to 127.0.0.1:5433, user pgtest):
 //   node scripts/ci/rehearse-changed-migrations.mjs --base origin/master --head HEAD
-// Use a disposable cluster only. Each run drops all extra databases and user-created roles.
+// Use a disposable cluster only. Each run drops all extra databases and user-created roles, so the
+// cleanup refuses a host that is not local and a cluster whose postgres database lacks the comment
+// tricigo-rehearsal-disposable (COMMENT ON DATABASE postgres IS 'tricigo-rehearsal-disposable').
 // --head must be the checked-out commit: the plan reads git, the runners run from the working tree.
 // RED: `run.sh none` must exit 1 and print a line starting with FAIL (the tests see the bug).
 // GREEN: `run.sh <migration>` must exit 0. Each run may take up to 10 minutes; its output is
@@ -24,12 +26,26 @@ function fail(message) {
   process.exit(2);
 }
 
+// The cleanup is destructive, so it only touches a local cluster that was marked as disposable when
+// it was created (the workflow marks its container). The runners default to the same local target.
+const DISPOSABLE_MARK = 'tricigo-rehearsal-disposable';
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
 // Roles outlive databases. Drop the databases first, including any extra template such as
 // template_postgis. \gexec runs each non-null column separately, left to right, so DROP DATABASE
 // is outside a transaction and each DROP OWNED runs in postgres before its DROP ROLE.
-// OIDs below FirstNormalObjectId (16384) are reserved for built-in objects.
+// OIDs below FirstNormalObjectId (16384) are reserved for built-in objects. The guard runs first:
+// with ON_ERROR_STOP an unmarked cluster stops psql before any DROP.
 const CLEANUP_SQL = String.raw`
 SET search_path = pg_catalog;
+DO $guard$
+BEGIN
+  IF shobj_description((SELECT oid FROM pg_database WHERE datname = 'postgres'), 'pg_database')
+     IS DISTINCT FROM '${DISPOSABLE_MARK}' THEN
+    RAISE EXCEPTION 'not a disposable rehearsal cluster: database postgres lacks the comment ${DISPOSABLE_MARK}';
+  END IF;
+END
+$guard$;
 SELECT CASE WHEN datistemplate THEN format('ALTER DATABASE %I IS_TEMPLATE false', datname) END,
        format('DROP DATABASE %I WITH (FORCE)', datname)
 FROM pg_database
@@ -44,10 +60,14 @@ WHERE oid >= 16384 AND rolname <> current_user AND rolname !~ '^pg_'
 
 function cleanCluster(runner, arg) {
   const { PGHOST, PGPORT, PGUSER } = process.env;
+  const host = PGHOST || '127.0.0.1';
+  if (!LOCAL_HOSTS.has(host)) {
+    fail(`refusing to clean ${host} before ${runner} ${arg}: the cleanup only runs on a local disposable cluster`);
+  }
   // Resolve PGBIN in the same shell as the runners, including Git Bash on Windows.
   const result = spawnSync('bash', [
     '-c', 'exec "${PGBIN:-/usr/lib/postgresql/16/bin}/psql" "$@"', 'psql',
-    '-h', PGHOST || '127.0.0.1', '-p', PGPORT || '5433', '-U', PGUSER || 'pgtest',
+    '-h', host, '-p', PGPORT || '5433', '-U', PGUSER || 'pgtest',
     '-d', 'postgres', '-X', '-w', '-q', '-v', 'ON_ERROR_STOP=1',
   ], { input: CLEANUP_SQL, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
   if (result.status !== 0) {
