@@ -62,6 +62,8 @@ jobs:
             -c max_connections=60 -c superuser_reserved_connections=3
           for _ in $(seq 1 90); do "$PGBIN/pg_isready" -q -h 127.0.0.1 -p 5433 -U pgtest && break; sleep 1; done
           "$PGBIN/psql" -h 127.0.0.1 -p 5433 -U pgtest -d postgres -Atc "select version(), datcollate from pg_database where datname = 'postgres'"
+          # The driver's cleanup only runs on a cluster carrying this mark (supabase/tests/README.md).
+          "$PGBIN/psql" -h 127.0.0.1 -p 5433 -U pgtest -d postgres -qc "COMMENT ON DATABASE postgres IS 'tricigo-rehearsal-disposable'"
 
       - name: The template fails without its migration and passes with it
         run: |

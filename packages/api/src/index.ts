@@ -222,3 +222,5 @@ export {
   type AdminPartnerPlace,
   type AdminPartnerPlaceInput,
 } from './services/partner-place.service';
+
+export type { PanelPageOptions, PanelPageResult } from './pagination';

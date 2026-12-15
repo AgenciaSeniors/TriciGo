@@ -6,6 +6,9 @@
     "driver_record": "Ver ficha de conductor",
     "user_record": "Ver ficha de usuario"
   },
+  "gifts": {
+    "summary_all": "Todos los regalos"
+  },
   "guest_ride": {
     "title": "Viaje para otra persona",
     "requester": "Quien pidi? el viaje"
@@ -562,6 +565,7 @@
     "approve_missing_docs": "Faltan documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
+    "sort_estimated_fare": "Ordenar por tarifa estimada",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversación",
     "chat_empty": "Pasajero y conductor no intercambiaron mensajes en este viaje.",
@@ -844,6 +848,32 @@
     "work_wallet": "Saldo de trabajo (TC)"
   },
   "wallet_admin": {
+    "filter_type": "Tipo de movimiento",
+    "filter_status": "Estado del movimiento",
+    "filter_from": "Desde",
+    "filter_to": "Hasta",
+    "filter_reference": "Referencia",
+    "invalid_reference": "Introduce una referencia válida",
+    "clear_filters": "Limpiar filtros",
+    "ledger_status_pending": "Pendiente",
+    "ledger_status_posted": "Contabilizado",
+    "ledger_status_archived": "Archivado",
+    "ledger_status_reversed": "Revertido",
+    "ltype_recharge": "Recarga",
+    "ltype_ride_payment": "Pago de viaje",
+    "ltype_ride_hold": "Retención de viaje",
+    "ltype_ride_hold_release": "Liberación de retención",
+    "ltype_commission": "Comisión",
+    "ltype_transfer_in": "Transferencia recibida",
+    "ltype_transfer_out": "Transferencia enviada",
+    "ltype_promo_credit": "Crédito promocional",
+    "ltype_redemption": "Canje",
+    "ltype_adjustment": "Ajuste",
+    "ltype_fx_revaluation": "Revaluación cambiaria",
+    "ltype_insurance_premium": "Prima de seguro",
+    "ltype_refund": "Reembolso",
+    "ltype_quota_deduction": "Descuento de cuota",
+    "ltype_quota_recharge": "Recarga de cuota",
     "recharge_status_pending": "Pendiente",
     "recharge_status_approved": "Aprobada",
     "recharge_status_rejected": "Rechazada",
@@ -3958,6 +3988,10 @@
     "reject_reason": "Motivo del rechazo"
   },
   "pagination": {
+    "range_unknown": "{{from}} a {{to}}",
+    "previous_page": "Página anterior",
+    "next_page": "Página siguiente",
+    "total_unavailable": "Total no disponible",
     "page_size": "Por página",
     "empty": "Sin resultados",
     "range": "{{from}} a {{to}} de {{total}}"

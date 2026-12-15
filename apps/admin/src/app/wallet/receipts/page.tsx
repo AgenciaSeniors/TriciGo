@@ -11,11 +11,11 @@
 // "Pendiente" so admins know the EF hasn't processed them yet.
 // ============================================================
 
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import Link from 'next/link';
 import { Download, RefreshCcw, Search, FileText } from 'lucide-react';
 import { adminService } from '@tricigo/api/services/admin';
-import { getErrorMessage, formatCUP, formatUSD } from '@tricigo/utils';
+import { formatCUP, formatUSD } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
@@ -23,13 +23,10 @@ import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { AdminEmptyState } from '@/components/ui/AdminEmptyState';
 import { STICKY_ACTION_CELL } from '@/components/data/DataTable';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
-import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
-import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 import { formatAdminDate } from '@/lib/formatDate';
 
 type ReceiptRow = Awaited<ReturnType<typeof adminService.getRecentReceipts>>[number];
-
-const PAGE_SIZE = 50;
 
 // Receipt amounts arrive as numeric strings; these thin wrappers parse +
 // guard NaN, then delegate to the canonical @tricigo/utils formatters so
@@ -61,40 +58,16 @@ export default function AdminReceiptsPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
 
-  const [rows, setRows] = useState<ReceiptRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
   const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [downloading, setDownloading] = useState<string | null>(null);
-
-  const beginRequest = useRequestGuard();
-  const load = useCallback(async () => {
-    const isLatest = beginRequest();
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await fetchPageWithLookahead(
-        (requestedPage, size) => adminService.getRecentReceipts(requestedPage, size, search),
-        page,
-        PAGE_SIZE,
-      );
-      if (!isLatest()) return;
-      setRows(result.rows);
-      setHasMore(result.hasMore);
-    } catch (err) {
-      if (isLatest()) {
-        setHasMore(false);
-        setError(getErrorMessage(err));
-      }
-    } finally {
-      if (isLatest()) setLoading(false);
-    }
-  }, [beginRequest, page, search]);
-
-  useEffect(() => { void load(); }, [load]);
+  const { filters, filter, rows, error, loading, pagination, paginate, total, refresh, dismissError, revision } =
+    usePanelList({ search: '' }, adminService.getReceiptsPage, adminService.getReceiptsTotal, { pageSize: 50 });
+  const { search } = filters;
+  const sums = usePanelMetadata(useCallback((signal: AbortSignal) =>
+    adminService.getReceiptSums(filters, signal), [filters]), revision);
+  const withPdf = usePanelMetadata(useCallback((signal: AbortSignal) =>
+    adminService.getReceiptPdfTotal(filters, signal), [filters]), revision);
+  const unavailable = t('pagination.total_unavailable');
 
   const handleDownload = async (row: ReceiptRow) => {
     if (!row.pdf_storage_path) return;
@@ -108,14 +81,6 @@ export default function AdminReceiptsPage() {
       setDownloading(null);
     }
   };
-
-  const totals = useMemo(() => {
-    const sumUsd = rows.reduce((s, r) => s + parseFloat(r.usd_charged || '0'), 0);
-    const sumTc = rows.reduce((s, r) => s + parseFloat(r.tc_credited || '0'), 0);
-    const withPdf = rows.filter((r) => !!r.pdf_storage_path).length;
-    const sentToUser = rows.filter((r) => !!r.email_sent_at_user).length;
-    return { count: rows.length, sumUsd, sumTc, withPdf, sentToUser };
-  }, [rows]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -134,7 +99,7 @@ export default function AdminReceiptsPage() {
           </p>
         </div>
         <button
-          onClick={() => { setPage(0); void load(); }}
+          onClick={refresh}
           className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken"
         >
           <RefreshCcw className="h-3.5 w-3.5" />
@@ -146,25 +111,25 @@ export default function AdminReceiptsPage() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-xl border border-line bg-surface p-3">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_count', { defaultValue: 'Comprobantes' })}</p>
-          <p className="mt-1 font-editorial text-[26px] leading-none italic text-primary-500">{totals.count}</p>
+          <p className="mt-1 font-editorial text-[26px] leading-none italic text-primary-500">{total ?? unavailable}</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-3">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_total_usd', { defaultValue: 'USD cobrado' })}</p>
-          <p className="mt-1 font-editorial text-[26px] leading-none italic text-ink">{formatUsd(totals.sumUsd)}</p>
+          <p className="mt-1 font-editorial text-[26px] leading-none italic text-ink">{sums ? formatUsd(sums.usd) : unavailable}</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-3">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_total_tc', { defaultValue: 'TC acreditados' })}</p>
-          <p className="mt-1 font-editorial text-[26px] leading-none italic text-ink">{formatTc(totals.sumTc)}</p>
+          <p className="mt-1 font-editorial text-[26px] leading-none italic text-ink">{sums ? formatTc(sums.tc) : unavailable}</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-3">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_with_pdf', { defaultValue: 'Con PDF' })}</p>
-          <p className="mt-1 font-editorial text-[26px] leading-none italic text-emerald-600">{totals.withPdf}/{totals.count}</p>
+          <p className="mt-1 font-editorial text-[26px] leading-none italic text-emerald-600">{withPdf === null ? unavailable : total === null ? withPdf : withPdf + '/' + total}</p>
         </div>
       </div>
 
       {/* Search + filters */}
       <form
-        onSubmit={(e) => { e.preventDefault(); setSearch(searchInput); setPage(0); }}
+        onSubmit={(e) => { e.preventDefault(); filter({ search: searchInput.trim() }); }}
         className="flex flex-wrap items-center gap-2"
       >
         <div className="relative flex-1 min-w-[240px]">
@@ -186,7 +151,7 @@ export default function AdminReceiptsPage() {
         {search && (
           <button
             type="button"
-            onClick={() => { setSearchInput(''); setSearch(''); setPage(0); }}
+            onClick={() => { setSearchInput(''); filter({ search: '' }); }}
             className="h-9 rounded-lg border border-line bg-surface px-3 text-[12.5px] text-ink-muted hover:bg-surface-sunken"
           >
             {t('common.clear', { defaultValue: 'Limpiar' })}
@@ -195,7 +160,7 @@ export default function AdminReceiptsPage() {
       </form>
 
       {error && (
-        <AdminErrorBanner message={error} onRetry={() => void load()} onDismiss={() => setError(null)} />
+        <AdminErrorBanner message={error} onRetry={refresh} onDismiss={dismissError} />
       )}
 
       {/* Table */}
@@ -280,8 +245,9 @@ export default function AdminReceiptsPage() {
       </div>
 
       <DataTablePagination
-        state={{ page, pageSize: PAGE_SIZE, hasMore }}
-        onChange={(next) => setPage(next.page)}
+        state={pagination}
+        pageSizes={PANEL_PAGE_SIZES}
+        onChange={paginate}
         loading={loading}
       />
     </div>

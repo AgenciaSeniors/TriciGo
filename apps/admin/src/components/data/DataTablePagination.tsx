@@ -8,7 +8,8 @@ export type PaginationState = {
   pageSize: number;
   /** Total rows across pages, when known. */
   total?: number;
-  /** Whether a row exists beyond the current page, when the total is unknown. */
+  /** Supplied by lists using an inclusive lookahead. */
+  rowCount?: number;
   hasMore?: boolean;
 };
 
@@ -33,20 +34,23 @@ export function DataTablePagination({
   loading,
 }: Props) {
   const { t } = useTranslation('admin');
-  const { page, pageSize, total, hasMore } = state;
-  const from = total === 0 ? 0 : page * pageSize + 1;
-  const to = Math.min(total ?? Infinity, (page + 1) * pageSize);
+  const { page, pageSize, total, hasMore, rowCount } = state;
+  const empty = rowCount === 0 || total === 0;
+  const from = empty ? 0 : page * pageSize + 1;
+  const to = empty ? 0 : Math.min(total ?? Infinity, page * pageSize + (rowCount ?? pageSize));
   const totalPages = total === undefined ? undefined : Math.max(1, Math.ceil(total / pageSize));
 
-  const canPrev = !loading && page > 0;
-  const canNext = !loading && (totalPages === undefined ? Boolean(hasMore) : page + 1 < totalPages);
+  const canPrev = page > 0 && (rowCount !== undefined || !loading);
+  const canNext = !loading && (rowCount !== undefined || totalPages === undefined ? Boolean(hasMore) : page + 1 < totalPages);
   const pageSizeLabel = t('pagination.page_size', { defaultValue: 'Por página' });
 
   let summary: string;
   if (summaryLabel) summary = summaryLabel({ from, to, total });
-  else if (total === 0) summary = t('pagination.empty', { defaultValue: 'Sin resultados' });
+  else if (empty) summary = t('pagination.empty', { defaultValue: 'Sin resultados' });
   else if (total !== undefined) {
     summary = t('pagination.range', { from, to, total, defaultValue: '{{from}} a {{to}} de {{total}}' });
+  } else if (rowCount !== undefined) {
+    summary = t('pagination.range_unknown', { from, to });
   } else {
     summary = `${t('common.page', { defaultValue: 'Página' })} ${page + 1}`;
   }
@@ -55,7 +59,7 @@ export function DataTablePagination({
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3 text-[12px] text-ink-muted">
       <div className="flex items-center gap-3">
         <span className="font-mono tabular" aria-live="polite" data-tabular>
-          {summary}
+          {loading && rowCount === 0 ? null : summary}
         </span>
         {!!pageSizes?.length && total !== 0 && (
           <label className="inline-flex items-center gap-1.5">
@@ -81,13 +85,14 @@ export function DataTablePagination({
         <button
           type="button"
           onClick={() => onChange({ ...state, page: page - 1 })}
+          aria-label={t('pagination.previous_page')}
           disabled={!canPrev}
           className={buttonClass}
         >
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           {t('common.previous')}
         </button>
-        {totalPages !== undefined && (
+        {totalPages !== undefined && page < totalPages && (
           <span className="px-2 text-center font-mono text-[11px] text-ink-muted" data-tabular>
             {page + 1} / {totalPages}
           </span>
@@ -95,6 +100,7 @@ export function DataTablePagination({
         <button
           type="button"
           onClick={() => onChange({ ...state, page: page + 1 })}
+          aria-label={t('pagination.next_page')}
           disabled={!canNext}
           className={buttonClass}
         >
