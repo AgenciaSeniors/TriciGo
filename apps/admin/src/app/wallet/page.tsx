@@ -5,6 +5,7 @@ import { CheckCircle2, Download, Inbox } from 'lucide-react';
 import { WalletV2BonusPushButton } from '@/components/wallet/WalletV2BonusPushButton';
 import { adminService } from '@tricigo/api/services/admin';
 import { formatTriciCoin, formatTriciCoinNumber, getErrorMessage } from '@tricigo/utils';
+import { PersonCell, PLATFORM_USER_ID } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { useAdminUser } from '@/lib/useAdminUser';
 import { usePanelCan } from '@/lib/usePanelCan';
@@ -243,6 +244,18 @@ export default function WalletPage() {
         header: t('wallet_admin.col_description', { defaultValue: 'Descripción' }),
         cell: (tx) => <span className="font-medium text-ink">{tx.description || '—'}</span>,
         primary: true,
+      },
+      {
+        id: 'participants',
+        header: t('people.wallet_owners'),
+        cell: (tx) => {
+          const owners = tx.participants?.filter((p) => p.user_id !== PLATFORM_USER_ID);
+          return owners?.length ? (
+            <div className="flex flex-col gap-1">
+              {owners.map(({ user_id, owner }) => <PersonCell key={user_id} id={user_id} person={owner} />)}
+            </div>
+          ) : <PersonCell id={null} />;
+        },
       },
       {
         id: 'type',

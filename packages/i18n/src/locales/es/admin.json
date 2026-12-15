@@ -1,4 +1,11 @@
 {
+  "people": {
+    "platform": "Plataforma",
+    "user": "Usuario",
+    "wallet_owners": "Titulares",
+    "driver_record": "Ver ficha de conductor",
+    "user_record": "Ver ficha de usuario"
+  },
   "guest_ride": {
     "title": "Viaje para otra persona",
     "requester": "Quien pidi? el viaje"

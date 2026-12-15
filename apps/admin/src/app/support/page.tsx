@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Headphones, Send } from 'lucide-react';
 import { caseOpsService, supportService } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import type { SupportTicket, TicketMessage, TicketStatus } from '@tricigo/types';
@@ -107,7 +108,7 @@ export default function SupportPage() {
     let cancelled = false;
     void (async () => {
       try {
-        const ticket = await supportService.getTicket(id);
+        const ticket = await supportService.getTicket(id, { includeRequester: true });
         if (cancelled) return;
         if (ticket) void openTicketDetail(ticket);
         else showToast('error', t('support.ticket_not_found', { defaultValue: 'Ese ticket ya no existe.' }));
@@ -208,14 +209,12 @@ export default function SupportPage() {
           const active = selected?.id === ticket.id;
           const priorityClass = PRIORITY_CLASS[ticket.priority] ?? PRIORITY_CLASS.normal!;
           return (
-            <li key={ticket.id}>
+            <li key={ticket.id} className={active ? 'bg-primary-500/[0.08]' : undefined}>
               <button
                 type="button"
                 onClick={() => void openTicketDetail(ticket)}
                 aria-current={active ? 'true' : undefined}
-                className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors ${
-                  active ? 'bg-primary-500/[0.08]' : 'hover:bg-surface-sunken'
-                }`}
+                className="flex w-full items-start gap-3 px-4 pb-2 pt-3 text-left transition-colors hover:bg-surface-sunken"
               >
                 <span
                   className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${
@@ -244,6 +243,9 @@ export default function SupportPage() {
                   </span>
                 </span>
               </button>
+              <div className="px-4 pb-3 pl-16">
+                <PersonCell id={ticket.user_id} person={ticket.requester} />
+              </div>
             </li>
           );
         })}
@@ -310,6 +312,7 @@ export default function SupportPage() {
                   <h2 className="font-display text-[17px] font-semibold text-ink">
                     {selected.subject}
                   </h2>
+                  <PersonCell id={selected.user_id} person={selected.requester} />
                   {selected.description && (
                     <p className="mt-1 text-[12.5px] text-ink-muted">{selected.description}</p>
                   )}
