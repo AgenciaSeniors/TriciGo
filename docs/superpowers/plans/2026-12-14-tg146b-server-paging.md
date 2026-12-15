@@ -29,13 +29,16 @@ the audit's empty next page case. The `authenticator` role has no
 `pgrst.db_aggregates_enabled` setting, so PostgREST aggregate functions are disabled.
 `authenticated` has `statement_timeout=8s`.
 
-1. **Receipt money sums, no migration.** Aggregates are off. After the exact HEAD count of the
-   search matches, if the count is at most 1,000, fetch only `usd_charged,tc_credited` for
-   every match (same search predicate, no embeds, no order, `range(0, count - 1)`) and sum
-   them with decimal-safe arithmetic. If the count is above 1,000, the count is unknown, or the
-   fetched length differs from the count, show «Total no disponible» for the two money
-   cards. This is bounded and exact for every size where it answers. A server aggregate RPC
-   is a separate task only if receipts ever pass 1,000.
+1. **Receipt money sums, no migration.** Aggregates are off. One GET selects only
+   `usd_charged,tc_credited` with the same search predicate, no embeds, `count: 'exact'` and a
+   fixed `range(0, 999)`. PostgREST returns those rows and their count from the same statement,
+   so they describe one snapshot. Sum them with decimal-safe arithmetic only when that
+   response's own count is present, is at most 1,000 and equals the number of rows received.
+   A missing count, a count above 1,000, a short or long response, an error or the 8-second
+   deadline show «Total no disponible» for the two money cards. The separate HEAD count only
+   feeds the receipt count card; it never proves that a sum is complete (a receipt inserted
+   between two requests could otherwise make a subset look whole). A server aggregate RPC is
+   a separate task only if receipts ever pass 1,000.
 2. **Fare sort.** Keep `estimated_fare_cup` as the server sort key, as the header already
    declares, with the `rides.sort_estimated_fare` hint. No view change.
 3. **Metadata deadline.** Abort counts and summaries after 8 seconds, matching the
@@ -165,14 +168,15 @@ Do not add raw `vehicles` joins to the driver list: the gated view already suppl
    and count with a PDF; add the search predicate to each. Keep unused email counts out
    of the implementation unless a retained UI actually displays them.
 5. **Receipt sums (decision 1):** PostgREST aggregates are disabled in production, so no
-   `.sum()` select. After the exact count, if it is at most 1,000, fetch only
-   `usd_charged,tc_credited` for all matches with the identical search predicate, no embeds,
-   no order and `range(0, count - 1)`, and sum with decimal-safe arithmetic (the columns are
-   numeric(10,2)). `supabase/config.toml:18` caps responses at 1,000 rows locally, which is why
-   the bound is 1,000.
-6. **Fallback:** above 1,000 matches, unknown count, a failed or slow fetch, or a fetched
-   length different from the count, the two money cards show «Total no disponible», while
-   rows, count and PDF count continue independently. Never substitute page sums or zero.
+   `.sum()` select. One GET of `usd_charged,tc_credited` with the identical search predicate,
+   no embeds, `count: 'exact'` and `range(0, 999)`; sum with decimal-safe arithmetic (the
+   columns are numeric(10,2)) only when that same response's count is present, at most 1,000
+   and equal to the rows received. `supabase/config.toml:18` caps responses at 1,000 rows
+   locally, which is why the bound is 1,000.
+6. **Fallback:** a missing count, more than 1,000 matches, a row count different from the
+   response's own count, an error or the deadline make the two money cards show «Total no
+   disponible», while rows, the HEAD count and the PDF count continue independently. Never
+   substitute page sums, zero, or a sum validated against a count from another request.
 7. **Ledger amounts:** retain the existing per-row positive-credit-leg reduction
    (`admin.service.ts:758`), including multi-leg transactions. Summing every signed entry
    would yield zero for balanced bookkeeping. The UI currently has no global ledger
@@ -248,8 +252,12 @@ Rows and metadata load progressively:
    malformed/missing counts and aborts yield `null`. Do not fail the row query or retry
    indefinitely. Abort/ignore obsolete metadata, and ignore row responses using the
    existing request guard pattern. Clear old totals on filter/size/refresh/role changes.
-4. Pass `total ?? undefined` and `hasMore` to the shared footer. An exact total uses
-   `page * size + displayedRows < total` for Next; otherwise use lookahead. Previous
+4. Pass `total ?? undefined` and `hasMore` to the shared footer. Next follows the lookahead
+   only: it comes with the rows, so it is never older than them. The total feeds the label.
+   When the total contradicts the rows (`hasMore` with `page * size + displayedRows >= total`,
+   or no `hasMore` with `page * size + displayedRows < total`), drop it to unknown and
+   request the count for that same query once more; never let a stale total disable Next.
+   Previous
    depends only on `page > 0`, including zero/short last pages. Send both `next.page`
    and `next.pageSize` back into state. Keep the footer while an empty nonfirst page loads.
 5. After approved mutations, refetch rows plus relevant metadata/global cards. If a
@@ -403,9 +411,15 @@ methods were called:
 - Gifts: exact AND/OR predicates for each tab; reversed-tab count includes reversal rows
   while global RPC reversed metric retains its original definition. Zero is a valid count.
 - Receipts: safe search with `%`, `_`, comma, quote and parentheses; the sum fetch
-  selects only `usd_charged,tc_credited` with the same predicate, no embeds or order, and
-  `range(0, count - 1)`; it is skipped above 1,000; decimal results and empty-set semantics;
-  a failed sum fetch or a length mismatch does not erase a successful row/count.
+  selects only `usd_charged,tc_credited` with the same predicate, no embeds, `count: 'exact'`
+  and `range(0, 999)`; the sum is shown only when that response's count is at most 1,000 and
+  equals its rows; a receipt inserted between the HEAD count and the sum fetch (also at the
+  1,000 boundary) yields either the full sum of the fetched snapshot or unavailable, never a
+  subset accepted because its size matches the older HEAD count; decimal results and
+  empty-set semantics; a failed sum fetch does not erase a successful row/count.
+- Paging: a total that contradicts the lookahead (an insert between the count and the page)
+  keeps Next enabled when the 21st row arrived, drops the total to unknown and asks for it once
+  more.
 - Ledger: type/status/date/reference predicates and validation, multi-leg positive-credit
   amount retained, no `.order('amount')` against a nonexistent transaction column.
 - Legacy array methods keep their old return shapes and ranges; no accidental count
@@ -519,9 +533,8 @@ pnpm check:i18n
 ```
 
 No application tests or type checks establish behavior for the present plan-only diff.
-Read-only plan/code reviewers list these as **to check externally** rather than executing
-Vitest in their restricted sandbox. Stop after a sandbox permission error and include its
-exact output; do not retry. Database RLS, deployed index and aggregate-capability checks
-need an authorized external fixture/environment; their absence must remain explicit.
+Database RLS per role, deployed indexes and hidden embeds can only be shown on a database
+with the real policies; HTTP fixtures prove request behavior, not RLS. Production facts in
+"Coordinator decisions" were read once, read-only, on 2026-12-14.
 No migration rehearsal command is specified because no migration number was supplied
 and no migration is planned here. Never run `supabase db push`.
