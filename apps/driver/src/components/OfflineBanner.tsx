@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Pressable } from 'react-native';
 import { Text } from '@tricigo/ui';
 import {
-  getOnlineStatus,
   onQueueChange,
+  getPendingMutations,
+  getProcessingStatus,
   type QueuedMutation,
   type ProcessingStatus,
 } from '@tricigo/api';
@@ -30,42 +33,31 @@ export function OfflineBanner() {
       ? t('offline_banner.queued_minutes_ago', { defaultValue: 'hace {{count}} min', count: ago.count })
       : t('offline_banner.queued_hours_ago', { defaultValue: 'hace {{count}} h', count: ago.count });
   };
-  const [isOnline, setIsOnline] = useState(true);
-  const [mutations, setMutations] = useState<QueuedMutation[]>([]);
-  const [processing, setProcessing] = useState<ProcessingStatus>({
-    isProcessing: false,
-    currentAction: null,
-    currentIndex: 0,
-    total: 0,
-  });
+  const isOnline = useOnlineStatus();
+  const insets = useSafeAreaInsets();
+  const [mutations, setMutations] = useState<QueuedMutation[]>(getPendingMutations);
+  const [processing, setProcessing] = useState<ProcessingStatus>(getProcessingStatus);
   const [expanded, setExpanded] = useState(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
+  const wasOnline = useRef(isOnline);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (!wasOnline.current && isOnline) {
+      setIsReconnecting(true);
+      timer = setTimeout(() => setIsReconnecting(false), 3000);
+    } else if (!isOnline) setIsReconnecting(false);
+    wasOnline.current = isOnline;
+    return () => { clearTimeout(timer); };
+  }, [isOnline]);
 
   useEffect(() => {
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const interval = setInterval(() => {
-      const currentStatus = getOnlineStatus();
-
-      // Detect offline → online transition
-      setIsOnline((prev) => {
-        if (!prev && currentStatus) {
-          setIsReconnecting(true);
-          reconnectTimer = setTimeout(() => setIsReconnecting(false), 3000);
-        }
-        return currentStatus;
-      });
-    }, 2000);
-
     const unsubscribe = onQueueChange((queue, status) => {
       setMutations(queue);
       setProcessing(status);
     });
 
     return () => {
-      clearInterval(interval);
       unsubscribe();
-      if (reconnectTimer) clearTimeout(reconnectTimer);
     };
   }, []);
 
@@ -78,7 +70,7 @@ export function OfflineBanner() {
     : 0;
 
   return (
-    <View className="bg-yellow-600">
+    <View className="bg-yellow-600" style={{ paddingTop: insets.top }}>
       {/* Header */}
       <Pressable
         onPress={() => pending > 0 && setExpanded(!expanded)}

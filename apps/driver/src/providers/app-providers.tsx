@@ -1,13 +1,15 @@
+import { createDriverQueueStorage } from '@/services/driverQueueStorage';
+import { loadPendingRideCloses } from '@/services/pendingRideClose';
+import { useDriverStore } from '@/stores/driver.store';
 import React, { useEffect } from 'react';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PostHogProvider, usePostHog } from 'posthog-react-native';
 import { initAnalytics } from '@tricigo/utils';
-import NetInfo from '@react-native-community/netinfo';
+import '@/lib/connectivity';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   initOfflineQueue,
-  setOnlineStatus,
   registerAllOfflineMutations,
 } from '@tricigo/api';
 import { useAuthInit } from '@/hooks/useAuth';
@@ -31,11 +33,7 @@ const queryClient = new QueryClient({
 });
 
 // Initialize offline queue with AsyncStorage adapter
-initOfflineQueue({
-  getItem: (key) => AsyncStorage.getItem(key),
-  setItem: (key, value) => AsyncStorage.setItem(key, value),
-  removeItem: (key) => AsyncStorage.removeItem(key),
-});
+initOfflineQueue(createDriverQueueStorage());
 registerAllOfflineMutations();
 
 // Before the first render: a useTranslation that renders before i18n exists
@@ -61,6 +59,8 @@ function AnalyticsInit() {
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   useAuthInit();
+  const driverId = useDriverStore((s) => s.profile?.id);
+  useEffect(() => { if (driverId) void loadPendingRideCloses(driverId); }, [driverId]);
   const user = useAuthStore((s) => s.user);
   useNotificationSetup(user?.id);
 
@@ -70,14 +70,6 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       const savedLang = await AsyncStorage.getItem('tricigo_language');
       await applyStartupLanguage(savedLang);
     })();
-  }, []);
-
-  // Subscribe to network state changes
-  useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      setOnlineStatus(state.isConnected ?? true);
-    });
-    return () => unsubscribe();
   }, []);
 
   const inner = (

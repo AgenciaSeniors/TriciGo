@@ -101,6 +101,7 @@ vi.mock('@/lib/nativeMapbox', async () => {
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
+    configure: vi.fn(), refresh: vi.fn(async () => ({})),
     addEventListener: () => () => {},
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
   },
