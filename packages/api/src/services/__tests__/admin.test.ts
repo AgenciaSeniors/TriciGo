@@ -37,11 +37,13 @@ vi.mock('../notification.service', () => ({
 vi.mock('../exchange-rate.service', () => ({
   exchangeRateService: {
     getUsdCupRate: vi.fn().mockResolvedValue(680),
+    getFreshUsdCupRate: vi.fn().mockResolvedValue(680),
   },
 }));
 
 // Import after mock is set up
 import { adminService } from '../admin.service';
+import { exchangeRateService } from '../exchange-rate.service';
 
 describe('adminService', () => {
   beforeEach(() => {
@@ -1689,4 +1691,66 @@ describe('adminService', () => {
     });
   });
 
+});
+
+
+describe('TG-167 atomic price save on confirmed FX', () => {
+  const rule = { service_type: 'moto_standard' as const, base_fare_cup: 1940,
+    per_km_rate_cup: 970, per_minute_rate_cup: 0, min_fare_cup: 2910 };
+  const saves = [
+    () => adminService.updateServiceTypeConfig('stc', { ...rule, per_wait_minute_rate_cup: 485 }),
+    () => adminService.updatePricingRule('rule', rule),
+    () => adminService.createPricingRule(rule),
+  ];
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFrom.mockImplementation(() => createMockQueryChain());
+    vi.mocked(exchangeRateService.getFreshUsdCupRate).mockReset().mockResolvedValue(970);
+  });
+  afterEach(() => vi.useRealTimers());
+  it.each(saves.map((save, i) => [i, save] as const))('save %s uses one fresh answer and exact anchors', async (_, save) => {
+    const chain = createMockQueryChain();
+    mockFrom.mockReturnValue(chain);
+    await save();
+    const mutation = chain.update.mock.calls[0]?.[0] ?? chain.insert.mock.calls[0]?.[0];
+    expect(mutation).toMatchObject({ base_fare_cup: 1940, base_fare_usd: 2, per_km_rate_usd: 1,
+      per_minute_rate_cup: 0, per_minute_rate_usd: 0, min_fare_usd: 3 });
+    expect(exchangeRateService.getFreshUsdCupRate).toHaveBeenCalledTimes(1);
+    expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+  });
+  it.each([null, 0, NaN, Infinity, 99, 5001])('no price table mutation when fresh answer is %s', async (rate) => {
+    vi.mocked(exchangeRateService.getFreshUsdCupRate).mockResolvedValue(rate);
+    for (const save of saves) await expect(save()).rejects.toMatchObject({ code: 'FX_UNAVAILABLE' });
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+  it('a rejected lookup fails the whole payload, then explicit retry saves once', async () => {
+    const chain = createMockQueryChain();
+    mockFrom.mockReturnValue(chain);
+    vi.mocked(exchangeRateService.getFreshUsdCupRate).mockRejectedValueOnce(new Error('offline'));
+    await expect(saves[0]!()).rejects.toMatchObject({ code: 'FX_UNAVAILABLE' });
+    expect(chain.update).not.toHaveBeenCalled();
+    await saves[0]!();
+    expect(chain.update).toHaveBeenCalledTimes(1);
+    expect(chain.update).toHaveBeenCalledWith(expect.objectContaining({ per_wait_minute_rate_cup: 485, per_wait_minute_rate_usd: 0.5 }));
+  });
+  it('no mutation before confirmation or after timeout, even with a successful late reply', async () => {
+    vi.useFakeTimers();
+    let resolve!: (rate: number) => void;
+    vi.mocked(exchangeRateService.getFreshUsdCupRate).mockReturnValue(new Promise((r) => { resolve = r; }));
+    const pendingSave = saves[0]!();
+    const result = pendingSave.then(() => ({ code: 'SAVED' }), (error: { code: string }) => error);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(mockFrom).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toMatchObject({ code: 'FX_UNAVAILABLE' });
+    resolve(970);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+  it('metadata and active toggles require no FX', async () => {
+    await adminService.updateServiceTypeConfig('stc', { name_es: 'Nombre', is_active: false });
+    await adminService.updatePricingRule('rule', { time_window_start: '06:00', is_active: true });
+    expect(exchangeRateService.getFreshUsdCupRate).not.toHaveBeenCalled();
+    expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+  });
 });

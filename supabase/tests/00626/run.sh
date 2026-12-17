@@ -19,11 +19,18 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB=pr626
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 RITA=00000000-0000-4000-8000-0000000000a1    # rider of R (and of Q, still searching)
 SOFIA=00000000-0000-4000-8000-0000000000a2   # rider of S
@@ -49,18 +56,18 @@ join(){ local who
     INSERT INTO realtime.messages (topic, extension, private) VALUES ('%s', '%s', true);
     %s SELECT count(*) FROM realtime.messages WHERE extension = '%s'; ROLLBACK;" "$2" "$2" "${3:-broadcast}" "$who" "${3:-broadcast}"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 fresh $DB
-r=$(run $DB "SELECT count(*) FROM pg_policy WHERE polrelid = 'realtime.messages'::regclass")
-[ "$r" = 4 ] || { echo "scaffold failed ($r policies)"; exit 2; }
+r=$(run $DB "SELECT count(*) FROM pg_policy WHERE polrelid = 'realtime.messages'::regclass") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+[ "$r" = 4 ] || { echo "scaffold failed ($r policies)" >&2; exit 2; }
 
 if [ "$MIG" != none ]; then
   for i in 1 2; do
-    r=$(apply_err $DB "$MIG"); [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
+    r=$(apply_err $DB "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
   done
   echo "migration applied twice"
 fi
@@ -116,7 +123,7 @@ variant('write_for_anon', s, ("  FOR INSERT TO authenticated\n", "  FOR INSERT T
 variant('wrong_offset_no_assert', no_assert, ("substring(realtime.topic() FROM 8)", "substring(realtime.topic() FROM 9)"),
         ("substring(realtime.topic() FROM 8)", "substring(realtime.topic() FROM 9)"))
 PYEOF
-  refuses(){ local r; fresh ${DB}g; [ -n "${4:-}" ] && run ${DB}g "$4" >/dev/null; r=$(apply_err ${DB}g "$2")
+  refuses(){ local r; fresh ${DB}g; [ -n "${4:-}" ] && run ${DB}g "$4" >/dev/null || { check_psql_status "$?" "query" || exit 2; }; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     echo "$r" | grep -q "$3" && ok "$1" || ko "$1" "$r"; }
   refuses "N1 the migration refuses to finish with a wrong read policy" "$T/wrong_offset_read.sql" \
     "ride_typing_realtime_read is missing or not the 00626 policy"
@@ -124,9 +131,9 @@ PYEOF
     "ride_typing_realtime_write is missing or not the 00626 policy"
   refuses "N3 the migration refuses to finish when RLS is off" "$MIG" "RLS is off on realtime.messages" \
     "ALTER TABLE realtime.messages DISABLE ROW LEVEL SECURITY"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/wrong_offset_no_assert.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/wrong_offset_no_assert.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   if [ "$r" = applied ]; then
-    r=$(run ${DB}g "$(as $RITA "typing:$R" "$(send)")")
+    r=$(run ${DB}g "$(as $RITA "typing:$R" "$(send)")") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     echo "$r" | grep -q "ok" && ko "N4 a wrong offset fails W1 (so W1 tests it)" "got [$r]" \
       || ok "N4 a wrong offset fails W1 (so W1 tests it)"
   else ko "N4" "apply: $r"; fi

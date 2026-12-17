@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { rideService, getSupabaseClient, notificationService, rideReceiptErrorReason, deliveryService, disputeService, lostItemService, locationService, useFeatureFlag } from '@tricigo/api';
 import type { RideReceiptErrorReason } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate, DEFAULT_EXCHANGE_RATE, generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
+import { isUsableUsdCupRate, cancellationReasonText, formatTRC, formatTRCasUSD, formatCUP, getRelativeDay, formatTime, formatDate,  generateReceiptHTML, rideCharge, riderChargedTotalTrc, buildRideDetailRoute, settledSplitFare, riderExpectedFareTrc, riderExpectedFareCup, splitAmountTrc, type DetailPoint, rideDriverMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideDispute, LostItem } from '@tricigo/types';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 import { SplitChargeRows } from '@/components/SplitChargeRows';
@@ -675,7 +675,7 @@ export default function RideDetailPage() {
                         <p style={{ margin: '0.15rem 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
                           {splitFare
                             ? <>{t('ride.split_ride_total')} {formatCUP(totalCup)}</>
-                            : <>{totalTrc != null ? <>{formatTRC(totalTrc)} · </> : null}~{formatTRCasUSD(totalCup, ride.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE)}</>}
+                            : <>{totalTrc != null ? formatTRC(totalTrc) : null}{isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <>{totalTrc != null ? ' · ' : ''}~{formatTRCasUSD(totalCup, ride.exchange_rate_usd_cup)}</>}</>}
                         </p>
                       </div>
                     </div>
@@ -684,7 +684,7 @@ export default function RideDetailPage() {
                 })()}
 
                 {/* Exchange rate */}
-                {ride.exchange_rate_usd_cup && (
+                {isUsableUsdCupRate(ride.exchange_rate_usd_cup) && (
                   <p style={{ margin: '0.5rem 0 0', fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>
                     {t('web:ride_detail.rate_at_time', { defaultValue: 'Tasa al momento: 1 USD = {{rate}} CUP', rate: ride.exchange_rate_usd_cup })}
                   </p>

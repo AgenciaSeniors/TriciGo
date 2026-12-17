@@ -24,20 +24,24 @@ PSQL="${PSQL:-psql -h 127.0.0.1 -p ${PGPORT:-5433} -U pgtest}"
 DB=pr683
 AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = '';"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ echo "$2" | $PSQL -d "$1" -qAt -v ON_ERROR_STOP=1 -f - 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-has(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3] in [$r]"; fi; }
+run(){ local out rc=0; out=$(echo "$2" | $PSQL -d "$1" -qAt -v ON_ERROR_STOP=1 -f - 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[1]}" ) || rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out"; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+has(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3] in [$r]"; fi; }
 apply(){ local out; if out=$({ echo "$AS_OWNER"; cat "$2"; } | $PSQL -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -f - 2>&1); then echo applied;
-         else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
-dropdb(){ echo "DROP DATABASE IF EXISTS $1;" | $PSQL -d postgres -q -f - >/dev/null 2>&1; }
+         else check_rc "$?" "apply_err"; echo "$out" | tr -d '\r' | grep -m1 ERROR || true; fi; }
+dropdb(){ echo "DROP DATABASE IF EXISTS $1;" | $PSQL -d postgres -q -f - >/dev/null 2>&1 || { echo "cannot reset $1" >&2; exit 2; }; }
 mkdb(){
   dropdb "$1"
-  echo "CREATE DATABASE $1;" | $PSQL -d postgres -q -f - >/dev/null 2>&1 || { echo "cannot create $1"; exit 1; }
+  echo "CREATE DATABASE $1;" | $PSQL -d postgres -q -f - >/dev/null 2>&1 || { echo "cannot create $1" >&2; exit 2; }
   if ! cat "$DIR/scaffold.sql" "$DIR/tables.sql" "$DIR/live-bodies.sql" \
        | $PSQL -d "$1" -q -v ON_ERROR_STOP=1 -1 -f - >/dev/null 2>&1; then
-    echo "scaffold failed for $1"; exit 1
+    echo "scaffold failed for $1" >&2; exit 2
   fi
 }
 
@@ -125,7 +129,7 @@ CRON_CASE="$(tx "INSERT INTO public.platform_config (key, value)
     FROM public.ride_assist;")"
 
 mkdb $DB
-run $DB "$SEED" >/dev/null
+run $DB "$SEED" >/dev/null || exit 2
 val "F0 the scaffold has prod's bodies (the helpers, the twelve 00683 patches, the banner's v1, the wait-alert cron)" "$HELPERS" "$PROD_HELPERS"
 # The stubs (what the live bodies call and 00683 does not touch: end of tables.sql, and the two of
 # scaffold.sql) keep prod's argument and result types, captured on 2026-11-14 (unchanged after
@@ -142,13 +146,13 @@ STUB_SIGS="SELECT string_agg(p.proname || '(' || oidvectortypes(p.proargtypes) |
   'complete_ride_and_pay', 'cron_http_post', 'get_service_role_key')"
 PROD_STUB_SIGS="_active_ride_charge_preview(rides, timestamp with time zone)=jsonb,_apply_ride_service_change(uuid, text, integer)=void,_driver_can_serve_ride(uuid, text, boolean)=boolean,_reopen_ride_offers(uuid, uuid)=integer,_ride_gps_departure_at(uuid, timestamp with time zone)=timestamp with time zone,_ride_service_change_error(rides, text, integer)=text,_support_ride_push(text, uuid, uuid, text, text, text, jsonb)=void,_users_blocked(uuid, uuid)=boolean,_wait_charge_for(text, timestamp with time zone, timestamp with time zone)=record,complete_ride_and_pay(uuid, uuid, integer, integer)=jsonb,cron_http_post(text, text, jsonb, jsonb, integer)=bigint,dispatch_ride(uuid, integer)=jsonb,driver_can_afford_commission(uuid, integer)=jsonb,get_service_role_key()=text"
 val "F0b the stubs keep prod's signatures (re-captured after Moto Deportiva)" "$STUB_SIGS" "$PROD_STUB_SIGS"
-OTHERS_BEFORE=$(run $DB "$OTHERS")
-CRON_BEFORE=$(run $DB "$CRON_CASE")
+OTHERS_BEFORE=$(run $DB "$OTHERS") || exit 2
+CRON_BEFORE=$(run $DB "$CRON_CASE") || exit 2
 
 if [ "$MIG" != none ]; then
-  r=$(apply $DB "$FILE"); [ "$r" = applied ] && ok "M1 00683 applies (1st)" || ko "M1 00683 applies (1st)" "$r"
-  run $DB "UPDATE public.platform_config SET value = '90'::jsonb WHERE key = 'support_handoff_after_s';" >/dev/null
-  r=$(apply $DB "$FILE"); [ "$r" = applied ] && ok "M2 00683 applies again" || ko "M2 00683 applies again" "$r"
+  r=$(apply $DB "$FILE") || exit 2; [ "$r" = applied ] && ok "M1 00683 applies (1st)" || ko "M1 00683 applies (1st)" "$r"
+  run $DB "UPDATE public.platform_config SET value = '90'::jsonb WHERE key = 'support_handoff_after_s';" >/dev/null || exit 2
+  r=$(apply $DB "$FILE") || exit 2; [ "$r" = applied ] && ok "M2 00683 applies again" || ko "M2 00683 applies again" "$r"
   val "M3 a setting changed in between survives the second apply" \
       "SELECT value FROM public.platform_config WHERE key = 'support_handoff_after_s';
        UPDATE public.platform_config SET value = '60'::jsonb WHERE key = 'support_handoff_after_s';" "90"
@@ -881,14 +885,26 @@ val "C6 both assist contexts carry owner: {id, name, on_shift, assigned_at, open
 CDB=${DB}conc
 conc_db(){ # conc_db SQL: a fresh database with the migration and SQL committed
   mkdb $CDB
-  run $CDB "$SEED" >/dev/null
-  [ "$MIG" != none ] && apply $CDB "$FILE" >/dev/null
+  run $CDB "$SEED" >/dev/null || exit 2
+  if [ "$MIG" != none ]; then apply $CDB "$FILE" >/dev/null || exit 2; fi
   run $CDB "CREATE TABLE public.test_picks (who text PRIMARY KEY, picked uuid);
-    CREATE SEQUENCE public.test_picked; CREATE SEQUENCE public.test_started; CREATE SEQUENCE public.test_go; $1" >/dev/null
+    CREATE SEQUENCE public.test_picked; CREATE SEQUENCE public.test_started; CREATE SEQUENCE public.test_go; $1" >/dev/null || exit 2
 }
 await(){ # await SQL: poll until it returns t (gives up after 100 tries)
-  local i=0
-  until [ "$(run $CDB "$1")" = t ]; do i=$((i+1)); [ $i -ge 100 ] && return 1; sleep 0.1; done
+  local i=0 result
+  while true; do
+    result=$(run $CDB "$1") || exit 2
+    [ "$result" = t ] && return 0
+    i=$((i+1)); [ $i -ge 100 ] && return 1; sleep 0.1
+  done
+}
+CHECK_PIDS=()
+wait_checks(){ local pid rc
+  for pid in "${CHECK_PIDS[@]}"; do
+    rc=0; wait "$pid" || rc=$?
+    check_rc "$rc" "concurrent session"
+  done
+  CHECK_PIDS=()
 }
 waiting(){ echo "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = '$1' AND wait_event_type = 'Lock')"; }
 signal(){ echo "DO \$\$ BEGIN PERFORM setval('public.$1', 1); END \$\$;"; }
@@ -902,20 +918,22 @@ PICKS="SELECT string_agg(t.who || ':' || coalesce(u.full_name, 'none'), ',' ORDE
 O1=$(mktemp); O2=$(mktemp); O3=$(mktemp); O4=$(mktemp)
 outs(){ cat "$O1" "$O2" "$O3" "$O4" | paste -sd' ' -; }
 conc_db "$ON_BOTH"
-if [ "$(run $CDB "SELECT to_regprocedure('public._support_pick_owner(uuid,uuid[])') IS NOT NULL")" != t ]; then
+probe=$(run $CDB "SELECT to_regprocedure('public._support_pick_owner(uuid,uuid[])') IS NOT NULL") || exit 2
+if [ "$probe" != t ]; then
   ko "A17 two picks at once go to two operators" "no _support_pick_owner"
   ko "A18 an operator turning on while picks wait: no deadlock" "no _support_pick_owner"
 else
   # A17: both on shift, nobody assigned yet. The second pick starts while the first holds its
   # transaction, waits for it, and must get the other operator.
   : > "$O1"; : > "$O2"; : > "$O3"; : > "$O4"
-  run $CDB "$FIRST" > "$O1" &
+  run $CDB "$FIRST" > "$O1" & CHECK_PIDS+=("$!")
   await "SELECT is_called FROM public.test_picked"
-  run $CDB "$(later_pick p2 2 $R2)" > "$O2" &
+  run $CDB "$(later_pick p2 2 $R2)" > "$O2" & CHECK_PIDS+=("$!")
   await "$(waiting p2)"; w2=$?
-  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null
-  wait
-  r="$(run $CDB "$PICKS")|p2 waited:$([ $w2 -eq 0 ] && echo yes || echo no)|errors:$(outs | grep -o ERROR | wc -l | tr -d ' ')"
+  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null || exit 2
+  wait_checks
+  picks=$(run $CDB "$PICKS") || exit 2
+  r="$picks|p2 waited:$([ $w2 -eq 0 ] && echo yes || echo no)|errors:$(outs | grep -o ERROR | wc -l | tr -d ' ')"
   [ "$r" = "1:Lete,2:Melanye|p2 waited:yes|errors:0" ] && ok "A17 two picks at once go to two operators (the second waited for the first)" \
     || ko "A17 two picks at once go to two operators (the second waited for the first)" "expected [1:Lete,2:Melanye|p2 waited:yes|errors:0], got [$r] $(outs)"
 
@@ -926,19 +944,20 @@ else
       ('$OP1', '+5355123456', false), ('$OP2', '+5355123457', true);
     INSERT INTO public.ride_assist (ride_id, owner_id) VALUES ('$R4', '$OP2');"
   : > "$O1"; : > "$O2"; : > "$O3"; : > "$O4"
-  run $CDB "$FIRST" > "$O1" &
+  run $CDB "$FIRST" > "$O1" & CHECK_PIDS+=("$!")
   await "SELECT is_called FROM public.test_picked"
-  run $CDB "$(later_pick p2 2 $R2)" > "$O2" &
+  run $CDB "$(later_pick p2 2 $R2)" > "$O2" & CHECK_PIDS+=("$!")
   await "$(waiting p2)"; w2=$?
   run $CDB "SET application_name = 'on'; $(signal test_started)
-    BEGIN; $(as_user $OP1) SELECT public.ops_set_support_shift(true) ->> 'on_shift'; COMMIT;" > "$O3" &
+    BEGIN; $(as_user $OP1) SELECT public.ops_set_support_shift(true) ->> 'on_shift'; COMMIT;" > "$O3" & CHECK_PIDS+=("$!")
   await "SELECT (SELECT is_called FROM public.test_started) AND NOT EXISTS (SELECT 1 FROM pg_stat_activity
            WHERE application_name = 'on' AND wait_event_type IS DISTINCT FROM 'Lock')"; w3=$?
-  run $CDB "$(later_pick p3 3 $R3)" > "$O4" &
+  run $CDB "$(later_pick p3 3 $R3)" > "$O4" & CHECK_PIDS+=("$!")
   await "$(waiting p3)"; w4=$?
-  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null
-  wait
-  r="$(run $CDB "$PICKS")|on:$(cat "$O3")|ordered:$w2$w3$w4|errors:$(outs | grep -o ERROR | wc -l | tr -d ' ')"
+  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null || exit 2
+  wait_checks
+  picks=$(run $CDB "$PICKS") || exit 2
+  r="$picks|on:$(cat "$O3")|ordered:$w2$w3$w4|errors:$(outs | grep -o ERROR | wc -l | tr -d ' ')"
   [ "$r" = "1:Melanye,2:Melanye,3:Lete|on:true|ordered:000|errors:0" ] \
     && ok "A18 an operator turning on while picks wait: every call finishes, no deadlock; the next pick gets her" \
     || ko "A18 an operator turning on while picks wait: every call finishes, no deadlock; the next pick gets her" \
@@ -951,7 +970,8 @@ fi
 # R3 stays OP2's. Once the rows are free, the next tick takes R3 (nobody else on: all missed).
 B14="B14 a ride whose ride_assist row another session holds is skipped by the handover and the tick, not waited for"
 conc_db "$ON_BOTH $(owned $R1 $OP1 10) $(owned $R2 $OP1 10) $(owned $R3 $OP2 61)"
-if [ "$(run $CDB "SELECT to_regprocedure('public.support_handoff_tick()') IS NOT NULL")" != t ]; then
+probe=$(run $CDB "SELECT to_regprocedure('public.support_handoff_tick()') IS NOT NULL") || exit 2
+if [ "$probe" != t ]; then
   ko "$B14" "no support_handoff_tick"
   ko "B14b a help request and an operator coming on at once: no deadlock" "no support_handoff_tick"
   ko "B14c the cron's wait alerts and a help request on one of those rides at once: no deadlock" "no support_handoff_tick"
@@ -962,16 +982,16 @@ else
     SELECT 1 FROM public.ride_assist WHERE ride_id IN ('$R1', '$R3') FOR UPDATE;
     $(signal test_picked)
     DO \$\$ BEGIN FOR i IN 1..600 LOOP EXIT WHEN (SELECT is_called FROM public.test_go); PERFORM pg_sleep(0.05); END LOOP; END \$\$;
-    COMMIT;" > "$O1" &
+    COMMIT;" > "$O1" & CHECK_PIDS+=("$!")
   await "SELECT is_called FROM public.test_picked"
   off=$(run $CDB "SET lock_timeout = '3s'; BEGIN; $(as_user $OP1)
-    SELECT j ->> 'handed_over' || ',' || (j ->> 'kept') FROM (SELECT public.ops_set_support_shift(false) AS j) x; COMMIT;")
-  tick=$(run $CDB "SET lock_timeout = '3s'; SELECT public.support_handoff_tick();")
-  held=$(run $CDB "$(owner $R1) $(owner $R2) $(owner $R3)")
-  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null
-  wait
+    SELECT j ->> 'handed_over' || ',' || (j ->> 'kept') FROM (SELECT public.ops_set_support_shift(false) AS j) x; COMMIT;") || exit 2
+  tick=$(run $CDB "SET lock_timeout = '3s'; SELECT public.support_handoff_tick();") || exit 2
+  held=$(run $CDB "$(owner $R1) $(owner $R2) $(owner $R3)") || exit 2
+  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null || exit 2
+  wait_checks
   after=$(run $CDB "SET lock_timeout = '3s'; SELECT public.support_handoff_tick();
-    SELECT string_agg(label, ',' ORDER BY id) FROM public.test_pushes;")
+    SELECT string_agg(label, ',' ORDER BY id) FROM public.test_pushes;") || exit 2
   r="off:$off|tick:$tick|owners:$held|then:$after|errors:$(grep -o ERROR "$O1" | wc -l | tr -d ' ')"
   want="off:1,1|tick:0|owners:Lete;Melanye;Melanye|then:1;support-handoff,support-all-missed|errors:0"
   [ "$r" = "$want" ] && ok "$B14" || ko "$B14" "expected [$want], got [$r] $(cat "$O1")"
@@ -990,15 +1010,17 @@ else
     SELECT pg_advisory_xact_lock(6790000000001);
     $(signal test_picked)
     DO \$\$ BEGIN FOR i IN 1..600 LOOP EXIT WHEN (SELECT is_called FROM public.test_go); PERFORM pg_sleep(0.05); END LOOP; END \$\$;
-    $(as_user $OP2) SELECT public.ops_set_support_shift(true) ->> 'picked_up'; COMMIT;" > "$O1" &
+    $(as_user $OP2) SELECT public.ops_set_support_shift(true) ->> 'picked_up'; COMMIT;" > "$O1" & CHECK_PIDS+=("$!")
   await "SELECT is_called FROM public.test_picked"
   run $CDB "SET application_name = 'help'; BEGIN; $(as_user $CUS)
-    SELECT public.request_ride_help('$R1') ->> 'support_phone'; COMMIT;" > "$O2" &
+    SELECT public.request_ride_help('$R1') ->> 'support_phone'; COMMIT;" > "$O2" & CHECK_PIDS+=("$!")
   await "$(waiting help)"; wh=$?
-  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null
-  wait
+  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null || exit 2
+  wait_checks
   r="on:$(grep -v ERROR "$O1" | paste -sd' ' -)|help:$(grep -v ERROR "$O2" | paste -sd' ' -)|help waited:$([ $wh -eq 0 ] && echo yes || echo no)"
-  r="$r|owner:$(run $CDB "$(owner $R1)")|pushes:$(run $CDB "$PUSHES")|errors:$(cat "$O1" "$O2" | grep -o ERROR | wc -l | tr -d ' ')"
+  owners=$(run $CDB "$(owner $R1)") || exit 2
+  pushes=$(run $CDB "$PUSHES") || exit 2
+  r="$r|owner:$owners|pushes:$pushes|errors:$(cat "$O1" "$O2" | grep -o ERROR | wc -l | tr -d ' ')"
   want="on:0|help:+5355123457|help waited:yes|owner:Melanye|pushes:support-owner-alert:Melanye|errors:0"
   [ "$r" = "$want" ] && ok "$B14b" || ko "$B14b" "expected [$want], got [$r] $(cat "$O1" "$O2" | paste -sd' ' -)"
 
@@ -1016,17 +1038,18 @@ else
   run $CDB "SET application_name = 'lock'; BEGIN; SELECT pg_advisory_xact_lock(6790000000001);
     $(signal test_picked)
     DO \$\$ BEGIN FOR i IN 1..600 LOOP EXIT WHEN (SELECT is_called FROM public.test_go); PERFORM pg_sleep(0.05); END LOOP; END \$\$;
-    COMMIT;" > "$O1" &
+    COMMIT;" > "$O1" & CHECK_PIDS+=("$!")
   await "SELECT is_called FROM public.test_picked"
-  run $CDB "SET application_name = 'cron'; SELECT public.notify_support_waiting_rides();" > "$O2" &
+  run $CDB "SET application_name = 'cron'; SELECT public.notify_support_waiting_rides();" > "$O2" & CHECK_PIDS+=("$!")
   await "$(waiting cron)"; wcron=$?
   run $CDB "SET application_name = 'help'; BEGIN; $(as_user $CUS)
-    SELECT public.request_ride_help('$R2') ->> 'support_phone'; COMMIT;" > "$O3" &
+    SELECT public.request_ride_help('$R2') ->> 'support_phone'; COMMIT;" > "$O3" & CHECK_PIDS+=("$!")
   await "$(waiting help)"; whelp=$?
-  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null
-  wait
+  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null || exit 2
+  wait_checks
   r="cron:$(grep -v -e ERROR -e WARNING "$O2" | paste -sd' ' -)|help:$(grep -v -e ERROR -e WARNING "$O3" | paste -sd' ' -)"
-  r="$r|waited:$wcron$whelp|titles:$(run $CDB "$TITLES")|errors:$(cat "$O1" "$O2" "$O3" | grep -c -e ERROR -e 40P01)"
+  titles=$(run $CDB "$TITLES") || exit 2
+  r="$r|waited:$wcron$whelp|titles:$titles|errors:$(cat "$O1" "$O2" "$O3" | grep -c -e ERROR -e 40P01)"
   want="cron:2|help:+5355123456|waited:00|titles:Te toca · $TITLE_WAIT,Te toca · $TITLE_WAIT,Te toca · $TITLE_HELP|errors:0"
   [ "$r" = "$want" ] && ok "$B14c" || ko "$B14c" "expected [$want], got [$r] $(cat "$O1" "$O2" "$O3" | paste -sd' ' -)"
 
@@ -1044,15 +1067,18 @@ else
     $(signal test_picked)
     DO \$\$ BEGIN FOR i IN 1..600 LOOP EXIT WHEN (SELECT is_called FROM public.test_go); PERFORM pg_sleep(0.05); END LOOP; END \$\$;
     $(as_user $OP1) SELECT j ->> 'handed_over' || ',' || (j ->> 'kept') FROM (SELECT public.ops_set_support_shift(false) AS j) x;
-    COMMIT;" > "$O1" &
+    COMMIT;" > "$O1" & CHECK_PIDS+=("$!")
   await "SELECT is_called FROM public.test_picked"
-  run $CDB "SET application_name = 'tick'; SELECT public.support_handoff_tick();" > "$O2" &
+  run $CDB "SET application_name = 'tick'; SELECT public.support_handoff_tick();" > "$O2" & CHECK_PIDS+=("$!")
   await "$(waiting tick)"; wtick=$?
-  run $CDB "UPDATE public.rides SET status = 'accepted', driver_id = '$DP', accepted_at = now() WHERE id = '$R2';" >/dev/null
-  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null
-  wait
+  run $CDB "UPDATE public.rides SET status = 'accepted', driver_id = '$DP', accepted_at = now() WHERE id = '$R2';" >/dev/null || exit 2
+  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null || exit 2
+  wait_checks
   r="off:$(grep -v -e ERROR -e WARNING "$O1" | paste -sd' ' -)|tick:$(grep -v -e ERROR -e WARNING "$O2" | paste -sd' ' -)|waited:$wtick"
-  r="$r|owners:$(run $CDB "$(owner $R1) $(owner $R2)")|missed:$(run $CDB "$MISSED")|pushes:$(run $CDB "$PUSHES")"
+  owners=$(run $CDB "$(owner $R1) $(owner $R2)") || exit 2
+  missed=$(run $CDB "$MISSED") || exit 2
+  pushes=$(run $CDB "$PUSHES") || exit 2
+  r="$r|owners:$owners|missed:$missed|pushes:$pushes"
   r="$r|errors:$(cat "$O1" "$O2" | grep -c ERROR)"
   want="off:0,1|tick:0|waited:0|owners:Lete;Melanye|missed:Lete=0,Melanye=0|pushes:none|errors:0"
   [ "$r" = "$want" ] && ok "$B23" || ko "$B23" "expected [$want], got [$r] $(cat "$O1" "$O2" | paste -sd' ' -)"
@@ -1063,25 +1089,28 @@ fi
 # waiting for it, and both finish once it is let go.
 C8="C8 opening and taking write support_staff only under the support lock: each waits for it, then finishes"
 conc_db "$ON_BOTH $(owned $R1 $OP1 30) $(owned $R2 $OP1 30) UPDATE public.support_staff SET missed_in_a_row = 1;"
-if [ "$(run $CDB "SELECT to_regprocedure('public.ops_take_ride_assist(uuid,uuid)') IS NOT NULL")" != t ]; then
+probe=$(run $CDB "SELECT to_regprocedure('public.ops_take_ride_assist(uuid,uuid)') IS NOT NULL") || exit 2
+if [ "$probe" != t ]; then
   ko "$C8" "no ops_take_ride_assist"
 else
   : > "$O1"; : > "$O2"; : > "$O3"
   run $CDB "SET application_name = 'lock'; BEGIN; SELECT pg_advisory_xact_lock(6790000000001);
     $(signal test_picked)
     DO \$\$ BEGIN FOR i IN 1..600 LOOP EXIT WHEN (SELECT is_called FROM public.test_go); PERFORM pg_sleep(0.05); END LOOP; END \$\$;
-    COMMIT;" > "$O1" &
+    COMMIT;" > "$O1" & CHECK_PIDS+=("$!")
   await "SELECT is_called FROM public.test_picked"
   run $CDB "SET application_name = 'open'; BEGIN; $(as_user $OP1)
-    SELECT public.ops_open_ride_assist('$R1') ->> 'is_owner'; COMMIT;" > "$O2" &
+    SELECT public.ops_open_ride_assist('$R1') ->> 'is_owner'; COMMIT;" > "$O2" & CHECK_PIDS+=("$!")
   await "$(waiting open)"; wopen=$?
   run $CDB "SET application_name = 'take'; BEGIN; $(as_user $OP2)
-    SELECT public.ops_take_ride_assist('$R2', '$OP1') ->> 'success'; COMMIT;" > "$O3" &
+    SELECT public.ops_take_ride_assist('$R2', '$OP1') ->> 'success'; COMMIT;" > "$O3" & CHECK_PIDS+=("$!")
   await "$(waiting take)"; wtake=$?
-  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null
-  wait
-  r="open:$(cat "$O2")|take:$(cat "$O3")|waited:$wopen$wtake|owners:$(run $CDB "$(owner $R1) $(owner $R2)")"
-  r="$r|missed:$(run $CDB "$MISSED")|errors:$(cat "$O1" "$O2" "$O3" | grep -c ERROR)"
+  run $CDB "SELECT setval('public.test_go', 1)" >/dev/null || exit 2
+  wait_checks
+  owners=$(run $CDB "$(owner $R1) $(owner $R2)") || exit 2
+  r="open:$(cat "$O2")|take:$(cat "$O3")|waited:$wopen$wtake|owners:$owners"
+  missed=$(run $CDB "$MISSED") || exit 2
+  r="$r|missed:$missed|errors:$(cat "$O1" "$O2" "$O3" | grep -c ERROR)"
   want="open:true|take:true|waited:00|owners:Lete;Melanye|missed:Lete=0,Melanye=0|errors:0"
   [ "$r" = "$want" ] && ok "$C8" || ko "$C8" "expected [$want], got [$r] $(cat "$O1" "$O2" "$O3" | paste -sd' ' -)"
 fi
@@ -1091,15 +1120,16 @@ dropdb $CDB
 if [ "$MIG" != none ]; then
   CRLF=$(mktemp); sed 's/$/\r/' "$FILE" > "$CRLF"
   mkdb ${DB}crlf
-  r=$(apply ${DB}crlf "$CRLF"); [ "$r" = applied ] && ok "R1 a CRLF copy applies" || ko "R1 a CRLF copy applies" "$r"
+  r=$(apply ${DB}crlf "$CRLF") || exit 2; [ "$r" = applied ] && ok "R1 a CRLF copy applies" || ko "R1 a CRLF copy applies" "$r"
+  bodies=$(run $DB "$BODIES") || exit 2
   val "R2 the CRLF copy leaves the same bodies, without carriage returns" \
       "$BODIES; SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0" \
-      "$(run $DB "$BODIES");0" ${DB}crlf
+      "$bodies;0" ${DB}crlf
   rm -f "$CRLF"
 
   neg(){ # neg NAME EXPECTED_ERROR FILE
     mkdb ${DB}neg
-    local r; r=$(apply ${DB}neg "$3")
+    local r; r=$(apply ${DB}neg "$3") || exit 2
     if echo "$r" | grep -q -- "$2"; then ok "$1"; else ko "$1" "expected [$2], got [$r]"; fi
   }
   BAD=$(mktemp)

@@ -252,6 +252,10 @@ describe('the real map', () => {
     assert.deepEqual(ids(['apps/driver/src/lib/rechargeCredit.ts']), ['money']);
   });
 
+  test('the wallet exchange-rate hook is money on its own', () => {
+    assert.deepEqual(ids(['packages/utils/src/useWalletExchangeRate.ts']), ['money']);
+  });
+
   test('wallet code is money', () => {
     assert.deepEqual(ids(['packages/api/src/services/wallet.service.ts']), ['money']);
   });

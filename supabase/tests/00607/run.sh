@@ -20,11 +20,18 @@ DB=pr607
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "$1" || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 
 SEED="$(cat "$DIR/seed.sql")"
 ALICE=a0000000-0000-4000-8000-000000000001   # rider
@@ -65,12 +72,12 @@ DISPUTE(){ echo "SELECT status || '|' || priority || '|' || coalesce(respondent_
   FROM public.ride_disputes WHERE ride_id = '$1';"; }
 
 # fresh DBNAME [SETUP] -> a new database with the scaffold and the seed, plus optional setup SQL
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$SEED ${2:-}" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$SEED ${2:-}" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold or seed failed"; exit 1; }
+fresh $DB || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND proname IN ('current_user_role', 'is_admin', 'tg_customer_profiles_protect_rating',
@@ -94,18 +101,18 @@ assert m, "00434 rating guard not found"
 open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(m.group(0) + "\n")
 PYEOF
   for v in live git; do
-    $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1
+    $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
     $BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1
     if [ "$v" = git ]; then $BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$TMP/git434.sql" >/dev/null 2>&1; fi
-    body=$($BIN/psql $CONN -d ${DB}e -qAt -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_customer_profiles_protect_rating()'::regprocedure" | tr -d '\r')
-    if out=$($BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" 2>&1); then ok "M0 on an empty database with the $v rating guard ($body) the migration applies"
+    body=$($BIN/psql $CONN -d ${DB}e -qAt -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_customer_profiles_protect_rating()'::regprocedure" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "query" || exit 2
+    check_rc=0; out=$($BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" 2>&1) || check_rc=$?; check_psql_status "$check_rc" "negative application" || exit 2; if [ "$check_rc" -eq 0 ]; then ok "M0 on an empty database with the $v rating guard ($body) the migration applies"
     else ko "M0 on an empty database with the $v rating guard ($body) the migration applies" "$(echo "$out" | tr -d '\r' | grep -m1 ERROR)"; fi
   done
   # Disputes written with the 00104 priorities are mapped, which needs the old CHECK gone first.
   fresh ${DB}m "INSERT INTO public.ride_disputes (ride_id, opened_by, reason, description, priority)
                 VALUES ('$DONE', '$ALICE', 'other', 'x', 'critical'), ('$NODRIVER', '$ALICE', 'other', 'x', 'medium');"
-  if out=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" 2>&1); then
-    r=$($BIN/psql $CONN -d ${DB}m -qAt -c "SELECT string_agg(priority, ',' ORDER BY priority) FROM public.ride_disputes" | tr -d '\r')
+  check_rc=0; out=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" 2>&1) || check_rc=$?; check_psql_status "$check_rc" "negative application" || exit 2; if [ "$check_rc" -eq 0 ]; then
+    r=$($BIN/psql $CONN -d ${DB}m -qAt -c "SELECT string_agg(priority, ',' ORDER BY priority) FROM public.ride_disputes" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "query" || exit 2
     if [ "$r" = "normal,urgent" ]; then ok "M2 disputes with the old priorities are mapped (medium -> normal, critical -> urgent)"
     else ko "M2 disputes with the old priorities are mapped (medium -> normal, critical -> urgent)" "got [$r]"; fi
   else ko "M2 disputes with the old priorities are mapped (medium -> normal, critical -> urgent)" "$(echo "$out" | tr -d '\r' | grep -m1 ERROR)"; fi
@@ -225,7 +232,7 @@ PYEOF
   expect_abort(){
     local db="${DB}n" out
     if ! fresh $db "${4:-}"; then ko "$2" "could not build the database"; return; fi
-    if out=$($BIN/psql $CONN -d $db -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$1" 2>&1); then
+    check_rc=0; out=$($BIN/psql $CONN -d $db -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$1" 2>&1) || check_rc=$?; check_psql_status "$check_rc" "negative application" || exit 2; if [ "$check_rc" -eq 0 ]; then
       ko "$2" "the migration succeeded"
     elif echo "$out" | grep -qF "$3"; then
       ok "$2"

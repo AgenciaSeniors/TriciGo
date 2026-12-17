@@ -23,19 +23,31 @@ P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Capture psql before formatting its output; SQL errors remain check results.
+check_sql(){ local name="$1" rc; shift
+  # A sentinel keeps trailing blank rows for the existing tr/paste formatting.
+  CHECK_OUT=$("$@" 2>&1; rc=$?; printf '\001'; exit "$rc"); rc=$?
+  CHECK_OUT=${CHECK_OUT%$'\001'}
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check $name (psql exited $rc)" >&2; exit 2
+  fi
+  CHECK_RC=$rc
+}
 # q SQL [PSQL] -> the rows the statements print, one per line. Blank lines are dropped (a void
 # helper prints one) and so are CRs (psql on Windows ends lines with CRLF).
-q(){ ${2:-$P} -c "$1" 2>&1 | tr -d '\r' | grep -v '^$'; }
+q(){ check_sql "q" ${2:-$P} -c "$1"; printf '%s' "$CHECK_OUT" | tr -d '\r' | grep -v '^$' || true; }
 # val NAME SQL EXPECTED -> the printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$(q "$2" | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; check_sql "$1" $P -c "$2"; r=$(printf '%s' "$CHECK_OUT" | tr -d '\r' | grep -v '^$' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+q_eq(){ check_sql "negative proof body" $2 -c "$1"; [ "$(printf '%s' "$CHECK_OUT" | tr -d '\r' | grep -v '^$')" = "$3" ]; }
+check_result(){ local name="$1"; shift; check_sql "$name" "$@"; out=$CHECK_OUT; [ "$CHECK_RC" -eq 0 ]; }
 # SQL files reach psql with their CRs stripped: a Windows checkout with core.autocrlf=true has
 # them in CRLF, and every CR would end up inside the function bodies, breaking the md5 checks and
 # the text the migration's patches look for.
 # fresh NAME -> an empty database NAME with the scaffold loaded (prints the first errors if not)
 fresh(){ local out
-  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
+  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
   out=$(tr -d '\r' < "$DIR/scaffold.sql" | $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f - 2>&1) \
-    || { printf '%s\n' "$out" | tr -d '\r' | grep -m3 -E 'ERROR|FATAL'; return 1; }; }
+    || { printf '%s\n' "$out" | tr -d '\r' | grep -m3 -E 'ERROR|FATAL' >&2; echo "scaffold failed" >&2; exit 2; }; }
 # apply FILE [DB] -> run a migration file in one transaction as role postgres (prod's owner:
 # no superuser, BYPASSRLS) with an empty search_path; prints psql's output, notices included
 apply(){ tr -d '\r' < "$1" | PGOPTIONS="-c client_min_messages=notice -c TimeZone=UTC" \
@@ -63,15 +75,15 @@ replay(){ printf "%s SELECT sum(r_emails) || '|' || count(*) FILTER (WHERE jsonb
   "$RESET" "$1" "${2:+, '$2'}"; }
 
 echo "== reset database =="
-fresh "$DB" || { echo "scaffold failed (is the cluster up on port ${PG_PORT:-5433}?)"; exit 1; }
+fresh "$DB" || { echo "scaffold failed (is the cluster up on port ${PG_PORT:-5433}?)" >&2; exit 2; }
 val "S0 the scaffold carries the live prod bodies (md5 of prosrc) of the five functions involved" "$MD5S" "$LIVE_MD5"
 
 if [ "$MIG" != "none" ]; then
-  BEFORE=$(q "$SNAP")
+  BEFORE=$(q "$SNAP") || exit 2
   TMPD="$(mktemp -d)"
   # the live 00596 bodies, to check below that the patches are the only change
   for f in cron_sql_failures_now check_cron_sql_failures; do
-    $P -c "SELECT prosrc FROM pg_proc WHERE oid = 'public.$f()'::regprocedure" | tr -d '\r' > "$TMPD/$f.before"
+    check_sql "body before migration" $P -c "SELECT prosrc FROM pg_proc WHERE oid = 'public.$f()'::regprocedure"; printf '%s' "$CHECK_OUT" | tr -d '\r' > "$TMPD/$f.before"
   done
   echo "== apply migration (1st, one transaction, as postgres, search_path = '') =="
   OUT1=$(apply "$MIG") || { echo "migration failed:"; echo "$OUT1" | grep -m3 -E 'ERROR|FATAL'; exit 1; }
@@ -85,7 +97,7 @@ if [ "$MIG" != "none" ]; then
     ok "M3 a second apply finds both patches in place and runs the self-test again"
   else ko "M3 a second apply finds both patches in place and runs the self-test again" "$(echo "$OUT2" | grep '00597:' | head -3 | paste -sd' ' -)"; fi
   for f in cron_sql_failures_now check_cron_sql_failures; do
-    $P -c "SELECT prosrc FROM pg_proc WHERE oid = 'public.$f()'::regprocedure" | tr -d '\r' > "$TMPD/$f.after"
+    check_sql "body after migration" $P -c "SELECT prosrc FROM pg_proc WHERE oid = 'public.$f()'::regprocedure"; printf '%s' "$CHECK_OUT" | tr -d '\r' > "$TMPD/$f.after"
   done
   # M4: rebuild the patched bodies from the live ones with the migration's own targets and
   # replacements (read from the file), and require the result to be exactly what the database has
@@ -220,22 +232,22 @@ PYEOF
   mdb(){ echo "$BIN/psql $CONN -d ${DB}n$1 -qAt -v ON_ERROR_STOP=1"; }
   # N1: prod's body drifted from 00596's: the patch must refuse to touch it
   if fresh "${DB}n1" \
-     && $(mdb 1) -c "DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('public.cron_sql_failures_now()'::regprocedure), '''server restarted''];', '''server restarted'', ''connection failed''];'); END \$\$;" >/dev/null 2>&1 \
-     && [ "$(q "SELECT position('connection failed' IN prosrc) > 0 FROM pg_proc WHERE oid = 'public.cron_sql_failures_now()'::regprocedure" "$(mdb 1)")" = "t" ] \
-     && out=$(apply "$MIG" "${DB}n1"); then
+     && check_result "negative setup" $(mdb 1) -c "DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('public.cron_sql_failures_now()'::regprocedure), '''server restarted''];', '''server restarted'', ''connection failed''];'); END \$\$;" \
+     && q_eq "SELECT position('connection failed' IN prosrc) > 0 FROM pg_proc WHERE oid = 'public.cron_sql_failures_now()'::regprocedure" "$(mdb 1)" "t" \
+     && check_result "negative proof" apply "$MIG" "${DB}n1"; then
     ko "N1 a body that drifted from 00596's aborts the migration instead of being patched" "applied cleanly"
   elif echo "$out" | grep -q "is not the 00596 body this patches"; then ok "N1 a body that drifted from 00596's aborts the migration instead of being patched"
   else ko "N1 a body that drifted from 00596's aborts the migration instead of being patched" "$(echo "$out" | grep -m1 ERROR)"; fi
   # N2: a patch whose emails stop reaching send-email must be caught by the self-test at apply time
   if mutate 2 "url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-email'," \
                 "url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-mail'," \
-     && fresh "${DB}n2" && out=$(apply "$MUT" "${DB}n2"); then
+     && fresh "${DB}n2" && check_result "negative proof" apply "$MUT" "${DB}n2"; then
     ko "N2 the self-test aborts a migration whose alert does not reach send-email" "the mutant applied cleanly"
   elif echo "$out" | grep -q "00597: the check queued 0 emails"; then ok "N2 the self-test aborts a migration whose alert does not reach send-email"
   else ko "N2 the self-test aborts a migration whose alert does not reach send-email" "$(echo "$out" | grep -m1 ERROR)"; fi
   # catch NAME N OLD NEW SQL CORRECT -> on the mutant, SQL must NOT print CORRECT
-  catch(){ if mutate "$2" "$3" "$4" && fresh "${DB}n$2" && apply "$MUT" "${DB}n$2" >/dev/null; then
-      local r; r=$(q "$5" "$(mdb "$2")" | paste -sd';' -)
+  catch(){ if mutate "$2" "$3" "$4" && fresh "${DB}n$2" && check_result "mutant check" apply "$MUT" "${DB}n$2"; then
+      local r; check_sql "$1" $(mdb "$2") -c "$5"; r=$(printf '%s' "$CHECK_OUT" | tr -d '\r' | grep -v '^$' | paste -sd';' -)
       if [ "$r" != "$6" ]; then ok "$1 (mutant printed [$r])"; else ko "$1" "the mutant still printed [$r]"; fi
     else ko "$1" "could not build or apply the mutant"; fi; }
   catch "N3 C1 catches a watchdog that still counts every pg_cron failure" 3 \
@@ -247,17 +259,17 @@ PYEOF
   # N5: check_cron_sql_failures() drifted: the migration aborts, and cron_sql_failures_now() is not
   # patched either (both patches are in one DO block: all or nothing)
   if fresh "${DB}n5" \
-     && $(mdb 5) -c "DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('public.check_cron_sql_failures()'::regprocedure), 'Shared ops mailer from 00577', 'Shared ops mailer (00577)'); END \$\$;" >/dev/null 2>&1 \
-     && [ "$(q "SELECT position('Shared ops mailer (00577)' IN prosrc) > 0 FROM pg_proc WHERE oid = 'public.check_cron_sql_failures()'::regprocedure" "$(mdb 5)")" = "t" ] \
-     && out=$(apply "$MIG" "${DB}n5"); then
+     && check_result "negative setup" $(mdb 5) -c "DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('public.check_cron_sql_failures()'::regprocedure), 'Shared ops mailer from 00577', 'Shared ops mailer (00577)'); END \$\$;" \
+     && q_eq "SELECT position('Shared ops mailer (00577)' IN prosrc) > 0 FROM pg_proc WHERE oid = 'public.check_cron_sql_failures()'::regprocedure" "$(mdb 5)" "t" \
+     && check_result "negative proof" apply "$MIG" "${DB}n5"; then
     ko "N5 a drifted check_cron_sql_failures() aborts the migration, and neither function is patched" "applied cleanly"
   elif echo "$out" | grep -q "check_cron_sql_failures() is not the 00596 body this patches" \
-       && [ "$(q "SELECT position('00597:' IN prosrc) FROM pg_proc WHERE oid = 'public.cron_sql_failures_now()'::regprocedure" "$(mdb 5)")" = "0" ]; then
+       && q_eq "SELECT position('00597:' IN prosrc) FROM pg_proc WHERE oid = 'public.cron_sql_failures_now()'::regprocedure" "$(mdb 5)" "0"; then
     ok "N5 a drifted check_cron_sql_failures() aborts the migration, and neither function is patched"
   else ko "N5 a drifted check_cron_sql_failures() aborts the migration, and neither function is patched" "$(echo "$out" | grep -m1 ERROR)"; fi
   # N6: the file read with CRLF against LF bodies (prod's): the abort says so instead of claiming a drift
   "$PY" -c "import sys; s = open(sys.argv[1], encoding='utf-8').read().replace('\r', ''); open(sys.argv[2], 'w', encoding='utf-8', newline='').write(s.replace('\n', '\r\n'))" "$MIG" "$TMPD/crlf.sql"
-  if fresh "${DB}n6" && out=$(raw_apply "$TMPD/crlf.sql" "${DB}n6"); then
+  if fresh "${DB}n6" && check_result "negative proof" raw_apply "$TMPD/crlf.sql" "${DB}n6"; then
     ko "N6 applying the file with CRLF line endings aborts with a message that says so" "applied cleanly"
   elif echo "$out" | grep -q "read with CRLF line endings"; then ok "N6 applying the file with CRLF line endings aborts with a message that says so"
   else ko "N6 applying the file with CRLF line endings aborts with a message that says so" "$(echo "$out" | grep -m1 ERROR)"; fi

@@ -24,7 +24,7 @@ const mockSupabase = {
 
 vi.mock('../../client', () => ({ getSupabaseClient: () => mockSupabase }));
 vi.mock('../exchange-rate.service', () => ({
-  exchangeRateService: { getUsdCupRate: vi.fn().mockResolvedValue(300) },
+  exchangeRateService: { getUsdCupRate: vi.fn().mockResolvedValue(300), getConfirmedUsdCupRate: vi.fn().mockResolvedValue(970) },
 }));
 
 import { rideService } from '../ride.service';
