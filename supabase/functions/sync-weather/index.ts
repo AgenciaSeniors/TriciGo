@@ -6,6 +6,12 @@
 // The fare estimate reads it via the get_weather_surge() RPC. Bad weather
 // (rain / storm / extreme / cold front) is the only thing that can raise fares.
 //
+// TG-168 (2026-12-17): the multipliers follow the competition (rain x1.7), and the
+// weather is read at several points of Havana, the worst one wins: one point missed
+// the rain of 16/12. Rain declared by hand in the panel lives in its own keys
+// (weather_manual_surge_until/_multiplier, 00775); get_weather_surge() combines the
+// two, and this function never writes them.
+//
 // BUG-160 + BUG-201 + BUG-199: apikey === env.SUPABASE_SERVICE_ROLE_KEY
 // (now sb_secret_*, post legacy revocation). Leaked legacy JWT
 // would not match this string-equality check.
@@ -20,46 +26,97 @@ function getCorsHeaders(req: Request) {
 }
 
 // Weather is sampled at Havana as a national proxy (per-province weather is a
-// future enhancement). Cuba's inhabited areas never reach 0 °C, so a parsed
-// temp of 0 is treated as "unknown" rather than a real cold reading.
-const HAVANA_LAT = 23.13;
-const HAVANA_LNG = -82.38;
+// future enhancement), at five points across the city: a shower often falls on one
+// side of it only. Five points every 15 minutes are 480 calls a day, far under
+// OpenWeather's free quota (60 a minute, 1,000,000 a month). Cuba's inhabited areas
+// never reach 0 °C, so a parsed temp of 0 is treated as "unknown" rather than a real
+// cold reading.
+export const HAVANA_POINTS: ReadonlyArray<{ name: string; lat: number; lng: number }> = [
+  { name: 'centro', lat: 23.137, lng: -82.359 },
+  { name: 'playa', lat: 23.112, lng: -82.43 },
+  { name: 'boyeros', lat: 22.99, lng: -82.405 },
+  { name: 'habana_del_este', lat: 23.16, lng: -82.265 },
+  { name: 'arroyo_naranjo', lat: 23.045, lng: -82.34 },
+];
 
 // Defaults (overridable via platform_config).
 const DEFAULT_COLD_THRESHOLD_C = 12; // a real "norte"/cold front for Cuba
 const DEFAULT_COLD_MULTIPLIER = 1.3;
 const SURGE_MAX = 3.0;
 
-function getWeatherMultiplier(c: number) {
-  if (c >= 200 && c <= 232) return { multiplier: 1.6, reason: 'weather_storm', condition: 'storm' };
-  if (c >= 300 && c <= 302) return { multiplier: 1.2, reason: 'weather_drizzle', condition: 'drizzle' };
-  if (c >= 310 && c <= 321) return { multiplier: 1.3, reason: 'weather_rain', condition: 'rain' };
-  if (c >= 500 && c <= 501) return { multiplier: 1.3, reason: 'weather_rain', condition: 'rain' };
-  if (c >= 502 && c <= 504) return { multiplier: 1.5, reason: 'weather_heavy_rain', condition: 'heavy_rain' };
-  if (c === 511) return { multiplier: 1.8, reason: 'weather_extreme', condition: 'extreme' };
-  if (c >= 520 && c <= 531) return { multiplier: 1.4, reason: 'weather_rain', condition: 'rain' };
-  if (c === 771 || c === 781) return { multiplier: 1.8, reason: 'weather_extreme', condition: 'extreme' };
-  return { multiplier: 1.0, reason: 'weather_clear', condition: 'clear' };
+// The owner's multipliers (TG-168, 2026-12-17): drizzle 1.3; rain and showers 1.7;
+// heavy rain 2.0; storm and extreme weather 2.2. Cold stays at its own 1.3.
+const DRIZZLE = { multiplier: 1.3, reason: 'weather_drizzle', condition: 'drizzle' };
+const RAIN = { multiplier: 1.7, reason: 'weather_rain', condition: 'rain' };
+const HEAVY_RAIN = { multiplier: 2.0, reason: 'weather_heavy_rain', condition: 'heavy_rain' };
+const STORM = { multiplier: 2.2, reason: 'weather_storm', condition: 'storm' };
+const EXTREME = { multiplier: 2.2, reason: 'weather_extreme', condition: 'extreme' };
+const CLEAR = { multiplier: 1.0, reason: 'weather_clear', condition: 'clear' };
+
+type Condition = { multiplier: number; reason: string; condition: string };
+
+function getWeatherMultiplier(c: number): Condition {
+  if (c >= 200 && c <= 232) return STORM;
+  if (c >= 300 && c <= 302) return DRIZZLE;
+  if (c >= 310 && c <= 321) return RAIN;
+  if (c >= 500 && c <= 501) return RAIN;
+  if (c >= 502 && c <= 504) return HEAVY_RAIN;
+  if (c === 511) return EXTREME;
+  if (c >= 520 && c <= 531) return RAIN;
+  if (c === 771 || c === 781) return EXTREME;
+  return CLEAR;
 }
 
-function parseConfigNumber(raw: string | undefined, fallback: number): number {
+// OpenWeather sometimes reports rain in the last hour (rain.1h, mm) under a code of
+// clouds or mist. Without a rain code, the amount decides: from 0.5 mm/h it is rain,
+// from 7.6 mm/h heavy rain (the usual meteorological cut), anything less drizzle.
+function conditionFromRainAmount(mmPerHour: number): Condition {
+  if (!(mmPerHour > 0)) return CLEAR;
+  if (mmPerHour >= 7.6) return HEAVY_RAIN;
+  if (mmPerHour >= 0.5) return RAIN;
+  return DRIZZLE;
+}
+
+interface Reading {
+  code: number;
+  description: string;
+  temp: number;
+  rain1h: number;
+  point: string;
+}
+
+function conditionOf(r: Reading): Condition {
+  const byCode = getWeatherMultiplier(r.code);
+  return byCode.multiplier > 1 ? byCode : conditionFromRainAmount(r.rain1h);
+}
+
+function parseConfigNumber(raw: unknown, fallback: number): number {
   if (raw == null) return fallback;
   const n = parseFloat(String(raw).replace(/"/g, ''));
   return Number.isFinite(n) ? n : fallback;
 }
 
-async function fetchOpenWeatherMap(apiKey: string) {
+async function fetchOpenWeatherMap(apiKey: string, point: { name: string; lat: number; lng: number }): Promise<Reading | null> {
   try {
-    const url = `https://api.openweathermap.org/data/2.5/weather?lat=${HAVANA_LAT}&lon=${HAVANA_LNG}&appid=${apiKey}&units=metric`;
+    const url = `https://api.openweathermap.org/data/2.5/weather?lat=${point.lat}&lon=${point.lng}&appid=${apiKey}&units=metric`;
     const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
     if (!res.ok) return null;
     const data = await res.json();
-    if (data.weather && data.weather.length > 0) return { code: data.weather[0].id, description: data.weather[0].description, temp: data.main?.temp ?? 0 };
+    if (data.weather && data.weather.length > 0) {
+      const rain1h = Number(data.rain?.['1h'] ?? 0);
+      return {
+        code: data.weather[0].id,
+        description: data.weather[0].description,
+        temp: data.main?.temp ?? 0,
+        rain1h: Number.isFinite(rain1h) ? rain1h : 0,
+        point: point.name,
+      };
+    }
     return null;
   } catch { return null; }
 }
 
-async function fetchWttrIn() {
+async function fetchWttrIn(): Promise<Reading | null> {
   try {
     const res = await fetch('https://wttr.in/Havana?format=j1', { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'TriciGo/1.0' } });
     if (!res.ok) return null;
@@ -67,7 +124,14 @@ async function fetchWttrIn() {
     const current = data.current_condition?.[0];
     if (!current) return null;
     const wwoCode = parseInt(current.weatherCode, 10);
-    return { code: mapWwoToOwm(wwoCode), description: current.weatherDesc?.[0]?.value ?? 'Unknown', temp: parseFloat(current.temp_C) || 0 };
+    const rain1h = parseFloat(current.precipMM);
+    return {
+      code: mapWwoToOwm(wwoCode),
+      description: current.weatherDesc?.[0]?.value ?? 'Unknown',
+      temp: parseFloat(current.temp_C) || 0,
+      rain1h: Number.isFinite(rain1h) ? rain1h : 0,
+      point: 'wttr_havana',
+    };
   } catch { return null; }
 }
 
@@ -108,32 +172,51 @@ Deno.serve(async (req) => {
 
     const { data: configs } = await supabase.from('platform_config').select('key, value')
       .in('key', ['openweather_api_key', 'weather_surge_enabled', 'weather_cold_threshold_c', 'weather_cold_multiplier']);
-    const configMap = new Map((configs ?? []).map((c: { key: string; value: string }) => [c.key, c.value]));
+    const configMap = new Map((configs ?? []).map((c: { key: string; value: unknown }) => [c.key, c.value]));
 
     // Kill switch → force flat fares (reset multiplier to 1.0) and exit.
-    const enabled = configMap.get('weather_surge_enabled');
-    if (enabled === 'false' || enabled === '"false"') {
+    // As get_weather_surge() reads it: the panel saves a string, a JSON false also counts.
+    const enabled = String(configMap.get('weather_surge_enabled') ?? '').replace(/"/g, '').toLowerCase();
+    if (enabled === 'false') {
       await writeState(1.0, { condition: 'disabled', description: 'weather surge disabled', temp: 0, code: 0, reason: 'disabled' });
       return new Response(JSON.stringify({ ok: true, skipped: true, reason: 'disabled' }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
-    let weather: { code: number; description: string; temp: number } | null = null;
-    const apiKey = (configMap.get('openweather_api_key') ?? '').replace(/"/g, '');
-    if (apiKey && apiKey !== 'YOUR_API_KEY') weather = await fetchOpenWeatherMap(apiKey);
-    if (!weather) weather = await fetchWttrIn();
-    if (!weather) return new Response(JSON.stringify({ ok: false, error: 'All weather sources failed' }), { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    let readings: Reading[] = [];
+    const apiKey = String(configMap.get('openweather_api_key') ?? '').replace(/"/g, '');
+    if (apiKey && apiKey !== 'YOUR_API_KEY') {
+      const all = await Promise.all(HAVANA_POINTS.map((p) => fetchOpenWeatherMap(apiKey, p)));
+      readings = all.filter((r): r is Reading => r !== null);
+    }
+    if (readings.length === 0) {
+      const fallback = await fetchWttrIn();
+      if (fallback) readings = [fallback];
+    }
+    if (readings.length === 0) return new Response(JSON.stringify({ ok: false, error: 'All weather sources failed' }), { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
     const coldThreshold = parseConfigNumber(configMap.get('weather_cold_threshold_c'), DEFAULT_COLD_THRESHOLD_C);
     const coldMultiplier = parseConfigNumber(configMap.get('weather_cold_multiplier'), DEFAULT_COLD_MULTIPLIER);
 
-    const cond = getWeatherMultiplier(weather.code);
+    // The worst point decides; on a tie, the first one in HAVANA_POINTS.
+    let weather = readings[0];
+    let cond = conditionOf(weather);
+    for (const r of readings.slice(1)) {
+      const c = conditionOf(r);
+      if (c.multiplier > cond.multiplier) {
+        weather = r;
+        cond = c;
+      }
+    }
     let multiplier = cond.multiplier;
     let reason = cond.reason;
     let condition = cond.condition;
 
-    // Cold front ("mucho frío"): low temperature raises surge on its own. temp
-    // of 0 means the source failed to parse it, so it is ignored (never cold).
-    const isCold = weather.temp > 0 && weather.temp <= coldThreshold;
+    // Cold front ("mucho frío"): low temperature raises surge on its own, at the
+    // coldest point. A temp of 0 means the source failed to parse it, so it is
+    // ignored (never cold).
+    const temps = readings.map((r) => r.temp).filter((t) => t > 0);
+    const coldest = temps.length > 0 ? Math.min(...temps) : 0;
+    const isCold = coldest > 0 && coldest <= coldThreshold;
     if (isCold && coldMultiplier > multiplier) {
       multiplier = coldMultiplier;
       reason = 'weather_cold';
@@ -143,9 +226,11 @@ Deno.serve(async (req) => {
     multiplier = Math.min(Math.max(multiplier, 1.0), SURGE_MAX);
     multiplier = Math.round(multiplier * 100) / 100;
 
-    await writeState(multiplier, { condition, description: weather.description, temp: weather.temp, code: weather.code, reason });
+    const temp = isCold ? coldest : weather.temp;
+    const points = { point: weather.point, points_ok: readings.length, points_total: HAVANA_POINTS.length };
+    await writeState(multiplier, { condition, description: weather.description, temp, code: weather.code, reason, ...points });
 
-    return new Response(JSON.stringify({ ok: true, weather: { code: weather.code, description: weather.description, temp: weather.temp, condition, multiplier } }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, weather: { code: weather.code, description: weather.description, temp, condition, multiplier, ...points } }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   } catch (err) {
     return new Response(JSON.stringify({ ok: false, error: String(err) }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }

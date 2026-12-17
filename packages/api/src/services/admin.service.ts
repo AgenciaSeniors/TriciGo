@@ -1072,27 +1072,38 @@ export const adminService = {
     multiplier: number;
     lastCheck: string | null;
     surgeActive: boolean;
+    /** When the rain declared by hand ends (00775); null when it is off or already over. */
+    manualUntil: string | null;
+    /** What the rain declared by hand charges (weather_manual_surge_multiplier, 1.7 by default). */
+    manualMultiplier: number;
   }> {
     const supabase = getSupabaseClient();
 
     // Weather surge is global now: the current multiplier + the last check
-    // both live in platform_config (written by the sync-weather EF).
+    // both live in platform_config (written by the sync-weather EF). The rain
+    // declared by hand has its own two keys (00775, set_manual_rain_surge).
     const { data: rows } = await supabase
       .from('platform_config')
       .select('key, value')
-      .in('key', ['weather_last_check', 'weather_surge_multiplier']);
+      .in('key', ['weather_last_check', 'weather_surge_multiplier', 'weather_manual_surge_until', 'weather_manual_surge_multiplier']);
     const map = new Map((rows ?? []).map((r: { key: string; value: unknown }) => [r.key, r.value]));
 
-    const rawMult = map.get('weather_surge_multiplier');
-    const parsedMult = typeof rawMult === 'number'
-      ? rawMult
-      : parseFloat(String(rawMult ?? '').replace(/"/g, ''));
-    const multiplier = Number.isFinite(parsedMult) && parsedMult > 0 ? parsedMult : 1.0;
+    const readNumber = (raw: unknown, fallback: number) => {
+      const parsed = typeof raw === 'number' ? raw : parseFloat(String(raw ?? '').replace(/"/g, ''));
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+    };
+    const multiplier = readNumber(map.get('weather_surge_multiplier'), 1.0);
     const surgeActive = multiplier > 1.0;
+    const manualMultiplier = readNumber(map.get('weather_manual_surge_multiplier'), 1.7);
+    const rawUntil = map.get('weather_manual_surge_until');
+    // Postgres writes microseconds; JavaScript dates are only sure to parse milliseconds.
+    const untilMs = typeof rawUntil === 'string' ? Date.parse(rawUntil.replace(/(\.\d{3})\d+/, '$1')) : NaN;
+    const manualUntil = Number.isFinite(untilMs) && untilMs > Date.now() ? new Date(untilMs).toISOString() : null;
+    const manual = { manualUntil, manualMultiplier };
 
     const rawCheck = map.get('weather_last_check');
     if (rawCheck == null || rawCheck === 'null') {
-      return { condition: 'unknown', description: 'No data', temp: 0, multiplier, lastCheck: null, surgeActive };
+      return { condition: 'unknown', description: 'No data', temp: 0, multiplier, lastCheck: null, surgeActive, ...manual };
     }
 
     try {
@@ -1104,10 +1115,25 @@ export const adminService = {
         multiplier,
         lastCheck: parsed.checked_at ?? null,
         surgeActive,
+        ...manual,
       };
     } catch {
-      return { condition: 'unknown', description: 'Parse error', temp: 0, multiplier, lastCheck: null, surgeActive };
+      return { condition: 'unknown', description: 'Parse error', temp: 0, multiplier, lastCheck: null, surgeActive, ...manual };
     }
+  },
+
+  /**
+   * TG-168 (00775): the panel's "Está lloviendo" button. Declares rain for `hours` (1 to 6), or
+   * turns it off with 0. The server lets only admins, super admins and operators do it, and
+   * records who did in admin_actions. Returns when it ends (null when off).
+   */
+  async setManualRainSurge(hours: number): Promise<{ until: string | null; multiplier: number }> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('set_manual_rain_surge', { p_hours: hours });
+    if (error) throw error;
+    const result = (data ?? {}) as { until?: string | null; multiplier?: number | string };
+    const multiplier = Number(result.multiplier);
+    return { until: result.until ?? null, multiplier: Number.isFinite(multiplier) ? multiplier : 1.7 };
   },
 
   // ==================== AUTO-ADMIN ====================

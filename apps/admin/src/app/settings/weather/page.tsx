@@ -8,7 +8,10 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
 import { cubaTimeZone } from '@tricigo/utils';
+import { canOpenPanelPath, menuRole } from '@tricigo/utils/adminPanelAccess';
 import { weatherLabel } from '@/lib/labels';
+import { usePanelRole } from '@/lib/panelRole';
+import { usePanelCan } from '@/lib/usePanelCan';
 
 interface WeatherStatus {
   condition: string;
@@ -17,6 +20,23 @@ interface WeatherStatus {
   multiplier: number;
   lastCheck: string | null;
   surgeActive: boolean;
+  manualUntil: string | null;
+  manualMultiplier: number;
+}
+
+/** How long the "Está lloviendo" button declares rain (TG-168: it turns itself off after 2 h). */
+const MANUAL_RAIN_HOURS = 2;
+
+/** The hour in Cuba, as people there read it ("4:30 p.m."). */
+function cubaClock(at: string | Date): string {
+  return new Date(at).toLocaleTimeString('es-CU', { timeZone: cubaTimeZone(at), hour: 'numeric', minute: '2-digit' });
+}
+
+/** What new rides pay now, as get_weather_surge() computes it (00775): the higher of the two, 1 to 3. */
+function effectiveMultiplier(enabled: boolean, w: WeatherStatus | null): number {
+  if (!enabled || !w) return 1;
+  const manual = w.manualUntil ? w.manualMultiplier : 1;
+  return Math.min(Math.max(w.multiplier ?? 1, manual, 1), 3);
 }
 
 const CONDITION_EMOJI: Record<string, string> = {
@@ -35,6 +55,12 @@ export default function WeatherPage() {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
   const { isSuperAdmin } = useIsSuperAdmin();
+  const { role } = usePanelRole();
+  const { can } = usePanelCan();
+  const canDeclareRain = can('weather.rain');
+  // The operator opens this page from the menu, not from the settings it cannot open.
+  const canOpenSettings = canOpenPanelPath(menuRole(role), '/settings');
+  const canOpenPlatformConfig = canOpenPanelPath(menuRole(role), '/settings/platform-config');
   const [weather, setWeather] = useState<WeatherStatus | null>(null);
   const [enabled, setEnabled] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
@@ -42,6 +68,9 @@ export default function WeatherPage() {
   // The value the dialog offers to set, fixed when it opens: the page refreshes itself every 30 s.
   const [pendingEnabled, setPendingEnabled] = useState<boolean | null>(null);
   const closeConfirm = useCallback(() => setPendingEnabled(null), []);
+  // The manual rain the dialog offers: on for MANUAL_RAIN_HOURS, or off. Fixed when it opens.
+  const [pendingRain, setPendingRain] = useState<'on' | 'off' | null>(null);
+  const closeRain = useCallback(() => setPendingRain(null), []);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
@@ -83,14 +112,33 @@ export default function WeatherPage() {
     }
   }
 
+  async function applyRain(next: 'on' | 'off') {
+    setPendingRain(null);
+    setSaving(true);
+    try {
+      await adminService.setManualRainSurge(next === 'on' ? MANUAL_RAIN_HOURS : 0);
+      showToast('success', t('platform_config.saved', { defaultValue: 'Guardado' }));
+      await refresh();
+    } catch {
+      showToast('error', t('platform_config.error_saving', { defaultValue: 'Error al guardar' }));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const emoji = weather ? (CONDITION_EMOJI[weather.condition] ?? '🌤️') : '🌤️';
-  const active = (weather?.multiplier ?? 1) > 1;
+  const effective = effectiveMultiplier(enabled, weather);
+  const active = effective > 1;
+  const manualOn = Boolean(weather?.manualUntil);
+  const manualMultiplier = weather?.manualMultiplier ?? 1.7;
 
   return (
     <div>
-      <Link href="/settings" aria-label={t('settings.back_to_settings')} className="text-sm text-primary-500 hover:underline mb-4 inline-block">
-        &larr; {t('settings.back_to_settings')}
-      </Link>
+      {canOpenSettings && (
+        <Link href="/settings" aria-label={t('settings.back_to_settings')} className="text-sm text-primary-500 hover:underline mb-4 inline-block">
+          &larr; {t('settings.back_to_settings')}
+        </Link>
+      )}
 
       <div className="flex items-center justify-between mb-2">
         <h1 className="text-3xl font-bold">{t('weather.title', { defaultValue: 'Clima: tarifa por mal tiempo' })}</h1>
@@ -108,7 +156,7 @@ export default function WeatherPage() {
         </div>
       </div>
       <p className="text-sm text-ink-muted mb-6">
-        {t('weather.subtitle', { defaultValue: 'El mal tiempo (lluvia, tormenta, ciclón, frío extremo) es el único factor que sube la tarifa. Se verifica con una API del tiempo cada 15 minutos y se aplica de forma global a toda la ciudad.' })}
+        {t('weather.subtitle', { defaultValue: 'El mal tiempo (lluvia, tormenta, ciclón, frío extremo) es lo único que sube la tarifa. Se mira el tiempo en cinco puntos de La Habana cada 15 minutos y el recargo se aplica en todo el país. Si llueve y no se prendió solo, préndelo aquí abajo.' })}
       </p>
 
       {lastUpdated && (
@@ -133,13 +181,21 @@ export default function WeatherPage() {
             </div>
             <div className="text-right">
               <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-bold ${active ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'}`}>
-                {(weather.multiplier ?? 1).toFixed(2)}x
+                {effective.toFixed(2)}x
               </span>
               <p className={`text-xs mt-1 ${active ? 'text-blue-600' : 'text-green-700 dark:text-green-600'}`}>
                 {active
                   ? t('weather.surge_active', { defaultValue: 'Recargo por mal tiempo activo' })
                   : t('weather.surge_inactive', { defaultValue: 'Sin recargo (tiempo normal)' })}
               </p>
+              {enabled && manualOn && weather.manualUntil && (
+                <p className="text-xs text-blue-600 mt-1">
+                  {t('weather.manual_status', {
+                    defaultValue: 'Lluvia declarada a mano hasta las {{time}}',
+                    time: cubaClock(weather.manualUntil),
+                  })}
+                </p>
+              )}
               {weather.lastCheck && (
                 <p className="text-xs text-ink-subtle mt-1">
                   {t('weather.last_check', { defaultValue: 'Último chequeo' })}: {new Date(weather.lastCheck).toLocaleTimeString('es-CU', { timeZone: cubaTimeZone(weather.lastCheck) })}
@@ -149,6 +205,74 @@ export default function WeatherPage() {
           </div>
         </div>
       )}
+
+      {/* Rain declared by hand (TG-168, 00775) */}
+      {canDeclareRain && (
+        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4 mb-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h3 className="font-semibold text-ink">{t('weather.manual_title', { defaultValue: 'Lluvia a mano' })}</h3>
+              <p className="text-sm text-ink-subtle">
+                {!enabled
+                  ? t('weather.manual_blocked', { defaultValue: 'El recargo por mal tiempo está desactivado: mientras siga así, la lluvia a mano no sube la tarifa.' })
+                  : manualOn && weather?.manualUntil
+                    ? t('weather.manual_on', {
+                        defaultValue: 'Prendida hasta las {{time}}: los viajes nuevos cuestan ×{{mult}}. Se apaga sola.',
+                        time: cubaClock(weather.manualUntil),
+                        mult: manualMultiplier,
+                      })
+                    : t('weather.manual_off', {
+                        defaultValue: 'Si está lloviendo y el recargo no se prendió solo, préndelo: los viajes nuevos cuestan ×{{mult}} durante {{hours}} horas y después se apaga solo.',
+                        mult: manualMultiplier,
+                        hours: MANUAL_RAIN_HOURS,
+                      })}
+              </p>
+            </div>
+            <button
+              onClick={() => setPendingRain(manualOn ? 'off' : 'on')}
+              disabled={saving || !enabled}
+              className={`shrink-0 px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                manualOn ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-blue-600 text-white hover:bg-blue-700'
+              }`}
+            >
+              {manualOn
+                ? t('weather.manual_turn_off', { defaultValue: 'Apagar' })
+                : t('weather.manual_turn_on', { defaultValue: 'Está lloviendo' })}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <AdminConfirmModal
+        open={pendingRain !== null}
+        title={
+          pendingRain === 'on'
+            ? t('weather.manual_on_title', { defaultValue: 'Declarar lluvia' })
+            : t('weather.manual_off_title', { defaultValue: 'Apagar la lluvia a mano' })
+        }
+        message={
+          pendingRain === 'on'
+            ? t('weather.manual_on_confirm', {
+                defaultValue: 'Los viajes nuevos de todo el país cuestan ×{{mult}} hasta las {{time}}, y después se apaga solo. Si el clima ya marca un recargo más alto, queda el más alto. Los viajes ya pedidos conservan su precio.',
+                mult: manualMultiplier,
+                time: cubaClock(new Date(Date.now() + MANUAL_RAIN_HOURS * 3_600_000)),
+              })
+            : t('weather.manual_off_confirm', {
+                defaultValue: 'Los viajes nuevos vuelven al recargo que marque el clima. Los viajes ya pedidos conservan su precio.',
+              })
+        }
+        confirmLabel={
+          pendingRain === 'on'
+            ? t('weather.manual_turn_on', { defaultValue: 'Está lloviendo' })
+            : t('weather.manual_turn_off', { defaultValue: 'Apagar' })
+        }
+        cancelLabel={t('common.cancel')}
+        variant="warning"
+        onConfirm={async () => {
+          if (pendingRain !== null) await applyRain(pendingRain);
+        }}
+        onCancel={closeRain}
+      />
 
       {/* Enable / disable */}
       <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4 mb-4">
@@ -204,14 +328,16 @@ export default function WeatherPage() {
       />
 
       {/* Tuning note */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4">
-        <p className="text-sm text-ink-muted">
-          {t('weather.tuning_note', { defaultValue: 'Los multiplicadores por condición y el umbral de frío extremo se ajustan en Configuración de plataforma.' })}
-        </p>
-        <Link href="/settings/platform-config" className="mt-2 inline-block text-sm text-primary-500 hover:underline">
-          {t('weather.go_to_config', { defaultValue: 'Ir a Configuración de plataforma' })} &rarr;
-        </Link>
-      </div>
+      {canOpenPlatformConfig && (
+        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-4">
+          <p className="text-sm text-ink-muted">
+            {t('weather.tuning_note', { defaultValue: 'El recargo de la lluvia a mano, el umbral de frío extremo y su recargo se ajustan en Configuración de plataforma. Los recargos automáticos son fijos: llovizna ×1.3, lluvia ×1.7, lluvia fuerte ×2, tormenta ×2.2.' })}
+          </p>
+          <Link href="/settings/platform-config" className="mt-2 inline-block text-sm text-primary-500 hover:underline">
+            {t('weather.go_to_config', { defaultValue: 'Ir a Configuración de plataforma' })} &rarr;
+          </Link>
+        </div>
+      )}
     </div>
   );
 }
