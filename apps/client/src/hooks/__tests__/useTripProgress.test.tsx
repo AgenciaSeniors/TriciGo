@@ -155,7 +155,12 @@ describe('the bar on a route', () => {
     const left = polylineLengthM(detour);
     expect(latest.distanceRemainingM).toBeCloseTo(left, 0);
     expect(latest.distanceRemainingM!).toBeGreaterThan(before.distanceRemainingM!);
-    expect(latest.progressPercent).toBeCloseTo((1 - left / PLANNED_M) * 100, 0);
+    // TG-107: covered and left are longer than the planned trip, so the trip is as long as
+    // them; measured on the planned length alone the bar fell further (it fell to 0 % on a
+    // longer detour).
+    const covered = LEG1_M * 0.9;
+    expect(covered + left).toBeGreaterThan(PLANNED_M);
+    expect(latest.progressPercent).toBeCloseTo((covered / (covered + left)) * 100, 0);
     expect(latest.progressPercent).toBeLessThan(before.progressPercent);
   }, 15_000);
 
@@ -181,6 +186,176 @@ describe('the bar on a route', () => {
     const total = polylineLengthM([PICKUP, STOP, DROPOFF]);
     expect(latest.progressPercent).toBeCloseTo(Math.max(0, (1 - left / total) * 100), 0);
     expect(latest.progressPercent).toBeLessThan(80);
+  }, 15_000);
+});
+
+// TG-107: "0 %" and "4.7 km restantes" after a kilometre. A live route longer than the whole
+// planned trip (a detour, or a road the plan did not take) put the bar at 0 % until what was
+// left dropped under the plan. The trip is then as long as what was covered plus what is left.
+describe('a detour longer than the planned trip', () => {
+  it('keeps what was covered instead of falling to 0 %, and goes on from there', async () => {
+    const direct = [PICKUP, DROPOFF];
+    const directM = polylineLengthM(direct);
+    store.inputs = { ...store.inputs, routeCoordinates: direct, routeStops: [], totalDistanceM: directM };
+    await renderScreen(Probe);
+    const driver = along(PICKUP, DROPOFF, 0.5);
+    await set({ driverLocation: driver });
+    expect(latest.progressPercent).toBeCloseTo(50, 0);
+
+    // A closed street: the live route from the driver goes around, by the stop's block.
+    const around = [driver, STOP, DROPOFF];
+    const aroundM = polylineLengthM(around);
+    expect(aroundM).toBeGreaterThan(directM); // longer than the whole planned trip
+    await set({ routeCoordinates: around });
+    const covered = directM / 2;
+    expect(latest.distanceRemainingM).toBeCloseTo(aroundM, 0);
+    expect(latest.progressPercent).toBeCloseTo((covered / (covered + aroundM)) * 100, 0);
+    expect(latest.progressPercent).toBeGreaterThan(0);
+
+    // Half way round, it keeps going up, never back to the planned length's share.
+    const onTheWay = along(driver, STOP, 0.5);
+    await set({ driverLocation: onTheWay });
+    const leftM = polylineLengthM([onTheWay, STOP, DROPOFF]);
+    expect(latest.progressPercent).toBeCloseTo((1 - leftM / (covered + aroundM)) * 100, 0);
+
+    // Under the planned length again: still measured on the detour's length, no drop.
+    const before = latest.progressPercent;
+    const late = along(STOP, DROPOFF, 0.9);
+    await set({ driverLocation: late });
+    expect(latest.progressPercent).toBeGreaterThan(before);
+  }, 15_000);
+
+  // First review of this change: a length kept for the trip let a dropped route, or Mapbox and
+  // the line taking turns, leave meters behind, and the bar ran ahead of a driver standing still.
+  const directTrip = () => {
+    const direct = [PICKUP, DROPOFF];
+    store.inputs = { ...store.inputs, routeCoordinates: direct, routeStops: [], totalDistanceM: polylineLengthM(direct) };
+    return direct;
+  };
+
+  it('a long route dropped for the direct one leaves nothing behind (review P1, probe G)', async () => {
+    const direct = directTrip();
+    await renderScreen(Probe);
+    const driver = along(PICKUP, DROPOFF, 0.2);
+    await set({ driverLocation: driver });
+    expect(latest.progressPercent).toBeCloseTo(20, 0);
+    await set({ routeCoordinates: [driver, STOP, DROPOFF] }); // a re-route the driver does not take
+    await set({ routeCoordinates: direct });
+    expect(latest.progressPercent).toBeCloseTo(20, 0);
+  }, 15_000);
+
+  it('Mapbox and the line taking turns do not move a driver standing still (review P1, probe E)', async () => {
+    const direct = directTrip();
+    const directM = polylineLengthM(direct);
+    await renderScreen(Probe);
+    await set({ driverLocation: along(PICKUP, DROPOFF, 0.1) });
+    const still = latest.progressPercent;
+    for (const routed of [1.2 * directM, null, 1.25 * directM, null]) {
+      await set({ routedDistanceRemainingM: routed });
+      expect(latest.progressPercent).toBeLessThanOrEqual(still + 0.5);
+    }
+  }, 15_000);
+
+  it('a detour just under or just over the planned length gives about the same bar (review P2)', async () => {
+    const directM = polylineLengthM(directTrip());
+    await renderScreen(Probe);
+    await set({ driverLocation: along(PICKUP, DROPOFF, 0.8) });
+    await set({ routedDistanceRemainingM: 0.98 * directM });
+    const under = latest.progressPercent;
+    await set({ routedDistanceRemainingM: 1.02 * directM });
+    const over = latest.progressPercent;
+    // Measured on the planned length alone, these were 2 % and 0 %, or 2 % and 44 %.
+    expect(under).toBeGreaterThan(40);
+    expect(Math.abs(over - under)).toBeLessThan(3);
+  }, 15_000);
+
+  it('reaching a stop keeps what was covered (review P2, probe B)', async () => {
+    const planned = [PICKUP, STOP, DROPOFF];
+    store.inputs = { ...store.inputs, routeCoordinates: planned, routeStops: [STOP], pendingStops: [STOP], totalDistanceM: polylineLengthM(planned) };
+    await renderScreen(Probe);
+    await set({ driverLocation: along(PICKUP, STOP, 0.5) });
+    await set({ driverLocation: STOP });
+    const atStop = latest.progressPercent;
+    expect(atStop).toBeGreaterThan(40);
+    // The stop is marked; the road on from it is longer than the whole planned trip.
+    const longWay = [STOP, { latitude: STOP.latitude + 0.02, longitude: STOP.longitude }, DROPOFF];
+    await set({ pendingStops: [], routeStops: [], routeCoordinates: longWay });
+    expect(latest.progressPercent).toBeGreaterThan(20);
+    expect(latest.progressPercent).toBeLessThanOrEqual(atStop);
+  }, 15_000);
+
+  // Cross-review R1-01: the route lost, what is left is a guess; covered must not lengthen it.
+  it('a route lost mid-trip: a guess is measured on the planned length, longer or shorter', async () => {
+    directTrip();
+    await renderScreen(Probe);
+    const half = along(PICKUP, DROPOFF, 0.5);
+    await set({ driverLocation: half });
+    expect(latest.progressPercent).toBeCloseTo(50, 0);
+    // No route any more; the driver is far off the way, so the guess is longer than the trip.
+    await set({ routeCoordinates: null, driverLocation: STOP });
+    expect(latest.progressPercent).toBe(0);
+    // Back on the way, still without a route: the guess on the planned length.
+    await set({ driverLocation: half });
+    const guessM = polylineLengthM([half, DROPOFF]) * 1.3;
+    expect(latest.progressPercent).toBeCloseTo((1 - guessM / polylineLengthM([PICKUP, DROPOFF])) * 100, 0);
+  }, 15_000);
+
+  // Cross-review R1-02: each Mapbox answer is its own route; a driver standing still while
+  // Mapbox says 2x, 4x and 2x the trip must not move forward.
+  it('Mapbox answers that rise and fall do not count as covered', async () => {
+    const directM = polylineLengthM(directTrip());
+    await renderScreen(Probe);
+    await set({ driverLocation: along(PICKUP, DROPOFF, 0.02) });
+    for (const factor of [2, 4, 2, 4, 2]) {
+      await set({ routedDistanceRemainingM: factor * directM });
+      expect(latest.progressPercent).toBeLessThan(5);
+    }
+  }, 15_000);
+
+  it('the GPS back and forth on the line does not add up', async () => {
+    directTrip();
+    await renderScreen(Probe);
+    await set({ driverLocation: along(PICKUP, DROPOFF, 0.3) });
+    for (let i = 0; i < 5; i++) {
+      await set({ driverLocation: along(PICKUP, DROPOFF, 0.25) });
+      await set({ driverLocation: along(PICKUP, DROPOFF, 0.3) });
+    }
+    // A detour longer than the trip now: covered is the 30 % the driver really did.
+    const driver = along(PICKUP, DROPOFF, 0.3);
+    const around = [driver, STOP, DROPOFF];
+    await set({ routeCoordinates: around });
+    const covered = polylineLengthM([PICKUP, DROPOFF]) * 0.3;
+    expect(latest.progressPercent).toBeCloseTo((covered / (covered + polylineLengthM(around))) * 100, 0);
+  }, 15_000);
+
+  it('a guess without a route never makes the trip longer', async () => {
+    const direct = [PICKUP, DROPOFF];
+    store.inputs = { ...store.inputs, routeCoordinates: null, routeStops: [], totalDistanceM: polylineLengthM(direct) };
+    await renderScreen(Probe);
+    // Far off the way, the straight line to the dropoff is longer than the trip: still 0 %.
+    await set({ driverLocation: STOP });
+    expect(latest.progressPercent).toBe(0);
+    // Half way, the bar measures the guess (the straight line as a road) on the planned length.
+    const half = along(PICKUP, DROPOFF, 0.5);
+    await set({ driverLocation: half });
+    const guessM = polylineLengthM([half, DROPOFF]) * 1.3;
+    expect(latest.progressPercent).toBeCloseTo((1 - guessM / polylineLengthM(direct)) * 100, 0);
+  }, 15_000);
+
+  it('a stop added is another trip: the planned length again', async () => {
+    const direct = [PICKUP, DROPOFF];
+    const directM = polylineLengthM(direct);
+    store.inputs = { ...store.inputs, routeCoordinates: direct, routeStops: [], totalDistanceM: directM };
+    await renderScreen(Probe);
+    const driver = along(PICKUP, DROPOFF, 0.5);
+    await set({ driverLocation: driver });
+    await set({ routeCoordinates: [driver, STOP, DROPOFF] }); // the detour: longer than the trip
+    expect(latest.progressPercent).toBeGreaterThan(0);
+
+    const withStop = polylineLengthM([PICKUP, STOP, DROPOFF]);
+    await set({ pendingStops: [STOP], routeStops: [STOP], totalDistanceM: withStop });
+    const left = polylineLengthM([driver, STOP, DROPOFF]);
+    expect(latest.progressPercent).toBeCloseTo(Math.max(0, (1 - left / withStop) * 100), 0);
   }, 15_000);
 });
 

@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Download, Route, Search } from 'lucide-react';
 import { panelReadService, type PanelRide } from '@tricigo/api';
-import { formatCUP, getErrorMessage, rideCharge } from '@tricigo/utils';
+import { formatCUP, rideCharge } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { createBrowserClient } from '@/lib/supabase-server';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
-import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { formatAdminDate } from '@/lib/formatDate';
 import { PAYMENT_LABEL, labelFor } from '@/lib/labels';
@@ -17,14 +17,12 @@ import { rideTypeLabel } from '@/lib/rideType';
 import { rideCancelSummary } from '@/lib/rideCancel';
 import { exportToCsv } from '@/lib/exportCsv';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
-import { useRequestGuard } from '@/hooks/useRequestGuard';
+import { usePanelList, PANEL_PAGE_SIZES } from '@/hooks/usePanelList';
 import { useUrlFilter } from '@/hooks/useUrlFilter';
 import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
 import { utcIsoToHavanaLocal } from '@tricigo/utils/date';
 import { canAssistRide, rideAssistHref } from '@/lib/rideAssist';
 import { usePanelRole } from '@/lib/panelRole';
-
-const PAGE_SIZE = 20;
 
 const STATUS_IDS = ['searching', 'accepted', 'in_progress', 'completed', 'canceled', 'disputed'] as const;
 type StatusFilter = 'all' | (typeof STATUS_IDS)[number];
@@ -34,7 +32,7 @@ const EMPTY_FILTERS = {
   // Shipments cannot be isolated by service_type: a delivery is stored with the
   // chosen vehicle's slug, so it is indistinguishable from a normal moto/auto
   // ride there. ride_mode is the only discriminator.
-  rideMode: '',
+  rideMode: undefined as 'cargo' | 'passenger' | undefined,
   paymentMethod: '',
   dateFrom: '',
   dateTo: '',
@@ -42,11 +40,6 @@ const EMPTY_FILTERS = {
 };
 
 type AdvancedFilters = typeof EMPTY_FILTERS;
-
-function truncate(str: string | null | undefined, len: number) {
-  if (!str) return '—';
-  return str.length > len ? str.slice(0, len) + '…' : str;
-}
 
 export default function RidesPage() {
   const { t } = useTranslation('admin');
@@ -66,21 +59,24 @@ export default function RidesPage() {
     { id: 'disputed', label: t('rides.filter_disputed', { defaultValue: 'En disputa' }), tone: 'warning' },
   ], [t]);
 
-  const [rides, setRides] = useState<PanelRide[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [filters, setFilters] = useState<AdvancedFilters>({ ...EMPTY_FILTERS });
-  const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
-  const [selectedCity, setSelectedCity] = useState('');
-  const [sort, setSort] = useState<SortState | null>({ columnId: 'created_at', direction: 'desc' });
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const { filters: query, filter, rows: rides, loading, error, refresh, sort, setSort, pagination, paginate } =
+    usePanelList({ ...EMPTY_FILTERS, status: '', cityId: '' }, panelReadService.getRidesPage, panelReadService.getRidesTotal);
+  const { status, cityId: selectedCity, ...advanced } = query;
+  const statusFilter = (status || 'all') as StatusFilter;
+  const filters = { ...advanced, search };
 
+  useEffect(() => {
+    if (search === debouncedSearch && debouncedSearch !== query.search) filter({ search: debouncedSearch });
+  }, [search, debouncedSearch, query.search, filter]);
+
+  const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
   // The home links its counts here: ?status=searching, ?day=today&status=canceled.
-  useUrlFilter('status', STATUS_IDS, setStatusFilter);
+  useUrlFilter('status', STATUS_IDS, status => filter({ status }));
   useUrlFilter('day', ['today'], () => {
     const today = utcIsoToHavanaLocal(new Date().toISOString()).slice(0, 10);
-    setFilters((prev) => ({ ...prev, dateFrom: today, dateTo: today }));
+    filter({ dateFrom: today, dateTo: today });
   });
 
   useEffect(() => {
@@ -96,76 +92,21 @@ export default function RidesPage() {
       );
   }, []);
 
-  // Debounce the free-text search so typing doesn't fire a fetch per keystroke.
-  const debouncedSearch = useDebouncedValue(filters.search, 300);
-  const beginRequest = useRequestGuard();
+  const activeFilterCount = Object.values(filters).filter(Boolean).length + (selectedCity ? 1 : 0);
 
-  const fetchRides = useCallback(async () => {
-    const isLatest = beginRequest();
-    setLoading(true);
-    setError(null);
-    try {
-      const query: Record<string, string> = {};
-      if (statusFilter !== 'all') query.status = statusFilter;
-      if (filters.serviceType) query.serviceType = filters.serviceType;
-      if (filters.rideMode) query.rideMode = filters.rideMode;
-      if (filters.paymentMethod) query.paymentMethod = filters.paymentMethod;
-      if (filters.dateFrom) query.dateFrom = filters.dateFrom;
-      if (filters.dateTo) query.dateTo = filters.dateTo;
-      if (debouncedSearch) query.search = debouncedSearch;
-      if (selectedCity) query.cityId = selectedCity;
-      const data = await panelReadService.getRides(query, page, PAGE_SIZE);
-      if (!isLatest()) return;
-      setRides(data);
-    } catch (err) {
-      if (!isLatest()) return;
-      setRides([]);
-      setError(getErrorMessage(err));
-    } finally {
-      if (isLatest()) setLoading(false);
-    }
-  }, [page, statusFilter, filters.serviceType, filters.rideMode, filters.paymentMethod, filters.dateFrom, filters.dateTo, debouncedSearch, selectedCity, beginRequest]);
+  function updateFilter(key: keyof AdvancedFilters, value: string) {
+    if (key === 'search') setSearch(value);
+    else filter({ [key]: value });
+  }
 
-  useEffect(() => {
-    void fetchRides();
-  }, [fetchRides]);
-
-  // Client-side sort of the current page only (server paginates)
-  const sortedRides = useMemo(() => {
-    if (!sort) return rides;
-    const dir = sort.direction === 'asc' ? 1 : -1;
-    const key = sort.columnId as keyof PanelRide;
-    return [...rides].sort((a, b) => {
-      const av = a[key] as unknown;
-      const bv = b[key] as unknown;
-      if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
-      return String(av ?? '').localeCompare(String(bv ?? '')) * dir;
-    });
-  }, [rides, sort]);
-
-  const activeFilterCount = useMemo(
-    () =>
-      (Object.keys(filters) as (keyof AdvancedFilters)[]).reduce(
-        (acc, k) => acc + (filters[k] ? 1 : 0),
-        0,
-      ) + (selectedCity ? 1 : 0),
-    [filters, selectedCity],
-  );
-
-  const updateFilter = useCallback(<K extends keyof AdvancedFilters>(key: K, value: AdvancedFilters[K]) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
-    setPage(0);
-  }, []);
-
-  const clearFilters = useCallback(() => {
-    setFilters({ ...EMPTY_FILTERS });
-    setSelectedCity('');
-    setPage(0);
-  }, []);
+  function clearFilters() {
+    setSearch('');
+    filter({ ...EMPTY_FILTERS, status: '', cityId: '' });
+  }
 
   const handleExportCsv = useCallback(() => {
     exportToCsv(
-      sortedRides.map((r) => ({
+      rides.map((r) => ({
         ...r,
         status: getStatusLabel('ride', r.status, t),
         service_type: rideTypeLabel(t, r.service_type, r.ride_mode),
@@ -188,17 +129,18 @@ export default function RidesPage() {
       ],
       'rides',
     );
-  }, [sortedRides, t]);
+  }, [rides, t]);
 
   const columns: DataColumn<PanelRide>[] = [
     {
       id: 'pickup_address',
       header: t('rides.col_route', { defaultValue: 'Ruta' }),
+      truncate: { maxWidth: '15rem', text: (r) => [r.pickup_address, r.dropoff_address].filter(Boolean).join(' → ') },
       cell: (r) => (
         <span className="flex min-w-0 flex-col">
-          <span className="truncate font-medium text-ink">{truncate(r.pickup_address, 34)}</span>
+          <span className="truncate font-medium text-ink">{r.pickup_address || '-'}</span>
           <span className="truncate text-[11.5px] text-ink-muted">
-            → {truncate(r.dropoff_address, 34)}
+            → {r.dropoff_address || '-'}
           </span>
         </span>
       ),
@@ -266,6 +208,7 @@ export default function RidesPage() {
       mono: true,
       width: '160px',
       sortKey: 'estimated_fare_cup',
+      sortHint: t('rides.sort_estimated_fare'),
     },
     {
       id: 'distance',
@@ -323,8 +266,7 @@ export default function RidesPage() {
           <select
             value={selectedCity}
             onChange={(e) => {
-              setSelectedCity(e.target.value);
-              setPage(0);
+              filter({ cityId: e.target.value });
             }}
             aria-label={t('rides.filter_by_city_aria', { defaultValue: 'Filtrar por ciudad' })}
             className="h-9 rounded-lg border border-line bg-surface px-3 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
@@ -339,7 +281,7 @@ export default function RidesPage() {
           <button
             type="button"
             onClick={handleExportCsv}
-            disabled={sortedRides.length === 0}
+            disabled={rides.length === 0}
             className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
@@ -349,12 +291,10 @@ export default function RidesPage() {
       </div>
 
       <FilterBar<StatusFilter>
-        sticky
         tabs={STATUS_TABS}
         activeTab={statusFilter}
         onTabChange={(id) => {
-          setStatusFilter(id);
-          setPage(0);
+          filter({ status: id === 'all' ? '' : id });
         }}
         search={{
           value: filters.search,
@@ -388,7 +328,7 @@ export default function RidesPage() {
               {t('filters.ride_mode', { defaultValue: 'Modo' })}
             </span>
             <select
-              value={filters.rideMode}
+              value={filters.rideMode ?? ''}
               onChange={(e) => updateFilter('rideMode', e.target.value)}
               className="h-9 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink focus:border-primary-500 focus:outline-none"
             >
@@ -449,14 +389,11 @@ export default function RidesPage() {
 
       <DataTable<PanelRide>
         columns={columns}
-        rows={sortedRides}
+        rows={rides}
         keyField="id"
         loading={loading}
         error={error}
-        onRetry={() => {
-          setError(null);
-          void fetchRides();
-        }}
+        onRetry={refresh}
         empty={
           activeFilterCount > 0 || statusFilter !== 'all'
             ? {
@@ -489,12 +426,9 @@ export default function RidesPage() {
         ] : undefined}
         sort={sort}
         onSortChange={setSort}
-        pagination={{
-          page,
-          pageSize: PAGE_SIZE,
-          hasMore: rides.length === PAGE_SIZE,
-        }}
-        onPaginationChange={(next) => setPage(next.page)}
+        pagination={pagination}
+        pageSizes={PANEL_PAGE_SIZES}
+        onPaginationChange={paginate}
       />
     </div>
   );

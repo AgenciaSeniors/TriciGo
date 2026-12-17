@@ -22,22 +22,26 @@ PSQL="${PSQL:-psql -h 127.0.0.1 -p ${PGPORT:-5433} -U pgtest}"
 DB=pr688
 AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = '';"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ echo "$2" | $PSQL -d "$1" -qAt -v ON_ERROR_STOP=1 -f - 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-has(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3] in [$r]"; fi; }
+run(){ local out rc=0; out=$(echo "$2" | $PSQL -d "$1" -qAt -v ON_ERROR_STOP=1 -f - 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[1]}" ) || rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out"; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+has(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3] in [$r]"; fi; }
 apply(){ local out; if out=$({ echo "$AS_OWNER"; cat "$2"; } | $PSQL -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -f - 2>&1); then echo applied;
-         else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+         else check_rc "$?" "apply_err"; echo "$out" | tr -d '\r' | grep -m1 ERROR || true; fi; }
 dropdb(){ echo "DROP DATABASE IF EXISTS $1;" | $PSQL -d postgres -q -f - >/dev/null 2>&1; }
 mkdb(){
   dropdb "$1"
-  echo "CREATE DATABASE $1;" | $PSQL -d postgres -q -f - >/dev/null 2>&1 || { echo "cannot create $1"; exit 1; }
+  echo "CREATE DATABASE $1;" | $PSQL -d postgres -q -f - >/dev/null 2>&1 || { echo "cannot create $1" >&2; exit 2; }
   if ! cat "$BASE/scaffold.sql" "$BASE/tables.sql" "$BASE/live-bodies.sql" \
        | $PSQL -d "$1" -q -v ON_ERROR_STOP=1 -1 -f - >/dev/null 2>&1; then
-    echo "scaffold failed for $1"; exit 1
+    echo "scaffold failed for $1" >&2; exit 2
   fi
-  local r; r=$(apply "$1" "$M683"); [ "$r" = applied ] || { echo "00683 failed for $1: $r"; exit 1; }
+  local r; r=$(apply "$1" "$M683") || exit 2; [ "$r" = applied ] || { echo "00683 failed for $1: $r" >&2; exit 2; }
 }
 
 CUS=a6880000-0000-4000-8000-000000000004
@@ -65,7 +69,9 @@ LIST="INSERT INTO public.platform_config (key, value)
   VALUES ('support_alert_email', '\"ops@tricigo.com, soporte@tricigo.com\"'::jsonb);"
 LABELS="SELECT coalesce(string_agg(label, ',' ORDER BY id), 'none') FROM public.test_pushes;"
 EMAILS="SELECT count(*) FROM public.test_pushes WHERE label = 'support-help-email';"
-DIGEST_MAILS="SELECT count(*) FROM public.test_pushes WHERE label = 'support-alert-email';"
+# Measure wait times from each digest's transaction, even on a slow runner.
+FRESH_RIDES="UPDATE public.rides SET created_at = now();"
+DIGEST_MAILS="SELECT count(*) FROM public.test_pushes WHERE label = 'support-alert-email'"
 STAMP="SELECT (help_email_sent_at IS NOT NULL)::text FROM public.ride_assist WHERE ride_id = '$R1';"
 FAILED="SELECT coalesce(string_agg(rpc_name || ':' || outcome, ',' ORDER BY rpc_name), 'none')
   FROM public.rpc_attempt_log WHERE rpc_name = '_support_help_email';"
@@ -80,15 +86,15 @@ BODIES="SELECT string_agg(p.proname || '=' || md5(p.prosrc), ',' ORDER BY p.pron
 NEW_MD5="_support_help_email=b4715316e8e4eb6e16d7f47cad1fc587,request_ride_help=cfebdc0a6d37520666bdc6a4c8befa94"
 
 mkdb $DB
-run $DB "$SEED" >/dev/null
+run $DB "$SEED" >/dev/null || exit 2
 val "P0 request_ride_help is prod's body (00683, md5 64b18c04...)" \
     "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.request_ride_help(uuid)'::regprocedure;" \
     "64b18c0490670a3a0163ada4acefd79d"
-OTHERS_BEFORE=$(run $DB "$OTHERS")
+OTHERS_BEFORE=$(run $DB "$OTHERS") || exit 2
 
 if [ "$FILE" != none ]; then
-  r=$(apply $DB "$FILE"); [ "$r" = applied ] && ok "M1 applied once" || ko "M1 applied once" "$r"
-  r=$(apply $DB "$FILE"); [ "$r" = applied ] && ok "M2 applied again (idempotent)" || ko "M2 applied again" "$r"
+  r=$(apply $DB "$FILE") || exit 2; [ "$r" = applied ] && ok "M1 applied once" || ko "M1 applied once" "$r"
+  r=$(apply $DB "$FILE") || exit 2; [ "$r" = applied ] && ok "M2 applied again (idempotent)" || ko "M2 applied again" "$r"
   val "M3 no other function changed (body or grants)" "$OTHERS" "$OTHERS_BEFORE"
   val "M4 the two bodies are the ones rehearsed in prod (2026-11-18)" "$BODIES" "$NEW_MD5"
 fi
@@ -105,7 +111,7 @@ val "E2 the e-mail names the ride and links its assist page" \
         FROM public.test_pushes WHERE label = 'support-help-email';")" \
     "true;ops@tricigo.com,soporte@tricigo.com;[TriciGo] Pasajero pide ayuda · Triciclo · B6880000;true"
 val "E3 the next digest does not send it again" \
-    "$(tx "$LIST $HELP SELECT public.notify_support_waiting_rides(); $DIGEST_MAILS $EMAILS")" \
+    "$(tx "$LIST $FRESH_RIDES $HELP SELECT public.notify_support_waiting_rides(); $DIGEST_MAILS; $EMAILS")" \
     "true;0;0;2"
 val "E4 a second tap sends nothing more" \
     "$(tx "$LIST $HELP $HELP $EMAILS")" \
@@ -122,11 +128,16 @@ val "F1 no address list: no e-mail, no stamp, the tap still works" \
     "$(tx "$HELP $EMAILS $STAMP")" \
     "true;0;false"
 val "F2 no service key: no e-mail, no stamp, logged, the tap still works" \
-    "$(tx "$LIST SET LOCAL test.no_key = '1'; $HELP $EMAILS $STAMP $FAILED")" \
+    "$(tx "$LIST SET LOCAL client_min_messages = error; SET LOCAL test.no_key = '1'; $HELP $EMAILS $STAMP $FAILED")" \
     "true;0;false;_support_help_email:alert_failed"
+# The cron returns the number of new wait alerts. Only R2 crosses the 60 s threshold.
+# Both digest e-mails must also include R1, whose immediate e-mail failed.
 val "F3 the HTTP queue fails: nothing kept, logged, and the next digest sends it" \
-    "$(tx "$LIST SET LOCAL test.http_fail = '1'; $HELP $EMAILS $STAMP $FAILED
-      SET LOCAL test.http_fail = '0'; SELECT public.notify_support_waiting_rides(); $DIGEST_MAILS")" \
+    "$(tx "$LIST $FRESH_RIDES SET LOCAL client_min_messages = error;
+      UPDATE public.rides SET created_at = now() - interval '2 minutes' WHERE id = '$R2';
+      SET LOCAL test.http_fail = '1'; $HELP $EMAILS $STAMP $FAILED
+      SET LOCAL test.http_fail = '0'; SELECT public.notify_support_waiting_rides();
+      $DIGEST_MAILS HAVING bool_and(coalesce(body ->> 'template', '') LIKE '%/rides/$R1/assist%');")" \
     "true;0;false;_support_help_email:alert_failed;1;2"
 val "F4 a rider over the help cap (3 in an hour): no push, no e-mail" \
     "$(tx "$LIST INSERT INTO public.ride_assist (ride_id, help_requested_at, help_alert_sent_at)
@@ -145,8 +156,9 @@ if [ "$FILE" != none ]; then
   # A CRLF copy (pasted from Windows) applies to a fresh database and leaves the same bodies.
   CR="$(mktemp)"; sed 's/$/\r/' "$FILE" > "$CR"
   mkdb pr688crlf
-  r=$(apply pr688crlf "$CR"); [ "$r" = applied ] && ok "C1 a CRLF copy applies" || ko "C1 a CRLF copy applies" "$r"
-  echo "INFO  CRLF bodies: $(run pr688crlf "$BODIES")"
+  r=$(apply pr688crlf "$CR") || exit 2; [ "$r" = applied ] && ok "C1 a CRLF copy applies" || ko "C1 a CRLF copy applies" "$r"
+  crlf_bodies=$(run pr688crlf "$BODIES") || exit 2
+  echo "INFO  CRLF bodies: $crlf_bodies"
   dropdb pr688crlf; rm -f "$CR"
 
   # Negative proof: the md5 guard refuses a request_ride_help that is not the 00683 body.
@@ -154,7 +166,7 @@ if [ "$FILE" != none ]; then
   run pr688neg "$AS_OWNER DO \$x\$ DECLARE v text; BEGIN
       SELECT pg_get_functiondef('public.request_ride_help(uuid)'::regprocedure) INTO v;
       EXECUTE replace(v, 'v_recent integer;', 'v_recent integer;  -- drifted'); END \$x\$;" >/dev/null
-  r=$(apply pr688neg "$FILE"); echo "$r" | grep -q "is not the 00683 body" \
+  r=$(apply pr688neg "$FILE") || exit 2; echo "$r" | grep -q "is not the 00683 body" \
     && ok "N1 refused: $r" || ko "N1 the guard refuses a drifted body" "$r"
   dropdb pr688neg
 fi

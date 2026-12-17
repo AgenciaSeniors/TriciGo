@@ -11,6 +11,7 @@ import type { Review } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { caseOpsService } from '@tricigo/api';
@@ -61,6 +62,7 @@ export default function ReviewsPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -109,13 +111,15 @@ export default function ReviewsPage() {
     });
   }, []);
 
+  const beginRequest = useRequestGuard();
   const fetchReviews = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
       const supabase = createBrowserClient();
       const from = page * PAGE_SIZE;
-      const to = from + PAGE_SIZE - 1;
+      const to = from + PAGE_SIZE;
 
       let query = supabase
         .from('reviews')
@@ -135,9 +139,11 @@ export default function ReviewsPage() {
       if (dateTo) query = query.lt('created_at', havanaDayRangeUtc(dateTo).end.toISOString());
 
       const { data, error: dbError } = await query;
+      if (!isLatest()) return;
       if (dbError) throw dbError;
 
-      const reviewIds = (data ?? []).map((r: Record<string, unknown>) => r.id as string);
+      const pageRows = (data ?? []).slice(0, PAGE_SIZE);
+      const reviewIds = pageRows.map((r: Record<string, unknown>) => r.id as string);
       let tagsMap: Record<string, string[]> = {};
       if (reviewIds.length > 0) {
         // Schema drift: review_tags was refactored from `tag_key TEXT` (FK to
@@ -179,7 +185,7 @@ export default function ReviewsPage() {
         }
       }
 
-      const rows: ReviewRow[] = (data ?? []).map((r: Record<string, unknown>) => ({
+      const rows: ReviewRow[] = pageRows.map((r: Record<string, unknown>) => ({
         ...(r as unknown as Review),
         reviewer_name: (r.reviewer as { full_name?: string } | null)?.full_name ?? undefined,
         reviewee_name: (r.reviewee as { full_name?: string } | null)?.full_name ?? undefined,
@@ -187,14 +193,18 @@ export default function ReviewsPage() {
         is_featured: (r as Record<string, unknown>).is_featured as boolean | undefined,
       }));
 
+      if (!isLatest()) return;
       setReviews(rows);
+      setHasMore((data?.length ?? 0) > PAGE_SIZE);
     } catch (err) {
+      if (!isLatest()) return;
       setReviews([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [page, ratingFilter, dateFrom, dateTo, t]);
+  }, [beginRequest, page, ratingFilter, dateFrom, dateTo]);
 
   useEffect(() => {
     void fetchStats();
@@ -263,6 +273,10 @@ export default function ReviewsPage() {
     () => [
       {
         id: 'reviewer',
+        truncate: {
+          maxWidth: '13rem',
+          text: (r) => `${r.reviewer_name ?? r.reviewer_id} → ${r.reviewee_name ?? r.reviewee_id}`,
+        },
         header: t('reviews.col_from_to', { defaultValue: 'De → para' }),
         cell: (r) => (
           <span className="flex min-w-0 flex-col">
@@ -290,6 +304,7 @@ export default function ReviewsPage() {
       },
       {
         id: 'comment',
+        truncate: { maxWidth: '16rem', text: (r) => r.comment },
         header: t('reviews.col_comment', { defaultValue: 'Comentario' }),
         cell: (r) =>
           r.comment ? (
@@ -390,7 +405,6 @@ export default function ReviewsPage() {
       </div>
 
       <FilterBar<RatingFilter>
-        sticky
         tabs={RATING_TABS}
         activeTab={ratingFilter}
         onTabChange={(id) => {
@@ -460,7 +474,8 @@ export default function ReviewsPage() {
         }}
         sort={sort}
         onSortChange={setSort}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: reviews.length === PAGE_SIZE }}
+        pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
+        pageSizes={[]}
         onPaginationChange={(next) => setPage(next.page)}
         rowActions={canAct || canFeature ? [
           ...(canAct ? [{

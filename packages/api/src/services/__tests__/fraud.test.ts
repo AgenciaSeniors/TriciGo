@@ -33,7 +33,7 @@ describe('fraudService', () => {
       const result = await fraudService.getFraudAlerts();
 
       expect(mockFrom).toHaveBeenCalledWith('fraud_alerts');
-      expect(mockSelect).toHaveBeenCalledWith('*');
+      expect(mockSelect).toHaveBeenCalledWith('*, user:users!fraud_alerts_user_id_fkey(full_name, phone, email, role)');
       expect(mockOrder).toHaveBeenCalledWith('created_at', { ascending: false });
       expect(mockLimit).toHaveBeenCalledWith(50);
       expect(result).toEqual(mockAlerts);

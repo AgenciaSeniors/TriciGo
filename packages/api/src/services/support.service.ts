@@ -14,6 +14,8 @@ import { resolveSupportPhones, SUPPORT_PHONES_CONFIG_KEY, SUPPORT_WHATSAPP_PHONE
 import { getSupabaseClient } from '../client';
 import { validate, createTicketSchema } from '../schemas';
 
+const PANEL_TICKET_SELECT = '*, requester:users!support_tickets_user_id_fkey(full_name, phone, email, role)';
+
 export const supportService = {
   // ==================== TICKETS ====================
 
@@ -74,7 +76,7 @@ export const supportService = {
     const supabase = getSupabaseClient();
     let query = supabase
       .from('support_tickets')
-      .select('*')
+      .select(PANEL_TICKET_SELECT)
       .order('created_at', { ascending: false })
       .limit(params?.limit ?? 50);
 
@@ -90,11 +92,11 @@ export const supportService = {
   /**
    * Get a single ticket by ID.
    */
-  async getTicket(ticketId: string): Promise<SupportTicket | null> {
+  async getTicket(ticketId: string, options?: { includeRequester?: boolean }): Promise<SupportTicket | null> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('support_tickets')
-      .select('*')
+      .select(options?.includeRequester ? PANEL_TICKET_SELECT : '*')
       .eq('id', ticketId)
       .maybeSingle();
     if (error) throw error;

@@ -5,6 +5,7 @@ import { Shield, ShieldCheck, X } from 'lucide-react';
 import { caseOpsService, fraudService } from '@tricigo/api';
 import type { FraudAlert } from '@tricigo/types';
 import { getErrorMessage } from '@tricigo/utils';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
 import { usePanelCan } from '@/lib/usePanelCan';
@@ -95,6 +96,11 @@ export default function FraudAlertsPage() {
           </span>
         ),
         primary: true,
+      },
+      {
+        id: 'user_id',
+        header: t('people.user'),
+        cell: (a) => <PersonCell id={a.user_id} person={a.user} />,
       },
       {
         id: 'severity',

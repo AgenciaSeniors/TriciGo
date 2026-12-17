@@ -9,6 +9,7 @@
 
 import { useMemo, useState } from 'react';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
+import { ADMIN_PAGE_SIZES } from '@/components/data/DataTablePagination';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
@@ -276,6 +277,7 @@ export default function DataPreviewPage() {
         sort={sort}
         onSortChange={setSort}
         pagination={{ page, pageSize, total }}
+        pageSizes={ADMIN_PAGE_SIZES}
         onPaginationChange={(next) => {
           setPage(next.page);
           setPageSize(next.pageSize);

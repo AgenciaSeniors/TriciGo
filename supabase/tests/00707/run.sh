@@ -21,10 +21,14 @@ CONN="-h 127.0.0.1 -p ${PGPORT:-5433} -U pgtest"
 DB="${REHEARSAL_DB:-pr707}"
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-hasv(){ local r; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
+val(){ local r rc=0 CHECK_NAME="$1"; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}") || rc=$?; check_rc "$rc" "$1"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+hasv(){ local r rc=0 CHECK_NAME="$1"; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -; exit "${PIPESTATUS[0]}") || rc=$?; check_rc "$rc" "$1"; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
 as(){ printf "SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticated;" "$1"; }
 SVC="SET LOCAL request.jwt.claim.sub = ''; SET LOCAL ROLE service_role;"
 ADMIN=a0000000-0000-4000-8000-0000000000a1; MKT=a0000000-0000-4000-8000-0000000000b1
@@ -34,17 +38,17 @@ HAV=c1000000-0000-4000-8000-000000000001; STG=c1000000-0000-4000-8000-0000000000
 # build DBNAME: a fresh database with the base loaded
 build(){
   local p="$BIN/psql $CONN -d $1 -qAt -v ON_ERROR_STOP=1"
-  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-  $p -f "$ROOT/supabase/tests/00649/scaffold.sql" >/dev/null 2>&1 || { echo "00649 scaffold failed"; exit 1; }
-  $p -f "$ROOT/supabase/tests/00649/seed.sql" >/dev/null 2>&1 || { echo "00649 seed failed"; exit 1; }
+  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "could not create scaffold database" >&2; exit 2; }
+  $p -f "$ROOT/supabase/tests/00649/scaffold.sql" >/dev/null 2>&1 || { echo "00649 scaffold failed" >&2; exit 2; }
+  $p -f "$ROOT/supabase/tests/00649/seed.sql" >/dev/null 2>&1 || { echo "00649 seed failed" >&2; exit 2; }
   $p -1 -c "SET ROLE postgres" -f "$ROOT/supabase/migrations/00649_scheduled_campaigns.sql" >/dev/null 2>&1 \
-    || { echo "00649 migration failed"; exit 1; }
-  $p -f "$DIR/extra.sql" >/dev/null 2>&1 || { echo "extra failed"; exit 1; }
-  $p -f "$DIR/seed.sql" >/dev/null 2>&1 || { echo "seed failed"; exit 1; }
+    || { echo "00649 migration failed" >&2; exit 2; }
+  $p -f "$DIR/extra.sql" >/dev/null 2>&1 || { echo "extra failed" >&2; exit 2; }
+  $p -f "$DIR/seed.sql" >/dev/null 2>&1 || { echo "seed failed" >&2; exit 2; }
   # Recipients of every 00649 campaign before 00707, to prove the old segments do not move.
   $p -c "SET ROLE postgres; CREATE TABLE public.zz_baseline AS
            SELECT c.id, (SELECT array_agg(x ORDER BY x) FROM unnest(public.campaign_recipient_ids(c.id)) x) AS ids
-             FROM public.campaigns c" >/dev/null || { echo "baseline failed"; exit 1; }
+             FROM public.campaigns c" >/dev/null || { echo "baseline failed" >&2; exit 2; }
 }
 
 echo "== build base =="
@@ -156,18 +160,18 @@ if [ "$MIG" != "none" ]; then
   echo "== negative tests =="
   r=$($P -1 -c "SET ROLE postgres;
       CREATE OR REPLACE FUNCTION public.campaign_recipient_ids(p_campaign_id uuid) RETURNS uuid[]
-      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS \$x\$ SELECT '{}'::uuid[] \$x\$;" -f "$MIG" 2>&1 | tr -d '\r')
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS \$x\$ SELECT '{}'::uuid[] \$x\$;" -f "$MIG" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if echo "$r" | grep -q "00707: public.campaign_recipient_ids(uuid) is not the 00649 body"; then
     ok "G1 the guard refuses a recipients body it does not know"; else ko "G1 guard" "$r"; fi
   r=$($P -1 -c "SET ROLE postgres; GRANT EXECUTE ON FUNCTION public.admin_segment_counts() TO anon;
       CREATE OR REPLACE FUNCTION public.admin_segment_users(p_segment text, p_city_id uuid DEFAULT NULL, p_limit integer DEFAULT 20, p_offset integer DEFAULT 0)
       RETURNS TABLE (id uuid, full_name text, phone text, email text, rides_count bigint, last_ride_at timestamptz, city_name text, marketing_opt_in boolean, total_count bigint)
       LANGUAGE sql AS \$x\$ SELECT NULL::uuid, NULL, NULL, NULL, 0::bigint, NULL::timestamptz, NULL, NULL::boolean, 0::bigint WHERE false \$x\$;
-      $(sed -n '/^-- 6\. Asserts -/,$p' "$MIG")" 2>&1 | tr -d '\r')
+      $(sed -n '/^-- 6\. Asserts -/,$p' "$MIG")" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if echo "$r" | grep -q "00707: function bodies are not the 00707 ones"; then
     ok "G2 the asserts catch a changed body"; else ko "G2 asserts (body)" "$r"; fi
   r=$($P -1 -c "SET ROLE postgres; GRANT EXECUTE ON FUNCTION public.admin_segment_counts() TO anon;
-      $(sed -n '/^-- 6\. Asserts -/,$p' "$MIG")" 2>&1 | tr -d '\r')
+      $(sed -n '/^-- 6\. Asserts -/,$p' "$MIG")" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
   if echo "$r" | grep -q "00707: function privileges are not the expected ones"; then
     ok "G3 the asserts catch a function opened to anon"; else ko "G3 asserts (privileges)" "$r"; fi
 
@@ -177,9 +181,9 @@ if [ "$MIG" != "none" ]; then
   PC="$BIN/psql $CONN -d ${DB}_crlf -qAt -v ON_ERROR_STOP=1"
   if $PC -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1; then
     r=$($PC -c "SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace
-          AND proname IN ('_campaign_segment_user_ids', 'campaign_recipient_ids', 'admin_segment_counts', 'admin_segment_users')" | tr -d '\r')
+          AND proname IN ('_campaign_segment_user_ids', 'campaign_recipient_ids', 'admin_segment_counts', 'admin_segment_users')" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "r"
     e=$($P -c "SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace
-          AND proname IN ('_campaign_segment_user_ids', 'campaign_recipient_ids', 'admin_segment_counts', 'admin_segment_users')" | tr -d '\r')
+          AND proname IN ('_campaign_segment_user_ids', 'campaign_recipient_ids', 'admin_segment_counts', 'admin_segment_users')" | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "e"
     if [ "$r" = "$e" ]; then ok "X1 a CRLF copy applies and leaves the LF bodies"; else ko "X1 CRLF" "[$r] vs [$e]"; fi
   else
     ko "X1 CRLF" "the CRLF copy did not apply: $($PC -1 -c "SET ROLE postgres" -f "$CRLF" 2>&1 | tr -d '\r' | tail -3)"

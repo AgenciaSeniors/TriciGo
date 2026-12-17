@@ -8,15 +8,25 @@
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MIG="${1:-none}"
-BIN=/usr/lib/postgresql/16/bin
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN="-h 127.0.0.1 -p 5433 -U pgtest"
 DB=pr595
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Capture psql before formatting its output; SQL errors remain check results.
+check_sql(){ local name="$1" rc; shift
+  # A sentinel keeps trailing blank rows for the existing tr/paste formatting.
+  CHECK_OUT=$("$@" 2>&1; rc=$?; printf '\001'; exit "$rc"); rc=$?
+  CHECK_OUT=${CHECK_OUT%$'\001'}
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check $name (psql exited $rc)" >&2; exit 2
+  fi
+  CHECK_RC=$rc
+}
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$($P -c "$2" 2>&1 | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; check_sql "$1" $P -c "$2"; r=$(printf '%s' "$CHECK_OUT" | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 
 U1=a0000000-0000-4000-8000-000000000001            # existing user, as in prod
 NEWU=b0000000-0000-4000-8000-000000000001          # the person signing up
@@ -42,8 +52,8 @@ ROWS="SELECT md5(coalesce((SELECT string_agg(id::text || coalesce(driver_id::tex
           || coalesce((SELECT string_agg(id::text || coalesce(phone, '-'), ',' ORDER BY id) FROM public.users), ''))"
 
 echo "== reset database =="
-$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 || exit 1
-$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed"; exit 1; }
+$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
+$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod body (md5 of prosrc)" \
   "SELECT md5(prosrc) || '/' || length(prosrc) FROM pg_proc WHERE oid = 'public.auto_link_fleet_member_on_signup()'::regprocedure" \
   "0b74fd48e33257ba39bd719376d1a732/494"
@@ -53,8 +63,8 @@ val "S1 scaffold carries the live fleet_members protect trigger (md5 of prosrc)"
 
 if [ "$MIG" != "none" ]; then
   # Give the self-test real rows to leave alone: two fleets and an invitation it must not touch.
-  $P -c "$RESET $(invite $FA '+5355557777' 'pending_signup')" >/dev/null || exit 1
-  BEFORE=$($P -c "$ROWS")
+  check_sql "check setup" $P -c "$RESET $(invite $FA '+5355557777' 'pending_signup')"; [ "$CHECK_RC" -eq 0 ] || exit 1
+  check_sql "snapshot before migration" $P -c "$ROWS"; BEFORE=$(printf '%s' "$CHECK_OUT")
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
   echo "== apply migration (1st, one transaction, search_path = '') =="; $P -1 -c "SET search_path = ''" -f "$MIG" >/dev/null || { echo "migration failed"; exit 1; }
   echo "== apply migration (2nd, idempotency, autocommit, search_path = '') =="; $P -c "SET search_path = ''" -f "$MIG" >/dev/null || { echo "migration NOT idempotent"; exit 1; }
@@ -129,10 +139,11 @@ open(sys.argv[2], "w").write(out)
 PYEOF
   then
     ok "N0 built a copy of the migration with the bug put back"
-    $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}n1" -c "CREATE DATABASE ${DB}n1" >/dev/null 2>&1
+    $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}n1" -c "CREATE DATABASE ${DB}n1" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
     N1="$BIN/psql $CONN -d ${DB}n1 -qAt -v ON_ERROR_STOP=1"
-    $N1 -f "$DIR/scaffold.sql" >/dev/null 2>&1
-    if out=$($N1 -1 -c "SET search_path = ''" -f "$BUGGY" 2>&1); then
+    $N1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+    check_sql "negative proof" $N1 -1 -c "SET search_path = ''" -f "$BUGGY"; out=$CHECK_OUT
+    if [ "$CHECK_RC" -eq 0 ]; then
       ko "N1 the self-test aborts a migration that still carries the bug" "migration succeeded with the bug in place"
     elif echo "$out" | grep -q "more than one row"; then
       ok "N1 the self-test aborts a migration that still carries the bug"
