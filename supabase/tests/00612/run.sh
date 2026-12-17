@@ -18,16 +18,23 @@ PY="${PYTHON:-python3}"
 DB=pr612
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # psql on DBNAME; errors show their SQLSTATE (VERBOSITY=verbose). On Windows psql ends its
 # lines with \r\n: the \r is dropped so the suite reads the same on both. Empty lines (a void
 # function's result, an empty string_agg) are dropped.
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$(run $DB "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run $DB "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # err NAME SQL REGEX -> the statements must fail with an error matching REGEX (extended)
-err(){ local r; r=$(run $DB "$2"); if echo "$r" | grep -q '^ERROR\|;ERROR' && echo "$r" | grep -qE "$3"; then ok "$1"; else ko "$1" "expected an error matching [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run $DB "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q '^ERROR\|;ERROR' && echo "$r" | grep -qE "$3"; then ok "$1"; else ko "$1" "expected an error matching [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001    # customer, asks for the rides and invites
 BETO=b0000000-0000-4000-8000-000000000002   # customer, invited on R1, a test account
@@ -56,11 +63,11 @@ svc(){ printf "BEGIN; SET LOCAL ROLE service_role; %s RESET ROLE; %s; ROLLBACK;"
 # sub UID -> switch the JWT subject inside a transaction
 sub(){ printf "SET LOCAL request.jwt.claim.sub = '%s';" "$1"; }
 # fresh DBNAME -> a new database with the scaffold
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 # race DBNAME -> two requesters' sessions invite on R2 at the same time (60% and 50%); the first
 # holds its transaction open while the second runs. Prints the second session's outcome and the
 # splits R2 kept, then deletes them.
@@ -71,13 +78,14 @@ race(){ local a b
   sleep 0.5
   if $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "BEGIN; $(sub $ANA) SET LOCAL ROLE authenticated;
     INSERT INTO public.ride_splits (ride_id, user_id, invited_by, share_pct) VALUES ('$R2', '$BETO', '$ANA', 50); COMMIT;" >/dev/null 2>&1
-  then b=committed; else b=rejected; fi
-  wait $a
-  echo "$b|$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R2)" 2>&1 | tr -d '\r')"
-  $BIN/psql $CONN -d "$1" -qAt -c "DELETE FROM public.ride_splits WHERE ride_id = '$R2'" >/dev/null 2>&1; }
+  then b=committed; else check_psql_status "$?" "race second session" || exit 2; b=rejected; fi
+  wait $a; check_psql_status "$?" "race first session" || exit 2
+  local race_state_1; race_state_1=$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R2)" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "race state" || exit 2
+  echo "$b|${race_state_1}"
+  $BIN/psql $CONN -d "$1" -qAt -c "DELETE FROM public.ride_splits WHERE ride_id = '$R2'" >/dev/null 2>&1 || { check_psql_status "$?" "query setup" || exit 2; }; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 is_admin carries the live prod body (00592)" \
   "SELECT md5(prosrc) || '/' || length(prosrc) FROM pg_proc WHERE proname = 'is_admin'" \
   "22cb75e91980d512498034cd33e1eda2/285"
@@ -184,7 +192,7 @@ val "T3 end to end with the app's calls: invite, accept, pay" \
   "Eva:50.00:paid:true:true:2500:Ana"
 
 echo "== two invites at the same time =="
-r=$(race $DB)
+r=$(race $DB) || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 [ "$r" = "rejected|Eva:60.00:pending:false:false:-:Ana" ] && ok "C1 the second invite waits for the first and is rejected" \
   || ko "C1 the second invite waits for the first and is rejected" "got [$r]"
 
@@ -254,21 +262,21 @@ cut('no_lock', "    PERFORM 1 FROM public.rides WHERE id = NEW.ride_id FOR UPDAT
 cut('no_coalesce', "coalesce(current_setting('app.trusted_driver_update', true), '') = '1'",
     "current_setting('app.trusted_driver_update', true) = '1'")
 PYEOF
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/no_trigger.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/no_trigger.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00612: missing or wrong trigger(s): trg_ride_splits_guard" && ok "N1 a migration that forgets a trigger aborts" || ko "N1 a migration that forgets a trigger aborts" "$r"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/not_validated.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/not_validated.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00612: ride_splits_share_pct_range is missing or not validated" && ok "N2 a constraint left NOT VALID aborts" || ko "N2 a constraint left NOT VALID aborts" "$r"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/no_lock.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/no_lock.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   if [ "$r" = applied ]; then
-    r=$(race ${DB}g)
+    r=$(race ${DB}g) || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     [ "$r" = "committed|Beto:50.00:pending:false:false:-:Ana,Eva:60.00:pending:false:false:-:Ana" ] \
       && ok "N3 without the lock on the ride, two concurrent invites pass 100% (so C1 tests the lock)" \
       || ko "N3 without the lock on the ride, two concurrent invites pass 100% (so C1 tests the lock)" "got [$r]"
   else ko "N3 without the lock on the ride, two concurrent invites pass 100% (so C1 tests the lock)" "apply: $r"; fi
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/no_coalesce.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/no_coalesce.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   if [ "$r" = applied ]; then
     r=$(run ${DB}g "$(as $ANA "INSERT INTO public.ride_splits (ride_id, user_id, invited_by, share_pct, accepted_at, payment_status)
-      VALUES ('$R2', '$EVA', '$CORA', 50, now(), 'paid');" "$(splits $R2)")")
+      VALUES ('$R2', '$EVA', '$CORA', 50, now(), 'paid');" "$(splits $R2)")") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
     [ "$r" = "Eva:50.00:paid:true:false:-:Cora" ] \
       && ok "N4 without the coalesce, a session that never set the flag skips the guard (so P1 tests it)" \
       || ko "N4 without the coalesce, a session that never set the flag skips the guard (so P1 tests it)" "got [$r]"

@@ -6,6 +6,9 @@
     "driver_record": "View driver profile",
     "user_record": "View user profile"
   },
+  "gifts": {
+    "summary_all": "All gifts"
+  },
   "guest_ride": {
     "title": "Ride for someone else",
     "requester": "Person who booked"
@@ -562,6 +565,7 @@
     "approve_missing_docs": "Missing documents: {{done}} of {{total}} verified"
   },
   "rides": {
+    "sort_estimated_fare": "Sort by estimated fare",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversation",
     "chat_empty": "Passenger and driver exchanged no messages on this ride.",
@@ -844,6 +848,32 @@
     "work_wallet": "Work balance (TC)"
   },
   "wallet_admin": {
+    "filter_type": "Transaction type",
+    "filter_status": "Transaction status",
+    "filter_from": "From",
+    "filter_to": "To",
+    "filter_reference": "Reference",
+    "invalid_reference": "Enter a valid reference",
+    "clear_filters": "Clear filters",
+    "ledger_status_pending": "Pending",
+    "ledger_status_posted": "Posted",
+    "ledger_status_archived": "Archived",
+    "ledger_status_reversed": "Reversed",
+    "ltype_recharge": "Top up",
+    "ltype_ride_payment": "Ride payment",
+    "ltype_ride_hold": "Ride hold",
+    "ltype_ride_hold_release": "Hold release",
+    "ltype_commission": "Commission",
+    "ltype_transfer_in": "Incoming transfer",
+    "ltype_transfer_out": "Outgoing transfer",
+    "ltype_promo_credit": "Promotional credit",
+    "ltype_redemption": "Redemption",
+    "ltype_adjustment": "Adjustment",
+    "ltype_fx_revaluation": "Currency revaluation",
+    "ltype_insurance_premium": "Insurance premium",
+    "ltype_refund": "Refund",
+    "ltype_quota_deduction": "Quota deduction",
+    "ltype_quota_recharge": "Quota top up",
     "recharge_status_pending": "Pending",
     "recharge_status_approved": "Approved",
     "recharge_status_rejected": "Rejected",
@@ -1316,6 +1346,7 @@
     "no_service_types": "No service types"
   },
   "pricing": {
+    "rate_unavailable": "We couldn't confirm the exchange rate. Your changes weren't saved. Try again.",
     "usd_anchor_note": "Prices are anchored in USD. You edit today's CUP value and its USD equivalent is stored; the CUP auto-recalculates with the ElToque rate so inflation doesn't erode our revenue.",
     "title": "Pricing rules",
     "filter_all": "All",
@@ -1393,6 +1424,8 @@
     "confirm_delete": "Delete this surge rule?"
   },
   "feature_flags": {
+    "no_app_effect": "No effect in the apps",
+    "no_app_effect_help": "No app reads this flag yet: changing it has no effect.",
     "title": "Feature Flags",
     "add_flag": "Add flag",
     "label_key": "Key",
@@ -1685,6 +1718,8 @@
     "type_review_abuse": "Reported review"
   },
   "platform_config": {
+    "database_only": "Edit this value in the database",
+    "replace_secret": "Replace",
     "netopia_close_enabled": "Close a declined payment at NETOPIA",
     "netopia_close_enabled_help": "true/false: when someone wants to pay again after a decline, the server asks NETOPIA to close that payment before offering it. Turn on only after NETOPIA confirms that we can close payments.",
     "netopia_retry_unprocessed": "Pay again if it was not processed",
@@ -3952,5 +3987,61 @@
     "reject_title": "Reject this place",
     "reject_message": "“{{name}}” is not added to the map. Whoever suggested it will see the reason.",
     "reject_reason": "Reason for rejecting"
+  },
+  "pagination": {
+    "range_unknown": "{{from}} to {{to}}",
+    "previous_page": "Previous page",
+    "next_page": "Next page",
+    "total_unavailable": "Total unavailable",
+    "page_size": "Per page",
+    "empty": "No results",
+    "range": "{{from}} to {{to}} of {{total}}"
+  },
+  "records": {
+    "no_churn": "No churn risk data",
+    "loading": "Loading…",
+    "retry": "Try again",
+    "no_ratings": "No ratings",
+    "no_rides": "No rides",
+    "last_ride": "Last completed ride",
+    "duplicate_plate": "Duplicate plate check",
+    "required_documents": "Required types verified: {{done}} of {{total}}",
+    "uploaded_documents": "Uploaded types verified: {{done}} of {{total}}",
+    "documents_hint": "Counts document types on this profile, not all vehicle files.",
+    "pages": "History pages",
+    "previous": "Previous",
+    "next": "Next",
+    "page": "Page {{page}}",
+    "driver_rides": "Recent rides as a driver",
+    "passenger_rides": "Recent rides as a passenger",
+    "history_end": "No more records on this page.",
+    "wallet_entries": "Wallet entries",
+    "account": "Account",
+    "customer_cash": "Passenger wallet",
+    "tricicoin": "Work balance (TC)",
+    "no_wallet": "No wallet",
+    "no_entries": "No entries",
+    "entry": "Recorded entry",
+    "balance_after": "Balance after entry",
+    "map": "Ride map",
+    "trail": "GPS trail",
+    "partial_trail": "Partial trail",
+    "recorded_trail": "Recorded GPS points",
+    "no_trail": "No GPS trail",
+    "sent_offers": "Sent offers",
+    "offers_hint": "Current state of each offer sent to the driver. Does not include every delivery attempt.",
+    "no_offers": "No sent offers",
+    "first_sent": "First sent",
+    "last_sent": "Last sent",
+    "expires": "Expires",
+    "responded": "Response",
+    "no_response": "No recorded response",
+    "stored_times": "Stored ride times",
+    "request_created": "Request created",
+    "submissions": "Suggested places",
+    "unknown_alert": "This alert contains technical data without an available explanation.",
+    "alert_data": "Alert data",
+    "evidence_truncated": "Only part of the data is shown.",
+    "fit_points": "Fit points"
   }
 }

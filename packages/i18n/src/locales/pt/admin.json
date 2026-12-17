@@ -6,6 +6,9 @@
     "driver_record": "Ver perfil do motorista",
     "user_record": "Ver perfil do usuário"
   },
+  "gifts": {
+    "summary_all": "Todos os presentes"
+  },
   "guest_ride": {
     "title": "Viagem para outra pessoa",
     "requester": "Quem pediu a viagem"
@@ -562,6 +565,7 @@
     "approve_missing_docs": "Faltam documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
+    "sort_estimated_fare": "Ordenar por tarifa estimada",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversa",
     "chat_empty": "Passageiro e motorista não trocaram mensagens nesta viagem.",
@@ -844,6 +848,32 @@
     "work_wallet": "Saldo de trabalho (TC)"
   },
   "wallet_admin": {
+    "filter_type": "Tipo de movimento",
+    "filter_status": "Estado do movimento",
+    "filter_from": "Desde",
+    "filter_to": "Até",
+    "filter_reference": "Referência",
+    "invalid_reference": "Insira uma referência válida",
+    "clear_filters": "Limpar filtros",
+    "ledger_status_pending": "Pendente",
+    "ledger_status_posted": "Contabilizado",
+    "ledger_status_archived": "Arquivado",
+    "ledger_status_reversed": "Revertido",
+    "ltype_recharge": "Recarga",
+    "ltype_ride_payment": "Pagamento de viagem",
+    "ltype_ride_hold": "Reserva de viagem",
+    "ltype_ride_hold_release": "Liberação de reserva",
+    "ltype_commission": "Comissão",
+    "ltype_transfer_in": "Transferência recebida",
+    "ltype_transfer_out": "Transferência enviada",
+    "ltype_promo_credit": "Crédito promocional",
+    "ltype_redemption": "Resgate",
+    "ltype_adjustment": "Ajuste",
+    "ltype_fx_revaluation": "Reavaliação cambial",
+    "ltype_insurance_premium": "Prêmio de seguro",
+    "ltype_refund": "Reembolso",
+    "ltype_quota_deduction": "Desconto de cota",
+    "ltype_quota_recharge": "Recarga de cota",
     "recharge_status_pending": "Pendente",
     "recharge_status_approved": "Aprovada",
     "recharge_status_rejected": "Recusada",
@@ -1316,6 +1346,7 @@
     "no_service_types": "Sem tipos de serviço"
   },
   "pricing": {
+    "rate_unavailable": "Não foi possível confirmar a taxa de câmbio. As alterações não foram salvas. Tente novamente.",
     "usd_anchor_note": "Os preços estão ancorados em USD. Você edita o valor em CUP de hoje e seu equivalente em dólares é salvo; o CUP é recalculado sozinho com a taxa do ElToque para que a inflação não afete nossa receita.",
     "title": "Regras de preço",
     "filter_all": "Todos",
@@ -1393,6 +1424,8 @@
     "confirm_delete": "Excluir esta regra de surge?"
   },
   "feature_flags": {
+    "no_app_effect": "Sem efeito nas apps",
+    "no_app_effect_help": "Nenhuma app lê este interruptor ainda: alterá-lo não tem efeito.",
     "title": "Feature Flags",
     "add_flag": "Adicionar flag",
     "label_key": "Chave",
@@ -1685,6 +1718,8 @@
     "type_review_abuse": "Avaliação denunciada"
   },
   "platform_config": {
+    "database_only": "Edita este valor na base de dados",
+    "replace_secret": "Substituir",
     "netopia_close_enabled": "Encerrar na NETOPIA um pagamento recusado",
     "netopia_close_enabled_help": "true/false: quando alguém quer pagar de novo depois de uma recusa, o servidor pede à NETOPIA que encerre esse pagamento antes de oferecer outro. Ligar só quando a NETOPIA confirmar que podemos encerrar pagamentos.",
     "netopia_retry_unprocessed": "Pagar de novo se não foi processado",
@@ -3952,5 +3987,61 @@
     "reject_title": "Rejeitar este lugar",
     "reject_message": "“{{name}}” não é adicionado ao mapa. Quem o sugeriu vai ver o motivo.",
     "reject_reason": "Motivo da rejeição"
+  },
+  "pagination": {
+    "range_unknown": "{{from}} a {{to}}",
+    "previous_page": "Página anterior",
+    "next_page": "Próxima página",
+    "total_unavailable": "Total indisponível",
+    "page_size": "Por página",
+    "empty": "Sem resultados",
+    "range": "{{from}} a {{to}} de {{total}}"
+  },
+  "records": {
+    "no_churn": "Sem dados de risco de abandono",
+    "loading": "Carregando…",
+    "retry": "Tentar novamente",
+    "no_ratings": "Sem avaliações",
+    "no_rides": "Sem viagens",
+    "last_ride": "Última viagem concluída",
+    "duplicate_plate": "Verificação de placa repetida",
+    "required_documents": "Tipos obrigatórios verificados: {{done}} de {{total}}",
+    "uploaded_documents": "Tipos enviados verificados: {{done}} de {{total}}",
+    "documents_hint": "Conta os tipos deste perfil, não todos os arquivos dos veículos.",
+    "pages": "Páginas do histórico",
+    "previous": "Anterior",
+    "next": "Próxima",
+    "page": "Página {{page}}",
+    "driver_rides": "Viagens recentes como motorista",
+    "passenger_rides": "Viagens recentes como passageiro",
+    "history_end": "Não há mais registros nesta página.",
+    "wallet_entries": "Movimentações da carteira",
+    "account": "Conta",
+    "customer_cash": "Carteira do passageiro",
+    "tricicoin": "Saldo de trabalho (TC)",
+    "no_wallet": "Sem carteira",
+    "no_entries": "Sem movimentações",
+    "entry": "Movimentação registrada",
+    "balance_after": "Saldo após a movimentação",
+    "map": "Mapa da viagem",
+    "trail": "Rastro GPS",
+    "partial_trail": "Rastro parcial",
+    "recorded_trail": "Pontos GPS registrados",
+    "no_trail": "Sem rastro GPS",
+    "sent_offers": "Ofertas enviadas",
+    "offers_hint": "Estado atual de cada oferta enviada ao motorista. Não inclui cada tentativa de entrega.",
+    "no_offers": "Sem ofertas enviadas",
+    "first_sent": "Primeiro envio",
+    "last_sent": "Último envio",
+    "expires": "Vencimento",
+    "responded": "Resposta",
+    "no_response": "Sem resposta registrada",
+    "stored_times": "Horários salvos da viagem",
+    "request_created": "Solicitação criada",
+    "submissions": "Lugares sugeridos",
+    "unknown_alert": "Este alerta contém dados técnicos sem uma explicação disponível.",
+    "alert_data": "Dados do alerta",
+    "evidence_truncated": "Apenas parte dos dados é mostrada.",
+    "fit_points": "Enquadrar pontos"
   }
 }

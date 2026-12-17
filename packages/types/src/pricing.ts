@@ -123,8 +123,8 @@ export interface FareEstimate {
    *  Snapshoteado al crear el ride en `ride_pricing_snapshots.min_fare`
    *  para que `complete_ride_and_pay` use el mismo floor al cobrar. */
   min_fare_cup?: number;
-  /** Exchange rate used: 1 USD = X CUP/TRC (from eltoque) */
-  exchange_rate_usd_cup: number;
+  /** Confirmed display rate, or null when unavailable. CUP/TRC pricing does not depend on FX. */
+  exchange_rate_usd_cup: number | null;
   /** Part of estimated_fare_cup that prices the stops (00633): the detour
    *  surcharge the server adds when the stops are inserted. 0 without stops.
    *  createRide inserts estimated_fare_cup minus this, so the server's

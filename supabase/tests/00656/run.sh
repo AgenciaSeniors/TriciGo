@@ -22,17 +22,25 @@ AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
 # val NAME SQL EXPECTED -> the printed rows, joined with ';', must equal EXPECTED (\r dropped for Windows)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r CHECK_NAME="$1"; r=$($P -c "$2" 2>&1); check_rc "$?" "$1"; r=$(printf '%s\n' "$r" | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # txn SQL -> SQL inside a transaction that is always rolled back
 txn(){ printf "BEGIN; SET LOCAL client_min_messages = error; %s ROLLBACK;" "$1"; }
 # EQ EXPR JSON -> 'ok' when EXPR equals the JSON, else EXPR's value
 EQ(){ printf "SELECT t.eq(%s, '%s'::jsonb);" "$1" "$2"; }
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 && \
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 D=2026-10-07
@@ -46,7 +54,7 @@ S1=a1000000-0000-4000-8000-000000000002
 ZERO_RIDES='"canceled_by_rider":0,"canceled_by_driver":0,"no_driver":0,"no_driver_with_offer":0,"no_driver_without_offer":0'
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold or seed failed"; exit 1; }
+fresh $DB || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies" \
   "SELECT string_agg(proname || ':' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('_poi_admin_area', 'mailable_user_emails', 'get_platform_config_text')" \
   "_poi_admin_area:f8f7725ad687b5fbea5429d1bcfd23aa,get_platform_config_text:407a7b835c527164a4aa8b3aa8525ba5,mailable_user_emails:58def9245ceb43b710a57ef01c450572"
@@ -99,7 +107,7 @@ val "M15 a missing day is refused" "SELECT t.outcome('SELECT public.team_daily_m
   "raised P0001: team_daily_metrics: p_day is required [team_digest_bad_day]"
 val "M16 the totals refuse a missing day too" "SELECT t.outcome('SELECT public._team_digest_totals(NULL)::text');" \
   "raised P0001: _team_digest_totals: p_day is required [team_digest_bad_day]"
-REF_MD5=$($P -c "SELECT md5($M::text);" 2>&1 | tr -d '\r' | paste -sd';' -)
+REF_MD5=$($P -c "SELECT md5($M::text);" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
 val "M17 the session time zone changes nothing (coverage hours bucketed in UTC)" \
   "$(txn "SET LOCAL TimeZone = 'Asia/Kolkata'; SELECT public._team_digest_totals('$D')->'rides'->>'hours_without_coverage'; SELECT md5($M::text);")" \
   "21;$REF_MD5"
@@ -196,33 +204,33 @@ import sys
 s = open(sys.argv[1], encoding='utf-8').read().replace('\r\n', '\n')
 open(sys.argv[2], 'w', encoding='utf-8', newline='\r\n').write(s)
 PYEOF
-  want=$($P -c "$BODIES" 2>&1 | tr -d '\r')
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODIES" 2>&1 | tr -d '\r')
+  want=$($P -c "$BODIES" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); check_rc "$?" "${CHECK_NAME:-query}"; b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODIES" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = applied ] && [ "$b" = "$want" ] && ok "G0 with CRLF line endings the migration produces the same bodies" || ko "G0 with CRLF line endings the migration produces the same bodies" "$r / $b"
 
   sabotage g1 "REVOKE ALL ON FUNCTION public.team_daily_metrics(date) FROM PUBLIC, anon, authenticated;" "-- sabotaged"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g1.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g1.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "team_daily_metrics(date) is executable by a client role" && ok "G1 a function a client can execute aborts the migration" || ko "G1 a function a client can execute aborts the migration" "$r"
 
   sabotage g2 "cron.schedule('send-team-digest', '5 * * * *'" "cron.schedule('send-team-digest', '7 * * * *'"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "a team digest cron job is missing or inactive" && ok "G2 a wrong cron schedule aborts the migration" || ko "G2 a wrong cron schedule aborts the migration" "$r"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -c "SET ROLE postgres; INSERT INTO cron.job (jobname, schedule, command, active) VALUES ('send-team-digest', '5 * * * *', 'SELECT 1;', false);" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG"); a=$($BIN/psql $CONN -d ${DB}g -qAt -c "SELECT command || '|' || active FROM cron.job WHERE jobname = 'send-team-digest'" 2>&1)
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; a=$($BIN/psql $CONN -d ${DB}g -qAt -c "SELECT command || '|' || active FROM cron.job WHERE jobname = 'send-team-digest'" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = applied ] && [ "$a" = "SELECT public.dispatch_team_digest();|true" ] && ok "G3 a paused job is switched back on" || ko "G3 a paused job is switched back on" "$r / $a"
 
   sabotage g4 "ALTER TABLE public.team_digest_runs ENABLE ROW LEVEL SECURITY;" "-- sabotaged"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g4.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g4.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "team_digest_runs has row level security disabled" && ok "G4 a table without RLS aborts the migration" || ko "G4 a table without RLS aborts the migration" "$r"
 
   sabotage g5 "GRANT EXECUTE ON FUNCTION public.claim_team_digest(date) TO service_role;" "REVOKE EXECUTE ON FUNCTION public.claim_team_digest(date) FROM service_role;"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g5.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g5.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "service_role cannot execute public.claim_team_digest(date)" && ok "G5 a function service_role cannot execute aborts the migration" || ko "G5 a function service_role cannot execute aborts the migration" "$r"
 
   sabotage g6 "REVOKE ALL ON public.team_digest_optouts FROM PUBLIC, anon, authenticated;" "-- sabotaged"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g6.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g6.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "a client role has privileges on public.team_digest_optouts" && ok "G6 a table a client role can write aborts the migration" || ko "G6 a table a client role can write aborts the migration" "$r"
 
   echo "== mutations: each filter of the numbers, removed in turn, changes the numbers for D =="
@@ -230,13 +238,13 @@ PYEOF
   # recreated, so each mutant starts from the clean file). The reference is the main database's
   # metrics, which the M tests above check value by value.
   MD5="SELECT md5(public.team_daily_metrics('$D')::text)"
-  REF=$($P -c "$MD5" 2>&1 | tr -d '\r')
-  fresh ${DB}g; r=$(apply_err ${DB}g "$MIG"); got=$($BIN/psql $CONN -d ${DB}g -qAt -c "$MD5" 2>&1 | tr -d '\r')
+  REF=$($P -c "$MD5" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
+  fresh ${DB}g; r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; got=$($BIN/psql $CONN -d ${DB}g -qAt -c "$MD5" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = applied ] && [ "$got" = "$REF" ] && ok "F0 control: the clean migration gives the same numbers in a second database" || ko "F0 control: the clean migration gives the same numbers in a second database" "$r / $got / $REF"
   mutant(){ # NAME LABEL OLD NEW
     local r got
     if ! sabotage "$1" "$3" "$4" 2>/dev/null; then ko "$2" "the filter text is not in the migration exactly once"; return; fi
-    r=$(apply_err ${DB}g "$T/$1.sql"); got=$($BIN/psql $CONN -d ${DB}g -qAt -c "$MD5" 2>&1 | tr -d '\r')
+    r=$(apply_err ${DB}g "$T/$1.sql"); check_rc "$?" "${CHECK_NAME:-query}"; got=$($BIN/psql $CONN -d ${DB}g -qAt -c "$MD5" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
     if [ "$r" = applied ] && [[ "$got" =~ ^[0-9a-f]{32}$ ]] && [ "$got" != "$REF" ]; then ok "$2"; else ko "$2" "$r / $got"; fi
   }
   mutant f1 "F1 totals without the platform filter" "WHERE NOT cu.is_test AND cu.id <> c_platform" "WHERE NOT cu.is_test"

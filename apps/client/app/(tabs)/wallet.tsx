@@ -23,7 +23,8 @@ import {
   formatUSD,
   TRICICOIN_NAME,
   trcToUsd,
-  DEFAULT_EXCHANGE_RATE,
+  isUsableUsdCupRate,
+  useWalletExchangeRate,
   getRelativeDay,
   triggerHaptic,
   triggerSelection,
@@ -198,7 +199,7 @@ function WebWalletScreen() {
   const PAGE_SIZE = 20;
 
   // Recharge state
-  const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
+  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
 
   // Wallet v2 PR 4: receipt index by payment_intent_id so each recharge
   // txn can render a "Descargar comprobante" button.
@@ -215,17 +216,16 @@ function WebWalletScreen() {
   // getAccount, so we wait for the wave before issuing it.
   const fetchData = useCallback(async (resetTxns = true) => {
     if (!userId) return;
+    refreshUsdRate();
     try {
-      const [, balanceData, account, rate] = await Promise.all([
+      const [, balanceData, account] = await Promise.all([
         walletService.ensureAccount(userId),
         walletService.getBalance(userId),
         walletService.getAccount(userId),
-        exchangeRateService.getUsdCupRate().catch(() => null),
       ]);
       setBalance(balanceData);
       setBalanceRead(true);
       setAccountId(account?.id ?? null);
-      if (rate) setExchangeRate(rate);
 
       if (account?.id && resetTxns) {
         const txns = await walletService.getTransactions(account.id, 0, PAGE_SIZE);
@@ -251,7 +251,7 @@ function WebWalletScreen() {
       if (resetTxns) setMovementsFailed(true);
       logger.error('Wallet fetch error', { error: String(err) });
     }
-  }, [userId]);
+  }, [userId, refreshUsdRate]);
 
   // Wallet v2 PR 4: open the receipt PDF via a fresh signed URL.
   const openReceipt = useCallback(async (storagePath: string, receiptNo: string) => {
@@ -542,8 +542,8 @@ function WebWalletScreen() {
                 // the wallet's stamped migration_rate (provides a stable
                 // bridge from historical CUP-pegged amounts to the new
                 // unit-of-account without rewriting historical data).
-                const rateForTxn = balance.migrationRate ?? exchangeRate;
-                const usdEq = trcToUsd(Math.abs(signedAmount), rateForTxn);
+                const rateForTxn = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
+                const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(signedAmount), rateForTxn) : null;
                 // Wallet v2 PR 4: match this txn to a receipt via payment_intent_id.
                 const receipt = tx.type === 'recharge' && tx.reference_type === 'payment_intent' && tx.reference_id
                   ? receiptByPiId.get(tx.reference_id)
@@ -591,7 +591,7 @@ function WebWalletScreen() {
                             <Text variant="caption" color="tertiary">
                               {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
                             </Text>
-                          ) : (
+                          ) : usdEq !== null && (
                             <Text variant="caption" color="tertiary" style={{ fontVariant: ['tabular-nums'] }}>
                               ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
                             </Text>
@@ -822,9 +822,7 @@ function NativeWalletScreen() {
   // Processing guard to prevent double-submit across all wallet actions
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
-  // TG-111: the dollar line needs a rate read, never DEFAULT_EXCHANGE_RATE.
-  const [usdRateRead, setUsdRateRead] = useState(false);
+  const [exchangeRate, refreshUsdRate] = useWalletExchangeRate(userId, exchangeRateService.getConfirmedUsdCupRate);
 
   // Wallet v2 PR 4: receipt index by payment_intent_id.
   const [receiptByPiId, setReceiptByPiId] = useState<Map<string, { receipt_no: string; pdf_storage_path: string | null }>>(new Map());
@@ -879,6 +877,7 @@ function NativeWalletScreen() {
   // instead of cutting the list back to the first one.
   const fetchData = useCallback(async (options?: { keepLoadedPages?: boolean }) => {
     if (!userId) return;
+    refreshUsdRate();
     const generation = queryGenerationRef.current;
     const reconnections = reconnectionsRef.current;
     const stored = beginBalanceRead(userId);
@@ -889,11 +888,10 @@ function NativeWalletScreen() {
       return true;
     };
     try {
-      const [, balanceData, account, rate] = await Promise.all([
+      const [, balanceData, account] = await Promise.all([
         walletService.ensureAccount(userId),
         walletService.getBalance(userId),
         walletService.getAccount(userId),
-        exchangeRateService.getConfirmedUsdCupRate().catch(() => null),
       ]);
       if (takes('balance')) {
         setBalance(balanceData);
@@ -903,10 +901,6 @@ function NativeWalletScreen() {
         setBalanceKind('live');
         void stored.save(balanceData);
         setAccountId(account?.id ?? null);
-        if (rate) {
-          setExchangeRate(rate);
-          setUsdRateRead(true);
-        }
       }
 
       if (account?.id) {
@@ -952,7 +946,7 @@ function NativeWalletScreen() {
       setBalanceKind((cur) => (cur === 'live' ? 'cached' : cur));
       await showLastBalance();
     }
-  }, [userId, showLastBalance]);
+  }, [userId, showLastBalance, refreshUsdRate]);
   fetchDataRef.current = fetchData;
 
   useEffect(() => {
@@ -1324,8 +1318,8 @@ function NativeWalletScreen() {
     // Wallet v2 phase 2: USD-equivalent caption per txn (uses the
     // wallet's stamped migration_rate as a stable bridge from
     // historical CUP-pegged amounts to the new unit-of-account).
-    const rateForTxn = balance.migrationRate ?? exchangeRate;
-    const usdEq = trcToUsd(Math.abs(signedAmount), rateForTxn);
+    const rateForTxn = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
+    const usdEq = isUsableUsdCupRate(rateForTxn) ? trcToUsd(Math.abs(signedAmount), rateForTxn) : null;
     // Wallet v2 PR 4: only Stripe recharges (reference_type='payment_intent') get receipts.
     const receipt = item.type === 'recharge' && item.reference_type === 'payment_intent' && item.reference_id
       ? receiptByPiId.get(item.reference_id)
@@ -1389,7 +1383,7 @@ function NativeWalletScreen() {
                   <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2 }}>
                     {t('wallet.fx_usd_unchanged', { defaultValue: 'Valor en USD sin cambios' })}
                   </Text>
-                ) : (
+                ) : usdEq !== null && (
                   <Text style={{ color: tokens.ink.subtle, fontSize: 11, marginTop: 2, ...TABULAR }}>
                     ≈ {isCredit ? '+' : '-'}{formatUSD(usdEq)}
                   </Text>
@@ -1461,7 +1455,7 @@ function NativeWalletScreen() {
 
   // Hero balance display — replicate BalanceBadge's USD/legacy logic so the
   // hand-rolled premium hero shows the same figures (no display regression).
-  const heroRate = balance.migrationRate ?? exchangeRate;
+  const heroRate = isUsableUsdCupRate(balance.migrationRate) ? balance.migrationRate : exchangeRate;
   const heroUsdMode = balance.availableUsdCents != null && balance.availableUsdCents > 0;
   const heroPrimary = balanceKind === 'unknown'
     ? '—'
@@ -1475,14 +1469,14 @@ function NativeWalletScreen() {
       : null;
   // TG-111: value the whole CUP balance at today's rate and label its protected part separately.
   // With no rate read the line is left out rather than priced at the constant.
-  const usd = usdRateRead
+  const usd = isUsableUsdCupRate(exchangeRate)
     ? walletUsdBreakdown({
       balanceCup: displayBalance, usdCupRate: exchangeRate,
       anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
     })
     : null;
   const heroSubtitle = heroUsdMode
-    ? formatCupApprox(balance.availableUsdCents ?? 0, heroRate)
+    ? (isUsableUsdCupRate(heroRate) ? formatCupApprox(balance.availableUsdCents ?? 0, heroRate) : null)
     : usd && `≈ ${formatUSD(usd.equivalentUsd)}${
       usd.allProtected
         ? ` · ${t('wallet.usd_protected_all', { ns: 'rider', defaultValue: 'con valor protegido' })}`
@@ -1935,7 +1929,7 @@ function NativeWalletScreen() {
             if (!Number.isFinite(usdNum) || usdNum <= 0) return null;
             const fee = computeRechargeFeeUsd(usdNum);
             const charge = computeRechargeChargeUsd(usdNum);
-            const cupCredited = Math.round(usdNum * exchangeRate);
+            const cupCredited = isUsableUsdCupRate(exchangeRate) ? Math.round(usdNum * exchangeRate) : null;
             const issue = rechargeAmountIssue(usdNum, MIN_RECHARGE_USD, MAX_RECHARGE_USD);
             return (
               <View className="bg-neutral-50 dark:bg-neutral-800 rounded-lg p-3 mb-3">
@@ -1946,13 +1940,13 @@ function NativeWalletScreen() {
                     fee: fee.toFixed(2),
                   })}
                 </Text>
-                <Text variant="caption" color="secondary" style={{ marginTop: 4 }}>
+                {cupCredited !== null && isUsableUsdCupRate(exchangeRate) && <Text variant="caption" color="secondary" style={{ marginTop: 4 }}>
                   {t('wallet.recharge_preview_credit', {
                     defaultValue: 'Acreditas {{cup}} TriciCoin (≈ {{cup}} CUP al cambio de hoy: {{rate}} CUP/USD)',
                     cup: cupCredited.toLocaleString(),
                     rate: Math.round(exchangeRate).toLocaleString(),
                   })}
-                </Text>
+                </Text>}
                 {issue && (
                   <Text variant="caption" style={{ marginTop: 6, color: isDark ? '#fbbf24' : '#b45309', fontWeight: '600' }}>
                     {issue === 'below_min'

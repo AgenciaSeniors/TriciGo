@@ -21,11 +21,18 @@ BASE="$ROOT/supabase/migrations/00628_support_assisted_matching.sql"
 AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = '';"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 RIDER=c0000000-0000-4000-8000-000000000001
 R1=f1000000-0000-4000-8000-000000000001
@@ -52,11 +59,11 @@ MD5="SELECT string_agg(proname || '=' || md5(prosrc), ',' ORDER BY proname)
 
 load(){ local db=$1
   $BIN/dropdb $CONN --if-exists "$db" >/dev/null 2>&1
-  $BIN/createdb $CONN "$db" || { echo "createdb $db failed"; exit 1; }
+  $BIN/createdb $CONN "$db" || { echo "createdb $db failed" >&2; exit 2; }
   $BIN/psql $CONN -d "$db" -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/00628/scaffold.sql" >"$TMP/scaffold.out" 2>&1 \
-    || { echo "scaffold failed:"; cat "$TMP/scaffold.out"; exit 1; }
+    || { echo "scaffold failed:" >&2; cat "$TMP/scaffold.out" >&2; exit 2; }
   $BIN/psql $CONN -d "$db" -q -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$BASE" >"$TMP/base.out" 2>&1 \
-    || { echo "00628 failed:"; cat "$TMP/base.out"; exit 1; }
+    || { echo "scaffold prerequisite 00628 failed:" >&2; cat "$TMP/base.out" >&2; exit 2; }
 }
 migrate(){ local db=$1 i
   [ "$MIG" = none ] && return 0
@@ -120,9 +127,9 @@ if [ "$MIG" != none ]; then
   load $GUARD
   # a live body that drifted from 00628: the migration must stop, not patch it blindly
   run $GUARD "$AS_OWNER DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public._support_alert(uuid, text)'::regprocedure),
-    'v_wait_min integer;', 'v_wait_min integer; -- drift'); END \$d\$;" >/dev/null
+    'v_wait_min integer;', 'v_wait_min integer; -- drift'); END \$d\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
   # one transaction, as apply_migration runs it
-  r=$($BIN/psql $CONN -d $GUARD -q -1 -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$MIG" 2>&1 | tr -d '\r')
+  r=$($BIN/psql $CONN -d $GUARD -q -1 -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$MIG" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "migration assertion" || exit 2
   if echo "$r" | grep -q "_support_alert has a body this file does not know"; then ok N1; else ko N1 "got [$r]"; fi
   # nothing of the file stayed behind
   val N2 "SELECT count(*) FROM pg_proc WHERE proname = '_ride_type_label'" "0" $GUARD

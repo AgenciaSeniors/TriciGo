@@ -24,14 +24,25 @@ P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Capture psql before formatting its output; SQL errors remain check results.
+check_sql(){ local name="$1" rc; shift
+  # A sentinel keeps trailing blank rows for the existing tr/paste formatting.
+  CHECK_OUT=$("$@" 2>&1; rc=$?; printf '\001'; exit "$rc"); rc=$?
+  CHECK_OUT=${CHECK_OUT%$'\001'}
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check $name (psql exited $rc)" >&2; exit 2
+  fi
+  CHECK_RC=$rc
+}
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$($P -c "$2" </dev/null 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; check_sql "$1" $P -c "$2" </dev/null; r=$(printf '%s' "$CHECK_OUT" | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+apply_check(){ check_sql "negative proof" apply "$@"; OUT=$CHECK_OUT; [ "$CHECK_RC" -eq 0 ]; }
 # SQL files reach psql with their CRs stripped: a Windows checkout with core.autocrlf=true may have
 # them in CRLF, and every CR would end up inside the function bodies and break the md5 checks.
 # fresh NAME -> a database with the scaffold and the people, nothing else
 fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 \
   && tr -d '\r' < "$DIR/scaffold.sql" | $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f - >/dev/null 2>&1 \
-  && $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$PEOPLE" >/dev/null 2>&1; }
+  && $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$PEOPLE" >/dev/null 2>&1 || { echo "scaffold or seed failed" >&2; exit 2; }; }
 # apply FILE [DB] [MODE] -> run a migration as role postgres (prod's owner: no superuser, BYPASSRLS)
 # with an empty search_path, in one transaction unless MODE is "autocommit"; prints psql's output,
 # notices included
@@ -107,14 +118,14 @@ PROD_ACL="{=X/postgres,postgres=X/postgres,service_role=X/postgres}"   # tg_flee
 ACL="SELECT proacl::text FROM pg_proc WHERE oid = 'public.tg_fleet_members_protect()'::regprocedure"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold or seed failed (is the cluster up on port ${PG_PORT:-5433}?)"; exit 1; }
+fresh $DB || { echo "scaffold or seed failed (is the cluster up on port ${PG_PORT:-5433}?)" >&2; exit 2; }
 bodies S
 val "S the protect function has prod's ACL" "$ACL" "$PROD_ACL"
 
 if [ "$MIG" != "none" ]; then
   # State before the migration: invitations the self-test must leave exactly as they are.
-  $P -c "$RESET $(invite $FA '+5355551111' 'approved') $(invite $FA '+5355552222' 'pending_review') $(linked $FB 'active')" >/dev/null || exit 1
-  BEFORE=$($P -c "$FINGERPRINT" | tr -d '\r')
+  check_sql "check setup" $P -c "$RESET $(invite $FA '+5355551111' 'approved') $(invite $FA '+5355552222' 'pending_review') $(linked $FB 'active')"; [ "$CHECK_RC" -eq 0 ] || exit 1
+  check_sql "snapshot before migration" $P -c "$FINGERPRINT"; BEFORE=$(printf '%s' "$CHECK_OUT" | tr -d '\r')
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
   echo "== apply migration (1st, one transaction, as postgres, search_path = '') =="
   if ! OUT=$(apply "$MIG"); then echo "migration failed:"; echo "$OUT" | grep -m3 ERROR; exit 1; fi
@@ -250,10 +261,11 @@ open(sys.argv[2], 'w', encoding='utf-8', newline='').write(src[start:end] + '\n'
 PYEOF
   fresh ${DB}g
   G="$BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1"
-  $G -f "$GIT" >/dev/null 2>&1
-  if [ "$($G -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_fleet_members_protect()'::regprocedure" | tr -d '\r')" != "9d34552cc0598d60952239a2680129fd" ]; then
+  check_sql "G1 load git body" $G -f "$GIT"
+  check_sql "G1 git body" $G -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_fleet_members_protect()'::regprocedure"
+  if [ "$(printf '%s' "$CHECK_OUT" | tr -d '\r')" != "9d34552cc0598d60952239a2680129fd" ]; then
     ko "G1 a database built from git accepts the migration and freezes the reviewed invitation" "could not load 00435's text"
-  elif ! OUT=$(apply "$MIG" ${DB}g); then
+  elif ! apply_check "$MIG" ${DB}g; then
     ko "G1 a database built from git accepts the migration and freezes the reviewed invitation" "$(echo "$OUT" | grep -m1 ERROR)"
   else
     P_MAIN="$P"; P="$G"
@@ -280,9 +292,13 @@ PYEOF
   # expect_abort NAME ERROR FILE [PREP_SQL] -> FILE, applied to a fresh scaffold (after PREP_SQL), must fail with ERROR
   expect_abort(){ local out
     fresh ${DB}n
-    if [ -n "${4:-}" ] && ! out=$($BIN/psql $CONN -d ${DB}n -qAt -v ON_ERROR_STOP=1 -c "$4" 2>&1); then
+    if [ -n "${4:-}" ]; then
+      check_sql "$1 setup" $BIN/psql $CONN -d ${DB}n -qAt -v ON_ERROR_STOP=1 -c "$4"; out=$CHECK_OUT
+      if [ "$CHECK_RC" -ne 0 ]; then
       ko "$1" "setup failed: $(echo "$out" | tr -d '\r' | grep -m1 ERROR)"; return; fi
-    if out=$(apply "$3" ${DB}n); then
+    fi
+    check_sql "$1" apply "$3" ${DB}n; out=$CHECK_OUT
+    if [ "$CHECK_RC" -eq 0 ]; then
       ko "$1" "the migration applied with the defect in place"
     elif echo "$out" | grep -q "$2"; then
       ok "$1"

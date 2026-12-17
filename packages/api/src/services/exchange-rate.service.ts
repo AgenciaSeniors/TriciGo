@@ -73,6 +73,19 @@ export const exchangeRateService = {
     return confirmed ? rate : null;
   },
 
+  /** Uncached server freshness check for lasting price writes. Never uses the display cache. */
+  async getFreshUsdCupRate(): Promise<number | null> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_fresh_exchange_rate');
+      if (error || (typeof data !== 'number' && typeof data !== 'string') || data === '') return null;
+      const rate = Number(data);
+      return Number.isFinite(rate) && rate >= MIN_USD_CUP_RATE && rate <= MAX_USD_CUP_RATE
+        ? rate : null;
+    } catch {
+      return null;
+    }
+  },
+
   /**
    * Get exchange rate history (for admin dashboard).
    */
@@ -130,9 +143,9 @@ export const exchangeRateService = {
    * @param trcAmount - amount in TRC whole units (= CUP)
    * @returns USD amount (e.g. 500 TRC / 520 = 0.96)
    */
-  async trcToUsd(trcAmount: number): Promise<number> {
-    const rate = await this.getUsdCupRate();
-    if (rate <= 0) return 0;
+  async trcToUsd(trcAmount: number): Promise<number | null> {
+    const rate = await this.getConfirmedUsdCupRate().catch(() => null);
+    if (rate === null || !Number.isFinite(rate) || rate <= 0) return null;
     return Math.round((trcAmount / rate) * 100) / 100;
   },
 
@@ -142,8 +155,9 @@ export const exchangeRateService = {
    * @param usdAmount - amount in USD (e.g. 9.62)
    * @returns TRC whole units (e.g. 9.62 * 520 = 5002)
    */
-  async usdToTrc(usdAmount: number): Promise<number> {
-    const rate = await this.getUsdCupRate();
+  async usdToTrc(usdAmount: number): Promise<number | null> {
+    const rate = await this.getConfirmedUsdCupRate().catch(() => null);
+    if (rate === null || !Number.isFinite(rate) || rate <= 0) return null;
     return Math.round(usdAmount * rate);
   },
 

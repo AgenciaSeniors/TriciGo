@@ -13,7 +13,8 @@ import { useToast } from '@/components/ui/AdminToast';
 import { DataTable, type DataColumn } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { formatAdminDate } from '@/lib/formatDate';
-import { FRAUD_TYPE_LABEL, SEVERITY_LABEL, fraudDetailText, labelFor } from '@/lib/labels';
+import { FraudAlertDetails } from '@/components/panel/FraudAlertDetails';
+import { FRAUD_TYPE_LABEL, SEVERITY_LABEL, labelFor } from '@/lib/labels';
 
 type Filter = 'unresolved' | 'all';
 
@@ -135,12 +136,7 @@ export default function FraudAlertsPage() {
       {
         id: 'details',
         header: t('fraud.col_details', { defaultValue: 'Detalles' }),
-        cell: (a) => (
-          <span className="block max-w-xs text-[12px] text-ink-muted">
-            {fraudDetailText(t, a.details)}
-          </span>
-        ),
-        hideBelow: 'lg',
+        cell: (a) => <FraudAlertDetails details={a.details} />,
         secondary: true,
       },
       {

@@ -104,6 +104,7 @@ vi.mock('@tricigo/utils', () => ({
 vi.mock('./exchange-rate.service', () => ({
   exchangeRateService: {
     getUsdCupRate: vi.fn().mockResolvedValue(120),
+    getConfirmedUsdCupRate: vi.fn().mockResolvedValue(120),
   },
 }));
 

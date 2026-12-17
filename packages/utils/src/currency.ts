@@ -474,3 +474,8 @@ export function serviceTypeToVehicleType(
   if (slug.startsWith('auto')) return 'auto';
   return null;
 }
+
+/** Optional USD captions require a real, positive finite rate before formatting. */
+export function isUsableUsdCupRate(rate: unknown): rate is number {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0;
+}
