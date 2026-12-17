@@ -179,3 +179,60 @@ cleanup also reported `kill EPERM`. This permissions failure was not retried. On
 - Internal read-only peer review found no actionable introduced issue in the root-owned period, date,
   Funnel and aggregation code. This is not the formal opposite-model code review; the coordinator owns
   that review and any PR/commit steps.
+
+## Verification retry 1: 2026-12-17
+
+The coordinator's external verification passed types, admin lint, related admin/client/driver/web/
+screen-test/utils tests, copy guards, scripts and i18n. Its API run reported one ride-test timeout and
+four failures to start fork workers. A subsequent run reached a fare assertion in `ride.test.ts:590`
+(actual 55,191 versus expected 30,750) after unusually long import/test durations.
+
+No runtime or test-source correction was made for this retry. The following seven files are byte-for-byte
+identical to the specified comparison base `origin/claude/tg141-panel-metrics` (`54eddfe7`), verified by
+comparing `git show <base>:<file>` with the current file bytes:
+
+- `packages/api/src/services/__tests__/ride.test.ts`
+- `packages/api/src/services/ride.service.ts`
+- `packages/utils/src/geo.ts`
+- `packages/utils/src/fareCalculator.ts`
+- `packages/api/src/serverClock.ts`
+- `packages/api/vitest.config.ts`
+- `tools/vitest/isolate-env.setup.ts`
+
+The ride fixture explicitly delegates route lookups to the real implementation
+(`ride.test.ts:59-69`). Even without credentials, `fetchRouteOSRM` can perform external HTTP
+(`geo.ts:1395-1404`). The test assumes an offline environment; it does not enforce one. Its two quotes
+also have different pickup coordinates (`ride.test.ts:580-588`), so real route answers/fallbacks need
+not provide the same pricing inputs. This pre-existing environmental dependency is outside TG-141.
+The exact external values 55,191/30,750 were not reproduced or independently attributed to a specific
+provider response. The Havana midnight fix is not used by the fare clock: `pricingClock` uses Intl
+calendar/clock parts directly (`fareCalculator.ts:263-278`), and `cubaTimeZone` is unchanged.
+
+Only the two reported ride cases were rerun. To comply with the task's prohibition on service/network
+access, a temporary Node preload failed closed with HTTP 503 for every fetch before any network call
+could leave the process. It changed no repository source or configuration. Reproduce from the worktree
+root by preparing this temporary file:
+
+```sh
+cat > /private/tmp/tg141-retry-offline.mjs <<'JS'
+// Offline verification only. Fail closed before any real HTTP request can leave the process.
+globalThis.fetch = async () => new Response(null, { status: 503, statusText: 'TG-141 offline verification' });
+JS
+```
+
+Then, from `packages/api`:
+
+```sh
+NODE_OPTIONS='--import=/private/tmp/tg141-retry-offline.mjs' node ../../node_modules/vitest/vitest.mjs run src/services/__tests__/ride.test.ts -t 'calculates fare for triciclo between Capitolio and Hotel Nacional|a variant under 1 that takes a fare above the minimum under it stops at the minimum, and names the zone'
+```
+
+Executed result: `Test Files 1 passed (1)`; `Tests 2 passed | 245 skipped (247)`; test execution 90 ms,
+whole command 2.32 s. The skips are the explicit test-name filter, not disabled tests. Output is recorded
+in `/private/tmp/tg141-retry1-ride-offline.log`. This is a focused offline diagnostic, not a claim that
+the coordinator's unmodified full API command passed.
+
+The worker-start failures (`Timeout waiting for worker to respond`) are process-start/environment
+failures, not assertion failures in those files. They were not retried here, and pool settings,
+timeouts, routing code and unrelated tests were not changed. Only this evidence file was updated.
+The coordinator retains the full-suite/type checks and investigation of its worker environment or a
+separate task to isolate the pre-existing ride fixture's routing dependency. No commit was made.
