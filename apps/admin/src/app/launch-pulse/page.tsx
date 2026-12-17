@@ -21,7 +21,7 @@ import { PushReach } from '@/components/panel/PushReach';
 
 const WEEK_OPTIONS = [4, 8, 12] as const;
 type WeekOption = (typeof WEEK_OPTIONS)[number];
-const loadOperational = () => getDashboardMetricsShared();
+const loadOperational = () => getDashboardMetricsShared(0);
 
 /**
  * PostgREST / Postgres codes for "this function or table does not exist":
@@ -130,7 +130,8 @@ export default function LaunchPulsePage() {
   const { role, loading: roleLoading } = usePanelRole();
   const canOpenIncompleteDrivers = role !== null && canOpenPanelPath(role, '/incomplete-drivers');
   const canReadPulse = !roleLoading && role !== null && canOpenPanelPath(role, '/launch-pulse');
-  const operational = usePanelMetadata(loadOperational, 0, canReadPulse);
+  const [revision, setRevision] = useState(0);
+  const operational = usePanelMetadata(loadOperational, revision, canReadPulse);
 
   const [weeks, setWeeks] = useState<WeekOption>(8);
   const [pulse, setPulse] = useState<LaunchPulse | null>(null);
@@ -167,7 +168,7 @@ export default function LaunchPulsePage() {
   useEffect(() => {
     if (canReadPulse) void load(weeks);
     return () => { request.current++; };
-  }, [load, weeks, canReadPulse, role]);
+  }, [load, weeks, revision, canReadPulse, role]);
 
   const rows = useMemo(() => pulse?.weeks ?? [], [pulse]);
   const latestIndex = rows.findIndex((w) => !w.is_current);
@@ -484,7 +485,7 @@ export default function LaunchPulsePage() {
                 key={n}
                 type="button"
                 aria-pressed={weeks === n}
-                onClick={() => setWeeks(n)}
+                onClick={() => { setWeeks(n); setRevision(value => value + 1); }}
                 className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
                   weeks === n ? 'bg-ink text-surface' : 'text-ink-muted hover:bg-surface-sunken hover:text-ink'
                 }`}
@@ -530,7 +531,7 @@ export default function LaunchPulsePage() {
           </div>
           <button
             type="button"
-            onClick={() => void load(weeks)}
+            onClick={() => setRevision(value => value + 1)}
             className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12px] font-medium text-surface transition-opacity hover:opacity-90"
           >
             <RefreshCw className="h-3.5 w-3.5" />

@@ -236,3 +236,137 @@ failures, not assertion failures in those files. They were not retried here, and
 timeouts, routing code and unrelated tests were not changed. Only this evidence file was updated.
 The coordinator retains the full-suite/type checks and investigation of its worker environment or a
 separate task to isolate the pre-existing ride fixture's routing dependency. No commit was made.
+
+## Code review round 1
+
+Date: 2026-12-17. Findings B1 (P1), R1 (P2) and R2 (P2) are corrected. This pass does not
+modify the coordinator's master merge or `docs/review/areas.json`. No migration, new user copy,
+production access, dependency installation or commit was made.
+
+### B1: daily commission cache and mounted midnight transition
+
+`dashboardMetrics.ts` now partitions its shared cache by Havana midnight at `serverNowMs()`, using
+`havanaMidnightUtc` and preserving the 20-second sharing contract within each calendar date. A result or
+pending promise from the preceding Havana date cannot satisfy a read for the new date.
+
+`useMetricPeriod` now schedules the next actual Havana day boundary, in addition to its existing
+30-second clock/focus checks. A mounted Earnings card advances its selection at midnight. Earnings'
+existing period/identity guards then discard the previous selection's response, including a response
+that remains in flight until after the newer result is displayed. Day boundaries use the shared date
+helpers and their skipped/repeated-midnight behavior; no UTC offset is hardcoded.
+
+New `dashboardMetrics.screen.test.tsx` imports the **real** dashboard cache module and renders the real
+Earnings page with a fake HTTP backend. The module is not mocked. Four B1 cases cover:
+
+- A warmed cache at 2026-01-15T04:59:59Z, then mounting two seconds later (winter midnight).
+- The reviewer's warmed-cache scenario at 2026-12-15T03:59:59Z, then mounting at 04:00:01Z.
+- Earnings already mounted before midnight, refreshing within two seconds rather than waiting for
+  the 30-second poll.
+- A previous-day dashboard response still pending while the new day's zero commission is fetched
+  and displayed; releasing the old 235 CUP response cannot overwrite either the card or the new cache.
+
+### R1: operational online count follows Pulse reloads
+
+Pulse now shares one reload revision between its growth payload and `usePanelMetadata` for operational
+online counts. Selecting another period, selecting the current period again, or using the existing error
+retry triggers both reads. The operational read explicitly requests fresh dashboard data with
+`getDashboardMetricsShared(0)`, so the normal 20-second cache lifetime cannot freeze a requested reload.
+Existing metadata identity/cancellation guards continue to reject older responses.
+
+Two real-cache Pulse cases in the new screen file verify a reload from 19 to 27 inside the cache lifetime
+and recovery from a failed first online read by selecting the same period again. They assert both the
+new HTTP read and the displayed operational count, independently of the Pulse payload's legacy 97.
+
+### R2: open acceptances are explicitly active states
+
+`panelMetricsService.getFunnel` now makes a separate exact HEAD count for accepted rides whose current
+status is one of `accepted`, `driver_en_route`, `arrived_at_pickup`, `in_progress` or
+`arrived_at_destination`. It no longer derives open rides by subtracting completed and canceled counts.
+The same acceptance-date bounds apply. Disputed, searching and unknown statuses cannot be inferred as
+open. Existing completed/canceled metrics and their labels are unchanged; no new disputed tile or copy
+is needed for this correction. The consistency check includes the open subset.
+
+The API HTTP fixture applies the real `in` predicate. The existing stale-Funnel fixture now waits for
+eight HEAD reads, including the new active-state count. Two service regressions prove that one completed
+ride under dispute gives `accepted: 1, completed: 0, canceled: 0, open: 0`, and that a mixed ten-ride
+cohort gives exactly five open acceptances across the five explicit active states.
+
+### Red runs before the corrections
+
+From `apps/admin`, before changing production code:
+
+```sh
+node ../../node_modules/vitest/vitest.mjs run src/screens/__tests__/dashboardMetrics.screen.test.tsx
+```
+
+Result: `Test Files 1 failed (1)`; `Tests 6 failed (6)`. Four B1 and two R1 regression assertions failed:
+the cached/mounted daily card still showed 235 CUP instead of 0 CUP, the pending old request prevented
+a fresh next-day read, and Pulse failed to issue the expected operational reload/retry. An initial
+pending-response fixture was corrected to explicitly discard earlier tests' cache entries, then the
+whole six-case red run was repeated on unchanged production code. The recorded run contains assertion
+failures, not startup errors or missing imports. Log: `/private/tmp/tg141-review1-dashboard-red.log`.
+
+From `packages/api`, before changing production code:
+
+```sh
+node ../../node_modules/vitest/vitest.mjs run src/services/__tests__/panel-metrics.test.ts -t 'completed ride in dispute'
+```
+
+Result: `Test Files 1 failed (1)`; `Tests 1 failed | 11 skipped (12)`. Expected open 0, received open 1.
+Log: `/private/tmp/tg141-review1-acceptances-red.log`.
+
+The additional explicit-state regression was also checked against the pre-fix service body from HEAD,
+with automatic restoration of the working implementation and no git mutation:
+
+```sh
+node ../../node_modules/vitest/vitest.mjs run src/services/__tests__/panel-metrics.test.ts -t 'explicitly active acceptance states'
+```
+
+Result: `Test Files 1 failed (1)`; `Tests 1 failed | 12 skipped (13)`. Expected open 5, received open 8.
+Log: `/private/tmp/tg141-review1-open-states-red.log`.
+
+### Final validation for this correction pass
+
+From `apps/admin`:
+
+```sh
+node ../../node_modules/vitest/vitest.mjs run src/screens/__tests__/dashboardMetrics.screen.test.tsx src/screens/__tests__/earningsMetrics.screen.test.tsx src/screens/__tests__/panelMetrics.screen.test.tsx src/screens/__tests__/reportsMetrics.screen.test.tsx
+```
+
+Result: `Test Files 4 passed (4)`; `Tests 37 passed (37)`. This includes the existing Earnings and Pulse
+screen cases in `earningsMetrics.screen.test.tsx`, all Reports cases, and the touched Funnel fixture.
+Log: `/private/tmp/tg141-review1-admin-green.log`.
+
+From `packages/api`:
+
+```sh
+node ../../node_modules/vitest/vitest.mjs run src/services/__tests__/panel-metrics.test.ts
+```
+
+Result: `Test Files 1 passed (1)`; `Tests 13 passed (13)`.
+Log: `/private/tmp/tg141-review1-api-green.log`.
+
+From the worktree root:
+
+```sh
+node node_modules/typescript/bin/tsc --noEmit -p apps/admin
+node node_modules/typescript/bin/tsc --noEmit -p packages/api
+git diff --check
+```
+
+All returned exit code 0. Type logs: `/private/tmp/tg141-review1-tsc-admin.log` and
+`/private/tmp/tg141-review1-tsc-api.log`. These are focused correction checks, not a replacement for the
+coordinator's final opposite-model review or repository-wide verification.
+
+Files changed in this pass:
+
+| File | Reason |
+| --- | --- |
+| `apps/admin/src/lib/dashboardMetrics.ts` | Separate shared reads by their actual Havana calendar date. |
+| `apps/admin/src/components/panel/MetricPeriod.tsx` | Refresh mounted consumers at the actual midnight boundary. |
+| `apps/admin/src/app/launch-pulse/page.tsx` | Reload operational online data with period changes and retries. |
+| `apps/admin/src/screens/__tests__/dashboardMetrics.screen.test.tsx` | Six real-cache B1/R1 screen regressions with HTTP fixtures and controlled timers. |
+| `apps/admin/src/screens/__tests__/panelMetrics.screen.test.tsx` | Preserve stale-response coverage with the additional active-state count. |
+| `packages/api/src/services/panel-metrics.service.ts` | Count open acceptances by an explicit active-state predicate. |
+| `packages/api/src/services/__tests__/panel-metrics.test.ts` | Disputed/unknown-state regressions and actual predicate filtering. |
+| `docs/superpowers/plans/2026-12-15-tg141-implementation-evidence.md` | Record the fixes, red evidence and final validation. |

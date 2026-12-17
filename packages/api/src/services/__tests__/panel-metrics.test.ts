@@ -31,6 +31,7 @@ beforeEach(() => {
         if (filter.startsWith('lt.')) matches = matches.filter(row => row[key] != null && String(row[key]) < filter.slice(3));
         if (filter.startsWith('gt.')) matches = matches.filter(row => Number(row[key]) > Number(filter.slice(3)));
         if (filter.startsWith('eq.')) matches = matches.filter(row => String(row[key]) === filter.slice(3));
+        if (filter.startsWith('in.')) matches = matches.filter(row => filter.slice(4, -1).split(',').includes(String(row[key])));
       }
       const offset = Number(query.get('offset') ?? 0);
       if (failOffset === offset) return new Response(JSON.stringify({ message: 'Read failed' }), { status: 500 });
@@ -84,7 +85,7 @@ describe('recorded acceptance cohort', () => {
     expect(result).toMatchObject({ requests: 7, quoted: 1, dispatched: 1, createdCompleted: 1, accepted: 3, completed: 1, canceled: 1, open: 1, comparison: 'unavailable' });
     expect(result.completionRate).toBeCloseTo(100 / 3);
     const acceptanceReads = requests.filter(r => r.query.has('accepted_at'));
-    expect(acceptanceReads).toHaveLength(3);
+    expect(acceptanceReads).toHaveLength(4);
     for (const request of requests) {
       expect(request.method).toBe('HEAD');
       expect(request.query.getAll(request.query.has('accepted_at') ? 'accepted_at' : 'created_at')).toEqual([`gte.${p.start}`, `lt.${p.end}`]);
@@ -96,6 +97,28 @@ describe('recorded acceptance cohort', () => {
     rows = [];
     expect((await panelMetricsService.getFunnel(panelMetricPeriod(7, at))).completionRate).toBeNull();
   });
+  it('does not count a completed ride in dispute as an open acceptance (R2)', async () => {
+    rows = [ride('disputed', { accepted_at: '2026-12-10T12:00:00.000Z',
+      completed_at: '2026-12-10T13:00:00.000Z', status: 'disputed' })];
+    expect(await panelMetricsService.getFunnel(panelMetricPeriod(7, at)))
+      .toMatchObject({ accepted: 1, completed: 0, canceled: 0, open: 0 });
+  });
+
+  it('counts only explicitly active acceptance states, excluding unknown statuses', async () => {
+    const accepted_at = '2026-12-10T12:00:00.000Z';
+    rows = [
+      ...['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination']
+        .map(status => ride(status, { accepted_at, status })),
+      ride('disputed', { accepted_at, status: 'disputed', completed_at: '2026-12-10T13:00:00.000Z' }),
+      ride('completed', { accepted_at, status: 'completed' }),
+      ride('canceled', { accepted_at, status: 'canceled' }),
+      ride('searching', { accepted_at, status: 'searching' }),
+      ride('unknown', { accepted_at, status: 'future_terminal_status' }),
+    ];
+    expect(await panelMetricsService.getFunnel(panelMetricPeriod(7, at)))
+      .toMatchObject({ accepted: 10, completed: 1, canceled: 1, open: 5 });
+  });
+
   it('rejects missing or failed counts instead of inventing zero', async () => {
     missingCount = true;
     await expect(panelMetricsService.getFunnel(panelMetricPeriod(7, at))).rejects.toThrow('Metric count unavailable');

@@ -1,22 +1,30 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { panelMetricPeriod, type MetricPeriodBounds, type MetricPeriodSelection } from '@tricigo/api';
+import { panelMetricPeriod, serverNowMs, type MetricPeriodBounds, type MetricPeriodSelection } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 
 /** Keep every consumer on one selection and as-of instant, refreshing together at midnight. */
 export function useMetricPeriod(initial: MetricPeriodSelection = 30) {
   const [period, setPeriod] = useState(() => panelMetricPeriod(initial));
   useEffect(() => {
-    const refresh = () => setPeriod(previous => {
-      const next = panelMetricPeriod(previous.selection);
-      return next.start === previous.start && next.end === previous.end ? previous : next;
-    });
+    let midnight: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      setPeriod(previous => {
+        const next = panelMetricPeriod(previous.selection);
+        return next.start === previous.start && next.end === previous.end ? previous : next;
+      });
+      // Every selection refreshes at today's real end, including a complete-week selection.
+      clearTimeout(midnight);
+      midnight = setTimeout(refresh, Math.max(1, Date.parse(panelMetricPeriod(1).end) - serverNowMs()));
+    };
+    refresh();
     const timer = setInterval(refresh, 30_000);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       clearInterval(timer);
+      clearTimeout(midnight);
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };

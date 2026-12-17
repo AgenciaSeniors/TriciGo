@@ -80,7 +80,7 @@ describe('coherent panel funnel', () => {
       return reply(req);
     });
     await renderScreen(FunnelPage);
-    await waitFor(() => expect(pending).toHaveLength(7));
+    await waitFor(() => expect(pending).toHaveLength(8));
     await selectOption(document.querySelector('select')!, '7');
     await waitFor(() => expect(screenText()).toContain('50.0%'));
     for (const release of pending) release();

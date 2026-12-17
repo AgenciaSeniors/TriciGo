@@ -84,6 +84,8 @@ export interface PanelReportsLimited { state: 'limited'; period: MetricPeriodBou
 export type PanelReports = PanelReportsComplete | PanelReportsLimited;
 const REPORT_CAP = 5000;
 const PAGE_SIZE = 500;
+// A disputed or unknown terminal status is never inferred to be an active acceptance.
+const OPEN_ACCEPTANCE_STATUSES = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
 const PROJECTION = 'id,created_at,status,service_type,payment_method,final_fare_cup,estimated_fare_cup,pickup_address,dropoff_address';
 const share = (part: number, total: number): number | null => total > 0 ? part * 100 / total : null;
 
@@ -116,19 +118,20 @@ export const panelMetricsService = {
       count('accepted_at'),
       count('accepted_at').eq('status', 'completed'),
       count('accepted_at').eq('status', 'canceled'),
+      count('accepted_at').in('status', OPEN_ACCEPTANCE_STATUSES),
     ]);
     const counts = results.map(result => {
       if (result.error) throw result.error;
       if (result.count == null || !Number.isInteger(result.count) || result.count < 0) throw new Error('Metric count unavailable');
       return result.count;
     });
-    const [requests, quoted, dispatched, createdCompleted, accepted, completed, canceled] = counts as [number, number, number, number, number, number, number];
-    if (quoted > requests || dispatched > requests || createdCompleted > requests || completed + canceled > accepted) {
+    const [requests, quoted, dispatched, createdCompleted, accepted, completed, canceled, open] = counts as [number, number, number, number, number, number, number, number];
+    if (quoted > requests || dispatched > requests || createdCompleted > requests || completed + canceled + open > accepted) {
       throw new Error('Metric counts changed during the read. Retry.');
     }
     return {
       period, requests, quoted, dispatched, createdCompleted, accepted, completed, canceled,
-      open: accepted - completed - canceled,
+      open,
       quotedRate: share(quoted, requests), dispatchedRate: share(dispatched, requests),
       completionRate: share(completed, accepted), comparison: 'unavailable',
     };
