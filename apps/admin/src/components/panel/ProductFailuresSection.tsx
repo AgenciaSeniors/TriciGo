@@ -9,8 +9,6 @@ import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminTableSkeleton } from '@/components/ui/AdminTableSkeleton';
 import { formatAdminDate } from '@/lib/formatDate';
 
-const PERIODS = [7, 30, 90] as const;
-
 /** Spanish text for each push registration outcome (migration 00585); an unknown one shows as it came. */
 const PUSH_OUTCOME_LABELS = new Map<string, string>([
   ['registered', 'Registrado'],
@@ -23,14 +21,9 @@ const PUSH_OUTCOME_LABELS = new Map<string, string>([
 /** PostgREST answers PGRST202 while migration 00663 (get_product_failures) is not in the database. */
 const FUNCTION_NOT_FOUND = 'PGRST202';
 
-function share(part: number, whole: number): string {
-  return whole > 0 ? `${Math.round((part / whole) * 100)} %` : '—';
-}
-
-/** Places that do not exist, push reach, app versions and failed payments (00663). */
-export function ProductFailuresSection() {
+/** Rolling diagnostics, independent of calendar-cohort aggregates (00663). */
+export function ProductFailuresSection({ days = 30 }: { days?: number }) {
   const { t } = useTranslation('admin');
-  const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const [data, setData] = useState<ProductFailures | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -41,6 +34,7 @@ export function ProductFailuresSection() {
   const load = useCallback(async () => {
     const mine = ++requestRef.current;
     setError(null);
+    setHidden(false);
     setData(null);
     try {
       const result = await panelReadService.getProductFailures(days);
@@ -62,7 +56,7 @@ export function ProductFailuresSection() {
     };
   }, [load]);
 
-  if (hidden) return null;
+  if (hidden) return <SectionCard title={t('product_failures.title')}><p role="status" className="text-sm text-ink-muted">{t('metrics.unavailable')}</p></SectionCard>;
 
   const empty = (text: string) => <p className="px-5 pb-5 text-[13px] text-ink-muted">{text}</p>;
   const appName = (app: string) =>
@@ -74,21 +68,9 @@ export function ProductFailuresSection() {
     <section>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-ink">{t('product_failures.title', { defaultValue: 'Fallas del producto' })}</h2>
-        <div className="flex gap-1" role="group" aria-label={t('product_failures.period', { defaultValue: 'Período' })}>
-          {PERIODS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setDays(p)}
-              aria-pressed={days === p}
-              className={`rounded-full px-3 py-1 text-[12px] font-medium ${days === p ? 'bg-ink text-surface' : 'border border-line bg-surface text-ink hover:bg-surface-sunken'}`}
-            >
-              {t('product_failures.days', { defaultValue: '{{days}} días', days: p })}
-            </button>
-          ))}
-        </div>
       </div>
 
+      <p className="mb-4 text-sm text-ink-muted">{t('product_failures.rolling_window', { days })}</p>
       {error ? <AdminErrorBanner message={error} onRetry={() => void load()} /> : null}
       {!data && !error ? <AdminTableSkeleton rows={4} columns={2} /> : null}
 
@@ -129,21 +111,8 @@ export function ProductFailuresSection() {
 
           <SectionCard
             bleed
-            title={t('product_failures.push_title', { defaultValue: 'A quién le llegan las notificaciones' })}
-            description={t('product_failures.push_hint', { defaultValue: 'Personas activas en el período con un celular que puede recibirlas.' })}
+            title={t('product_failures.outcomes_title')}
           >
-            <dl className="grid grid-cols-2 gap-4 px-5 pb-3 text-[13px]">
-              <div>
-                <dt className="text-ink-muted">{t('product_failures.push_riders', { defaultValue: 'Pasajeros' })}</dt>
-                <dd className="text-xl font-bold text-ink">{share(data.pushReach.ridersReachable, data.pushReach.ridersActive)}</dd>
-                <dd className="text-ink-muted">{data.pushReach.ridersReachable} / {data.pushReach.ridersActive}</dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted">{t('product_failures.push_drivers', { defaultValue: 'Conductores' })}</dt>
-                <dd className="text-xl font-bold text-ink">{share(data.pushReach.driversReachable, data.pushReach.driversActive)}</dd>
-                <dd className="text-ink-muted">{data.pushReach.driversReachable} / {data.pushReach.driversActive}</dd>
-              </div>
-            </dl>
             {data.pushOutcomes.length > 0 && (
               <ul className="flex flex-col gap-1 px-5 pb-5 text-[12.5px] text-ink-muted">
                 {data.pushOutcomes.map((o, i) => (
@@ -163,7 +132,7 @@ export function ProductFailuresSection() {
                 {data.appVersions.map((v, i) => (
                   <li key={`${v.app}-${v.version}-${v.platform}-${i}`} className="flex justify-between gap-3 text-[13px]">
                     <span className="text-ink">
-                      {appName(v.app)} {v.version ?? '—'} · {v.platform ?? '—'}
+                      {appName(v.app)} {v.version ?? t('metrics.unavailable')} · {v.platform ?? t('metrics.unavailable')}
                     </span>
                     <span className="shrink-0 text-ink-muted">
                       {t('product_failures.installs', {

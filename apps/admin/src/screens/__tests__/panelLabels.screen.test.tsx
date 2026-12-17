@@ -82,6 +82,7 @@ import UsersPage from '@/app/users/page';
 import ValidationPage from '@/app/validation/page';
 import WalletPage from '@/app/wallet/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
+import { serve } from './pagingFixture';
 
 const person = { id: USER, full_name: 'Ana Prueba', phone: '+5350000000', email: null, role: 'super_admin', level: 'oro', is_active: true, created_at: AT };
 const ride = {
@@ -239,6 +240,7 @@ const CASES: Case[] = [
 
 describe('panel pages show labels, not stored codes', () => {
   it.each(CASES)('%s', async (_route, Page, shown, codes) => {
+    if (_route === '/reports') serve(backend, 'panel_rides', [{ ...ride, service_type: 'auto_confort' }]);
     await show(Page);
     await expectLabels(shown, codes);
   });
