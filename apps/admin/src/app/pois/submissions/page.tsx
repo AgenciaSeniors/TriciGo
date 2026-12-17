@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { MapPin, Check, X, ExternalLink, Filter } from 'lucide-react';
-import { getSupabaseClient } from '@tricigo/api';
+import { PersonCell } from '@/components/data/PersonCell';
+import { useRecordSection } from '@/hooks/useRecordSection';
+import { getSupabaseClient, poiService, type PoiSubmission as Submission } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
@@ -23,23 +25,6 @@ import { POI_CATEGORY_LABEL, POI_SUBMISSION_STATUS_LABEL, SUBMITTER_ROLE_LABEL, 
 // actions, no filtering by submitter — those are follow-ups.
 // ============================================================
 
-interface Submission {
-  id: string;
-  submitted_by: string;
-  name: string;
-  tricigo_category: string;
-  lat: number;
-  lng: number;
-  address: string | null;
-  notes: string | null;
-  status: 'pending' | 'approved' | 'rejected' | 'duplicate';
-  submitter_role: 'driver' | 'client' | null;
-  created_at: string;
-  moderator_id: string | null;
-  moderated_at: string | null;
-  rejection_reason: string | null;
-  promoted_poi_id: number | null;
-}
 
 type StatusFilter = 'pending' | 'approved' | 'rejected' | 'all';
 
@@ -48,9 +33,6 @@ export default function PoisSubmissionsPage() {
   const { showToast } = useToast();
   const { can } = usePanelCan();
   const canAct = can('pois.act');
-  const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusFilter>('pending');
   const [actingId, setActingId] = useState<string | null>(null);
   // The row each dialog is about; null = closed.
@@ -60,30 +42,12 @@ export default function PoisSubmissionsPage() {
   const closeApprove = useCallback(() => setApproveTarget(null), []);
   const closeReject = useCallback(() => setRejectTarget(null), []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const supabase = getSupabaseClient();
-      const { data, error: err } = await supabase.rpc('list_poi_submissions', {
-        p_status: status,
-        p_limit: 100,
-        p_offset: 0,
-      });
-      if (err) throw err;
-      setSubmissions((data as Submission[]) ?? []);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : 'No pudimos cargar las sugerencias.';
-      setError(msg);
-      setSubmissions([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [status]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const read = useCallback(() => poiService.listSubmissions(status), [status]);
+  const section = useRecordSection(status, read);
+  const submissions = section.data ?? [];
+  const loading = section.loading;
+  const error = section.unavailable ? t('panel_view.not_available') : null;
+  const load = section.retry;
 
   const handleApprove = async (id: string) => {
     setApproveTarget(null);
@@ -163,6 +127,7 @@ export default function PoisSubmissionsPage() {
       {error && (
         <div className="p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">
           {error}
+          <button type="button" onClick={load} className="ml-3 underline">{t('records.retry')}</button>
         </div>
       )}
 
@@ -212,6 +177,8 @@ export default function PoisSubmissionsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
+                    <PersonCell id={s.submitted_by} person={s.person} />
+                    {s.attributionUnavailable && <p className="text-xs text-ink-muted">{t('panel_view.not_available')}</p>}
                     <span
                       className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                         s.submitter_role === 'driver'

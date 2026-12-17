@@ -224,3 +224,6 @@ export {
 } from './services/partner-place.service';
 
 export type { PanelPageOptions, PanelPageResult } from './pagination';
+export { parsePostgisPoint } from './services/_postgis-point';
+export type { PostgisPoint } from './services/_postgis-point';
+export type { PoiSubmission } from './services/poi.service';
