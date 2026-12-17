@@ -1,4 +1,5 @@
 export * from './currency';
+export * from './useWalletExchangeRate';
 export * from './date';
 export * from './validation';
 export * from './ride-config';

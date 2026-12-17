@@ -1,6 +1,6 @@
 'use client';
 
-import { allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
+import { isUsableUsdCupRate, allowsGuestRide, guestRideContactError, guestRideFields, type GuestRideContact } from '@tricigo/utils';
 import { GuestRideForm } from '@/components/GuestRideForm';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
@@ -1957,7 +1957,7 @@ export default function BookPage() {
               >
                 <span>{(selectedEstimate.estimated_distance_m / 1000).toFixed(1)} km</span>
                 <span>{t('book.trip_duration', { min: Math.ceil((selectedEstimate.estimated_duration_s || 0) / 60) })}</span>
-                {(selectedEstimate.exchange_rate_usd_cup ?? 0) > 0 && (
+                {isUsableUsdCupRate(selectedEstimate.exchange_rate_usd_cup) && (
                   <span>~{formatTRCasUSD(displayFareCup, selectedEstimate.exchange_rate_usd_cup)} USD</span>
                 )}
                 {(selectedEstimate.surge_multiplier ?? 0) > 1 && (

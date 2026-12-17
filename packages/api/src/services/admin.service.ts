@@ -44,6 +44,7 @@ export interface PendingAccountDeletability {
   summary: PendingAccountSummary;
 }
 
+import { optionalRateWithin } from './_optional-rate';
 import { RIDE_COLUMNS, readRideWithGuest, type ProjectedRide } from './_ride-projection';
 import type {
   AdminAction,
@@ -141,15 +142,8 @@ async function withUsdAnchors(updates: Record<string, unknown>): Promise<Record<
     (f) => typeof updates[f] === 'number',
   );
   if (cupFields.length === 0) return updates;
-  // Anchor against the live rate. If it can't be resolved, skip anchoring
-  // rather than write a wrong USD value (the recompute keeps CUP as-is).
-  let rate: number;
-  try {
-    rate = await exchangeRateService.getUsdCupRate();
-  } catch {
-    return updates;
-  }
-  if (!rate || rate <= 0) return updates;
+  const rate = await optionalRateWithin(() => exchangeRateService.getFreshUsdCupRate(), 5000);
+  if (rate === null) throw new AppError('Exchange rate could not be confirmed', 'FX_UNAVAILABLE', 503);
   const out: Record<string, unknown> = { ...updates };
   for (const f of cupFields) {
     const usdField = CUP_TO_USD_FIELD[f];
