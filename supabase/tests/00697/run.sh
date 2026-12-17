@@ -13,11 +13,15 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB=pr697
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local out rc=0; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}" ) || rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out"; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 RIDER=a0000000-0000-4000-8000-000000000001
 DIEGO=d0000000-0000-4000-8000-000000000001
@@ -63,7 +67,8 @@ FIN(){ echo "SELECT public.driver_finish_ride('$R', '$1'${2:+, $2})"; }
 # The call without printing its answer.
 QUIET(){ echo "SELECT 1 WHERE ($(FIN $1 ${2:-})) IS NULL;"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ fresh_setup "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+fresh_setup(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
   $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/00659/scaffold.sql" >/dev/null 2>&1 || return 1
   $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$ROOT/supabase/migrations/00659_ride_trail_guards.sql" >/dev/null 2>&1 || return 1
   (cd "$ROOT/supabase/tests/00660" && $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f scaffold-extra.sql >/dev/null 2>&1) || return 1
@@ -77,7 +82,7 @@ fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CR
 
 apply(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1 | tr -d '\r' | grep -v '^$'; return ${PIPESTATUS[0]}; }
 
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 LIVE_MD5=$(sed -n "s/^-- live \([a-z_]*\): md5 \([0-9a-f]*\)$/('\1','\2')/p" "$DIR/live-bodies.sql" | paste -sd, -)
 val "S1 the live bodies load with their prod md5" \
   "SELECT count(*) FILTER (WHERE md5(p.prosrc) = v.m) || '/' || count(*) FROM (VALUES $LIVE_MD5) v(n, m)
@@ -245,7 +250,7 @@ val "G2 authenticated can run both RPCs" \
 
 if [ "$MIG" != "none" ]; then
   echo "== a copy with Windows line ends applies the same =="
-  CRLF_DB=pr697crlf; fresh $CRLF_DB || { echo "scaffold failed"; exit 1; }
+  CRLF_DB=pr697crlf; fresh $CRLF_DB || { echo "scaffold failed" >&2; exit 2; }
   sed 's/$/\r/' "$MIG" > "$DIR/.crlf.sql"; apply $CRLF_DB "$DIR/.crlf.sql" >/dev/null && ok "X1 CRLF copy applies" || ko "X1 CRLF copy applies" "failed"
   rm -f "$DIR/.crlf.sql"
   val "X2 and leaves the same bodies" \
@@ -255,9 +260,9 @@ if [ "$MIG" != "none" ]; then
   NEG_DB=pr697neg
   # negcase <name> <sql run on a fresh base before the migration> <error the migration must stop with>
   negcase(){ local out rc
-    fresh $NEG_DB || { echo "scaffold failed"; exit 1; }
-    run $NEG_DB "$2" >/dev/null
-    out=$(apply $NEG_DB "$MIG" 2>&1); rc=$?
+    fresh $NEG_DB || { echo "scaffold failed" >&2; exit 2; }
+    run $NEG_DB "$2" >/dev/null || exit 2
+    out=$(apply $NEG_DB "$MIG" 2>&1); rc=$?; check_rc "$rc" "$1"
     if [ $rc -ne 0 ] && echo "$out" | grep -q "$3"; then ok "$1"
     else ko "$1" "rc=$rc, expected an error like [$3], got [$(echo "$out" | paste -sd' ' -)]"; fi
     # Nothing of the migration stays behind.

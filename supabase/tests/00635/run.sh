@@ -23,11 +23,18 @@ PY="${PYTHON:-python3}"
 DB=pr635
 AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run $DB "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-has(){ local r; r=$(run $DB "$2"); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
+run(){ local r rc; r=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run $DB "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+has(){ local r; local CHECK_NAME="$1"; r=$(run $DB "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001     # gift sender, 1 000 000 CUP
 BETO=a0000000-0000-4000-8000-000000000002    # another sender
@@ -61,12 +68,12 @@ gift(){ printf "%s SELECT public.send_gift('%s', '%s', %s, 'Visita la web de spa
 complete(){ printf "INSERT INTO public.rides (id, customer_id, driver_id, status, ride_mode) VALUES ('f0000000-0000-4000-8000-00000000000f', '%s', '%s', 'in_progress', '%s');
   UPDATE public.rides SET status = 'completed', completed_at = now(), final_fare_cup = 1500 WHERE id = 'f0000000-0000-4000-8000-00000000000f';" "$1" "$DP_VER" "$2"; }
 
-fresh(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
-         if [ "${2:-}" = seed ]; then "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || return 1; fi; }
+fresh(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         if [ "${2:-}" = seed ]; then "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; fi; }
 apply(){ local out rc; out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose ${3:-} -c "$AS_OWNER" -f "$2" 2>&1); rc=$?
-         echo "$out" | tr -d '\r'; [ $rc -eq 0 ] && echo applied || echo failed; }
-apply_err(){ local r; r=$(apply "$1" "$2" -1); if [ "$(echo "$r" | tail -1)" = applied ]; then echo applied; else echo "$r" | grep -m1 ERROR; fi; }
+         [ "${CHECK_NAME:-}" != apply_err ] || check_psql_status "$rc" "apply_err" || return 2; echo "$out" | tr -d '\r'; [ $rc -eq 0 ] && echo applied || echo failed; }
+apply_err(){ local r; local CHECK_NAME="apply_err"; r=$(apply "$1" "$2" -1) || { check_psql_status "$?" "apply_err" || exit 2; }; if [ "$(echo "$r" | tail -1)" = applied ]; then echo applied; else echo "$r" | grep -m1 ERROR; fi; }
 PATCHED="'send_driver_payout_email','apply_cargo_bonus','send_first_ride_email','send_payment_failed_email',
   'send_delivery_receipt_email','send_driver_status_email','send_ride_receipt_email',
   'notify_trusted_contacts_on_accept','notify_trusted_contacts_on_complete','send_gift'"
@@ -75,11 +82,11 @@ bodies(){ mkdir -p "$2"; for f in send_driver_payout_email apply_cargo_bonus sen
     send_delivery_receipt_email send_driver_status_email send_ride_receipt_email notify_trusted_contacts_on_accept \
     notify_trusted_contacts_on_complete send_gift; do
     "$BIN/psql" $CONN -d "$1" -qAt -c "SELECT prosrc FROM pg_proc WHERE proname = '$f' AND pronamespace = 'public'::regnamespace" \
-      | tr -d '\r' > "$2/$f.txt"; done; }
+      | tr -d '\r' > "$2/$f.txt" || { check_psql_status "$?" "query setup" || exit 2; }; check_psql_status "${PIPESTATUS[0]}" "bodies $f" || exit 2; done; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
 echo "== reset database =="
-fresh $DB seed || { echo "scaffold or seed failed"; exit 1; }
+fresh $DB seed || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND proname IN ($PATCHED, 'check_rate_limit', '_gift_wallet_type')" \
@@ -259,24 +266,24 @@ PYEOF
   # N1: a body that drifted (the targeted line reformatted) makes the migration refuse, not skip.
   fresh ${DB}n
   run ${DB}n "SET ROLE postgres; DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.send_first_ride_email()'::regprocedure),
-    'SELECT u.email, u.full_name INTO', 'SELECT u.email,  u.full_name INTO'); END \$d\$;" >/dev/null
-  r=$(apply_err ${DB}n "$MIG")
+    'SELECT u.email, u.full_name INTO', 'SELECT u.email,  u.full_name INTO'); END \$d\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}n "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00635: public.send_first_ride_email() carries the expected text 0 times" \
     && ok "N1 a drifted body aborts the migration instead of leaving that sender open" || ko "N1 a drifted body aborts the migration instead of leaving that sender open" "$r"
   # N2: a sender left out of the patch list is caught by the final check.
   sabotage n2 "('public.send_payment_failed_email()', 'public._user_mailable_email('," "('public.send_payment_failed_email_gone()', 'public._user_mailable_email(',"
-  fresh ${DB}n; r=$(apply_err ${DB}n "$T/n2.sql")
+  fresh ${DB}n; r=$(apply_err ${DB}n "$T/n2.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -qF "00635: public.send_payment_failed_email() carries public._user_mailable_email( 0 times" \
     && ok "N2 a sender the patch missed aborts the migration" || ko "N2 a sender the patch missed aborts the migration" "$r"
   # N3: a client left with EXECUTE on the oracle aborts the migration.
   sabotage n3 "REVOKE ALL ON FUNCTION public.mailable_user_emails(uuid[]) FROM PUBLIC, anon, authenticated;" \
     "REVOKE ALL ON FUNCTION public.mailable_user_emails(uuid[]) FROM PUBLIC, anon;"
-  fresh ${DB}n; r=$(apply_err ${DB}n "$T/n3.sql")
+  fresh ${DB}n; r=$(apply_err ${DB}n "$T/n3.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00635: authenticated can execute public.mailable_user_emails" \
     && ok "N3 a client left with EXECUTE on the helper aborts the migration" || ko "N3 a client left with EXECUTE on the helper aborts the migration" "$r"
   # N4: the gift cap missing from send_gift aborts the migration.
   sabotage n4 "'send-gift:' || p_from_user_id::text" "'send-gift-x:' || p_from_user_id::text"
-  fresh ${DB}n; r=$(apply_err ${DB}n "$T/n4.sql")
+  fresh ${DB}n; r=$(apply_err ${DB}n "$T/n4.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -qF "00635: public.send_gift(uuid,uuid,integer,text,public.wallet_account_type,text) carries send-gift: 0 times" \
     && ok "N4 send_gift without the cap aborts the migration" || ko "N4 send_gift without the cap aborts the migration" "$r"
   # N5: applied once with CRLF (an SQL Editor paste from Windows), then again as LF (a later
@@ -286,11 +293,11 @@ import sys
 s = open(sys.argv[1], encoding='utf-8').read().replace('\r\n', '\n')
 open(sys.argv[2], 'w', encoding='utf-8', newline='\r\n').write(s)
 PYEOF
-  fresh ${DB}n seed; r1=$(apply_err ${DB}n "$T/crlf.sql"); r2=$(apply_err ${DB}n "$MIG")
+  fresh ${DB}n seed; r1=$(apply_err ${DB}n "$T/crlf.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; r2=$(apply_err ${DB}n "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   m=$(run ${DB}n "SELECT string_agg(proname || '=' || ((length(prosrc) - length(replace(prosrc, mk, ''))) / length(mk)), ',' ORDER BY proname)
     FROM pg_proc, LATERAL (SELECT CASE WHEN proname = 'send_gift' THEN 'send-gift:' ELSE '_trusted_contact_email_allowed(' END AS mk) k
-    WHERE pronamespace = 'public'::regnamespace AND proname IN ('send_gift', 'notify_trusted_contacts_on_accept', 'notify_trusted_contacts_on_complete')")
-  g=$(run ${DB}n "BEGIN; $(as $ANA authenticated) SELECT count(*) FROM generate_series(1, 20) g, LATERAL (SELECT public.send_gift('$ANA', '$FLAG', g)) s; ROLLBACK;")
+    WHERE pronamespace = 'public'::regnamespace AND proname IN ('send_gift', 'notify_trusted_contacts_on_accept', 'notify_trusted_contacts_on_complete')") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+  g=$(run ${DB}n "BEGIN; $(as $ANA authenticated) SELECT count(*) FROM generate_series(1, 20) g, LATERAL (SELECT public.send_gift('$ANA', '$FLAG', g)) s; ROLLBACK;") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   [ "$r1" = applied ] && [ "$r2" = applied ] && [ "$m" = "notify_trusted_contacts_on_accept=1,notify_trusted_contacts_on_complete=1,send_gift=1" ] && [ "$g" = 20 ] \
     && ok "N5 a CRLF apply followed by an LF apply patches nothing twice (one marker each, 20 gifts still go through)" \
     || ko "N5 a CRLF apply followed by an LF apply patches nothing twice (one marker each, 20 gifts still go through)" "$r1 / $r2 / $m / $g"
@@ -299,8 +306,8 @@ PYEOF
   run ${DB}n "SET ROLE postgres; CREATE FUNCTION public.send_promo_email() RETURNS trigger LANGUAGE plpgsql AS \$f\$
     DECLARE v text; BEGIN SELECT email INTO v FROM users WHERE id = NEW.id;
     PERFORM net.http_post(url := 'https://x.supabase.co/functions/v1/send-email', body := jsonb_build_object('recipient_email', v));
-    RETURN NEW; END \$f\$;" >/dev/null
-  r=$(apply_err ${DB}n "$MIG")
+    RETURN NEW; END \$f\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}n "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00635: public.send_promo_email() mails users.email without the proof check" \
     && ok "N6 an unknown sender that mails users.email aborts the migration" || ko "N6 an unknown sender that mails users.email aborts the migration" "$r"
   "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}n" >/dev/null 2>&1

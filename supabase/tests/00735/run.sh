@@ -17,17 +17,21 @@ CONN="-h 127.0.0.1 -p ${PGPORT:-5433} -U pgtest"
 DB="${REHEARSAL_DB:-pr735}"
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-hasv(){ local r; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
+val(){ local r rc=0 CHECK_NAME="$1"; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -; exit "${PIPESTATUS[0]}") || rc=$?; check_rc "$rc" "$1"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+hasv(){ local r rc=0 CHECK_NAME="$1"; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -; exit "${PIPESTATUS[0]}") || rc=$?; check_rc "$rc" "$1"; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
 as(){ printf "SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticated;" "$1"; }
 ADMIN=a0000000-0000-4000-8000-0000000000a1; MKT=a0000000-0000-4000-8000-0000000000b1
 CUST=a0000000-0000-4000-8000-0000000000e1; OPS=a0000000-0000-4000-8000-000000000715
 HAV=c1000000-0000-4000-8000-000000000001
 
 echo "== build base =="
-step(){ "${@:2}" >/dev/null 2>&1 || { echo "cannot run: $1 failed"; exit 2; }; }
+step(){ "${@:2}" >/dev/null 2>&1 || { echo "cannot run: $1 failed" >&2; exit 2; }; }
 step "create database" $BIN/psql $CONN -d postgres -qAt -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB"
 step "00649 scaffold" $P -f "$ROOT/supabase/tests/00649/scaffold.sql"
 step "00649 seed" $P -f "$ROOT/supabase/tests/00649/seed.sql"
@@ -54,7 +58,7 @@ val "N5 by_city without a city is nobody" "$(count $ADMIN by_city customer NULL)
 # Every campaign of the seed: the count is the length of the list send-campaign gets.
 $P -c "SET ROLE postgres; CREATE TABLE public.zz_sent AS SELECT c.segment_type, c.audience_role, c.segment_city_id,
          cardinality(public.campaign_recipient_ids(c.id)) AS n FROM public.campaigns c; GRANT SELECT ON public.zz_sent TO authenticated;" >/dev/null \
-  || { echo "cannot run: zz_sent failed"; exit 2; }
+  || { echo "cannot run: zz_sent failed" >&2; exit 2; }
 val "N6 the count equals the recipients of every seeded campaign" \
   "BEGIN; $(as $ADMIN) SELECT count(*) > 8 AND bool_and(n = public.admin_campaign_audience_count(segment_type, audience_role, segment_city_id)) FROM public.zz_sent; ROLLBACK;" "t"
 

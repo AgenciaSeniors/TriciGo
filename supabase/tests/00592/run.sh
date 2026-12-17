@@ -7,15 +7,25 @@
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MIG="${1:-none}"
-BIN=/usr/lib/postgresql/16/bin
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN="-h 127.0.0.1 -p 5433 -U pgtest"
 DB=pr592
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Capture psql before formatting its output; SQL errors remain check results.
+check_sql(){ local name="$1" rc; shift
+  # A sentinel keeps trailing blank rows for the existing tr/paste formatting.
+  CHECK_OUT=$("$@" 2>&1; rc=$?; printf '\001'; exit "$rc"); rc=$?
+  CHECK_OUT=${CHECK_OUT%$'\001'}
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check $name (psql exited $rc)" >&2; exit 2
+  fi
+  CHECK_RC=$rc
+}
 # q NAME SQL EXPECTED -> the statement must succeed and print exactly EXPECTED
-q(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\n'); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+q(){ local r; check_sql "$1" $P -c "$2"; r=$(printf '%s' "$CHECK_OUT" | tr -d '\n'); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # DO instead of a bare SELECT set_config(...) so the claim assignment prints nothing and the test reads only the query result.
 as_user(){ printf "SET ROLE authenticated; DO \$\$ BEGIN PERFORM set_config('request.jwt.claim.sub', '%s', true); END \$\$; %s" "$1" "$2"; }
 as_anon(){ printf "SET ROLE anon; %s" "$1"; }
@@ -24,8 +34,8 @@ ALICE='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; BOB='bbbbbbbb-bbbb-4bbb-8bbb-bbbbb
 DP_BOB='dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 
 echo "== reset database =="
-$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null || exit 1
-$P -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 1; }
+$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null || { echo "could not create rehearsal database" >&2; exit 2; }
+$P -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed" >&2; exit 2; }
 
 if [ "$MIG" != "none" ]; then
   echo "== apply migration (1st, search_path = '') =="; $P -c "SET search_path = ''" -f "$MIG" >/dev/null || { echo "migration failed"; exit 1; }

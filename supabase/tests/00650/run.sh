@@ -25,10 +25,17 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # refused NAME SQL CODE -> the statement fails with that DETAIL code
-refused(){ local r; r=$(run "${4:-$DB}" "$2")
+refused(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "DETAIL:  $3"; then ok "$1"; else ko "$1" "not refused with $3: [$r]"; fi; }
 
 ADMIN=a0000000-0000-4000-8000-0000000000aa
@@ -77,17 +84,18 @@ owner(){ printf "BEGIN; %s ROLLBACK;" "$1"; }
 fbd(){ printf "(SELECT string_agg(f.id::text, ',' ORDER BY f.id) FROM public.find_best_drivers(23.1357, -82.3666, '%s', 50, 5000) f)" "$1"; }
 ST1="(SELECT status || ':' || is_online FROM public.driver_profiles WHERE id = '$DP1')"
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "SET ROLE tricigo_owner; $SEED" >/dev/null 2>&1; }
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 BODIES="SELECT string_agg(proname || ':' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc
         WHERE pronamespace = 'public'::regnamespace
         AND proname IN ('find_best_drivers', 'notify_offline_drivers_for_searching_rides', 'tg_driver_documents_protect_review',
                         'tg_driver_profiles_protect_admin_fields', 'tg_selfie_checks_protect_insert', 'tg_vehicles_client_guard')"
 
-fresh $DB || { echo "scaffold or seed failed"; exit 2; }
+fresh $DB || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND proname IN ('find_best_drivers', 'is_admin',
@@ -97,8 +105,8 @@ val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
 val "S1 baseline: the triciclo driver gets triciclo offers" "SELECT $(fbd triciclo_basico)" "$DP1"
 
 if [ "$MIG" != none ]; then
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M0 migration applies" || ko "M0 migration applies" "$r"
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M1 migration re-applies (idempotent)" || ko "M1 migration re-applies" "$r"
+  r=$(apply_err $DB "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M0 migration applies" || ko "M0 migration applies" "$r"
+  r=$(apply_err $DB "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M1 migration re-applies (idempotent)" || ko "M1 migration re-applies" "$r"
 fi
 
 # --- 1. The vehicle of an approved driver ---------------------------------------------
@@ -121,7 +129,7 @@ refused "V6 an approved driver cannot add a second vehicle" \
 refused "V7 a driver cannot activate or deactivate a vehicle" \
   "$(as $D1U "UPDATE public.vehicles SET is_active = false WHERE id = '$V1'; SELECT 1;")" "vehicle_active_locked"
 # Already refused before 00650 by RLS (v_update has no WITH CHECK, so USING checks the new row too).
-refused_any(){ local r; r=$(run "$DB" "$2")
+refused_any(){ local r CHECK_NAME="$1"; r=$(run "$DB" "$2"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "not refused: [$r]"; fi; }
 refused_any "V8 a driver cannot move a vehicle to another account" \
   "$(as $D1U "UPDATE public.vehicles SET driver_id = '$DP2' WHERE id = '$V1'; SELECT 1;")" "vehicle_owner_locked|row-level security"
@@ -208,39 +216,40 @@ val "G3 drivers keep the writes the app uses" \
 
 if [ "$MIG" != none ]; then
   # Pasted from Windows into the SQL Editor: the same text with CRLF line endings.
-  fresh ${DB}w || { echo "scaffold failed"; exit 2; }
+  fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
   CRLF=$(mktemp); sed 's/$/\r/' "$MIG" > "$CRLF"
-  r=$(apply_err ${DB}w "$CRLF"); rm -f "$CRLF"
+  r=$(apply_err ${DB}w "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$CRLF"
   if [ "$r" = applied ]; then
-    val "M2 a CRLF copy applies and leaves the bodies of git" "$BODIES" "$(run $DB "$BODIES")" ${DB}w
+CHECK_RESULT_7=$(run $DB "$BODIES"); check_rc "$?" "${CHECK_NAME:-query}"
+        val "M2 a CRLF copy applies and leaves the bodies of git" "$BODIES" "${CHECK_RESULT_7}" ${DB}w
   else ko "M2 a CRLF copy applies" "$r"; fi
 
   # Negative proofs: the guards stop on what this migration does not know.
-  fresh ${DB}n || { echo "scaffold failed"; exit 2; }
+  fresh ${DB}n || { echo "scaffold failed" >&2; exit 2; }
   run ${DB}n "SET ROLE tricigo_owner; DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('public.find_best_drivers(double precision,double precision,text,integer,integer,boolean,integer,text,numeric,integer,integer,integer,uuid)'::regprocedure), 'v_is_long_trip := ', 'v_is_long_trip :=  '); END \$\$;" >/dev/null
-  r=$(apply_err ${DB}n "$MIG")
+  r=$(apply_err ${DB}n "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "unexpected body of public.find_best_drivers"; then ok "N1 an unknown body of find_best_drivers stops the migration"; else ko "N1 unknown body" "$r"; fi
   val "N2 ...and nothing was half-applied" \
     "SELECT (SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_vehicles_client_guard','trg_selfie_checks_protect_insert'))
             || ':' || (SELECT md5(prosrc) FROM pg_proc WHERE proname = 'tg_driver_profiles_protect_admin_fields')" \
     "0:d32c7b58038d3c5658d7388392f56925" ${DB}n
 
-  fresh ${DB}n || { echo "scaffold failed"; exit 2; }
-  r=$(apply_err ${DB}n "$MIG")
+  fresh ${DB}n || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}n "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   run ${DB}n "SET ROLE tricigo_owner; DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('public.tg_vehicles_client_guard()'::regprocedure), 'RETURN NEW;', 'RETURN NEW; '); END \$\$;" >/dev/null
-  r=$(apply_err ${DB}n "$MIG")
+  r=$(apply_err ${DB}n "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "tg_vehicles_client_guard exists with an unknown body"; then ok "N3 a changed vehicle guard is not overwritten"; else ko "N3 changed guard" "$r"; fi
 
   # The final check, run alone: passes on the migrated database, stops on a client grant.
-  fresh ${DB}n || { echo "scaffold failed"; exit 2; }
-  r=$(apply_err ${DB}n "$MIG")
+  fresh ${DB}n || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}n "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   CHECK=$(mktemp); awk '/^DO \$check\$/,/^\$check\$;/' "$MIG" > "$CHECK"
-  r=$(apply_err ${DB}n "$CHECK"); [ "$r" = applied ] && ok "N4 the final check passes on the migrated database" || ko "N4 final check" "$r"
+  r=$(apply_err ${DB}n "$CHECK"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "N4 the final check passes on the migrated database" || ko "N4 final check" "$r"
   run ${DB}n "GRANT DELETE ON public.vehicles TO authenticated" >/dev/null
-  r=$(apply_err ${DB}n "$CHECK")
+  r=$(apply_err ${DB}n "$CHECK"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "clients still hold public.vehicles:authenticated:DELETE"; then ok "N5 ...and stops on a client DELETE grant"; else ko "N5 grant check" "$r"; fi
   run ${DB}n "REVOKE DELETE ON public.vehicles FROM authenticated; SET ROLE tricigo_owner; DO \$\$ BEGIN EXECUTE replace(pg_get_functiondef('public.find_best_drivers(double precision,double precision,text,integer,integer,boolean,integer,text,numeric,integer,integer,integer,uuid)'::regprocedure), 'WHEN p_service_type = ''auto_confort'' THEN ARRAY[''confort''::vehicle_type]', 'WHEN p_service_type = ''auto_confort'' THEN ARRAY[''confort''::vehicle_type, ''auto''::vehicle_type]'); END \$\$;" >/dev/null
-  r=$(apply_err ${DB}n "$CHECK"); rm -f "$CHECK"
+  r=$(apply_err ${DB}n "$CHECK"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$CHECK"
   if echo "$r" | grep -q "bodies are not the ones of git: public.find_best_drivers"; then ok "N6 ...and on a dispatch body that is not the one of git"; else ko "N6 body check" "$r"; fi
   for d in ${DB}w ${DB}n; do $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $d" >/dev/null 2>&1; done
 fi

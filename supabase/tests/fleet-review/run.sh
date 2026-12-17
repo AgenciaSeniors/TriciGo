@@ -25,11 +25,21 @@ P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Capture psql before formatting its output; SQL errors remain check results.
+check_sql(){ local name="$1" rc; shift
+  # A sentinel keeps trailing blank rows for the existing tr/paste formatting.
+  CHECK_OUT=$("$@" 2>&1; rc=$?; printf '\001'; exit "$rc"); rc=$?
+  CHECK_OUT=${CHECK_OUT%$'\001'}
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check $name (psql exited $rc)" >&2; exit 2
+  fi
+  CHECK_RC=$rc
+}
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends lines with \r\n, hence the tr)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; check_sql "$1" $P -c "$2"; r=$(printf '%s' "$CHECK_OUT" | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # wait_for SQL -> poll for up to 10 s until SQL prints t
-wait_for(){ local _; for _ in $(seq 1 100); do [ "$($P -c "$1" 2>/dev/null | tr -d '\r')" = "t" ] && return 0; sleep 0.1; done; return 1; }
+wait_for(){ local _; for _ in $(seq 1 100); do check_sql "wait_for" $P -c "$1"; [ "$(printf '%s' "$CHECK_OUT" | tr -d '\r')" = "t" ] && return 0; sleep 0.1; done; return 1; }
 
 OWNER=a0000000-0000-4000-8000-000000000001          # the fleet owner (a driver)
 ADMIN=a0000000-0000-4000-8000-000000000002          # the admin reviewing the fleet
@@ -79,7 +89,7 @@ race(){
   else
     first_uid=$ADMIN; first_sql="$(approve "$SHOWN")"; second=owner; second_uid=$OWNER
   fi
-  $P -c "$RESET $(as $OWNER "$INVITE")" >/dev/null || return 1
+  check_sql "race setup" $P -c "$RESET $(as $OWNER "$INVITE")"; [ "$CHECK_RC" -eq 0 ] || return 1
   PGAPPNAME=$first $P -c "BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub = '$first_uid';
     $first_sql SELECT pg_sleep(4); COMMIT;" > "$TMPD/first.out" 2>&1 &
   local first_pid=$!
@@ -91,16 +101,23 @@ race(){
                AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = '$first' AND wait_event = 'PgSleep')"; then
     waited=yes
   fi
-  wait "$first_pid" "$second_pid"
-  echo "$waited|$(tr -d '\r' < "$TMPD/second.out" | paste -sd' ' -)|$($P -c "$STATE" | tr -d '\r')"
+  local pid rc
+  for pid in "$first_pid" "$second_pid"; do
+    rc=0; wait "$pid" || rc=$?
+    if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+      echo "could not run check race (psql exited $rc)" >&2; exit 2
+    fi
+  done
+  check_sql "race state" $P -c "$STATE"
+  echo "$waited|$(tr -d '\r' < "$TMPD/second.out" | paste -sd' ' -)|$(printf '%s' "$CHECK_OUT" | tr -d '\r')"
 }
 # vrace NAME FIRST SECOND_SQL EXPECTED
-vrace(){ local r; r=$(race "$2" "$3"); if [ "$r" = "$4" ]; then ok "$1"; else ko "$1" "expected [$4], got [$r]"; fi; }
+vrace(){ local r rc; r=$(race "$2" "$3"); rc=$?; [ "$rc" -ne 2 ] || exit 2; if [ "$r" = "$4" ]; then ok "$1"; else ko "$1" "expected [$4], got [$r]"; fi; }
 
 echo "== reset database =="
 $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 \
-  || { echo "cannot reset $DB: is the pgtest cluster up on port ${PG_PORT:-5433}?"; exit 1; }
-$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed"; exit 1; }
+  || { echo "cannot reset $DB: is the pgtest cluster up on port ${PG_PORT:-5433}?" >&2; exit 2; }
+$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
 md5of(){ printf "SELECT md5(prosrc) || '/' || length(prosrc) FROM pg_proc WHERE oid = '%s'::regprocedure" "$1"; }
 val "S0 the scaffold carries the live fleet_members protect trigger, 00600 (md5 of prosrc)" \
   "$(md5of 'public.tg_fleet_members_protect()')" "2b65b4b84e3a2ce323197501e5742c1a/1405"

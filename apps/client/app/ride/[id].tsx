@@ -17,7 +17,7 @@ import { locationService } from '@tricigo/api/services/location';
 import { useFeatureFlag } from '@tricigo/api/hooks/useFeatureFlag';
 import { useRideReviewCheck } from '@tricigo/api/hooks/useRideReviewCheck';
 import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
-import { formatTRC, formatCUP, formatUSD, cupToUsd, DEFAULT_EXCHANGE_RATE, triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
+import { isUsableUsdCupRate, formatTRC, formatCUP, formatUSD, cupToUsd,  triggerHaptic, logger, formatTimestamp, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, getErrorMessage, settledSplitFare, formatPhoneForDisplay } from '@tricigo/utils';
 import { shareRideLink } from '@/lib/sharedTrip';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { rideShareDeps } from '@/lib/rideShareDeps';
@@ -466,13 +466,13 @@ export default function RideDetailScreen() {
                 {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup)
                   : showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup)}
               </Text>
-              <Text variant="caption" color="secondary">
+              {(splitFare || isUsableUsdCupRate(ride.exchange_rate_usd_cup)) && <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de
                     `riderChargedTotalTrc(ride)` que retorna `final_fare_trc + tip`
                     en USD-cents post-Wallet-v2 \u2014 pasarlo a trcToUsd da ~5.5\u00d7 chico. */}
                 {splitFare ? <>{t('ride.split_ride_total')} {formatCUP(fareCup)}</>
-                  : <>≈ {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup ?? DEFAULT_EXCHANGE_RATE))}</>}
-              </Text>
+                  : isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <>≈ {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup))}</>}
+              </Text>}
             </View>
           </View>
           {splitRows?.map((split) => split.payment_status === 'paid' && split.amount_trc != null && (

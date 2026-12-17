@@ -24,19 +24,27 @@ AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = '';"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
 # run DB SQL: one transaction, output rows joined by ';', errors included.
-run(){ echo "$2" | $PSQL -d "$1" -qAt -v ON_ERROR_STOP=1 -f - 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-has(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3] in [$r]"; fi; }
+run(){ local out rc; out=$(echo "$2" | $PSQL -d "$1" -qAt -v ON_ERROR_STOP=1 -f - 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+has(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3] in [$r]"; fi; }
 # apply DB FILE: as the owner, in one transaction; prints "applied" or the first ERROR line.
-apply(){ local out; if out=$({ echo "$AS_OWNER"; cat "$2"; } | $PSQL -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -f - 2>&1); then echo applied;
+apply(){ local out; if out=$({ echo "$AS_OWNER"; cat "$2"; } | $PSQL -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -f - 2>&1); check_rc "$?" apply_err; then echo applied;
          else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
-mkdb(){
+mkdb(){ _mkdb "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_mkdb(){
   echo "DROP DATABASE IF EXISTS $1;" | $PSQL -d postgres -q -f - >/dev/null 2>&1
-  echo "CREATE DATABASE $1;" | $PSQL -d postgres -q -f - >/dev/null 2>&1 || { echo "cannot create $1"; exit 1; }
+  echo "CREATE DATABASE $1;" | $PSQL -d postgres -q -f - >/dev/null 2>&1 || { echo "cannot create $1" >&2; exit 2; }
   if ! cat "$DIR/scaffold.sql" "$DIR/tables.sql" "$DIR/base.sql" "$DIR/live-bodies.sql" "$DIR/wiring.sql" \
        | $PSQL -d "$1" -q -v ON_ERROR_STOP=1 -1 -f - >/dev/null 2>&1; then
-    echo "scaffold failed for $1"; exit 1
+    echo "scaffold failed for $1" >&2; exit 2
   fi
 }
 
@@ -82,11 +90,11 @@ OTHERS="SELECT md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc) || coal
 mkdb $DB
 run $DB "$SEED" >/dev/null
 val "F0 the scaffold has prod's bodies" "$BODIES" "$OLD_BODIES"
-OTHERS_BEFORE=$(run $DB "$OTHERS")
+OTHERS_BEFORE=$(run $DB "$OTHERS"); check_rc "$?" "${CHECK_NAME:-query}"
 
 if [ "$MIG" != none ]; then
-  r=$(apply $DB "$ROOT/$MIG"); [ "$r" = applied ] && ok "M1 00671 applies (1st)" || ko "M1 00671 applies (1st)" "$r"
-  r=$(apply $DB "$ROOT/$MIG"); [ "$r" = applied ] && ok "M2 00671 applies again" || ko "M2 00671 applies again" "$r"
+  r=$(apply $DB "$ROOT/$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M1 00671 applies (1st)" || ko "M1 00671 applies (1st)" "$r"
+  r=$(apply $DB "$ROOT/$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M2 00671 applies again" || ko "M2 00671 applies again" "$r"
   val "M3 the patched bodies are 00671's" "$BODIES" "$NEW_BODIES"
   val "M4 no other function changed" "$OTHERS" "$OTHERS_BEFORE"
 fi
@@ -148,7 +156,7 @@ if [ "$MIG" != none ]; then
   # ── A CRLF copy (pasted from Windows into the SQL Editor) ──
   CRLF=$(mktemp); sed 's/$/\r/' "$ROOT/$MIG" > "$CRLF"
   mkdb ${DB}crlf
-  r=$(apply ${DB}crlf "$CRLF"); [ "$r" = applied ] && ok "R1 a CRLF copy applies" || ko "R1 a CRLF copy applies" "$r"
+  r=$(apply ${DB}crlf "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "R1 a CRLF copy applies" || ko "R1 a CRLF copy applies" "$r"
   val "R2 the CRLF copy leaves the same bodies, without carriage returns" \
       "$BODIES; SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0" \
       "$NEW_BODIES;0" ${DB}crlf
@@ -158,7 +166,7 @@ if [ "$MIG" != none ]; then
   neg(){ # neg NAME SETUP_SQL EXPECTED_ERROR [FILE]
     mkdb ${DB}neg
     run ${DB}neg "SET ROLE postgres; $2" >/dev/null
-    local r; r=$(apply ${DB}neg "${4:-$ROOT/$MIG}")
+    local r; r=$(apply ${DB}neg "${4:-$ROOT/$MIG}"); check_rc "$?" "${CHECK_NAME:-query}"
     if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi
   }
   neg "N1 a body it does not know stops it" \

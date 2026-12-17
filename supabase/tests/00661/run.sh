@@ -20,12 +20,20 @@ AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
 # val NAME SQL EXPECTED -> the printed rows, joined with ';', must equal EXPECTED (\r dropped for Windows)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+val(){ local r CHECK_NAME="$1"; r=$($P -c "$2" 2>&1); check_rc "$?" "$1"; r=$(printf '%s\n' "$r" | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 && \
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1; }
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 SAM=a1000000-0000-4000-8000-000000000001
@@ -59,7 +67,7 @@ FNS="'_team_mask_email', '_team_invitation_link', '_team_role_rank', '_team_requ
 BODIES="SELECT string_agg(proname || ':' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ($FNS)"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold or seed failed"; exit 1; }
+fresh $DB || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('tg_users_protect_admin_fields', 'is_admin', 'is_super_admin', 'current_user_role', 'mailable_user_emails')" \
   "current_user_role:cb4a7c12d4e21fe2997135833f141e25/103,is_admin:22cb75e91980d512498034cd33e1eda2/285,is_super_admin:5655a4615e92e8b1e323d06c7566b058/105,mailable_user_emails:58def9245ceb43b710a57ef01c450572/479,tg_users_protect_admin_fields:377912e83023297eda4761622a113364/2995"
@@ -215,12 +223,12 @@ fresh ${DB}r
 [ "$MIG" != "none" ] && $BIN/psql $CONN -d ${DB}r -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" >/dev/null 2>&1
 R="$BIN/psql $CONN -d ${DB}r -qAt"
 TR=$(mktemp -d)
-$R -c "SET ROLE postgres; INSERT INTO public.team_invitations (email, role, token, invited_by, expires_at) VALUES ('mia@example.com', 'admin', repeat('f', 64), '$SAM', now() + interval '1 day'); CREATE OR REPLACE FUNCTION public._team_role_rank(p_role text) RETURNS integer LANGUAGE plpgsql SET search_path = pg_catalog AS \$f\$ BEGIN IF current_setting('test.slow_rank', true) = '1' THEN PERFORM set_config('test.slow_rank', '', true); PERFORM pg_sleep(2); END IF; RETURN CASE p_role WHEN 'super_admin' THEN 3 WHEN 'admin' THEN 2 WHEN 'marketing' THEN 1 ELSE 0 END; END \$f\$;" >/dev/null 2>&1
-( $R -c "BEGIN; SET LOCAL request.jwt.claim.sub = '$MIA'; SET LOCAL ROLE authenticated; SET LOCAL test.slow_rank = '1'; SELECT public.accept_team_invitation(repeat('f', 64))->>'result'; COMMIT;" 2>&1 | tr -d '\r' | grep -m1 -o 'deadlock detected\|^[a-z_]*$' > "$TR/accept" ) &
+$R -c "SET ROLE postgres; INSERT INTO public.team_invitations (email, role, token, invited_by, expires_at) VALUES ('mia@example.com', 'admin', repeat('f', 64), '$SAM', now() + interval '1 day'); CREATE OR REPLACE FUNCTION public._team_role_rank(p_role text) RETURNS integer LANGUAGE plpgsql SET search_path = pg_catalog AS \$f\$ BEGIN IF current_setting('test.slow_rank', true) = '1' THEN PERFORM set_config('test.slow_rank', '', true); PERFORM pg_sleep(2); END IF; RETURN CASE p_role WHEN 'super_admin' THEN 3 WHEN 'admin' THEN 2 WHEN 'marketing' THEN 1 ELSE 0 END; END \$f\$;" >/dev/null 2>&1; check_rc "$?" race-setup
+( $R -c "BEGIN; SET LOCAL request.jwt.claim.sub = '$MIA'; SET LOCAL ROLE authenticated; SET LOCAL test.slow_rank = '1'; SELECT public.accept_team_invitation(repeat('f', 64))->>'result'; COMMIT;" 2>&1 | tr -d '\r' | grep -m1 -o 'deadlock detected\|^[a-z_]*$' > "$TR/accept"; exit "${PIPESTATUS[0]}" ) & race_pid=$!
 sleep 0.5
-rm_out=$($R -c "BEGIN; SET LOCAL request.jwt.claim.sub = '$SAM'; SET LOCAL ROLE authenticated; SELECT public.remove_team_member('$MIA', 'Ya no trabaja aqui'); COMMIT;" 2>&1 | tr -d '\r' | grep -m1 -o 'deadlock detected\|^[a-z_]*$')
-wait
-final=$($R -c "SELECT u.role || ':' || i.status FROM public.users u, public.team_invitations i WHERE u.id = '$MIA'" 2>&1 | tr -d '\r')
+rm_out=$($R -c "BEGIN; SET LOCAL request.jwt.claim.sub = '$SAM'; SET LOCAL ROLE authenticated; SELECT public.remove_team_member('$MIA', 'Ya no trabaja aqui'); COMMIT;" 2>&1 | tr -d '\r' | grep -m1 -o 'deadlock detected\|^[a-z_]*$'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
+wait "$race_pid"; check_rc "$?" race
+final=$($R -c "SELECT u.role || ':' || i.status FROM public.users u, public.team_invitations i WHERE u.id = '$MIA'" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
 got="$(cat "$TR/accept")|$rm_out|$final"
 [ "$got" = "accepted|customer|customer:accepted" ] && ok "R1 the accept finishes first, the removal then takes the role away; no deadlock" || ko "R1 the accept finishes first, the removal then takes the role away; no deadlock" "expected [accepted|customer|customer:accepted], got [$got]"
 
@@ -228,12 +236,12 @@ got="$(cat "$TR/accept")|$rm_out|$final"
 # person's row; the accept starts meanwhile, waits, and then finds its invitation canceled.
 fresh ${DB}r
 [ "$MIG" != "none" ] && $BIN/psql $CONN -d ${DB}r -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" >/dev/null 2>&1
-$R -c "SET ROLE postgres; INSERT INTO public.team_invitations (email, role, token, invited_by, expires_at) VALUES ('mia@example.com', 'admin', repeat('f', 64), '$SAM', now() + interval '1 day'); CREATE OR REPLACE FUNCTION public._team_previous_role(p_user uuid) RETURNS public.user_role LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog AS \$f\$ BEGIN IF current_setting('test.slow_prev', true) = '1' THEN PERFORM set_config('test.slow_prev', '', true); PERFORM pg_sleep(2); END IF; RETURN CASE WHEN EXISTS (SELECT 1 FROM public.driver_profiles dp WHERE dp.user_id = p_user AND dp.status IN ('approved', 'suspended')) THEN 'driver'::public.user_role ELSE 'customer'::public.user_role END; END \$f\$;" >/dev/null 2>&1
-( $R -c "BEGIN; SET LOCAL request.jwt.claim.sub = '$SAM'; SET LOCAL ROLE authenticated; SET LOCAL test.slow_prev = '1'; SELECT public.remove_team_member('$MIA', 'Ya no trabaja aqui'); COMMIT;" 2>&1 | tr -d '\r' | grep -m1 -o 'deadlock detected\|^[a-z_]*$' > "$TR/remove" ) &
+$R -c "SET ROLE postgres; INSERT INTO public.team_invitations (email, role, token, invited_by, expires_at) VALUES ('mia@example.com', 'admin', repeat('f', 64), '$SAM', now() + interval '1 day'); CREATE OR REPLACE FUNCTION public._team_previous_role(p_user uuid) RETURNS public.user_role LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog AS \$f\$ BEGIN IF current_setting('test.slow_prev', true) = '1' THEN PERFORM set_config('test.slow_prev', '', true); PERFORM pg_sleep(2); END IF; RETURN CASE WHEN EXISTS (SELECT 1 FROM public.driver_profiles dp WHERE dp.user_id = p_user AND dp.status IN ('approved', 'suspended')) THEN 'driver'::public.user_role ELSE 'customer'::public.user_role END; END \$f\$;" >/dev/null 2>&1; check_rc "$?" race-setup
+( $R -c "BEGIN; SET LOCAL request.jwt.claim.sub = '$SAM'; SET LOCAL ROLE authenticated; SET LOCAL test.slow_prev = '1'; SELECT public.remove_team_member('$MIA', 'Ya no trabaja aqui'); COMMIT;" 2>&1 | tr -d '\r' | grep -m1 -o 'deadlock detected\|^[a-z_]*$' > "$TR/remove"; exit "${PIPESTATUS[0]}" ) & race_pid=$!
 sleep 0.5
-acc_out=$($R -c "BEGIN; SET LOCAL request.jwt.claim.sub = '$MIA'; SET LOCAL ROLE authenticated; SELECT public.accept_team_invitation(repeat('f', 64))->>'result'; COMMIT;" 2>&1 | tr -d '\r' | grep -m1 -o 'deadlock detected\|^[a-z_]*$')
-wait
-final=$($R -c "SELECT u.role || ':' || i.status FROM public.users u, public.team_invitations i WHERE u.id = '$MIA'" 2>&1 | tr -d '\r')
+acc_out=$($R -c "BEGIN; SET LOCAL request.jwt.claim.sub = '$MIA'; SET LOCAL ROLE authenticated; SELECT public.accept_team_invitation(repeat('f', 64))->>'result'; COMMIT;" 2>&1 | tr -d '\r' | grep -m1 -o 'deadlock detected\|^[a-z_]*$'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
+wait "$race_pid"; check_rc "$?" race
+final=$($R -c "SELECT u.role || ':' || i.status FROM public.users u, public.team_invitations i WHERE u.id = '$MIA'" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
 got="$(cat "$TR/remove")|$acc_out|$final"
 [ "$got" = "customer|canceled|customer:canceled" ] && ok "R2 the removal finishes first, the accept then finds its invitation canceled; no deadlock" || ko "R2 the removal finishes first, the accept then finds its invitation canceled; no deadlock" "expected [customer|canceled|customer:canceled], got [$got]"
 rm -rf "$TR"
@@ -268,33 +276,33 @@ import sys
 s = open(sys.argv[1], encoding='utf-8').read().replace('\r\n', '\n')
 open(sys.argv[2], 'w', encoding='utf-8', newline='\r\n').write(s)
 PYEOF
-  want=$($P -c "$BODIES" 2>&1 | tr -d '\r')
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODIES" 2>&1 | tr -d '\r')
+  want=$($P -c "$BODIES" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); check_rc "$?" "${CHECK_NAME:-query}"; b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODIES" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = applied ] && [ "$b" = "$want" ] && ok "G0 with CRLF line endings the migration produces the same bodies" || ko "G0 with CRLF line endings the migration produces the same bodies" "$r / $b"
 
   sabotage g1 "  public._team_queue_invitation_email(uuid)
 FROM PUBLIC, anon, authenticated;" "  public._team_queue_invitation_email(uuid)
 FROM PUBLIC;"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g1.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g1.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "can execute public._team_" && ok "G1 a helper a client can execute aborts the migration" || ko "G1 a helper a client can execute aborts the migration" "$r"
 
   sabotage g2 "GRANT EXECUTE ON FUNCTION public.get_team_invitation(text) TO anon, authenticated, service_role;" "-- sabotaged"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "anon cannot execute public.get_team_invitation(text)" && ok "G2 an invitation page anon cannot read aborts the migration" || ko "G2 an invitation page anon cannot read aborts the migration" "$r"
 
   sabotage g3 "ALTER TABLE public.team_invitations ENABLE ROW LEVEL SECURITY;" "-- sabotaged"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g3.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g3.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "team_invitations has row level security disabled" && ok "G3 a table without RLS aborts the migration" || ko "G3 a table without RLS aborts the migration" "$r"
 
   sabotage g4 "REVOKE ALL ON public.team_invitations FROM PUBLIC, anon, authenticated;" "-- sabotaged"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g4.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g4.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "has privileges on public.team_invitations" && ok "G4 a table a client role can read aborts the migration" || ko "G4 a table a client role can read aborts the migration" "$r"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET ROLE postgres; DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.tg_users_protect_admin_fields()'::regprocedure), 'RETURN NEW;
 END;', 'RETURN NEW; -- changed elsewhere
 END;'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "tg_users_protect_admin_fields has an unknown body" && ok "G5 an unknown protect-trigger body aborts the migration" || ko "G5 an unknown protect-trigger body aborts the migration" "$r"
 
   rm -rf "$T"

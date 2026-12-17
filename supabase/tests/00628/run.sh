@@ -21,14 +21,21 @@ RACE=pr627race
 AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = '';"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # psql on DBNAME; errors show their SQLSTATE; empty lines dropped; rows joined with ';'
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
 # val NAME SQL EXPECTED [DBNAME] -> the printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # err NAME SQL PATTERN [DBNAME] -> the statements must fail with an error matching PATTERN
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 ADMIN=a0000000-0000-4000-8000-0000000000ad     # admin
 SUPER=a0000000-0000-4000-8000-0000000000ee     # super_admin
@@ -102,9 +109,9 @@ RSTATE="SELECT service_type || '|' || estimated_fare_cup FROM public.rides WHERE
 
 load(){ local db=$1
   $BIN/dropdb $CONN --if-exists "$db" >/dev/null 2>&1
-  $BIN/createdb $CONN "$db" || { echo "createdb $db failed"; exit 1; }
+  $BIN/createdb $CONN "$db" || { echo "createdb $db failed" >&2; exit 2; }
   $BIN/psql $CONN -d "$db" -q -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >"$TMP/scaffold.out" 2>&1 \
-    || { echo "scaffold failed:"; cat "$TMP/scaffold.out"; exit 1; }
+    || { echo "scaffold failed:" >&2; cat "$TMP/scaffold.out" >&2; exit 2; }
 }
 migrate(){ local db=$1 i
   [ "$MIG" = none ] && return 0
@@ -127,7 +134,7 @@ val L1 "SELECT string_agg(p.proname || '=' || md5(p.prosrc), ',' ORDER BY p.pron
   "accept_ride_v2=b51311095327fa66df27849ec9a4660f,cleanup_orphan_searching_rides=3a43dc26cde6e2a35df3bbba122587b5,cron_http_post=15d9ded451c60f92a0fd0a3c4e1ee0ab,current_user_role=cb4a7c12d4e21fe2997135833f141e25,dispatch_ride=a16ae76866950dedd21d33595f345d63,driver_can_afford_commission=cc0dde026b1e9262afbda4bde8f79723,enforce_ride_transition=35bde4fd60a4a4fa0fc86a237ec4a414,enforce_ride_update_columns=c181b9e3e630e306a329de56398033f5,find_best_drivers=53a6b5d68be18d5369445986a83e2fa9,get_platform_config_numeric=13d2587037eca74854cf2394ba42a90c,get_platform_config_text=407a7b835c527164a4aa8b3aa8525ba5,is_admin=22cb75e91980d512498034cd33e1eda2,is_super_admin=5655a4615e92e8b1e323d06c7566b058,log_rpc_attempt=0a902c34a1148dac5686403a7c941bc0,notify_driver_new_offer=6226f91fe0acacd99b298718a3c35937,rides_sync_coords=66b9877c7ff14aed2dd133d0d04b64b7,tg_ride_offer_increment_offered=34482879e7d798ba9c96c5c8ae67a993,tg_ride_offer_refresh_acceptance=f9c2c0652ab23eb08f1b2b571a2d8ee6,tg_rides_create_estimate_snapshot=b801283b9dcb6de3e4822992347d962e,tg_rides_validate_insurance=4d5516aca57a3b81076fdad9fdb6f9f6,tg_rides_validate_promo_discount=d4494bd8ab75ce590e1c42743583aec5,uid=cdef18c69c4f4cbbced2eaf81e628b49"
 
 # An estimate row written by the LIVE trigger, for S11. Canceled at once so no alert sees it.
-run $DB "$(ride $SNAP_OLD) UPDATE public.rides SET status = 'canceled' WHERE id = '$SNAP_OLD';" >/dev/null
+run $DB "$(ride $SNAP_OLD) UPDATE public.rides SET status = 'canceled' WHERE id = '$SNAP_OLD';" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 migrate $DB
 
 # --- H: the rider asks for help ----------------------------------------------------------
@@ -536,13 +543,14 @@ err G5 "$(tx "" $ADMIN "SELECT public.notify_support_waiting_rides();" "SELECT 1
 # --- P12: a rider's answer racing support's apply (committed data, separate database) --------
 load $RACE
 migrate $RACE
-run $RACE "$(ride $R1) $(prop)" >/dev/null
+run $RACE "$(ride $R1) $(prop)" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
 ( run $RACE "BEGIN; $(as $ADMIN) $(apply auto_confort 4000 "'carrera'" mode) SELECT pg_sleep(2); COMMIT;" > "$TMP/race_admin" ) &
+race_pid=$!
 sleep 1
-RIDER_OUT=$(run $RACE "SET request.jwt.claim.sub = '$RIDER'; SET ROLE authenticated; $(respond true)")
-wait
+RIDER_OUT=$(run $RACE "SET request.jwt.claim.sub = '$RIDER'; SET ROLE authenticated; $(respond true)") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+wait "$race_pid"; check_psql_status "$?" "P12 race admin" || exit 2
 ADMIN_OUT=$(cat "$TMP/race_admin")
-FINAL=$(run $RACE "$PCHECK")
+FINAL=$(run $RACE "$PCHECK") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 if [ "$ADMIN_OUT" = "apply" ] && [ "$RIDER_OUT" = "proposal_not_pending" ] && [ "$FINAL" = "superseded|auto_confort" ]; then
   ok P12
 else

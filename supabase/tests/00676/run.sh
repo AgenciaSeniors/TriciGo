@@ -24,10 +24,17 @@ AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
 # psql on DBNAME; errors show their SQLSTATE. On Windows psql ends its lines with \r\n.
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
 # val NAME SQL EXPECTED [DBNAME] -> the printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 
 ANA=a6760000-0000-4000-8000-000000000001    # owner of the pending fleet
 BETO=a6760000-0000-4000-8000-000000000002   # owner of the approved fleet
@@ -49,14 +56,15 @@ SMS="SELECT count(*) FROM public.cron_http_calls WHERE jobname = 'fleet-invite-s
 BACKDATE="UPDATE public.fleet_invite_sends SET sent_at = sent_at - interval '25 hours'"
 LOGGED="SELECT string_agg(rpc_name || ':' || outcome || ':' || (metadata ->> 'sqlstate'), ',') FROM public.rpc_attempt_log"
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -f "$SCAFFOLD" 2>&1 | tr -d '\r' | grep -m3 -E 'ERROR|FATAL'
          [ "${PIPESTATUS[0]}" -eq 0 ]; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; the first ERROR line, or 'applied'
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 # suite DBNAME -> the PASS and FAIL lines of tests.sql
-suite(){ $BIN/psql $CONN -d "$1" -qAt -f "$DIR/tests.sql" 2>/dev/null | tr -d '\r' | grep -E '^(PASS|FAIL)  '; }
+suite(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -f "$DIR/tests.sql" 2>/dev/null); rc=$?; check_rc "$rc" suite; printf '%s\n' "$out" | tr -d '\r' | grep -E '^(PASS|FAIL)  '; }
 
 # overlap DBNAME FIRST SECOND [HOLD] -> FIRST runs in one session, which stays open HOLD seconds
 # (1.5 by default); 0.4 s in, SECOND runs in another session. SECOND's output, or its error, lands
@@ -65,11 +73,11 @@ overlap(){ local a
   $BIN/psql $CONN -d "$1" -qAt -c "BEGIN; $2 SELECT pg_sleep(${4:-1.5}); COMMIT;" >/dev/null 2>&1 & a=$!
   sleep 0.4
   SECOND_OUT=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "BEGIN; $3 COMMIT;" 2>&1 | tr -d '\r' \
-               | grep -v -E '^(WARNING|LOCATION):' | sed '/^$/d' | paste -sd';' -)
-  wait $a; }
+               | grep -v -E '^(WARNING|LOCATION):' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
+  wait $a; check_rc "$?" lock-holder; }
 # base DBNAME [FILE] -> a fresh database with FILE, the migration under test by default
 base(){ fresh "$1" || return 1
-        local f="${2:-$MIG}"; [ "$f" = none ] || [ "$(apply_err "$1" "$f")" = applied ]; }
+        local f="${2:-$MIG}" r; if [ "$f" != none ]; then r=$(apply_err "$1" "$f"); check_rc "$?" base; [ "$r" = applied ]; fi; }
 
 # The cases that need two sessions. Each one starts from a fresh database.
 two_sessions(){ local D=${DB}r
@@ -113,31 +121,31 @@ two_sessions(){ local D=${DB}r
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $D" >/dev/null 2>&1; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 
 if [ "$MIG" != none ]; then
   echo "== apply migration (1st, one transaction, as the owner, search_path = '') =="
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M1 the migration applies" || { ko "M1 the migration applies" "$r"; echo "== $PASS passed, $FAIL failed =="; exit 1; }
+  r=$(apply_err $DB "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M1 the migration applies" || { ko "M1 the migration applies" "$r"; echo "== $PASS passed, $FAIL failed =="; exit 1; }
   echo "== apply migration (2nd, idempotency) =="
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M2 the migration applies again" || ko "M2 the migration applies again" "$r"
+  r=$(apply_err $DB "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M2 the migration applies again" || ko "M2 the migration applies again" "$r"
   val "M3 its self-test leaves no call, no queue row, no log row and no fixture" \
     "SELECT count(*) FROM public.cron_http_calls; SELECT count(*) FROM net.http_request_queue;
      SELECT count(*) FROM public.rpc_attempt_log; SELECT count(*) FROM public.fleet_invite_sends;
      SELECT count(*) FROM public.corporate_accounts WHERE name LIKE '00676%'" "0;0;0;0;0"
   fresh ${DB}m
   r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" -c "SELECT current_user" \
-        -c "SELECT coalesce(current_setting('request.jwt.claim.sub', true), '') || coalesce(current_setting('request.jwt.claims', true), '')" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -)
+        -c "SELECT coalesce(current_setting('request.jwt.claim.sub', true), '') || coalesce(current_setting('request.jwt.claims', true), '')" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = '0;"";postgres' ] && ok "M4 the migration leaves no lock_timeout, role or JWT behind" \
     || ko "M4 the migration leaves no lock_timeout, role or JWT behind" "got [$r]"
   fresh ${DB}m
   run ${DB}m "TRUNCATE auth.users, public.users CASCADE" >/dev/null
-  r=$(apply_err ${DB}m "$MIG"); [ "$r" = applied ] && ok "M5 a database with no accounts skips the self-test" || ko "M5 a database with no accounts skips the self-test" "$r"
+  r=$(apply_err ${DB}m "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M5 a database with no accounts skips the self-test" || ko "M5 a database with no accounts skips the self-test" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}m" >/dev/null 2>&1
 fi
 
 echo "== one session =="
 DECLARED=$(grep -c '^SELECT t.case(' "$DIR/tests.sql")
-RESULTS=$(suite $DB)
+RESULTS=$(suite $DB); check_rc "$?" "${CHECK_NAME:-query}"
 while IFS= read -r line; do
   echo "$line"
   case "$line" in PASS*) PASS=$((PASS+1));; FAIL*) FAIL=$((FAIL+1));; esac
@@ -297,26 +305,28 @@ PYEOF
   [ -f "$T/any_number.sql" ] || { ko "the broken copies were written" "see the python error above"; echo "== $PASS passed, $FAIL failed =="; exit 1; }
   D=${DB}g
   # refuses NAME FILE PATTERN -> this broken copy does not apply, and says why
-  refuses(){ local r; fresh $D; r=$(apply_err $D "$T/$2.sql")
+  refuses(){ local r; fresh $D; r=$(apply_err $D "$T/$2.sql"); check_rc "$?" "${CHECK_NAME:-query}"
     if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
   # flips NAME FILE CASE -> this broken copy applies, and CASE of tests.sql fails
-  flips(){ local r; fresh $D; r=$(apply_err $D "$T/$2.sql")
+  flips(){ local r; fresh $D; r=$(apply_err $D "$T/$2.sql"); check_rc "$?" "${CHECK_NAME:-query}"
     if [ "$r" != applied ]; then ko "$1" "$r"; return; fi
-    if suite $D | grep -q "^FAIL  $3 "; then ok "$1"; else ko "$1" "case $3 still passes"; fi; }
+    r=$(suite $D); check_rc "$?" "$1"
+    if echo "$r" | grep -q "^FAIL  $3 "; then ok "$1"; else ko "$1" "case $3 still passes"; fi; }
 
   echo "== other ways it can be applied =="
-  fresh $D; r=$(apply_err $D "$T/crlf.sql"); [ "$r" = applied ] && ok "W1 a copy with CRLF line endings applies" || ko "W1 a copy with CRLF line endings applies" "$r"
+  fresh $D; r=$(apply_err $D "$T/crlf.sql"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "W1 a copy with CRLF line endings applies" || ko "W1 a copy with CRLF line endings applies" "$r"
   BODIES="SELECT string_agg(p.proname || '=' || md5(p.prosrc), ',' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
           AND p.proname IN ('_fleet_invite_sms_text', '_fleet_push', '_fleet_announce_member', 'resend_fleet_invite', 'leave_fleet', 'get_my_fleet_memberships', 'tg_fleet_members_notify', 'tg_corporate_accounts_fleet_notify')"
-  val "W2 ...and leaves the same bodies, with no carriage return" \
+CHECK_RESULT_10=$(run $DB "$BODIES"); check_rc "$?" "${CHECK_NAME:-query}"
+    val "W2 ...and leaves the same bodies, with no carriage return" \
     "$BODIES; SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND position(chr(13) IN p.prosrc) > 0" \
-    "$(run $DB "$BODIES");0" $D
-  r=$(suite $D); n=$(echo "$r" | grep -c '^PASS  '); [ "$n" = "$DECLARED" ] && ok "W3 ...and every case of tests.sql passes on it ($n)" || ko "W3 ...and every case of tests.sql passes on it" "$n of $DECLARED: $(echo "$r" | grep '^FAIL' | head -3)"
+    "${CHECK_RESULT_10};0" $D
+  r=$(suite $D); check_rc "$?" "${CHECK_NAME:-query}"; n=$(echo "$r" | grep -c '^PASS  '); [ "$n" = "$DECLARED" ] && ok "W3 ...and every case of tests.sql passes on it ($n)" || ko "W3 ...and every case of tests.sql passes on it" "$n of $DECLARED: $(echo "$r" | grep '^FAIL' | head -3)"
 
   SCAFFOLD="$T/no_default_privileges.sql"
   grep -v '^ALTER DEFAULT PRIVILEGES' "$DIR/scaffold.sql" > "$SCAFFOLD"
-  fresh $D; r=$(apply_err $D "$MIG"); [ "$r" = applied ] && ok "W4 it applies with no default privileges, as Supabase announced" || ko "W4 it applies with no default privileges, as Supabase announced" "$r"
-  r=$(suite $D); n=$(echo "$r" | grep -c '^PASS  '); [ "$n" = "$DECLARED" ] && ok "W5 ...and every case of tests.sql passes there too ($n)" || ko "W5 ...and every case of tests.sql passes there too" "$n of $DECLARED: $(echo "$r" | grep '^FAIL' | head -3)"
+  fresh $D; r=$(apply_err $D "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "W4 it applies with no default privileges, as Supabase announced" || ko "W4 it applies with no default privileges, as Supabase announced" "$r"
+  r=$(suite $D); check_rc "$?" "${CHECK_NAME:-query}"; n=$(echo "$r" | grep -c '^PASS  '); [ "$n" = "$DECLARED" ] && ok "W5 ...and every case of tests.sql passes there too ($n)" || ko "W5 ...and every case of tests.sql passes there too" "$n of $DECLARED: $(echo "$r" | grep '^FAIL' | head -3)"
   SCAFFOLD="$DIR/scaffold.sql"
 
   echo "== negative proofs: the self-checks refuse =="

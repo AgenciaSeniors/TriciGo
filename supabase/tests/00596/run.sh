@@ -8,17 +8,27 @@
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MIG="${1:-none}"
-BIN=/usr/lib/postgresql/16/bin
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN="-h 127.0.0.1 -p 5433 -U pgtest"
 DB=pr596
 P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Capture psql before formatting its output; SQL errors remain check results.
+check_sql(){ local name="$1" rc; shift
+  # A sentinel keeps trailing blank rows for the existing tr/paste formatting.
+  CHECK_OUT=$("$@" 2>&1; rc=$?; printf '\001'; exit "$rc"); rc=$?
+  CHECK_OUT=${CHECK_OUT%$'\001'}
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check $name (psql exited $rc)" >&2; exit 2
+  fi
+  CHECK_RC=$rc
+}
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$($P -c "$2" 2>&1 | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; check_sql "$1" $P -c "$2"; r=$(printf '%s' "$CHECK_OUT" | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # expect_err NAME SQL PATTERN -> the statement must fail with an error matching PATTERN
-expect_err(){ local r; if r=$($P -c "$2" 2>&1); then ko "$1" "expected an error, got [$r]"; elif echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "wrong error: $(echo "$r" | head -1)"; fi; }
+expect_err(){ local r; check_sql "$1" $P -c "$2"; r=$CHECK_OUT; if [ "$CHECK_RC" -eq 0 ]; then ko "$1" "expected an error, got [$r]"; elif echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "wrong error: $(echo "$r" | head -1)"; fi; }
 
 # run JOB STATUS MESSAGE AGO -> one run of JOB that started AGO ago (MESSAGE is an SQL literal or NULL)
 run(){ printf "INSERT INTO cron.job_run_details (jobid, status, return_message, start_time, end_time)
@@ -44,8 +54,8 @@ LAST="(SELECT convert_from(body, 'UTF8')::jsonb FROM net.http_request_queue ORDE
 broken3(){ echo "$(run $1 succeeded "$OKM" '4 days') $(run $1 failed "$F" '3 days') $(run $1 failed "$F" '2 days') $(run $1 failed "$F" '1 day')"; }
 
 echo "== reset database =="
-$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 || exit 1
-$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed"; exit 1; }
+$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
+$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
 val "S0 scaffold carries the live mailer from 00577 (md5 of prosrc)" \
   "SELECT md5(prosrc) || '/' || length(prosrc) FROM pg_proc WHERE oid = 'public.send_db_health_email(text,text)'::regprocedure" \
   "4b9ed06fabc6d67a8f4666945fafd0a9/1468"
@@ -53,13 +63,13 @@ val "S0 scaffold carries the live mailer from 00577 (md5 of prosrc)" \
 if [ "$MIG" != "none" ]; then
   # The shape prod had on 2026-09-25: the nightly cleanup failing 14 nights in a row, never a success.
   SEED="$RESET"; for d in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do SEED="$SEED $(run $C failed "$F" "$d days")"; done
-  $P -c "$SEED" >/dev/null || exit 1
+  check_sql "check setup" $P -c "$SEED"; [ "$CHECK_RC" -eq 0 ] || exit 1
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
   echo "== apply migration (1st, one transaction, search_path = '') =="; $P -1 -c "SET search_path = ''" -f "$MIG" >/dev/null || { echo "migration failed"; exit 1; }
   val "M1 applying it with a job already failing sends nothing and seeds that job as known" \
     "SELECT count(*) FROM net.http_request_queue; $STATE $DETAIL" \
     '0;failing|["cleanup_auth_revocations"]|["cleanup_auth_revocations"];seeded by migration 00596'
-  $P -c "UPDATE public.platform_config SET value = to_jsonb('kept'::text) WHERE key = 'cron_sql_health_detail'" >/dev/null
+  check_sql "check setup" $P -c "UPDATE public.platform_config SET value = to_jsonb('kept'::text) WHERE key = 'cron_sql_health_detail'"; [ "$CHECK_RC" -eq 0 ]
   echo "== apply migration (2nd, idempotency, autocommit, search_path = '') =="; $P -c "SET search_path = ''" -f "$MIG" >/dev/null || { echo "migration NOT idempotent"; exit 1; }
   val "M2 a second apply keeps the watchdog's state and its single cron job" \
     "$DETAIL SELECT count(*) FROM cron.job WHERE jobname = 'check-cron-sql-failures'; SELECT count(*) FROM net.http_request_queue;" "kept;1;0"
@@ -193,12 +203,13 @@ open(sys.argv[2], "w").write(out)
 PYEOF
   then
     ok "N0 built a copy of the migration whose email is blank when a job never worked"
-    $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}n1" -c "CREATE DATABASE ${DB}n1" >/dev/null 2>&1
+    $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}n1" -c "CREATE DATABASE ${DB}n1" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
     N1="$BIN/psql $CONN -d ${DB}n1 -qAt -v ON_ERROR_STOP=1"
-    $N1 -f "$DIR/scaffold.sql" >/dev/null 2>&1
+    $N1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
     # The prod shape: the job never worked in the window, so last_ok is NULL.
-    $N1 -c "$(run $C failed "$F" '3 days') $(run $C failed "$F" '2 days') $(run $C failed "$F" '1 day')" >/dev/null
-    if out=$($N1 -1 -c "SET search_path = ''" -f "$BUGGY" 2>&1); then
+    check_sql "check setup" $N1 -c "$(run $C failed "$F" '3 days') $(run $C failed "$F" '2 days') $(run $C failed "$F" '1 day')"; [ "$CHECK_RC" -eq 0 ]
+    check_sql "negative proof" $N1 -1 -c "SET search_path = ''" -f "$BUGGY"; out=$CHECK_OUT
+    if [ "$CHECK_RC" -eq 0 ]; then
       ko "N1 the self-test aborts a migration whose alert email would go out blank" "migration succeeded with the bug in place"
     elif echo "$out" | grep -q "00596: the check queued 0 emails"; then
       ok "N1 the self-test aborts a migration whose alert email would go out blank"

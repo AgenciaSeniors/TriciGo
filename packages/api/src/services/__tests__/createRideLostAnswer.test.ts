@@ -18,6 +18,8 @@ type Row = Record<string, unknown>;
 
 const server = {
   rides: new Map<string, Row>(),
+  rate: null as number | null,
+  snapshots: [] as Row[],
   details: new Map<string, Row>(),
   stops: new Map<string, Row[]>(),
   /** What each delivery's offer carried when it went out. */
@@ -42,7 +44,7 @@ function answer(request: string, data: Row | Row[]) {
 }
 
 function insertRide(row: Row): Row {
-  const ride = { ...row, id: row.id ?? crypto.randomUUID(), status: 'searching', dispatch_round: 0 };
+  const ride = { ...row, exchange_rate_usd_cup: server.rate, id: row.id ?? crypto.randomUUID(), status: 'searching', dispatch_round: 0 };
   server.rides.set(ride.id as string, ride);
   return ride;
 }
@@ -96,6 +98,7 @@ const fakeSupabase = {
         return query;
       },
       insert(row: Row | Row[]) {
+        if (table === 'ride_pricing_snapshots') { server.snapshots.push(row as Row); return Promise.resolve({ data: null, error: null }); }
         if (table === 'ride_waypoints') {
           const rows = row as Row[];
           server.requests.push('insert:ride_waypoints');
@@ -215,6 +218,8 @@ function deliveriesWithoutDetails(): string[] {
 
 beforeEach(() => {
   server.rides.clear();
+  server.rate = null;
+  server.snapshots = [];
   server.details.clear();
   server.stops.clear();
   server.offers.clear();
@@ -508,5 +513,32 @@ describe('a draft changed after an interrupted request (TG-10 review v4, B1)', (
     await expect(svc.createRide({ ...GUEST, ...STOP, ...NEW_DESTINATION })).rejects.toMatchObject({ code: 'CUSTOMER_HAS_ACTIVE_RIDE' });
     // The earlier booking stays whole, and nothing went to the new destination behind the rider's back.
     expect(heldDestinations()).toEqual([{ to: 'Old destination', stops: 1 }]);
+  });
+});
+
+
+describe('TG-167 recovered booking rate is immutable', () => {
+  it.each([970, null])('preserves stored %s after transport recovery and a later rate change', async (rate) => {
+    vi.resetModules();
+    const { rideService: service } = await import('../ride.service');
+    const { exchangeRateService } = await import('../exchange-rate.service');
+    vi.mocked(exchangeRateService.getUsdCupRate).mockClear();
+    server.rate = rate;
+    server.loseAnswerOf.add('rpc:create_ride_with_stops');
+    server.loseAnswerOf.add('read:rides');
+    const booking = { ...DELIVERY, ride_mode: 'passenger' as const, delivery_details: undefined,
+      estimated_fare_cup: 2500, stops_surcharge_cup: 500,
+      base_fare_cup: 1000, per_km_rate_cup: 200, per_minute_rate_cup: 10,
+      waypoints: [{ sort_order: 0, latitude: 23.137, longitude: -82.37, address: 'Parada' }] };
+    await expect(service.createRide(booking, { recoverResponse: true })).rejects.toThrow();
+    server.rate = 800;
+    server.loseAnswerOf.clear();
+    const recovered = await service.createRide(booking, { recoverResponse: true });
+    expect(server.rides.size).toBe(1);
+    expect(server.stops.get(recovered.id)).toHaveLength(1);
+    expect(recovered).toMatchObject({ exchange_rate_usd_cup: rate, estimated_fare_cup: 2500 });
+    expect(server.snapshots).toHaveLength(1);
+    expect(server.snapshots[0]).toMatchObject({ exchange_rate_usd_cup: rate });
+    expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
   });
 });

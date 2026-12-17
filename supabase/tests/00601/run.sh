@@ -9,18 +9,28 @@
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 MIG="${1:-none}"
-BIN=/usr/lib/postgresql/16/bin
+BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN="-h 127.0.0.1 -p 5433 -U pgtest"
 P="$BIN/psql $CONN -d pr601 -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Capture psql before formatting its output; SQL errors remain check results.
+check_sql(){ local name="$1" rc; shift
+  # A sentinel keeps trailing blank rows for the existing tr/paste formatting.
+  CHECK_OUT=$("$@" 2>&1; rc=$?; printf '\001'; exit "$rc"); rc=$?
+  CHECK_OUT=${CHECK_OUT%$'\001'}
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check $name (psql exited $rc)" >&2; exit 2
+  fi
+  CHECK_RC=$rc
+}
 # q NAME SQL            -> SQL must return the single value 't'
-q(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\n'); if [ "$r" = "t" ]; then ok "$1"; else ko "$1" "got [$r]"; fi; }
+q(){ local r; check_sql "$1" $P -c "$2"; r=$(printf '%s' "$CHECK_OUT" | tr -d '\n'); if [ "$r" = "t" ]; then ok "$1"; else ko "$1" "got [$r]"; fi; }
 # expect_ok NAME SQL    -> statement(s) must succeed
-expect_ok(){ local r; if r=$($P -c "$2" 2>&1); then ok "$1"; else ko "$1" "$(echo "$r" | head -2 | tr '\n' ' ')"; fi; }
+expect_ok(){ local r; check_sql "$1" $P -c "$2"; r=$CHECK_OUT; if [ "$CHECK_RC" -eq 0 ]; then ok "$1"; else ko "$1" "$(echo "$r" | head -2 | tr '\n' ' ')"; fi; }
 # expect_err NAME SQL PATTERN -> statement must fail with an error matching PATTERN
-expect_err(){ local r; if r=$($P -c "$2" 2>&1); then ko "$1" "expected error, succeeded with [$r]"; elif echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "wrong error: $(echo "$r" | head -2 | tr '\n' ' ')"; fi; }
+expect_err(){ local r; check_sql "$1" $P -c "$2"; r=$CHECK_OUT; if [ "$CHECK_RC" -eq 0 ]; then ko "$1" "expected error, succeeded with [$r]"; elif echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "wrong error: $(echo "$r" | head -2 | tr '\n' ' ')"; fi; }
 
 # as_user UUID SQL -> what a PostgREST request from that signed-in user runs
 as_user(){ printf "SET ROLE authenticated; SET request.jwt.claim.sub = '%s'; %s" "$1" "$2"; }
@@ -35,8 +45,8 @@ FN="public.register_corporate_account(uuid,text,text,text,text)"
 ALICE_ACC="(SELECT id FROM corporate_accounts WHERE created_by = '$ALICE' ORDER BY created_at, id LIMIT 1)"
 
 echo "== reset database =="
-$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS pr601" -c "CREATE DATABASE pr601" >/dev/null || exit 1
-$P -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed"; exit 1; }
+$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS pr601" -c "CREATE DATABASE pr601" >/dev/null || { echo "could not create rehearsal database" >&2; exit 2; }
+$P -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed" >&2; exit 2; }
 
 if [ "$MIG" != "none" ]; then
   # Under an EMPTY search_path, the strictest environment a migration runner can use.
@@ -103,9 +113,10 @@ mutant(){
   local db=pr601g mig out
   mig=$(mktemp); sed "$2" "$MIG" > "$mig"
   if cmp -s "$mig" "$MIG"; then ko "$1" "the edit did not change the migration"; rm -f "$mig"; return; fi
-  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db" >/dev/null 2>&1
-  $BIN/psql $CONN -d $db -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null
-  if out=$($BIN/psql $CONN -d $db -qAt -v ON_ERROR_STOP=1 -c "SET search_path = ''" -f "$mig" 2>&1); then
+  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
+  $BIN/psql $CONN -d $db -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null || { echo "scaffold failed" >&2; exit 2; }
+  check_sql "negative proof" $BIN/psql $CONN -d $db -qAt -v ON_ERROR_STOP=1 -c "SET search_path = ''" -f "$mig"; out=$CHECK_OUT
+  if [ "$CHECK_RC" -eq 0 ]; then
     ko "$1" "the migration succeeded"
   elif echo "$out" | grep -q "$3"; then
     ok "$1"

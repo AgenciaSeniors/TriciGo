@@ -20,13 +20,20 @@ PY="${PYTHON:-python3}"
 DB=pr616
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # psql on DBNAME; errors show their SQLSTATE (VERBOSITY=verbose). On Windows psql ends its
 # lines with \r\n: the \r is dropped so the suite reads the same on both. Empty lines are dropped.
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
 # val NAME SQL EXPECTED [DBNAME] -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 
 ANA=a0000000-0000-4000-8000-000000000001    # customer, asks for every ride
 BETO=b0000000-0000-4000-8000-000000000002   # customer, invited on R1, R3 and R4
@@ -62,7 +69,7 @@ svc(){ printf "RESET ROLE; SET LOCAL request.jwt.claim.sub = ''; SET LOCAL ROLE 
 # fresh DBNAME -> a new database as prod is today: the 00612 scaffold, 00612, 00613, 00614 and the
 # 00613 seed, plus prod's driver policies on rides (r_select_driver without the offers branch, r_update)
 # and the ride and user columns the invitee's card reads (pickup "Calle f1", fare 1000 × the ride number)
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/../00612/scaffold.sql" >/dev/null 2>&1 &&
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M612" >/dev/null 2>&1 &&
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M613" >/dev/null 2>&1 &&
@@ -76,10 +83,10 @@ fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CR
              ADD COLUMN dropoff_address text NOT NULL DEFAULT '', ADD COLUMN estimated_fare_trc integer;
            ALTER TABLE public.users ADD COLUMN is_active boolean NOT NULL DEFAULT true;
            UPDATE public.rides SET pickup_address = 'Calle ' || left(id::text, 2), dropoff_address = 'Destino ' || left(id::text, 2),
-             estimated_fare_trc = 1000 * (ascii(substr(id::text, 2, 1)) - 48);" >/dev/null 2>&1; }
+             estimated_fare_trc = 1000 * (ascii(substr(id::text, 2, 1)) - 48);" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 # race DBNAME HOLD -> Beto accepts his invite on R1 and keeps that transaction open HOLD seconds;
 # 0.4 s in, Dani completes R1. Prints whether the completion committed, whether it finished before
 # Beto's commit, the ride's status and R1's splits.
@@ -88,10 +95,12 @@ race(){ local a t0 t1 res when
     SELECT pg_sleep($2); COMMIT;" >/dev/null 2>&1 & a=$!
   sleep 0.4; t0=$(date +%s.%N)
   if $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "BEGIN; $(sub $DANI) SET LOCAL ROLE authenticated; $(status $R1 completed) COMMIT;" >/dev/null 2>&1
-  then res=committed; else res=failed; fi
-  t1=$(date +%s.%N); wait $a
+  then res=committed; else check_psql_status "$?" "race second session" || exit 2; res=failed; fi
+  t1=$(date +%s.%N); wait $a; check_psql_status "$?" "race first session" || exit 2
   when=$("$PY" -c "import sys; print('before_accept_commit' if float(sys.argv[2]) - float(sys.argv[1]) < float(sys.argv[3]) - 0.6 else 'after_accept_commit')" "$t0" "$t1" "$2")
-  echo "$res|$when|$($BIN/psql $CONN -d "$1" -qAt -c "SELECT status FROM public.rides WHERE id = '$R1'" 2>&1 | tr -d '\r')|$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R1)" 2>&1 | tr -d '\r')"; }
+  local race_state_1; race_state_1=$($BIN/psql $CONN -d "$1" -qAt -c "SELECT status FROM public.rides WHERE id = '$R1'" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "race state" || exit 2
+  local race_state_2; race_state_2=$($BIN/psql $CONN -d "$1" -qAt -c "$(splits $R1)" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "race state" || exit 2
+      echo "$res|$when|${race_state_1}|${race_state_2}"; }
 
 # Statements reused by the negative proofs
 E1_SQL="$(as $BETO "$(accept $R3) $(sub $DANI) $(status $R3 completed)" "$(splits $R3)")"
@@ -100,7 +109,7 @@ E8_SQL="BEGIN; $(svc "$(status $R4 completed)
   $(status $R4 disputed)") $(splits $R4); ROLLBACK;"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 the guard and the decline policy are prod's (00613, 00614)" \
   "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.tg_ride_splits_guard()'::regprocedure;
    SELECT count(*) FROM pg_policies WHERE tablename = 'ride_splits' AND policyname = 'split_delete_invitee'" \
@@ -132,7 +141,7 @@ if [ "$MIG" != "none" ]; then
             has_function_privilege('anon', 'public.get_my_split_invites()', 'EXECUTE') || '/' ||
             has_function_privilege('authenticated', 'public.get_my_split_invites()', 'EXECUTE')" "false/false false/true"
   fresh ${DB}m
-  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -)
+  r=$($BIN/psql $CONN -d ${DB}m -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" -c "SHOW search_path" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); check_psql_status "$?" "migration assertion" || exit 2
   [ "$r" = '0;""' ] && ok "M4 lock_timeout and search_path do not outlive the file" \
     || ko "M4 lock_timeout and search_path do not outlive the file" "got [$r]"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}m" >/dev/null 2>&1
@@ -179,14 +188,14 @@ val "E9 the invitee's card stops listing the invite of the ride that ended" \
 
 echo "== an accept at the same time as the completion =="
 # fresh_mig DBNAME -> fresh, plus the migration under test (if any)
-fresh_mig(){ fresh "$1" && { [ "$MIG" = none ] || [ "$(apply_err "$1" "$MIG")" = applied ]; }; }
+fresh_mig(){ local r; fresh "$1" || exit 2; if [ "$MIG" != none ]; then r=$(apply_err "$1" "$MIG") || { check_psql_status "$?" "apply_err" || exit 2; }; [ "$r" = applied ]; fi; }
 fresh_mig ${DB}r || ko "C0 race database" "setup failed"
-r=$(race ${DB}r 1)
+r=$(race ${DB}r 1) || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 [ "$r" = "committed|after_accept_commit|completed|Beto:50.00:pending:true:false" ] \
   && ok "C1 the completion waits for an accept in flight, and keeps it" \
   || ko "C1 the completion waits for an accept in flight, and keeps it" "got [$r]"
 fresh_mig ${DB}r || ko "C0 race database" "setup failed"
-r=$(race ${DB}r 3)
+r=$(race ${DB}r 3) || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
 [ "$r" = "committed|before_accept_commit|completed|Beto:50.00:pending:true:false" ] \
   && ok "C2 the completion never waits more than 2 s for it, and still completes" \
   || ko "C2 the completion never waits more than 2 s for it, and still completes" "got [$r]"
@@ -234,8 +243,8 @@ variant('no_exception', ("""  BEGIN
 variant('no_lock_timeout', (" SET lock_timeout TO '2s'\n", ""))
 PYEOF
   # proof NAME FILE SQL EXPECTED -> on a fresh database with FILE applied, SQL must print EXPECTED
-  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(run ${DB}g "$3"); [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
+  proof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+    if [ "$r" = applied ]; then r=$(run ${DB}g "$3") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
   proof "N1 without SECURITY DEFINER, the driver's completion cannot drop Eva's invite (so E1 tests it)" \
     "$T/no_definer.sql" "$E1_SQL" "Beto:50.00:pending:true:false,Eva:33.33:pending:false:false"
@@ -254,12 +263,12 @@ PYEOF
   proof "N11 without the accepted_at filter, an accepted invite stays listed (so F2 tests it)" \
     "$T/card_no_accepted.sql" "$(asq $BETO "$(accept $R1) $MINE")" "2"
   fresh ${DB}g
-  r=$(apply_err ${DB}g "$T/card_no_revoke.sql")
+  r=$(apply_err ${DB}g "$T/card_no_revoke.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00616: get_my_split_invites must be callable by signed-in users only" \
     && ok "N12 the migration refuses to finish if anon can list invites" || ko "N12 the migration refuses to finish if anon can list invites" "$r"
   # raceproof NAME FILE HOLD EXPECTED
-  raceproof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2")
-    if [ "$r" = applied ]; then r=$(race ${DB}g "$3"); [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
+  raceproof(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+    if [ "$r" = applied ]; then r=$(race ${DB}g "$3") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = "$4" ] && ok "$1" || ko "$1" "got [$r]"
     else ko "$1" "apply: $r"; fi; }
   raceproof "N4 without the exception block, an accept in flight makes the completion fail (so C2 tests it)" \
     "$T/no_exception.sql" 3 "failed|before_accept_commit|accepted|Beto:50.00:pending:true:false"
@@ -267,15 +276,15 @@ PYEOF
     "$T/no_lock_timeout.sql" 3 "committed|after_accept_commit|completed|Beto:50.00:pending:true:false"
   fresh ${DB}g
   run ${DB}g "$AS_OWNER; CREATE FUNCTION public.tg_rides_drop_unanswered_split_invites() RETURNS trigger
-    LANGUAGE plpgsql AS \$f\$ BEGIN RETURN NULL; END \$f\$;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+    LANGUAGE plpgsql AS \$f\$ BEGIN RETURN NULL; END \$f\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00616: unexpected body of tg_rides_drop_unanswered_split_invites" \
     && ok "N6 a function body it does not know is not replaced" || ko "N6 a function body it does not know is not replaced" "$r"
   fresh ${DB}g
   run ${DB}g "$AS_OWNER; CREATE FUNCTION public.x_other() RETURNS trigger LANGUAGE plpgsql AS \$f\$ BEGIN RETURN NULL; END \$f\$;
     CREATE TRIGGER trg_rides_drop_unanswered_split_invites AFTER UPDATE ON public.rides
-    FOR EACH ROW EXECUTE FUNCTION public.x_other();" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+    FOR EACH ROW EXECUTE FUNCTION public.x_other();" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00616: trg_rides_drop_unanswered_split_invites is missing or different" \
     && ok "N7 a trigger of that name with another definition is not accepted" \
     || ko "N7 a trigger of that name with another definition is not accepted" "$r"

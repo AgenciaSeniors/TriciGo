@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
+import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { PricingRule, Zone, ServiceTypeSlug } from '@tricigo/types';
@@ -210,12 +211,17 @@ export default function PricingPage() {
     }
     setSaving(true);
     try {
-      await adminService.updatePricingRule(editingId, editForm);
+      const updates = { ...editForm };
+      const original = rules.find((row) => row.id === editingId);
+      for (const field of fareFields) {
+        if (original && updates[field] === original[field]) delete updates[field];
+      }
+      await adminService.updatePricingRule(editingId, updates);
       refresh();
       setEditingId(null);
     } catch (err) {
-      // Error handled by UI
-      showToast('error', 'Error al guardar');
+      showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
+        ? t('pricing.rate_unavailable') : getErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -277,8 +283,8 @@ export default function PricingPage() {
         day_of_week: [],
       });
     } catch (err) {
-      // Error handled by UI
-      showToast('error', t('pricing.error_creating'));
+      showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
+        ? t('pricing.rate_unavailable') : t('pricing.error_creating'));
     } finally {
       setCreating(false);
     }
