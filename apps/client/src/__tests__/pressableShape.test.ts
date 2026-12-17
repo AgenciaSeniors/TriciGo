@@ -23,6 +23,8 @@ function buttonTag(file: string, marker: string): string {
 
 it.each([
   ['src/components/BookingStopRows.tsx', "t('ride.add_stop'"],
+  ['app/(tabs)/wallet.tsx', "accessibilityLabel={t('wallet.recharge')}"],
+  ['app/(tabs)/wallet.tsx', "accessibilityLabel={t('wallet.gift', { defaultValue: 'Regalar' })}"],
 ])('%s: %s has its layout in a plain style object', (file, marker) => {
   expect(buttonTag(file, marker)).not.toMatch(/style=\{\(/);
 });

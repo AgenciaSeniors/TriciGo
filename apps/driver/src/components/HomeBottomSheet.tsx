@@ -9,8 +9,7 @@
  *  - Paleta midnightEmber → cubanLight/cubanDark dinámica (useColorScheme)
  *  - CTA "Conectarme" → LinearGradient orange→warm-gold + GLOW_CTA halo +
  *    spring scale + Inter_800ExtraBold 18pt
- *  - Hero earnings card → 3 capas LinearGradient (base + orange-glow radial
- *    + content) con monto Inter_800ExtraBold 36pt tabular-nums
+ *  - Today card: a single surface from the active palette.
  *  - Status pill → alpha bg semántico + dot pulsing
  *  - Suggestion card → palette.bg.elev1 con accent border warm
  *  - Banners → bg alpha de su estado + Inter typography
@@ -246,7 +245,7 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
 type Palette = {
   bg: { paper: string; elev1: string; elev2: string };
   ink: { primary: string; secondary: string; subtle: string };
-  accent: { orange: string; orangeGlow: string; warm: string; dusk: string };
+  accent: { orange: string; warm: string; dusk: string };
   line: string;
   shadow: { card: string; hero: string };
 };
@@ -674,26 +673,13 @@ function SheetContent({
       {/* Online: the vehicle without "Cambiar" (it changes only offline). */}
       {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} t={t} palette={palette} />}
 
-      {/* Hero earnings card — Cuban gradient + orange glow corner */}
+      {/* Today card */}
       <View
         style={[
-          { borderRadius: 20, overflow: 'hidden', marginTop: 4, ...HERO_SHADOW },
+          { backgroundColor: palette.bg.elev1, borderRadius: 20, overflow: 'hidden', marginTop: 4, ...HERO_SHADOW },
           isOnBreak && { opacity: 0.6 },
         ]}
       >
-        <LinearGradient
-          colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFillObject}
-        />
-        <LinearGradient
-          colors={[palette.accent.orangeGlow, 'transparent']}
-          start={{ x: 1, y: 0 }}
-          end={{ x: 0.3, y: 0.7 }}
-          style={{ position: 'absolute', top: 0, right: 0, width: 160, height: 160 }}
-          pointerEvents="none"
-        />
         <View style={{ padding: 18 }}>
           <RNText
             style={{

@@ -1,12 +1,13 @@
 import { createElement, type ReactNode } from 'react';
 import { Alert } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
-import { colors } from '@tricigo/theme';
+import { colors, cubanLight } from '@tricigo/theme';
 import { getButton, getByText, press, renderScreen } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import DriverProfile from '../../../app/(tabs)/profile';
+import { hex, parseColor } from './support/nativewindColors';
 
 vi.mock('expo-linear-gradient', () => ({
   LinearGradient: ({ children }: { children?: ReactNode }) =>
@@ -39,4 +40,16 @@ describe('driver profile logout (TG-103)', () => {
     );
     expect(backend.requests.some((request) => request.path.startsWith('/auth/v1/logout'))).toBe(false);
   });
+});
+
+it('paints the driver profile header with one solid surface', async () => {
+  const backend = installFakeSupabase();
+  backend.onPath('/rest/v1/rpc/', () => json(null));
+  useAuthStore.getState().setUser(null);
+
+  await renderScreen(DriverProfile);
+  const name = getByText(tr('common.driver_label', { ns: 'driver' }));
+  const card = name.parentElement!.parentElement!.parentElement!;
+  expect(card.querySelector('[data-gradient]')).toBeNull();
+  expect(hex(parseColor(getComputedStyle(card).backgroundColor)!)).toBe(cubanLight.bg.elev1);
 });

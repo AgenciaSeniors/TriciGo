@@ -18,6 +18,12 @@ export interface ButtonProps extends Omit<PressableProps, 'children'> {
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
   fullWidth?: boolean;
+  /**
+   * Label (and loading spinner) colour for a fill the variant does not know, such as a phase's
+   * orange with a dark label (TG-103). Applied inline so it wins over the variant class. A plain
+   * disabled button keeps its grey palette.
+   */
+  labelColor?: string;
   /** Force dark-background styling (dark active states, light text for ghost) */
   forceDark?: boolean;
   /** Use the light disabled palette on a fixed light surface. */
@@ -92,6 +98,7 @@ export function Button({
   size = 'md',
   loading = false,
   fullWidth = false,
+  labelColor,
   forceDark = false,
   forceLight = false,
   disabledReason,
@@ -141,14 +148,14 @@ export function Button({
     >
       {loading ? (
         <ActivityIndicator
-          color={variant === 'outline' || variant === 'ghost' ? colors.brand.orange : colors.brand.white}
+          color={labelColor ?? (variant === 'outline' || variant === 'ghost' ? colors.brand.orange : colors.brand.white)}
           size="small"
           className="mr-2"
         />
       ) : null}
       <Text
         className={`${s.text} ${v.text} text-center`}
-        style={looksDisabled ? { color: dc.label } : undefined}
+        style={looksDisabled ? { color: dc.label } : labelColor ? { color: labelColor } : undefined}
       >
         {title}
       </Text>

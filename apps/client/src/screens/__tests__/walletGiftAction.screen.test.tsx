@@ -1,10 +1,13 @@
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from 'expo-router';
-import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { colors } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
+import { themeStore } from '@/stores/theme.store';
 import WalletScreen from '../../../app/(tabs)/wallet';
+import { contrast, over, parseColour, sameColour } from './colour';
 
 const platform = vi.hoisted(() => ({ os: 'android' }));
 vi.mock('react-native', async (importOriginal) => {
@@ -33,6 +36,69 @@ beforeEach(async () => {
   backend.onPath('/rest/v1/rpc/get_my_wallet_transactions', () => json([]));
   useAuthStore.setState({ user: { id: RIDER } as never });
   await backend.signIn({ id: RIDER });
+});
+
+it.each(['light', 'dark'] as const)('gives native wallet actions equal width and makes recharge the strongest action in %s', async (scheme) => {
+  platform.os = 'android';
+  const originalScheme = themeStore.getState().resolvedScheme;
+  themeStore.setState({ resolvedScheme: scheme });
+  backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [walletRow(2500)]));
+  const screen = await renderScreen(WalletScreen);
+  try {
+    const recharge = await waitFor(() => getButton('Recargar'));
+    const gift = getButton('Regalar');
+    const row = recharge.parentElement!;
+    const rechargeStyle = getComputedStyle(recharge);
+    const giftStyle = getComputedStyle(gift);
+    expect(gift.parentElement).toBe(row);
+    expect(getComputedStyle(row).flexDirection).toBe('row');
+    expect(Number.parseFloat(getComputedStyle(row).gap)).toBeGreaterThan(0);
+    expect(rechargeStyle.flexGrow).toBe('1');
+    expect(giftStyle.flexGrow).toBe(rechargeStyle.flexGrow);
+    expect(giftStyle.flexBasis).toBe(rechargeStyle.flexBasis);
+    expect(sameColour(rechargeStyle.backgroundColor, colors.brand.orange)).toBe(true);
+    expect(sameColour(giftStyle.backgroundColor, colors.brand.orange)).toBe(false);
+
+    const rechargeContrast = contrast(getComputedStyle(getByText('Recargar')).color, rechargeStyle.backgroundColor);
+    const giftContrast = contrast(getComputedStyle(getByText('Regalar')).color, giftStyle.backgroundColor);
+    expect(giftContrast).toBeGreaterThanOrEqual(4.5);
+    expect(rechargeContrast).toBeGreaterThan(giftContrast);
+
+    for (const button of [gift, recharge]) {
+      await act(async () => {
+        button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, buttons: 1 }));
+        // react-native-web activates the pressed state after 50 ms.
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      });
+      try {
+        const label = getByText(button === gift ? 'Regalar' : 'Recargar');
+        const background = getComputedStyle(button).backgroundColor;
+        // Opacity on the content wrapper fades the label even if its own color is opaque.
+        let opacity = 1;
+        for (let node: HTMLElement | null = label; node && button.contains(node); node = node.parentElement) {
+          opacity *= Number(getComputedStyle(node).opacity || 1);
+        }
+        const [r, g, b, a] = parseColour(getComputedStyle(label).color);
+        const painted = over(`rgba(${r}, ${g}, ${b}, ${a * opacity})`, background);
+        expect.soft(contrast(painted, background), `${label.textContent} pressed in ${scheme}`).toBeGreaterThanOrEqual(4.5);
+        // iOS has no ripple: the pressed action must still show it was touched. The content
+        // scales, from the children function; the button's box stays put (TG-150).
+        let scaled = '';
+        for (let node: HTMLElement | null = label; node && node !== button; node = node.parentElement) {
+          scaled += ` ${getComputedStyle(node).transform}`;
+        }
+        expect.soft(scaled, `${label.textContent} pressed feedback`).toContain('scale(0.96)');
+        expect.soft(getComputedStyle(button).transform, `${label.textContent} box`).not.toContain('scale');
+      } finally {
+        await act(async () => {
+          button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+        });
+      }
+    }
+  } finally {
+    await screen.unmount();
+    themeStore.setState({ resolvedScheme: originalScheme });
+  }
 });
 
 describe.each(['android', 'web'])('wallet gift action on %s (TG-111)', (os) => {

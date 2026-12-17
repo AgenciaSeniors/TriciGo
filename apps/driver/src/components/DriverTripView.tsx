@@ -9,14 +9,10 @@
  * IncomingRideCard (PR #90) and HomeBottomSheet (PR #91).
  *
  * Key collapses applied here:
- *   - The 5-hex `actionButtonColor` rainbow (blue / orange / green /
- *     purple / red per status) becomes a clean intensity scale on the
- *     accent family + `state.success` for `arrived_at_destination`.
- *     The driver no longer has to learn 5 separate semantic colors
- *     mid-ride.
- *   - The 5-rgba `stepperTint` rainbow becomes a single uniform
- *     `accent.glow` tint, since the active dot color already changes
- *     by phase and conveys the position information.
+ *   - The main action uses brand orange throughout the trip. The stepper
+ *     keeps its phase colors.
+ *   - The stepper stays on the map surface. The active dot and label
+ *     show the trip's position.
  *   - Inline banners (no-show, arriving-at-waypoint, scheduled,
  *     chained) all migrate to the semantic state tokens.
  *
@@ -84,7 +80,7 @@ import { useVoiceGuidancePref } from '@/hooks/useVoiceGuidancePref';
 import { NavigationOverlay } from '@/components/NavigationOverlay';
 import { useLocationStore } from '@/stores/location.store';
 import { useDriverProximityAlert } from '@/hooks/useDriverProximityAlert';
-import { midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber } from '@tricigo/theme';
 import { DeliveryPhotoSheet } from './DeliveryPhotoSheet';
 import { deliveryProofProgress } from '@/lib/deliveryProof';
 import { useTripAutoNavigation } from '@/hooks/useTripAutoNavigation';
@@ -705,13 +701,8 @@ export function DriverTripView() {
     Linking.openURL(`tel:${phone}`).catch(() => { /* no dialer available */ });
   }, [riderInfo?.phone]);
 
-  // PR-B: action color per phase collapses from a 5-hue rainbow into a
-  // single accent-intensity scale. The progression `accent[300]` →
-  // `[500]` → `[600]` → `[700]` mirrors the trip's mounting urgency,
-  // and `arrived_at_destination` jumps to `state.success` because the
-  // driver is one tap from finishing — that's the only justified break
-  // out of the accent family.
-  const actionButtonColor = (() => {
+  // The active dot keeps the phase palette, including green at the destination.
+  const stepperActiveDotColor = (() => {
     switch (activeTrip?.status) {
       case 'accepted': return midnightEmber.accent[300];
       case 'driver_en_route': return midnightEmber.accent[500];
@@ -722,10 +713,6 @@ export function DriverTripView() {
     }
   })();
 
-  // PR-B: the 5-rgba `stepperTint` rainbow collapses into one uniform
-  // accent glow. The stepper already conveys phase via the active dot
-  // color (which shares the same accent intensity scale), so the
-  // container background no longer needs to encode status.
   const stepperTint = midnightEmber.map.bg.surface;
 
   // Cancel requires a STRUCTURED reason (00486). Since 00726 (TG-64) a counted
@@ -959,7 +946,7 @@ export function DriverTripView() {
         title={actionLabel}
         size="lg"
         fullWidth
-        {...stepButtonLook(emphasis, actionButtonColor)}
+        {...stepButtonLook(emphasis, colors.brand.orange)}
         onPress={debouncedAdvanceStatus}
         loading={isAdvancing}
         disabled={isAdvancing || finishRide.busy}
@@ -1044,7 +1031,7 @@ export function DriverTripView() {
       <TripStepper
         steps={TRIP_STEPS}
         currentStatus={activeTrip.status}
-        activeDotColor={actionButtonColor}
+        activeDotColor={stepperActiveDotColor}
         tintBackground={stepperTint}
       />
 
