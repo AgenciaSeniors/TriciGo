@@ -22,3 +22,18 @@ each location, both images decoded and the driver badge stayed beside its
 mark. The document never exceeded the viewport width. All 24 final crops
 matched byte for byte in a second pass that also loaded the application
 scripts where JavaScript was enabled. The feature flag response was local.
+
+## Store links in the footer copy
+
+Below are local /uber-cuba crops at the same zoom before and after underlining
+the inline links. Both links share one line. Contrast with the background was
+5.45:1 in light mode and 6.52:1 in dark mode. The underline distinguishes links
+from adjacent text even without color. The check covered saved preferences and
+system settings at both widths.
+
+| Viewport | Before | After |
+| --- | --- | --- |
+| 360 px · light | ![Store links before, light, 360 px](360-light-links-before.png) | ![Store links after, light, 360 px](360-light-links-after.png) |
+| 360 px · dark | ![Store links before, dark, 360 px](360-dark-links-before.png) | ![Store links after, dark, 360 px](360-dark-links-after.png) |
+| 1366 px · light | ![Store links before, light, 1366 px](1366-light-links-before.png) | ![Store links after, light, 1366 px](1366-light-links-after.png) |
+| 1366 px · dark | ![Store links before, dark, 1366 px](1366-dark-links-before.png) | ![Store links after, dark, 1366 px](1366-dark-links-after.png) |

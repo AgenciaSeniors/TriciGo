@@ -2228,6 +2228,8 @@ a.bento-tile:hover {
 /* Links inside the copyright line flow with its text: as blocks, «Google Play ·
    App Store» took three lines (TG-135, V40). */
 .footer-copy .footer-link {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
   display: inline;
   padding: 0;
   font-size: inherit;
