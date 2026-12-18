@@ -63,7 +63,8 @@ export function countSmsEvent(name: string): void {
   console.warn(`[sms-otp] count ${name}`);
 }
 
-async function withTimeout<T>(p: PromiseLike<T>, ms: number): Promise<T | 'late'> {
+/** Races `p` against `ms`. 'late' when it did not settle in time (it may still commit later). */
+export async function withTimeout<T>(p: PromiseLike<T>, ms: number): Promise<T | 'late'> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<'late'>((resolve) => {
     timer = setTimeout(() => resolve('late'), ms);
@@ -95,14 +96,60 @@ export interface OtpAttemptRow {
   sent_at: string | null;
 }
 
-/** The accepted attempts linked to a code (sms_deliveries.otp_id). Null when unreadable. */
+export interface ResendSwitches {
+  manual: boolean;
+  recovery: boolean;
+  recoveryAll: boolean;
+}
+
+/** The three TG-152 switches, read together (each bounded, unreadable or late = off). */
+export async function readResendSwitches(db: Db): Promise<ResendSwitches> {
+  const [manual, recovery, recoveryAll] = await Promise.all([
+    readSwitch(db, MANUAL_RESEND_SWITCH),
+    readSwitch(db, D7_RECOVERY_SWITCH),
+    readSwitch(db, D7_RECOVERY_ALL_SWITCH),
+  ]);
+  return { manual, recovery, recoveryAll };
+}
+
+/**
+ * Whether the one-extra-submission guarantee is in use: some switch that relies on a code's
+ * allowance is on. Off, send-sms-otp is the merge-base path (cross-review R1/R2 of PR #1552):
+ * the first code is a direct insert, never sms_otp_issue, and its fallback waits on no claim.
+ */
+export function extraSubmissionGuaranteeOn(sw: ResendSwitches): boolean {
+  return sw.manual || sw.recovery || sw.recoveryAll;
+}
+
+/**
+ * True when an account holds `phone` CONFIRMED, so the shared foreign budget does not apply
+ * (send-sms-otp's rule since TG-130). Any lookup error or a late answer counts as "no account":
+ * the conservative side, the budget is charged.
+ */
+export async function foreignBudgetExempt(db: Db, phone: string, timeoutMs = CLAIM_TIMEOUT_MS): Promise<boolean> {
+  try {
+    const answer = await withTimeout((async () => {
+      const { data: owner, error } = await (db.rpc('lookup_auth_user_by_contact', { p_email: null, p_phone: phone }) as unknown as
+        PromiseLike<{ data: unknown; error: DbError }>);
+      if (error || typeof owner !== 'string') return false;
+      const { data: acct } = await db.auth.admin.getUserById(owner);
+      return !!acct?.user?.phone_confirmed_at;
+    })(), timeoutMs);
+    return answer === true;
+  } catch (e) {
+    console.warn('[sms-otp] foreign owner lookup failed:', e instanceof Error ? e.name : 'error');
+    return false;
+  }
+}
+
+/** The accepted attempts linked to a code (sms_deliveries.otp_id). Null when unreadable or late. */
 export async function loadOtpAttempts(db: Db, otpId: string): Promise<OtpAttemptRow[] | null> {
   try {
-    const { data, error } = await (db.from('sms_deliveries')
+    const answer = await withTimeout(db.from('sms_deliveries')
       .select('provider, status, sent_at')
-      .eq('otp_id', otpId) as unknown as PromiseLike<{ data: unknown; error: DbError }>);
-    if (error || !Array.isArray(data)) return null;
-    return data as OtpAttemptRow[];
+      .eq('otp_id', otpId) as unknown as PromiseLike<{ data: unknown; error: DbError }>, CLAIM_TIMEOUT_MS);
+    if (answer === 'late' || answer.error || !Array.isArray(answer.data)) return null;
+    return answer.data as OtpAttemptRow[];
   } catch {
     return null;
   }
@@ -167,6 +214,8 @@ export type FallbackGate = (failed: SmsAttempt, next: SmsProvider) => Promise<bo
  * stops the fallback (R5, fail closed): a lost login SMS is the accepted cost, an untracked second
  * submission that a later receipt could repeat is not. Before 00786 (no function) the old
  * fallback runs, untracked. `definiteOnly` adds R4 (a fresh issuance on the resend route).
+ * send-sms-otp installs it only on a row sms_otp_issue tracked, which happens only while a
+ * TG-152 switch is on: with every switch off the fallback waits on no claim (cross-review R1).
  */
 export function fallbackClaimGate(db: Db, otpId: string, phone: string, definiteOnly = false): FallbackGate {
   return async (failed, next) => {
@@ -248,14 +297,15 @@ export async function claimRepeat(db: Db, args: {
 export async function finishRepeat(db: Db, otpId: string, claim: ClaimAnswer, result: SmsSendResult): Promise<void> {
   const outcome = result.ok ? 'accepted' : result.attempts.every((a) => isDefiniteRefusal(a)) ? 'rejected' : 'ambiguous';
   try {
-    const { error } = await db.rpc('sms_otp_finish_repeat', {
+    // Bounded: the SMS already went out (or not); a stuck finish must not hold the response.
+    const answer = await withTimeout(db.rpc('sms_otp_finish_repeat', {
       p_otp_id: otpId,
       p_claimed_at: claim.claimed_at ?? null,
       p_outcome: outcome,
       p_previous_expires_at: claim.previous_expires_at ?? null,
       p_previous_dispatch_at: claim.previous_dispatch_at ?? null,
-    });
-    if (error) countSmsEvent('repeat_finish_failed');
+    }) as PromiseLike<{ data: unknown; error: DbError }>, CLAIM_TIMEOUT_MS);
+    if (answer === 'late' || answer.error) countSmsEvent('repeat_finish_failed');
   } catch {
     countSmsEvent('repeat_finish_failed');
   }
@@ -318,7 +368,10 @@ export async function recoverAfterD7Failure(db: Db, input: RecoveryInput, deps: 
     if (!check) return 'claim_unreadable';
     if (check.status !== 'eligible') return check.status;
 
-    // Budgets, database-backed only (an in-memory count could let two isolates both send).
+    // Budgets, database-backed only (an in-memory count could let two isolates both send). A
+    // number abroad that an account holds confirmed skips the shared foreign budget, as on the
+    // manual path (cross-review R4); a failed lookup charges it.
+    const foreignCapped = !phone.startsWith('+53') && !(await foreignBudgetExempt(db, phone));
     const taken: Array<{ key: string; windowMs: number; source: RateLimitSource }> = [];
     const refund = async () => {
       for (const t of taken) await refundRateLimit(t.key, t.windowMs, t.source);
@@ -326,7 +379,7 @@ export async function recoverAfterD7Failure(db: Db, input: RecoveryInput, deps: 
     const buckets: Array<[string, number, number]> = [
       [otpPhoneKey(phone), OTP_PHONE_WINDOW_MAX, OTP_PHONE_WINDOW_MS],
       [otpSendDayKey(phone), OTP_SEND_DAILY_MAX, OTP_DAY_MS],
-      ...(phone.startsWith('+53') ? [] : [[OTP_FOREIGN_KEY, OTP_FOREIGN_DAILY_MAX, OTP_FOREIGN_WINDOW_MS] as [string, number, number]]),
+      ...(foreignCapped ? [[OTP_FOREIGN_KEY, OTP_FOREIGN_DAILY_MAX, OTP_FOREIGN_WINDOW_MS] as [string, number, number]] : []),
     ];
     for (const [key, max, windowMs] of buckets) {
       const r = await rateLimit(key, max, windowMs);

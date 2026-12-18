@@ -100,7 +100,7 @@ BEGIN
          ('sms_otp_issue',                 '5fb091d1edfc65a0a0091fa9ea4f7ac0'),
          ('sms_otp_claim_repeat',          '746864b217dcfbe97ec85eca197c5552'),
          ('sms_otp_claim_fallback',        'fe16d861a8b3b27f32f0cfc7fb2d120b'),
-         ('sms_otp_finish_repeat',         '476c2d011f522182927043f42b272f54'),
+         ('sms_otp_finish_repeat',         'eeed4040fe3cc7b71ec5e2a881803298'),
          ('sms_delivery_record_send',      'a1768f50f1a13136407e0637d2480484'),
          ('sms_delivery_merge_d7_receipt', '14f63d7f4dcc18808747e1b4dcb2db53')) THEN
       RAISE EXCEPTION '00786: public.% already exists with a body this migration does not know (md5 %)', v_fn.proname, v_fn.body;
@@ -320,18 +320,31 @@ SET search_path = public, pg_catalog
 AS $f$
 DECLARE
   v_row public.otp_codes%ROWTYPE;
+  v_phone text;
   v_restored boolean := false;
 BEGIN
   IF p_outcome NOT IN ('accepted', 'rejected', 'ambiguous') THEN
     RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'sms_otp_finish_repeat: invalid outcome';
   END IF;
+  -- Same lock order as sms_otp_issue and the claims: the per-phone lock, then the row. A
+  -- substitute issuance (p_expire_previous) and this restoration are serialized by it.
+  SELECT phone INTO v_phone FROM public.otp_codes WHERE id = p_otp_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('status', 'not_owner'); END IF;
+  PERFORM public._sms_otp_phone_lock(v_phone);
   SELECT * INTO v_row FROM public.otp_codes WHERE id = p_otp_id FOR UPDATE;
   IF NOT FOUND OR v_row.repeat_claimed_at IS DISTINCT FROM p_claimed_at THEN
     RETURN jsonb_build_object('status', 'not_owner');
   END IF;
-  -- The claim stays spent whatever happened. Only a definite rejection of an unverified row
-  -- puts the previous expiry (and cooldown start) back.
-  IF p_outcome = 'rejected' AND v_row.verified_at IS NULL AND p_previous_expires_at IS NOT NULL THEN
+  -- The claim stays spent whatever happened. Only a definite rejection of an unverified row that
+  -- is still exactly as the claim left it (its dispatch stamp, still active) and that no newer
+  -- issuance of the number superseded puts the previous expiry (and cooldown start) back. A
+  -- substitute issuance expires this row at once (sms_otp_issue), so a late finish never revives
+  -- an older code once the new one exists, verified or not (cross-review R3).
+  IF p_outcome = 'rejected' AND v_row.verified_at IS NULL AND p_previous_expires_at IS NOT NULL
+     AND v_row.last_dispatch_at IS NOT DISTINCT FROM p_claimed_at
+     AND v_row.expires_at > now()
+     AND NOT EXISTS (SELECT 1 FROM public.otp_codes o
+                      WHERE o.phone = v_row.phone AND o.id <> v_row.id AND o.created_at >= v_row.created_at) THEN
     UPDATE public.otp_codes
        SET repeat_outcome = p_outcome, expires_at = p_previous_expires_at, last_dispatch_at = p_previous_dispatch_at
      WHERE id = v_row.id;

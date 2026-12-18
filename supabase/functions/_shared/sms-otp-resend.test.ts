@@ -104,7 +104,13 @@ describe('planResend', () => {
 
 // ── The service client: platform_config, otp_codes and the 00786 claim functions. ──
 type Row = Record<string, unknown>;
-function fakeDb(o: { config?: Record<string, unknown>; code?: Row | null; claim?: (args: Row) => Row | null } = {}) {
+function fakeDb(o: {
+  config?: Record<string, unknown>;
+  code?: Row | null;
+  claim?: (args: Row) => Row | null;
+  /** The account holding the number (lookup_auth_user_by_contact); 'throw' makes the lookup fail. */
+  owner?: { confirmed: boolean } | 'throw';
+} = {}) {
   const rpcs: Array<[string, Row]> = [];
   const config = { sms_routes: { default: ['d7', 'digits'], '+536': ['digits', 'd7'] }, sms_otp_d7_recovery: true, ...o.config };
   const code = o.code === undefined ? { id: 'O', phone: B, last_dispatch_at: null } : o.code;
@@ -127,8 +133,19 @@ function fakeDb(o: { config?: Record<string, unknown>; code?: Row | null; claim?
       };
       return q;
     },
+    auth: {
+      admin: {
+        getUserById: async () => ({
+          data: { user: o.owner && o.owner !== 'throw' && o.owner.confirmed ? { phone_confirmed_at: '2026-12-01T00:00:00Z' } : { phone_confirmed_at: null } },
+        }),
+      },
+    },
     rpc: async (name: string, args: Row) => {
       rpcs.push([name, args]);
+      if (name === 'lookup_auth_user_by_contact') {
+        if (o.owner === 'throw') throw new Error('lookup down');
+        return { data: o.owner ? 'owner-1' : null, error: null };
+      }
       if (name === 'sms_otp_claim_repeat') {
         const answer = o.claim ? o.claim(args) : args.p_check_only ? { status: 'eligible' } : {
           status: 'claimed', code: '004219', phone: B, claimed_at: 'C', previous_expires_at: 'E', previous_dispatch_at: null,
@@ -230,6 +247,22 @@ describe('recoverAfterD7Failure', () => {
     const digits = provider('digits');
     await recoverAfterD7Failure(fakeDb({ code: { id: 'O', phone: '+12025550199' } }) as never, failure, { providers: { digits } });
     expect(limiter.counts.get('send-sms-otp:foreign:global')).toBe(1);
+  });
+
+  it('cross-review R4: with the foreign budget full, a confirmed owner stays eligible; unconfirmed or a failed lookup stays blocked', async () => {
+    const foreign = { id: 'O', phone: '+12025550199' };
+    limiter.full.push('send-sms-otp:foreign:');
+    const digits = provider('digits');
+    const confirmed = fakeDb({ code: foreign, owner: { confirmed: true } });
+    expect(await recoverAfterD7Failure(confirmed as never, failure, { providers: { digits } })).toBe('recovered');
+    expect(digits.sent).toHaveLength(1);
+    expect(limiter.counts.get('send-sms-otp:foreign:global') ?? 0).toBe(0);
+    for (const owner of [{ confirmed: false }, undefined, 'throw' as const]) {
+      const db = fakeDb({ code: foreign, ...(owner ? { owner } : {}) });
+      expect(await recoverAfterD7Failure(db as never, failure, { providers: { digits } })).toBe('budget');
+      expect(claims(db)).toHaveLength(0);
+    }
+    expect(digits.sent).toHaveLength(1);
   });
 
   it('an unreadable route, Digits not in the route, or no Digits credentials: no automatic send', async () => {

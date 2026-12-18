@@ -184,6 +184,21 @@ BEGIN
                                     (r->>'previous_expires_at')::timestamptz, (r->>'previous_dispatch_at')::timestamptz);
   PERFORM rehearsal.t('T6c an ambiguous outcome keeps the new expiry',
     NOT (f->>'restored')::boolean AND (SELECT expires_at = now() + interval '600 seconds' FROM public.otp_codes WHERE id = v_id));
+  -- T6d cross-review R3: claim of O, substitute issuance N, late rejected finish of O,
+  -- verification of N. O must not come back: not restored, still expired, and its code rejected.
+  v_id := rehearsal.seed('+5358880162', '004219', interval '1 minute', true);
+  r := public.sms_otp_claim_repeat(v_id, '+5358880162', 'manual', 'digits', NULL, NULL, NULL, 600, false);
+  PERFORM public.sms_otp_issue('+5358880162', '815302', 600, true);
+  f := public.sms_otp_finish_repeat(v_id, (r->>'claimed_at')::timestamptz, 'rejected',
+                                    (r->>'previous_expires_at')::timestamptz, (r->>'previous_dispatch_at')::timestamptz);
+  PERFORM rehearsal.t('T6d a late rejected finish after a substitute issuance restores nothing',
+    NOT coalesce((f->>'restored')::boolean, true)
+    AND (SELECT expires_at <= now() FROM public.otp_codes WHERE id = v_id), f::text);
+  f := public.verify_cuba_otp('+5358880162', '815302');
+  PERFORM rehearsal.t('T6d the substitute code verifies', (f->>'ok')::boolean, f::text);
+  f := public.verify_cuba_otp('+5358880162', '004219');
+  PERFORM rehearsal.t('T6d after the substitute is verified the old code stays invalid',
+    NOT coalesce((f->>'ok')::boolean, false), f::text);
 EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.t('T6 finish', false, SQLERRM);
 END $t$;
 

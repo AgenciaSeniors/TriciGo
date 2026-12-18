@@ -639,8 +639,11 @@ describe('send-sms-otp provider chain (_shared/sms.ts)', () => {
       tracker: expect.anything(), eventType: 'otp', signal: expect.any(AbortSignal), onAccepted: expect.any(Function),
       track: { otpId, attemptKind: 'first' },
     });
-    // The new row is tracked and records when it was handed to the provider.
-    expect(db.inserted[0]).toMatchObject({ dispatch_tracked: true, last_dispatch_at: expect.any(String) });
+    // Every TG-152 switch off: the merge-base direct insert, untracked (no allowance a later claim
+    // could count on), recording when it was handed to the provider; sms_otp_issue is not called.
+    expect(db.inserted[0]).toMatchObject({ last_dispatch_at: expect.any(String) });
+    expect(db.inserted[0].dispatch_tracked ?? false).toBe(false);
+    expect(db.rpcCalls).not.toContain('sms_otp_issue');
   });
 
   it.each([['{oops'], [{ '+535': ['messaggio'] }], [['d7']]])(
@@ -855,6 +858,9 @@ describe('send-sms-otp one extra submission per code (TG-152)', () => {
     return row;
   }
   const switchOn = () => db.tables.platform_config.push({ key: 'sms_otp_manual_resend_routing', value: true });
+  const recoveryOn = () => db.tables.platform_config.push({ key: 'sms_otp_d7_recovery', value: true });
+  /** An rpc answer that never arrives (a statement stuck on a lock). */
+  const never = () => new Promise<never>(() => {}) as unknown as { data: unknown; error: unknown };
   const routes = () => db.tables.platform_config.push({ key: 'sms_routes', value: ROUTES_00727 });
   const digitsCalls = () => fetchSpy.mock.calls.filter(([url]) => String(url).includes('digits-cloud'));
   const digitsCode = (i = 0) => JSON.parse(String((digitsCalls()[i][1] as RequestInit).body)).code;
@@ -1049,6 +1055,9 @@ describe('send-sms-otp one extra submission per code (TG-152)', () => {
   });
 
   describe('first send', () => {
+    // The claim gate (R5, fail closed) exists only while a switch that relies on it is on.
+    beforeEach(() => recoveryOn());
+
     it('spends the claim before Digits when D7 times out, and Digits gets the fallback kind', async () => {
       d7.sendSmsViaD7.mockResolvedValue({ ok: false, status: 0, error: 'timeout' });
       const res = await send(B);
@@ -1075,6 +1084,86 @@ describe('send-sms-otp one extra submission per code (TG-152)', () => {
       if (_l === 'fails') expect(warns.join('\n')).toContain('fallback_claim_write_failed');
       expect(warns.join('\n')).not.toContain('5358880142');
     });
+  });
+
+  // Cross-review of PR #1552 (R1, R2): with the three switches off the send path is the
+  // merge-base one. The first SMS never waits on sms_otp_issue and the fallback never on a claim.
+  describe('cross-review R1/R2: switches off keep the merge-base send path', () => {
+    it('R1: D7 times out and sms_otp_claim_fallback fails with 57014: 200, one D7 call, one Digits call', async () => {
+      d7.sendSmsViaD7.mockResolvedValue({ ok: false, status: 0, error: 'timeout' });
+      const real = db.rpc!;
+      db.rpc = (name, args) => (name === 'sms_otp_claim_fallback'
+        ? { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }
+        : real(name, args));
+      const res = await send(B);
+      expect(res.status).toBe(200);
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+      expect(digitsCalls()).toHaveLength(1);
+      expect(db.rpcCalls).not.toContain('sms_otp_claim_fallback');
+    });
+
+    it.each([
+      ['answers 57014', () => ({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } })],
+      ['throws', () => { throw new Error('connection reset'); }],
+      ['never answers', never],
+    ])('R2: sms_otp_issue %s: the first SMS still goes out from the direct insert', async (_l, answer) => {
+      const real = db.rpc!;
+      db.rpc = (name, args) => (name === 'sms_otp_issue' ? answer() : real(name, args));
+      const res = await send(B);
+      expect(res.status).toBe(200);
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+      expect(otp()).toHaveLength(1);
+      expect(smsText()).toContain(String(otp()[0].code));
+      expect(db.rpcCalls).not.toContain('sms_otp_issue');
+    }, 8000);
+  });
+
+  // With a switch on (the extra-submission guarantee in use), an uncertain issuance degrades to
+  // sending: the code goes from a direct, untracked insert, so the fallback runs as on the merge
+  // base and no later claim can count on that code's allowance.
+  describe('cross-review R2: switch on, an uncertain sms_otp_issue degrades to sending', () => {
+    it.each([
+      ['answers 57014', () => ({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } })],
+      ['throws', () => { throw new Error('connection reset'); }],
+      ['never answers', never],
+    ])('sms_otp_issue %s: 200, D7 timeout then Digits, the row untracked', async (_l, answer) => {
+      recoveryOn();
+      d7.sendSmsViaD7.mockResolvedValue({ ok: false, status: 0, error: 'timeout' });
+      const real = db.rpc!;
+      db.rpc = (name, args) => (name === 'sms_otp_issue' ? answer() : real(name, args));
+      const res = await send(B);
+      expect(res.status).toBe(200);
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+      expect(digitsCalls()).toHaveLength(1);
+      expect(otp()).toHaveLength(1);
+      expect(otp()[0].dispatch_tracked ?? false).toBe(false);
+      expect(digitsCode()).toBe(otp()[0].code);
+    }, 10000);
+
+    it('a manual claim that answers 57014 degrades to today\'s repeat: the same code, the normal chain, no new code', async () => {
+      switchOn();
+      const O = tracked(B, 'd7', 60_000);
+      const real = db.rpc!;
+      db.rpc = (name, args) => (name === 'sms_otp_claim_repeat'
+        ? { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }
+        : real(name, args));
+      const res = await send(B);
+      expect(res.status).toBe(200);
+      expect(d7.sendSmsViaD7).toHaveBeenCalledTimes(1);
+      expect(smsText()).toContain('004219');
+      expect(otp()).toHaveLength(1);
+      expect(O.repeat_claimed_at).toBeNull();
+    });
+
+    it('a tracked issuance keeps the R5 gate: a claim that never answers stops the fallback', async () => {
+      recoveryOn();
+      d7.sendSmsViaD7.mockResolvedValue({ ok: false, status: 0, error: 'timeout' });
+      const real = db.rpc!;
+      db.rpc = (name, args) => (name === 'sms_otp_claim_fallback' ? never() : real(name, args));
+      const res = await send(B);
+      expect(res.status).toBe(502);
+      expect(digitsCalls()).toHaveLength(0);
+    }, 10000);
   });
 
   it('R3: the demo number takes no claim, no 00786 function and no SMS', async () => {
