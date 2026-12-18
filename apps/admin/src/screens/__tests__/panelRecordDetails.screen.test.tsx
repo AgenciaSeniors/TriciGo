@@ -58,7 +58,8 @@ it.each([false, true])('shows submission people to marketing with attribution fa
 it('keeps navigation and a retry when the submissions RPC fails', async () => {
   backend.onPath('/rest/v1/rpc/list_poi_submissions', () => json({ message: 'Missing', code: 'PGRST202' }, { status: 404 }));
   await renderScreen(() => <AdminToastProvider><Submissions /></AdminToastProvider>);
-  await waitFor(() => expect(screenText()).toContain('No disponible')); expect(screenText()).toContain('Volver a intentar');
+  // TG-155: the list is a DataTable now, whose error state says «Reintentar» like every panel table.
+  await waitFor(() => expect(screenText()).toContain('No disponible')); expect(screenText()).toContain('Reintentar');
 });
 it('offers no new POI navigation to an operator', async () => {
   panel.role = 'operator'; await renderScreen(() => <AdminToastProvider><Pois /></AdminToastProvider>);
