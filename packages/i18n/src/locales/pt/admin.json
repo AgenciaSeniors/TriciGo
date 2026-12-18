@@ -3984,7 +3984,7 @@
     "manual_status": "Chuva declarada manualmente até {{time}}",
     "manual_blocked": "A taxa por mau tempo está desativada: enquanto continuar assim, a chuva manual não aumenta a tarifa.",
     "manual_on": "Ligada até {{time}}: as novas viagens custam ×{{mult}}. Desliga sozinha.",
-    "manual_off": "Se estiver chovendo e a taxa não ligou sozinha, ligue: as novas viagens custam ×{{mult}} durante {{hours}} horas e depois desliga sozinha.",
+    "manual_off": "Se estiver chovendo e a taxa não ligou sozinha, ligue: durante {{hours}} horas as novas viagens custam pelo menos ×{{mult}}, e depois desliga sozinha.",
     "manual_turn_on": "Está chovendo",
     "manual_turn_off": "Desligar",
     "manual_on_title": "Declarar chuva",

@@ -22,6 +22,7 @@ interface WeatherStatus {
   surgeActive: boolean;
   manualUntil: string | null;
   manualMultiplier: number;
+  manualAvailable: boolean;
 }
 
 /** How long the "Está lloviendo" button declares rain (TG-168: it turns itself off after 2 h). */
@@ -57,7 +58,8 @@ export default function WeatherPage() {
   const { isSuperAdmin } = useIsSuperAdmin();
   const { role } = usePanelRole();
   const { can } = usePanelCan();
-  const canDeclareRain = can('weather.rain');
+  // Before 00775 is applied the button would only fail: it stays hidden until the server has it.
+  const [rpcMissing, setRpcMissing] = useState(false);
   // The operator opens this page from the menu, not from the settings it cannot open.
   const canOpenSettings = canOpenPanelPath(menuRole(role), '/settings');
   const canOpenPlatformConfig = canOpenPanelPath(menuRole(role), '/settings/platform-config');
@@ -71,6 +73,7 @@ export default function WeatherPage() {
   // The manual rain the dialog offers: on for MANUAL_RAIN_HOURS, or off. Fixed when it opens.
   const [pendingRain, setPendingRain] = useState<'on' | 'off' | null>(null);
   const closeRain = useCallback(() => setPendingRain(null), []);
+  const canDeclareRain = can('weather.rain') && weather?.manualAvailable === true && !rpcMissing;
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
@@ -119,7 +122,11 @@ export default function WeatherPage() {
       await adminService.setManualRainSurge(next === 'on' ? MANUAL_RAIN_HOURS : 0);
       showToast('success', t('platform_config.saved', { defaultValue: 'Guardado' }));
       await refresh();
-    } catch {
+    } catch (err) {
+      if ((err as { code?: unknown } | null)?.code === 'RPC_MISSING') {
+        setRpcMissing(true);
+        return;
+      }
       showToast('error', t('platform_config.error_saving', { defaultValue: 'Error al guardar' }));
     } finally {
       setSaving(false);
@@ -219,10 +226,11 @@ export default function WeatherPage() {
                     ? t('weather.manual_on', {
                         defaultValue: 'Prendida hasta las {{time}}: los viajes nuevos cuestan ×{{mult}}. Se apaga sola.',
                         time: cubaClock(weather.manualUntil),
-                        mult: manualMultiplier,
+                        // What is charged now: a higher automatic surcharge wins over the manual one.
+                        mult: effective,
                       })
                     : t('weather.manual_off', {
-                        defaultValue: 'Si está lloviendo y el recargo no se prendió solo, préndelo: los viajes nuevos cuestan ×{{mult}} durante {{hours}} horas y después se apaga solo.',
+                        defaultValue: 'Si está lloviendo y el recargo no se prendió solo, préndelo: durante {{hours}} horas los viajes nuevos cuestan al menos ×{{mult}}, y después se apaga solo.',
                         mult: manualMultiplier,
                         hours: MANUAL_RAIN_HOURS,
                       })}

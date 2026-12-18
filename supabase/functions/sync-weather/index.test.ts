@@ -188,6 +188,21 @@ describe('sync-weather (TG-168)', () => {
     expect(lastCheck()).toMatchObject({ condition: 'rain', point: 'wttr_havana', points_ok: 1 });
   });
 
+  it.each([
+    ['263', '0.1', 1.3, 'drizzle'],
+    ['266', '0.3', 1.3, 'drizzle'],
+    ['296', '0.4', 1.7, 'rain'],
+    ['353', '0.0', 1.7, 'rain'],
+    ['308', '9.0', 2, 'heavy_rain'],
+    ['389', '3.0', 2.2, 'storm'],
+  ])('the wttr.in fallback keeps the approved factor: code %s (%s mm) is x%f', async (code, mm, mult, condition) => {
+    owm = {};
+    wttr = { weatherCode: code, temp_C: '27', precipMM: mm };
+    await run();
+    expect(multiplier()).toBe(mult);
+    expect(lastCheck()).toMatchObject({ condition, point: 'wttr_havana' });
+  });
+
   it('answers 502 and writes nothing when every source fails', async () => {
     owm = {};
     const res = await run();

@@ -53,15 +53,24 @@ const UNTIL_CUBA = '1:30 p.m.';
 let backend: FakeSupabase;
 let rain: FakeRequest[];
 let rainAnswer: () => Response;
-const config = ({ enabled = 'true', auto = '1', until = null as string | null } = {}) =>
+// migrated: false is the database before 00775, without its two keys.
+const config = ({ enabled = 'true', auto = '1', until = null as string | null, migrated = true } = {}) =>
   backend.onPath('/rest/v1/platform_config', (req) =>
     restRowsResponse(req, [
       { key: 'weather_surge_enabled', value: enabled },
       { key: 'weather_surge_multiplier', value: auto },
-      { key: 'weather_manual_surge_until', value: until },
-      { key: 'weather_manual_surge_multiplier', value: 1.7 },
+      ...(migrated
+        ? [
+            { key: 'weather_manual_surge_until', value: until },
+            { key: 'weather_manual_surge_multiplier', value: 1.7 },
+          ]
+        : []),
       { key: 'weather_last_check', value: JSON.stringify({ condition: 'clear', description: 'clear sky', temp: 27, checked_at: '2026-12-17T14:00:00Z' }) },
     ]));
+const rainButtonShown = () =>
+  Array.from(document.querySelectorAll('button')).some(
+    (b) => b.textContent === at('weather.manual_turn_on') || b.textContent === at('weather.manual_turn_off'),
+  );
 
 beforeEach(async () => {
   panel.role = 'super_admin';
@@ -108,10 +117,19 @@ describe('weather: rain declared by hand (TG-168)', () => {
     expect(rain[0]!.body).toEqual({ p_hours: 0 });
   });
 
-  it('a higher automatic surcharge wins over the manual one', async () => {
-    config({ auto: '2', until: UNTIL });
+  it('a higher automatic surcharge wins over the manual one, and the text says what is charged', async () => {
+    config({ auto: '2.2', until: UNTIL });
     await open();
-    expect(screenText()).toContain('2.00x');
+    expect(screenText()).toContain('2.20x');
+    expect(screenText()).toContain(at('weather.manual_on', { time: UNTIL_CUBA, mult: 2.2 }));
+    expect(screenText()).not.toContain(at('weather.manual_on', { time: UNTIL_CUBA, mult: 1.7 }));
+  });
+
+  it('with the automatic one higher, turning it on promises at least x1.7, not exactly', async () => {
+    config({ auto: '2.2' });
+    await open();
+    expect(screenText()).toContain(at('weather.manual_off', { mult: 1.7, hours: 2 }));
+    expect(at('weather.manual_off', { mult: 1.7, hours: 2 })).toContain('al menos ×1.7');
   });
 
   it('an end already past counts as off', async () => {
@@ -149,6 +167,29 @@ describe('weather: rain declared by hand (TG-168)', () => {
     await open();
     expect(document.querySelector('a[href="/settings"]')).not.toBeNull();
     expect(document.querySelector('a[href="/settings/platform-config"]')).not.toBeNull();
+  });
+
+  it('before 00775 is applied the button is not offered, and the rest of the page works', async () => {
+    config({ migrated: false, auto: '1.3' });
+    await open();
+    expect(screenText()).toContain('1.30x');
+    expect(screenText()).not.toContain(at('weather.manual_title'));
+    expect(rainButtonShown()).toBe(false);
+  });
+
+  it('a server without set_manual_rain_surge hides the button instead of showing an error', async () => {
+    rainAnswer = () =>
+      json(
+        { code: 'PGRST202', message: 'Could not find the function public.set_manual_rain_surge(p_hours) in the schema cache', details: null, hint: null },
+        { status: 404 },
+      );
+    config();
+    await open();
+    await press(getButton(at('weather.manual_turn_on')));
+    await press(dialog()!.querySelectorAll('button')[1]!);
+    await waitFor(() => expect(rainButtonShown()).toBe(false));
+    expect(rain).toHaveLength(1);
+    expect(screenText()).not.toContain(at('platform_config.error_saving'));
   });
 
   it('says so when the server refuses', async () => {

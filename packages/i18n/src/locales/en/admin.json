@@ -3984,7 +3984,7 @@
     "manual_status": "Rain declared by hand until {{time}}",
     "manual_blocked": "The bad weather surcharge is turned off: while it stays off, rain declared by hand does not raise fares.",
     "manual_on": "On until {{time}}: new rides cost ×{{mult}}. It turns itself off.",
-    "manual_off": "If it is raining and the surcharge did not turn on by itself, turn it on: new rides cost ×{{mult}} for {{hours}} hours, then it turns itself off.",
+    "manual_off": "If it is raining and the surcharge did not turn on by itself, turn it on: for {{hours}} hours new rides cost at least ×{{mult}}, then it turns itself off.",
     "manual_turn_on": "It is raining",
     "manual_turn_off": "Turn off",
     "manual_on_title": "Declare rain",

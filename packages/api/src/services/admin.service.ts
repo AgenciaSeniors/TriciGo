@@ -1076,6 +1076,8 @@ export const adminService = {
     manualUntil: string | null;
     /** What the rain declared by hand charges (weather_manual_surge_multiplier, 1.7 by default). */
     manualMultiplier: number;
+    /** False until 00775 is applied (its key is not there yet): the panel then hides the button. */
+    manualAvailable: boolean;
   }> {
     const supabase = getSupabaseClient();
 
@@ -1099,7 +1101,9 @@ export const adminService = {
     // Postgres writes microseconds; JavaScript dates are only sure to parse milliseconds.
     const untilMs = typeof rawUntil === 'string' ? Date.parse(rawUntil.replace(/(\.\d{3})\d+/, '$1')) : NaN;
     const manualUntil = Number.isFinite(untilMs) && untilMs > Date.now() ? new Date(untilMs).toISOString() : null;
-    const manual = { manualUntil, manualMultiplier };
+    // 00775 inserts weather_manual_surge_until (as JSON null) together with set_manual_rain_surge.
+    const manualAvailable = map.has('weather_manual_surge_until');
+    const manual = { manualUntil, manualMultiplier, manualAvailable };
 
     const rawCheck = map.get('weather_last_check');
     if (rawCheck == null || rawCheck === 'null') {
@@ -1130,7 +1134,8 @@ export const adminService = {
   async setManualRainSurge(hours: number): Promise<{ until: string | null; multiplier: number }> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('set_manual_rain_surge', { p_hours: hours });
-    if (error) throw error;
+    // RPC_MISSING (PGRST202) tells the panel that 00775 is not applied yet.
+    if (error) throw adminRpcError(error, 'set_manual_rain_surge');
     const result = (data ?? {}) as { until?: string | null; multiplier?: number | string };
     const multiplier = Number(result.multiplier);
     return { until: result.until ?? null, multiplier: Number.isFinite(multiplier) ? multiplier : 1.7 };

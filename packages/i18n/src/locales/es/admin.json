@@ -3984,7 +3984,7 @@
     "manual_status": "Lluvia declarada a mano hasta las {{time}}",
     "manual_blocked": "El recargo por mal tiempo está desactivado: mientras siga así, la lluvia a mano no sube la tarifa.",
     "manual_on": "Prendida hasta las {{time}}: los viajes nuevos cuestan ×{{mult}}. Se apaga sola.",
-    "manual_off": "Si está lloviendo y el recargo no se prendió solo, préndelo: los viajes nuevos cuestan ×{{mult}} durante {{hours}} horas y después se apaga solo.",
+    "manual_off": "Si está lloviendo y el recargo no se prendió solo, préndelo: durante {{hours}} horas los viajes nuevos cuestan al menos ×{{mult}}, y después se apaga solo.",
     "manual_turn_on": "Está lloviendo",
     "manual_turn_off": "Apagar",
     "manual_on_title": "Declarar lluvia",

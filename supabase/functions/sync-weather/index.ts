@@ -135,13 +135,18 @@ async function fetchWttrIn(): Promise<Reading | null> {
   } catch { return null; }
 }
 
+// wttr.in speaks WWO codes. Drizzle must stay drizzle (x1.3): mapping 263/266 to
+// light rain charged x1.7 when the fallback was the only source (TG-168 review).
 function mapWwoToOwm(w: number): number {
   if (w === 113) return 800;
   if (w === 116) return 802;
   if (w === 119 || w === 122) return 804;
   if (w === 143 || w === 248 || w === 260) return 741;
-  if ([176,263,266,293,296].includes(w)) return 500;
+  if (w === 263) return 300; // patchy light drizzle
+  if (w === 266) return 301; // light drizzle
+  if ([176,293,296].includes(w)) return 500;
   if ([299,302].includes(w)) return 501;
+  if (w === 353) return 520; // light rain shower
   if ([305,308,356,359].includes(w)) return 502;
   if ([200,386,389,392,395].includes(w)) return 211;
   return 800;
