@@ -681,7 +681,7 @@ function AdminDriverDetailPage() {
               <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider">
                 {t('drivers.documents_section', { defaultValue: 'Documentos' })}
               </h2>
-              <RecordDocumentSummary documents={documents} unavailable={driver.documentsUnavailable || driver.documentsIncomplete} retry={() => void refreshDriver()} />
+              <RecordDocumentSummary documents={documents} vehicleType={vehicle?.type} unavailable={driver.documentsUnavailable || driver.documentsIncomplete} retry={() => void refreshDriver()} />
             </div>
 
             {/* Hidden file input shared by all doc upload buttons */}

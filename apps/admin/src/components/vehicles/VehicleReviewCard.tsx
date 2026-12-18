@@ -222,8 +222,10 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
   // An approved vehicle whose real plate is not confirmed: approving it again confirms the plate.
   const confirming = card.review_status === 'approved' && card.plate_to_confirm;
   const reviewable = !removed && driverReviewable && (card.review_status === 'pending' || confirming);
-  // The server approves a vehicle only with its photo and its circulación (vehicle_documents_missing).
-  const missingDocs = card.review_status === 'pending' && (!photo || !registration);
+  // The server approves a vehicle only with its photo and its circulación (vehicle_documents_missing);
+  // a bicycle, only with its photo (TG-4, 00782).
+  const isBicycle = card.type === 'bicicleta';
+  const missingDocs = card.review_status === 'pending' && (!photo || (!isBicycle && !registration));
 
   const typeLabel = labelFor(t, VEHICLE_TYPE_LABEL, card.type);
   const plateText = card.has_plate ? card.plate_number : t('vehicle_review.no_plate');
@@ -407,12 +409,14 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
       </p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <DocumentTile label={t('vehicle_review.doc_vehicle_photo')} doc={photo} url={urlOf(photo)} required />
-        <DocumentTile
-          label={card.has_plate ? t('vehicle_review.doc_vehicle_registration') : t('vehicle_review.doc_vehicle_registration_no_plate')}
-          doc={registration}
-          url={urlOf(registration)}
-          required
-        />
+        {!isBicycle && (
+          <DocumentTile
+            label={card.has_plate ? t('vehicle_review.doc_vehicle_registration') : t('vehicle_review.doc_vehicle_registration_no_plate')}
+            doc={registration}
+            url={urlOf(registration)}
+            required
+          />
+        )}
         {operatingLicense && (
           <DocumentTile
             label={t('vehicle_review.doc_operating_license')}
