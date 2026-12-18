@@ -11,7 +11,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { cubanLight, cubanDark, colors } from '@tricigo/theme';
+import { cubanLight, cubanDark, colors, SCREEN_GUTTER } from '@tricigo/theme';
 import { formatRating, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { Review, ReviewTagSummaryItem } from '@tricigo/types';
@@ -184,8 +184,9 @@ export default function DriverReviewsScreen() {
   if (error) return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchReviews(0, true); }} />;
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }} className="pt-4 px-5">
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM} padded={false}>
+      {/* TG-104: the cream page runs to the edges and carries the 20 pt gutter. */}
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingHorizontal: SCREEN_GUTTER }} className="pt-4">
         <ScreenHeader
           title={t('reviews.title', { defaultValue: 'Mis reseñas' })}
           onBack={() => router.back()}

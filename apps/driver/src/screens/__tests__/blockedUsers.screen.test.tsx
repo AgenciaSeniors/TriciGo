@@ -8,12 +8,17 @@
 // screen says it in the person's language instead.
 // ============================================================
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import BlockedUsersScreen from '../../../app/profile/blocked-users';
+import { sideMargin } from '@tricigo/screen-test/brand-layout';
+
+// Records className, which react-native-web drops, so the gutter can be read.
+vi.mock('react-native', async (original) =>
+  (await import('@tricigo/screen-test/brand-layout')).recordClassNames(await original<Record<string, unknown>>()));
 
 const USER = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -65,5 +70,19 @@ describe('blocked users screen', () => {
     await waitFor(() => {
       if (!screenText().includes('Ana López')) throw new Error('list not shown after retry');
     });
+  });
+});
+
+describe('screen gutter (TG-104)', () => {
+  it('runs the cream page to the edges and keeps its content on the 20 pt gutter', async () => {
+    backend.onPath('/rest/v1/rpc/get_blocked_users', () => json([ANA]));
+    await renderScreen(BlockedUsersScreen);
+    await waitFor(() => getButton('Volver'));
+    const back = getButton('Volver');
+    expect(sideMargin(back)).toBe(20);
+    let paper: HTMLElement | null = back;
+    while (paper && paper.style.backgroundColor !== 'rgb(255, 251, 245)') paper = paper.parentElement;
+    expect(paper).not.toBeNull();
+    expect(sideMargin(paper!)).toBe(0);
   });
 });
