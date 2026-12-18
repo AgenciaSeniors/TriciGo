@@ -1025,6 +1025,8 @@
     "failed_desc": "El pago no pudo ser procesado.",
     "failed_short": "El pago no pudo ser procesado",
     "retry": "Intentar de nuevo",
+    "load_error_title": "No pudimos cargar tu saldo",
+    "load_error_retry": "Reintentar",
     "this_month": "Este mes",
     "insight_spent": "Gastado",
     "insight_rides": "Viajes",

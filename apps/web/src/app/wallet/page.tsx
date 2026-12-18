@@ -156,6 +156,12 @@ export default function WalletPage() {
     unbackedCup: number | null;
   }>({ available: 0, held: 0, availableUsdCents: null, heldUsdCents: null, migrationRate: null, migrationBonusPct: null, anchorUsdCents: null, unbackedCup: null });
   const [balanceLoading, setBalanceLoading] = useState(true);
+  // No balance read yet and the load failed: the card shows an error with a
+  // retry, never a balance of 0 (#1278). The first load that succeeds clears
+  // it for good: a refresh that fails after that keeps the balance on screen.
+  const balanceReadRef = useRef(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   // Wallet v2 migration banner (one-time, dismissible — parity con WalletMigrationBanner).
   const [migrationDismissed, setMigrationDismissed] = useState(true);
@@ -239,9 +245,13 @@ export default function WalletPage() {
           setBalance(bal);
           setAccount(acct);
           setProviderConfig(config);
+          balanceReadRef.current = true;
+          setLoadFailed(false);
         }
       } catch (err) {
         console.error('Failed to load wallet:', err);
+        // Nothing read yet: the card would show a balance of 0 as a fact.
+        if (!cancelled && !balanceReadRef.current) setLoadFailed(true);
       } finally {
         if (!cancelled) setBalanceLoading(false);
       }
@@ -249,7 +259,17 @@ export default function WalletPage() {
 
     loadWallet();
     return () => { cancelled = true; };
-  }, [userId, refreshUsdRate]);
+  }, [userId, refreshUsdRate, loadAttempt]);
+
+  // The first load again: "Reintentar", a return to the tab after it failed,
+  // or a credited card payment before any balance was read. `balanceLoading`
+  // goes up in the same render as the error comes down, or one frame of the
+  // card would show a balance of 0.
+  const retryLoad = useCallback(() => {
+    setBalanceLoading(true);
+    setLoadFailed(false);
+    setLoadAttempt((n) => n + 1);
+  }, []);
 
   // ── Load transactions ──
   const loadTransactions = useCallback(async (acctId: string, page: number) => {
@@ -326,21 +346,28 @@ export default function WalletPage() {
       // (not the captured state): the account may load after this runs.
       const uid = userIdRef.current;
       if (uid) {
-        refreshUsdRate();
-        void (async () => {
-          try {
-            const bal = await walletService.getBalance(uid);
-            if (!cancelled) setBalance(bal);
-            const acct = accountRef.current;
-            if (acct) {
-              const txns = await walletService.getTransactions(acct.id, 0, 20);
-              if (!cancelled) {
-                setTxFailed(false);
-                setTransactions(txns);
+        if (!balanceReadRef.current) {
+          // No balance read yet (the first load failed or is still running):
+          // load it all again, so the card shows the new balance and not the
+          // error next to "Tu saldo ha sido actualizado".
+          retryLoad();
+        } else {
+          refreshUsdRate();
+          void (async () => {
+            try {
+              const bal = await walletService.getBalance(uid);
+              if (!cancelled) setBalance(bal);
+              const acct = accountRef.current;
+              if (acct) {
+                const txns = await walletService.getTransactions(acct.id, 0, 20);
+                if (!cancelled) {
+                  setTxFailed(false);
+                  setTransactions(txns);
+                }
               }
-            }
-          } catch { /* ignore: visual refresh, not critical */ }
-        })();
+            } catch { /* ignore: visual refresh, not critical */ }
+          })();
+        }
         // Poll for the receipt PDF (generated async post-webhook), 6×2s. Mirrors
         // the mobile wallet's post-recharge receipt poll.
         void (async () => {
@@ -385,6 +412,12 @@ export default function WalletPage() {
     if (!userId) return;
     const refresh = () => {
       if (document.hidden) return;
+      // No balance read yet. After a failed first load, coming back is a
+      // retry; a first load still running is left alone.
+      if (!balanceReadRef.current) {
+        if (loadFailed) retryLoad();
+        return;
+      }
       walletService.getBalance(userId).then(setBalance).catch(() => {});
       refreshUsdRate();
       if (account) {
@@ -399,7 +432,7 @@ export default function WalletPage() {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [userId, account, refreshUsdRate]);
+  }, [userId, account, refreshUsdRate, loadFailed, retryLoad]);
 
   // "Ir a recargar" in /wallet/receipts links to #wallet-recharge, which does
   // not exist yet when the browser looks for it (the page waits for the session
@@ -596,6 +629,21 @@ export default function WalletPage() {
           {balanceLoading ? (
             <div style={{ textAlign: 'center', padding: '1rem 0' }}>
               <p style={{ fontSize: '0.875rem', opacity: 0.8 }}>{t('wallet.loading_balance', { defaultValue: 'Cargando saldo...' })}</p>
+            </div>
+          ) : loadFailed ? (
+            <div role="alert" style={{ textAlign: 'center', padding: '0.5rem 0' }}>
+              <p style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 0.85rem' }}>
+                {t('wallet.load_error_title')}
+              </p>
+              {/* A white button on the orange card: --primary-on-white keeps the
+                  orange text at AA there in both themes (TG-57). */}
+              <button
+                type="button"
+                onClick={retryLoad}
+                style={{ background: '#fff', color: 'var(--primary-on-white)', border: 'none', borderRadius: '999px', padding: '0.5rem 1.25rem', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', minHeight: '36px' }}
+              >
+                {t('wallet.load_error_retry')}
+              </button>
             </div>
           ) : (
             <>
@@ -922,6 +970,10 @@ export default function WalletPage() {
             </Link>
           </div>
 
+          {/* Not the filters and the list while the first load failed: without
+              the account there is nothing to list, and the skeleton would load
+              forever. The receipts link above does not need it. */}
+          {!loadFailed && (<>
           <div className="wallet-filter-tabs" role="tablist" aria-label={t('wallet.filter_label', { defaultValue: 'Filtrar transacciones' })}>
             {FILTER_TAB_KEYS.map((tabKey) => {
               const tabLabel = filterTabLabel(tabKey, t);
@@ -1059,6 +1111,7 @@ export default function WalletPage() {
               )}
             </div>
           )}
+          </>)}
         </div>
       </div>
     </main>
