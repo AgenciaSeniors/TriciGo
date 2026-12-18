@@ -59,16 +59,16 @@ it differs.
 | R5 | `/reports` by service, `get_rides_by_service_type` | `00479:182` + 00668 + 00670 | `9da58ac98cc6d61f46cb541a24b61bc1` (`00670:75`) | `FROM rides r` (once) → `FROM public._panel_real_rides() r`. |
 | R6 | `/reports` by payment, `get_rides_by_payment_method` | `00479:209` + 00668 + 00670 | `b193b4680be7c6099f4f7f2a24ee48e5` (`00670:74`) | same as R5. |
 | R7 | `/reports` peak hours, `get_peak_hours` | `00654_gate_panel_analytics_rpcs.sql` + 00668 + 00670 | `4e78381d356c0814062a0dfa49a3a7ce` (`00670:71`) | `FROM rides r` (once) → real rides. |
-| R8 | `/reports` utilization, `get_driver_utilization` | `00654` + 00668 | `1f4c8030ad426c728d47008afe6567fb` (`00668` list) | `FROM driver_profiles dp WHERE dp.status = 'approved'` (once) → add `AND NOT EXISTS (SELECT 1 FROM users tu WHERE tu.id = dp.user_id AND tu.is_test)`. The two `busy` subqueries stay (a real driver on any ride is busy). |
+| R8 | `/reports` utilization, `get_driver_utilization` | `00654` + 00668 | `1f4c8030ad426c728d47008afe6567fb` (`00668` list) | `FROM driver_profiles dp WHERE dp.status = 'approved'` (once) → add `AND NOT EXISTS (SELECT 1 FROM users tu WHERE tu.id = dp.user_id AND tu.is_test)`. The two occupancy subqueries `SELECT 1 FROM rides r WHERE r.driver_id = dp.id AND r.status IN (` (the `busy` and `idle` filters; body in `supabase/tests/00668/prod-objects.sql:4633` and `:4636`, same text in `supabase/tests/00654/scaffold.sql:297`, `:300`) **stay on `rides`**: a real driver on any ride is busy. This function only excludes test drivers; it is not a `_panel_real_rides()` reader, and M6 checks it separately. |
 | R9 | `/earnings` commission, `getPlatformEarnings` `admin.service.ts:926` → `get_platform_earnings` | `00479:79` + 00670 | `b1acbc03666c0abc6fc106e399bd3a9a` (`00670:72`) | the three `JOIN rides r ON r.id = rps.ride_id` (count 3) → `JOIN public._panel_real_rides() r ON r.id = rps.ride_id`. **`platform_balance` is not touched**: it is the real balance of the platform wallet (decision E4). Read-only: no ledger or wallet write anywhere. |
 | R10 | home KPIs, bell, `/reports` KPI cards: `getDashboardMetrics` `admin.service.ts:476` → `get_admin_dashboard_metrics` | `00737_panel_home_counts.sql:57`, no later patch | read in prod; 00737 guards the body before it (`a8928a91…`) | rewritten whole in 00777 from the 00737 text (same signature and return type, so `CREATE OR REPLACE`), with only these changes: `total_rides_today`, `completed_today`, `canceled_today` read `public._panel_real_rides()`; `commission_today` and the legacy `total_revenue_today` join `public._panel_real_rides()`; `online_with_signal` and the legacy `online_drivers` count only drivers whose user is not a test account (a separate `SELECT` for `v_online`). **Unchanged, test accounts included:** `active_rides`, `searching_rides`, `open_incidents`, `drivers_to_review`, `unfinished_signups`, `pending_businesses`, `open_tickets`, `pending_poi_submissions` (work queues, decision E5). The function comment and the 00737 header rule "counts include test accounts" become "business counts exclude them; work queues include them". `vehicles_to_review` (`ops_vehicles_to_review`) is a work queue: unchanged. |
-| R11 | `/funnel`, `apps/admin/src/app/funnel/page.tsx:59-83` | five head counts on `panel_rides` | n/a | each adds `.eq('customer_is_test', false)` (new view column, §M3). Description «Pedidos de los últimos 30 días, sin cuentas de prueba». |
+| R11 | `/funnel`, `apps/admin/src/app/funnel/page.tsx:59-83` | five head counts on `panel_rides`; errors ignored (`count ?? 0`, `:85-89`) | n/a | each adds `.eq('customer_is_test', false)` (new view column, §M4) and every response's `error` is checked; the old-schema case shows a notice, never zeros (§"Without 00777"). Description «Pedidos de los últimos 30 días, sin cuentas de prueba». |
 | R12 | `/segments`, `/campaigns` and real campaign sends: `_campaign_segment_user_ids` (`00707_campaign_segments_never_rode_missed_lapsed.sql`), read by `admin_segment_counts`, `admin_segment_users`, `campaign_recipient_ids` (send-campaign) and `admin_campaign_audience_count` (00735) | `all`, `new_users`, `power_users` (both audiences), `inactive` (both), `by_city` keep test accounts; `never_rode`, `missed_ride`, `lapsed` already exclude them | `40a0f3820dcfe1d42edcf151cdc1bf44` (`00707` assert) | patch in place: `u.role::text = v_audience AND u.is_active` (count **5**: all, new_users, inactive×2, by_city) → `u.role::text = v_audience AND u.is_active AND NOT u.is_test`; `WHERE u.is_active GROUP BY r.customer_id` (once) → `WHERE u.is_active AND NOT u.is_test GROUP BY r.customer_id`; `WHERE u.is_active AND COALESCE(dp.total_rides_completed` (once) → `WHERE u.is_active AND NOT u.is_test AND COALESCE(dp.total_rides_completed`. The four callers delegate, so they change with it and are not redefined. The ride counting inside the segments is **not** changed (see "Real people do not move"). |
 | R13 | `/wallet/receipts`, `receiptsQuery` `admin.service.ts:309-318`, `RECEIPT_COLUMNS` `:295-299`, `getReceiptSums` `:439` | lists every receipt; sums every receipt | n/a | rows: embed adds `is_test`, chip on the row. `mode === 'money'` (the sums) selects `usd_charged,tc_credited,user:users!wallet_receipts_user_id_fkey!inner(is_test)` and adds `.eq('user.is_test', false)`; the sum cards say «Sin cuentas de prueba». The list total (`getReceiptsTotal`) and PDF total keep test rows, since the list shows them (decision E3). |
 | R14 | `/rides` list, `panelReadService.getRidesPage` `packages/api/src/services/panel-read.service.ts:368` (`ridesQuery` `:317`) on `panel_rides` | no mark | n/a | `PanelRide` gets `customer_is_test`, `driver_is_test`; the route cell (`apps/admin/src/app/rides/page.tsx:139`) shows `TestChip`. New URL filter `tests=hide` (`useUrlFilter('tests', ['hide'], …)` next to `:76-77`) maps to `PanelRideFilters.tests = 'hide'`, applied in `ridesQuery` as `.eq('customer_is_test', false)` (not in `applyRideListFilters`, `_search.ts:73`, which also serves the `rides` table, where the column does not exist). Rides CSV gets a «Prueba» column. |
 | R15 | home «Viajes recientes», `apps/admin/src/app/page.tsx:59` → `adminService.getRides({}, 0, 6)` (`admin.service.ts:821`, table `rides`) | no mark | n/a | read `panelReadService.getRides({}, 0, 6)` instead (`panel_rides` has every column the row uses: `id`, `status`, `pickup_address`, `dropoff_address`, `created_at`; all three panel roles read it). The row (`page.tsx:249-276`) shows `TestChip`. `adminService.getRides` stays for `/live-map`. |
 | R16 | home KPI links, `page.tsx:106`, `:114`, `:123`, `:131` | `/drivers?connection=online`, `/rides?day=today[&status=…]` | n/a | append `&tests=hide`, so the number and its list still agree (the 00737 promise). `/drivers` gets the same filter (`drivers/page.tsx:97-98`), applied in `driversQuery` (`panel-read.service.ts:323`) as `.eq('is_test', false)`, and the chip on its rows. Queue links (`waitingQueues.ts`) unchanged. |
-| R17 | `/reports` CSV, `reports/page.tsx:237` | `panel_rides` rows | n/a | adds `customer_is_test` and a «Prueba» column; keeps all rows (export of a list). |
+| R17 | `/reports` CSV, `reports/page.tsx:237` | `panel_rides` rows | n/a | selects **both** `customer_is_test` and `driver_is_test` and writes a «Prueba» column computed as `customer_is_test OR driver_is_test`, the same mark as the rows in the UI (§"The rule"); keeps all rows (export of a list). Without 00777: see "Without 00777" (column «Prueba» says «sin dato», never «No»). |
 | R18 | `/reports` health strip, `reports/page.tsx:85-93` | raw counts for "is the system up" | n/a | unchanged (operational, not a business number). |
 
 `/launch-pulse` itself is the reference and does not change.
@@ -146,8 +146,24 @@ makes the migration yield and roll back whole; re-run on 55P03/40P01.
   not executable by `anon`, `authenticated`, `service_role`; the privileges of each patched function and view
   equal the ones read before (`has_function_privilege` / `has_table_privilege` matrix for `anon`,
   `authenticated`, `service_role`); `panel_rides` has `customer_is_test` and `driver_is_test` as its last two
-  columns and `panel_driver_profiles` has `is_test` last; no `prosrc` of the eight patched functions contains
-  `FROM rides r` or `JOIN rides r` any more. `NOTIFY pgrst, 'reload schema';`.
+  columns and `panel_driver_profiles` has `is_test` last. Ride-source checks are **per function**, never one
+  blanket rule over all eight (round 1, B1), with a counter helper `pg_temp._n(src, t)` =
+  `(length(src) - length(replace(src, t, ''))) / length(t)` over `prosrc`:
+  - **`_panel_real_rides()` readers**, `get_top_drivers`, `get_rides_by_day`, `get_rides_by_service_type`,
+    `get_rides_by_payment_method`, `get_peak_hours`, `get_platform_earnings`: `_n(src, 'FROM rides r') = 0`,
+    `_n(src, 'JOIN rides r') = 0`, and `_n(src, 'public._panel_real_rides() r')` equals the number of targets
+    replaced in R3–R7, R9 (1, 1, 1, 1, 1, 3).
+  - **`get_driver_utilization`**: `_n(src, 'SELECT 1 FROM rides r WHERE r.driver_id = dp.id AND r.status IN (') = 2`
+    (both occupancy subqueries kept), `_n(src, '_panel_real_rides') = 0`, and
+    `_n(src, 'AND NOT EXISTS (SELECT 1 FROM users tu WHERE tu.id = dp.user_id AND tu.is_test)') = 1`.
+  - **`_campaign_segment_user_ids`**: the block counts `FROM public.rides r` in the live body before patching and
+    asserts the same count after (ride counting inside segments is unchanged, "Real people do not move"),
+    `_n(src, '_panel_real_rides') = 0`, and `_n(src, 'AND NOT u.is_test') = 7` (5 + 1 + 1 targets of R12).
+  - **`get_admin_dashboard_metrics`** (written whole in M3; 00737 qualifies the table as `public.rides`, so the
+    unqualified pattern would not even see it): `_n(src, 'FROM public.rides r') = 2` (exactly `active_rides`
+    and `searching_rides`, the work queues), `_n(src, 'JOIN public.rides r') = 0`, and `_panel_real_rides`
+    appears where R10 says.
+  `NOTIFY pgrst, 'reload schema';`.
 
 The migration writes no row in any table; no ledger, wallet, payment or ride write.
 
@@ -167,8 +183,13 @@ Fixture (all times "today" in Cuba unless stated):
   `T1→TD` completed, `final_fare_cup 5000`, commission `750`; `T1` searching (no driver); `R1→TD`
   completed `2000`, commission `300` (hand-assigned edge case).
 - `R1` has 11 extra completed rides with `RD` 10 days ago, `final_fare_cup 100` each; `T1` has 11 with `TD`
-  (power users); `T2` (test, role customer)
+  (power users), also 10 days ago, `final_fare_cup 100` each; `T2` (test, role customer)
   created today with no rides.
+- **Pinned times and columns** (so A7 has literal answers): every ride above is created (and, if completed,
+  completed) at **10:00 Cuba wall clock** of its day, built as `((cuba_day)::timestamp + interval '10 hours')
+  AT TIME ZONE public.cuba_tz(now())`, where `cuba_day` is today (or today − 10) in Cuba; every ride is
+  `service_type 'triciclo_basico'` and `payment_method 'cash'`. The 22 old rides fall inside the default 30-day
+  window and outside the 1-day/0-day windows.
 - reviews and receipts are not in SQL scope (PostgREST reads, covered by screen tests).
 
 Acceptance (`tests.sql`, each must fail with `run.sh none`):
@@ -181,8 +202,13 @@ Acceptance (`tests.sql`, each must fail with `run.sh none`):
 | A4 | `get_admin_dashboard_metrics()` as admin: total_rides_today / completed_today / canceled_today / commission_today / online_with_signal | 3 / 2 / 1 / 450 / 1 |
 | A5 | same: active_rides / searching_rides | include `T1`'s searching ride (before = after) |
 | A6 | same as marketing | `commission_today` NULL, other values as A4 |
-| A7 | `get_rides_by_service_type`, `get_rides_by_payment_method`, `get_peak_hours` | totals equal A1's completed and total |
-| A8 | `get_driver_utilization()` online | 1 (TD out) |
+| A7a | `get_rides_by_service_type(0)` (window = today from 00:00 Cuba: `00479:189` starts the window at `today − p_days_back`) | one row `(triciclo_basico, 2, 3000)` (R1→RD, R1→TD) — before: `(triciclo_basico, 3, 8000)` |
+| A7b | `get_rides_by_payment_method(0)` | one row `(cash, 2, 3000)` — before: `(cash, 3, 8000)` |
+| A7c | `get_rides_by_service_type()` (default 30, `00479:182`) | one row `(triciclo_basico, 13, 4100)` (2 today + R1's 11 old at 100) — before: `(triciclo_basico, 25, 10200)` (adds T1→TD 5000 and T1's 11 old at 100) |
+| A7d | `get_rides_by_payment_method()` (default 30, `00479:209`) | one row `(cash, 13, 4100)` — before: `(cash, 25, 10200)` |
+| A7e | `get_peak_hours(0)` (counts every status by `created_at`; `avg_rides` = `ROUND(AVG(rides per day in that hour), 1)` over the days that have rides in that hour, `00654:93-101`) | one row `(10, 3.0)` (R1→RD, R2→RD, R1→TD) — before: `(10, 5.0)` |
+| A7f | `get_peak_hours()` (default 30) | one row `(10, 7.0)` (today 3, ten days ago 11) — before: `(10, 13.5)` (today 5, ten days ago 22) |
+| A8 | `get_driver_utilization()` online / busy / idle / offline | 1 / 0 / 1 / 0 (TD out; before 2 / 0 / 2 / 0); after applying the migration twice the body still holds both occupancy subqueries (M6 counts) |
 | A9 | `panel_rides` `customer_is_test`, `driver_is_test` for `T1→TD`, `R1→TD`, `R1→RD` | (t,t), (f,t), (f,f) |
 | A10 | `panel_driver_profiles.is_test` | TD true, RD false |
 | A11 | `admin_segment_counts()` new_users / power_users / inactive | `T2` and `T1` absent; `R1` in power_users |
@@ -192,18 +218,60 @@ Acceptance (`tests.sql`, each must fail with `run.sh none`):
 | A15 | applied twice, and from a CRLF copy | GREEN both times, same md5s |
 | A16 | negative: scaffold body with a different md5 | migration aborts |
 
+## Without 00777 (the panel tolerates the old schema)
+
+`docs/review/schema.md:25` and CLAUDE.md "MCP migration guard" require the code to keep working until the
+migration is applied. Measured in round 1: today's `/funnel` `fetchData` (`apps/admin/src/app/funnel/page.tsx:59-90`)
+never reads `res.error` and writes `count ?? 0`, so with the R11 filter and a 42703 for the missing column it
+would show five zeros with no error. This section fixes that and every other reader that depends on 00777.
+
+**What depends on 00777 and what does not.** Only the three new view columns (`panel_rides.customer_is_test`,
+`panel_rides.driver_is_test`, `panel_driver_profiles.is_test`) and the RPC bodies. `/reviews` (R1, R2) and
+`/wallet/receipts` (R13) embed `users.is_test`, which exists since `00488_collusion_review_soft.sql:16`, through
+FKs the code already uses (`reviews/page.tsx:128-129`, `admin.service.ts:299`): they work on the old schema
+unchanged. The RPCs (R3–R10, R12) keep their names and shapes: on the old schema they answer, but **with** test
+accounts.
+
+**One detector, in `packages/api`.** `missingTestAccountColumn(error)` next to `missingGuestColumn`
+(`packages/api/src/services/_ride-projection.ts:29`, same shape): true when `error.code` is `42703` or
+`PGRST204` and the message names `customer_is_test`, `driver_is_test` or `is_test`. And
+`panelReadService.testAccountsExcluded(signal?)`: one probe `panel_rides?select=customer_is_test&limit=0`,
+cached for the session (like `redispatchColumnMissing`, `_ride-projection.ts:34`), returning `true` (column
+there), `false` (`missingTestAccountColumn`) or `null` (any other error or abort: unknown). The view column is a
+valid proxy for the whole migration because 00777 is a single transaction: the columns and the new RPC bodies
+appear together. All three panel roles can read `panel_rides`, so the probe works for every page.
+
+**What each reader shows on the old schema:**
+
+| Reader | Old schema (`false`) | Unknown (`null`) | After 00777 (`true`) |
+|---|---|---|---|
+| Number pages fed by RPCs (home KPI cards, `/reports`, `/earnings`, `/segments`, `/campaigns`) | numbers as today and the note «Incluye cuentas de prueba» (`test_accounts.included`) | no note (no claim either way) | «Sin cuentas de prueba» |
+| `/funnel` (R11) | the five steps are replaced by one notice «El embudo sin cuentas de prueba todavía no está disponible» (`test_accounts.unavailable`); no counts shown | error state with retry | the five counts with the R11 filter |
+| `/rides?tests=hide`, `/drivers?tests=hide` (R14, R16) | `ridesQuery`/`driversQuery` throw `AppError` `TEST_FILTER_UNAVAILABLE` (from `missingTestAccountColumn`); the page shows «El filtro sin cuentas de prueba todavía no está disponible» and a link to the same URL without `tests`; no rows and no total are shown as filtered | normal error state | filtered list |
+| Lists without the filter (`/rides`, `/drivers`, home recent rides) | rows as today; `select('*')` simply lacks the booleans; the chip renders only when the field `=== true`, so no row is marked or claimed real | same | chips |
+| `/reports` CSV (R17) | first request with both columns; on `missingTestAccountColumn` it retries without them and the «Prueba» column says «sin dato» on every row (never «No») | error toast as today | «Sí»/«No» from the OR |
+
+`/funnel` also starts checking `error` on all five responses for any error (not only the missing column): an
+error goes to the existing error state instead of `count ?? 0`. The home KPI links (R16) always carry
+`tests=hide`; on the old schema they land on the notice above, which is honest (the KPI number then includes
+test accounts and says so).
+
 ## Panel and API file map
 
 - New `apps/admin/src/components/ui/TestChip.tsx`: the classes of `apps/admin/src/app/rides/[id]/assist/page.tsx:237`,
   text `t('test_accounts.chip')`. Assist page and `SupportWaitingBanner.tsx:129` keep theirs (not touched).
 - New `apps/admin/src/components/ui/TestAccountsNote.tsx`: one muted line «Sin cuentas de prueba» for number pages.
 - `packages/i18n/src/locales/{es,en,pt}/admin.json`: `test_accounts.chip` («Prueba»), `test_accounts.excluded`
-  («Sin cuentas de prueba»), `test_accounts.filter_hide` («Sin cuentas de prueba» for the list filter), and the
-  changed funnel and receipts descriptions.
+  («Sin cuentas de prueba»), `test_accounts.filter_hide` («Sin cuentas de prueba» for the list filter),
+  `test_accounts.included` («Incluye cuentas de prueba»), `test_accounts.unavailable` (funnel notice),
+  `test_accounts.filter_unavailable` (list notice), `test_accounts.csv_unknown` («sin dato»), and the changed
+  funnel and receipts descriptions.
 - `packages/api/src/services/panel-read.service.ts`: `PanelRideFilters` (`:137`) becomes
   `RideListFilters & { tests?: 'hide' }`; `PanelDriverFilters` (`:146`) gets `tests?: 'hide'`; `PanelRide` and
   `PanelDriverRow` get the booleans; `toListItem` passes `is_test`; `ridesQuery` (`:317`) and `driversQuery`
-  (`:323`) apply the filter.
+  (`:323`) apply the filter and map `missingTestAccountColumn` to `TEST_FILTER_UNAVAILABLE`; new
+  `testAccountsExcluded()` (§"Without 00777"). `_ride-projection.ts` (or a sibling `_test-accounts.ts`) gets
+  `missingTestAccountColumn`.
 - `packages/api/src/services/admin.service.ts`: `RECEIPT_COLUMNS` (`:295`), `ReceiptRow` (`:270`),
   `receiptsQuery` money mode (`:313`). `getTopDrivers`, `getRidesByDay`, `getPlatformEarnings`,
   `getDashboardMetrics` need no code change (same RPC shapes).
@@ -237,6 +305,20 @@ Acceptance (`tests.sql`, each must fail with `run.sh none`):
   `reviewee.is_test=eq.false` and the average of fixtures 5 (test) and 3 (real) shows «3.0»; `/funnel` five
   requests carry `customer_is_test=eq.false`; `/wallet/receipts` test row shows «Prueba» and the USD sum card
   excludes it; each number page shows «Sin cuentas de prueba».
+- **Old schema** (round 1, B2), same files: the fake backend answers every request that names
+  `customer_is_test`, `driver_is_test` or `is_test` on `panel_rides` / `panel_driver_profiles` with the 42703
+  PostgREST sends for a missing column (`{ code: '42703', message: 'column panel_rides.customer_is_test does not
+  exist' }`, status 400). API: `testAccountsExcluded()` returns `false` and is asked once per session;
+  `getRidesPage({filters:{tests:'hide'}})` and `getDriversPage` with `tests:'hide'` reject with
+  `TEST_FILTER_UNAVAILABLE`; a 500 returns `null`, not `false`. Screens: `/funnel` shows
+  «…todavía no está disponible» and **no digit** among the step counts (the test fails on today's code, which
+  shows five «0»); `/funnel` with a 500 on one step shows the error state; `/rides?tests=hide` shows the notice and
+  its link without `tests`, and no rows; `/rides` without the filter shows rows and no «Prueba» chip; home and
+  `/reports` show «Incluye cuentas de prueba» and not «Sin cuentas de prueba»; the `/reports` CSV is produced
+  with «sin dato» in the «Prueba» column; `/reviews` and `/wallet/receipts` behave as on the new schema.
+- `/reports` CSV marks (round 1, R1): with rows `R1→TD` (`customer_is_test false, driver_is_test true`),
+  `T1→TD` (true, true), `R1→RD` (false, false), the exported «Prueba» cells are «Sí», «Sí», «No», and the request
+  selects both columns.
 - Each new test is shown failing on master before the change (state the command and the FAIL line in the PR).
 
 ## Verification commands for the reviewer
@@ -279,14 +361,20 @@ Prod, read-only (MCP `execute_sql`, no DDL):
 
 ## Release and rollback
 
-1. Apply 00777 in prod (MCP, after V5), verify by object (V1 new md5s, columns present).
-2. Then merge (the panel reads the new columns; without 00777 `/funnel`, `/rides?tests=hide` and the receipt
-   sums fail with 42703). An old panel tab works with 00777 applied (same RPC shapes, appended columns).
+1. Apply 00777 in prod (MCP, after V5), verify by object (V1 new md5s, columns present). This is the preferred
+   order, not a requirement: the panel is built to work in either order (§"Without 00777"), as
+   `docs/review/schema.md:25` and CLAUDE.md "MCP migration guard" ask.
+2. Merge. If the merge lands first, the panel shows «Incluye cuentas de prueba» on number pages and
+   «no disponible» on the funnel and the `tests=hide` lists until 00777 is applied, never a zero and never an
+   unfiltered number labelled as filtered. An old panel tab works with 00777 applied (same RPC shapes,
+   appended columns).
 3. No app or OTA impact: admin only. Deploy is the normal admin deploy.
 
-Rollback: a migration 00777b that re-applies the old bodies (they are in the rehearsal scaffold, md5-checked)
+Rollback: a new migration with the next free number that re-applies the old bodies (they are in the rehearsal scaffold, md5-checked)
 and `DROP FUNCTION _panel_real_rides`. The view columns stay (harmless booleans; dropping them needs
-`DROP VIEW` and re-grant). Panel rollback is a revert PR, after the SQL rollback only if the columns are dropped.
+`DROP VIEW` and re-grant). Because the panel reads those columns as the sign that 00777 is applied
+(§"Without 00777"), the panel revert PR ships **first**, and the SQL rollback after it; otherwise the panel would
+say «Sin cuentas de prueba» over RPCs that count them again.
 
 ## Out of scope
 
@@ -309,3 +397,26 @@ counts; the `/reports` health strip; the app and web.
 - **E7** Leave the system accounts (`…0001`, `…0099`) as they are (this plan), or exclude them too, as
   `get_product_failures` (00663) does?
 - **E8** Test accounts stop receiving segmented campaigns; is that wanted, or should QA have another way to see one?
+
+## Review round 1 fixes
+
+Codex plan review, round 1 (BLOQUEADO: B1, B2, R1, R2).
+
+- **B1 (M6 aborted on `get_driver_utilization`):** M6 no longer bans `FROM rides r` across the eight functions;
+  it checks each function by its own rule (§M6): zero direct `rides` in the six `_panel_real_rides()` readers,
+  exactly 2 occupancy subqueries kept plus 1 test-driver filter in `get_driver_utilization` (R8 now cites
+  `supabase/tests/00668/prod-objects.sql:4633`, `:4636`), unchanged `public.rides` count in
+  `_campaign_segment_user_ids`, exactly 2 `FROM public.rides r` (work queues) in the dashboard. A8 checks the
+  utilization values and the kept subqueries after applying twice.
+- **B2 (rollout depended on the migration; funnel showed zeros):** new section "Without 00777": one detector
+  (`missingTestAccountColumn`) and a session probe (`testAccountsExcluded`); funnel checks every `error` and shows
+  a notice instead of zeros; `tests=hide` lists show a notice with a link instead of unfiltered rows; number pages
+  say «Incluye cuentas de prueba» on the old schema; CSV falls back to «sin dato». R11, "Release and rollback"
+  (either order works; panel revert before SQL rollback) and "Tests to add" (old-schema screen and API tests)
+  updated. The old claim that receipt sums fail with 42703 was wrong (they embed `users.is_test`, from 00488) and
+  is gone.
+- **R1 (CSV mark):** R17 selects `customer_is_test` and `driver_is_test` and marks with the same OR as the UI;
+  "Tests to add" checks R1→TD, T1→TD, R1→RD = «Sí», «Sí», «No».
+- **R2 (A7 window):** fixture pins every ride at 10:00 Cuba, `triciclo_basico`, `cash`, with T1's 11 old rides
+  also 10 days ago; A7 split into A7a–A7f with explicit arguments (`0` = today, default 30) and literal results,
+  including `avg_rides` of `get_peak_hours` (3.0 / 7.0 after, 5.0 / 13.5 before).
