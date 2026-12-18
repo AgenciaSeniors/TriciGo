@@ -1413,6 +1413,15 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** The address picker inside the editor offers address choices without links back to the editor. The trip search still offers Home and Work.
 - **Retest** Follow the [picker reproduction](../superpowers/plans/2026-12-18-tg13-saved-locations.md#reproduction-for-tg-176--the-address-picker-links-to-its-own-editor) and repeat on a device with each slot already filled in turn.
 
+### TG-290 · A previous saved map pin can replace the latest choice
+
+- **Status** Fix proposed. TG-13 item 3, rider 1.8.1, Expo web client on master `5e2bf3d3`, 2026-12-18. Pending browser retest.
+- **Severity** Medium. The form can show an earlier point after the rider has moved the marker.
+- **Jira** TG-290, related to TG-13.
+- **Observed** Click A and B before either response. Return B then A. The map sends both to the form, ending with A. A pending response can also arrive after selection ends.
+- **Expected** Only the most recent marker in the active selection can reach the form.
+- **Retest** Run the [five map checks](../superpowers/plans/2026-12-18-tg13-saved-map-taps.md#tg-290-reproduction). Synthetic HTTP replies exercise both orders, reopening, unmounting and one normal selection.
+
 ### TG-179 · A late language update overwrites the latest choice in the rider profile
 
 - **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18. Local screen test with synthetic HTTP responses, pending Android and iOS.
