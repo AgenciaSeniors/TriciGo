@@ -107,9 +107,14 @@ export default function NotificationsScreen() {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [hasMore, setHasMore] = useState(true);
-  const isLoadingMore = useRef(false);
+  // The read number of the page request in flight, or null. The lock belongs to
+  // that read only: a refresh that replaces it (a newer number) frees the next
+  // scroll, and the stale page's answer never clears a newer page's lock.
+  const pageInFlight = useRef<number | null>(null);
   // TG-219: a failed read is not an empty inbox. Set when the last reset read
-  // failed, so the screen offers a retry instead of «Sin notificaciones».
+  // failed: with no rows the screen offers a retry instead of «Sin
+  // notificaciones»; with rows it keeps them and shows a retry row above them.
+  // It never blocks pagination; the next successful read clears it.
   const [loadError, setLoadError] = useState(false);
   // TG-220: whether the person has any notice at all, learned from a successful
   // read. The «No leídas» read replaces the list, so the list alone cannot tell
@@ -124,6 +129,7 @@ export default function NotificationsScreen() {
     if (!user?.id) return;
     const requestId = ++requestSeq.current;
     const isCurrent = () => requestSeq.current === requestId;
+    if (!reset) pageInFlight.current = requestId;
     setLoading(true);
     if (reset) setLoadError(false);
     try {
@@ -134,6 +140,7 @@ export default function NotificationsScreen() {
         offset,
       });
       if (!isCurrent()) return;
+      setLoadError(false);
       if (reset) {
         setNotifications(data);
       } else {
@@ -154,6 +161,7 @@ export default function NotificationsScreen() {
         Toast.show({ type: 'error', text1: t('notifications.load_error_title') });
       }
     } finally {
+      if (pageInFlight.current === requestId) pageInFlight.current = null;
       if (isCurrent()) setLoading(false);
     }
   }, [user?.id, filter, notifications.length, t]);
@@ -250,13 +258,14 @@ export default function NotificationsScreen() {
   };
 
   const handleLoadMore = () => {
-    if (!isLoading && !loadError && hasMore && !isLoadingMore.current) {
-      isLoadingMore.current = true;
-      fetchNotifications(false).finally(() => {
-        isLoadingMore.current = false;
-      });
+    // A page lock taken by a read that a refresh has since replaced no longer counts.
+    const pageBusy = pageInFlight.current !== null && pageInFlight.current === requestSeq.current;
+    if (!isLoading && hasMore && !pageBusy) {
+      fetchNotifications(false);
     }
   };
+
+  const retryInbox = () => { triggerHaptic('light'); fetchNotifications(true); };
 
   const filtered = filter === 'unread'
     ? notifications.filter(n => !n.read)
@@ -356,7 +365,7 @@ export default function NotificationsScreen() {
           icon="cloud-offline-outline"
           title={t('notifications.load_error_title')}
           description={t('notifications.load_error_desc')}
-          onRetry={() => { triggerHaptic('light'); fetchNotifications(true); }}
+          onRetry={retryInbox}
         />
       ) : filtered.length === 0 && !isLoading ? (
         /* UX: the same empty state fired whether the user had zero
@@ -387,6 +396,23 @@ export default function NotificationsScreen() {
           data={filtered}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
+          ListHeaderComponent={loadError ? (
+            /* A refresh failed while rows were on screen: keep them, say so and
+               offer the same retry as the full error state. */
+            <View
+              className="flex-row items-center mx-4 mb-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40"
+              accessibilityRole="alert"
+            >
+              <Text variant="caption" className="flex-1 mr-2 text-red-800 dark:text-red-200">
+                {t('notifications.load_error_title')}
+              </Text>
+              <Pressable onPress={retryInbox} accessibilityRole="button" className="px-2 py-1">
+                <Text variant="caption" color="primary" className="font-semibold">
+                  {t('retry', { ns: 'common' })}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />
           }
