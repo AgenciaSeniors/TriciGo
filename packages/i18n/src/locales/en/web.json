@@ -265,7 +265,7 @@
     "services_title": "Our services",
     "services_subtitle": "The right vehicle for every need",
     "service_triciclo": "Triciclo",
-    "service_triciclo_desc": "Comfortable and affordable. Ideal for short distances.",
+    "service_triciclo_desc": "Open-air and nimble for short distances.",
     "service_moto": "Moto",
     "service_moto_desc": "Fast and agile for short distances.",
     "service_auto": "Car",
@@ -402,7 +402,7 @@
     "dropoff_placeholder": "Where are you going?",
     "service_type": "Service type",
     "service_triciclo": "Triciclo",
-    "service_triciclo_desc": "Affordable",
+    "service_triciclo_desc": "Open-air",
     "service_moto": "Moto",
     "service_moto_desc": "Fast",
     "service_auto": "Auto",
@@ -1335,7 +1335,9 @@
     "image_tagline": "Tricycles · Motorbikes · Cars"
   },
   "corporate_request": {
-    "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6."
+    "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6.",
+    "session_changed": "Your session changed while you were filling in the request. Nothing was sent. Reload the page to start again with your current account.",
+    "comment_too_long": "The comment can have up to {{max}} characters."
   },
   "driver_landing": {
     "store_play": "TriciGo Conductor on Google Play",
@@ -1498,5 +1500,39 @@
     "consent_terms": "terms",
     "consent_and": "and the",
     "consent_privacy": "privacy policy"
+  },
+  "public_fares": {
+    "title": "Prices from",
+    "intro": "This is the lowest price of each vehicle by the time in Cuba. The price changes with the time, the distance and the duration, and you see the estimate in the app before you confirm.",
+    "approx": "Prices are approximate and change with the time of day. We check them every few minutes.",
+    "band": "{{start}} to {{end}}",
+    "band_header": "Hours (Cuba time)",
+    "from_header": "Price",
+    "from": "From {{amount}}",
+    "vehicle_moto_standard": "Moto",
+    "vehicle_triciclo_basico": "Tricycle",
+    "vehicle_auto_standard": "Car",
+    "vehicle_auto_confort": "Comfort",
+    "wait_free_minutes": "If your driver waits more than {{minutes}} minutes, each additional full minute is charged",
+    "wait_free_single_minute": "If your driver waits more than 1 minute, each additional full minute is charged",
+    "wait_none": "If your driver waits, each full minute of waiting is charged",
+    "wait_unknown": "If your driver waits longer than the free time, each additional full minute is charged",
+    "wait_cap": ", up to {{minutes}} minutes.",
+    "wait_cap_unknown": ", up to a maximum number of charged minutes.",
+    "weather": "In bad weather the price can go up.",
+    "zone_minimum": "Trips to or from {{zone}}: {{prices}}.",
+    "zone_minimum_item": "{{vehicle}} from {{amount}}",
+    "availability": "Check whether drivers are available before you leave.",
+    "unavailable": "We can't show you the prices right now. Check the estimate in the app."
+  },
+  "place_page": {
+    "services_title": "TriciGo services in {{place}}",
+    "how_title": "How does it work?",
+    "step1_title": "Choose your destination:",
+    "step1": "enter the pickup and the destination and you see the estimate before confirming.",
+    "step2_title": "Pick the vehicle:",
+    "step2": "tricycle, motorbike or car, depending on your trip.",
+    "step3_title": "Ride safely:",
+    "step3": "follow the trip on the map, share your location and pay in cash or with TriciCoin."
   }
 }

@@ -7,6 +7,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { PlaceServices, PlaceSteps } from '@/components/PlacePageSections';
+import { TransportFares } from '@/components/TransportFares';
+import { getPublicFaresServer } from '@/lib/public-fares-server';
 import { StoreButtons } from '@/components/ui/StoreButtons';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { getAllCityParams, getCityBySlug } from '@/lib/cities';
@@ -14,13 +17,6 @@ import { pageShareMetadata } from '@/lib/siteMetadata';
 import { organizationRef } from '@/lib/siteJsonLd';
 
 const SITE = 'https://tricigo.com';
-
-const SERVICES: { emoji: string; title: string; desc: string }[] = [
-  { emoji: '🛺', title: 'Triciclo', desc: 'Económico y ecológico, ideal para distancias cortas dentro de la ciudad.' },
-  { emoji: '🏍️', title: 'Moto', desc: 'Rápido y ágil para moverte sin demoras por el tránsito.' },
-  { emoji: '🚗', title: 'Auto', desc: 'Cómodo y espacioso para viajes largos o en grupo.' },
-  { emoji: '📦', title: 'Mensajería', desc: 'Envío de paquetes de un punto a otro, rápido y con seguimiento.' },
-];
 
 const ORIENTE = new Set(['las_tunas', 'holguin', 'granma', 'santiago_de_cuba', 'guantanamo', 'camaguey']);
 
@@ -37,8 +33,9 @@ function blogLinksFor(provinceValue: string): { slug: string; label: string }[] 
   return links;
 }
 
-// Hourly, like the list of published posts it reads (lib/blog-server.ts).
-export const revalidate = 3600;
+// Every 600 s, for the prices (TG-129), like the service pages. The list of
+// published posts keeps its own hourly cache (lib/blog-server.ts).
+export const revalidate = 600;
 // The list is complete: Next answers any other address with the whole 404 page.
 // notFound() alone would send its HTML empty (src/middleware.ts).
 export const dynamicParams = false;
@@ -86,7 +83,7 @@ export default async function CityPage({
   const url = `${SITE}/transporte/${city.provinceSlug}/${city.citySlug}`;
   const provinceUrl = `${SITE}/transporte/${city.provinceSlug}`;
   // The guides are linked only while they are published (TG-16).
-  const published = await getPublishedSlugsServer();
+  const [published, fares] = await Promise.all([getPublishedSlugsServer(), getPublicFaresServer()]);
   const blogLinks = blogLinksFor(city.provinceValue).filter((b) => published.includes(b.slug));
 
   const serviceJsonLd = {
@@ -97,7 +94,8 @@ export default async function CityPage({
     description: city.content.intro,
     provider: organizationRef,
     areaServed: { '@type': 'City', name: `${city.cityName}, ${city.provinceName}, Cuba` },
-    offers: { '@type': 'Offer', availability: 'https://schema.org/InStock' },
+    // No availability claim: a price does not mean a driver is nearby (TG-129).
+    offers: { '@type': 'Offer', priceCurrency: 'CUP' },
   };
 
   const breadcrumbJsonLd = {
@@ -112,7 +110,7 @@ export default async function CityPage({
   };
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
 
@@ -128,7 +126,7 @@ export default async function CityPage({
       </nav>
 
       {/* Hero */}
-      <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Transporte en {city.cityName} con TriciGo
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
@@ -152,40 +150,15 @@ export default async function CityPage({
         Pedir un viaje
       </Link>
 
-      {/* Unique body copy */}
-      {city.content.bodyParagraphs.map((para, i) => (
-        <p key={i} style={{ color: 'var(--text-secondary)', lineHeight: 1.75, fontSize: '0.98rem', marginBottom: '1.1rem' }}>
-          {para}
-        </p>
-      ))}
+      <TransportFares fares={fares} />
 
-      {/* Services */}
-      <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.25rem 0 1rem', color: 'var(--text-primary)' }}>
-        Servicios disponibles en {city.cityName}
-      </h2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
-        {SERVICES.map((s) => (
-          <div key={s.title} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: '0.75rem', padding: '1.25rem' }}>
-            <div style={{ fontSize: '1.6rem', marginBottom: '0.5rem' }}>{s.emoji}</div>
-            <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '0.4rem', color: 'var(--text-primary)' }}>{s.title}</h3>
-            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>{s.desc}</p>
-          </div>
-        ))}
-      </div>
+      <PlaceServices place={city.cityName} />
 
-      {/* How it works */}
-      <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.25rem 0 1rem', color: 'var(--text-primary)' }}>
-        ¿Cómo funciona?
-      </h2>
-      <ol style={{ paddingLeft: '1.25rem', margin: 0, color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '0.95rem' }}>
-        <li style={{ marginBottom: '0.5rem' }}><strong>Elige tu destino</strong> — ingresa la recogida y el destino y verás el precio estimado al instante.</li>
-        <li style={{ marginBottom: '0.5rem' }}><strong>Selecciona el vehículo</strong> — triciclo, moto o auto, según tu necesidad y presupuesto.</li>
-        <li><strong>Viaja seguro</strong> — sigue el viaje en el mapa, comparte tu ubicación y paga en efectivo o con TriciCoin.</li>
-      </ol>
+      <PlaceSteps />
 
       {/* FAQ */}
       <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.5rem 0 1rem', color: 'var(--text-primary)' }}>
-        Preguntas frecuentes — {city.cityName}
+        Preguntas frecuentes sobre {city.cityName}
       </h2>
       {city.content.faqs.map((f, i) => (
         <div key={i} style={{ marginBottom: '1.1rem' }}>
@@ -194,26 +167,33 @@ export default async function CityPage({
         </div>
       ))}
 
-      {/* Internal links: province + guides */}
-      <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.5rem 0 1rem', color: 'var(--text-primary)' }}>
-        Sigue leyendo
-      </h2>
-      <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.7 }}>
+      {/* The province, always; a guides heading only when a guide is published (TG-129). */}
+      <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.7, marginTop: '2rem' }}>
         Mira todo el{' '}
         <Link href={`/transporte/${city.provinceSlug}`} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
           transporte en {city.provinceName}
         </Link>
-        {blogLinks.map((b, i) => (
-          <span key={b.slug}>
-            {i === 0 ? ', o lee sobre ' : ' y '}
-            <Link href={`/blog/${b.slug}`} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>{b.label}</Link>
-          </span>
-        ))}
         .
       </p>
+      {blogLinks.length > 0 && (
+        <>
+          <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: '2.5rem 0 1rem', color: 'var(--text-primary)' }}>
+            Guías para moverte
+          </h2>
+          <ul style={{ paddingLeft: '1.25rem', margin: 0, color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '0.95rem' }}>
+            {blogLinks.map((b) => (
+              <li key={b.slug}>
+                <Link href={`/blog/${b.slug}`} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
+                  {b.label.charAt(0).toUpperCase() + b.label.slice(1)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
       {/* CTA */}
-      <div style={{ marginTop: '2.75rem', padding: '2rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
+      <div style={{ marginTop: '2.75rem', padding: '2rem min(5vw, 2rem)', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
         <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
           Pide tu viaje en {city.cityName}
         </h2>
