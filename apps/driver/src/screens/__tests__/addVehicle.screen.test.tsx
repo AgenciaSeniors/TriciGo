@@ -544,9 +544,11 @@ describe('Agregar vehículo: the license and the documents of the type chosen', 
     await press(getButton(driver('vehicles.submit')));
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
 
-    expect(byRole('radio', 'Bicicleta').getAttribute('aria-disabled')).toBe('true');
+    // The moto's plate field stays: pressing the bicycle while saving does not switch the form
+    // (a bicycle has no plate field), so the documents being uploaded stay the moto's.
     await press(byRole('radio', 'Bicicleta'));
-    expect(byRole('radio', 'Moto').getAttribute('aria-checked')).toBe('true');
+    expect(() => getField(driver('onboarding.plate_number'))).not.toThrow();
+    expect(screenText()).toContain(driver('vehicles.doc_registration'));
     release({ id: 'doc-1' });
   });
 
