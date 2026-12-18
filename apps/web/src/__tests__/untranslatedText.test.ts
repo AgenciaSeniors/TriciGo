@@ -111,6 +111,8 @@ const IGNORED_FILES: IgnoredFile[] = [
     'src/app/transporte/aeropuerto-la-habana/page.tsx',
     'src/app/transporte/aeropuerto-la-habana/[destino]/page.tsx',
     'src/components/ServiceLanding.tsx',
+    'src/components/CoverageNote.tsx',
+    'src/lib/coverageClaim.ts',
   ].map((file) => ({ file, reason: MARKETING })),
   ...['src/app/cookies/page.tsx', 'src/app/refunds/page.tsx', 'src/app/aml/page.tsx', 'src/app/delivery-policy/page.tsx'].map(
     (file) => ({ file, reason: LEGAL }),
