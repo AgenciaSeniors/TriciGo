@@ -114,7 +114,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   sms_digits_login_watch_min_phones: { type: 'number', helpKey: 'platform_config.sms_digits_login_watch_min_phones_help' },
   sms_digits_login_watch_window_hours: { type: 'number', helpKey: 'platform_config.sms_digits_login_watch_window_hours_help' },
   // ── Operations notifications ──
-  business_notification_email: { type: 'text', helpKey: 'platform_config.business_notification_email_help' },
+  business_notification_email: { type: 'text', helpKey: 'panel_texts.business_notification_email_help' },
   // ── Platform config ──
   max_driver_rate_multiplier: { type: 'number', helpKey: 'platform_config.max_driver_rate_multiplier_help' },
   default_per_km_rate_cup: { type: 'number', helpKey: 'platform_config.default_per_km_rate_cup_help' },
@@ -196,11 +196,11 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   searching_abandon_seconds: { type: 'number', helpKey: 'platform_config.searching_abandon_seconds_help' },
   reactivation_push_after_s: { type: 'number', helpKey: 'platform_config.reactivation_push_after_s_help' },
   reactivation_push_cooldown_s: { type: 'number', helpKey: 'platform_config.reactivation_push_cooldown_s_help' },
-  reactivation_push_enabled: { type: 'text', helpKey: 'platform_config.reactivation_push_enabled_help' },
+  reactivation_push_enabled: { type: 'text', helpKey: 'panel_texts.reactivation_push_enabled_help' },
 
   // ── Auto-offline por inactividad (00527) ──
   driver_offline_after_minutes: { type: 'number', helpKey: 'platform_config.driver_offline_after_minutes_help' },
-  driver_offline_notice_enabled: { type: 'text', helpKey: 'platform_config.driver_offline_notice_enabled_help' },
+  driver_offline_notice_enabled: { type: 'text', helpKey: 'panel_texts.driver_offline_notice_enabled_help' },
 
   // ── Comunidad de conductores (grupo de WhatsApp) ──
   // Invite link (https://chat.whatsapp.com/<code>). Empty = the join UI
@@ -215,7 +215,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   [SUPPORT_PHONES_CONFIG_KEY]: { type: 'text', helpKey: 'platform_config.support_whatsapp_phones_help' },
 
   // ── Soporte: viajes sin conductor (00628) ──
-  support_alert_enabled: { type: 'select', helpKey: 'platform_config.support_alert_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  support_alert_enabled: { type: 'select', helpKey: 'panel_texts.support_alert_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   missed_ride_auto_apology_enabled: { type: 'select', helpKey: 'platform_config.missed_ride_auto_apology_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   missed_ride_auto_apology_since: { type: 'text', helpKey: 'platform_config.missed_ride_auto_apology_since_help' },
   support_alert_after_s: { type: 'number', helpKey: 'platform_config.support_alert_after_s_help' },
@@ -233,7 +233,7 @@ const KNOWN_KEYS: Record<string, KnownKey> = {
   support_help_keepalive_s: { type: 'number', helpKey: 'platform_config.support_help_keepalive_s_help' },
 
   // ── Resumen diario del equipo (00656) ──
-  team_digest_enabled: { type: 'select', helpKey: 'platform_config.team_digest_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
+  team_digest_enabled: { type: 'select', helpKey: 'panel_texts.team_digest_enabled_help', options: [{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }] },
   team_digest_preview_to: { type: 'text', helpKey: 'platform_config.team_digest_preview_to_help' },
 };
 

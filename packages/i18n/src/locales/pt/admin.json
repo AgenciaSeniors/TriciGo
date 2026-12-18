@@ -4287,6 +4287,14 @@
     "eyebrow_ride": "Operação · viagem",
     "eyebrow_user": "Pessoas · conta",
     "eyebrow_business": "Crescimento · empresa",
-    "eyebrow_pois": "Mapa · lugares"
+    "eyebrow_pois": "Mapa · lugares",
+    "promotions_type_bonus_hint": "Aplicado como um desconto em % na corrida. Não credita saldo na carteira.",
+    "cancellations_page_description": "Pares que cancelam repetidamente depois de se encontrar: pode ser conluio para fugir da comissão.",
+    "cancellations_signals_hint": "Um motivo válido (avaria ou segurança) não penaliza, mas um par que o repete muito ainda pode ser conluio. Decida a seu critério.",
+    "reactivation_push_enabled_help": "true ou false. Liga ou desliga o aviso a motoristas desconectados quando há viagens buscando motorista.",
+    "driver_offline_notice_enabled_help": "true ou false. Envia uma notificação ao motorista quando o tiramos de linha por inatividade, para que saiba que parou de receber viagens e possa reconectar.",
+    "support_alert_enabled_help": "true ou false. Avisa o suporte (push e e-mail) quando uma viagem está procurando motorista há mais tempo que o configurado abaixo. O botão «Pedir ayuda» do passageiro sempre avisa.",
+    "team_digest_enabled_help": "true ou false. Ativa ou desativa o e-mail com os números do dia anterior que as contas do painel (super_admin, admin e marketing) recebem toda manhã às 7:00 (horário de Havana). Ative antes das 8:05: o envio sai às 7:05 ou, se estava desativado nesse horário, às 8:05. Ativado mais tarde, esse dia fica sem resumo e chega um alerta de resumo atrasado; no dia seguinte sai normalmente.",
+    "business_notification_email_help": "Os e-mails que recebem o aviso de «novo motorista pendente de aprovação». Separe vários endereços com vírgulas."
   }
 }

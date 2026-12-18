@@ -4287,6 +4287,14 @@
     "eyebrow_ride": "Operación · viaje",
     "eyebrow_user": "Gente · cuenta",
     "eyebrow_business": "Crecimiento · empresa",
-    "eyebrow_pois": "Mapa · lugares"
+    "eyebrow_pois": "Mapa · lugares",
+    "promotions_type_bonus_hint": "Se aplica como un descuento en % sobre el viaje. No acredita saldo a la billetera.",
+    "cancellations_page_description": "Pares que cancelan una y otra vez después de encontrarse: puede ser colusión para evadir la comisión.",
+    "cancellations_signals_hint": "Un motivo válido (avería o seguridad) no penaliza, pero un par que lo repite mucho igual puede ser colusión. Decide a criterio.",
+    "reactivation_push_enabled_help": "true o false. Prende o apaga el aviso a los conductores desconectados cuando hay viajes buscando conductor.",
+    "driver_offline_notice_enabled_help": "true o false. Envía una notificación al conductor cuando lo sacamos de línea por inactividad, para que sepa que dejó de recibir viajes y pueda volver a conectarse.",
+    "support_alert_enabled_help": "true o false. Avisa al soporte (push y correo) cuando un viaje lleva buscando conductor más del tiempo configurado abajo. El botón «Pedir ayuda» del pasajero avisa siempre.",
+    "team_digest_enabled_help": "true o false. Activa o desactiva el correo con los números del día anterior que reciben cada mañana a las 7:00 (hora de La Habana) las cuentas del panel (super_admin, admin y marketing). Conviene activarlo antes de las 8:05: el envío sale a las 7:05 o, si a esa hora estaba desactivado, a las 8:05. Si se activa más tarde, ese día queda sin resumen y llega un aviso de resumen atrasado; al día siguiente sale normal.",
+    "business_notification_email_help": "Los correos que reciben el aviso de «nuevo conductor pendiente de aprobación». Separa varias direcciones con comas."
   }
 }

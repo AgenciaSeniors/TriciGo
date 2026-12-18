@@ -643,7 +643,7 @@ export default function PromotionsAdminPage() {
               </select>
               {form.type === 'bonus_credit' && (
                 <p className="mt-1 text-[11px] text-ink-muted">
-                  {t('promotions.type_bonus_hint', { defaultValue: 'Se aplica como % de descuento sobre el viaje — NO acredita saldo a la billetera.' })}
+                  {t('panel_texts.promotions_type_bonus_hint')}
                 </p>
               )}
             </Field>

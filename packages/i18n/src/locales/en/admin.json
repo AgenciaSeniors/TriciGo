@@ -4287,6 +4287,14 @@
     "eyebrow_ride": "Operations · ride",
     "eyebrow_user": "People · account",
     "eyebrow_business": "Growth · business",
-    "eyebrow_pois": "Map · places"
+    "eyebrow_pois": "Map · places",
+    "promotions_type_bonus_hint": "Applied as a % discount on the ride. It does not credit wallet balance.",
+    "cancellations_page_description": "Pairs that cancel again and again after meeting: it may be collusion to dodge the commission.",
+    "cancellations_signals_hint": "A valid reason (breakdown or safety) is not penalized, but a pair that repeats it a lot can still be collusion. Use your judgment.",
+    "reactivation_push_enabled_help": "true or false. Turns on or off the alert to offline drivers when rides are searching for a driver.",
+    "driver_offline_notice_enabled_help": "true or false. Sends the driver a notification when we take them offline for inactivity, so they know they stopped receiving rides and can reconnect.",
+    "support_alert_enabled_help": "true or false. Alerts support (push and e-mail) when a ride has been looking for a driver longer than the time set below. The rider's \"Pedir ayuda\" button always alerts.",
+    "team_digest_enabled_help": "true or false. Turns on or off the e-mail with the previous day's numbers that panel accounts (super_admin, admin and marketing) receive every morning at 7:00 (Havana time). Turn it on before 8:05: it goes out at 7:05 or, if it was off then, at 8:05. Turned on later, that day gets no digest and an overdue-digest alert arrives; the next day goes out normally.",
+    "business_notification_email_help": "The e-mail addresses that receive the \"new driver pending approval\" alert. Separate several addresses with commas."
   }
 }

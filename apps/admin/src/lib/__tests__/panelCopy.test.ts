@@ -32,14 +32,23 @@ function leaves(obj: unknown, path: string[] = []): [string, string][] {
   return [];
 }
 
-// admin.json keys TG-155 could not rewrite (other open work edits the file);
-// their screens use a new key instead, or they are listed in the report.
-const JSON_LEFT = new Set([
-  'users.page_description', 'promotions.type_bonus_hint', 'cancellations.page_description', 'cancellations.signals_hint',
-  'platform_config.reactivation_push_enabled_help', 'platform_config.driver_offline_notice_enabled_help',
-  'platform_config.support_alert_enabled_help', 'platform_config.team_digest_enabled_help',
-  'platform_config.business_notification_email_help', 'platform_config.whatsapp_invite_sent',
+// admin.json texts TG-155 did not rewrite (the brief adds keys and never rewrites one: other
+// open work edits the file). Each screen of this task reads a new key instead; what is left here
+// is either outside this task or read by no screen.
+const JSON_LEFT = new Map<string, string>([
+  ['users.page_description', '/users is in open PR #1545 (apps/admin/src/app/users/page.tsx), left to it'],
+  ['promotions.type_bonus_hint', 'no screen reads it: /promotions reads panel_texts.promotions_type_bonus_hint'],
+  ['cancellations.page_description', 'no screen reads it: /cancellations reads panel_texts.cancellations_page_description'],
+  ['cancellations.signals_hint', 'no screen reads it: /cancellations/[id] reads panel_texts.cancellations_signals_hint'],
+  ['platform_config.reactivation_push_enabled_help', 'no screen reads it: /settings/platform-config reads panel_texts.*'],
+  ['platform_config.driver_offline_notice_enabled_help', 'no screen reads it: /settings/platform-config reads panel_texts.*'],
+  ['platform_config.support_alert_enabled_help', 'no screen reads it: /settings/platform-config reads panel_texts.*'],
+  ['platform_config.team_digest_enabled_help', 'no screen reads it: /settings/platform-config reads panel_texts.*'],
+  ['platform_config.business_notification_email_help', 'no screen reads it: /settings/platform-config reads panel_texts.*'],
+  ['platform_config.whatsapp_invite_sent', 'no screen reads it: /settings/platform-config reads panel_texts.whatsapp_invite_sent'],
 ]);
+/** The keys a screen may still show with a dash or a fake plural: only those outside this task. */
+const SHOWN_LEFT = new Set(['users.page_description']);
 
 describe('panel copy', () => {
   it('no source text uses a dash as punctuation or a fake plural', () => {
@@ -49,7 +58,7 @@ describe('panel copy', () => {
       withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
         // A defaultValue that mirrors a JSON_LEFT text stays equal to it.
         const key = line.match(/t\('([\w.]+)'/)?.[1];
-        if (key && JSON_LEFT.has(key)) return;
+        if (key && SHOWN_LEFT.has(key)) return;
         if (DASH.test(line) || FAKE_PLURAL.test(line)) hits.push(`${rel}:${i + 1}`);
       });
     }
@@ -61,5 +70,11 @@ describe('panel copy', () => {
       .filter(([key, text]) => (DASH.test(text) || FAKE_PLURAL.test(text)) && !JSON_LEFT.has(key))
       .map(([key]) => key);
     expect(hits).toEqual([]);
+  });
+
+  it('no screen reads a listed key, except those outside this task', () => {
+    const src = files(SRC).map((f) => readFileSync(f, 'utf8')).join('\n');
+    const read = [...JSON_LEFT.keys()].filter((key) => src.includes(`'${key}'`) && !SHOWN_LEFT.has(key));
+    expect(read).toEqual([]);
   });
 });
