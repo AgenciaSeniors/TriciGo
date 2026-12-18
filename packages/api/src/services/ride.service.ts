@@ -47,6 +47,7 @@ import {
   calculateCargoFare,
   applySurge,
   matchPricingRule,
+  orderPricingRules,
   pricingClock,
   calculateFareRange,
   maskPhone,
@@ -822,7 +823,7 @@ export const rideService = {
 
     if (pricingRules && pricingRules.length > 0) {
       const matchingRule = matchPricingRule(
-        pricingRules as PricingRule[],
+        orderPricingRules(pricingRules as PricingRule[]),
         currentHour,
         currentDay,
       );
@@ -1334,6 +1335,12 @@ export const rideService = {
     if (error) {
       if (guest && (missingGuestColumn(error) || error.message.includes('guest_rides_disabled'))) {
         throw new AppError('Guest ride booking is unavailable', 'GUEST_RIDES_DISABLED', 400);
+      }
+      // TG-247: a city that exists but is not active (00157/00238) raises
+      // P0001 "city_not_active". It is not a point outside Cuba nor a network
+      // error: the screens say it plainly, in the rider's language.
+      if (error.code === 'P0001' && error.message === 'city_not_active') {
+        throw new AppError('city_not_active', 'CITY_NOT_ACTIVE', 400);
       }
       if (error.code === '23505' && error.message.includes('"rides_one_active_per_customer_slot"')) {
         throw new AppError('customer_has_active_ride', 'CUSTOMER_HAS_ACTIVE_RIDE', 409);

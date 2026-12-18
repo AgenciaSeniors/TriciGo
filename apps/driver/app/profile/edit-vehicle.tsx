@@ -11,7 +11,7 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
 import { driverService } from '@tricigo/api';
-import { vehicleChangeNeedsReview } from '@tricigo/utils';
+import { requiredDocumentTypes, vehicleChangeNeedsReview } from '@tricigo/utils';
 import type { DocumentType, Vehicle } from '@tricigo/types';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -20,8 +20,12 @@ import {
   VehicleFields,
   EMPTY_VEHICLE_FIELDS,
   validateVehicleFields,
+  vehicleNumbers,
+  isBicycleFields,
   type VehicleFieldsValue,
 } from '@/components/vehicle/VehicleFields';
+import { vehicleChoices } from '@/components/vehicle/vehicleConfigs';
+import { useBicycleSupported } from '@/hooks/useBicycleSupported';
 import { usePhotoSlots, type PhotoSlot } from '@/components/vehicle/usePhotoSlots';
 import { PhotoSlotRow } from '@/components/vehicle/PhotoSlotRow';
 import { platePayload, plateFormState } from '@/lib/vehiclePlate';
@@ -73,6 +77,10 @@ export default function EditVehicleScreen() {
   // Bound to the vehicle this screen opened: a photo recovered after Android killed the app goes
   // back only to that vehicle's form, never to another one's (00745).
   const { photos, setPhotos, choosePhotoSource, uploadMissing } = usePhotoSlots<PhotoDoc>(RECOVERY_FLOW, INITIAL_PHOTOS, vehicleId);
+  // TG-4: the bicycle only once the server takes it, or when it is already this vehicle; a bicycle
+  // needs only its own photo.
+  const bicycleSupported = useBicycleSupported();
+  const isPhotoNeeded = (photo: PhotoDoc) => requiredDocumentTypes(fields.type).includes(photo.type);
 
   // UI state
   const [loading, setLoading] = useState(true);
@@ -139,9 +147,11 @@ export default function EditVehicleScreen() {
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = (): boolean => {
     const e = validateVehicleFields(fields, t, savedRef.current);
-    // Check all 3 photos
-    if (!photos.every((p) => p.uri)) {
-      e.photos = t('profile.all_photos_required', { defaultValue: 'Debes subir las 3 fotos de verificación' });
+    // The photos this type needs: the three, or only its own for a bicycle (TG-4).
+    if (!photos.filter(isPhotoNeeded).every((p) => p.uri)) {
+      e.photos = isBicycleFields(fields)
+        ? t('profile.bicycle_photo_required')
+        : t('profile.all_photos_required', { defaultValue: 'Debes subir las 3 fotos de verificación' });
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -232,7 +242,7 @@ export default function EditVehicleScreen() {
         'image/jpeg',
         VEHICLE_DOCUMENTS.has(photo.type) ? vId : undefined,
         photo.documentId!,
-      ));
+      ), isPhotoNeeded);
       if (failed) {
         setPhotos((prev) => prev.map((p) =>
           p.documentId === failed.slot.documentId ? { ...p, error: tc('errors.generic') } : p,
@@ -248,9 +258,8 @@ export default function EditVehicleScreen() {
         type: fields.type!,
         make: fields.make.trim(),
         model: fields.model.trim(),
-        year: parseInt(fields.year, 10),
+        ...vehicleNumbers(fields),
         color: fields.color.trim(),
-        capacity: parseInt(fields.capacity, 10),
         ...plate,
       });
       // The next accept announces the vehicle as it is now; one that went back
@@ -296,6 +305,8 @@ export default function EditVehicleScreen() {
               value={fields}
               onChange={(patch) => setFields((prev) => ({ ...prev, ...patch }))}
               errors={errors}
+              choices={vehicleChoices(bicycleSupported, savedRef.current?.type)}
+              typeLocked={saving}
             />
 
             {/* ── Verification Photos ── */}
@@ -310,7 +321,7 @@ export default function EditVehicleScreen() {
                 {t('profile.verification_photos_desc', { defaultValue: 'Sube las fotos requeridas para verificar el cambio' })}
               </Text>
 
-              {photos.map((photo, index) => (
+              {photos.map((photo, index) => isPhotoNeeded(photo) && (
                 <PhotoSlotRow
                   key={photo.type}
                   label={photoLabel(photo)}
