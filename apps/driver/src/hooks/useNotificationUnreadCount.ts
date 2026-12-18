@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { AppNotification } from '@tricigo/types';
 import { notificationService } from '@tricigo/api';
 import { getDriverUnreadSnapshot } from '@/services/unreadSnapshot';
+import { useAuthStore } from '@/stores/auth.store';
 import { alreadyCounted, startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
 
 /** Waits before asking the count again after a failed one; after the last, the next notice or visit asks. */
@@ -19,9 +20,15 @@ const RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000, 30_000];
 export function useNotificationUnreadCount(userId: string | undefined, enabled: boolean): void {
   const setUnreadCount = useNotificationStore((s) => s.setUnreadCount);
   const incrementUnread = useNotificationStore((s) => s.incrementUnread);
+  // The bell follows the session: while another account's row still loads, the user left in the
+  // auth store is the previous account and binds nothing (TG-164, B2). A new generation of the
+  // same account (A → B pending → A) subscribes again and asks the count again.
+  const sessionUserId = useAuthStore((s) => s.sessionUserId);
+  const sessionGeneration = useAuthStore((s) => s.sessionGeneration);
+  const ownsSession = sessionUserId === undefined || sessionUserId === userId;
 
   useEffect(() => {
-    if (!userId || !enabled) return;
+    if (!userId || !enabled || !ownsSession) return;
     // Another account's history never decides this one's bell; the same account keeps it.
     useNotificationStore.getState().bindOwner(userId);
     let cancelled = false;
@@ -85,5 +92,5 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
       if (retryTimer) clearTimeout(retryTimer);
       subscription?.unsubscribe();
     };
-  }, [userId, enabled, setUnreadCount, incrementUnread]);
+  }, [userId, enabled, ownsSession, sessionGeneration, setUnreadCount, incrementUnread]);
 }

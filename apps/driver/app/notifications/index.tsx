@@ -85,6 +85,9 @@ export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const user = useAuthStore((s) => s.user);
+  // A new session generation (another account, or the same one back: A → B pending → A) empties
+  // the inbox; it reloads without leaving the screen (TG-164, B2).
+  const sessionGeneration = useAuthStore((s) => s.sessionGeneration);
   const {
     notifications, unreadCount, isLoading, setNotifications, appendNotifications,
     markRead, markAllRead, setLoading, setUnreadCount, decrementUnread,
@@ -96,6 +99,9 @@ export default function NotificationsScreen() {
 
   const fetchNotifications = useCallback(async (reset = false) => {
     if (!user?.id) return;
+    // The session is another account's whose row still loads: nothing of this user is asked.
+    const { sessionUserId } = useAuthStore.getState();
+    if (sessionUserId !== undefined && sessionUserId !== user.id) return;
     // Every result below is tied to this account's session: the store drops it after a switch.
     const inbox = startInboxRequest(user.id);
     setLoading(true, inbox);
@@ -122,7 +128,7 @@ export default function NotificationsScreen() {
 
   useEffect(() => {
     fetchNotifications(true);
-  }, [user?.id, filter]);
+  }, [user?.id, filter, sessionGeneration]);
 
   // Stale-on-mount: reload the inbox on focus / app foreground (loop-safe — the
   // hook holds the unstable fetchNotifications in a ref).
