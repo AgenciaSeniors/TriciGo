@@ -2296,9 +2296,13 @@ export const rideService = {
       // Service type filter. A delivery is stored with the chosen vehicle's slug
       // and ride_mode 'cargo' (see isCargoRide in @tricigo/utils), so
       // "Mensajería" filters by ride_mode (plus any legacy row stored as
-      // 'mensajeria'), and a vehicle filter leaves deliveries out.
+      // 'mensajeria'), and a vehicle filter leaves deliveries out. The
+      // bicycle only carries deliveries (bicicleta_envio, ride_mode cargo;
+      // 00780 refuses a passenger ride with it), so its filter keeps them (TG-286).
       if (params.serviceType === 'mensajeria') {
         query = query.or('ride_mode.eq.cargo,service_type.eq.mensajeria');
+      } else if (params.serviceType === 'bicicleta_envio') {
+        query = query.eq('service_type', 'bicicleta_envio');
       } else if (params.serviceType) {
         query = query.eq('service_type', params.serviceType).eq('ride_mode', 'passenger');
       }
