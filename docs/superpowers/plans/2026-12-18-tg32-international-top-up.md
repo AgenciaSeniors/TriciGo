@@ -8,7 +8,7 @@
    the missing note and missing Spanish article errors. Check the three
    localized articles independently against the inventory and page labels.
 3. Add the actual rider articles to `docs/help/pasajero/saldo`. Stage the
-   [technical note](2026-12-18-tg32-international-top-up-note.md) here until
+   technical note (`2026-12-18-tg32-international-top-up-note.md`) here until
    the registry exists on master. The registry rejects a complete feature
    that is still listed in `docs/features/pending.json`. Check both the
    article-only state and the completed inventory in disposable copies.
@@ -34,6 +34,4 @@ node scripts/check-docs.mjs
 node --test --test-concurrency=1 scripts/check-docs.test.mjs
 ```
 
-Before moving the note, update the relative note link above to
-`../../features/international-top-up.md`. No CMS publication, feature flag
-change or payment operation is part of this documentation work.
+No CMS publication, feature flag change or payment operation is part of this work.
