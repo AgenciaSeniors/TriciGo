@@ -7,9 +7,15 @@
 // native form exactly.
 
 import { useState } from 'react';
-import { corporateService } from '@tricigo/api';
+import { CORPORATE_REQUEST_SESSION_CHANGED, corporateService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { getErrorMessage, isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
+import {
+  CORPORATE_REQUEST_COMMENT_MAX,
+  corporateRequestCommentTooLong,
+  getErrorMessage,
+  isValidCubanPhone,
+  normalizeCubanPhone,
+} from '@tricigo/utils';
 
 // Labels are keys of the web namespace, translated where the chips render.
 const SECTORS = [
@@ -81,6 +87,9 @@ interface Props {
 
 export default function CorporateRequestForm({ userId, onSubmitted, initialError }: Props) {
   const { t } = useTranslation('web');
+  // The draft belongs to the account that opened the form. The service
+  // refuses to send it if the session is now another account or none.
+  const [draftOwner] = useState(userId);
   const [name, setName] = useState('');
   const [taxId, setTaxId] = useState('');
   const [sector, setSector] = useState('');
@@ -99,7 +108,10 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
 
   // A Cuban mobile, as the login and the fleet request ask for; sent in E.164.
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
-  const canSubmit = !!name.trim() && !!contactPhone.trim() && !phoneInvalid && !!sector && !!size && !submitting;
+  // The server caps the whole request (00791); this limit always fits in it.
+  const commentTooLong = corporateRequestCommentTooLong(comments);
+  const canSubmit =
+    !!name.trim() && !!contactPhone.trim() && !phoneInvalid && !commentTooLong && !!sector && !!size && !submitting;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -111,7 +123,7 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
         contact_phone: normalizeCubanPhone(contactPhone.trim()),
         contact_email: contactEmail.trim() || undefined,
         tax_id: taxId.trim() || undefined,
-        created_by: userId,
+        created_by: draftOwner,
         sector,
         employees_count_range: size,
         estimated_rides_per_month: estimatedRides ? parseInt(estimatedRides, 10) : undefined,
@@ -123,7 +135,11 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
       });
       onSubmitted();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(
+        (err as { code?: string } | null)?.code === CORPORATE_REQUEST_SESSION_CHANGED
+          ? t('corporate_request.session_changed')
+          : getErrorMessage(err),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -255,7 +271,13 @@ export default function CorporateRequestForm({ userId, onSubmitted, initialError
           onChange={(e) => setComments(e.target.value)}
           placeholder={t('corporate_form.comments_placeholder', { defaultValue: 'Cualquier detalle adicional…' })}
           rows={4}
+          aria-invalid={commentTooLong || undefined}
         />
+        {commentTooLong && (
+          <p style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: '#c53030' }}>
+            {t('corporate_request.comment_too_long', { max: CORPORATE_REQUEST_COMMENT_MAX })}
+          </p>
+        )}
       </div>
 
       <button

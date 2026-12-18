@@ -94,6 +94,15 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | abierto |
 | TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | abierto |
 
+## Before round A · Company registration · TG-14 item 9 (2026-12-18)
+
+- **Jira** [TG-234](https://edua56621636.atlassian.net/browse/TG-234), related to TG-14. Open, medium severity.
+- **Environment** Web 0.0.1 on `cc2c5d23`, Linux, 16:09 UTC. Vitest and jsdom with synthetic HTTP responses. Device verification is pending.
+- **Steps** In `/empresas/registro` or `/profile/corporate`, return success for registration, fail the details update, then press Submit again.
+- **Observed** Both forms send another registration with the same payload. The two controls without a failure send one request each. No live account was created.
+- **Expected** Retrying after a confirmed registration must not create a second account.
+- **Retest** Follow the [failure sequence and controls](../superpowers/plans/2026-12-18-tg234-company-registration-retry.md). Compare the number of committed accounts after the correction.
+
 ## Before round A · Rider rating · TG-13 item 7 (2026-12-18)
 
 - **Gravedad:** media. **Jira:** [TG-177](https://edua56621636.atlassian.net/browse/TG-177).
@@ -1049,6 +1058,15 @@ The screen uses synthetic data. Correction and device checks are pending.
 - **Automated reproduction only** (09:24 UTC, driver 1.8.1, base `97b084b7`). With notifications allowed, toggle off, on and off. Hold the first response until the other two succeed, then return 503. The switch and the device preference turn on. Reversing the starting state also reproduces the error.
 - **Repeat locally** with the [six controls and two separate probes](../superpowers/plans/2026-12-18-tg12-notification-order.md#tg-188-reproduction). The rider implementation has its own issue, TG-181.
 - **Still to verify** on Android and iOS with a QA account. Record the switch before and after the delayed error, then reopen settings and check what persisted. No push notification was sent or observed.
+
+## Before round A · Driver reviews · TG-12, item 13 (2026-12-18)
+
+Driver profile → Mis reseñas, `f2cdfe01` at 13:49 UTC. Two jsdom runs with synthetic HTTP produced the same five failures and four passing controls. [Steps and probes](../superpowers/plans/2026-12-18-tg12-driver-review-refresh.md) · [Recorded output](../superpowers/plans/2026-12-18-tg12-driver-review-refresh.png). Device verification pending.
+
+| Issue | Severity | Reproduction | Expected | Status |
+| --- | --- | --- | --- | --- |
+| [TG-217](https://edua56621636.atlassian.net/browse/TG-217) | Medium | Hold the first focus read until two newer comments appear. A late list, failure or summary replaces the current comments, screen or count. | Keep the latest successful result and ignore obsolete responses. | Fixed in #1604; retry feedback and summary order in the follow-up PR |
+| [TG-218](https://edua56621636.atlassian.net/browse/TG-218) | Medium | After a 503, return with a working connection. The error persists. In a separate run, Retry restores two comments with a total of one. | Clear the old error and reload both list and total. | Fixed in #1604 |
 
 ## Before round A · Driver referrals · TG-12, item 13 (2026-12-18)
 

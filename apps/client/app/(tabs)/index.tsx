@@ -107,6 +107,7 @@ import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useRevealOnOpen } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
@@ -1241,6 +1242,8 @@ function WebHomeScreen() {
         void motoDeportivaService.getStatus().then((st) => useMotoDeportivaStore.getState().setStatus(st));
       } else if ((err as { code?: string } | null)?.code === 'DELIVERY_DETAILS_INVALID') {
         setError(deliveryDetailsErrorText(err, (key, options) => t(key, options)));
+      } else if ((err as { code?: string } | null)?.code === 'CITY_NOT_ACTIVE') {
+        setError(t('common:errors.city_not_active', { defaultValue: 'Todavía no hay viajes en esta ciudad.' }));
       } else if (isNetworkError(err)) setError(getErrorMessage(err));
       else if (msg.includes('Not authenticated')) setError(t('home.web_sign_in_required', { defaultValue: 'Debes iniciar sesión.' }));
       else if (msg.includes('outside the service area')) {
@@ -3682,8 +3685,8 @@ const SERVICE_META: Record<string, { defaultLabel: string; defaultDesc: string; 
   triciclo_basico: { defaultLabel: 'Triciclo', defaultDesc: 'Hasta 3 personas', maxPax: 3, slug: 'triciclo_basico' },
   auto_standard: { defaultLabel: 'Auto', defaultDesc: 'Cómodo', maxPax: 4, slug: 'auto_standard' },
   auto_confort: { defaultLabel: 'Confort', defaultDesc: 'Premium', maxPax: 4, slug: 'auto_confort' },
-  mensajeria: { defaultLabel: 'Envío', defaultDesc: 'Delivery', maxPax: 0, slug: 'mensajeria' },
-  bicicleta_envio: { defaultLabel: 'Bicicleta', defaultDesc: 'Delivery', maxPax: 0, slug: 'bicicleta_envio' },
+  mensajeria: { defaultLabel: 'Mensajería', defaultDesc: 'Paquetes', maxPax: 0, slug: 'mensajeria' },
+  bicicleta_envio: { defaultLabel: 'Bicicleta', defaultDesc: 'Paquetes', maxPax: 0, slug: 'bicicleta_envio' },
 };
 
 // Vehicle selection icons (used in service cards)
@@ -3703,6 +3706,9 @@ const VEHICLE_ICONS: Record<string, any> = {
 };
 
 // ── Selecting View ─────────────────────────────────────────
+
+/** The fade over the end of the booking sheet's list: its last line clears it, scrolled to the end. */
+const SHEET_LIST_FADE = 20;
 
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
@@ -4188,6 +4194,7 @@ function SelectingView({ openPicker }: {
   const [suggestionDismissed, setSuggestionDismissed] = useState(false);
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
+  const { listRef: sheetListRef, sectionRef: promoFieldRef } = useRevealOnOpen(promoExpanded, SHEET_LIST_FADE);
   // null until read: an unread balance never claims the wallet falls short (TG-81).
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   // Read again on focus: the rider can leave to recharge and come back (TG-81).
@@ -4857,7 +4864,7 @@ function SelectingView({ openPicker }: {
         >
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 20 }}>
+          <ScrollView ref={sheetListRef} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View
@@ -5304,7 +5311,8 @@ function SelectingView({ openPicker }: {
               <Ionicons name={promoExpanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.neutral[400]} />
             </Pressable>
             {promoExpanded && (
-              <>
+              // TG-84: the list scrolls to it when it opens; it stayed half behind the fade and the footer.
+              <View ref={promoFieldRef} collapsable={false}>
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
                   <View style={{ flex: 1, backgroundColor: colors.neutral[100], borderRadius: 10, paddingHorizontal: 12, justifyContent: 'center', minHeight: 44 }}>
                     <TextInput
@@ -5327,7 +5335,7 @@ function SelectingView({ openPicker }: {
                     })}
                   </Text>
                 )}
-              </>
+              </View>
             )}
             {/* TG-106: an applied code is a line of the price above, not a second box here. */}
             {/* QA R5-08: an invalid code used to leave no message here. */}
@@ -5393,7 +5401,7 @@ function SelectingView({ openPicker }: {
           <View pointerEvents="none" style={{ height: 0 }}>
             <LinearGradient
               colors={[`${tokens.bg.elev1}00`, tokens.bg.elev1]}
-              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 20 }}
+              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SHEET_LIST_FADE }}
             />
           </View>
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
