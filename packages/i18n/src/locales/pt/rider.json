@@ -4,8 +4,8 @@
     "guest": "Para outra pessoa",
     "name": "Nome de quem vai viajar",
     "phone": "Telefone de quem vai viajar",
-    "invalid_name": "Digite um nome v?lido de at? 60 caracteres.",
-    "invalid_phone": "Digite um celular cubano ou um n?mero com o c?digo do pa?s.",
+    "invalid_name": "Digite um nome válido de até 60 caracteres.",
+    "invalid_phone": "Digite um celular cubano ou um número com o código do país.",
     "unavailable": "No momento você não pode pedir uma viagem para outra pessoa.",
     "payer": "Você paga esta viagem.",
     "own_ride": "Viagem para mim",
@@ -13,8 +13,8 @@
     "book_another": "Pedir outra viagem",
     "resume": "Continuar a reserva",
     "rate": "Avaliar a viagem",
-    "confirm_arrival": "Confirme com quem viaja que o motorista j? chegou.",
-    "slot_busy": "Voc? j? tem uma viagem ativa desse tipo.",
+    "confirm_arrival": "Confirme com quem viaja que o motorista já chegou.",
+    "slot_busy": "Você já tem uma viagem ativa desse tipo.",
     "sos_body": "Você vai ligar para a emergência e enviar um relato sobre esta viagem. Confirma?",
     "sos_started": "SOS ativado.",
     "arrival_yes": "Sim, chegou",
@@ -925,7 +925,9 @@
     "all_caught_up_desc": "Você não tem notificações não lidas.",
     "all_caught_up_title": "Tudo em dia",
     "mark_all_read_toast": "Todas marcadas como lidas",
-    "show_all": "Ver todas"
+    "show_all": "Ver todas",
+    "load_error_title": "Não foi possível carregar suas notificações",
+    "load_error_desc": "Verifique sua conexão e tente novamente."
   },
 
   "locations": {
@@ -941,6 +943,7 @@
     "mensajeria": "Pacotes"
   },
   "service_type": {
+    "bicicleta_envio": "Bicicleta",
     "moto_deportiva": "Moto Esportiva",
     "triciclo_basico": "Triciclo",
     "triciclo_premium": "Triciclo Premium",
@@ -1163,7 +1166,7 @@
     "status_rejected": "Rejeitada",
     "budget_remaining_amount": "Orçamento restante: {{amount}}",
     "per_ride_cap_amount": "Máximo por viagem: {{amount}}",
-    "service_triciclo_basico": "Triciclo Básico",
+    "service_triciclo_basico": "Triciclo",
     "request_pending_title": "Solicitação em análise",
     "request_received_body": "Recebemos sua solicitação para {{name}}. Nossa equipe está analisando e entraremos em contato em 1–2 dias úteis.",
     "request_contact_label": "Contato registrado",
@@ -1173,7 +1176,7 @@
     "form_intro": "Preencha os dados da sua empresa para solicitar uma conta corporativa. Entraremos em contato em 1–2 dias úteis.",
     "form_name_label": "Nome comercial *",
     "form_name_placeholder": "Ex.: Hotel Palmares S.A.",
-    "form_tax_id_label": "ID fiscal",
+    "form_tax_id_label": "NIT (identificação fiscal)",
     "form_optional": "Opcional",
     "form_sector_label": "Setor *",
     "form_size_label": "Tamanho (funcionários) *",
@@ -1196,12 +1199,15 @@
     "form_requires_invoice": "Preciso de fatura mensal",
     "form_comments_section": "Comentários",
     "form_comments_placeholder": "Qualquer detalhe adicional…",
+    "form_comment_too_long": "O comentário pode ter até {{max}} caracteres.",
+    "form_session_changed": "Sua sessão mudou enquanto você preenchia a solicitação. Nada foi enviado. Abra esta tela de novo para começar de novo com sua conta atual.",
     "form_submitting": "Enviando…",
     "form_submit": "Enviar solicitação"
   },
 
   "lost_found": {
     "title": "Objetos perdidos",
+    "read_failed": "Não foi possível verificar se você já relatou um objeto perdido nesta viagem.",
     "report_item": "Reportar objeto perdido",
     "description_label": "Descrição do objeto",
     "description_placeholder": "Descreva o objeto que você perdeu...",

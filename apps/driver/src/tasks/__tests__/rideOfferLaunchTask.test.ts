@@ -26,15 +26,18 @@ vi.mock('@/services/locationBackgroundTask', () => ({ readBgTaskDriverId: async 
 const loc = vi.hoisted(() => ({
   granted: false,
   last: null as null | { coords: { latitude: number; longitude: number } },
+  getCurrentPositionAsync: vi.fn(async () => null),
 }));
 vi.mock('expo-location', () => ({
   getBackgroundPermissionsAsync: async () => ({ granted: loc.granted }),
   getLastKnownPositionAsync: async () => loc.last,
-  getCurrentPositionAsync: async () => null,
+  getCurrentPositionAsync: loc.getCurrentPositionAsync,
   Accuracy: { Balanced: 3 },
 }));
 
 import { extractNotificationType, extractRideId } from '../rideOfferLaunchTask';
+import { acquirePosition } from '@/services/currentPosition';
+import { __resetSettingsDialogForTests } from '@/services/locationSettingsDialog';
 
 const payload = { type: 'ride_offer_launch', ride_id: 'ride-9', offer_id: 'o1' };
 
@@ -108,6 +111,22 @@ describe('the keepalive nudge (00694)', () => {
     loc.last = { coords: { latitude: 23.1352, longitude: -82.3597 } };
     await runTask({ data: nudge, error: null });
     expect(answerKeepalive).toHaveBeenCalledWith('dp-1', { latitude: 23.1352, longitude: -82.3597 });
+  });
+
+  it('leaves the dialog turn for the first foreground call when the task runs first (TG-161)', async () => {
+    __resetSettingsDialogForTests();
+    loc.getCurrentPositionAsync.mockClear();
+    loc.granted = true;
+
+    await runTask({ data: nudge, error: null });
+    await acquirePosition({ attempts: 1 });
+    await acquirePosition({ attempts: 1 });
+
+    expect(loc.getCurrentPositionAsync.mock.calls).toEqual([
+      [{ accuracy: 3, mayShowUserSettingsDialog: false }],
+      [{ accuracy: 3, mayShowUserSettingsDialog: true }],
+      [{ accuracy: 3, mayShowUserSettingsDialog: false }],
+    ]);
   });
 
   it('does nothing when no driver is on shift on this device', async () => {

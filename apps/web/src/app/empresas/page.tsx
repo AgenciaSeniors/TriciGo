@@ -13,6 +13,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
 import { corporateServiceJsonLd } from '@/lib/siteJsonLd';
+import { Section } from '@/components/ui/Section';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
@@ -30,38 +31,6 @@ export const metadata: Metadata = {
   }),
 };
 
-function Section({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section style={{ marginBottom: '2.5rem' }}>
-      <h2
-        style={{
-          fontSize: '1.35rem',
-          fontWeight: 700,
-          marginBottom: '0.75rem',
-          color: 'var(--text-primary)',
-        }}
-      >
-        {title}
-      </h2>
-      <div
-        style={{
-          color: 'var(--text-secondary)',
-          lineHeight: 1.7,
-          fontSize: '0.95rem',
-        }}
-      >
-        {children}
-      </div>
-    </section>
-  );
-}
-
 function FeatureCard({
   emoji,
   title,
@@ -77,7 +46,8 @@ function FeatureCard({
         background: 'var(--bg-card)',
         border: '1px solid var(--border-light)',
         borderRadius: '0.75rem',
-        padding: '1.25rem',
+        paddingBlock: '1.25rem',
+        paddingInline: 'min(1.25rem, 5vw)',
       }}
     >
       <div style={{ fontSize: '1.6rem', marginBottom: '0.5rem' }}>{emoji}</div>
@@ -107,12 +77,12 @@ function FeatureCard({
 
 export default function EmpresasPage() {
   return (
-    <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={corporateServiceJsonLd} />
       {/* Hero */}
       <h1
         style={{
-          fontSize: '2.25rem',
+          fontSize: 'clamp(1.25rem, 0.5rem + 9vw, 2.25rem)',
           fontWeight: 800,
           marginBottom: '0.75rem',
           color: 'var(--text-primary)',
@@ -139,7 +109,8 @@ export default function EmpresasPage() {
         href="/empresas/registro"
         style={{
           display: 'inline-block',
-          padding: '0.85rem 1.75rem',
+          paddingBlock: '0.85rem',
+          paddingInline: 'min(1.75rem, 5vw)',
           background: 'var(--primary)',
           color: 'var(--on-primary)',
           borderRadius: '0.75rem',
@@ -153,11 +124,11 @@ export default function EmpresasPage() {
       </Link>
 
       {/* Features grid */}
-      <Section title="Por qué TriciGo Empresas">
+      <Section size="large" title="Por qué TriciGo Empresas">
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13.75rem), 1fr))',
             gap: '0.85rem',
             marginTop: '1rem',
           }}
@@ -195,7 +166,7 @@ export default function EmpresasPage() {
         </div>
       </Section>
 
-      <Section title="Para qué tipo de empresa">
+      <Section size="large" title="Para qué tipo de empresa">
         <p>
           TriciGo Empresas funciona para hoteles que mueven personal, agencias
           de turismo que llevan clientes a excursiones, restaurantes y bares
@@ -205,7 +176,7 @@ export default function EmpresasPage() {
         </p>
       </Section>
 
-      <Section title="Cómo funciona">
+      <Section size="large" title="Cómo funciona">
         <ol style={{ paddingLeft: '1.25rem', margin: 0 }}>
           <li style={{ marginBottom: '0.5rem' }}>
             <strong>Solicitas tu cuenta</strong> llenando el{' '}
@@ -237,7 +208,7 @@ export default function EmpresasPage() {
         </ol>
       </Section>
 
-      <Section title="Preguntas frecuentes">
+      <Section size="large" title="Preguntas frecuentes">
         <h3
           style={{
             fontSize: '0.95rem',
@@ -312,7 +283,8 @@ export default function EmpresasPage() {
       <div
         style={{
           marginTop: '3rem',
-          padding: '2rem',
+          paddingBlock: '2rem',
+          paddingInline: 'min(2rem, 5vw)',
           background: 'var(--bg-card)',
           borderRadius: '1rem',
           border: '1px solid var(--border-light)',
@@ -342,7 +314,8 @@ export default function EmpresasPage() {
           href="/empresas/registro"
           style={{
             display: 'inline-block',
-            padding: '0.85rem 1.75rem',
+            paddingBlock: '0.85rem',
+            paddingInline: 'min(1.75rem, 5vw)',
             background: 'var(--primary)',
             color: 'var(--on-primary)',
             borderRadius: '0.75rem',

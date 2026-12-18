@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { View, FlatList, Pressable, RefreshControl } from 'react-native';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -12,8 +12,8 @@ import { blogService } from '@tricigo/api';
 import type { BlogPost } from '@tricigo/api';
 import i18next from 'i18next';
 import { colors } from '@tricigo/theme';
-import { logger, formatTimestamp } from '@tricigo/utils';
-import { Ionicons } from '@expo/vector-icons';
+import { appendNewById, logger, formatTimestamp } from '@tricigo/utils';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { EmptyState } from '@tricigo/ui/EmptyState';
 import { SkeletonListItem } from '@tricigo/ui/Skeleton';
 import { ScrollView } from 'react-native';
@@ -28,42 +28,60 @@ export default function BlogScreen() {
   const [posts, setPosts] = useState<BlogPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
+  const [nextPage, setNextPage] = useState<number | null>(null);
+  const [failedPage, setFailedPage] = useState<number | null>(null);
   const [selectedPost, setSelectedPost] = useState<BlogPost | null>(null);
+  const activeRead = useRef<{ page: number } | null>(null);
 
-  const fetchPosts = useCallback(async (pageNum: number, reset = false) => {
+  // Refresh from the top without trimming a list the rider already paged through.
+  const loadedPages = Math.max(1, Math.ceil(posts.length / PAGE_SIZE));
+  const fetchPosts = useCallback(async (page: number) => {
+    // A refresh supersedes a pending append. Repeated end events share one read.
+    if (activeRead.current && (page !== 0 || activeRead.current.page === 0)) return;
+    const request = { page };
+    activeRead.current = request;
+    setLoading(true);
+    setFailedPage(null);
     try {
-      const data = await blogService.getPublishedPosts(pageNum, PAGE_SIZE);
-      if (reset) {
-        setPosts(data);
-      } else {
-        setPosts((prev) => [...prev, ...data]);
-      }
-      setHasMore(data.length === PAGE_SIZE);
-      setPage(pageNum);
+      const limit = page === 0 ? loadedPages * PAGE_SIZE : PAGE_SIZE;
+      const data = await blogService.getPublishedPosts(page, limit);
+      if (activeRead.current !== request) return;
+      setPosts(prev => page === 0 ? data : appendNewById(prev, data));
+      setNextPage(data.length === limit ? page + limit / PAGE_SIZE : null);
     } catch (err) {
-      // logger.warn expects a LogContext object, not a raw unknown.
+      if (activeRead.current !== request) return;
       logger.warn('[Blog] Failed to load:', { error: String(err) });
+      setFailedPage(page);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (activeRead.current === request) {
+        activeRead.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, []);
+  }, [loadedPages]);
 
-  useEffect(() => {
-    fetchPosts(0, true);
-  }, [fetchPosts]);
+  useEffect(() => () => { activeRead.current = null; }, []);
+  const reload = useCallback(() => { void fetchPosts(0); }, [fetchPosts]);
+  useRefreshOnFocus(reload);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchPosts(0, true);
-  }, [fetchPosts]);
+    reload();
+  }, [reload]);
 
   const onEndReached = useCallback(() => {
-    if (!hasMore || loading) return;
-    fetchPosts(page + 1);
-  }, [hasMore, loading, page, fetchPosts]);
+    if (nextPage !== null && failedPage === null && !loading) void fetchPosts(nextPage);
+  }, [nextPage, failedPage, loading, fetchPosts]);
+
+  const readError = failedPage !== null ? (
+    <EmptyState
+      compact
+      icon="cloud-offline-outline"
+      title={t('load_error')}
+      action={{ label: t('retry'), onPress: () => { void fetchPosts(failedPage); } }}
+    />
+  ) : null;
 
   const getTitle = (post: BlogPost) => lang === 'en' ? post.title_en : post.title_es;
   const getExcerpt = (post: BlogPost) => lang === 'en' ? post.excerpt_en : post.excerpt_es;
@@ -105,6 +123,8 @@ export default function BlogScreen() {
           }
           onEndReached={onEndReached}
           onEndReachedThreshold={0.3}
+          ListHeaderComponent={failedPage === 0 ? readError : null}
+          ListFooterComponent={failedPage !== 0 ? readError : null}
           ListEmptyComponent={
             loading ? (
               <View>
@@ -112,13 +132,13 @@ export default function BlogScreen() {
                 <SkeletonListItem />
                 <SkeletonListItem />
               </View>
-            ) : (
+            ) : failedPage === null ? (
               <EmptyState
                 icon="newspaper-outline"
                 title={t('profile.no_blog_posts', { defaultValue: 'No hay publicaciones aún' })}
                 description={t('profile.no_blog_posts_desc', { defaultValue: 'Las publicaciones del blog aparecerán aquí.' })}
               />
-            )
+            ) : null
           }
         />
       </View>

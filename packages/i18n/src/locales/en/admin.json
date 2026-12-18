@@ -366,6 +366,11 @@
     "no_pending_drivers": "No pending verifications"
   },
   "drivers": {
+    "type_bicicleta": "Bicycle",
+    "cargo_only": "Deliveries only",
+    "cargo_only_total": "{{total}} on deliveries only",
+    "filter_work_aria": "Type of work",
+    "filter_any_work": "Rides and deliveries",
     "suspend_effect_offline": "They go offline and get no new rides.",
     "suspend_effect_ride": "If they have a ride in progress, it goes on: it is not canceled.",
     "suspend_effect_wallet": "Their wallet does not change.",
@@ -389,6 +394,7 @@
     "suspension_reason": "Suspension reason",
     "all": "All",
     "under_review": "Under review",
+    "load_error": "Could not load drivers.",
     "no_drivers": "No drivers registered yet",
     "driver_detail": "Driver detail",
     "personal_info": "Personal info",
@@ -566,6 +572,7 @@
     "approve_missing_docs": "Missing documents: {{done}} of {{total}} verified"
   },
   "rides": {
+    "type_bicicleta": "Bicycle",
     "sort_estimated_fare": "Sort by estimated fare",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversation",
@@ -583,6 +590,8 @@
     "col_status": "Status",
     "col_fare": "Fare",
     "col_distance": "Distance",
+    "distance_warning": "Check distance",
+    "distance_reason": "Average speed exceeds 180 km/h.",
     "col_payment": "Payment",
     "col_date": "Date",
     "filter_all": "All",
@@ -656,7 +665,8 @@
     "filter_by_city_aria": "Filter by city",
     "all_cities": "All cities",
     "export_csv": "Export CSV",
-    "search_address_placeholder": "Search by address or ride code…",
+    "search_address_placeholder": "Search by address, code, name or phone",
+    "search_limited": "For now, you can only search by address or ride code.",
     "csv_col_origin": "Origin",
     "csv_col_destination": "Destination",
     "csv_col_status": "Status",
@@ -775,7 +785,7 @@
     "filter_all": "All",
     "filter_customer": "Riders",
     "filter_driver": "Drivers",
-    "filter_admin": "Admins",
+    "filter_team": "Team",
     "no_users": "No users",
     "user_not_found": "User not found",
     "personal_info": "Personal info",
@@ -817,7 +827,7 @@
     "col_type": "Type",
     "col_note": "Note",
     "page_eyebrow": "People · users",
-    "page_description": "All people registered in TriciGo — riders, drivers and team.",
+    "page_description": "See riders, drivers and the TriciGo team.",
     "load_error": "Could not load users.",
     "export_csv": "Export CSV",
     "csv_marketing": "Accepts news",
@@ -826,7 +836,7 @@
     "role_driver": "Driver",
     "role_admin": "Administrator",
     "role_super_admin": "Super administrator",
-    "search_placeholder": "Search by name, phone or email…",
+    "search_placeholder": "Search by name, phone or email",
     "col_email": "Email",
     "col_active": "Active",
     "status_active": "Active",
@@ -972,6 +982,7 @@
     "priority_high": "High",
     "priority_urgent": "Urgent",
     "load_error": "Could not load tickets.",
+    "messages_loading": "Loading messages…",
     "messages_error": "Could not load messages.",
     "toast_sent": "Reply sent",
     "send_error": "Could not send the reply.",
@@ -1301,7 +1312,7 @@
     "health_db": "Database",
     "health_ok": "Operative",
     "csv_type": "Service type",
-    "cohort_hint": "Requests by creation date, including test accounts. Final fares of completed requests in CUP.",
+    "cohort_hint": "Requests by creation date. Final fares of completed requests in CUP.",
     "limited": "Results exceed the {{cap}} ride limit. Choose a shorter period to see complete data.",
     "snapshots": "Current state",
     "snapshot_hint": "These figures do not depend on the selected period.",
@@ -1339,7 +1350,7 @@
     "total_suffix": "total",
     "empty_title": "No data",
     "empty_body": "No requests or recorded acceptances in the selected period.",
-    "cohort_description": "Requests by creation date and recorded acceptances by acceptance date. Includes test accounts.",
+    "cohort_description": "Requests by creation date and recorded acceptances by acceptance date.",
     "recorded_acceptances": "Recorded acceptances",
     "completed_accepted": "Completed among accepted rides",
     "of_requests": "of created requests",
@@ -1471,11 +1482,12 @@
     "no_service_types": "No service types"
   },
   "pricing": {
+    "follows_moto": "Follows the moto price",
     "rate_unavailable": "We couldn't confirm the exchange rate. Your changes weren't saved. Try again.",
     "usd_anchor_note": "Prices are anchored in USD. You edit today's CUP value and its USD equivalent is stored; the CUP auto-recalculates with the ElToque rate so inflation doesn't erode our revenue.",
     "title": "Pricing rules",
     "filter_all": "All",
-    "filter_triciclo": "Triciclo Basic",
+    "filter_triciclo": "Tricycle",
     "filter_moto": "Moto",
     "filter_auto": "Auto",
     "filter_confort": "Comfort",
@@ -1843,6 +1855,10 @@
     "type_review_abuse": "Reported review"
   },
   "platform_config": {
+    "bicicleta_public": "Bicycle deliveries for everyone",
+    "bicicleta_public_help": "With true, anyone can order a bicycle delivery. With false, only test accounts.",
+    "bicicleta_discount_pct": "Bicycle discount (%)",
+    "bicicleta_discount_pct_help": "How much cheaper the bicycle is than the moto. From 0 to 90, up to 4 decimals; any other value counts as 20. Its fares are recalculated when the moto fares or the exchange rate change.",
     "database_only": "Edit this value in the database",
     "replace_secret": "Replace",
     "netopia_close_enabled": "Close a declined payment at NETOPIA",
@@ -2026,7 +2042,7 @@
     "support_help_keepalive_s": "Search protected after \"Pedir ayuda\" (seconds)",
     "support_help_keepalive_s_help": "For this long after the rider asks for help, the ride is not cancelled as abandoned even if the rider leaves the app to talk on WhatsApp (default 1800 = 30 min).",
     "team_digest_enabled": "Team daily digest",
-    "team_digest_enabled_help": "true/false — turns on or off the e-mail with the previous day's numbers that panel accounts (super_admin, admin and marketing) receive every morning at 7:00 (Havana time). Turn it on before 8:05: it goes out at 7:05 or, if it was off then, at 8:05. Turned on later, that day gets no digest and an overdue-digest alert arrives; the next day goes out normally.",
+    "team_digest_enabled_help": "Enable (true) or disable (false) the previous day’s email digest for super_admin, admin, marketing and operator. The first send attempt is at 07:05 Cuba time. If sending hasn’t started, there’s another attempt at 08:05. Enabling it later skips that day’s digest and triggers an overdue alert.",
     "team_digest_preview_to": "Daily digest: send only to this account",
     "team_digest_preview_to_help": "The id of one panel account with a verified e-mail that has not unsubscribed. While it has a value, only that account gets the digest (useful for testing); empty = the whole team. A day sent in test mode counts as sent: the rest of the team gets it from the day after you clear it.",
     "whatsapp_invite_title": "Drivers WhatsApp group",
@@ -2376,7 +2392,7 @@
     "empty_title": "No allied companies",
     "empty_body": "When a corporate account joins, it will appear here.",
     "commission_reverted": "Commission is back to the general one",
-    "tax_id": "Tax ID: {{id}}",
+    "tax_id": "NIT (tax ID): {{id}}",
     "current_commission": "Current commission: {{value}}%. The platform absorbs the {{diff}}-point difference.",
     "commission_hint": "The general commission is 15%. Lower it only for special agreements: the rider pays less and the driver earns the same. Leave it empty to use the general one."
   },
@@ -2586,6 +2602,7 @@
     "action_unfeature": "Remove from featured"
   },
   "segments": {
+    "unavailable": "Segments are not available yet. Try again later.",
     "title": "Segments",
     "new_users": "New Users",
     "power_users": "Power Users",
@@ -3302,6 +3319,8 @@
     "as_driver": "As a driver ({{status}})"
   },
   "ride_assist": {
+    "error_driver_cargo_only": "This driver is on \"Deliveries only\" and does not get passenger rides.",
+    "error_vehicle_cannot_carry": "The vehicle this driver works with does not carry this package (category, weight or size).",
     "ride_ended": "This ride is over (status: {{status}}).",
     "offer_sent_at": "Last sent: {{time}}",
     "chip_real": "Real driver",
@@ -3863,6 +3882,7 @@
     "doc_load_error": "Couldn't load",
     "docs_missing_hint": "Approving it needs the vehicle's photo and its registration.",
     "docs_missing_hint_no_plate": "Approving it needs the vehicle's photo and its registration or purchase invoice.",
+    "license_missing_hint": "This driver's newest driver's license is missing or not verified yet. Review it on their page before approving this vehicle.",
     "review_with_profile": "It is reviewed with the driver's profile.",
     "approve": "Approve",
     "confirm_plate": "Confirm plate",
@@ -3939,6 +3959,7 @@
     "vehicle_changed": "This vehicle changed while you were looking at it. We reloaded the list.",
     "driver_in_review": "This driver is in review: their vehicle is approved with their profile.",
     "vehicle_documents_missing": "The vehicle's photo or registration is missing.",
+    "driver_license_missing": "The driver's newest driver's license is missing or not verified.",
     "plate_in_use_elsewhere": "Another account is online with that plate right now. Confirm it once they go offline.",
     "invalid_decision": "That decision doesn't exist.",
     "VEHICLES_UNAVAILABLE": "This isn't available on the server yet. Tell the tech team."
@@ -4233,5 +4254,20 @@
     "commission_window": "{{start}} through {{end}}, Havana time",
     "commission_basis": "Final commission on completed rides",
     "lifetime_scope": "Ten currently approved drivers, ranked by lifetime gross fares. Amounts in CUP."
+  },
+  "test_accounts": {
+    "chip": "Test",
+    "excluded": "Test accounts excluded",
+    "included": "Includes test accounts",
+    "filter_label": "Test accounts",
+    "filter_show": "Show, marked",
+    "filter_hide": "Hide test accounts",
+    "unavailable": "The funnel without test accounts is not available yet.",
+    "filter_unavailable": "The filter without test accounts is not available yet.",
+    "filter_unavailable_link": "See the full list",
+    "csv_column": "Test",
+    "csv_yes": "Yes",
+    "csv_no": "No",
+    "csv_unknown": "unknown"
   }
 }

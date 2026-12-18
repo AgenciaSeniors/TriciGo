@@ -159,6 +159,7 @@ describe('vehicleReviewService.review', () => {
     'vehicle_changed',
     'driver_in_review',
     'vehicle_documents_missing',
+    'driver_license_missing',
     'plate_in_use_elsewhere',
     'invalid_transition',
     'self_action',

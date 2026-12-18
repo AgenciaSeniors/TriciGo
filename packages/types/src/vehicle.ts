@@ -26,6 +26,11 @@ export interface Vehicle {
   /** The vehicle the driver works with (his chosen vehicle): at most one, and approved. */
   is_active: boolean;
   photo_url: string | null;
+  /**
+   * When this vehicle changed to or from bicycle (00781): its photo has to be
+   * newer. Optional: absent until the migration runs.
+   */
+  photo_required_since?: string | null;
   created_at: string;
   updated_at: string;
   // 00745. Optional: inserts do not send them, and rows read before the migration do not have them.

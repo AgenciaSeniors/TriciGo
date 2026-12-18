@@ -1,6 +1,7 @@
 import { AppError } from '@tricigo/api';
 import { NO_PLATE_TEXT, getErrorMessage } from '@tricigo/utils';
 import type { Vehicle, VehicleType } from '@tricigo/types';
+import { isMissingUploadFileError } from './documentUploadError';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
 
@@ -9,6 +10,7 @@ const TYPE_LABELS: Record<VehicleType, string> = {
   moto: 'Moto',
   auto: 'Auto',
   confort: 'Confort',
+  bicicleta: 'Bicicleta',
 };
 
 /** "Moto", "Triciclo"… in the driver's language (driver namespace). */
@@ -16,7 +18,7 @@ export function vehicleTypeLabel(type: VehicleType, t: Translate): string {
   return t(`vehicles.type_${type}`, { ns: 'driver', defaultValue: TYPE_LABELS[type] ?? type });
 }
 
-/** The plate, or "Sin chapa" for a moto or triciclo without one (00745). */
+/** The plate, or "Sin chapa" for a moto or triciclo without one (00745) and every bicycle (TG-4). */
 export function vehiclePlateLabel(vehicle: Pick<Vehicle, 'plate_number' | 'has_plate'>, t: Translate): string {
   return vehicle.has_plate === false
     ? t('vehicles.no_plate', { ns: 'driver', defaultValue: NO_PLATE_TEXT })
@@ -39,6 +41,9 @@ export function vehicleShortLabel(
 export function vehicleErrorText(err: unknown, t: Translate): string {
   if (err instanceof AppError && err.code === 'VEHICLES_UNAVAILABLE') {
     return t('vehicles.unavailable', { ns: 'driver', defaultValue: 'Esta función todavía no está disponible.' });
+  }
+  if (isMissingUploadFileError(err)) {
+    return t('errors.upload_file_missing', { ns: 'driver' });
   }
   return getErrorMessage(err);
 }

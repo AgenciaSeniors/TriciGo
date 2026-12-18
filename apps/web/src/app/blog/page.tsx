@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { getPublishedPostListServer } from '@/lib/blog-server';
-import { blogPageHref, blogPageSlice, parseBlogPage, searchBlogPosts } from '@/lib/blogPagination';
+import { blogPageHref, blogPageSlice, blogSearchNeedsBody, parseBlogPage, searchBlogPosts, withoutBody } from '@/lib/blogPagination';
 import { readBlogView, type BlogIndexView } from '@/lib/blogView';
 import { cubaTimeZone } from '@tricigo/utils/date';
 
@@ -19,6 +19,9 @@ function formatDate(iso: string): string {
     timeZone: cubaTimeZone(iso),
   });
 }
+
+const sidePadding = 'min(1.5rem, 5vw)';
+const panelPadding = { paddingBlock: '1.5rem', paddingInline: sidePadding };
 
 interface BlogSearchParams {
   q?: string;
@@ -44,8 +47,8 @@ export async function generateMetadata({
 }
 
 async function firstPage(query: string): Promise<BlogIndexView> {
-  const all = await getPublishedPostListServer().catch(() => []);
-  return blogPageSlice(searchBlogPosts(all, query), 1)!;
+  const all = await getPublishedPostListServer(undefined, blogSearchNeedsBody(query)).catch(() => []);
+  return blogPageSlice(withoutBody(searchBlogPosts(all, query)), 1)!;
 }
 
 export default async function BlogPage({
@@ -63,32 +66,38 @@ export default async function BlogPage({
   const posts = slice.items;
 
   return (
-    <main style={{ maxWidth: 800, margin: '0 auto', padding: '2rem 1.5rem' }}>
+    <main
+      style={{ maxWidth: 800, margin: '0 auto', paddingBlock: '2rem', paddingInline: sidePadding, overflowWrap: 'anywhere' }}
+    >
       <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.5rem' }}>Blog</h1>
       <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
         Noticias y guías para moverte por la ciudad
       </p>
 
       {/* Server-side search (GET → ?q=). Backs the WebSite SearchAction. */}
-      <form method="get" action="/blog" role="search" style={{ display: 'flex', gap: '0.5rem', marginBottom: '2rem' }}>
+      <form
+        method="get"
+        action="/blog"
+        role="search"
+        style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '0.5rem', marginBottom: '2rem' }}
+      >
         <input
           type="search"
+          className="input-base"
           name="q"
           defaultValue={query}
           placeholder="Buscar en el blog…"
           aria-label="Buscar en el blog"
           style={{
-            flex: 1,
+            flex: '1 1 10rem',
             // Without it WebKit keeps the field at its own minimum width and
             // pushes "Buscar" 5 px past a 360 px screen (TG-58).
             minWidth: 0,
             padding: '0.7rem 1rem',
             borderRadius: '0.75rem',
-            border: '1.5px solid var(--border)',
-            background: 'var(--bg-card)',
-            color: 'var(--text-primary)',
             fontSize: '0.95rem',
-            fontFamily: 'inherit',
+            // Keep the browser focus ring alongside the themed border.
+            outline: 'revert',
           }}
         />
         <button
@@ -109,10 +118,28 @@ export default async function BlogPage({
         </button>
       </form>
 
-      {posts.length === 0 ? (
-        <p style={{ color: 'var(--text-secondary)' }}>
-          {query ? `Sin resultados para "${query}".` : 'Sin publicaciones aún'}
-        </p>
+      {posts.length === 0 && query ? (
+        // F83 (TG-128): a search with no result offers a way out.
+        <div
+          style={{
+            border: '1px solid var(--border-light)',
+            borderRadius: '1rem',
+            ...panelPadding,
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <p style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
+            No encontramos publicaciones para «{query}».
+          </p>
+          <p style={{ marginBottom: '1rem' }}>
+            Prueba con otra palabra, por ejemplo «triciclo», «tarifas» o «mensajería».
+          </p>
+          <Link href="/blog" style={{ color: 'var(--primary-text)', fontWeight: 700 }}>
+            Ver todas las publicaciones
+          </Link>
+        </div>
+      ) : posts.length === 0 ? (
+        <p style={{ color: 'var(--text-secondary)' }}>Sin publicaciones aún</p>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
           {posts.map((post) => (
@@ -154,7 +181,7 @@ export default async function BlogPage({
                     />
                   </div>
                 )}
-                <div style={{ padding: '1.5rem' }}>
+                <div style={panelPadding}>
                   <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem' }}>
                     {post.title_es}
                   </h2>
@@ -181,6 +208,7 @@ export default async function BlogPage({
           aria-label="Páginas del blog"
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: '1rem',

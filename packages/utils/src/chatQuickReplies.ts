@@ -12,15 +12,21 @@ export interface QuickReply {
   roles: ('rider' | 'driver')[];
   /** Only makes sense before the pickup ("Ya salgo", "Estoy en la puerta"). */
   beforePickup?: boolean;
+  /**
+   * The text the reply sends. The other person is in Cuba and reads Spanish,
+   * so it is the same whatever the sender's language (TG-158). The chip shows
+   * the translated `chat.quick_<key>` label instead.
+   */
+  message: string;
 }
 
 export const QUICK_REPLIES: QuickReply[] = [
-  { key: 'arriving', icon: 'car-outline', roles: ['driver'], beforePickup: true },
-  { key: 'at_door', icon: 'location', roles: ['driver'], beforePickup: true },
-  { key: 'five_more_min', icon: 'time-outline', roles: ['driver', 'rider'], beforePickup: true },
-  { key: 'on_my_way', icon: 'walk-outline', roles: ['rider'], beforePickup: true },
-  { key: 'wait_please', icon: 'hand-left-outline', roles: ['rider'], beforePickup: true },
-  { key: 'thank_you', icon: 'heart-outline', roles: ['driver', 'rider'] },
+  { key: 'arriving', icon: 'car-outline', roles: ['driver'], beforePickup: true, message: 'Estoy llegando' },
+  { key: 'at_door', icon: 'location', roles: ['driver'], beforePickup: true, message: 'Estoy en la puerta' },
+  { key: 'five_more_min', icon: 'time-outline', roles: ['driver', 'rider'], beforePickup: true, message: '5 minutos más' },
+  { key: 'on_my_way', icon: 'walk-outline', roles: ['rider'], beforePickup: true, message: 'Ya salgo' },
+  { key: 'wait_please', icon: 'hand-left-outline', roles: ['rider'], beforePickup: true, message: 'Espera un momento' },
+  { key: 'thank_you', icon: 'heart-outline', roles: ['driver', 'rider'], message: '¡Gracias!' },
 ];
 
 /** Ride statuses before the pickup, when "Ya salgo" or "Estoy llegando" still make sense. */

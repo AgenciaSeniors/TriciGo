@@ -72,6 +72,14 @@
 :root {
   color-scheme: light;
   --primary: #FF4D00;
+  --primary-rgb: 255, 77, 0;
+  --bg-accent: rgba(var(--primary-rgb), 0.05);
+  --success-alpha-10: rgba(26, 127, 85, 0.1);
+  --info: #1e40af;
+  /* Older booking, tracking and address controls use these names. */
+  --card-bg: var(--bg-card);
+  --bg-primary: var(--bg);
+  --border-subtle: var(--border-light);
   --primary-light: #FF6B2C;
   --primary-dark: #e04400;
   /* TG-57: orange as text (links, labels) and the text on an orange button.
@@ -165,6 +173,9 @@
   --success-button-bg: #15803d;
   --success-button-hover-bg: #166534;
   --error-button-bg: #dc2626;
+  /* The 11 px history labels sit on tinted cards, not solid status fills. */
+  --ride-completed-text: #166534;
+  --ride-canceled-text: #b91c1c;
 }
 
 /* ── Dark Mode Foundation ─────────────────────── */
@@ -174,6 +185,10 @@
   /* Native controls too: selects, date pickers, autofill, scrollbars. */
   color-scheme: dark;
   --primary: #FF6D38;
+  --primary-rgb: 255, 109, 56;
+  --info: #93c5fd;
+  --ride-completed-text: var(--success);
+  --ride-canceled-text: #f87171;
   --primary-light: #FF8A5C;
   --primary-dark: #FF4D00;
   --primary-text: #FF6D38;  /* TG-57: already 5.3:1 or more on the dark backgrounds */
@@ -222,6 +237,10 @@
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     color-scheme: dark;
     --primary: #FF6D38;
+    --primary-rgb: 255, 109, 56;
+    --info: #93c5fd;
+    --ride-completed-text: var(--success);
+    --ride-canceled-text: #f87171;
     --primary-light: #FF8A5C;
     --primary-dark: #FF4D00;
     --primary-text: #FF6D38;  /* TG-57, as [data-theme="dark"] */
@@ -245,7 +264,42 @@
     --warning-border: rgba(245, 158, 11, 0.38);
     --warning-text: #fcd34d;
     --chat-pending-bg: rgba(255, 109, 56, 0.85);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+    --shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.5);
+    --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.3);
+    --shadow-elevated: 0 8px 30px rgba(0, 0, 0, 0.4);
+    --primary-alpha-10: rgba(255, 109, 56, 0.1);
+    --primary-alpha-20: rgba(255, 109, 56, 0.2);
   }
+
+  /* Match the explicit dark overrides only while the theme attribute is
+     absent. textContrast.test.ts checks both cascades, including hover. */
+  :root:not([data-theme]) .mapboxgl-popup-content { background: var(--bg-card); }
+  :root:not([data-theme]) .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip {
+    border-top-color: var(--bg-card);
+  }
+  :root:not([data-theme]) .mapboxgl-popup-anchor-top .mapboxgl-popup-tip {
+    border-bottom-color: var(--bg-card);
+  }
+  :root:not([data-theme]) .booking-estimate-card { background: rgba(255, 77, 0, 0.08); }
+  :root:not([data-theme]) .booking-cta-fixed {
+    background: var(--bg-card);
+    border-top-color: var(--border);
+  }
+  :root:not([data-theme]) .btn-store {
+    background: #f5f5f5;
+    color: #111;
+  }
+  :root:not([data-theme]) .btn-store:hover { background: #ddd; }
+  :root:not([data-theme]) .bento-tile--dark {
+    background: #07070e;
+    border: 1px solid var(--border);
+  }
+  :root:not([data-theme]) .ride-vehicle-icon { background: var(--bg-hover, #252540); }
+  :root:not([data-theme]) .ride-status-badge--completed { background: rgba(34, 197, 94, 0.12); }
+  :root:not([data-theme]) .ride-status-badge--canceled { background: rgba(239, 68, 68, 0.12); }
 }
 
 /* Two versions of the same image (the logo, the icon of the theme button):
@@ -430,14 +484,26 @@ body {
 }
 
 /* Responsive nav utilities */
+/* With enlarged text the links can need more than one row: they wrap instead
+   of pushing the page sideways (TG-212). */
 .nav-desktop {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 0.5rem;
+  min-width: 0;
 }
 
+/* margin-left: auto keeps the controls on the right when they wrap below the
+   logo, and they wrap among themselves when one row is not enough (TG-212). */
 .nav-mobile-toggle {
   display: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.5rem;
+  margin-left: auto;
+  min-width: 0;
 }
 
 /* The header is sticky, so scrolling the page never brought the end of a long
@@ -452,15 +518,23 @@ body {
   overscroll-behavior: contain;
 }
 
+/* A size container: the breakpoints below in rem follow the text size
+   (TG-212). In a media query a rem is the browser's initial 16 px. */
 .header-glass {
   display: flex;
   flex-direction: column;
   max-height: 100vh;
   max-height: 100dvh;
+  container-type: inline-size;
+  container-name: site-header;
 }
 
+/* The logo and the controls share a row while they fit; with enlarged text
+   the controls go to the next row instead of off the screen (TG-212). */
 .header-bar {
   flex-shrink: 0;
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
   width: 100%;
 }
 
@@ -499,6 +573,36 @@ body {
   }
 }
 
+/* The same switch, by the text size (TG-212). Signed out, the logo and the
+   desktop links needed up to 38.1rem (Spanish at 16 px; less per rem with
+   larger text, since the logo and the theme button do not grow): at 200% text
+   the bar took 1009 px from 769 px up. Signed in, 850 px at 16 px (see above)
+   is 53.1rem. At 16 px both thresholds are below the media queries above, so
+   the default text size keeps today's layout. */
+@container site-header (width < 39rem) {
+  .nav-desktop {
+    display: none !important;
+  }
+  .nav-mobile-toggle {
+    display: flex !important;
+  }
+  .nav-mobile-menu {
+    display: flex !important;
+  }
+}
+
+@container site-header (width < 54rem) {
+  .header-signed-in .nav-desktop {
+    display: none !important;
+  }
+  .header-signed-in .nav-mobile-toggle {
+    display: flex !important;
+  }
+  .header-signed-in .nav-mobile-menu {
+    display: flex !important;
+  }
+}
+
 /* The logo, sign-in, theme and menu controls must fit a 360px phone in one row. */
 @media (max-width: 480px) {
   .header-bar {
@@ -522,6 +626,36 @@ body {
   .nav-mobile-toggle .nav-login ~ .theme-toggle {
     display: none !important;
   }
+}
+
+/* Titled sections on public information pages */
+.content-section {
+  margin-bottom: 2rem;
+}
+
+.content-section > h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-bottom: 0.75rem;
+  color: var(--text-primary);
+}
+
+.content-section--large {
+  margin-bottom: 2.5rem;
+}
+
+.content-section--large > h2 {
+  font-size: 1.35rem;
+}
+
+.content-section > div {
+  color: var(--text-secondary);
+  line-height: 1.7;
+  font-size: 0.95rem;
+}
+
+.content-section a {
+  text-decoration: underline;
 }
 
 /* ── Landing Page ─────────────────────────────── */
@@ -549,6 +683,7 @@ body {
 
 /* Section typography */
 .section-title {
+  overflow-wrap: anywhere;
   font-size: clamp(1.75rem, 3vw, 2.5rem);
   font-weight: 800;
   line-height: 1.2;
@@ -619,6 +754,19 @@ body {
   margin-bottom: 1.5rem;
 }
 
+/* The same two downloads appear under the hero and inside the invitation.
+   Keep their flex/grid items within their cards when text grows. */
+.hero > :first-child,
+.bento-tile--primary.bento-tile--row > :last-child {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.bento-tile--primary.bento-tile--row {
+  padding-inline: min(1.75rem, 5vw);
+}
+
 .hero__store-buttons {
   display: flex;
   gap: 0.75rem;
@@ -628,14 +776,15 @@ body {
 /* Steps grid (How it works) */
 .steps-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  overflow-wrap: anywhere;
   gap: 3rem;
   margin-top: 3.5rem;
 }
 
 .step-card {
   text-align: center;
-  padding: 2rem 1.5rem;
+  padding: 2rem min(1.5rem, 4vw);
 }
 
 .step-number {
@@ -667,14 +816,15 @@ body {
 /* Services grid */
 .services-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  overflow-wrap: anywhere;
   gap: 2rem;
   margin-top: 3.5rem;
 }
 
 .service-card {
   text-align: center;
-  padding: 2rem 1.5rem;
+  padding: 2rem min(1.5rem, 4vw);
   border-radius: 1rem;
   border: 1px solid var(--border-light);
   background: var(--bg-card);
@@ -709,7 +859,8 @@ body {
 /* Features grid */
 .features-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  /* Fit one or two cards as text grows, never three on a wide screen. */
+  grid-template-columns: repeat(auto-fit, minmax(clamp(40%, 21rem, 100%), 1fr));
   gap: 2rem;
   margin-top: 3.5rem;
 }
@@ -717,7 +868,8 @@ body {
 .feature-card {
   display: flex;
   gap: 1.25rem;
-  padding: 2rem;
+  padding: 2rem min(2rem, 4vw);
+  overflow-wrap: anywhere;
   border-radius: 1rem;
   background: var(--bg-card);
   border: 1px solid var(--border-light);
@@ -750,6 +902,8 @@ body {
 /* Download CTA */
 .download-cta {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: 3rem;
@@ -767,8 +921,15 @@ body {
   line-height: 1.6;
 }
 
+@media (min-width: 769px) {
+  .download-cta > :first-child { flex: 1 1 11rem; }
+}
+
 .download-cta__buttons {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: min(23rem, 100%);
   gap: 1rem;
   flex-shrink: 0;
 }
@@ -797,11 +958,14 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 11rem;
+  min-width: min(11rem, 100%);
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
   gap: 0.5rem;
   background: #111;
   color: #fff;
-  padding: 0.875rem 1.75rem;
+  padding: 0.875rem min(1.75rem, 4vw);
   border-radius: 0.75rem;
   text-decoration: none;
   font-size: 0.9rem;
@@ -860,7 +1024,12 @@ body {
 
 @media (max-width: 768px) {
   .section {
-    padding: 3.5rem 1.25rem;
+    padding: 3.5rem min(1.25rem, 5vw);
+  }
+
+  /* Keep full heading words together when the text outgrows a phone. */
+  .section-title {
+    font-size: clamp(1.5rem, 14vw, 1.75rem);
   }
 
   .features-grid {
@@ -1141,6 +1310,14 @@ a.bento-tile:hover {
   font-size: var(--text-lg);
   color: var(--text-primary);
 }
+/* Home has a padded section around its FAQ. Support has its own layout. */
+.section > .container > .faq-list .faq-item {
+  padding-inline: min(1.25rem, 4vw);
+  overflow-wrap: anywhere;
+}
+.section > .container > .faq-list summary {
+  gap: min(1rem, 3vw);
+}
 .faq-item summary::-webkit-details-marker { display: none; }
 .faq-item summary::after {
   content: '+';
@@ -1413,11 +1590,11 @@ a.bento-tile:hover {
 }
 .ride-status-badge--completed {
   background: rgba(34, 197, 94, 0.08);
-  color: var(--success);
+  color: var(--ride-completed-text);
 }
 .ride-status-badge--canceled {
   background: rgba(239, 68, 68, 0.08);
-  color: var(--error);
+  color: var(--ride-canceled-text);
 }
 .ride-status-badge--disputed {
   background: var(--warning-bg);
@@ -2063,10 +2240,13 @@ a.bento-tile:hover {
 }
 
 /* ── Footer enhanced ── */
+/* A size container, for the rem breakpoint of the grid below (TG-213). */
 .footer-enhanced {
   border-top: 1px solid var(--border-light);
   background: var(--bg-light);
   padding: var(--space-3xl) var(--space-lg) var(--space-xl);
+  container-type: inline-size;
+  container-name: site-footer;
 }
 
 .footer-grid {
@@ -2079,6 +2259,17 @@ a.bento-tile:hover {
   gap: var(--space-3xl);
 }
 
+/* With enlarged text the four columns need up to 36rem (Spanish and
+   Portuguese at 40 px); at 200% text they took 889 px at 769 px and the Legal
+   links went off the screen. Below that, two by two: the blocks keep their
+   order and Legal shares its row with Servicios (TG-213). At 16 px the
+   threshold is 592 px, below the phone rule, so nothing changes there. */
+@container site-footer (width < 37rem) {
+  .footer-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 /* Tablets and small laptops: a smaller gap, so the four columns fit. */
 @media (max-width: 1024px) {
   .footer-grid {
@@ -2087,9 +2278,6 @@ a.bento-tile:hover {
 }
 
 .footer-brand-name {
-  font-size: var(--text-xl);
-  font-weight: 800;
-  color: var(--primary-text);
   margin-bottom: var(--space-sm);
 }
 
@@ -2219,6 +2407,8 @@ a.bento-tile:hover {
 /* Links inside the copyright line flow with its text: as blocks, «Google Play ·
    App Store» took three lines (TG-135, V40). */
 .footer-copy .footer-link {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
   display: inline;
   padding: 0;
   font-size: inherit;

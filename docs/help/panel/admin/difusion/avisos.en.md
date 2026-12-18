@@ -1,0 +1,24 @@
+---
+{
+  "title": "Check who will receive a notice and review the send history",
+  "date": "2026-12-18",
+  "audience": "panel/admin",
+  "features": [
+    "panel-notifications"
+  ],
+  "screens": [
+    "apps/admin/src/app/notifications/page.tsx"
+  ]
+}
+---
+
+This guide uses the Spanish panel labels.
+
+1. Under **Contenido**, open **Notificaciones push**. Check **Envíos del panel** to avoid duplicates. It shows up to 50 recent records of manually sent notices.
+2. Select **Nuevo aviso**. Under **Audiencia**, choose **Todos**, **Pasajeros**, **Conductores** or **Usuario específico**. Fill in **Título** and **Cuerpo** without including private details.
+3. For one person, search by name or phone under **Elegir usuario**. Check both details and select the correct row. If you edit the search, select the row again. The previous recipient may remain selected even after the text changes. **Enviar push** starts an individual send without another confirmation. If the recipient is uncertain, choose **Cancelar** and start over.
+4. For a group, **Enviar push** opens a preview. Check the text, group and estimated reach. A zero count blocks sending. If the count fails, the panel still allows you to proceed. If unsure, choose **No enviar**. Once confirmed, the send cannot be undone.
+
+**Enviados** counts device notifications accepted by the notification service. One person may have several devices. **Historial de notificaciones** shows notices saved in the app and their read status. Neither figure confirms receipt on a phone.
+
+If a send stops partway through, avoid repeating it. Some people could receive the same message twice. In the history section, **Reintentar** reloads the records.

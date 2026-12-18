@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeCubanCityLabel } from '../cuba-geo';
+import { CUBA_PROVINCES, normalizeCubanCityLabel, provinceIsoFromValue, provinceValueFromIso } from '../cuba-geo';
 
 describe('normalizeCubanCityLabel', () => {
   it('strips "Provincia de " prefix', () => {
@@ -69,4 +69,47 @@ describe('normalizeCubanCityLabel', () => {
       expect(twice).toBe(once);
     }
   });
+});
+
+describe('Cuban province identifiers', () => {
+  // Level-4 polygon snapshot. The plan records the aggregate used to verify these pairs.
+  const provinces = [
+    ['CU-01', 'Pinar del Río'],
+    ['CU-03', 'La Habana'],
+    ['CU-04', 'Matanzas'],
+    ['CU-05', 'Villa Clara'],
+    ['CU-06', 'Cienfuegos'],
+    ['CU-07', 'Sancti Spíritus'],
+    ['CU-08', 'Ciego de Ávila'],
+    ['CU-09', 'Camagüey'],
+    ['CU-10', 'Las Tunas'],
+    ['CU-11', 'Holguín'],
+    ['CU-12', 'Granma'],
+    ['CU-13', 'Santiago de Cuba'],
+    ['CU-14', 'Guantánamo'],
+    ['CU-15', 'Artemisa'],
+    ['CU-16', 'Mayabeque'],
+    ['CU-99', 'Isla de la Juventud'],
+  ] as const;
+
+  it('covers every province option exactly once', () => {
+    expect(CUBA_PROVINCES).toHaveLength(provinces.length);
+    const codes = CUBA_PROVINCES.map(({ value }) => provinceIsoFromValue(value));
+    expect(new Set(codes)).toEqual(new Set(provinces.map(([code]) => code)));
+  });
+
+  it.each(provinces)('maps %s to the option for %s and back', (code, label) => {
+    const option = CUBA_PROVINCES.find(row => row.label === label);
+    expect(option).toBeDefined();
+    expect(provinceValueFromIso(code)).toBe(option?.value);
+    expect(provinceIsoFromValue(option?.value)).toBe(code);
+  });
+
+  it.each([null, undefined, '', 'CU-02', 'CU-3', 'cu-03', 'CU-03 ', 'La Habana', 'constructor', '__proto__'])(
+    'leaves an unresolved input unmapped (%s)',
+    input => {
+      expect(provinceValueFromIso(input)).toBeNull();
+      expect(provinceIsoFromValue(input)).toBeNull();
+    },
+  );
 });

@@ -84,19 +84,21 @@ const PAYMENT_LABELS: Record<string, Record<string, string>> = {
 
 const SERVICE_LABELS: Record<string, Record<string, string>> = {
   es: {
-    triciclo_basico: 'Triciclo Básico',
+    triciclo_basico: 'Triciclo',
     triciclo_premium: 'Triciclo Premium',
     moto_standard: 'Moto',
     moto_deportiva: 'Moto Deportiva',
     auto_standard: 'Auto',
+    bicicleta_envio: 'Bicicleta',
     mensajeria: 'Mensajería',
   },
   en: {
-    triciclo_basico: 'Basic Triciclo',
+    triciclo_basico: 'Tricycle',
     triciclo_premium: 'Premium Triciclo',
     moto_standard: 'Moto',
     moto_deportiva: 'Sport Motorbike',
     auto_standard: 'Auto',
+    bicicleta_envio: 'Bicycle',
     mensajeria: 'Delivery',
   },
 };
