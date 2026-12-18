@@ -421,7 +421,7 @@ export default function DriversPage() {
       </div>
 
       {/* ─── Mobile card list ───────────────────────────────── */}
-      <div className="md:hidden space-y-2">
+      <div data-testid="drivers-cards" className="md:hidden space-y-2">
         {loading ? (
           <div className="bg-surface-elevated rounded-xl border border-line p-4">
             <AdminTableSkeleton rows={5} columns={1} />
@@ -430,6 +430,11 @@ export default function DriversPage() {
           <div className="bg-surface-elevated rounded-xl border border-line p-8 text-center">
             <Users size={28} className="text-ink-subtle mx-auto mb-2" />
             <p className="text-sm font-medium text-ink">{t('drivers.no_drivers', { defaultValue: 'No hay conductores' })}</p>
+            {hasFilters && (
+              <button onClick={clearFilters} className="mt-2 text-sm text-primary-700 hover:underline dark:text-primary-400">
+                {t('filters.clear_all', { defaultValue: 'Limpiar filtros' })}
+              </button>
+            )}
           </div>
         ) : (
           drivers.map((driver) => {
@@ -455,6 +460,11 @@ export default function DriversPage() {
                   <div className="mt-1 inline-flex items-center gap-1.5">
                     <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
                     <span className={`text-xs ${status.text}`}>{t(STATUS_LABEL_KEYS[driver.status])}</span>
+                    {driver.is_on_break && (
+                      <span className="ml-1 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 text-amber-700">
+                        {t('drivers.on_break', { defaultValue: 'En descanso' })}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <ChevronRight size={16} className="text-ink-subtle shrink-0" />

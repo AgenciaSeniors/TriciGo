@@ -26,6 +26,9 @@ vi.mock('@/app/live-map/DriverVehicleMarker', () => ({ default: () => null }));
 
 import SupportPage from '@/app/support/page';
 import LiveMap from '@/app/live-map/page';
+import Drivers from '@/app/drivers/page';
+import Earnings from '@/app/earnings/page';
+import { typeInto, getField } from '@tricigo/screen-test/dom';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 
 let backend: FakeSupabase;
@@ -84,5 +87,38 @@ describe('live map on a phone', () => {
     const table = document.querySelector('[data-testid="live-rides-table"]');
     expect(table?.className).toMatch(/\bhidden\b/);
     expect(table?.className).toMatch(/\bmd:table\b/);
+  });
+});
+
+describe('drivers on a phone', () => {
+  const phoneList = () => document.querySelector('[data-testid="drivers-cards"]');
+
+  it('shows the on-break badge on the card', async () => {
+    backend.onPath('/rest/v1/panel_driver_profiles', req => restRowsResponse(req, [{
+      id: 'd1', user_id: 'u1', full_name: 'Ana Pérez', status: 'approved', is_on_break: true, created_at: '2026-12-01T10:00:00Z',
+    }]));
+    await renderScreen(() => <AdminToastProvider><Drivers /></AdminToastProvider>);
+    await waitFor(() => expect(phoneList()?.textContent).toContain('Ana'));
+    expect(phoneList()!.className).toMatch(/\bmd:hidden\b/);
+    expect(phoneList()!.textContent).toContain('En descanso');
+  });
+
+  it('offers to clear the filters when a filter empties the list', async () => {
+    await renderScreen(() => <AdminToastProvider><Drivers /></AdminToastProvider>);
+    await waitFor(() => expect(phoneList()?.textContent).toContain('No hay conductores'));
+    expect(phoneList()!.querySelector('button')).toBeNull();
+    await typeInto(getField(/Buscar/i), 'zzz');
+    await waitFor(() => expect(phoneList()?.querySelector('button')?.textContent).toMatch(/Limpiar/));
+  });
+});
+
+describe('earnings on a phone', () => {
+  it('lists the top drivers as cards', async () => {
+    backend.onPath('/rest/v1/rpc/', () => json(null));
+    vi.spyOn((await import('@tricigo/api')).adminService, 'getTopDrivers').mockResolvedValue([
+      { driver_id: 'd1', driver_name: 'Ana Pérez', rides_count: 4, rating: 4.8, revenue: 1200 },
+    ] as never);
+    await renderScreen(() => <AdminToastProvider><Earnings /></AdminToastProvider>);
+    await waitFor(() => expect(document.querySelector('ul.md\\:hidden')?.textContent).toContain('Ana'));
   });
 });
