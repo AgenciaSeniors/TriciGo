@@ -113,7 +113,7 @@ pnpm exec playwright test scripts/qa/web-shared-trip.spec.mjs --browser=chromium
 pnpm exec playwright test scripts/qa/web-shared-trip.spec.mjs --browser=firefox --fully-parallel --workers=3
 ```
 
-Each browser runs 40 cases. The spec uses an invented link, a new
+Each browser runs 64 cases. The spec uses an invented link, a new
 signed-out context per visit and intercepted REST responses. External
 browser requests are blocked. Check the unavailable message, completed
 ride, cancellation via the old ride URL, disputed ride and completed
@@ -121,11 +121,22 @@ delivery via the old delivery URL. Both old paths should land on the
 shared tracking page. The Spanish message, return link, resolved theme
 and absence of horizontal overflow are checked at both widths.
 
-For a negative control in a disposable copy, swap the empty and populated
+For the delivery with a late photo, the first read has no image and the next
+returns HTTP 503. The retry must show the local 640 × 480 image. Verify
+the accessible name, source and natural width. For canceled and disputed
+deliveries, even a response containing a photo URL must leave the ended
+view without an image or a request for it.
+
+In a disposable copy, replace the SVG response body with invalid text.
+The late-photo case should fail on natural width even if the browser
+shows a placeholder. Adding an image inside the ended panel for canceled
+and disputed deliveries should fail both cases.
+
+For another negative control, swap the empty and populated
 ride responses and give the unavailable case a completed ride. Expect all
-five cases selected by `--grep '360px light, saved none'` to fail. Restore
+eight cases selected by `--grep '360px light, saved none'` to fail. Restore
 the normal responses before the full run.
 
 This covers the page after the server has chosen a response. Live tracking,
-link lifetime, delivery photos, real SMS and physical devices remain separate
+link lifetime, real photo storage, SMS and physical devices remain separate
 checks. A simulated empty response does not measure the expiry time.
