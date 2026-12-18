@@ -3646,7 +3646,7 @@
     "checking": "Revisando tu cuenta…"
   },
   "admin_ops": {
-    "adjust_success": "Saldo ajustado. Nuevo balance: {{balance}}",
+    "adjust_success": "Saldo ajustado. Nuevo saldo: {{balance}}",
     "adjust_wallet_btn": "Ajustar saldo TriciCoin",
     "account_customer": "Pasajero",
     "account_driver": "Conductor",

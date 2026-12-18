@@ -102,7 +102,7 @@ function AdminUserDetailPage() {
       const result = await adminService.adjustWallet(id, args.accountType, args.amountCup, args.reason);
       showToast('success', t('admin_ops.adjust_success', {
         balance: formatCurrency(result.new_balance),
-        defaultValue: 'Saldo ajustado. Nuevo balance: {{balance}}',
+        defaultValue: 'Saldo ajustado. Nuevo saldo: {{balance}}',
       }));
       setWalletModalOpen(false);
       // Refresh user detail to see new balance
