@@ -144,6 +144,20 @@ describe('TG-81: one name for the currency', () => {
     expect(offenders).toEqual([]);
   });
 
+  // TG-120: the browser tab of /wallet said "Mis créditos de viaje".
+  it('no web page title uses another name', () => {
+    const offenders: string[] = [];
+    const files: string[] = [];
+    codeFiles(join(REPO, 'apps/web/src/app'), files);
+    for (const file of files) {
+      withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
+        const title = /(?:privatePageMetadata|pageMetadata)\(\s*(['"`])((?:(?!\1).)*)\1/.exec(line);
+        if (title && usesAnotherName(title[2] ?? '')) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
+
   it('the panel code guard sees a quoted old unit and not an identifier', () => {
     for (const line of ["defaultValue: 'Ajustar saldo TC'", 'unit={stats ? "TRC" : undefined}', '`${n} TRC`', "defaultValue: 'Créditos de viaje'", '<p className="text-sm">1 TRC = 1 CUP</p>']) {
       expect(OLD_UNIT_IN_TEXT.test(line) || OLD_WORDS.test(line)).toBe(true);
