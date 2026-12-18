@@ -84,3 +84,18 @@ passed. With the correction, the four related suites passed (45 tests).
 The targeted ESLint check, web TypeScript check and translation parity
 check passed. The fixture covers neither a deployed Next.js build nor
 a physical device. Repeat with a screen reader on a QA device.
+
+## TG-249 · Translation scan follow-up
+
+CI on 9afb0b54 and a local rerun of untranslatedText plus helpFaq
+reported one failure and eight passing tests. The scanner sees two JSX
+nodes around the break and requires exact per-file matches. Replace the
+obsolete whole-address allowance with just those two tokens in this page.
+Keep the DOM assertions for the full address, mail target and break.
+Do not change the scanner, page or translations. Repeat both tests
+and the full web suite.
+
+The pair passed 9/9 after the change. The full branch web suite passed
+1,456 tests in 129 files. A combined checkout on e5447bdb including the
+other web changes passed 32 tests in six files, including the translation
+scan. Web type checking and focused lint passed. No runtime change.
