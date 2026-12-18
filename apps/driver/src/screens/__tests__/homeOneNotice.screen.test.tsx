@@ -95,7 +95,8 @@ describe('home: one notice at a time', () => {
   it('the notice shown is the next one in HOME_NOTICE_ORDER as each is cleared', async () => {
     let props: HomeBottomSheetProps = { ...allOnline, isOnline: true };
     const seen: string[] = [];
-    for (const key of HOME_NOTICE_ORDER) {
+    // 'connection' needs the network down (homeNoticeOrder.screen.test.tsx covers it).
+    for (const key of HOME_NOTICE_ORDER.filter((k) => k !== 'connection')) {
       // systemDrop only shows offline, the online-only ones only online.
       const offline = key === 'systemDrop' || key === 'email' || key === 'whatsapp';
       const view = await renderScreen(Sheet, { ...props, isOnline: !offline });
@@ -105,7 +106,7 @@ describe('home: one notice at a time', () => {
       await view.unmount();
       props = { ...props, ...OFF[key] };
     }
-    expect(seen).toEqual([...HOME_NOTICE_ORDER]);
+    expect(seen).toEqual(HOME_NOTICE_ORDER.filter((k) => k !== 'connection'));
   });
 });
 

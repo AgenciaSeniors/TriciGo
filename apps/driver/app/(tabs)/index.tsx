@@ -42,6 +42,7 @@ import { HomeHeader } from '@/components/HomeHeader';
 import { homeCreditRefreshKey, useHomeCredit } from '@/hooks/useHomeCredit';
 import { useLastRideStore } from '@/stores/lastRide.store';
 import { homeMapInsets } from '@/utils/homeSheet';
+import { AUTO_NAV_SECONDS, autoNavStep, type HomeNoticeKey } from '@/utils/homeNotice';
 import { tripSheetTopInset } from '@/utils/tripSheet';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -904,26 +905,34 @@ function NativeDriverHomeScreen() {
   // OMEGA: Trigger auto-nav countdown when idle >= 10 min
   useEffect(() => {
     if (idleMinutes >= 10 && nearestHotZone && navCountdown === null && !navCancelledRef.current) {
-      setNavCountdown(10);
+      setNavCountdown(AUTO_NAV_SECONDS);
     }
   }, [idleMinutes, nearestHotZone]);
 
-  // OMEGA: Auto-nav countdown timer
+  // OMEGA: Auto-nav countdown timer. TG-110 B6: it only counts while its notice, the one with
+  // "Quedarme aquí", is the one the sheet shows; hidden behind another notice it stays at the full
+  // countdown and never opens the navigation app.
+  const [shownNotice, setShownNotice] = useState<HomeNoticeKey | null>(null);
+  const autoNavShown = shownNotice === 'autoNav';
   useEffect(() => {
-    if (navCountdown === null || navCountdown <= 0) return;
+    if (navCountdown === null) return;
+    if (!autoNavShown) {
+      const { next } = autoNavStep(navCountdown, false);
+      if (next !== navCountdown) setNavCountdown(next);
+      return;
+    }
     const timer = setTimeout(() => {
       if (navCancelledRef.current) { setNavCountdown(null); return; }
-      if (navCountdown === 1) {
-        trackValidationEvent('driver_auto_nav_triggered', { zone_distance: nearestHotZone?.distance, idle_minutes: idleMinutes });
-        openNavigation(nearestHotZone!.lat, nearestHotZone!.lng);
-        setNavCountdown(null);
+      const step = autoNavStep(navCountdown, true);
+      if (step.fire && nearestHotZone) {
+        trackValidationEvent('driver_auto_nav_triggered', { zone_distance: nearestHotZone.distance, idle_minutes: idleMinutes });
+        openNavigation(nearestHotZone.lat, nearestHotZone.lng);
         setIdleSince(Date.now());
-      } else {
-        setNavCountdown(navCountdown - 1);
       }
+      setNavCountdown(step.next);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [navCountdown]);
+  }, [navCountdown, autoNavShown]);
 
   const cancelAutoNav = useCallback(() => {
     trackValidationEvent('driver_auto_nav_cancelled', { zone_distance: nearestHotZone?.distance, idle_minutes: idleMinutes });
@@ -1573,6 +1582,7 @@ function NativeDriverHomeScreen() {
         onToggleBreak={handleToggleBreak}
         onSubmitSelfie={submitSelfie}
         onCancelAutoNav={cancelAutoNav}
+        onNoticeShown={setShownNotice}
         onGoToSuggestion={(lat, lng) => {
           trackValidationEvent('driver_suggestion_followed', {
             distance_km: nearestHotspot?.distance,

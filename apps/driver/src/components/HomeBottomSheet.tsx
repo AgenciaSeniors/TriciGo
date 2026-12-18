@@ -44,7 +44,7 @@ import { router } from 'expo-router';
 import type { VehicleType } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { workVehicle } from '@/utils/offerVehicle';
-import { firstHomeNotice } from '@/utils/homeNotice';
+import { firstHomeNotice, type HomeNoticeKey } from '@/utils/homeNotice';
 import { homeSheetHeightAt, homeSheetSnapPoints } from '@/utils/homeSheet';
 import type BottomSheetLib from '@gorhom/bottom-sheet';
 
@@ -134,6 +134,8 @@ export interface HomeBottomSheetProps {
   containerHeight?: number;
   /** The sheet's height changed (snap or content): for the camera and the recenter button. */
   onSheetHeight?: (height: number) => void;
+  /** The notice the sheet shows (utils/homeNotice), or null: the auto-navigation countdown runs only while it is 'autoNav'. */
+  onNoticeShown?: (key: HomeNoticeKey | null) => void;
   /** For tests: the sheet's ref. */
   sheetRef?: React.RefObject<BottomSheetLib | null>;
 
@@ -347,6 +349,7 @@ function SheetContent({
   credit,
   lastRideEarning,
   onPeekLayout,
+  onNoticeShown,
   t,
   palette,
   isDark,
@@ -380,7 +383,10 @@ function SheetContent({
   // ── Notices: one at a time (TG-110). Each is built here as before, and the sheet shows only
   // the first of HOME_NOTICE_ORDER that is on (utils/homeNotice).
   const notice = firstHomeNotice<React.ReactNode>({
-      /* First: while offline this is the reason "Conectarme", right above, is off. */
+      /* Off shift without connection: "Conectarme" is off and the line under it says why (TG-113,
+          SheetAction). That line is the notice; nothing shows here beside it (B8). */
+    connection: !isOnline && !reachable && <React.Fragment />,
+      /* While offline this is the reason "Conectarme", right below, is off. */
     ineligible: isIneligible && (
         <Banner
           variant="danger"
@@ -585,7 +591,13 @@ function SheetContent({
         />
       ),
   });
-  const banners = notice ? <React.Fragment key={notice.key}>{notice.node}</React.Fragment> : null;
+  const banners = notice && notice.key !== 'connection'
+    ? <React.Fragment key={notice.key}>{notice.node}</React.Fragment>
+    : null;
+  const shownKey = notice?.key ?? null;
+  useEffect(() => {
+    onNoticeShown?.(shownKey);
+  }, [onNoticeShown, shownKey]);
 
   // ── What the sheet shows when it opens (TG-110): the day's numbers, the state and the one
   // notice. Its measured height sets the sheet's opening height (utils/homeSheet).
