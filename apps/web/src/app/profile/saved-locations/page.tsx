@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { getSupabaseClient, customerService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { enrichWithCrossStreets, savedPlaceLabel, usablePosition } from '@tricigo/utils';
+import { enrichWithCrossStreets, reverseGeocode, savedPlaceLabel, usablePosition } from '@tricigo/utils';
 import type { LocationPreset } from '@tricigo/utils';
 import { completeLine, presetLabel, saysItsBlock } from '@/lib/pickedLocation';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
@@ -205,14 +205,34 @@ export default function SavedLocationsPage() {
     setSelectMode(false);
   }
 
-  function handleMapClick(lat: number, lng: number, address: string) {
-    // A map point is a new pick: a lookup of the previous one no longer writes.
-    ++formGenRef.current;
+  /**
+   * A map point is a new pick. Review round 2 (B11): the generation is taken
+   * when the rider clicks, not when the address arrives, so a newer pick, an
+   * edit, a cancel or leaving the map mode drops this answer. The point and
+   * its address reach the form together.
+   */
+  const mapClickGenRef = useRef(-1);
+  function handleMapClick(lat: number, lng: number) {
+    const gen = ++formGenRef.current;
+    mapClickGenRef.current = gen;
     formLineRef.current = Promise.resolve(null);
-    setAddressEditing(false);
-    setFormLat(lat);
-    setFormLng(lng);
-    setFormAddress(address);
+    const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    void reverseGeocode(lat, lng)
+      .catch(() => null)
+      .then((found) => {
+        if (gen !== formGenRef.current) return;
+        setAddressEditing(false);
+        setFormLat(lat);
+        setFormLng(lng);
+        setFormAddress(found || fallback);
+      });
+  }
+
+  /** Leaving the map mode ends the lookup of a click still in flight (B11). */
+  function toggleSelectMode() {
+    // Only a click still waiting for its address: a search pick keeps its line.
+    if (selectMode && mapClickGenRef.current === formGenRef.current) ++formGenRef.current;
+    setSelectMode(!selectMode);
   }
 
   function handleLocationClick(index: number) {
@@ -478,7 +498,7 @@ export default function SavedLocationsPage() {
 
           {/* Pick from map button */}
           <button
-            onClick={() => setSelectMode(!selectMode)}
+            onClick={toggleSelectMode}
             style={{
               display: 'flex',
               alignItems: 'center',

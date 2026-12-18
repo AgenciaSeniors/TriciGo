@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { clearPoiCaches } from '@tricigo/utils';
+import { rideService, walletService } from '@tricigo/api';
 import { tr } from '@tricigo/screen-test/i18n';
 
 const gl = vi.hoisted(() => ({
@@ -26,6 +27,7 @@ const gl = vi.hoisted(() => ({
   listeners: new Map<string, Array<(event?: unknown) => void>>(),
   center: { lng: 0, lat: 0 },
   moving: false,
+  flyTo: vi.fn(),
 }));
 const navigation = vi.hoisted(() => ({
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() },
@@ -63,7 +65,7 @@ vi.mock('mapbox-gl', () => {
     }
     getCenter() { return { ...gl.center }; }
     isMoving() { return gl.moving; }
-    flyTo() { /* the camera moves only when a test says so */ }
+    flyTo(options?: unknown) { gl.flyTo(options); /* the camera moves only when a test says so */ }
     fitBounds() {}
     addSource() {}
     addLayer() {}
@@ -111,7 +113,11 @@ let profile: Record<string, unknown> | null = null;
 let crossStreets: Map<string, { row: unknown; gate?: Promise<void> }> = new Map();
 const latKey = (lat: number) => lat.toFixed(4);
 
-const geo = vi.hoisted(() => ({ fix: null as null | { latitude: number; longitude: number } }));
+const geo = vi.hoisted(() => ({
+  fix: null as null | { latitude: number; longitude: number },
+  // Review round 2 (B07): holds the first answer of watchPosition.
+  gate: null as null | Promise<void>,
+}));
 
 beforeEach(async () => {
   localStorage.clear();
@@ -123,6 +129,8 @@ beforeEach(async () => {
   ]);
   profile = null;
   geo.fix = null;
+  geo.gate = null;
+  gl.flyTo.mockReset();
   gl.supported.mockReset().mockReturnValue(false);
   gl.initialize.mockReset();
   gl.handlers.clear();
@@ -134,7 +142,10 @@ beforeEach(async () => {
     configurable: true,
     value: {
       watchPosition: (ok: (p: { coords: { latitude: number; longitude: number } }) => void) => {
-        if (geo.fix) { const fix = geo.fix; setTimeout(() => ok({ coords: fix }), 0); }
+        if (geo.fix) {
+          const fix = geo.fix;
+          void (geo.gate ?? Promise.resolve()).then(() => setTimeout(() => ok({ coords: fix }), 0));
+        }
         return 1;
       },
       clearWatch: () => undefined,
@@ -236,8 +247,11 @@ describe('B10: the ride carries the names and their streets', { timeout: 30_000 
   it('a street that never comes leaves the name and the original address', async () => {
     // Its own point: the late answer lands after this test and may fill the
     // lookup cache, which must not touch the other tests' points.
+    // Review round 2 (B10): the street is held until the test lets it go, after
+    // the ride is created; the wait is counted from the pick, never from here.
     const SLOW = { ...A, latitude: 23.1312 };
-    crossStreets.set(latKey(SLOW.latitude), { row: { main_street: 'Tarde', cross_streets: ['X', 'Y'] }, gate: new Promise<void>((r) => setTimeout(r, 3600)) });
+    let releaseSlow!: () => void;
+    crossStreets.set(latKey(SLOW.latitude), { row: { main_street: 'Tarde', cross_streets: ['X', 'Y'] }, gate: new Promise<void>((r) => { releaseSlow = r; }) });
     crossStreets.delete(latKey(B.latitude));
     await renderScreen(BookPage);
     await pick('pickup_placeholder', 'Capitolio', SLOW);
@@ -249,6 +263,7 @@ describe('B10: the ride carries the names and their streets', { timeout: 30_000 
       dropoff_address: 'Hotel Nacional de Cuba, Plaza de la Revolución, La Habana',
       pickup_location: `POINT(${SLOW.longitude} ${SLOW.latitude})`,
     });
+    releaseSlow();
   });
 });
 
@@ -365,4 +380,179 @@ describe('B07 and B08: the GPS never takes over a pickup', { timeout: 30_000 }, 
     await renderScreen(BookPage);
     await waitFor(() => expect(field('pickup_placeholder').value).toContain('Prado'), 8000);
   });
+});
+
+// ─── Review round 2 (Codex tg126 code review, FIX_NAO_CONFIRMADO) ───
+
+const GPS = { latitude: 23.1251, longitude: -82.3702 };
+/** Hold the browser's first position; the GPS point has its own street. */
+function holdFirstFix() {
+  let release!: () => void;
+  geo.fix = GPS;
+  geo.gate = new Promise<void>((r) => { release = r; });
+  crossStreets.set(latKey(GPS.latitude), { row: { main_street: 'GPSviejo', cross_streets: ['Azul', 'Rojo'], municipality: 'Vedado' } });
+  return () => release();
+}
+const flewToGps = () => gl.flyTo.mock.calls.some(([o]) => {
+  const c = (o as { center?: [number, number] } | undefined)?.center;
+  return !!c && Math.abs(c[1] - GPS.latitude) < 1e-6;
+});
+async function afterLateFix(release: () => void) {
+  gl.flyTo.mockClear();
+  release();
+  await new Promise((r) => setTimeout(r, 800));
+  await flush();
+}
+
+describe('review round 2: B07 the first late GPS fix never takes over a pickup being edited', { timeout: 30_000 }, () => {
+  it('typing in the pickup before the first fix', async () => {
+    gl.supported.mockReturnValue(true);
+    const release = holdFirstFix();
+    await renderScreen(BookPage);
+    await fire('load');
+    await typeInto(field('pickup_placeholder'), 'Teatro Marti');
+    await afterLateFix(release);
+    expect(field('pickup_placeholder').value).toBe('Teatro Marti');
+    expect(field('pickup_placeholder').value).not.toContain('GPSviejo');
+    expect(flewToGps()).toBe(false);
+  });
+
+  it('moving the map before the first fix', async () => {
+    gl.supported.mockReturnValue(true);
+    const release = holdFirstFix();
+    await renderScreen(BookPage);
+    await fire('load');
+    await act(async () => { for (const h of gl.listeners.get('movestart') ?? []) h({ originalEvent: {} }); });
+    await afterLateFix(release);
+    expect(field('pickup_placeholder').value).toBe('');
+    expect(flewToGps()).toBe(false);
+  });
+
+  it('clearing the pickup before the first fix', async () => {
+    gl.supported.mockReturnValue(true);
+    const release = holdFirstFix();
+    await renderScreen(BookPage);
+    await fire('load');
+    await typeInto(field('pickup_placeholder'), 'Teatro Marti');
+    await press(queryAllButtons(tr('ride.clear_search_a11y', { ns: 'rider' }))[0]!);
+    await afterLateFix(release);
+    expect(field('pickup_placeholder').value).toBe('');
+    expect(flewToGps()).toBe(false);
+  });
+
+  it('the explicit "use my location" still fills the pickup', async () => {
+    gl.supported.mockReturnValue(true);
+    const release = holdFirstFix();
+    await renderScreen(BookPage);
+    await fire('load');
+    await typeInto(field('pickup_placeholder'), 'Teatro Marti');
+    await afterLateFix(release);
+    expect(field('pickup_placeholder').value).toBe('Teatro Marti');
+    await press(await waitFor(() => getButton(bookText('map_use_my_location')), 8000));
+    await waitFor(() => expect(field('pickup_placeholder').value).toContain('GPSviejo'), 8000);
+  });
+});
+
+const C = { place_name: 'Teatro Marti', address: 'Prado, La Habana Vieja, La Habana', latitude: 23.136, longitude: -82.3701 };
+/** Hold the next call of a service method; the rest pass through. */
+function holdNext<T extends object, K extends keyof T>(service: T, method: K, answer?: unknown) {
+  const real = (service[method] as unknown as (...a: unknown[]) => Promise<unknown>).bind(service);
+  const original = answer === undefined ? real : async () => answer;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let held = 0;
+  const spy = vi.spyOn(service, method as never).mockImplementation((async (...args: unknown[]) => {
+    held += 1;
+    if (held === 1) await gate;
+    return original(...args);
+  }) as never);
+  return { release, called: () => spy.mock.calls.length > 0 };
+}
+
+describe('review round 2: B09 an edit while the request waits cancels it', { timeout: 30_000 }, () => {
+  for (const side of ['pickup', 'dropoff'] as const) {
+    it(`editing the ${side} during the price refresh creates no ride and publishes no old price`, async () => {
+      await renderScreen(BookPage);
+      await pick('pickup_placeholder', 'Capitolio', A);
+      await pick('dropoff_placeholder', 'Hotel Nacional', B);
+      const button = await requestButton();
+      const hold = holdNext(rideService, 'getLocalFareEstimate');
+      await press(button);
+      await waitFor(() => expect(hold.called()).toBe(true), 8000);
+      await typeInto(field(`${side}_placeholder`), 'Teatro Marti');
+      hold.release();
+      await new Promise((r) => setTimeout(r, 600));
+      await flush();
+      expect(rides()).toHaveLength(0);
+      expect(isDisabled(getButton(bookText('request_now_aria')))).toBe(true);
+      // A new confirmed pick books the new route, priced again.
+      await pick(`${side}_placeholder`, 'Teatro Martí', C);
+      await press(await requestButton());
+      await waitFor(() => expect(rides()).toHaveLength(1), 8000);
+      expect(String((rides()[0]!.body as Record<string, unknown>)[`${side}_location`])).toBe(`POINT(${C.longitude} ${C.latitude})`);
+    });
+  }
+
+  it('editing the destination during the wallet check creates no ride', async () => {
+    localStorage.setItem('tricigo_payment_method', 'tricicoin');
+    await renderScreen(BookPage);
+    await pick('pickup_placeholder', 'Capitolio', A);
+    await pick('dropoff_placeholder', 'Hotel Nacional', B);
+    const button = await requestButton();
+    const hold = holdNext(walletService, 'getBalance', { available: 1_000_000, held: 0, balance: 1_000_000 });
+    await press(button);
+    await waitFor(() => expect(hold.called()).toBe(true), 8000);
+    await typeInto(field('dropoff_placeholder'), 'Teatro Marti');
+    hold.release();
+    await new Promise((r) => setTimeout(r, 600));
+    await flush();
+    expect(rides()).toHaveLength(0);
+  });
+});
+
+describe('review round 2: B10 a stop changed while its street is coming cancels the request', { timeout: 30_000 }, () => {
+  /** A ride with stops is created in one call (create_ride_with_stops, 00773). */
+  const creations = () => backend.requests.filter((r) => r.method === 'POST'
+    && (r.path.startsWith('/rest/v1/rides') || r.path.includes('/rpc/create_ride_with_stops')));
+  beforeEach(() => {
+    backend.onPath('/rest/v1/rpc/create_ride_with_stops', (req) => {
+      const body = req.body as { p_ride: object };
+      return json({ ...body.p_ride, id: RIDE_ID, status: 'searching', created_at: new Date().toISOString() });
+    });
+  });
+  async function addStop(place: typeof C, query: string) {
+    await press(getButton(new RegExp(`^\\+ ${bookText('add_stop')}`)));
+    backend.onFunction('search-places-google', () => json({ source: 'live', data: [{ ...place, matchedCategory: 'tourism', source: 'google' }] }));
+    await typeInto(getField(bookText('stop_placeholder')), query);
+    await press(await waitFor(() => getByText(place.place_name), 8000));
+    await flush();
+  }
+
+  for (const change of ['remove', 'replace'] as const) {
+    it(`${change} the stop: no ride with the old stop, and the new request is priced again`, async () => {
+      let releaseStop!: () => void;
+      crossStreets.set(latKey(C.latitude), { row: { main_street: 'Prado', cross_streets: ['Neptuno', 'Virtudes'] }, gate: new Promise<void>((r) => { releaseStop = r; }) });
+      await renderScreen(BookPage);
+      await pick('pickup_placeholder', 'Capitolio', A);
+      await pick('dropoff_placeholder', 'Hotel Nacional', B);
+      await addStop(C, 'Teatro Marti');
+      await press(await requestButton());
+      await new Promise((r) => setTimeout(r, 200));
+      await press(getButton(bookText('remove_stop_aria').replace('{{n}}', '1')));
+      if (change === 'replace') {
+        const D = { place_name: 'Parque Central', address: 'Prado, La Habana Vieja, La Habana', latitude: 23.1371, longitude: -82.3591 };
+        await addStop(D, 'Parque Central');
+      }
+      releaseStop();
+      await new Promise((r) => setTimeout(r, 600));
+      await flush();
+      expect(creations()).toHaveLength(0);
+      // The rider confirms the new route: priced again, without the old stop.
+      await press(await requestButton());
+      await waitFor(() => expect(creations()).toHaveLength(1), 9000);
+      const body = creations()[0]!.body as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('Teatro Marti');
+      if (change === 'remove') expect(body.stops_surcharge_cup ?? 0).toBe(0);
+    });
+  }
 });

@@ -442,3 +442,115 @@ describe('review round 1: B12 a saved place gives its details apart and no alias
     expect((getField('Buscar') as HTMLInputElement).value).not.toBe('Museo');
   }, 20000);
 });
+
+// ─── Review round 2 (Codex tg126 code review, FIX_NAO_CONFIRMADO) ───
+
+describe('review round 2: B01 a business with another category is never the hotel', () => {
+  const hotel = row({ place_name: 'Hotel Nacional de Cuba', address: 'Calle O, Plaza de la Revolución, La Habana', source: 'supabase', tricigoCategory: 'hotel', ...HOTEL });
+  const spaAfter = row({ place_name: 'Hotel Nacional de Cuba Spa', address: 'Calle O, La Habana', source: 'google', matchedCategory: 'spa', latitude: 23.14372, longitude: -82.38182 });
+  const spaBefore = row({ place_name: 'Spa Hotel Nacional de Cuba', address: 'Calle O, La Habana', source: 'google', matchedCategory: 'spa', latitude: 23.14372, longitude: -82.38182 });
+
+  it('the spa with its qualifier before or after the name stays apart, and the hotel is first', () => {
+    for (const spa of [spaAfter, spaBefore]) {
+      expect(areDistinctNeighbours(spa, hotel)).toBe(true);
+      for (const q of ['Hotel Nacional', 'Hotel Nacional de Cuba']) {
+        for (const [searchBox, nominatim] of [[[spa], []], [[], [spa]]] as const) {
+          const merged = mergeAddressResults({ query: q, origin: HAVANA, searchBox, pois: [hotel], streets: [], nominatim });
+          expect(merged[0]).toMatchObject({ place_name: 'Hotel Nacional de Cuba', ...HOTEL });
+          expect(merged.map((r) => r.place_name)).toContain(spa.place_name);
+          expect(merged.find((r) => r.place_name === spa.place_name)).toMatchObject({ longitude: -82.38182 });
+        }
+      }
+    }
+  });
+
+  it('the same hotel told by Google (lodging) and by us (hotel) is still one row', () => {
+    const google = row({ place_name: 'Hotel Nacional de Cuba', address: 'Calle O, La Habana', source: 'google', matchedCategory: 'lodging', latitude: 23.14371, longitude: -82.38161 });
+    const ours = row({ ...hotel, place_name: 'Hotel Nacional' });
+    expect(areDistinctNeighbours(google, ours)).toBe(false);
+    const generic = row({ ...google, matchedCategory: 'point_of_interest' });
+    expect(areDistinctNeighbours(generic, ours)).toBe(false);
+    const merged = mergeAddressResults({ query: 'Hotel Nacional', origin: HAVANA, searchBox: [google], pois: [hotel], streets: [], nominatim: [] });
+    expect(merged.filter((r) => r.place_name.startsWith('Hotel Nacional'))).toHaveLength(1);
+  });
+});
+
+describe('review round 2: B02 numbered addresses without # next to the generic street', () => {
+  const street = row({ place_name: 'Calle Obispo', address: 'Calle Obispo', category: 'street', source: 'supabase', latitude: 23.13952, longitude: -82.35105 });
+  const h55 = row({ place_name: 'Calle Obispo 55', address: 'Calle Obispo 55, La Habana', source: 'google', matchedCategory: 'street_address', latitude: 23.1395, longitude: -82.351 });
+  const h57 = row({ place_name: 'Calle Obispo 57', address: 'Calle Obispo 57, La Habana', source: 'google', matchedCategory: 'street_address', latitude: 23.1396, longitude: -82.3512 });
+
+  it('the adapter keeps the street and both houses, each with its point', () => {
+    for (const q of ['Obispo 55', 'obispo']) {
+      const merged = mergeAddressResults({ query: q, origin: HAVANA, searchBox: [h55, h57], pois: [], streets: [street], nominatim: [] });
+      expect(merged.map((r) => r.place_name)).toEqual(expect.arrayContaining(['Calle Obispo', 'Calle Obispo 55', 'Calle Obispo 57']));
+      expect(merged.find((r) => r.place_name === 'Calle Obispo 55')).toMatchObject({ latitude: 23.1395, longitude: -82.351 });
+      expect(merged.find((r) => r.place_name === 'Calle Obispo 57')).toMatchObject({ latitude: 23.1396, longitude: -82.3512 });
+    }
+  });
+
+  it('a number at the end of a business name is not a house number', () => {
+    const cafe = row({ place_name: 'Café 1830', address: 'Malecón, La Habana', source: 'google', matchedCategory: 'cafe', latitude: 23.1395, longitude: -82.351 });
+    const cafe2 = row({ place_name: 'Café 1830', address: 'Malecón, Vedado', source: 'supabase', tricigoCategory: 'cafe', latitude: 23.13951, longitude: -82.35101 });
+    expect(areDistinctNeighbours(cafe, cafe2)).toBe(false);
+    const route = row({ place_name: 'Calle 23', address: 'Calle 23, La Habana', source: 'google', matchedCategory: 'route', latitude: 23.1393, longitude: -82.3954 });
+    const local23 = row({ place_name: 'Calle 23', address: 'Calle 23 e/ 10 y 12', category: 'street', source: 'supabase', latitude: 23.1391, longitude: -82.3952 });
+    expect(areDistinctNeighbours(route, local23)).toBe(false);
+  });
+
+  it('the component lists both houses beside the street and each pick keeps its point', async () => {
+    backend.onPath('/rest/v1/rpc/search_streets', () => json([{ name: 'Calle Obispo', address: 'Calle Obispo', latitude: 23.13952, longitude: -82.35105 }]));
+    backend.onFunction('search-places-google', () => json({ source: 'live', data: [
+      { place_name: 'Calle Obispo 55', address: 'Calle Obispo 55, La Habana', latitude: 23.1395, longitude: -82.351, matchedCategory: 'street_address', source: 'google' },
+      { place_name: 'Calle Obispo 57', address: 'Calle Obispo 57, La Habana', latitude: 23.1396, longitude: -82.3512, matchedCategory: 'street_address', source: 'google' },
+    ] }));
+    for (const [name, point] of [['Calle Obispo 55', { latitude: 23.1395, longitude: -82.351 }], ['Calle Obispo 57', { latitude: 23.1396, longitude: -82.3512 }]] as const) {
+      const { onSelect, screen } = await render({ proximity: HAVANA });
+      await typeInto(getField('Buscar'), 'Obispo 55');
+      await waitFor(() => {
+        expect(options().some((o) => o.includes('Calle Obispo 55'))).toBe(true);
+        expect(options().some((o) => o.includes('Calle Obispo 57'))).toBe(true);
+      }, 8000);
+      await press(getByText(name));
+      await flush();
+      expect(onSelect.mock.calls[0]![0]).toMatchObject(point);
+      await screen.unmount();
+    }
+  }, 30000);
+});
+
+describe('review round 2: B05 a retyped query never picks the list of an earlier one', () => {
+  const bloodBank = { latitude: 23.1201, longitude: -82.3901 };
+  const metropolitano = { latitude: 23.1302, longitude: -82.3802 };
+  const bancoBackend = () => backend.onPath('/rest/v1/rpc/search_pois_smart', () => json([
+    poi(1, 'Banco de Sangre Provincial', 'Calle 23, Vedado, La Habana', bloodBank, 'hospital'),
+    poi(2, 'Banco Metropolitano', 'Calle 23, Vedado, La Habana', metropolitano, 'bank'),
+  ]));
+
+  for (const how of ['Enter', 'click'] as const) {
+    it(`Banco de Sangre → Banco → Banco de Sangre, then ${how} during the debounce`, async () => {
+      bancoBackend();
+      const { onSelect } = await renderMoving();
+      const field = getField('Buscar');
+      await typeInto(field, 'Banco de Sangre');
+      await waitFor(() => expect(options().some((o) => o.includes('Banco de Sangre Provincial'))).toBe(true), 8000);
+      await typeInto(field, 'Banco');
+      await typeInto(field, 'Banco de Sangre');
+      if (how === 'Enter') {
+        await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+      } else {
+        const leftover = [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Banco Metropolitano')) as HTMLElement | undefined;
+        if (leftover) await press(leftover);
+      }
+      await flush();
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(localStorage.getItem('tricigo_recent_addresses')).toBeNull();
+      // The new generation's list enables the pick again.
+      await waitFor(() => expect(options().some((o) => o.includes('Banco de Sangre Provincial'))).toBe(true), 8000);
+      await press(getByText('Banco de Sangre Provincial'));
+      await flush();
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect.mock.calls[0]![0]).toMatchObject(bloodBank);
+    }, 30000);
+  }
+});

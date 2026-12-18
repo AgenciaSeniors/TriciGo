@@ -202,6 +202,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
     if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
     if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
     setSettledQuery(null);
+    // B05: a list of the previous origin is not selectable even if the origin
+    // comes back before the new search answers.
+    setResultsKey(null);
     const q = queryRef.current;
     if (committedRef.current || q.length === 0) { setLoading(false); return; }
     setLoading(true);
@@ -494,6 +497,10 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
     committedRef.current = false;
     onEdit?.(val);
     setSettledQuery(null);
+    // Review round 2 (B05): every edit ends the selectable generation. Only the
+    // search started for this edit publishes a key again, so a list left from
+    // an earlier text is never picked, even when the text comes back to it.
+    setResultsKey(null);
     setResults((previous) => filterCategoryQueryResults(previous, val));
     setActiveIndex(-1);
     setQuery(val);
@@ -539,6 +546,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
       ++searchIdRef.current;
       committedRef.current = false;
       setSettledQuery(null);
+      setResultsKey(null);
       setQuery(result.place_name);
       setActiveIndex(-1);
       if (debounceRef.current) clearTimeout(debounceRef.current);

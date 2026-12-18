@@ -75,3 +75,24 @@ Existing tests changed on purpose: `bookStoredPlace.screen.test.tsx` now expects
 | `npx eslint --config ../../tools/lint-rules.config.mjs` on the changed files | 0 errors; the 2 warnings in `book/page.tsx` predate this round |
 
 All twelve P1 findings and R01 are fixed. Still open from the plan (not part of this round): reader assertions of step 4 and the `web.address_too_long` copy.
+
+## Review round 2 fix
+
+Codex code review round 2 (FIX_NAO_CONFIRMADO): B03, B04, B06, B08 and B12 confirmed fixed; B01, B02, B05, B07, B09, B10 and B11 still reproducible. `origin/master` was merged into the branch first. Each round 2 probe became a test that failed before the fix and passes after it. Commands run in `apps/web` in the Linux sandbox; nothing contacted production or an external service.
+
+| Finding | Root cause fixed | Test | Red (before the fix) | Green |
+| --- | --- | --- | --- | --- |
+| B01 the spa with a suffix erased the hotel | Two establishments whose sources name different kinds of place (`categoryEvidence`: our category, the provider type mapped to ours, or the provider type itself; Google's generic types are no evidence) are distinct before the name prefix rule. Among names that start with the query, fewer added words first. | `addressResults.screen.test.tsx`, "round 2: B01" | 1 failed: "Hotel Nacional de Cuba Spa" and the hotel merged | passed: both kept, hotel first, spa at its own point, query short and full, spa qualifier before and after; Google lodging and our hotel still one row |
+| B02 houses without `#` erased by the street | A row the provider types as a specific address (`street_address`, `premise`, `subpremise`, `address`, `secondary_address`) is never replaced by a generic street, and only those rows read a trailing number as the house. | "round 2: B02" (adapter, business name, component) | 2 failed: merge `['Calle Obispo']`; the box listed neither house | passed: street and both houses, each pick with its original point; `Café 1830` and `Calle 23` read no house number |
+| B05 a retyped query picked a stale list | Every edit (and a cross-street completion and a new origin) clears `resultsKey`; only the search started for that edit publishes it again. | "round 2: B05" (Enter and click) | 2 failed: `onSelect` got Banco Metropolitano | passed: no pick and no recent until the new list, then the blood bank picks with its point |
+| B07 the first late GPS fix filled a pickup being edited | `endPickupAutofill()` ends the automatic fill on the rider's first gesture (pickup typing or clear, map pan, confirm, swap, reset, use my location), before any fix. | `bookAddresses.screen.test.tsx`, "round 2: B07" (type, move map, clear, use my location) | 3 failed: field `GPSviejo e/ Azul y Rojo, Vedado`; camera flew to the fix | passed: text, camera and point untouched; the explicit button still fills |
+| B09 an edit during the price refresh booked the old route | The request keeps its route identity (both pick generations, the route key, the stops list) and checks it after every await (street lines, wallet, corporate budget, re-estimate) and right before `createRide`; an edited route's re-estimate is never published. | "round 2: B09" (pickup and dropoff during the re-estimate, dropoff during the wallet check) | 3 failed: one ride POST with the old point | passed: no POST, request disabled; the new pick books the new point |
+| B10 a removed stop was sent | Same identity includes the stops list. The "street never comes" test now holds the answer with a manual gate released after the ride, so the 3 s wait counts from the pick. | "round 2: B10" (remove, replace) | 2 failed (replace caught the stale ride; remove sent `create_ride_with_stops` with the old stop) | passed: no creation with the old stop; the next request is priced again without it |
+| B11 a late map answer replaced the saved place | `SavedLocationsMap` reports the click at once; the page takes the form generation at the click and looks the address up under it. A pick, edit, cancel, save or leaving map mode drops it; the point and address land together. | `savedLocationsMapPick.screen.test.tsx` (real map component, simulated Mapbox, held reverse geocode) | 3 failed: PATCH `Calle Vieja, Vedado` at 23.145, -82.4; field overwritten after an edit and after leaving map mode | passed: PATCH keeps Museo, `Capitolio Nacional, Prado e/ Dragones y San José…` and its point; an answer in time is still the pick |
+
+| Command | Result |
+| --- | --- |
+| `pnpm exec vitest run` on addressResults, bookAddresses, bookWithoutWebGl, savedLocations, savedLocationsMap, savedLocationsMapPick | 6 files, 71 tests passed, three runs in a row |
+| `pnpm --filter @tricigo/web test` | 121 files, 1367 tests passed |
+| `pnpm --filter @tricigo/web check-types` | No errors |
+| `npx eslint --config tools/lint-rules.config.mjs` on the changed files | 0 errors; the 2 warnings in `book/page.tsx` predate this round |

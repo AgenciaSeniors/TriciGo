@@ -33,6 +33,7 @@ import {
   isProviderStreetResult,
   isSameText,
   isZoneLevelResult,
+  mapExternalCategoryToTricigo,
   mapOsmCategoryToTricigo,
   proximityBucket,
   rankSearchResults,
@@ -222,6 +223,21 @@ export function isNearbyOrNamed(r: AddressResult, origin: GeoPoint | null, query
 
 const HOUSE_NUMBER = /(?:#\s*|\bno\.?\s*|\bnum(?:ero)?\.?\s*)(\d+[a-z]?)\b/i;
 
+/**
+ * Provider types that say the row is one building of a street, not the street
+ * (`route`) nor a named venue. Review round 2 (B02): only these rows read a
+ * number at the end of their first segment as the house ("Calle Obispo 55"), so
+ * a number in a business name ("Café 1830") or a street ("Calle 23") never does.
+ */
+const SPECIFIC_ADDRESS_TYPES: ReadonlySet<string> = new Set([
+  'street_address', 'premise', 'subpremise', 'address', 'secondary_address',
+]);
+
+/** Whether the provider said the row is a specific address (a building). */
+export function isSpecificAddressRow(r: AddressResult): boolean {
+  return SPECIFIC_ADDRESS_TYPES.has(asReceived(r).matchedCategory ?? r.matchedCategory ?? '');
+}
+
 /** The house number written in a row ("Calle Cuba #402" → "402"), or null. */
 export function houseNumberOf(r: AddressResult): string | null {
   for (const text of [r.place_name, r.address, asReceived(r).place_name, asReceived(r).address]) {
@@ -230,7 +246,14 @@ export function houseNumberOf(r: AddressResult): string | null {
   }
   // Google's own order before the Edge Function rewrote it: "402 Cuba, La Habana".
   const lead = asReceived(r).address?.match(/^\s*(\d+[a-z]?)\s+[a-záéíóúñ]/i);
-  return lead?.[1]?.toLowerCase() ?? null;
+  if (lead?.[1]) return lead[1].toLowerCase();
+  if (!isSpecificAddressRow(r)) return null;
+  for (const text of [r.place_name, r.address, asReceived(r).place_name, asReceived(r).address]) {
+    const first = (text ?? '').split(',')[0] ?? '';
+    const trail = first.match(/[a-záéíóúñ.]\s+(\d+[a-z]?)\s*$/i);
+    if (trail?.[1]) return trail[1].toLowerCase();
+  }
+  return null;
 }
 
 function nameTokens(text: string): string[] {
@@ -239,8 +262,40 @@ function nameTokens(text: string): string[] {
 
 /** A row that is a named establishment, not a street, a corner or an area. */
 function isEstablishment(r: AddressResult): boolean {
-  if (isStreetRow(r) || isAreaRow(r)) return false;
+  if (isStreetRow(r) || isAreaRow(r) || isSpecificAddressRow(r)) return false;
   return independentName(r) !== '';
+}
+
+/**
+ * Provider types that describe nothing about the kind of place: Google gives
+ * them to every venue alongside its real type, so they are no evidence.
+ */
+const GENERIC_PROVIDER_TYPES: ReadonlySet<string> = new Set([
+  'point_of_interest', 'establishment', 'geocode', 'poi', 'place', 'other', 'amenity', 'tourism', 'shop', 'building',
+]);
+
+/**
+ * Review round 2 (B01): what kind of business the row is, as its source says:
+ * our `tricigoCategory`, the provider type mapped to our vocabulary, or the
+ * provider type itself when we have no mapping for it ("spa"). Null when the
+ * source gave nothing specific.
+ */
+export function categoryEvidence(r: AddressResult): string | null {
+  const raw = asReceived(r);
+  const own = r.tricigoCategory ?? null;
+  if (own && own !== 'other') return own;
+  const type = (raw.matchedCategory ?? r.matchedCategory ?? '').trim().toLowerCase();
+  if (!type || GENERIC_PROVIDER_TYPES.has(type)) return null;
+  const provider = r.source === 'google' ? 'google' : r.source === 'mapbox' || r.source === 'searchbox' ? 'mapbox' : null;
+  const mapped = provider ? mapExternalCategoryToTricigo(provider, type) : null;
+  return mapped ?? type;
+}
+
+/** Both sources name a kind of place, and the kinds differ (a spa and a hotel). */
+function haveDifferentCategories(a: AddressResult, b: AddressResult): boolean {
+  const ca = categoryEvidence(a);
+  const cb = categoryEvidence(b);
+  return !!ca && !!cb && ca !== cb;
 }
 
 /**
@@ -256,7 +311,14 @@ export function areDistinctNeighbours(a: AddressResult, b: AddressResult): boole
   // Review round 1 (B02): a generic street does not identify a house, so it
   // never stands in for a numbered address next to it.
   if ((ha && !hb && isStreetRow(b)) || (hb && !ha && isStreetRow(a))) return true;
+  // Review round 2 (B02): a building the provider typed as an address is never
+  // replaced by the generic street it is on.
+  if ((isSpecificAddressRow(a) && isStreetRow(b) && !isSpecificAddressRow(b))
+      || (isSpecificAddressRow(b) && isStreetRow(a) && !isSpecificAddressRow(a))) return true;
   if (!isEstablishment(a) || !isEstablishment(b)) return false;
+  // Review round 2 (B01): two businesses of different kinds are two places,
+  // however their names overlap ("Hotel Nacional de Cuba Spa" and the hotel).
+  if (haveDifferentCategories(a, b)) return true;
   const na = independentName(a);
   const nb = independentName(b);
   if (isSameText(na, nb)) return false;
@@ -308,6 +370,16 @@ export function nameMatchTier(r: AddressResult, query: string): number {
   const n = nameTokens(name);
   if (n.length >= q.length && q.every((t, i) => n[i] === t)) return 1;
   return 2;
+}
+
+/**
+ * Review round 2 (B01): among names that start with the query, the one that
+ * adds fewer words to it comes first ("Hotel Nacional de Cuba" before "Hotel
+ * Nacional de Cuba Spa" for "Hotel Nacional"). 0 for any other tier.
+ */
+function addedWords(r: AddressResult, query: string, tier: number): number {
+  if (tier !== 1) return 0;
+  return nameTokens(independentName(r) || r.place_name).length - nameTokens(query).length;
 }
 
 // ─── Merge ───
@@ -363,7 +435,8 @@ export function mergeAddressResults(input: MergeInput): AddressResult[] {
     input.categorySearch || r.matchReason === 'category_only' || !isEstablishment(r) ? 2 : nameMatchTier(r, query);
   const venueCandidates = [...providerVenues, ...pois, ...osmVenues]
     .map((r, i) => ({ r, i, tier: strength(r) }))
-    .sort((x, y) => x.tier - y.tier || x.i - y.i)
+    .map((x) => ({ ...x, extra: addedWords(x.r, query, x.tier) }))
+    .sort((x, y) => x.tier - y.tier || x.extra - y.extra || x.i - y.i)
     .map((x) => x.r);
   const venues = dedupeWithin(venueCandidates);
   // Streets: surveyed corners ahead of provider streets that repeat them.
@@ -404,7 +477,8 @@ export function mergeAddressResults(input: MergeInput): AddressResult[] {
       bucket: bucketOf(r),
       tier: strength(r),
     }))
-    .sort((a, b) => a.bucket - b.bucket || a.tier - b.tier || a.i - b.i)
+    .map((x) => ({ ...x, extra: addedWords(x.r, query, x.tier) }))
+    .sort((a, b) => a.bucket - b.bucket || a.tier - b.tier || a.extra - b.extra || a.i - b.i)
     .map((x) => x.r);
 
   const cap = searchResultCap(query);

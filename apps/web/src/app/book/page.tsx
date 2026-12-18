@@ -238,6 +238,9 @@ export default function BookPage() {
   // The route priced last; estimates of another route are dropped (B09).
   const routeKeyRef = useRef('');
   routeKeyRef.current = routeKey(pickup, dropoff, waypoints);
+  // Review round 2 (B10): the stops list a request was made with (by identity).
+  const waypointsRef = useRef(waypoints);
+  waypointsRef.current = waypoints;
   const [addingWaypoint, setAddingWaypoint] = useState(false);
 
   /* ─── Promo code state (W1.3) ─── */
@@ -714,8 +717,18 @@ export default function BookPage() {
   }
 
   /** A new pick for an endpoint replaces its point, its line and its note. */
+  /**
+   * Review round 2 (B07): the rider's first gesture on the pickup or the map
+   * (typing, clearing, panning, confirming, swapping, using the location) ends
+   * the automatic fill for good, even before the browser's first position.
+   */
+  function endPickupAutofill() {
+    autoSetPickupRef.current = true;
+  }
+
   function handleSetPickup(loc: LocationPreset, details: string | null = null) {
     ++locationGenRef.current;
+    endPickupAutofill();
     setPickup(loc);
     setPickupEditing(false);
     setPickupNotes(details ?? '');
@@ -752,6 +765,7 @@ export default function BookPage() {
   function handleEditEndpoint(side: 'pickup' | 'dropoff') {
     ++locationGenRef.current;
     if (side === 'pickup') {
+      endPickupAutofill();
       setPickupEditing(true);
       if (!pickup) return;
       setPickup(null);
@@ -770,6 +784,7 @@ export default function BookPage() {
   function handleClearEndpoint(side: 'pickup' | 'dropoff') {
     ++locationGenRef.current;
     if (side === 'pickup') {
+      endPickupAutofill();
       setPickup(null);
       setPickupEditing(false);
       setPickupNotes('');
@@ -797,6 +812,7 @@ export default function BookPage() {
 
   function handleResetMap() {
     ++locationGenRef.current;
+    endPickupAutofill();
     setPickup(null);
     setDropoff(null);
     setPickupEditing(false);
@@ -822,6 +838,7 @@ export default function BookPage() {
 
   function handleSwapLocations() {
     ++locationGenRef.current;
+    endPickupAutofill();
     const tempPickup = pickup;
     const tempPickupLine = pickupLine;
     const tempPickupNotes = pickupNotes;
@@ -840,6 +857,8 @@ export default function BookPage() {
 
   async function handleUseMyLocation() {
     const gen = ++locationGenRef.current;
+    // The explicit action still fills the field; the automatic one is over.
+    endPickupAutofill();
     try {
       const requested = await requestLocation();
       // B08: a fix outside Cuba (in production) or an invalid one is not a place to start from.
@@ -1118,14 +1137,26 @@ export default function BookPage() {
       // B10: the street lines of both ends and of the stops, waited for at most
       // COMPLETION_WAIT_MS from each pick. A pick changed meanwhile cancels the
       // request: the rider asked for the previous one.
+      // Review round 2 (B09, B10): the request belongs to the route it was made
+      // for: both picks, the stops list and their points. After every wait it
+      // is checked again, and an edit of any of them (an endpoint, a stop
+      // added, removed or replaced) cancels it until the rider confirms the new
+      // route.
       const pickupGen = pickupGeoIdRef.current;
       const dropoffGen = dropoffGeoIdRef.current;
+      const requestedRoute = routeKeyRef.current;
+      const requestedStops = waypoints;
+      const stillCurrent = () =>
+        pickupGen === pickupGeoIdRef.current
+        && dropoffGen === dropoffGeoIdRef.current
+        && requestedRoute === routeKeyRef.current
+        && requestedStops === waypointsRef.current;
       const [pickupLineNow, dropoffLineNow, stopLines] = await Promise.all([
         pickupCompletionRef.current,
         dropoffCompletionRef.current,
         Promise.all(waypoints.map((wp) => stopCompletionRef.current.get(wp) ?? Promise.resolve(null))),
       ]);
-      if (pickupGen !== pickupGeoIdRef.current || dropoffGen !== dropoffGeoIdRef.current) return;
+      if (!stillCurrent()) return;
       const pickupText = presetLabel(pickup, pickupLineNow);
       const dropoffText = presetLabel(dropoff, dropoffLineNow);
 
@@ -1138,6 +1169,7 @@ export default function BookPage() {
         try {
           const bal = await walletService.getBalance(user!.id);
           available = bal.available;
+          if (!stillCurrent()) return;
         } catch {
           setError(t('book.balance_check_failed', { defaultValue: 'No se pudo verificar tu saldo. Intenta de nuevo o cambia a efectivo.' }));
           return;
@@ -1163,6 +1195,7 @@ export default function BookPage() {
       if (paymentMethod === 'corporate' && selectedCorporateId) {
         try {
           const fresh = await corporateService.getAccount(selectedCorporateId);
+          if (!stillCurrent()) return;
           // monthly_budget_trc = 0 means UNLIMITED (schema default; the
           // server validator only enforces when budget > 0) — the old check
           // blocked every ride for unlimited-budget accounts.
@@ -1189,6 +1222,8 @@ export default function BookPage() {
           dropoff_lng: dropoff.longitude,
           waypoints: waypoints.length > 0 ? waypoints.map((w) => ({ lat: w.latitude, lng: w.longitude })) : undefined,
         });
+        // The price of a route already edited is never published (B09).
+        if (!stillCurrent()) return;
         setAllEstimates(prev => ({ ...prev, [activeSlug]: reEstimated }));
         fareEstimatedAtRef.current = Date.now();
         // A delivery keeps its vehicle's price, without the zone minimum (00725).
@@ -1205,6 +1240,8 @@ export default function BookPage() {
       } catch {
         // If re-estimation fails, proceed with original estimate.
       }
+      // Right before creating the ride: still the route the rider confirmed.
+      if (!stillCurrent()) return;
 
       const ride = await rideService.createRide({
         ...guestRideFields(contact),
@@ -1486,7 +1523,7 @@ export default function BookPage() {
           selectedServiceType={serviceType}
           initialCenter={initialMapCenter}
           onMapCenterChange={setMapCenter}
-          onUserMove={() => { ++locationGenRef.current; }}
+          onUserMove={() => { ++locationGenRef.current; endPickupAutofill(); }}
           centerAddress={centerAddress}
           centerAddressPoint={centerAddressPoint}
           centerAddressLoading={centerAddressLoading}
