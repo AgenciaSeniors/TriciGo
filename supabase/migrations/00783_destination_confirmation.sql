@@ -45,7 +45,11 @@ BEGIN
        OR auth.uid() IS DISTINCT FROM OLD.customer_id OR auth.uid() IS NULL
        OR OLD.gps_override_confirmed_at IS NOT NULL
        OR (NOT (OLD.status='driver_en_route' AND OLD.gps_override_target='pickup'
-                AND OLD.gps_override_rejection_id IS NULL)
+                AND OLD.gps_override_rejection_id IS NULL
+                -- 00753 exclusions and 00660's retained offers survive reassignment.
+                AND NOT EXISTS (SELECT FROM public.ride_driver_exclusions WHERE ride_id=OLD.id)
+                AND NOT EXISTS (SELECT FROM public.ride_offers WHERE ride_id=OLD.id
+                  AND status='accepted' AND driver_profile_id IS DISTINCT FROM OLD.driver_id))
            AND current_setting('app.arrival_answer',true) IS DISTINCT FROM OLD.gps_override_request_id::text) THEN
       RAISE EXCEPTION USING MESSAGE='arrival_request_changed', DETAIL='refresh_request';
     END IF;
@@ -217,6 +221,7 @@ BEGIN
   END IF;
 
   UPDATE public.rides SET status='arrived_at_destination', updated_at=measured_at,
+    arrived_at_destination_at=coalesce(arrived_at_destination_at,measured_at),
     completed_far_from_pin=true, actual_dropoff_location=pos, gps_check_distance_m=distance_m::integer
     WHERE id=p_ride_id RETURNING * INTO r;
   INSERT INTO public.validation_events(driver_id,event_type,ride_id,properties)

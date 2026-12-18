@@ -221,10 +221,14 @@ BEGIN
       AND abs(ST_Distance(dropoff_location,actual_dropoff_location)-260)<0.01
       AND version=(result->>'ride_version')::bigint AND gps_override_request_id IS NULL FROM rides WHERE id=r));
   PERFORM rehearsal.check_result('manual replay',rehearsal.manual(r,q)->>'ride_version'=result->>'ride_version');
+  PERFORM rehearsal.actor(4);
+  PERFORM rehearsal.check_result('another account cannot replay',rehearsal.manual(r,q)->>'error'='not_your_ride');
+  PERFORM rehearsal.actor(1);
   PERFORM rehearsal.check_result('one audit, no charge',rehearsal.money(r)=before_money AND
     (SELECT count(*)=1 AND bool_and(event_type='arrived_far_from_pin'
       AND properties->>'reason'='rider_timeout' AND properties->>'request_id'=q::text
       AND (properties->>'elapsed_s')::numeric>=60 AND properties->>'distance_m'='260'
+      AND (properties->>'arrived_at')::timestamptz=(SELECT arrived_at_destination_at FROM rides WHERE id=r)
       AND properties ?& ARRAY['driver_lat','driver_lng','requested_at','arrived_at'])
      FROM validation_events WHERE ride_id=r));
 
@@ -245,6 +249,22 @@ BEGIN
   UPDATE rides SET gps_override_confirmed_at=clock_timestamp() WHERE id=r;
   PERFORM rehearsal.actor(1);
   PERFORM rehearsal.check_result('legacy pickup',rehearsal.tap(r,260)->>'rider_bypass_used'='true');
+
+  -- 00753 clears the temporary redispatch notice on acceptance. The exclusion
+  -- survives and prevents a delayed ride-only yes from reaching the next driver.
+  r := rehearsal.seed('pickup');
+  INSERT INTO ride_driver_exclusions VALUES (r,gen_random_uuid());
+  q := (rehearsal.tap(r,260)->>'request_id')::uuid;
+  PERFORM rehearsal.actor(3);
+  BEGIN
+    UPDATE rides SET gps_override_confirmed_at=clock_timestamp() WHERE id=r;
+    PERFORM rehearsal.check_result('legacy pickup after redispatch refused',false);
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'arrival_request_changed' THEN RAISE; END IF;
+  END;
+  PERFORM rehearsal.check_result('current pickup after redispatch',
+    rider_respond_driver_arrival(r,q,true)->>'answer'='confirmed');
+  PERFORM rehearsal.actor(1);
 
   -- A legacy request has no identity. Changing the assignment or pin invalidates every field.
   r := rehearsal.seed();

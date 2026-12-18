@@ -43,6 +43,9 @@ CREATE TABLE public.ride_waypoints (ride_id uuid, departed_at timestamptz);
 CREATE TABLE public.ride_location_events (ride_id uuid, driver_id uuid, location geography,
   recorded_at timestamptz, received_at timestamptz);
 CREATE TABLE public.ride_disputes (ride_id uuid, opened_by uuid, status text);
+GRANT SELECT ON public.ride_disputes TO authenticated;
+CREATE TABLE public.ride_driver_exclusions (ride_id uuid, driver_profile_id uuid);
+CREATE TABLE public.ride_offers (ride_id uuid, driver_profile_id uuid, status text);
 CREATE TABLE public.validation_events (driver_id uuid, ride_id uuid, event_type text, properties jsonb);
 CREATE TABLE public.wallet_accounts (balance integer);
 INSERT INTO public.wallet_accounts VALUES (4200);
