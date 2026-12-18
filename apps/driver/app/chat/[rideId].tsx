@@ -66,7 +66,9 @@ export default function ChatScreen() {
   const driverQuickReplies = useMemo(
     () => getQuickRepliesForRole('driver', rideStatus).map((qr) => ({
       id: qr.key,
-      text: t(`chat.quick_${qr.key}` as never, { defaultValue: qr.key }),
+      text: t(`chat.quick_${qr.key}` as never, { defaultValue: qr.message }),
+      // The chip is translated, but the rider reads Spanish (TG-158).
+      message: qr.message,
     })),
     [t, rideStatus],
   );

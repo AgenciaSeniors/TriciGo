@@ -16,6 +16,7 @@ import { KpiCard } from '@/components/dashboard/KpiCard';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { caseOpsService } from '@tricigo/api';
 import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
+import { TestChip } from '@/components/ui/TestChip';
 
 const PAGE_SIZE = 20;
 
@@ -24,6 +25,8 @@ type RatingFilter = 'all' | '5' | '4' | '3' | '2' | '1';
 interface ReviewRow extends Review {
   reviewer_name?: string;
   reviewee_name?: string;
+  /** TG-143: the reviewer or the reviewee is a test account. */
+  involves_test?: boolean;
   tag_keys?: string[];
   is_featured?: boolean;
 }
@@ -81,15 +84,19 @@ export default function ReviewsPage() {
 
   const fetchStats = useCallback(async () => {
     const supabase = createBrowserClient();
-    const { count: totalCount } = await supabase
+    // TG-143: the stats leave out reviews where either side is a test account (users.is_test,
+    // there since 00488, so this works before 00777 too). The list keeps them, marked.
+    const realOnly = (columns: string, head: boolean) => supabase
       .from('reviews')
-      .select('*', { count: 'exact', head: true });
+      .select(`${columns}, reviewer:users!reviews_reviewer_id_fkey!inner(is_test), reviewee:users!reviews_reviewee_id_fkey!inner(is_test)`,
+        head ? { count: 'exact', head: true } : undefined)
+      .eq('reviewer.is_test', false)
+      .eq('reviewee.is_test', false);
+    const { count: totalCount } = await realOnly('id', true);
 
     // "Hoy" anchored to Cuba's day, not the admin's browser timezone.
     const todayStart = havanaMidnightUtc();
-    const { count: todayCount } = await supabase
-      .from('reviews')
-      .select('*', { count: 'exact', head: true })
+    const { count: todayCount } = await realOnly('id', true)
       .gte('created_at', todayStart.toISOString());
 
     // Compute average rating from the reviews table directly.
@@ -97,9 +104,9 @@ export default function ReviewsPage() {
     // deployed yet; admin volume is low enough that a full select is fine.)
     let avg = 0;
     if (totalCount && totalCount > 0) {
-      const { data: allRatings } = await supabase.from('reviews').select('rating');
+      const { data: allRatings } = await realOnly('rating', false);
       if (allRatings && allRatings.length > 0) {
-        const sum = allRatings.reduce((acc: number, r: { rating: number }) => acc + r.rating, 0);
+        const sum = (allRatings as unknown as { rating: number }[]).reduce((acc: number, r) => acc + r.rating, 0);
         avg = sum / allRatings.length;
       }
     }
@@ -125,8 +132,8 @@ export default function ReviewsPage() {
         .from('reviews')
         .select(
           `*,
-          reviewer:users!reviews_reviewer_id_fkey(full_name),
-          reviewee:users!reviews_reviewee_id_fkey(full_name)`,
+          reviewer:users!reviews_reviewer_id_fkey(full_name, is_test),
+          reviewee:users!reviews_reviewee_id_fkey(full_name, is_test)`,
         )
         .order('created_at', { ascending: false })
         .range(from, to);
@@ -189,6 +196,8 @@ export default function ReviewsPage() {
         ...(r as unknown as Review),
         reviewer_name: (r.reviewer as { full_name?: string } | null)?.full_name ?? undefined,
         reviewee_name: (r.reviewee as { full_name?: string } | null)?.full_name ?? undefined,
+        involves_test: (r.reviewer as { is_test?: boolean } | null)?.is_test === true
+          || (r.reviewee as { is_test?: boolean } | null)?.is_test === true,
         tag_keys: tagsMap[(r as unknown as Review).id] ?? [],
         is_featured: (r as Record<string, unknown>).is_featured as boolean | undefined,
       }));
@@ -280,8 +289,11 @@ export default function ReviewsPage() {
         header: t('reviews.col_from_to', { defaultValue: 'De → para' }),
         cell: (r) => (
           <span className="flex min-w-0 flex-col">
-            <span className="truncate font-medium text-ink">
-              {r.reviewer_name ?? r.reviewer_id.substring(0, 8) + '…'}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-medium text-ink">
+                {r.reviewer_name ?? r.reviewer_id.substring(0, 8) + '…'}
+              </span>
+              {r.involves_test && <TestChip />}
             </span>
             <span className="truncate text-[11.5px] text-ink-muted">
               → {r.reviewee_name ?? r.reviewee_id.substring(0, 8) + '…'}
@@ -393,15 +405,16 @@ export default function ReviewsPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <KpiCard label={t('reviews.kpi_total', { defaultValue: 'Total de reseñas' })} value={String(stats.total)} loading={false} />
+        <KpiCard label={t('reviews.kpi_total', { defaultValue: 'Total de reseñas' })} value={String(stats.total)} hint={t('test_accounts.excluded')} loading={false} />
         <KpiCard
           label={t('reviews.kpi_average', { defaultValue: 'Promedio' })}
           value={stats.average > 0 ? stats.average.toFixed(1) : '—'}
           unit={stats.average > 0 ? '★' : undefined}
           tone="warning"
+          hint={t('test_accounts.excluded')}
           loading={false}
         />
-        <KpiCard label={t('reviews.kpi_today', { defaultValue: 'Hoy' })} value={String(stats.today)} tone="primary" loading={false} />
+        <KpiCard label={t('reviews.kpi_today', { defaultValue: 'Hoy' })} value={String(stats.today)} hint={t('test_accounts.excluded')} tone="primary" loading={false} />
       </div>
 
       <FilterBar<RatingFilter>
