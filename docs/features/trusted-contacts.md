@@ -15,6 +15,11 @@ No feature flag controls the contact list.
 - `broadcast-emergency` selects contacts with either flag for SOS messaging.
   Turning off automatic sharing alone can therefore leave a contact on the SOS
   list. The trusted contacts table also holds migrated emergency contacts (00742).
+- For a [guest ride](guest-rides.md) with `requester_rides_along = false`,
+  the requester's contacts receive neither trip updates nor the requester's
+  SOS for that ride. Migration 00771 covers acceptance, completion and SOS.
+  The broadcast-emergency handler checks the requester and ride before
+  selecting contacts. The driver can still alert their own contacts.
 
 Check with fixtures for both roles. Test invalid and duplicate numbers, the
 fifth and sixth contacts, canceling deletion and each flag combination. Stub

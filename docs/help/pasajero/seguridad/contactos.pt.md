@@ -21,6 +21,8 @@
 
 **Contato de emergência** inclui essa pessoa nos alertas de SOS mesmo que você desative o compartilhamento automático. Quem tem o compartilhamento automático ativado também entra na lista do SOS. O envio do aviso não confirma o recebimento.
 
+Se você pediu uma viagem para outra pessoa e não vai junto, seus contatos não recebem avisos nem o SOS dessa viagem.
+
 No site, selecione **+ Adicionar contato** e confirme com **Adicionar**. O compartilhamento automático começa ativado. Na lista, você pode alterar **Compartilhar viagem automaticamente** e **Contato de emergência**.
 
 Na lista do aplicativo, você pode alterar o compartilhamento automático. Para remover um contato, selecione a lixeira ao lado do nome e confirme.

@@ -21,6 +21,8 @@
 
 **Contacto de emergencia** incluye a esa persona en los destinatarios del SOS aunque desactives el envío automático. Los contactos con envío automático también se incluyen en el SOS. El envío de un aviso no garantiza que lo hayan recibido.
 
+Si pides un viaje para otra persona y no viajas con ella, tus contactos no reciben avisos ni el SOS de ese viaje.
+
 En la web, usa **+ Agregar contacto** y confirma con **Agregar**. Se activa el envío automático al crear el contacto. Desde la lista puedes cambiar **Compartir viaje automáticamente** y **Contacto de emergencia**.
 
 En la lista de la app puedes cambiar el envío automático. Para quitar un contacto, toca la papelera junto al nombre y confirma.

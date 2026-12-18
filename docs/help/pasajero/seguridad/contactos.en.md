@@ -21,6 +21,8 @@
 
 **Emergency contact** includes this person in SOS alerts even if you turn off automatic sharing. Contacts with automatic sharing enabled are also included. Sending an alert does not confirm delivery.
 
+If you book a ride for someone else and are not riding along, your contacts get no updates or SOS alerts for that ride.
+
 On the web, select **+ Add contact**, then **Add**. Automatic sharing starts enabled. From the list you can change **Share trip automatically** and **Emergency contact**.
 
 You can change automatic sharing in the app's contact list. To remove a contact, select the trash icon next to their name and confirm.
