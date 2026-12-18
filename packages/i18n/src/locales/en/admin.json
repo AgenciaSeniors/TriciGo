@@ -2586,6 +2586,7 @@
     "action_unfeature": "Remove from featured"
   },
   "segments": {
+    "unavailable": "Segments are not available yet. Try again later.",
     "title": "Segments",
     "new_users": "New Users",
     "power_users": "Power Users",

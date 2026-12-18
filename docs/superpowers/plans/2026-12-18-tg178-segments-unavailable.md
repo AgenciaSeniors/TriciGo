@@ -19,3 +19,13 @@ message promised for migration 00707.
 
 Risk: matching only a 503 status would mislabel unrelated outages. Avoid a
 global formatter change or leaking raw backend diagnostics in the new text.
+
+## Results
+
+On 97b084b7 with the new dictionaries and the original page, three of four
+screen tests failed. The count alert, list error and failed download notice
+all lost the reason. The unrelated 503 control passed. Restoring the page
+change made all four pass, including a list retry that returned no rows.
+The last case used a synthetic row and a stubbed file writer. No file was
+written. The tests mounted the screen without an authenticated browser or
+live backend. They do not imply a missing migration in production.

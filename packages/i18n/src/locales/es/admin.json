@@ -2586,6 +2586,7 @@
     "action_unfeature": "Quitar de destacadas"
   },
   "segments": {
+    "unavailable": "Los segmentos todavía no están disponibles. Intenta de nuevo más tarde.",
     "title": "Segmentos",
     "new_users": "Nuevos",
     "power_users": "Power Users",
