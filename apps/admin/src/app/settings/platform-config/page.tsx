@@ -360,10 +360,7 @@ export default function PlatformConfigPage() {
             'Únete al grupo oficial de conductores de TriciGo. Abre la app para entrar.',
         }),
       });
-      showToast('success', t('platform_config.whatsapp_invite_sent', {
-        count: res.sent,
-        defaultValue: `Invitación enviada a ${res.sent} conductor(es).`,
-      }));
+      showToast('success', t('panel_texts.whatsapp_invite_sent', { count: res.sent }));
     } catch (err) {
       showToast('error', err instanceof PushBatchError
         ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })

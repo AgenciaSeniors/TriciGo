@@ -4269,5 +4269,11 @@
     "back": "Voltar para Ajustes",
     "loading": "Carregando dados",
     "refresh": "Atualizar"
+  },
+  "panel_texts": {
+    "whatsapp_invite_sent_one": "Convite enviado para {{count}} motorista.",
+    "whatsapp_invite_sent_many": "Convite enviado para {{count}} motoristas.",
+    "whatsapp_invite_sent_other": "Convite enviado para {{count}} motoristas.",
+    "fleet_drivers": "Motoristas da frota"
   }
 }

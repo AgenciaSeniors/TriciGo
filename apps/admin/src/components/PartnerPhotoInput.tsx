@@ -154,7 +154,7 @@ export default function PartnerPhotoInput({
           <p className="mt-1 text-xs text-ink-subtle">
             JPG, PNG o WebP. Al elegirla vas a poder encuadrarla: la tarjeta del
             pasajero es una franja apaisada, así que de una foto vertical se ve
-            poco más de un cuarto — tú decides cuál.
+            poco más de un cuarto, y tú decides cuál.
           </p>
         </div>
       </div>

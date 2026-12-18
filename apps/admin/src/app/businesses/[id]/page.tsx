@@ -334,7 +334,7 @@ export default function BusinessDetailPage() {
           approved, and its drivers have to be reviewed before that. */}
       {(account.is_fleet_owner || hasFleet) && (
         <div className="bg-surface-elevated border-line rounded-xl p-5">
-          <h3 className="text-sm font-medium text-ink-muted mb-3">Flota — conductores</h3>
+          <h3 className="text-sm font-medium text-ink-muted mb-3">{t('panel_texts.fleet_drivers')}</h3>
           <FleetReview corporateAccountId={account.id} canReview={can('fleets.review')} />
         </div>
       )}

@@ -231,7 +231,7 @@ export default function PromotionsAdminPage() {
     }
     if (until && new Date(until) <= new Date() && form.is_active) {
       return t('promotions.error_window_past', {
-        defaultValue: 'La fecha "vigente hasta" ya pasó — el código nacería vencido',
+        defaultValue: 'La fecha "vigente hasta" ya pasó: el código nacería vencido',
       });
     }
     return null;

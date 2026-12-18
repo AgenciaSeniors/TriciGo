@@ -4269,5 +4269,11 @@
     "back": "Back to Settings",
     "loading": "Loading data",
     "refresh": "Refresh"
+  },
+  "panel_texts": {
+    "whatsapp_invite_sent_one": "Invitation sent to {{count}} driver.",
+    "whatsapp_invite_sent_many": "Invitation sent to {{count}} drivers.",
+    "whatsapp_invite_sent_other": "Invitation sent to {{count}} drivers.",
+    "fleet_drivers": "Fleet drivers"
   }
 }

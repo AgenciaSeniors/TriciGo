@@ -263,7 +263,7 @@ export default function PartnersPage() {
               }}
             />
             <p className="text-xs text-ink-subtle">
-              Busca el negocio arriba, o toca el mapa para ubicarlo a mano — la dirección
+              Busca el negocio arriba, o toca el mapa para ubicarlo a mano: la dirección
               se completa sola. El círculo es el radio real: un viaje que termine dentro
               se lleva el descuento.
             </p>

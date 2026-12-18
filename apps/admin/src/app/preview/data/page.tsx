@@ -194,7 +194,7 @@ export default function DataPreviewPage() {
             Preview / Fase 3
           </p>
           <h1 className="font-display text-[24px] font-semibold tracking-tight text-ink">
-            Primitivos de datos — Cuba
+            Primitivos de datos: Cuba
           </h1>
           <p className="mt-1 text-[12.5px] text-ink-muted">
             Demo de <code className="font-mono">DataTable</code>, <code className="font-mono">FilterBar</code>,
