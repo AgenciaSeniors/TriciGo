@@ -13,7 +13,13 @@ import type {
   EmployeeReport,
   ServiceTypeSlug,
 } from '@tricigo/types';
-import { corporateAllowsRide, corporateRideKind, logger } from '@tricigo/utils';
+import {
+  CORPORATE_REQUEST_COMMENT_MAX,
+  corporateAllowsRide,
+  corporateRequestCommentTooLong,
+  corporateRideKind,
+  logger,
+} from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
 import { fleetService } from './fleet.service';
 import { readCorporateBalance } from './_corporate-balance';
@@ -23,6 +29,20 @@ import { AppError, ValidationError } from '../errors';
 // PostgREST's signal that the database does not have the RPC. A generic
 // Postgres "function ... does not exist" (42883) is deliberately not matched:
 // it can come from inside the RPC body, and must surface.
+/**
+ * The draft of a company request belongs to the user who started it: the
+ * session changed (another account, or none) before it was sent.
+ */
+export const CORPORATE_REQUEST_SESSION_CHANGED = 'CORPORATE_REQUEST_SESSION_CHANGED';
+
+function sessionChangedError(): AppError {
+  return new AppError(
+    'Tu sesión cambió mientras llenabas la solicitud. No enviamos nada.',
+    CORPORATE_REQUEST_SESSION_CHANGED,
+    409,
+  );
+}
+
 function isMissingFunctionError(error: { code?: string; message?: string }): boolean {
   return error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '');
 }
@@ -661,15 +681,22 @@ export const corporateService = {
   /**
    * Public-facing request submission for a regular (non-fleet) corporate
    * client. Creates a corporate_account in status='pending' so admins can
-   * review it from /admin/businesses. Reuses registerAccount for the core
-   * insert + employee link + wallet bootstrap, then layers the operational
-   * metadata captured by the form.
+   * review it from /admin/businesses, with the operating hours and the form
+   * data (sector, employees_count, estimated rides, preferred payment,
+   * invoice, comments) as a JSON blob in suspended_reason.
    *
-   * The form fields (sector, employees_count, estimated_rides_per_month,
-   * preferred_payment, comments) are not first-class columns; they are
-   * stored in the per_ride / hours / notes-equivalent fields where they
-   * map naturally, plus a JSON blob in `notes` for free-form data so we
-   * don't need yet another migration just to capture the form payload.
+   * 00791: one server call, submit_corporate_client_request, registers the
+   * account (00601) and stores those details in the same transaction. Done as
+   * two calls, a failed details write left the account behind and a retry
+   * registered a second company (TG-234). There is no second path: whatever
+   * the error (PostgREST missing the function included, and whatever its
+   * message says), it is thrown as is and nothing else is written. 00791 is
+   * applied before any client ships this.
+   *
+   * created_by is the user who started filling the form. The request is sent
+   * only while the signed-in user is still that person; otherwise it throws
+   * CORPORATE_REQUEST_SESSION_CHANGED without a server call. The server makes
+   * the same check (p_expected_user_id), and auth.uid() alone is the author.
    */
   async submitClientRequest(params: {
     name: string;
@@ -686,18 +713,19 @@ export const corporateService = {
     requires_invoice?: boolean;
     comments?: string;
   }): Promise<CorporateAccount> {
-    const account = await this.registerAccount({
-      name: params.name,
-      contact_phone: params.contact_phone,
-      contact_email: params.contact_email,
-      tax_id: params.tax_id,
-      created_by: params.created_by,
-    });
-
     const supabase = getSupabaseClient();
-    const updates: Record<string, unknown> = {};
-    if (params.operating_hours_start) updates.allowed_hours_start = params.operating_hours_start;
-    if (params.operating_hours_end) updates.allowed_hours_end = params.operating_hours_end;
+    if (params.comments && corporateRequestCommentTooLong(params.comments)) {
+      throw new ValidationError(
+        `El comentario puede tener hasta ${CORPORATE_REQUEST_COMMENT_MAX} caracteres.`,
+        { field: 'comments', max: CORPORATE_REQUEST_COMMENT_MAX },
+      );
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const sessionUser = sessionData.session?.user?.id ?? null;
+    if (!params.created_by || sessionUser !== params.created_by) {
+      throw sessionChangedError();
+    }
 
     const requestNotes = {
       sector: params.sector ?? null,
@@ -707,17 +735,24 @@ export const corporateService = {
       requires_invoice: params.requires_invoice ?? false,
       comments: params.comments ?? null,
     };
-    updates.suspended_reason = JSON.stringify({ request: requestNotes });
 
-    if (Object.keys(updates).length > 0) {
-      const { error } = await supabase
-        .from('corporate_accounts')
-        .update(updates)
-        .eq('id', account.id);
-      if (error) throw error;
+    const { data, error } = await supabase.rpc('submit_corporate_client_request', {
+      p_expected_user_id: params.created_by,
+      p_name: params.name,
+      p_contact_phone: params.contact_phone,
+      p_contact_email: params.contact_email ?? null,
+      p_tax_id: params.tax_id ?? null,
+      p_hours_start: params.operating_hours_start || null,
+      p_hours_end: params.operating_hours_end || null,
+      p_request: requestNotes,
+    });
+    if (error) {
+      if ((error as { details?: string | null }).details === 'corporate_request_session_changed') {
+        throw sessionChangedError();
+      }
+      throw error;
     }
-
-    return account;
+    return data as CorporateAccount;
   },
 
   /**
