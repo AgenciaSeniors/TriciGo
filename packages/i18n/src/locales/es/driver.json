@@ -1497,6 +1497,7 @@
     "plate_hint": "Escríbela tal como aparece en la circulación.",
     "add_docs_title": "Documentos del vehículo",
     "add_docs_subtitle": "Tu licencia de conducción y tu carné ya los tenemos.",
+    "add_docs_subtitle_id_only": "Tu carné ya lo tenemos.",
     "doc_photo": "Foto del vehículo",
     "doc_drivers_license": "Licencia de conducción",
     "license_required": "Sube también tu licencia de conducción.",

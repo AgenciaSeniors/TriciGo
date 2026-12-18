@@ -466,8 +466,10 @@ describe('Agregar vehículo: the license and the documents of the type chosen', 
     const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);
     await renderScreen(AddVehicleScreen);
     await waitFor(() => byRole('radio', 'Moto'), 3000);
-    await fillVehicle('Moto', 'B123456');
+    await fillVehicle('Moto', 'M481516');
     await waitFor(() => expect(screenText()).toContain(driver('vehicles.doc_drivers_license')), 3000);
+    expect(screenText()).toContain(driver('vehicles.add_docs_subtitle_id_only'));
+    expect(screenText()).not.toContain(driver('vehicles.add_docs_subtitle'));
     await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
     await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
 
@@ -492,6 +494,7 @@ describe('Agregar vehículo: the license and the documents of the type chosen', 
     await press(byRole('radio', 'Moto'));
     await waitFor(() => expect(screenText()).toContain(driver('vehicles.doc_photo')));
     expect(screenText()).not.toContain(driver('vehicles.doc_drivers_license'));
+    expect(screenText()).toContain(driver('vehicles.add_docs_subtitle'));
   });
 
   it('a document picked for a moto is not uploaded once the bicycle is chosen', async () => {

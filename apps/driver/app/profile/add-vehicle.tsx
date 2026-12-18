@@ -42,10 +42,11 @@ interface DocSlot extends PhotoSlot {
  * vehicle brings its own papers, and the license only when it is missing.
  */
 const INITIAL_DOCS: DocSlot[] = [
-  { type: 'drivers_license', icon: 'document-text', optional: false, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
   { type: 'vehicle_photo', icon: 'car', optional: false, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
   { type: 'vehicle_registration', icon: 'document-text', optional: false, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
   { type: 'operating_license', icon: 'ribbon-outline', optional: true, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
+  // Last: a photo picked before Android killed the app comes back by its slot's position.
+  { type: 'drivers_license', icon: 'document-text', optional: false, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
 ];
 
 /**
@@ -211,9 +212,11 @@ export default function AddVehicleScreen() {
               </Text>
             </View>
             <Text variant="caption" color="primary" className="opacity-40 mb-4">
-              {t('vehicles.add_docs_subtitle', {
-                defaultValue: 'Tu licencia de conducción y tu carné ya los tenemos.',
-              })}
+              {hasLicense === false
+                ? t('vehicles.add_docs_subtitle_id_only', { defaultValue: 'Tu carné ya lo tenemos.' })
+                : t('vehicles.add_docs_subtitle', {
+                  defaultValue: 'Tu licencia de conducción y tu carné ya los tenemos.',
+                })}
             </Text>
 
             {photos.map((doc, index) => isDocShown(doc) && (

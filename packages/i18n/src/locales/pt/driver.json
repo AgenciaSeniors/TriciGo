@@ -1497,6 +1497,7 @@
     "plate_hint": "Escreva exatamente como aparece no documento do veículo.",
     "add_docs_title": "Documentos do veículo",
     "add_docs_subtitle": "Já temos sua carteira de motorista e seu documento de identidade.",
+    "add_docs_subtitle_id_only": "Já temos seu documento de identidade.",
     "doc_photo": "Foto do veículo",
     "doc_drivers_license": "Carteira de motorista",
     "license_required": "Envie também sua carteira de motorista.",
