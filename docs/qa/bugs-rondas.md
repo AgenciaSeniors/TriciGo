@@ -1457,6 +1457,24 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** The explanation uses the selected language and the applicable length limit.
 - **Retest** Run the [localized validation checks](../superpowers/plans/2026-12-18-tg13-rider-report-forms.md#tg-183--dispute-validation-switches-to-spanish), then check both limits and corrected descriptions in each language on a test device.
 
+### TG-269 · A previous city's weather stays visible
+
+- **Status** Local fix proposed. TG-13 rider 1.8.1 on master `fa0d993e`, 2026-12-18 at 20:28 UTC. Simulated weather and positions, pending Android and iOS.
+- **Severity** Medium. A stale location can continue supplying the displayed weather.
+- **Jira** [TG-269](https://edua56621636.atlassian.net/browse/TG-269), related to TG-13.
+- **Observed** A distant position or no position retained the previous city. Refocus did not revalidate expired observations.
+- **Expected** Hide unrelated readings, clear loading on location loss and check the cache on return.
+- **Retest** Run the [location checks](../superpowers/plans/2026-12-18-tg13-rider-weather.md#tg-269--a-previous-citys-reading-stays-visible) and verify the chip and accessible label on a test build.
+
+### TG-270 · Missing weather temperatures become zero
+
+- **Status** Local fix proposed. TG-13 rider 1.8.1 on master `fa0d993e`, 2026-12-18 at 20:28 UTC. Simulated weather and storage, pending Android and iOS.
+- **Severity** Medium. Invalid temperatures can be displayed and cached as real observations.
+- **Jira** [TG-270](https://edua56621636.atlassian.net/browse/TG-270), related to TG-13.
+- **Observed** Missing or invalid temperatures yielded 0 °C. A value beginning with digits followed by letters yielded the digits alone.
+- **Expected** Skip invalid observations, preserve a genuine zero and recover from a cached null.
+- **Retest** Run the [temperature checks](../superpowers/plans/2026-12-18-tg13-rider-weather.md#tg-270--missing-temperatures-become-zero) on controlled data.
+
 ### TG-184 · The dispute form requests an upload before validating the description
 
 - **Status** Open. TG-13 item 7, rider on master `97b084b7`, 2026-12-18. Screen harness with a simulated uploader, pending Android and iOS.
