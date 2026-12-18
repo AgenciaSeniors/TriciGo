@@ -102,6 +102,7 @@ describe.each([
     expect(getByText('Primer párrafo')).toBeTruthy();
     await act(async () => { refocusScreens(); });
     await flush();
+    expect(getByText('Primer párrafo')).toBeTruthy();
     await act(async () => { refocusScreens(); });
     await flush();
     expect(reads).toHaveLength(3);
