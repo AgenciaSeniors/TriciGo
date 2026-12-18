@@ -13,9 +13,17 @@ import { useTranslation } from '@tricigo/i18n/web';
 export function NotFoundContent() {
   const { t } = useTranslation('web');
   return (
-    <main style={{ maxWidth: 640, margin: '0 auto', padding: '4rem 1.5rem', textAlign: 'center' }}>
+    <main style={{ maxWidth: 640, margin: '0 auto', padding: '4rem min(5vw, 1.5rem)', textAlign: 'center', overflowWrap: 'anywhere' }}>
       <p style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>404</p>
-      <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1
+        style={{
+          // Keep “encontramos” on one line at 320 px with the root font doubled.
+          fontSize: 'clamp(1.25rem, 0.5rem + 7.5vw, 2rem)',
+          fontWeight: 800,
+          marginBottom: '0.75rem',
+          color: 'var(--text-primary)',
+        }}
+      >
         {t('not_found.title')}
       </h1>
       <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '2rem' }}>{t('not_found.body')}</p>

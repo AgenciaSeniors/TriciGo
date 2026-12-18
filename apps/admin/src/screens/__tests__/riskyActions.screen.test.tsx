@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { ComponentType, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  advance,
   getButton,
   getField,
   getSelect,
@@ -15,6 +16,7 @@ import {
   press,
   queryAllButtons,
   renderScreen,
+  screenText,
   selectOption,
   typeInto,
 } from '@tricigo/screen-test/dom';
@@ -117,8 +119,19 @@ describe('switches', () => {
     expect(writes).toHaveLength(0);
     expect(dialog()!.textContent).toContain('1 USD pasa de 600 a 660 CUP (+10 %)');
     expect(dialog()!.textContent).toContain(at('exchange_rate.confirm_effect'));
-    await press(getButton(at('exchange_rate.confirm_button')));
-    expect(writes.map((w) => w.body)).toMatchObject([{ p_source: 'manual', p_usd_cup_rate: 660 }]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await press(getButton(at('exchange_rate.confirm_button')));
+      expect(writes.map((w) => w.body)).toMatchObject([{ p_source: 'manual', p_usd_cup_rate: 660 }]);
+      expect(screenText()).toContain(at('exchange_rate.rate_saved'));
+      await advance(2999);
+      expect(screenText()).toContain(at('exchange_rate.rate_saved'));
+      await advance(1);
+      expect(screenText()).not.toContain(at('exchange_rate.rate_saved'));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // The text the server sends, from the newest migration that writes it.

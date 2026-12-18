@@ -32,6 +32,7 @@ import {
   Package,
   X,
   Users,
+  AlertTriangle,
 } from 'lucide-react';
 import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
 
@@ -90,7 +91,7 @@ export default function DriversPage() {
 
   const [search, setSearch] = useState('');
   const debounced = useDebouncedValue(search, 300);
-  const { filters, filter, rows: drivers, loading, error, refresh, dismissError, sort, setSort, pagination, paginate, now } =
+  const { filters, filter, rows: drivers, loading, error, failed, refresh, dismissError, sort, setSort, pagination, paginate, now } =
     usePanelList<PanelDriverFilters, PanelDriverListItem>({}, panelReadService.getDriversPage, panelReadService.getDriversTotal);
   const { status: statusFilter = 'all', ratingMin = '', vehicleType = '', province = '',
     connection = '', trips = '', registered = '' } = filters;
@@ -160,7 +161,7 @@ export default function DriversPage() {
               {t('drivers.title', { defaultValue: 'Conductores' })}
             </h1>
             <p className="mt-1 text-sm text-ink-muted">
-              {drivers.length} {t('drivers.in_page', { defaultValue: 'en esta página' })}
+              {failed ? t('pagination.total_unavailable') : drivers.length} {t('drivers.in_page', { defaultValue: 'en esta página' })}
                · <span className="text-yellow-700">{pendingCount ?? t('pagination.total_unavailable')} {t('drivers.pending_label', { defaultValue: 'por aprobar' })}</span>
                · <span className="text-green-700">{onlineCount ?? t('pagination.total_unavailable')} {t('drivers.online_label', { defaultValue: 'en línea' })}</span>
             </p>
@@ -326,6 +327,20 @@ export default function DriversPage() {
             <tbody>
               {loading ? (
                 <tr><td colSpan={7} className="px-0 py-0"><AdminTableSkeleton rows={5} columns={7} /></td></tr>
+              ) : failed ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-16">
+                    <div className="flex flex-col items-center text-center gap-2">
+                      <AlertTriangle size={28} className="text-ink-subtle" />
+                      <p className="text-sm font-medium text-ink">{t('drivers.load_error')}</p>
+                      {!error && (
+                        <button onClick={refresh} className="text-sm text-primary-500 hover:text-primary-600 mt-1">
+                          {t('common.retry')}
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
               ) : drivers.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-16">
@@ -426,6 +441,16 @@ export default function DriversPage() {
           <div className="bg-surface-elevated rounded-xl border border-line p-4">
             <AdminTableSkeleton rows={5} columns={1} />
           </div>
+        ) : failed ? (
+          <div className="bg-surface-elevated rounded-xl border border-line p-8 text-center">
+            <AlertTriangle size={28} className="text-ink-subtle mx-auto mb-2" />
+            <p className="text-sm font-medium text-ink">{t('drivers.load_error')}</p>
+            {!error && (
+              <button onClick={refresh} className="text-sm text-primary-500 hover:text-primary-600 mt-2">
+                {t('common.retry')}
+              </button>
+            )}
+          </div>
         ) : drivers.length === 0 ? (
           <div className="bg-surface-elevated rounded-xl border border-line p-8 text-center">
             <Users size={28} className="text-ink-subtle mx-auto mb-2" />
@@ -474,7 +499,9 @@ export default function DriversPage() {
         )}
       </div>
 
-      <DataTablePagination state={pagination} onChange={paginate} pageSizes={PANEL_PAGE_SIZES} loading={loading} />
+      {!failed && (
+        <DataTablePagination state={pagination} onChange={paginate} pageSizes={PANEL_PAGE_SIZES} loading={loading} />
+      )}
     </div>
   );
 }

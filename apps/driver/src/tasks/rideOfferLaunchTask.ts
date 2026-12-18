@@ -102,7 +102,10 @@ async function readBackgroundPosition(): Promise<KeepalivePosition | null> {
   const { granted } = await Location.getBackgroundPermissionsAsync();
   if (!granted) return null;
   const last = await Location.getLastKnownPositionAsync({ maxAge: 2 * 60_000, requiredAccuracy: 200 });
-  const fix = last ?? (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+  const fix = last ?? (await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.Balanced,
+    mayShowUserSettingsDialog: false,
+  }));
   return fix ? { latitude: fix.coords.latitude, longitude: fix.coords.longitude } : null;
 }
 
