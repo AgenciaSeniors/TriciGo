@@ -28,6 +28,12 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let failures = 0;
     let latestCount = 0;
+    // Every id this subscription delivered, for as long as it lives: the store forgets ids past
+    // its window (200 counted + 1,000 evicted), and a repeat of one read since must still add
+    // nothing while the recount is pending (review cycle 2, R2). Only repeats are dropped, never a
+    // new id. It is this account's: an emptied inbox (sign-out, another account) starts it over.
+    const delivered = new Set<string>();
+    let deliveredSession = useNotificationStore.getState().ownerSession;
 
     const refreshCount = async () => {
       if (retryTimer) {
@@ -58,7 +64,16 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
       userId,
       (notification: AppNotification | undefined) => {
         if (cancelled) return;
-        if (notification?.id && alreadyCounted(notification, userId)) return;
+        const { ownerSession } = useNotificationStore.getState();
+        if (ownerSession !== deliveredSession) {
+          delivered.clear();
+          deliveredSession = ownerSession;
+        }
+        if (notification?.id) {
+          if (delivered.has(notification.id)) return;
+          delivered.add(notification.id);
+          if (alreadyCounted(notification, userId)) return;
+        }
         if (notification?.read !== true) incrementUnread(notification, userId);
         failures = 0;
         void refreshCount();

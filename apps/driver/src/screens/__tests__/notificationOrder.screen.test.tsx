@@ -259,6 +259,25 @@ describe('a notification that arrives while the count fails (TG-116 review v4, R
     expect(useNotificationStore.getState().unreadCount).toBe(202);
   });
 
+  it('a repeat of the first of 1,201 deliveries read since adds nothing, and a new one counts (review cycle 2, R2)', async () => {
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(0)
+      : new Promise<Response>(() => {})));
+    for (let i = 1; i <= 1201; i++) {
+      await home.deliver({ id: `r${i}`, read: false, created_at: at(i) });
+    }
+    expect(useNotificationStore.getState().unreadCount).toBe(1201);
+    // Everything read on the inbox; its count says none unread. The home recounts stay pending.
+    await act(async () => {
+      useNotificationStore.getState().markAllRead();
+      useNotificationStore.getState().setUnreadCount(0, undefined, { rows: [], countedBefore: null });
+    });
+    await home.deliver({ id: 'r1', read: false, created_at: at(1) });
+    expect(useNotificationStore.getState().unreadCount).toBe(0);
+    await home.deliver({ id: 'fresh', read: false, created_at: at(5000) });
+    expect(useNotificationStore.getState().unreadCount).toBe(1);
+  }, 60_000);
+
   it('forgets both sampled and delivered notices on reset (TG-164)', async () => {
     const sample = Array.from({ length: 50 }, (_, index) => `n${index + 1}`);
     const home = await homeWithCounts((index) => index === 0

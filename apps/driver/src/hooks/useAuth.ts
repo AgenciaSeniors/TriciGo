@@ -60,6 +60,38 @@ async function readCachedProfile(): Promise<unknown | null> {
   }
 }
 
+// ── Auth identity ──
+// The account the Supabase session belongs to, as the auth listener last saw it, and a generation
+// bumped every time that account changes (another account, a sign-out). A user load started for one
+// generation is dropped once another starts, before setUser or any cache restore: a late answer of
+// a previous account never replaces the current one (TG-164, review cycle 2, B3). A token refresh
+// or a new sign-in of the same account keeps the generation, so its loads still apply.
+let authIdentity: string | null | undefined;
+let authGeneration = 0;
+
+/**
+ * The session now belongs to `userId` (null: signed out). On a change of account the inbox moves
+ * to the new one at once, before its profile loads, so the previous account's answers still on
+ * their way are dropped (B2). Returns the generation a load for this session must hold.
+ */
+function claimAuthIdentity(userId: string | null): number {
+  if (userId === authIdentity) return authGeneration;
+  authIdentity = userId;
+  authGeneration += 1;
+  if (userId) useNotificationStore.getState().bindOwner(userId);
+  return authGeneration;
+}
+
+/** A guard shaped like `mounted`: current while the hook is mounted and the generation holds. */
+function loadGuard(mounted: { current: boolean }, generation: number): { readonly current: boolean } {
+  return { get current() { return mounted.current && generation === authGeneration; } };
+}
+
+/** Whether a user of this id may be shown for the session now known (any, while none is). */
+function fitsSession(userId: string): boolean {
+  return typeof authIdentity !== 'string' || authIdentity === userId;
+}
+
 /** Wrap a promise with a timeout */
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -171,15 +203,19 @@ async function hydrateFromCacheOrReset(
   // (home) or set the error-spinner+retry state. Do NOT touch the profile gate:
   // forcing setProfileLoaded() here would clear an in-progress profileLoadError
   // and bounce an approved driver to onboarding on a flaky reconnect. Just stay.
+  //
+  // A user of another account than the session's is not kept: a failed load of the new account
+  // must not leave the previous one's data on screen (B2). It is signed out of the UI below.
   const existingUser = useAuthStore.getState().user;
-  if (existingUser) {
+  if (existingUser && fitsSession(existingUser.id)) {
     return;
   }
 
   // Cold start with no in-memory user (e.g. app launched offline): rebuild the
   // session from the last cached snapshot so the profile/home stays available.
   const cachedUser = await readCachedUser();
-  if (mounted.current && cachedUser) {
+  if (!mounted.current) return;
+  if (cachedUser && fitsSession(cachedUser.id)) {
     setUser(cachedUser);
     identifyUser(cachedUser.id, { email: realEmail(cachedUser.email) ?? undefined, role: 'driver' });
     const cachedProfile = await readCachedProfile();
@@ -228,6 +264,8 @@ async function loadUserAndProfile(
       ? await withTimeout(authService.getUserById(userId), 8000, 'getUserById')
       : await withTimeout(authService.getCurrentUser(), 8000, 'getCurrentUser');
     if (!mounted.current) return;
+    // A row of another account than the one asked for never becomes the signed-in user.
+    if (user && userId && user.id !== userId) return;
     if (user) {
       setUser(user);
       identifyUser(user.id, { email: realEmail(user.email) ?? undefined, role: 'driver' });
@@ -239,6 +277,7 @@ async function loadUserAndProfile(
       if (mounted.current) reset();
     }
   } catch {
+    if (!mounted.current) return;
     // The user fetch threw. loadUserAndProfile is only ever invoked with a
     // valid session (from getSession or an auth event), so a throw here is
     // almost always a transient/network error — NOT a real sign-out. Never kick
@@ -266,6 +305,8 @@ export function useAuthInit() {
         if (!mounted.current) return;
 
         if (event === 'SIGNED_OUT') {
+          // Loads of the account signing out still on their way are dropped.
+          claimAuthIdentity(null);
           resetAnalytics();
           reset();
           resetDriver();
@@ -300,9 +341,13 @@ export function useAuthInit() {
           // _notifyAllSubscribers awaits this callback. If we call
           // supabase.from(...) here, it awaits initializePromise which
           // waits for _notifyAllSubscribers → circular deadlock.
+          // The account changes here, before its profile loads (only a store write: no SDK call).
+          const userId: string | undefined = (session as any)?.user?.id;
+          const generation = userId ? claimAuthIdentity(userId) : authGeneration;
+          const guard = loadGuard(mounted, generation);
           setTimeout(() => {
-            if (!mounted.current) return;
-            loadUserAndProfile(setUser, setProfile, setProfileError, reset, mounted, (session as any)?.user?.id);
+            if (!guard.current) return;
+            loadUserAndProfile(setUser, setProfile, setProfileError, reset, guard, userId);
           }, 0);
         }
       },
@@ -345,11 +390,17 @@ export function useAuthInit() {
       }
 
       // ── STANDARD PATH (native + web fallback) ──
+      // What the listener learns meanwhile wins: this lookup started before it.
+      const initGeneration = authGeneration;
+      const initGuard = loadGuard(mounted, initGeneration);
       try {
         const session = await withTimeout(authService.getSession(), 8000, 'getSession');
-        if (session && mounted.current) {
-          await loadUserAndProfile(setUser, setProfile, setProfileError, reset, mounted, session.user?.id);
-        } else if (mounted.current) {
+        if (!initGuard.current) return;
+        if (session) {
+          const userId = session.user?.id;
+          const generation = userId ? claimAuthIdentity(userId) : authGeneration;
+          await loadUserAndProfile(setUser, setProfile, setProfileError, reset, loadGuard(mounted, generation), userId);
+        } else {
           // Same rule as the listener above, and for the same reason: a null
           // session here is "we could not read one", not "there isn't one".
           // getSession() used to REJECT when the keychain was locked (the throw
@@ -358,9 +409,10 @@ export function useAuthInit() {
           // null, so this branch has to hydrate too or it would bounce the
           // driver to login with an intact session sitting in the keychain.
           // hydrateFromCacheOrReset resets by itself when nothing is cached.
-          await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, mounted, 'session_missing');
+          await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, initGuard, 'session_missing');
         }
       } catch (err) {
+        if (!initGuard.current) return;
         const errMsg = err instanceof Error ? err.message : String(err);
         if (errMsg.includes('Lock broken') || errMsg.includes('timed out')) {
           logger.warn(`[Auth] SDK init failed (${errMsg}), trying direct fetch...`);
@@ -391,7 +443,7 @@ export function useAuthInit() {
         // getSession() threw (timeout / lock broken) — a transient failure, not
         // proof the session is gone. Keep the driver in the app via the cache
         // instead of ejecting to login.
-        await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, mounted, 'transient_error');
+        await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, initGuard, 'transient_error');
       }
     }
 
@@ -440,7 +492,7 @@ export function useAuthInit() {
         // Don't hard-reset on native: a 10s stall is usually a bad network, not
         // a lost session. Rehydrate from cache so the driver stays inside the
         // app; only fall back to login when there is truly nothing to show.
-        await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, mounted, 'transient_error');
+        await hydrateFromCacheOrReset(setUser, setProfile, setProfileError, reset, loadGuard(mounted, authGeneration), 'transient_error');
       }
     }, 10000);
 

@@ -248,6 +248,11 @@ useAuthStore.subscribe((state, previous) => {
   if (owner !== (previous.user?.id ?? null)) useNotificationStore.getState().bindOwner(owner);
 });
 
+/** Whether an inbox operation still belongs to the account and session now current. */
+export function inboxRequestCurrent(request: InboxRequest): boolean {
+  return inboxCurrent(useNotificationStore.getState(), request);
+}
+
 /** Stamp an async inbox operation of `owner` before it starts. */
 export function startInboxRequest(owner: string): InboxRequest {
   return { owner, session: useNotificationStore.getState().ownerSession };

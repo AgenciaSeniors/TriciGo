@@ -13,7 +13,7 @@ import { colors } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/stores/auth.store';
 import { getDriverUnreadSnapshot } from '@/services/unreadSnapshot';
-import { startInboxRequest, startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
+import { inboxRequestCurrent, startInboxRequest, startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { fleetUpdateRoute } from '@/utils/fleetPush';
 import { openSupportPanelLink } from '@/utils/supportPanel';
@@ -154,6 +154,9 @@ export default function NotificationsScreen() {
         markRead(notif.id, inbox);
         decrementUnread(1, inbox);
       } catch { /* best effort */ }
+      // Another account may have signed in while the confirmation was on its way: whatever it
+      // says, this notification no longer opens anything (review cycle 2, R1).
+      if (!inboxRequestCurrent(inbox)) return;
     }
 
     // Deep link based on notification data / category.
