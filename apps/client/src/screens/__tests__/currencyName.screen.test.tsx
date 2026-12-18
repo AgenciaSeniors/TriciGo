@@ -72,17 +72,19 @@ describe('TG-81: one name for the currency on the rider screens', () => {
         migration_rate: 500, migration_bonus_pct: 5, anchor_usd_cents: 8300,
       }]),
     );
-    // TG-102: the CUP under the dollars is at today's rate; here it is 500 too.
+    // TG-102: the dollars under the balance are at today's rate; here it is 500 too.
     exchangeRateService.invalidateCache();
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 500, is_current: true }]));
     await renderScreen(WalletScreen);
     await waitFor(() => expect(screenText()).toContain('¡Nuevo TriciCoin con bono!'));
     expect(screenText()).toContain(
-      'Tu saldo ahora guarda su valor en dólares: lo ves en USD y, debajo, cuánto es en CUP (1 TriciCoin = 1 CUP). Te regalamos ~$3.95 (5%) como bienvenida al nuevo modelo.',
+      'Tu saldo ahora guarda su valor en dólares: lo ves en TriciCoin (1 TriciCoin = 1 CUP). Te regalamos ~$3.95 (5%) como bienvenida al nuevo modelo.',
     );
-    // What the notice describes is what the card shows: dollars on top, CUP under it.
-    expect(screenText()).toContain('$83.00');
-    expect(screenText()).toMatch(/≈ 41[.,]?500 CUP/);
+    // What the notice describes is what the card shows. TG-102 R1-01: a migrated wallet's card
+    // shows the CUP balance in TriciCoin, with its dollars at today's rate under it.
+    expect(screenText()).toContain('41,500 TriciCoin');
+    expect(screenText()).toContain('≈ $83.00');
+    expect(screenText()).not.toMatch(/≈ 41[.,]?500 CUP/);
     expect(screenText()).not.toMatch(/TriciCoin\s*[≡=]\s*1?\s*(?:USD|\$)|1\s*USD\s*[≡=]\s*1?\s*TriciCoin/);
   }, 30000);
 
