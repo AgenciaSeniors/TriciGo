@@ -31,3 +31,17 @@ the opposite saved preference, then scripts disabled. A div with
 `1px solid var(--border-subtle)` measures 1 px. The highlight channels match
 the corresponding primary orange. Check the support label over its blue tint
 in each mode. Run the web suite to repeat the color and font assertions.
+
+## Store downloads on public pages
+
+Keep the current light/dark appearance and both destination IDs. Put the
+passenger and driver store URLs in a dependency-free module used by the
+buttons, footer and structured data. Replace the four copies of the identical
+landing CTA with a server-renderable pair. Distinguish passenger downloads by
+their accessible names. Keep driver labels, referral capture, consent-gated
+analytics and per-page styling intact. Promotional and referral routes need
+separate money review and are outside this step.
+
+Test all four landing templates with server rendering, verify the URLs, names,
+new-tab protections and absence of copied URLs on the migrated surfaces.
+Run the web suite, types, lint, i18n, build and browser checks again.
