@@ -11,6 +11,10 @@ interface Row {
 const db = vi.hoisted(() => ({
   rows: new Map<string, Row>(),
   rpcCalls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  // TG-152: sms_delivery_merge_d7_receipt (00786). Unset: the function is missing (PGRST202) and the
+  // handler takes the old read-then-upsert path. Its calls are kept apart from rpcCalls.
+  merge: null as null | ((args: Record<string, unknown>) => { data: unknown; error: unknown }),
+  mergeCalls: [] as Array<Record<string, unknown>>,
   rpcError: null as null | { code: string; message: string },
   // When set, the next upsert whose status is in this set fails with 23514 (the CHECK of a
   // database that does not have 00710 yet).
@@ -48,6 +52,10 @@ vi.mock('../_shared/rate-limiter.ts', () => ({
 vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
   createClient: () => ({
     rpc: async (fn: string, args?: Record<string, unknown>) => {
+      if (fn === 'sms_delivery_merge_d7_receipt') {
+        db.mergeCalls.push(args ?? {});
+        return db.merge ? db.merge(args ?? {}) : { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
+      }
       db.rpcCalls.push({ fn, args: args ?? {} });
       if (db.rpcError) return { data: null, error: db.rpcError };
       if (fn === 'sms_credit_alert_due') return { data: db.due, error: null };
@@ -120,6 +128,8 @@ let logs: string[] = [];
 beforeEach(() => {
   db.rows = new Map();
   db.rpcCalls = [];
+  db.merge = null;
+  db.mergeCalls = [];
   db.rpcError = null;
   db.checkRejects = new Set();
   db.upserts = [];
@@ -319,5 +329,72 @@ describe('process-sms-dlr: D7 failure statuses', () => {
       }),
     );
     expect(res.status).toBe(401);
+  });
+});
+
+// TG-152 release A: the merge function and the recovery hook. The recovery itself is tested in
+// _shared/sms-otp-resend.test.ts; here only what the webhook persists, answers and schedules.
+const recovery = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }));
+vi.mock('../_shared/sms-otp-resend.ts', () => ({
+  recoverAfterD7Failure: async (_db: unknown, input: Record<string, unknown>) => {
+    recovery.calls.push(input);
+    return 'recovered';
+  },
+  inBackground: (p: Promise<unknown>) => { void p; },
+  countSmsEvent: (name: string) => console.warn(`[sms-otp] count ${name}`),
+}));
+
+describe('process-sms-dlr through sms_delivery_merge_d7_receipt (TG-152)', () => {
+  const RID = '0b7c4f9e-1a2b-4c3d-8e9f-0a1b2c3d4e5f';
+  beforeEach(() => {
+    recovery.calls = [];
+  });
+
+  it('merges instead of read-then-upsert, with only allowlisted receipt details', async () => {
+    db.merge = () => ({ data: { result: 'applied', status: 'delivered', otp_id: null }, error: null });
+    const res = await dlr({ ...base, status: 'Delivered', tag: 'otp' });
+    expect(res.status).toBe(200);
+    expect(db.upserts).toEqual([]);
+    expect(db.mergeCalls).toEqual([{
+      p_request_id: RID, p_status: 'delivered', p_recipient: base.recipient, p_originator: 'TriciGo',
+      p_msg_id: 'm-1', p_tag: 'otp', p_detail: { status: 'Delivered', msg_id: 'm-1', tag: 'otp' },
+    }]);
+  });
+
+  it.each([['insufficient_credit'], ['un_delivered'], ['failed'], ['expired'], ['rejected']])(
+    'schedules the recovery check for a linked code whose D7 attempt ended %s, also on a duplicate', async (status) => {
+      db.merge = () => ({ data: { result: 'kept', status, otp_id: 'O', attempt_kind: 'first' }, error: null });
+      expect((await dlr({ ...base, status })).status).toBe(200);
+      expect(recovery.calls).toEqual([{ requestId: RID, otpId: 'O', status }]);
+    });
+
+  it.each([['queued'], ['sent'], ['scheduled'], ['delivered'], ['spam_content'], ['not_reachable'], ['unknown']])(
+    'schedules nothing for %s', async (status) => {
+      db.merge = () => ({ data: { result: 'applied', status, otp_id: 'O', attempt_kind: 'first' }, error: null });
+      expect((await dlr({ ...base, status })).status).toBe(200);
+      expect(recovery.calls).toEqual([]);
+    });
+
+  it('schedules nothing without a linked code (a fabricated or unbound id), and nothing for a Digits row', async () => {
+    db.merge = () => ({ data: { result: 'inserted', status: 'insufficient_credit', otp_id: null }, error: null });
+    expect((await dlr({ ...base, status: 'insufficient_credit' })).status).toBe(200);
+    db.merge = () => ({ data: { result: 'provider_conflict', status: 'sent' }, error: null });
+    expect((await dlr({ ...base, status: 'insufficient_credit' })).status).toBe(200);
+    expect(recovery.calls).toEqual([]);
+    expect(logs.join('\n')).toContain('count d7_receipt_provider_conflict');
+  });
+
+  it('answers 500 when the merge fails, so D7 retries, and schedules nothing', async () => {
+    db.merge = () => ({ data: null, error: { code: '57014', message: 'timeout' } });
+    expect((await dlr({ ...base, status: 'insufficient_credit' })).status).toBe(500);
+    expect(recovery.calls).toEqual([]);
+  });
+
+  it('keeps 401 and 400 with zero writes', async () => {
+    db.merge = () => ({ data: { result: 'applied', status: 'sent' }, error: null });
+    const bad = await handler(new Request('https://example.supabase.co/functions/v1/process-sms-dlr?secret=nope', { method: 'POST', body: new FormData() }));
+    expect(bad.status).toBe(401);
+    expect((await dlr({ status: 'sent' })).status).toBe(400);
+    expect(db.mergeCalls).toEqual([]);
   });
 });
