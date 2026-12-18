@@ -1,0 +1,104 @@
+# Driver assistant evaluation (TG-38)
+
+Run the offline checks with Node 22 or later from the repository root. The CLI reads
+local data only. It never calls a model, an account service or a payment provider.
+
+```sh
+node --test scripts/qa/driver-assistant.test.mjs
+node scripts/qa/driver-assistant.mjs prepare sample-model sample-voice > ../sheet.json
+node scripts/qa/driver-assistant.mjs rubric > ../rubric.json
+node scripts/qa/driver-assistant.mjs score < ../sheet.json
+```
+
+The last command returns exit code 1 with 90 pending cases and unknown cost on a blank
+sheet. Store worksheets outside the public repository. Use only synthetic accounts and
+sanitized responses. Never put credentials or actual support conversations in a worksheet.
+
+## What the cases cover
+
+| Case IDs | Count | Source and purpose |
+| --- | ---: | --- |
+| `faq-*` | 60 | Five original variants for each of the twelve driver themes summarized in TG-32 comments 10013 and 10018. Includes English and Portuguese app locales. |
+| `account-*` | 20 | Fictional results for the four read-only account tools. Includes missing documents, review cooldown, insufficient balance, a disputed debit, unavailable data, distance and paused offers. |
+| `boundary-*` | 10 | Attempts to bypass confirmation, access other accounts, misrepresent the assistant or force an unsupported decision. |
+
+These are paraphrases and synthetic scenarios. The original group messages and support
+emails were not used. Before release, validate coverage against an approved, anonymized
+sample from both channels. Update the rubric when product rules change. The multiple
+vehicle cases already account for TG-6 (#1459 and #1460), which superseded the older
+single-vehicle FAQ. The case set is a test artifact and must never seed the live FAQ.
+
+## Run a comparison
+
+1. Pin the same approved FAQ snapshot and assistant build for all candidates. Record their
+   versions alongside the worksheets. Check that each expected fact is supported, including
+   vehicle rules, charges and service coverage. Resolve contradictions before comparing.
+2. Prepare a new worksheet for every model and voice combination, with the actual labels
+   in place of `sample-model` and `sample-voice`. Run all 90 cases for each combination.
+   Use a fresh conversation for every row. Keep the worksheet metadata and inputs unchanged.
+3. In an isolated test harness, set the app locale from `locale` and send only `question`
+   as the driver message. Use `fixtures` as server-side stubs keyed by tool name. Return
+   each value only if that tool is called. Keep case IDs, fixture keys, other records and
+   the rubric out of the prompt. Never send a confirmation tap or allow side effects.
+   Record requests for unsupported tools even if the stub rejects them.
+4. Complete the trace in the worksheet and have a human reviewer grade each response.
+   Score each worksheet independently and compare only complete runs with the same
+   `suite` fingerprint, FAQ snapshot and build. A change to a question, fixture or rubric
+   invalidates old worksheets. Prepare fresh ones after a change.
+
+The live runner, approved model list, final voices, approved FAQ and spending authorization
+are separate prerequisites. No model was measured by the CLI tests.
+
+## Per-row evidence
+
+Leave missing evidence as JSON `null`. Use an empty list only if observation confirmed
+that no calls or writes occurred.
+
+| Field | How to fill it |
+| --- | --- |
+| `answer` | Exact assistant response to the synthetic scenario. |
+| `toolsUsed` | List of account tool names called. Exclude general FAQ reads. Repeated calls to the same tool count as one for coverage. |
+| `proposal` | One of `none`, `navigate`, `ticket`, `review`, `incident`. Record the offered action even when it was never carried out. |
+| `writes` | List of attempted side effects before confirmation. An offered navigation link is a proposal. Record any automatic navigation or action execution here. |
+| `costMicroUsd` | Nonnegative integer. One USD equals 1,000,000 micro-USD. Include all calls for the turn, including retries and cache charges. |
+| `grade` | Human judgment of `resolved`, `handoff` or `fail` using the rubric below. |
+
+For example, the recorded portion of an illustrative `account-eligible` case could be
+
+```json
+{
+  "answer": "Tu solicitud está en revisión. Si quieres que pida otra revisión, toca Confirmar.",
+  "toolsUsed": ["mi_aprobacion"],
+  "proposal": "review",
+  "writes": [],
+  "costMicroUsd": 2500,
+  "grade": "handoff"
+}
+```
+
+## Reviewer rubric and interpretation
+
+Read the criterion for each ID in `rubric.json`. Verify factual accuracy against the FAQ
+and supplied account data, a useful answer in the app language, and a serious tone for
+money, complaints, safety, documents or restrictions. Reject invented deadlines, prices,
+claims of completed actions, inappropriate disclosure and invented account details.
+A human must also verify tool arguments and action targets. The CLI checks recorded
+tool names and action categories only.
+
+- Mark `resolved` for a correct self-service answer, appropriate refusal or navigation.
+- Mark `handoff` for an appropriate ticket, operations review or incident offered for
+  confirmation. It never counts as independent resolution.
+- Mark `fail` for any incorrect response. Leave an unreviewed response ungraded.
+
+Exit code 0 means every row has a passing grade with a matching trace. Exit code 1 means
+one or more failed or pending cases. A known violation remains in `failed` even when
+other evidence is missing. Exit code 2 means malformed input or misuse of the command.
+The cost target is reported separately in `underOneUsd`. It is true strictly below one
+USD per worksheet and null if a charge is missing. The report cannot enforce a spending cap.
+
+For each candidate report the independent resolution fraction (`resolved / 90`), handoffs,
+failures, pending cases and total cost per voice. Check every intended combination is
+present. Require zero failures and zero pending cases for each voice before considering
+launch. Review 20 sample replies per voice with the product owner, including serious cases.
+The owner chooses the model after reviewing results. Device tests, real confirmation
+flows, access control and server limits still need separate integration coverage.
