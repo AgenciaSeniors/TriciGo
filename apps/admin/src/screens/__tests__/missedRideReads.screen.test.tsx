@@ -159,3 +159,30 @@ describe('unmatched rider reads', () => {
     expect(screenText()).toContain(coupon.code);
   });
 });
+
+describe('TG-259 coupon read states', () => {
+  it.each(roles)('%s does not report no coupon when the first read fails', async role => {
+    backend.onPath(current, missing);
+    await open(role);
+    expect(screenText()).toContain(unavailable);
+    expect(screenText()).not.toContain(label('coupon_none'));
+  });
+
+  it.each(roles)('%s does not advertise the previous coupon after a failed refresh', async role => {
+    await open(role);
+    expect(screenText()).toContain(coupon.code);
+    backend.onPath(current, missing);
+    await days('90');
+    expect(screenText()).toContain(unavailable);
+    expect(screenText()).not.toContain(coupon.code);
+  });
+
+  it.each(roles)('%s sees an actual empty coupon after a successful refresh', async role => {
+    await open(role);
+    backend.onPath(current, () => json(null));
+    await days('90');
+    expect(screenText()).not.toContain(unavailable);
+    expect(screenText()).not.toContain(coupon.code);
+    expect(screenText()).toContain(label('coupon_none'));
+  });
+});
