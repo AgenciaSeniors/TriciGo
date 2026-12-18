@@ -159,6 +159,20 @@ describe('TG-102: a ride paid with TriciCoin', () => {
     expect(screenText()).not.toMatch(/466 TriciCoin/);
     expect(screenText()).not.toMatch(/\d TriciCoin/);
   }, 30000);
+
+  // R1-04: counting "4,568 CUP" in the screen's text also passes when the total breaks in two
+  // lines. The total is one text element with its value and unit, limited to one line (the
+  // web renderer of numberOfLines={1}: no wrapping) and allowed to shrink to fit (iOS/Android).
+  // jsdom measures no layout: that the text actually fits a narrow phone with large text is only
+  // seen on a device.
+  it('keeps the total and its unit in one text element that cannot wrap', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [PAID]));
+    await openDetail();
+    const total = document.querySelector('[data-testid="ride-detail-total"]') as HTMLElement;
+    expect(total).not.toBeNull();
+    expect(total.textContent).toBe('4,568 CUP');
+    expect(window.getComputedStyle(total).whiteSpace).toBe('nowrap');
+  }, 30000);
 });
 
 describe('detail of a completed ride', () => {

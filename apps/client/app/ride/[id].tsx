@@ -450,13 +450,16 @@ export default function RideDetailScreen() {
 
           <View className="h-px bg-neutral-200 my-2" />
           <View className="flex-row justify-between items-end">
-            <Text variant="h4">
+            {/* R1-04: the label gives way so the total keeps its line. */}
+            <Text variant="h4" style={{ flexShrink: 1, marginRight: 8 }}>
               {splitFare ? t('ride.split_your_share')
                 : ride.final_fare_cup == null ? t('ride.estimated_fare')
                 : ride.is_split ? t('ride.split_ride_total') : t('ride.final_fare')}
             </Text>
-            <View className="items-end">
-              <Text variant="h3" color="accent">
+            <View className="items-end" style={{ flexShrink: 0, maxWidth: '65%' }}>
+              {/* R1-04: one line; on a narrow phone or with large text it shrinks to fit
+                  instead of breaking the value from its unit. */}
+              <Text variant="h3" color="accent" testID="ride-detail-total" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
                 {/* TG-102: the total is in CUP like its breakdown, also when paid with
                     TriciCoin (1 TriciCoin = 1 CUP). final_fare_trc is in USD cents since
                     Wallet v2, so formatTRC(fareTrc) printed "466 TriciCoin" for 4,568 CUP. */}
