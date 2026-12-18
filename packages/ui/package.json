@@ -40,6 +40,7 @@
     "./Screen": "./src/Screen.tsx",
     "./ScreenHeader": "./src/ScreenHeader.tsx",
     "./ScreenTitle": "./src/ScreenTitle.tsx",
+    "./IconTile": "./src/IconTile.tsx",
     "./SectionLabel": "./src/SectionLabel.tsx",
     "./ProfileScreenHeader": "./src/ProfileScreenHeader.tsx",
     "./PhoneCountrySwitch": "./src/PhoneCountrySwitch.tsx",

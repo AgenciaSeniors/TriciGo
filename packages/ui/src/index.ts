@@ -42,6 +42,8 @@ export type { ScreenHeaderProps } from './ScreenHeader';
 export { ScreenTitle } from './ScreenTitle';
 export type { ScreenTitleProps } from './ScreenTitle';
 export { SectionLabel } from './SectionLabel';
+export { IconTile, ICON_TILE_TINT } from './IconTile';
+export type { IconTileProps } from './IconTile';
 export type { SectionLabelProps } from './SectionLabel';
 
 export { ProfileScreenHeader } from './ProfileScreenHeader';
