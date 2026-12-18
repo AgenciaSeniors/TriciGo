@@ -69,7 +69,7 @@ async function nextPage() {
 
 async function refresh() {
   const pull = list.props?.refreshControl?.props.onRefresh;
-  expect(pull).toBeTypeOf('function');
+  if (!pull) throw new Error('Missing pull-to-refresh handler');
   await act(async () => { pull(); });
   await flush();
 }
