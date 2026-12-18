@@ -46,6 +46,14 @@ describe('panel dates', () => {
       'lib/__tests__/fixtures/rawDates.ts:11',
       'lib/__tests__/fixtures/rawDates.ts:12',
       'lib/__tests__/fixtures/rawDates.ts:13',
+      // Cycle 2 (R5): an index access, globalThis.Intl, a destructured or aliased constructor
+      // (also called without new) and a parenthesized method.
+      'lib/__tests__/fixtures/rawDates.ts:14',
+      'lib/__tests__/fixtures/rawDates.ts:15',
+      'lib/__tests__/fixtures/rawDates.ts:17',
+      'lib/__tests__/fixtures/rawDates.ts:19',
+      'lib/__tests__/fixtures/rawDates.ts:20',
+      'lib/__tests__/fixtures/rawDates.ts:21',
     ]);
   }, 60_000);
 
