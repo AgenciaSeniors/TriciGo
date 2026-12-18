@@ -168,16 +168,16 @@ describe('TG-268: only the newest read for the current profile writes the screen
     expectRecentSummary();
   });
 
-  it('ignores a late failure of an earlier read once a retry loaded the summary', async () => {
-    const first = deferred<Summary>();
+  it('ignores a late failure of a retry once a newer refresh loaded the summary', async () => {
+    const retry = deferred<Summary>();
     const read = vi.spyOn(driverService, 'getDriverStats').mockRejectedValue(unavailable);
     await renderScreen(PerformanceScreen);
     await waitFor(() => expect(screenText()).toContain(loadError()));
-    read.mockReturnValueOnce(first.promise).mockResolvedValue(recent);
-    await returnToSummary();
+    read.mockReturnValueOnce(retry.promise).mockResolvedValue(recent);
     await press(getButton(retryLabel()));
+    await returnToSummary();
     await waitFor(() => expect(screenText()).toContain('91%'));
-    await act(async () => { first.reject(unavailable); });
+    await act(async () => { retry.reject(unavailable); });
     expectRecentSummary();
   });
 
