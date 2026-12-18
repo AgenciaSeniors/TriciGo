@@ -35,6 +35,7 @@ import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import Toast from 'react-native-toast-message';
 import { vehicleSelectionImages } from '@/utils/vehicleImages';
+import { useConfirmedUsdCupRate } from '@/hooks/useConfirmedUsdCupRate';
 
 import { Platform, useColorScheme } from 'react-native';
 
@@ -496,6 +497,9 @@ function NativeRidesScreen() {
   const isDark = resolvedScheme === 'dark';
   const tokens = useTokens();
   const userId = useAuthStore((s) => s.user?.id);
+  // TG-102: one rate per screen. Every row's dollar figure uses this one read of
+  // today's rate, not each ride's stored rate; with no rate read, no dollars.
+  const usdCupRate = useConfirmedUsdCupRate();
 
   // Dynamic card shadow (mirrors driver trips.tsx): stronger in dark, soft in light.
   // One object per theme, so renderItem below is not rebuilt on every render.
@@ -726,8 +730,7 @@ function NativeRidesScreen() {
     // Wallet v2 (~2026-04-08) `rides.final_fare_trc` está en USD-cents,
     // no en CUP-pegged → dividirlo por la rate daba ~5.5× chico. La
     // helper `riderChargedTotal(item)` ya retorna CUP (incluye tip).
-    const rate = item.exchange_rate_usd_cup;
-    const fareUsd = isUsableUsdCupRate(rate) ? cupToUsd(iCup ?? 0, rate) : null;
+    const fareUsd = isUsableUsdCupRate(usdCupRate) ? cupToUsd(iCup ?? 0, usdCupRate) : null;
     const rowStatus = rideHistoryStatus(item.status);
     // QA R9-05: a delivery looked like any other ride in the list.
     const isDelivery = isDeliveryRide(item);
@@ -885,7 +888,7 @@ function NativeRidesScreen() {
         </Pressable>
       </AnimatedCard>
     );
-  }, [t, tokens, isDark, CARD_SHADOW, shownAddress, guestRidesEnabled]);
+  }, [t, tokens, isDark, CARD_SHADOW, shownAddress, guestRidesEnabled, usdCupRate]);
 
   return (
     <Screen bg="cuban" padded edges={screenEdges}>

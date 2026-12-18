@@ -142,14 +142,25 @@ describe('TG-167 historical rates belong to the ride', () => {
   beforeEach(() => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
   });
-  it('the list keeps both charged totals and tips but converts only the row with a stored real 520', async () => {
+  // TG-102: one rate per screen. Each row used its ride's stored rate, so the list showed
+  // several rates at once (980, 970...). Every row now uses the screen's one read of today's rate.
+  it('the list keeps both charged totals and converts every row at the same rate', async () => {
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
       { ...ride, exchange_rate_usd_cup: null }, { ...ride, id: '44444444-4444-4444-8444-444444444444', exchange_rate_usd_cup: 520 },
     ]));
     await renderScreen(RidesScreen);
     await waitFor(() => expect(screenText()).toContain('Origen de prueba'));
     expect(screenText().match(/1,040 CUP/g)).toHaveLength(2);
-    expect(screenText().match(/≈ \$2\.00/g)).toHaveLength(1);
+    await waitFor(() => expect(screenText().match(/≈ \$1\.07/g)).toHaveLength(2));
+    expect(screenText()).not.toContain('$2.00');
+  });
+
+  it('the list shows no dollars while today\'s rate is unknown, not the stored ones', async () => {
+    backend.onPath('/rest/v1/exchange_rates', () => json({ message: 'unavailable' }, { status: 503 }));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...ride, exchange_rate_usd_cup: 520 }]));
+    await renderScreen(RidesScreen);
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    expect(screenText()).not.toContain('≈');
   });
   it.each([null, 0, -970])('detail preserves total with invalid/missing stored rate %s', async (rate) => {
     setSearchParams({ id: RIDE_ID });
