@@ -715,6 +715,7 @@
   },
 
   "errors": {
+    "city_not_active": "There are no rides in this city yet.",
     "contact_phone_invalid": "Check the phone: a Cuban mobile has 8 digits and starts with 5 or 6, and one from another country starts with +.",
     "generic": "Something went wrong. Please try again.",
     "generic_title": "Error",

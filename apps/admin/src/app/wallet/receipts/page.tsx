@@ -25,6 +25,7 @@ import { STICKY_ACTION_CELL } from '@/components/data/DataTable';
 import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 import { formatAdminDate } from '@/lib/formatDate';
+import { TestChip } from '@/components/ui/TestChip';
 
 type ReceiptRow = Awaited<ReturnType<typeof adminService.getRecentReceipts>>[number];
 
@@ -116,10 +117,12 @@ export default function AdminReceiptsPage() {
         <div className="rounded-xl border border-line bg-surface p-3">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_total_usd', { defaultValue: 'USD cobrado' })}</p>
           <p className="mt-1 font-editorial text-[26px] leading-none italic text-ink">{sums ? formatUsd(sums.usd) : unavailable}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">{t('test_accounts.excluded')}</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-3">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_total_tc', { defaultValue: 'TC acreditados' })}</p>
           <p className="mt-1 font-editorial text-[26px] leading-none italic text-ink">{sums ? formatTc(sums.tc) : unavailable}</p>
+          <p className="mt-1 text-[11px] text-ink-subtle">{t('test_accounts.excluded')}</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-3">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_with_pdf', { defaultValue: 'Con PDF' })}</p>
@@ -203,6 +206,7 @@ export default function AdminReceiptsPage() {
                       <Link href={`/users/${r.user_id}`} title={r.user?.full_name ?? undefined} className="block max-w-48 truncate hover:underline">
                         {r.user?.full_name ?? '—'}
                       </Link>
+                      {r.user?.is_test === true && <TestChip />}
                       {r.user?.email && (
                         <p title={r.user.email} className="max-w-48 truncate text-[11px] text-ink-muted">{r.user.email}</p>
                       )}
