@@ -1195,6 +1195,17 @@ Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
 - **Repeat locally** with `pnpm --filter @tricigo/driver test homeOfflineSheet`. The fake backend returns an online shift with no trips. At 5 h 59 min there is no reminder. At 6 h and 10 h the reminders show full hours online in Spanish, English and Portuguese. Starting a break hides the warning.
 - **Still to check on a device** with a QA driver waiting for offers. Capture the home sheet at both thresholds and after pressing “Tomar descanso”. Record the build, device and timestamps in TG-12.
 
+## Before round A · Driver vehicle photo status · TG-12, item 13 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-292 | Driver | Add vehicle and Edit vehicle | Failed uploads show a success check alongside the error and the photo button exposes no error value | en arreglo |
+
+- **Gravedad:** media. **Jira:** [TG-292](https://edua56621636.atlassian.net/browse/TG-292). Branch `codex/tg-12-vehicle-photo-status`.
+- **Reproduce:** select a photo and simulate a failed upload with its local URI retained. Inspect the icon and button value. Retry, then replace the uploaded photo.
+- **Expected:** expose the error and show an alert icon after failure. Reserve the success check for a confirmed upload.
+- **Evidence:** [synthetic comparison in three locales](../superpowers/plans/2026-12-18-tg12-photo-status.md). Device speech and real uploads remain unverified.
+
 ## Notas de la ronda 3 (2026-11-20)
 
 No son bugs todavía. Quedan anotadas para decidir.
