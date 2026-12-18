@@ -3,8 +3,8 @@
 // (TG-96 points 18 and 19).
 //
 // 18. The sheet opens at 45 % and the notices were above "Conectarme": with
-//     three of them the button was out of sight. The button now comes first,
-//     however many notices there are.
+//     three of them the button was out of sight. Since TG-110 the button is
+//     pinned to the bottom of the sheet and only one notice shows.
 // 19. "Te desconectamos a las…" lasts 3 hours, but nothing looked at the clock
 //     again: it stayed until something else made the screen render.
 // ============================================================
@@ -48,7 +48,6 @@ function goOnline(): Element {
 }
 /** Every notice on screen, in order. */
 const notices = () => [...document.querySelectorAll('[role="alert"]')];
-const comesBefore = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe('home off shift: "Conectarme" is where the sheet opens', () => {
   const noop = vi.fn();
@@ -67,12 +66,12 @@ describe('home off shift: "Conectarme" is where the sheet opens', () => {
   };
   const Sheet = (p: HomeBottomSheetProps) => <HomeBottomSheet {...p} />;
 
-  it('the notice comes after the button (one at a time since TG-110)', async () => {
+  it('the button is pinned to the bottom of the sheet, whatever the notice (TG-110)', async () => {
     await renderScreen(Sheet, { ...props, isIneligible: true });
     expect(notices()).toHaveLength(1);
-    for (const notice of notices()) {
-      expect(comesBefore(goOnline(), notice), notice.textContent ?? '').toBe(true);
-    }
+    const footer = document.querySelector('[data-testid="sheet-footer"]')!;
+    expect(footer.contains(goOnline())).toBe(true);
+    expect(footer.contains(notices()[0]!)).toBe(false);
   });
 
   it('when the button is off for lack of balance, the reason is the first notice', async () => {

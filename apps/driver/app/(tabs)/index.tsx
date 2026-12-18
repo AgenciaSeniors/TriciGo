@@ -37,6 +37,10 @@ import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { HomeHeader } from '@/components/HomeHeader';
+import { useHomeCredit } from '@/hooks/useHomeCredit';
+import { useLastRideStore } from '@/stores/lastRide.store';
+import { homeMapInsets } from '@/utils/homeSheet';
+import { tripSheetTopInset } from '@/utils/tripSheet';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { rejectOfferInBackground } from '@/utils/rejectOffer';
@@ -606,6 +610,21 @@ function NativeDriverHomeScreen() {
 
   // Coming back from the Wallet tab after recharging is the whole point.
   useRefreshOnFocus(refetchEligibility);
+
+  // ── The day's numbers and the sheet's height (TG-110) ──
+  const lastRide = useLastRideStore((st) => st.last);
+  // A closed trip took its commission out of the balance: read it again.
+  const credit = useHomeCredit(user?.id, isOnline, activeTrip?.id ?? lastRide?.rideId ?? null);
+  const lastRideEarning = lastRide && lastRide.driverId === profile?.id ? lastRide.netCup : null;
+  const [containerH, setContainerH] = useState(0);
+  const [homeSheetH, setHomeSheetH] = useState(0);
+  const sheetTopInset = tripSheetTopInset(insets.top);
+  const homeMap = homeMapInsets({
+    windowH: SCREEN_HEIGHT,
+    containerH: containerH || SCREEN_HEIGHT,
+    topInset: sheetTopInset,
+    sheetH: homeSheetH,
+  });
 
   useNotificationUnreadCount(user?.id, notifCenterEnabled);
 
@@ -1284,7 +1303,7 @@ function NativeDriverHomeScreen() {
   const firstRide = incomingRequests[0] ?? null;
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={(e) => setContainerH(Math.round(e.nativeEvent.layout.height))}>
       {/* ── Layer 1: Full-screen map ──
            V4 — `simpleMapMode` short-circuits the noisier overlays
            (surge polygons, demand-hotspot pulses, peer drivers). The
@@ -1304,10 +1323,10 @@ function NativeDriverHomeScreen() {
           height={SCREEN_HEIGHT}
           darkStyle
           onRecenter={handleRecenter}
-          // Float the recenter button bottom-right, above the sheet, so it
-          // never overlaps the "En Línea" header pill. 0.45 = HomeBottomSheet
-          // default snap ('45%'); +16 lifts it just above the sheet's edge.
-          recenterBottom={SCREEN_HEIGHT * 0.45 + 16}
+          // Float the recenter button bottom-right, just above the sheet's real height, and keep
+          // the driver's own marker in the map the sheet leaves (TG-110: both assumed a 45 % sheet).
+          recenterBottom={homeMap.recenterBottom}
+          idleCameraPadding={homeSheetH > 0 ? { paddingTop: homeMap.paddingTop, paddingBottom: homeMap.paddingBottom } : undefined}
           vehicleType={ownVehicleType}
         />
         {/* Subtle dim when offline */}
@@ -1532,6 +1551,11 @@ function NativeDriverHomeScreen() {
         fatigueLevel={fatigueLevel}
         sessionHours={sessionHours}
         whatsappGroupUrl={whatsappBannerDismissed ? null : whatsappGroupUrl}
+        credit={credit}
+        lastRideEarning={lastRideEarning}
+        topInset={sheetTopInset}
+        containerHeight={containerH || undefined}
+        onSheetHeight={setHomeSheetH}
         systemDropTime={systemDrop ? formatTime(systemDrop.dropAt) : null}
         workVehicleLabel={workVehicleLabel}
         workVehicleType={ownVehicleType}

@@ -105,6 +105,11 @@ interface RideMapViewProps {
    * legacy top-right placement (e.g. embedded trip maps).
    */
   recenterBottom?: number;
+  /**
+   * Without a trip: the camera's top and bottom padding, so the driver's own marker sits in the
+   * map the home sheet leaves (TG-110). Omit to keep the camera unpadded.
+   */
+  idleCameraPadding?: { paddingTop: number; paddingBottom: number };
   /** Vehicle type for the driver marker icon */
   vehicleType?: 'triciclo' | 'moto' | 'auto' | 'confort' | string;
   /** When true, camera follows driver position with heading rotation */
@@ -662,6 +667,7 @@ function RideMapViewInner(
     darkStyle = false,
     onRecenter,
     recenterBottom,
+    idleCameraPadding,
     vehicleType,
     followMode,
     driverHeading,
@@ -1363,7 +1369,11 @@ function RideMapViewInner(
       >
         <MapboxGL.Camera
           ref={cameraRef}
-          padding={isTripMap ? cameraPadding : undefined}
+          padding={isTripMap
+            ? cameraPadding
+            : idleCameraPadding
+              ? { paddingLeft: 0, paddingRight: 0, ...idleCameraPadding }
+              : undefined}
           defaultSettings={{ centerCoordinate: defaultCenter, zoomLevel: 14 }}
           // No minZoomLevel during the trip: clamping zoom-out to z14 made the
           // map "spring back" when the driver pinched out to see the wider

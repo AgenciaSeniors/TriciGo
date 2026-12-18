@@ -1,4 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
+import { useLastRideStore } from '@/stores/lastRide.store';
+import { reliableRideNet } from '@/utils/lastRideEarning';
 import { Alert, AppState } from 'react-native';
 import { router } from 'expo-router';
 import i18next from 'i18next';
@@ -1851,7 +1853,11 @@ export function useDriverRideActions() {
     activeChannelIdRef.current = null;
     // The only thing that ends a charged trip for the app (TG-76).
     const { activeTrip, setActiveTrip } = useDriverRideStore.getState();
-    if (driverId && activeTrip) void forgetOpenTrip(driverId, activeTrip.id);
+    if (driverId && activeTrip) {
+      void forgetOpenTrip(driverId, activeTrip.id);
+      // The home's "+2.210 CUP" (TG-110): only a figure the server stands behind.
+      useLastRideStore.getState().setLast({ driverId, rideId: activeTrip.id, netCup: reliableRideNet(activeTrip) });
+    }
     setActiveTrip(null);
   }, [driverId]);
 

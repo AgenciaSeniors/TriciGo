@@ -137,6 +137,7 @@
     "from_wallet": "Do saldo TriciCoin do passageiro",
     "payment_corporate": "Corporativo",
     "today": "Hoje",
+    "last_ride_earning": "+{{amount}} na sua última corrida",
     "trips_label": "Viagens",
     "per_hour_label": "Por hora",
     "high_demand": "Alta demanda",

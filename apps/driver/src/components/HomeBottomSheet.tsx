@@ -20,12 +20,15 @@
  * Lógica intacta: todos los snap points, callbacks, haptics, accessibility,
  * desktop sidebar fallback, useEffect del status dot pulse.
  */
-import React, { useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Pressable,
   Animated,
+  AppState,
+  Dimensions,
   Image,
+  type LayoutChangeEvent,
   StyleSheet,
   Text as RNText,
   useColorScheme,
@@ -41,6 +44,8 @@ import { router } from 'expo-router';
 import type { VehicleType } from '@tricigo/types';
 import { workVehicle } from '@/utils/offerVehicle';
 import { firstHomeNotice } from '@/utils/homeNotice';
+import { homeSheetHeightAt, homeSheetSnapPoints } from '@/utils/homeSheet';
+import type BottomSheetLib from '@gorhom/bottom-sheet';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -115,6 +120,22 @@ export interface HomeBottomSheetProps {
   workVehicleLabel?: string | null;
   workVehicleType?: VehicleType;
 
+  // ── The day's numbers (TG-110 point 2) ──
+  /** The TriciCoin balance (tricicoin wallet); null while it is not read. */
+  credit?: number | null;
+  /** What the ride just closed paid (utils/lastRideEarning); null without a reliable figure. */
+  lastRideEarning?: number | null;
+
+  // ── Sheet geometry (TG-110 point 1, utils/homeSheet) ──
+  /** Where the sheet stops at the top: the safe-area top plus the floating header. */
+  topInset?: number;
+  /** The screen's height above the tab bar (window height while unknown). */
+  containerHeight?: number;
+  /** The sheet's height changed (snap or content): for the camera and the recenter button. */
+  onSheetHeight?: (height: number) => void;
+  /** For tests: the sheet's ref. */
+  sheetRef?: React.RefObject<BottomSheetLib | null>;
+
   // ── Callbacks ──
   onToggleOnline: () => void;
   onToggleBreak: () => void;
@@ -143,33 +164,6 @@ export interface HomeBottomSheetProps {
   onCtaPressIn: () => void;
   onCtaPressOut: () => void;
 }
-
-// ─── Snap configuration ───────────────────────────────────────────────────────
-
-// Two ladders, because the lowest snap means opposite things per state.
-//
-// ONLINE: the driver is working and wants the map. Collapsing to a sliver is
-// useful — everything they need (trip card, offers) arrives as an overlay.
-//
-// OFFLINE: the sheet holds "Conectarme", the ONE control that starts a shift,
-// and it sits below the greeting and any banners. At 18% it scrolls out of
-// sight and the driver is left staring at a blank white panel with a
-// #CBD5E1-on-white grab handle as the only hint that anything is hidden. That
-// is a dead end: no offers, no explanation, and the CTA is not reachable from
-// anywhere else on the screen. Reported from the field 2026-07-31 with a
-// screenshot of exactly that empty panel — the driver had been approved for
-// nine hours and had never once been online.
-//
-// So while offline the ladder starts high enough to always show the CTA. The
-// driver can still pull it up for more, just not down past the thing they came
-// to tap. `primary-action`: the screen's single primary CTA must be reachable
-// in every state the screen can be in.
-const SNAP_POINTS_ONLINE: [string, string, string] = ['18%', '45%', '85%'];
-const SNAP_POINTS_OFFLINE: [string, string, string] = ['45%', '65%', '85%'];
-const DEFAULT_SNAP_INDEX_ONLINE = 1;
-// Offline opens at the floor: it already clears the CTA, and starting higher
-// would bury the map the driver uses to decide whether it is worth going out.
-const DEFAULT_SNAP_INDEX_OFFLINE = 0;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -202,7 +196,53 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
-  const content = <SheetContent {...props} t={t} palette={palette} isDark={isDark} />;
+  // ── Heights (TG-110 point 1, utils/homeSheet) ──
+  const [peekH, setPeekH] = useState(0);
+  const [footerH, setFooterH] = useState(0);
+  const [index, setIndex] = useState(0);
+  const containerH = props.containerHeight ?? Dimensions.get('window').height;
+  const topInset = props.topInset ?? 0;
+  const points = useMemo(
+    () => homeSheetSnapPoints({ containerH, topInset, peekH, footerH }),
+    [containerH, topInset, peekH, footerH],
+  );
+  const onPeekLayout = useCallback((e: LayoutChangeEvent) => {
+    const { y, height } = e.nativeEvent.layout;
+    // The content's own top padding (8) sits above it in the sheet.
+    setPeekH(Math.ceil(y + height + 8));
+  }, []);
+  // DraggableSheet pads the footer by 8 above and 8 below.
+  const onFooterLayout = useCallback((e: LayoutChangeEvent) => {
+    setFooterH(Math.ceil(e.nativeEvent.layout.height + 16));
+  }, []);
+
+  // The sheet remounts at its lowest height when the driver goes online or offline (the key below).
+  useEffect(() => {
+    setIndex(0);
+  }, [props.isOnline]);
+
+  const { onSheetHeight } = props;
+  useEffect(() => {
+    onSheetHeight?.(homeSheetHeightAt(points, index));
+  }, [onSheetHeight, points, index]);
+
+  // reanimated 4.3.0 can leave a settled sheet below the screen after the app was in the
+  // background (CLAUDE.md, TG-96; fixed natively in 4.3.3). Snapping back to where the driver left
+  // it when the app returns keeps "Conectarme" reachable until that upgrade.
+  const internalRef = useRef<BottomSheetLib | null>(null);
+  const sheetRef = props.sheetRef ?? internalRef;
+  const indexRef = useRef(0);
+  indexRef.current = index;
+  useEffect(() => {
+    if (isDesktop) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') sheetRef.current?.snapToIndex(Math.min(indexRef.current, points.length - 1));
+    });
+    return () => sub.remove();
+  }, [isDesktop, sheetRef, points.length]);
+
+  const content = <SheetContent {...props} t={t} palette={palette} isDark={isDark} onPeekLayout={onPeekLayout} />;
+  const action = <SheetAction {...props} t={t} palette={palette} isDark={isDark} />;
 
   if (isDesktop) {
     return (
@@ -216,22 +256,27 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
           },
         ]}
       >
-        <View style={styles.desktopSidebarInner}>{content}</View>
+        <View style={styles.desktopSidebarInner}>
+          {content}
+          <View style={{ marginTop: 16 }}>{action}</View>
+        </View>
       </View>
     );
   }
 
   return (
     <DraggableSheet
-      // Remount on the online⇄offline flip so the sheet re-snaps to the new
-      // ladder's initial index. Without the key it keeps whatever index the
-      // driver last dragged to, which is how the CTA got buried in the first
-      // place: drag down while online, go offline, and index 0 now means 18%.
+      // Remount on the online⇄offline flip so the sheet opens again at its lowest height, where
+      // the day's numbers, the state and the pinned action are all in view.
       key={props.isOnline ? 'sheet-online' : 'sheet-offline'}
-      snapPoints={props.isOnline ? SNAP_POINTS_ONLINE : SNAP_POINTS_OFFLINE}
-      initialIndex={props.isOnline ? DEFAULT_SNAP_INDEX_ONLINE : DEFAULT_SNAP_INDEX_OFFLINE}
+      sheetRef={sheetRef}
+      snapPoints={points}
+      initialIndex={0}
+      onChange={setIndex}
+      topInset={topInset}
       theme={isDark ? 'dark' : 'light'}
       scrollable
+      footer={<View onLayout={onFooterLayout}>{action}</View>}
     >
       <View style={{ backgroundColor: palette.bg.paper, flex: 1, paddingHorizontal: 16, paddingTop: 4 }}>
         {content}
@@ -256,6 +301,8 @@ interface SheetContentProps extends HomeBottomSheetProps {
   t: (key: string, opts?: Record<string, unknown>) => string;
   palette: Palette;
   isDark: boolean;
+  /** The part shown when the sheet opens was laid out (its bottom edge, in the content). */
+  onPeekLayout?: (e: LayoutChangeEvent) => void;
 }
 
 function SheetContent({
@@ -296,28 +343,13 @@ function SheetContent({
   onDismissSystemDrop,
   onResendEmailLink,
   onDismissEmailNotice,
-  ctaScaleAnim,
-  onCtaPressIn,
-  onCtaPressOut,
+  credit,
+  lastRideEarning,
+  onPeekLayout,
   t,
   palette,
   isDark,
 }: SheetContentProps) {
-  // Shadows
-  const GLOW_CTA = {
-    shadowColor: '#FF4D00',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.5,
-    shadowRadius: 20,
-    elevation: 10,
-  };
-  const HERO_SHADOW = {
-    shadowColor: '#FF4D00',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: isDark ? 0.22 : 0.12,
-    shadowRadius: 18,
-    elevation: 8,
-  };
   const CARD_SHADOW = {
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -552,85 +584,66 @@ function SheetContent({
   });
   const banners = notice ? <React.Fragment key={notice.key}>{notice.node}</React.Fragment> : null;
 
-  // ── State 1: OFFLINE ──────────────────────────────────────────
-  if (!isOnline) {
-    const tod = getTimeOfDayKey();
-    const greeting =
-      tod === 'morning' ? t('home.greeting_morning', { defaultValue: 'Buen día' }) :
-      tod === 'afternoon' ? t('home.greeting_afternoon', { defaultValue: 'Buenas tardes' }) :
-      t('home.greeting_evening', { defaultValue: 'Buenas noches' });
-    const firstName = userName ? (userName.split(' ')[0] ?? userName) : null;
-    const greetingFull = firstName ? `${greeting}, ${firstName}` : greeting;
+  // ── What the sheet shows when it opens (TG-110): the day's numbers, the state and the one
+  // notice. Its measured height sets the sheet's opening height (utils/homeSheet).
+  const tod = getTimeOfDayKey();
+  const greeting =
+    tod === 'morning' ? t('home.greeting_morning', { defaultValue: 'Buen día' }) :
+    tod === 'afternoon' ? t('home.greeting_afternoon', { defaultValue: 'Buenas tardes' }) :
+    t('home.greeting_evening', { defaultValue: 'Buenas noches' });
+  const firstName = userName ? (userName.split(' ')[0] ?? userName) : null;
+  const greetingFull = firstName ? `${greeting}, ${firstName}` : greeting;
+  const cmp = compareEarnings(todayEarnings.amount, yesterdayEarnings?.amount ?? null);
 
-    return (
-      <View style={styles.sheetContent}>
-        {/* Greeting */}
+  const peek = (
+    <View onLayout={onPeekLayout}>
+      <HomeSummary
+        credit={credit ?? null}
+        today={todayEarnings}
+        lastRideEarning={lastRideEarning ?? null}
+        compare={isOnline ? cmp : null}
+        dimmed={isOnline && isOnBreak}
+        t={t}
+        palette={palette}
+        isDark={isDark}
+      />
+      {isOnline ? (
+        <StatusPill
+          variant={isOnBreak ? 'break' : 'online'}
+          pulseAnim={!isOnBreak ? statusDotPulse : undefined}
+          label={
+            isOnBreak
+              ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
+              : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
+          }
+          palette={palette}
+        />
+      ) : (
         <RNText
           style={{
             fontFamily: 'Inter_700Bold',
             fontSize: 22,
             letterSpacing: -0.3,
             color: palette.ink.primary,
-            marginBottom: 16,
+            marginBottom: 12,
           }}
         >
           {greetingFull}
         </RNText>
+      )}
+      {banners}
+    </View>
+  );
 
-        {/* Primary CTA — Cuban gradient + glow. Above the banners, never under them: the sheet
-            opens at 45 % and three notices (notifications off, "Te desconectamos a las…", the
-            WhatsApp group) pushed it out of sight (TG-96). However many notices there are, the
-            button stays where the sheet opens, and the notices follow it. */}
-        <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
-          <Pressable
-            onPressIn={onCtaPressIn}
-            onPressOut={onCtaPressOut}
-            onPress={() => { triggerHaptic('heavy'); onToggleOnline(); }}
-            disabled={toggling || isIneligible}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: false, disabled: toggling || isIneligible }}
-            accessibilityLabel={t('home.go_online', { defaultValue: 'Conectarme' })}
-            style={[
-              { borderRadius: 20, overflow: 'hidden' },
-              (toggling || isIneligible) && styles.disabled,
-            ]}
-          >
-            <LinearGradient
-              colors={[colors.brand.orange, palette.accent.warm]}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingVertical: 18,
-                paddingHorizontal: 16,
-                minHeight: 60,
-              }}
-            >
-              <Ionicons name="power" size={22} color="#FFFFFF" />
-              <RNText
-                style={{
-                  color: '#FFFFFF',
-                  fontFamily: 'Inter_800ExtraBold',
-                  fontSize: 17,
-                  marginLeft: 10,
-                  letterSpacing: 0.3,
-                }}
-              >
-                {toggling
-                  ? t('home.connecting', { defaultValue: 'Conectando...' })
-                  : t('home.go_online', { defaultValue: 'Conectarme' })}
-              </RNText>
-            </LinearGradient>
-          </Pressable>
-        </Animated.View>
+  // ── State 1: OFFLINE ──────────────────────────────────────────
+  if (!isOnline) {
+    return (
+      <View style={styles.sheetContent}>
+        {peek}
 
         {!!workVehicleLabel && (
           <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} onChange={onChangeVehicle} t={t} palette={palette} />
         )}
-
-        <View style={{ marginTop: 16 }}>{banners}</View>
 
         {/* Yesterday recap */}
         {yesterdayEarnings && yesterdayEarnings.amount > 0 && (
@@ -639,7 +652,7 @@ function SheetContent({
               fontSize: 13,
               color: palette.ink.secondary,
               textAlign: 'center',
-              marginTop: 16,
+              marginTop: 12,
               ...TABULAR,
             }}
           >
@@ -655,304 +668,373 @@ function SheetContent({
   }
 
   // ── State 2 & 3: ONLINE (IDLE or ON-BREAK) ─────────────────────
-  const cmp = compareEarnings(todayEarnings.amount, yesterdayEarnings?.amount ?? null);
-
   return (
     <View style={styles.sheetContent}>
-      {banners}
-
-      {/* Status pill */}
-      <StatusPill
-        variant={isOnBreak ? 'break' : 'online'}
-        pulseAnim={!isOnBreak ? statusDotPulse : undefined}
-        label={
-          isOnBreak
-            ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
-            : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
-        }
-        palette={palette}
-      />
+      {peek}
       {/* Online: the vehicle without "Cambiar" (it changes only offline). */}
       {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} t={t} palette={palette} />}
 
-      {/* Hero earnings card — Cuban gradient + orange glow corner */}
-      <View
-        style={[
-          { borderRadius: 20, overflow: 'hidden', marginTop: 4, ...HERO_SHADOW },
-          isOnBreak && { opacity: 0.6 },
-        ]}
-      >
-        <LinearGradient
-          colors={isDark ? ['#11172A', '#18203A'] : ['#FFFFFF', '#FFFBF5']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFillObject}
-        />
-        <LinearGradient
-          colors={[palette.accent.orangeGlow, 'transparent']}
-          start={{ x: 1, y: 0 }}
-          end={{ x: 0.3, y: 0.7 }}
-          style={{ position: 'absolute', top: 0, right: 0, width: 160, height: 160 }}
-          pointerEvents="none"
-        />
-        <View style={{ padding: 18 }}>
+      {/* Smart suggestion card */}
+      {!isOnBreak && nearestHotspot && (nearestHotspot.liveCount > 0 || nearestHotspot.source === 'popular') && (
+        <Pressable
+          onPress={() => {
+            triggerHaptic('medium');
+            onGoToSuggestion(nearestHotspot.lat, nearestHotspot.lng);
+          }}
+          style={({ pressed }) => [
+            {
+              padding: 14,
+              marginTop: 10,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: palette.accent.warm,
+              backgroundColor: palette.bg.elev1,
+              ...CARD_SHADOW,
+            },
+            pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.suggestion_a11y', {
+            distance: nearestHotspot.distance,
+            count: nearestHotspot.liveCount,
+            defaultValue: 'Ir a zona caliente a {{distance}} km con {{count}} viajes esperando',
+          })}
+        >
           <RNText
             style={{
               fontSize: 11,
               fontWeight: '700',
-              letterSpacing: 1.6,
-              color: palette.ink.secondary,
+              letterSpacing: 1.4,
+              color: palette.accent.warm,
               textTransform: 'uppercase',
-              marginBottom: 6,
+              marginBottom: 4,
             }}
           >
-            {t('home.earnings_today_label', { defaultValue: 'HOY' })}
+            {t('home.suggestion_label', { defaultValue: 'SUGERENCIA' })}
           </RNText>
           <RNText
             style={{
-              fontFamily: 'Inter_800ExtraBold',
-              fontSize: 36,
-              letterSpacing: -1,
-              lineHeight: 40,
+              fontSize: 15,
+              fontWeight: '600',
               color: palette.ink.primary,
-              ...TABULAR,
             }}
-            numberOfLines={1}
-            adjustsFontSizeToFit
           >
-            {formatCUP(todayEarnings.amount)}
+            {nearestHotspot.source === 'popular' && nearestHotspot.liveCount === 0
+              ? t('home.suggestion_body_popular', {
+                  distance: nearestHotspot.distance,
+                  defaultValue: 'Zona popular a {{distance}} km',
+                })
+              : t('home.suggestion_body', {
+                  distance: nearestHotspot.distance,
+                  count: nearestHotspot.liveCount,
+                  defaultValue: 'Hotspot a {{distance}} km · {{count}} viajes activos',
+                })}
           </RNText>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 8, gap: 6 }}>
-            {cmp.symbol && cmp.delta !== null && (
-              <RNText
-                style={{
-                  fontSize: 13,
-                  fontWeight: '700',
-                  color:
-                    cmp.color === 'success' ? STATE_SUCCESS :
-                    cmp.color === 'warning' ? STATE_WARNING :
-                    palette.ink.secondary,
-                  ...TABULAR,
-                }}
-              >
-                {cmp.symbol} {Math.abs(cmp.delta)}% {t('home.compare_yesterday', { defaultValue: 'vs ayer' })}
-              </RNText>
-            )}
-            {cmp.symbol && (
-              <RNText style={{ fontSize: 13, color: palette.ink.subtle }}>·</RNText>
-            )}
-            <RNText style={{ fontSize: 13, color: palette.ink.secondary, ...TABULAR }}>
-              {t('home.trips_count', { count: todayEarnings.trips, defaultValue: '{{count}} viajes' })}
-            </RNText>
-          </View>
-        </View>
-      </View>
-
-      {/* On-break: simplified controls */}
-      {isOnBreak ? (
-        <>
-          <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], marginTop: 12, ...GLOW_CTA }}>
-            <Pressable
-              onPressIn={onCtaPressIn}
-              onPressOut={onCtaPressOut}
-              onPress={() => { triggerHaptic('medium'); onToggleBreak(); }}
-              disabled={togglingBreak}
-              accessibilityRole="button"
-              accessibilityLabel={t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
-              style={[
-                { borderRadius: 20, overflow: 'hidden' },
-                togglingBreak && styles.disabled,
-              ]}
-            >
-              <LinearGradient
-                colors={[colors.brand.orange, palette.accent.warm]}
-                start={{ x: 0, y: 0.5 }}
-                end={{ x: 1, y: 0.5 }}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  paddingVertical: 16,
-                  paddingHorizontal: 16,
-                  minHeight: 56,
-                }}
-              >
-                <Ionicons name="play" size={18} color="#FFFFFF" />
-                <RNText
-                  style={{
-                    color: '#FFFFFF',
-                    fontFamily: 'Inter_800ExtraBold',
-                    fontSize: 16,
-                    marginLeft: 8,
-                    letterSpacing: 0.3,
-                  }}
-                >
-                  {togglingBreak
-                    ? t('home.resuming', { defaultValue: 'Reanudando…' })
-                    : t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
-                </RNText>
-              </LinearGradient>
-            </Pressable>
-          </Animated.View>
-
-          <Pressable
-            onPress={() => { triggerHaptic('light'); onToggleOnline(); }}
-            disabled={toggling}
-            style={{
-              marginTop: 14,
-              alignItems: 'center',
-              justifyContent: 'center',
-              paddingVertical: 14,
-              minHeight: 44,
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
-          >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 }}>
+            <Ionicons name="arrow-forward" size={13} color={colors.brand.orange} />
             <RNText
               style={{
-                fontSize: 13,
-                color: palette.ink.subtle,
-                textDecorationLine: 'underline',
+                fontSize: 12,
+                color: colors.brand.orange,
+                fontWeight: '700',
               }}
             >
-              {t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
+              {t('home.suggestion_go', { defaultValue: 'Ir hacia allá' })}
             </RNText>
-          </Pressable>
-        </>
-      ) : (
-        <>
-          {/* Smart suggestion card */}
-          {nearestHotspot && (nearestHotspot.liveCount > 0 || nearestHotspot.source === 'popular') && (
-            <Pressable
-              onPress={() => {
-                triggerHaptic('medium');
-                onGoToSuggestion(nearestHotspot.lat, nearestHotspot.lng);
-              }}
-              style={({ pressed }) => [
-                {
-                  padding: 14,
-                  marginTop: 10,
-                  borderRadius: 16,
-                  borderWidth: 1,
-                  borderColor: palette.accent.warm,
-                  backgroundColor: palette.bg.elev1,
-                  ...CARD_SHADOW,
-                },
-                pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={t('home.suggestion_a11y', {
-                distance: nearestHotspot.distance,
-                count: nearestHotspot.liveCount,
-                defaultValue: 'Ir a zona caliente a {{distance}} km con {{count}} viajes esperando',
-              })}
-            >
-              <RNText
-                style={{
-                  fontSize: 11,
-                  fontWeight: '700',
-                  letterSpacing: 1.4,
-                  color: palette.accent.warm,
-                  textTransform: 'uppercase',
-                  marginBottom: 4,
-                }}
-              >
-                {t('home.suggestion_label', { defaultValue: 'SUGERENCIA' })}
-              </RNText>
-              <RNText
-                style={{
-                  fontSize: 15,
-                  fontWeight: '600',
-                  color: palette.ink.primary,
-                }}
-              >
-                {nearestHotspot.source === 'popular' && nearestHotspot.liveCount === 0
-                  ? t('home.suggestion_body_popular', {
-                      distance: nearestHotspot.distance,
-                      defaultValue: 'Zona popular a {{distance}} km',
-                    })
-                  : t('home.suggestion_body', {
-                      distance: nearestHotspot.distance,
-                      count: nearestHotspot.liveCount,
-                      defaultValue: 'Hotspot a {{distance}} km · {{count}} viajes activos',
-                    })}
-              </RNText>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 }}>
-                <Ionicons name="arrow-forward" size={13} color={colors.brand.orange} />
-                <RNText
-                  style={{
-                    fontSize: 12,
-                    color: colors.brand.orange,
-                    fontWeight: '700',
-                  }}
-                >
-                  {t('home.suggestion_go', { defaultValue: 'Ir hacia allá' })}
-                </RNText>
-              </View>
-            </Pressable>
-          )}
-
-          {/* Footer: Pausar + Desconectar */}
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
-            <Pressable
-              onPress={() => { triggerHaptic('light'); onToggleBreak(); }}
-              disabled={togglingBreak}
-              style={[
-                styles.footerAction,
-                {
-                  borderWidth: 1,
-                  borderColor: palette.line,
-                  backgroundColor: 'transparent',
-                  borderRadius: 16,
-                },
-                togglingBreak && styles.disabled,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={t('home.pause', { defaultValue: 'Pausar' })}
-            >
-              <Ionicons name="pause" size={16} color={palette.ink.secondary} />
-              <RNText
-                style={{
-                  fontSize: 14,
-                  fontWeight: '600',
-                  color: palette.ink.secondary,
-                  marginLeft: 6,
-                }}
-              >
-                {t('home.pause', { defaultValue: 'Pausar' })}
-              </RNText>
-            </Pressable>
-            <Pressable
-              onPress={() => { triggerHaptic('medium'); onToggleOnline(); }}
-              disabled={toggling}
-              style={[
-                styles.footerAction,
-                {
-                  backgroundColor: palette.bg.elev2,
-                  borderRadius: 16,
-                },
-                toggling && styles.disabled,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={t('home.disconnect', { defaultValue: 'Desconectar' })}
-            >
-              <Ionicons name="power" size={16} color={STATE_DANGER} />
-              <RNText
-                style={{
-                  fontSize: 14,
-                  fontWeight: '600',
-                  color: STATE_DANGER,
-                  marginLeft: 6,
-                }}
-              >
-                {toggling
-                  ? t('home.disconnecting', { defaultValue: 'Desconectando...' })
-                  : t('home.disconnect', { defaultValue: 'Desconectar' })}
-              </RNText>
-            </Pressable>
           </View>
-        </>
+        </Pressable>
       )}
+    </View>
+  );
+}
+
+/**
+ * The action of each state, pinned to the bottom of the sheet (TG-110): "Conectarme" offline,
+ * "Reanudar trabajo" on a break, "Pausar" and "Desconectar" online. It used to sit after the
+ * greeting and the notices and could end up out of view.
+ */
+function SheetAction({
+  isOnline,
+  isOnBreak,
+  isIneligible,
+  toggling,
+  togglingBreak,
+  onToggleOnline,
+  onToggleBreak,
+  ctaScaleAnim,
+  onCtaPressIn,
+  onCtaPressOut,
+  t,
+  palette,
+}: SheetContentProps) {
+  const GLOW_CTA = {
+    shadowColor: '#FF4D00',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.5,
+    shadowRadius: 20,
+    elevation: 10,
+  };
+
+  if (!isOnline) {
+    return (
+      <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
+        <Pressable
+          onPressIn={onCtaPressIn}
+          onPressOut={onCtaPressOut}
+          onPress={() => { triggerHaptic('heavy'); onToggleOnline(); }}
+          disabled={toggling || isIneligible}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: false, disabled: toggling || isIneligible }}
+          accessibilityLabel={t('home.go_online', { defaultValue: 'Conectarme' })}
+          style={[
+            { borderRadius: 20, overflow: 'hidden' },
+            (toggling || isIneligible) && styles.disabled,
+          ]}
+        >
+          <LinearGradient
+            colors={[colors.brand.orange, palette.accent.warm]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingVertical: 18,
+              paddingHorizontal: 16,
+              minHeight: 60,
+            }}
+          >
+            <Ionicons name="power" size={22} color="#FFFFFF" />
+            <RNText
+              style={{
+                color: '#FFFFFF',
+                fontFamily: 'Inter_800ExtraBold',
+                fontSize: 17,
+                marginLeft: 10,
+                letterSpacing: 0.3,
+              }}
+            >
+              {toggling
+                ? t('home.connecting', { defaultValue: 'Conectando...' })
+                : t('home.go_online', { defaultValue: 'Conectarme' })}
+            </RNText>
+          </LinearGradient>
+        </Pressable>
+      </Animated.View>
+    );
+  }
+
+  if (isOnBreak) {
+    return (
+      <>
+        <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
+          <Pressable
+            onPressIn={onCtaPressIn}
+            onPressOut={onCtaPressOut}
+            onPress={() => { triggerHaptic('medium'); onToggleBreak(); }}
+            disabled={togglingBreak}
+            accessibilityRole="button"
+            accessibilityLabel={t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
+            style={[
+              { borderRadius: 20, overflow: 'hidden' },
+              togglingBreak && styles.disabled,
+            ]}
+          >
+            <LinearGradient
+              colors={[colors.brand.orange, palette.accent.warm]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingVertical: 16,
+                paddingHorizontal: 16,
+                minHeight: 56,
+              }}
+            >
+              <Ionicons name="play" size={18} color="#FFFFFF" />
+              <RNText
+                style={{
+                  color: '#FFFFFF',
+                  fontFamily: 'Inter_800ExtraBold',
+                  fontSize: 16,
+                  marginLeft: 8,
+                  letterSpacing: 0.3,
+                }}
+              >
+                {togglingBreak
+                  ? t('home.resuming', { defaultValue: 'Reanudando…' })
+                  : t('home.resume_work', { defaultValue: 'Reanudar trabajo' })}
+              </RNText>
+            </LinearGradient>
+          </Pressable>
+        </Animated.View>
+
+        <Pressable
+          onPress={() => { triggerHaptic('light'); onToggleOnline(); }}
+          disabled={toggling}
+          style={{
+            marginTop: 4,
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 44,
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
+        >
+          <RNText
+            style={{
+              fontSize: 13,
+              color: palette.ink.secondary,
+              textDecorationLine: 'underline',
+            }}
+          >
+            {t('home.disconnect_full', { defaultValue: 'Desconectar completamente' })}
+          </RNText>
+        </Pressable>
+      </>
+    );
+  }
+
+  return (
+    <View style={{ flexDirection: 'row', gap: 10 }}>
+      <Pressable
+        onPress={() => { triggerHaptic('light'); onToggleBreak(); }}
+        disabled={togglingBreak}
+        style={[
+          styles.footerAction,
+          {
+            borderWidth: 1,
+            borderColor: palette.line,
+            backgroundColor: 'transparent',
+            borderRadius: 16,
+          },
+          togglingBreak && styles.disabled,
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel={t('home.pause', { defaultValue: 'Pausar' })}
+      >
+        <Ionicons name="pause" size={16} color={palette.ink.secondary} />
+        <RNText
+          style={{
+            fontSize: 14,
+            fontWeight: '600',
+            color: palette.ink.secondary,
+            marginLeft: 6,
+          }}
+        >
+          {t('home.pause', { defaultValue: 'Pausar' })}
+        </RNText>
+      </Pressable>
+      <Pressable
+        onPress={() => { triggerHaptic('medium'); onToggleOnline(); }}
+        disabled={toggling}
+        style={[
+          styles.footerAction,
+          {
+            backgroundColor: palette.bg.elev2,
+            borderRadius: 16,
+          },
+          toggling && styles.disabled,
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel={t('home.disconnect', { defaultValue: 'Desconectar' })}
+      >
+        <Ionicons name="power" size={16} color={STATE_DANGER} />
+        <RNText
+          style={{
+            fontSize: 14,
+            fontWeight: '600',
+            color: STATE_DANGER,
+            marginLeft: 6,
+          }}
+        >
+          {toggling
+            ? t('home.disconnecting', { defaultValue: 'Desconectando...' })
+            : t('home.disconnect', { defaultValue: 'Desconectar' })}
+        </RNText>
+      </Pressable>
+    </View>
+  );
+}
+
+/**
+ * The day's numbers, first on the sheet online and offline (TG-110 point 2): the TriciCoin
+ * balance (without it the driver cannot accept rides) and today's earnings, plus "+2.210 CUP"
+ * for the ride just closed when the server stands behind that figure (utils/lastRideEarning).
+ */
+function HomeSummary({
+  credit,
+  today,
+  lastRideEarning,
+  compare,
+  dimmed,
+  t,
+  palette,
+}: {
+  credit: number | null;
+  today: { amount: number; trips: number };
+  lastRideEarning: number | null;
+  compare: ReturnType<typeof compareEarnings> | null;
+  dimmed: boolean;
+  t: SheetContentProps['t'];
+  palette: Palette;
+  isDark: boolean;
+}) {
+  const label = { fontSize: 12, fontWeight: '600' as const, color: palette.ink.secondary, marginBottom: 2 };
+  const amount = {
+    fontFamily: 'Inter_800ExtraBold',
+    fontSize: 20,
+    letterSpacing: -0.4,
+    color: palette.ink.primary,
+    ...TABULAR,
+  };
+  return (
+    <View
+      testID="home-summary"
+      style={[
+        {
+          flexDirection: 'row',
+          backgroundColor: palette.bg.elev1,
+          borderWidth: 1,
+          borderColor: palette.line,
+          borderRadius: 16,
+          paddingVertical: 12,
+          paddingHorizontal: 14,
+          marginBottom: 12,
+          gap: 12,
+        },
+        dimmed && { opacity: 0.8 },
+      ]}
+    >
+      <View style={{ flex: 1 }}>
+        <RNText style={label}>{t('wallet.balance_label', { defaultValue: 'Saldo TriciCoin' })}</RNText>
+        <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
+          {credit == null ? '—' : formatCUP(credit)}
+        </RNText>
+      </View>
+      <View style={{ width: StyleSheet.hairlineWidth, backgroundColor: palette.line }} />
+      <View style={{ flex: 1 }}>
+        <RNText style={label}>{t('home.today', { defaultValue: 'Hoy' })}</RNText>
+        <RNText style={amount} numberOfLines={1} adjustsFontSizeToFit>
+          {formatCUP(today.amount)}
+        </RNText>
+        <RNText style={{ fontSize: 12, color: palette.ink.secondary, marginTop: 2, ...TABULAR }}>
+          {t('home.trips_count', { count: today.trips, defaultValue: '{{count}} viajes' })}
+          {compare?.symbol && compare.delta !== null
+            ? ` · ${compare.symbol} ${Math.abs(compare.delta)}% ${t('home.compare_yesterday', { defaultValue: 'vs ayer' })}`
+            : ''}
+        </RNText>
+        {lastRideEarning != null && (
+          <RNText style={{ fontSize: 12, fontWeight: '700', color: palette.ink.primary, marginTop: 2, ...TABULAR }}>
+            {t('home.last_ride_earning', {
+              amount: formatCUP(lastRideEarning),
+              defaultValue: '+{{amount}} en tu último viaje',
+            })}
+          </RNText>
+        )}
+      </View>
     </View>
   );
 }
