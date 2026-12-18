@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import Toast from 'react-native-toast-message';
 import { driverService, AppError } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { getErrorMessage, isCargoRide } from '@tricigo/utils';
+import { getErrorMessage, isDeliveryForCargoOnly } from '@tricigo/utils';
 import type { Vehicle } from '@tricigo/types';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
@@ -56,7 +56,7 @@ export function useDeliveryMode() {
         if (on) {
           // The server took these offers back.
           const { incomingRequests, removeRequest } = useDriverRideStore.getState();
-          incomingRequests.filter((ride) => !isCargoRide(ride)).forEach((ride) => removeRequest(ride.id));
+          incomingRequests.filter((ride) => !isDeliveryForCargoOnly(ride)).forEach((ride) => removeRequest(ride.id));
         }
       } catch (err) {
         const code = err instanceof AppError ? err.code : null;

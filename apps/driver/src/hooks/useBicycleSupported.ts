@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { driverService } from '@tricigo/api';
 
-// TG-4: the bicycle is offered only once the server takes it (00781). A positive answer is kept for
+// TG-4: the bicycle is offered only once the server takes it (00782, bicycles_supported). A positive answer is kept for
 // the session; a negative one is asked again on the next screen that needs it.
 let supported: boolean | null = null;
 

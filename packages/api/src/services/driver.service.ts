@@ -531,13 +531,14 @@ export const driverService = {
   },
 
   /**
-   * Whether the server takes bicycles: 00781, the last of the three TG-4 migrations, adds
-   * driver_profiles.cargo_only. Before it, a bicycle chosen in the app fails when the vehicle is
-   * saved, after the driver uploaded his documents. Any error answers false: the option stays off.
+   * Whether the server takes bicycles: 00782, the last of the TG-4 migrations (it lets a bicycle go
+   * without a plate in the multi-vehicle model), adds bicycles_supported(). Before it, a bicycle
+   * chosen in the app fails when the vehicle is saved, after the driver uploaded his documents. Any
+   * error answers false: the option stays off.
    */
   async isBicycleSupported(): Promise<boolean> {
     try {
-      const { error } = await getSupabaseClient().from('driver_profiles').select('cargo_only').limit(0);
+      const { error } = await getSupabaseClient().rpc('bicycles_supported');
       if (error) logger.info(`[driver.service] bicycles not available yet: ${error.code ?? ''} ${error.message}`);
       return !error;
     } catch (err) {

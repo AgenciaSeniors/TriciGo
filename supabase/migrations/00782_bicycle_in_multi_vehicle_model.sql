@@ -148,9 +148,17 @@ BEGIN
     -- 00782: a bicycle never has a plate; vehicles_plate (00745), sorted after this trigger, writes
     -- "Sin chapa".
     NEW.has_plate := false;
+    -- 00782: no year and no seats, whatever a client sends (the forms send 0).
+    NEW.year := 0;
+    NEW.capacity := 0;
     IF v_becomes THEN
       NEW.accepts_cargo := true;
       NEW.max_cargo_weight_kg := LEAST(COALESCE(NEW.max_cargo_weight_kg, 15), 15);
+      -- 00782: with no category a bicycle gets no delivery that names one. What a bicycle carries
+      -- unless the driver chooses otherwise.
+      IF COALESCE(cardinality(NEW.accepted_cargo_categories), 0) = 0 THEN
+        NEW.accepted_cargo_categories := '{documentos,comida,paquete_pequeno}';
+      END IF;
     ELSIF NEW.accepts_cargo IS NOT TRUE THEN
       RAISE EXCEPTION USING ERRCODE = 'P0001',
         MESSAGE = 'La bicicleta solo hace envíos: no se puede apagar la carga.',
@@ -214,13 +222,62 @@ CREATE OR REPLACE TRIGGER trg_driver_profiles_vehicle_photo
 REVOKE ALL ON FUNCTION public.tg_vehicles_delivery_rules(), public.tg_driver_profiles_vehicle_photo()
   FROM PUBLIC, anon, authenticated;
 
+-- ── D. "Solo mensajería" without a cargo vehicle ─────────────
+-- trg_vehicles_sync_cargo_only (00781) runs only for the vehicle that is chosen: removing or
+-- leaving the chosen bicycle left cargo_only on with no vehicle. Checked at commit, so a swap
+-- between two cargo vehicles (set_current_vehicle leaves the old one, then chooses the new one)
+-- keeps the mode.
+CREATE OR REPLACE FUNCTION public.tg_vehicles_cargo_only_left()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  PERFORM 1 FROM public.driver_profiles WHERE id = OLD.driver_id FOR NO KEY UPDATE;
+  UPDATE public.driver_profiles dp SET cargo_only = false
+   WHERE dp.id = OLD.driver_id AND dp.cargo_only
+     AND NOT EXISTS (SELECT 1 FROM public.vehicles v
+                      WHERE v.driver_id = dp.id AND v.is_active AND v.accepts_cargo IS TRUE);
+  RETURN NULL;
+END
+$function$;
+DO $ct$
+BEGIN
+  -- A constraint trigger cannot be replaced: create it once.
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.vehicles'::regclass
+                   AND tgname = 'trg_vehicles_cargo_only_left' AND NOT tgisinternal) THEN
+    CREATE CONSTRAINT TRIGGER trg_vehicles_cargo_only_left
+      AFTER UPDATE OF is_active, accepts_cargo ON public.vehicles
+      DEFERRABLE INITIALLY DEFERRED
+      FOR EACH ROW WHEN (OLD.is_active AND NOT (NEW.is_active AND NEW.accepts_cargo IS TRUE))
+      EXECUTE FUNCTION public.tg_vehicles_cargo_only_left();
+  END IF;
+END
+$ct$;
+-- A profile left that way before this migration.
+UPDATE public.driver_profiles dp SET cargo_only = false
+ WHERE dp.cargo_only
+   AND NOT EXISTS (SELECT 1 FROM public.vehicles v
+                    WHERE v.driver_id = dp.id AND v.is_active AND v.accepts_cargo IS TRUE);
+
+-- ── E. What the apps ask before they offer the bicycle ───────
+-- 00781 alone does not take a bicycle in the multi-vehicle model (its plate rule is here), so the
+-- apps ask for this function, not for driver_profiles.cargo_only.
+CREATE OR REPLACE FUNCTION public.bicycles_supported()
+ RETURNS boolean LANGUAGE sql IMMUTABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$ SELECT true $function$;
+REVOKE ALL ON FUNCTION public.bicycles_supported() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.bicycles_supported() TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.tg_vehicles_cargo_only_left() FROM PUBLIC, anon, authenticated;
+
 -- ── Pasted from Windows (CRLF) ───────────────────────────────
 DO $crlf$
 DECLARE
   v_fn  regprocedure;
   v_def text;
 BEGIN
-  FOREACH v_fn IN ARRAY ARRAY['public.tg_vehicles_delivery_rules()', 'public.tg_driver_profiles_vehicle_photo()']::regprocedure[]
+  FOREACH v_fn IN ARRAY ARRAY['public.tg_vehicles_delivery_rules()', 'public.tg_driver_profiles_vehicle_photo()',
+                               'public.tg_vehicles_cargo_only_left()']::regprocedure[]
   LOOP
     v_def := pg_get_functiondef(v_fn);
     IF position(chr(13) IN v_def) > 0 THEN EXECUTE replace(v_def, chr(13), ''); END IF;
@@ -235,6 +292,15 @@ BEGIN
                    AND conname = 'vehicles_plate_needed'
                    AND pg_get_constraintdef(oid) LIKE '%bicicleta%') THEN
     RAISE EXCEPTION '00782 check: vehicles_plate_needed does not take a bicycle';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.driver_profiles dp WHERE dp.cargo_only
+               AND NOT EXISTS (SELECT 1 FROM public.vehicles v
+                                WHERE v.driver_id = dp.id AND v.is_active AND v.accepts_cargo IS TRUE)) THEN
+    RAISE EXCEPTION '00782 check: a "Solo mensajería" profile has no cargo vehicle';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.vehicles'::regclass
+                   AND tgname = 'trg_vehicles_cargo_only_left' AND tgdeferrable AND tginitdeferred) THEN
+    RAISE EXCEPTION '00782 check: trg_vehicles_cargo_only_left is missing or not deferred';
   END IF;
   IF EXISTS (SELECT 1 FROM public.vehicles WHERE type = 'bicicleta' AND has_plate) THEN
     RAISE EXCEPTION '00782 check: a bicycle has a plate';

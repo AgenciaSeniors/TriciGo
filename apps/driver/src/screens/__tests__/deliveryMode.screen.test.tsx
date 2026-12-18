@@ -69,6 +69,9 @@ describe('driver home: rides or deliveries', () => {
       incomingRequests: [
         { id: 'ride', ride_mode: 'passenger', service_type: 'moto_standard' },
         { id: 'package', ride_mode: 'cargo', service_type: 'moto_standard' },
+        // As the server decides (00781): a mensajería order stays, a triciclo_cargo ride goes.
+        { id: 'mensajeria', ride_mode: 'passenger', service_type: 'mensajeria' },
+        { id: 'tricargo', ride_mode: 'passenger', service_type: 'triciclo_cargo' },
       ] as unknown as ReturnType<typeof useDriverRideStore.getState>['incomingRequests'],
     });
     await renderScreen(Home);
@@ -79,7 +82,7 @@ describe('driver home: rides or deliveries', () => {
 
     await waitFor(() => expect(screenText()).toContain(d('home.delivery_mode_active')));
     expect(calls).toEqual([{ p_on: true }]);
-    expect(useDriverRideStore.getState().incomingRequests.map((r: Pick<Ride, 'id'>) => r.id)).toEqual(['package']);
+    expect(useDriverRideStore.getState().incomingRequests.map((r: Pick<Ride, 'id'>) => r.id)).toEqual(['package', 'mensajeria']);
   });
 
   it('stays as it was and says why when the server refuses', async () => {

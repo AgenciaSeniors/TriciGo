@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isCargoRide,
+  isDeliveryForCargoOnly,
   deliveryVehicleToSlug,
   isPackageCompatible,
   deliveryVehicleOptions,
@@ -224,5 +225,19 @@ describe('deliveryVehicleOptions', () => {
     );
     expect(options.find((o) => o.type === 'moto')!.compatibility).toEqual({ compatible: false, reason: 'exceeds_weight' });
     expect(options.find((o) => o.type === 'triciclo')!.compatibility).toEqual({ compatible: false, reason: 'no_vehicles_available' });
+  });
+});
+
+// TG-4 (Codex review of #1551, R03): the offers a "Solo mensajería" driver keeps, as the server
+// decides them (00781, _ride_refused_by_mode).
+describe('isDeliveryForCargoOnly', () => {
+  it('keeps a delivery and a mensajería order', () => {
+    expect(isDeliveryForCargoOnly({ ride_mode: 'cargo', service_type: 'moto_standard' })).toBe(true);
+    expect(isDeliveryForCargoOnly({ ride_mode: 'passenger', service_type: 'mensajeria' })).toBe(true);
+  });
+  it('drops a ride, also a triciclo_cargo one the server took back', () => {
+    expect(isDeliveryForCargoOnly({ ride_mode: 'passenger', service_type: 'triciclo_cargo' })).toBe(false);
+    expect(isDeliveryForCargoOnly({ ride_mode: 'passenger', service_type: 'auto_standard' })).toBe(false);
+    expect(isDeliveryForCargoOnly(null)).toBe(false);
   });
 });

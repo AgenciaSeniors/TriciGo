@@ -255,3 +255,63 @@ BEGIN
   END IF;
 END
 $t$;
+
+-- T10 a bicycle keeps no year or seats, and starts with the categories it carries -------------------
+DO $t$
+DECLARE v_res text; v_row record;
+BEGIN
+  v_res := rehearsal.run_as('a0000000-0000-4000-8000-000000000030', $q$
+    INSERT INTO public.vehicles (id, driver_id, type, make, model, year, color, plate_number, has_plate, capacity,
+                                 is_active, accepted_cargo_categories)
+    VALUES ('c0000000-0000-4000-8000-000000000040', 'b0000000-0000-4000-8000-000000000030', 'bicicleta', '', '', 2020,
+            'Azul', 'Sin chapa', false, 4, false, '{}') $q$);
+  IF v_res <> 'ok' THEN PERFORM rehearsal.fail('T10 a bicycle is added', v_res); RETURN; END IF;
+  SELECT year, capacity, accepted_cargo_categories::text AS cats INTO v_row
+    FROM public.vehicles WHERE id = 'c0000000-0000-4000-8000-000000000040';
+  IF v_row.year <> 0 OR v_row.capacity <> 0 THEN
+    PERFORM rehearsal.fail('T10 a bicycle has year and seats 0', v_row.year || ' / ' || v_row.capacity);
+  END IF;
+  IF v_row.cats NOT LIKE '%paquete_pequeno%' OR v_row.cats NOT LIKE '%documentos%' OR v_row.cats NOT LIKE '%comida%' THEN
+    PERFORM rehearsal.fail('T10 a bicycle starts with documents, food and small packages', v_row.cats);
+  END IF;
+END
+$t$;
+
+-- T11 "Solo mensajería" follows the chosen vehicle: kept on a swap to another cargo vehicle,
+-- off once no chosen vehicle takes cargo ---------------------------------------------------------
+DO $t$
+DECLARE v_res text;
+BEGIN
+  IF NOT (SELECT cargo_only FROM public.driver_profiles WHERE id = 'b0000000-0000-4000-8000-000000000030') THEN
+    PERFORM rehearsal.fail('T11 the cyclist works in "Solo mensajería" (see T6)'); RETURN;
+  END IF;
+  v_res := rehearsal.run_as('a0000000-0000-4000-8000-000000000030', $q$
+    UPDATE public.vehicles SET accepts_cargo = true, max_cargo_weight_kg = 20, accepted_cargo_categories = '{documentos}'
+     WHERE id = 'c0000000-0000-4000-8000-000000000031' $q$);
+  IF v_res <> 'ok' THEN PERFORM rehearsal.fail('T11 the moto takes cargo', v_res); RETURN; END IF;
+  v_res := rehearsal.call_as('a0000000-0000-4000-8000-000000000030',
+             $q$ SELECT public.set_current_vehicle('c0000000-0000-4000-8000-000000000031') $q$);
+  IF v_res LIKE '%error%' THEN PERFORM rehearsal.fail('T11 he chooses the moto', v_res); RETURN; END IF;
+  BEGIN SET CONSTRAINTS public.trg_vehicles_cargo_only_left IMMEDIATE; EXCEPTION WHEN undefined_object THEN NULL; END;
+  IF NOT (SELECT cargo_only FROM public.driver_profiles WHERE id = 'b0000000-0000-4000-8000-000000000030') THEN
+    PERFORM rehearsal.fail('T11 a swap to another cargo vehicle keeps "Solo mensajería"');
+  END IF;
+  v_res := rehearsal.call_as('a0000000-0000-4000-8000-000000000030',
+             $q$ SELECT public.remove_my_vehicle('c0000000-0000-4000-8000-000000000031') $q$);
+  IF v_res LIKE '%error%' THEN PERFORM rehearsal.fail('T11 he removes the moto', v_res); RETURN; END IF;
+  BEGIN SET CONSTRAINTS public.trg_vehicles_cargo_only_left IMMEDIATE; EXCEPTION WHEN undefined_object THEN NULL; END;
+  IF (SELECT cargo_only FROM public.driver_profiles WHERE id = 'b0000000-0000-4000-8000-000000000030') THEN
+    PERFORM rehearsal.fail('T11 removing the chosen vehicle turns "Solo mensajería" off');
+  END IF;
+  BEGIN SET CONSTRAINTS public.trg_vehicles_cargo_only_left DEFERRED; EXCEPTION WHEN undefined_object THEN NULL; END;
+END
+$t$;
+
+-- T12 the apps can ask whether bicycles are taken --------------------------------------------------
+DO $t$
+DECLARE v_res text;
+BEGIN
+  v_res := rehearsal.call_as('a0000000-0000-4000-8000-000000000030', $q$ SELECT to_jsonb(public.bicycles_supported()) $q$);
+  IF v_res <> 'true' THEN PERFORM rehearsal.fail('T12 bicycles_supported() answers true', v_res); END IF;
+END
+$t$;

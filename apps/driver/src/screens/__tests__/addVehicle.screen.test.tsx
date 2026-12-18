@@ -414,8 +414,9 @@ describe('Agregar vehículo: bicicleta', () => {
   });
 
   it('is offered only once the server takes bicycles', async () => {
-    backend.onPath('/rest/v1/driver_profiles', () =>
-      json({ code: '42703', message: 'column driver_profiles.cargo_only does not exist' }, { status: 400 }));
+    // Between 00781 and 00782: cargo_only exists, but the plate rule does not take a bicycle yet.
+    backend.onPath('/rest/v1/rpc/bicycles_supported', () =>
+      json({ code: 'PGRST202', message: 'Could not find the function public.bicycles_supported without parameters' }, { status: 404 }));
     await renderScreen(AddVehicleScreen);
     await waitFor(() => expect(byRole('radio', 'Moto')).toBeTruthy());
     expect(document.body.querySelector('[role="radio"][aria-label="Bicicleta"]')).toBeNull();
