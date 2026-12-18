@@ -1312,7 +1312,7 @@
     "health_db": "Database",
     "health_ok": "Operative",
     "csv_type": "Service type",
-    "cohort_hint": "Requests by creation date, including test accounts. Final fares of completed requests in CUP.",
+    "cohort_hint": "Requests by creation date. Final fares of completed requests in CUP.",
     "limited": "Results exceed the {{cap}} ride limit. Choose a shorter period to see complete data.",
     "snapshots": "Current state",
     "snapshot_hint": "These figures do not depend on the selected period.",
@@ -1350,7 +1350,7 @@
     "total_suffix": "total",
     "empty_title": "No data",
     "empty_body": "No requests or recorded acceptances in the selected period.",
-    "cohort_description": "Requests by creation date and recorded acceptances by acceptance date. Includes test accounts.",
+    "cohort_description": "Requests by creation date and recorded acceptances by acceptance date.",
     "recorded_acceptances": "Recorded acceptances",
     "completed_accepted": "Completed among accepted rides",
     "of_requests": "of created requests",
@@ -1487,7 +1487,7 @@
     "usd_anchor_note": "Prices are anchored in USD. You edit today's CUP value and its USD equivalent is stored; the CUP auto-recalculates with the ElToque rate so inflation doesn't erode our revenue.",
     "title": "Pricing rules",
     "filter_all": "All",
-    "filter_triciclo": "Triciclo Basic",
+    "filter_triciclo": "Tricycle",
     "filter_moto": "Moto",
     "filter_auto": "Auto",
     "filter_confort": "Comfort",
@@ -2396,7 +2396,7 @@
     "empty_title": "No allied companies",
     "empty_body": "When a corporate account joins, it will appear here.",
     "commission_reverted": "Commission is back to the general one",
-    "tax_id": "Tax ID: {{id}}",
+    "tax_id": "NIT (tax ID): {{id}}",
     "current_commission": "Current commission: {{value}}%. The platform absorbs the {{diff}}-point difference.",
     "commission_hint": "The general commission is 15%. Lower it only for special agreements: the rider pays less and the driver earns the same. Leave it empty to use the general one."
   },
@@ -4261,5 +4261,20 @@
     "commission_window": "{{start}} through {{end}}, Havana time",
     "commission_basis": "Final commission on completed rides",
     "lifetime_scope": "Ten currently approved drivers, ranked by lifetime gross fares. Amounts in CUP."
+  },
+  "test_accounts": {
+    "chip": "Test",
+    "excluded": "Test accounts excluded",
+    "included": "Includes test accounts",
+    "filter_label": "Test accounts",
+    "filter_show": "Show, marked",
+    "filter_hide": "Hide test accounts",
+    "unavailable": "The funnel without test accounts is not available yet.",
+    "filter_unavailable": "The filter without test accounts is not available yet.",
+    "filter_unavailable_link": "See the full list",
+    "csv_column": "Test",
+    "csv_yes": "Yes",
+    "csv_no": "No",
+    "csv_unknown": "unknown"
   }
 }

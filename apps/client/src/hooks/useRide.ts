@@ -1015,6 +1015,16 @@ export function useRideActions() {
               ? i18next.t('rider:ride.delivery_details_failed_msg', { defaultValue: 'No se pudieron guardar los detalles del envío. Intenta de nuevo.' })
               : i18next.t('rider:ride.delivery_orphan_check_rides', { defaultValue: 'No se pudo guardar el envío ni cancelar el viaje. Revisa "Mis viajes" y cancela el viaje si sigue activo.' }),
         });
+      } else if ((err as { code?: string } | null)?.code === 'CITY_NOT_ACTIVE') {
+        // TG-247: the city exists but has no rides yet (00238). Keep the draft.
+        const message = i18next.t('common:errors.city_not_active', { defaultValue: 'Todavía no hay viajes en esta ciudad.' });
+        setError(message);
+        setFlowStep('selecting');
+        Toast.show({
+          type: 'error',
+          text1: i18next.t('rider:ride.request_failed_title', { defaultValue: 'No se pudo solicitar el viaje' }),
+          text2: message,
+        });
       } else if ((err as { code?: string } | null)?.code === 'MOTO_DEPORTIVA_UNAVAILABLE') {
         // The pilot went offline / busy between the last poll and the request.
         // Show the server's message, refresh the card and keep the draft.

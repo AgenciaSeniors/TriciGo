@@ -85,7 +85,7 @@ export default function RideDetailPage() {
     moto_deportiva: t('web:rides.service_moto_deportiva', { defaultValue: 'Moto Deportiva' }),
     auto_standard: t('web:rides.service_auto_standard', { defaultValue: 'Auto' }),
     auto_confort: t('web:rides.service_auto_confort', { defaultValue: 'Confort' }),
-    mensajeria: t('web:rides.service_mensajeria', { defaultValue: 'Envío' }),
+    mensajeria: t('web:rides.service_mensajeria', { defaultValue: 'Mensajería' }),
     bicicleta_envio: t('web:rides.service_bicicleta_envio', { defaultValue: 'Bicicleta' }),
   };
 

@@ -743,6 +743,7 @@
   },
 
   "errors": {
+    "city_not_active": "Ainda não há viagens nesta cidade.",
     "contact_phone_invalid": "Confira o telefone: um celular cubano tem 8 dígitos e começa com 5 ou 6, e um de outro país começa com +.",
     "generic": "Algo deu errado. Tente novamente.",
     "generic_title": "Erro",

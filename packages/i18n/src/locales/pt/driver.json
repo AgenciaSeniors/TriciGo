@@ -1401,7 +1401,7 @@
     "request_fleet": "Frota",
     "request_fleet_name": "Nome da frota *",
     "request_fleet_name_placeholder": "Ex.: TaxiHabana",
-    "request_tax_id": "Identificação fiscal (NIT)",
+    "request_tax_id": "NIT (identificação fiscal)",
     "request_city": "Cidade / município principal *",
     "request_city_placeholder": "Ex.: Havana",
     "request_responsible": "Responsável (nome)",

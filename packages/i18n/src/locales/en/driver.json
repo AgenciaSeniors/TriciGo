@@ -1401,7 +1401,7 @@
     "request_fleet": "Fleet",
     "request_fleet_name": "Fleet name *",
     "request_fleet_name_placeholder": "E.g. TaxiHabana",
-    "request_tax_id": "Tax ID (NIT)",
+    "request_tax_id": "NIT (tax ID)",
     "request_city": "Main city / municipality *",
     "request_city_placeholder": "E.g. Havana",
     "request_responsible": "Contact person (name)",

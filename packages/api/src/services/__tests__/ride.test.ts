@@ -3567,6 +3567,57 @@ describe('createRide — a fare above the tariff ceiling (00631)', () => {
   });
 });
 
+describe('createRide — a city that is not active (00238, TG-247)', () => {
+  const PARAMS = {
+    service_type: 'triciclo_basico' as const,
+    payment_method: 'cash' as const,
+    pickup_latitude: 20.0247,
+    pickup_longitude: -75.8219,
+    pickup_address: 'Parque Céspedes, Santiago de Cuba',
+    dropoff_latitude: 20.0300,
+    dropoff_longitude: -75.8150,
+    dropoff_address: 'Plaza de Marte, Santiago de Cuba',
+    estimated_fare_cup: 1500,
+  };
+  const refuse = (error: Record<string, unknown>) => mockFrom.mockReturnValue({
+    insert: vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        single: vi.fn().mockResolvedValue({ data: null, error }),
+      }),
+    }),
+  });
+  const rejection = () => rideService.createRide(PARAMS).then(
+    () => { throw new Error('createRide did not reject'); },
+    (e: unknown) => e,
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null });
+  });
+
+  it('is a typed error with a stable code, not the raw server text', async () => {
+    refuse({
+      code: 'P0001',
+      message: 'city_not_active',
+      details: null,
+      hint: 'The requested ride city is currently disabled by the operator.',
+    });
+    const err = await rejection();
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe('CITY_NOT_ACTIVE');
+    expect((err as AppError).statusCode).toBe(400);
+    expect((err as AppError).message).not.toContain('createRide failed');
+  });
+
+  it('a request that never reached the server is still a network error', async () => {
+    refuse({ code: '', message: 'TypeError: Network request failed', details: '', hint: '' });
+    const err = await rejection();
+    expect((err as AppError).code).not.toBe('CITY_NOT_ACTIVE');
+    expect((err as Error).name).toBe('NetworkError');
+  });
+});
+
 describe('createRide — a fare under the zone minimum (00725)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
