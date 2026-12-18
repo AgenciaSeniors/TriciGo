@@ -39,6 +39,10 @@ export type { ErrorStateProps } from './ErrorState';
 
 export { ScreenHeader } from './ScreenHeader';
 export type { ScreenHeaderProps } from './ScreenHeader';
+export { ScreenTitle } from './ScreenTitle';
+export type { ScreenTitleProps } from './ScreenTitle';
+export { SectionLabel } from './SectionLabel';
+export type { SectionLabelProps } from './SectionLabel';
 
 export { ProfileScreenHeader } from './ProfileScreenHeader';
 export type { ProfileScreenHeaderProps } from './ProfileScreenHeader';

@@ -65,3 +65,14 @@ export const shadows = {
     elevation: 10,
   },
 } as const;
+
+/**
+ * Screen layout (TG-104). The side margin of every screen of both apps is the
+ * rider home's 20 pt: `<Screen padded>` uses it, and a screen that lays out its
+ * own container uses it instead of a number of its own.
+ */
+export const SCREEN_GUTTER = 20;
+
+export const layout = {
+  screenGutter: SCREEN_GUTTER,
+} as const;

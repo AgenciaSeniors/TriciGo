@@ -177,3 +177,25 @@ export const textVariants = {
     lineHeight: 19, // 16 × 1.2
   },
 } as const;
+
+// ── Screen title and section label (TG-104) ────────────────────
+// One title and one section label for every screen of both apps, taken from
+// the rider home: the title is the home's wordmark font (Bricolage Grotesque
+// bold, tracking −0.5) at the size the old `h3` title had, and the section
+// label is the home's «RECIENTES». Colour comes from cubanLight/cubanDark in
+// the components (@tricigo/ui ScreenTitle and SectionLabel).
+export const screenTitleText = {
+  fontFamily: fontFamily.display,
+  fontSize: 24,
+  lineHeight: 30,
+  letterSpacing: -0.5,
+} as const;
+
+export const sectionLabelText = {
+  fontFamily: 'JetBrainsMono_600SemiBold',
+  fontSize: 10,
+  lineHeight: 14,
+  letterSpacing: 2,
+  textTransform: 'uppercase' as const,
+  marginBottom: 8,
+} as const;
