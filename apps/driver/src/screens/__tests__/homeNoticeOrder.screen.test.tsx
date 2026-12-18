@@ -96,6 +96,25 @@ describe('R3: the system drop is not hidden behind notifications', () => {
   });
 });
 
+describe('B7 (m2): an active offer pause shows before notifications and the selfie', () => {
+  it('online with credit and a position: the pause shows first; when it ends, notifications', async () => {
+    const props = {
+      ...base, isOnline: true, notificationsBlocked: true, needsSelfieCheck: true, offerPauseTime: '17:30',
+    };
+    const view = await renderScreen(Sheet, props);
+    expect(alerts()).toEqual([expect.stringContaining(tr('home.offer_pause_title', { ...D, time: '17:30' }))]);
+    // The pause expires (the hook sets the time back to null): the next notice that applies.
+    await view.unmount();
+    await renderScreen(Sheet, { ...props, offerPauseTime: null });
+    expect(alerts()).toEqual([expect.stringContaining(tr('home.notifications_blocked_title', D))]);
+  });
+
+  it('off shift, a pause still shows before notifications (he connects into no offers)', async () => {
+    await renderScreen(Sheet, { ...base, notificationsBlocked: true, offerPauseTime: '17:30' });
+    expect(alerts()).toEqual([expect.stringContaining(tr('home.offer_pause_title', { ...D, time: '17:30' }))]);
+  });
+});
+
 describe('B6: the auto-navigation countdown only runs while its notice is shown', () => {
   const zone = { lat: 23.1, lng: -82.3, distance: 2 };
   it('the sheet reports the notice it shows', async () => {

@@ -13,9 +13,13 @@
  *  4. systemDrop     — offline: the system took him offline. It expires in three hours and can be
  *                      hidden, so it goes before notifications, which never go away by themselves
  *                      and would hide it until it expired unseen (R3).
- *  5. notifications  — notifications off: offers do not ring when the app is in the background.
- *  6. selfie         — the identity check is due; the driver can do it now.
- *  7. offerPause     — offers paused after a counted cancellation (00726), until a time.
+ *  5. offerPause     — offers paused after a counted cancellation (00726), until a time. The
+ *                      server leaves him out of dispatch for 15, 60 or 1,440 minutes, so it goes
+ *                      above everything that only weakens offers (notifications, selfie): those
+ *                      can stay on for the whole pause and would hide it (m2 round 1, B7). Below
+ *                      systemDrop, which is off shift only and expires within three hours.
+ *  6. notifications  — notifications off: offers do not ring when the app is in the background.
+ *  7. selfie         — the identity check is due; the driver can do it now.
  *  8. autoNav        — online: the app is about to drive him to a busy zone ("Quedarme aquí").
  *                      Its countdown only runs while this notice is the one shown (B6, autoNavStep).
  *  9. fatigue        — online: hours on shift, a suggestion to rest.
@@ -28,9 +32,9 @@ export const HOME_NOTICE_ORDER = [
   'ineligible',
   'location',
   'systemDrop',
+  'offerPause',
   'notifications',
   'selfie',
-  'offerPause',
   'autoNav',
   'fatigue',
   'email',
