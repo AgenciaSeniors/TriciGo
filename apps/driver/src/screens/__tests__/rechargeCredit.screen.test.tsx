@@ -26,6 +26,7 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import RechargeScreen from '../../../app/wallet/recharge';
+import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
 import { colors } from '@tricigo/theme';
 
 const darkPageTertiary = (() => {
@@ -243,5 +244,18 @@ describe('driver recharge: no CUP without a usable rate', () => {
     await typeInto(getField(AMOUNT_FIELD), '50');
 
     showsNoCredit();
+  });
+});
+
+describe('driver recharge: the shared header (TG-104)', () => {
+  it('has the 44 pt back circle with the title on the same line', async () => {
+    await renderScreen(RechargeScreen);
+    await waitFor(() => {
+      const h = readSharedHeader();
+      expect(h.circle).toEqual([44, 44]);
+      expect(h.lineMinHeight).toBe(44);
+      expect(h.title).toBe('Recargar');
+      expect(h.titleFont).toContain('BricolageGrotesque_700Bold');
+    }, WAIT);
   });
 });

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, TextInput, Pressable, Alert, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
@@ -95,11 +96,7 @@ export default function DisputeRespondScreen() {
     <Screen scroll bg="lightPrimary" statusBarStyle="dark-content" padded>
       <View className="pt-4 pb-8">
         {/* Header */}
-        <Pressable onPress={() => router.back()} className="mb-4">
-          <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
-        </Pressable>
-
-        <Text variant="h3" color="primary" className="mb-6">{t('dispute.respond')}</Text>
+        <ScreenHeader title={t('dispute.respond')} onBack={() => router.back()} />
 
         {/* What the driver is actually answering. REASON_LABELS was already
             defined in this file and referenced nowhere — the claim was meant

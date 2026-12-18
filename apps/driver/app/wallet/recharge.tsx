@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
@@ -336,20 +337,12 @@ export default function RechargeScreen() {
           }}
         >
           {/* Header */}
-          <View className="flex-row items-center mb-6">
-            <Pressable
-              onPress={() => router.back()}
-              className="w-11 h-11 rounded-xl items-center justify-center mr-3"
-              style={{ backgroundColor: '#252540' }}
-              accessibilityRole="button"
-              accessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
-            >
-              <Ionicons name="arrow-back" size={20} color="#fff" />
-            </Pressable>
-            <Text variant="h2" color="inverse">
-              {t('wallet.recharge', { defaultValue: 'Recargar' })}
-            </Text>
-          </View>
+          <ScreenHeader
+            title={t('wallet.recharge', { defaultValue: 'Recargar' })}
+            onBack={() => router.back()}
+            backLabel={t('common.back', { defaultValue: 'Volver' })}
+            light
+          />
 
           {/* Success card */}
           <View
@@ -484,20 +477,12 @@ export default function RechargeScreen() {
         automaticallyAdjustKeyboardInsets
       >
         {/* Header */}
-        <View className="flex-row items-center mb-6">
-          <Pressable
-            onPress={() => router.back()}
-            className="w-11 h-11 rounded-xl items-center justify-center mr-3"
-            style={{ backgroundColor: '#252540' }}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
-          >
-            <Ionicons name="arrow-back" size={20} color="#fff" />
-          </Pressable>
-          <Text variant="h2" color="inverse">
-            {t('wallet.recharge', { defaultValue: 'Recargar' })}
-          </Text>
-        </View>
+        <ScreenHeader
+          title={t('wallet.recharge', { defaultValue: 'Recargar' })}
+          onBack={() => router.back()}
+          backLabel={t('common.back', { defaultValue: 'Volver' })}
+          light
+        />
 
         <Text variant="body" color="secondary" className="mb-6" style={{ color: midnightEmber.map.text.secondary }}>
           {t('wallet.recharge_desc', { defaultValue: 'Selecciona o ingresa el monto que deseas recargar.' })}
