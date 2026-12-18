@@ -235,3 +235,21 @@ Not runnable on the author's laptop on 2026-12-10: the SQL rehearsals (no Postgr
 | TG4-6, bicycles in support's list | Decided by the task owner on 10/12: bicycles are not listed on a passenger ride |
 | TG4-7, the approval itself did not check the photo | Trigger on the change to `approved` |
 | TG4-9, the weight could not be tested before opening | `bicicleta_public`: test accounts first |
+
+## 2026-12-18: rebase on master (TG-6 and TG-65)
+
+The branch was 73 commits behind master. Merging it in brought in TG-6 (several vehicles per driver,
+00745, applied in production) and TG-65 (00753, in master, not applied):
+
+- The migrations moved from 00746-00748 to 00779-00781 (master and open PRs hold 00749-00778).
+- 00781 started from a `tg_ride_offer_refresh_acceptance` body no migration or production has
+  (md5 3643ec69; production f9c2c065) and would have aborted. It now starts from production's.
+- `admin_offer_ride_to_driver` and `admin_assign_ride_to_driver` start from what 00753 leaves.
+  `_reclaim_released_ride` is accepted with 00745 alone or with 00745 and 00753: 00753 itself still
+  expects the body from before 00745 (638c9028) and would abort in production; that is a master bug,
+  outside this task.
+- New 00782: a bicycle is "Sin chapa" (00745's has_plate), is approved by `ops_review_vehicle` on its
+  photo alone, and the photo rule at driver approval reads the vehicle's own photo and skips a vehicle
+  already approved on its own review (without this, reinstating a suspended driver was blocked).
+- The driver app's new vehicle components (`VehicleFields`, `vehicleConfigs`, add/edit-vehicle) carry
+  the bicycle; the panel's vehicle review card and record document count follow the vehicle.
