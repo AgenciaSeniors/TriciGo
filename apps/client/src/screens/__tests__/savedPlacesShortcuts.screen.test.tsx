@@ -22,6 +22,7 @@ import { router, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import Toast from 'react-native-toast-message';
 import type { SavedLocation } from '@tricigo/types';
+import { resolveFixedPlaces } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import SavedLocationsScreen from '../../../app/profile/saved-locations';
@@ -122,6 +123,31 @@ describe('TG-175: editing only the details keeps the Casa / Trabajo shortcut', (
     expect(body.saved_locations[0]).toEqual(first);
     expect(body.saved_locations[1]?.kind).not.toBe('home');
     expect(body.saved_locations[1]?.details).toBe('Segundo piso');
+  }, 30000);
+});
+
+describe('TG-175 (Codex TG175-01): renaming a legacy duplicate does not move a shortcut', () => {
+  it('a duplicate Casa renamed to Oficina leaves Trabajo on its own address', async () => {
+    const first = { ...HOME };
+    delete first.kind;
+    const dup: SavedLocation = { label: 'Casa', address: 'Calle L #200, Vedado, La Habana', latitude: 23.141, longitude: -82.381 };
+    serve([first, dup, WORK]);
+    const editor = await renderScreen(SavedLocationsScreen);
+    await waitFor(() => getByText(dup.address), 8000);
+    await press(queryAllButtons(tr('profile.edit_location'))[1]!);
+    await typeInto(getField(tr('profile.location_label_placeholder')), 'Oficina');
+    await press(getButton(tr('save')));
+    await waitFor(() => expect(backend.requests.some((req) => req.method === 'PATCH')).toBe(true), 8000);
+    await editor.unmount();
+
+    const body = backend.requests.find((req) => req.method === 'PATCH')!.body as { saved_locations: SavedLocation[] };
+    expect(body.saved_locations).toHaveLength(3);
+    expect(body.saved_locations[0]).toEqual(first);
+    expect(body.saved_locations[1]).toMatchObject({ label: 'Oficina', address: dup.address, kind: 'other' });
+    expect(body.saved_locations[2]).toEqual(WORK);
+    const slots = resolveFixedPlaces(body.saved_locations);
+    expect(slots.work?.address).toBe(WORK.address);
+    expect(slots.home?.address).toBe(first.address);
   }, 30000);
 });
 

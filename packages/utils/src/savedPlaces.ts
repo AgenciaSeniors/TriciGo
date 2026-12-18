@@ -96,13 +96,21 @@ export function heldFixedSlot<T extends { label: string; kind?: string | null }>
  *   it keeps the shortcut whatever the label says after the edit.
  * - A legacy row that holds no slot (a duplicate "Casa") stays without a
  *   kind: it does not take the slot over, and keeps today's label fallback.
+ * - Unless the edit renames it to a label that reads as Casa or Trabajo
+ *   ("Oficina"): then it is written as `'other'`, so the label fallback
+ *   cannot hand it a shortcut that another row holds, or an empty one. Only a
+ *   chip promotes a row (Codex TG175-01).
  */
 export function kindAfterEdit(
-  original: { kind?: string | null },
+  original: { label?: string; kind?: string | null },
   held: FixedPlaceKind | null,
   chosen: 'home' | 'work' | 'other' | null,
+  newLabel?: string,
 ): 'home' | 'work' | 'other' | undefined {
   if (chosen) return chosen;
   if (original.kind === 'home' || original.kind === 'work' || original.kind === 'other') return original.kind;
-  return held ?? undefined;
+  if (held) return held;
+  const renamed = newLabel !== undefined && newLabel.trim() !== (original.label ?? '').trim();
+  if (renamed && kindOf({ label: newLabel ?? '' })) return 'other';
+  return undefined;
 }

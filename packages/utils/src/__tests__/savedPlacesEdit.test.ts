@@ -90,3 +90,61 @@ describe('kindAfterEdit — a chip the rider tapped wins', () => {
     expect(slots.work).toBe(edited);
   });
 });
+
+describe('kindAfterEdit — renaming a row that holds no slot (Codex TG175-01)', () => {
+  /** Rename row `index` to `label` the way the editor does, and resolve the slots again. */
+  function renameAndResolve<T extends { label: string; kind?: string | null }>(
+    saved: T[],
+    index: number,
+    label: string,
+    chosen: 'home' | 'work' | 'other' | null = null,
+  ) {
+    const kind = kindAfterEdit(saved[index]!, heldFixedSlot(saved, index), chosen, label);
+    const edited = { ...saved[index]!, label, kind };
+    const next = saved.map((p, i) => (i === index ? edited : p));
+    return { edited, slots: resolveFixedPlaces(next) };
+  }
+
+  const casa = { ...base, label: 'Casa' };
+  const casaDup = { ...base, label: 'Casa', address: 'Calle L #200, Vedado' };
+  const trabajo = { ...base, label: 'Trabajo', kind: 'work' as const, address: 'Obispo #55, La Habana Vieja' };
+
+  it('a legacy duplicate renamed to Oficina does not take Trabajo from the explicit row', () => {
+    const { edited, slots } = renameAndResolve([casa, casaDup, trabajo], 1, 'Oficina');
+    expect(edited.kind).toBe('other');
+    expect(slots.work).toBe(trabajo);
+    expect(slots.home).toBe(casa);
+  });
+
+  it('a legacy duplicate renamed to Oficina does not fill an empty Trabajo slot either', () => {
+    const { edited, slots } = renameAndResolve([casa, casaDup], 1, 'Oficina');
+    expect(edited.kind).toBe('other');
+    expect(slots.work).toBeUndefined();
+    expect(slots.home).toBe(casa);
+  });
+
+  it('a legacy row in Otros renamed to Casa does not take an empty Casa slot', () => {
+    const gym = { ...base, label: 'Gimnasio' };
+    const { edited, slots } = renameAndResolve([gym, trabajo], 0, 'Casa');
+    expect(edited.kind).toBe('other');
+    expect(slots.home).toBeUndefined();
+  });
+
+  it('a duplicate whose label did not change keeps today\'s behaviour (no kind)', () => {
+    const { edited, slots } = renameAndResolve([casa, casaDup, trabajo], 1, 'Casa');
+    expect(edited.kind).toBeUndefined();
+    expect(slots.home).toBe(casa);
+    expect(slots.work).toBe(trabajo);
+  });
+
+  it('a rename to a plain label stays without a kind', () => {
+    const { edited } = renameAndResolve([casa, casaDup], 1, 'Gimnasio');
+    expect(edited.kind).toBeUndefined();
+  });
+
+  it('a chip the rider tapped still wins on a rename', () => {
+    const { edited, slots } = renameAndResolve([casa, casaDup], 1, 'Oficina', 'work');
+    expect(edited.kind).toBe('work');
+    expect(slots.work?.address).toBe(casaDup.address);
+  });
+});

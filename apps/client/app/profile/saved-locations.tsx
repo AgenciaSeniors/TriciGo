@@ -117,7 +117,7 @@ export default function SavedLocationsScreen() {
       // TG-175: a place saved before `kind` existed holds Casa / Trabajo by
       // its label; an edit that leaves the chips alone keeps that slot.
       const kind = editingIndex !== null && locations[editingIndex]
-        ? kindAfterEdit(locations[editingIndex]!, heldFixedSlot(locations, editingIndex), kindChosen ? newKind : null)
+        ? kindAfterEdit(locations[editingIndex]!, heldFixedSlot(locations, editingIndex), kindChosen ? newKind : null, newLabel.trim())
         : newKind;
       const entry: SavedLocation = {
         label: newLabel.trim(),
