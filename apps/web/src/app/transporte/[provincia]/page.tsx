@@ -7,6 +7,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { CoverageNote } from '@/components/CoverageNote';
 import { PlaceServices, PlaceSteps } from '@/components/PlacePageSections';
 import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
@@ -110,6 +111,8 @@ export default async function ProvincePage({
         {p.content.intro}
       </p>
 
+      <CoverageNote provinceSlug={p.slug} place={p.name} />
+
       <Link
         href="/book"
         style={{
@@ -138,7 +141,7 @@ export default async function ProvincePage({
         Municipios de {p.name}
       </h2>
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginBottom: '0.85rem', lineHeight: 1.6 }}>
-        TriciGo se despliega por zonas dentro de {p.name}. Consulta la disponibilidad en la app en estos municipios:
+        Municipios de la provincia. Antes de pedir, mira en la app si hay conductores cerca de ti:
       </p>
       {/* Only a municipality with its own page is a link; the rest is plain text (TG-129). */}
       <ul data-municipios style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexWrap: 'wrap', gap: '0.35rem 0.9rem', fontSize: '0.92rem', lineHeight: 1.6 }}>

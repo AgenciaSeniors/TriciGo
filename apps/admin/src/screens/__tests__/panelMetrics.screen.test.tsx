@@ -12,8 +12,8 @@ let fail = false;
 let reply: (req: FakeRequest) => Response;
 let activeRows: typeof rows;
 const rows = [
-  { id: '1', created_at: '2026-12-14T12:00:00.000Z', accepted_at: '2026-12-14T12:01:00.000Z', status: 'completed', estimated_fare_cup: 100, dispatch_round: 1 },
-  { id: '2', created_at: '2026-11-01T12:00:00.000Z', accepted_at: '2026-12-14T13:00:00.000Z', status: 'canceled', estimated_fare_cup: 100, dispatch_round: 1 },
+  { id: '1', created_at: '2026-12-14T12:00:00.000Z', accepted_at: '2026-12-14T12:01:00.000Z', status: 'completed', estimated_fare_cup: 100, dispatch_round: 1, customer_is_test: false },
+  { id: '2', created_at: '2026-11-01T12:00:00.000Z', accepted_at: '2026-12-14T13:00:00.000Z', status: 'canceled', estimated_fare_cup: 100, dispatch_round: 1, customer_is_test: false },
 ];
 beforeEach(() => {
   vi.spyOn(clock, 'serverNowMs').mockReturnValue(Date.parse('2026-12-15T04:00:00Z'));
