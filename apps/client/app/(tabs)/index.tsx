@@ -1713,7 +1713,7 @@ function WebHomeScreen() {
               <p style={{ fontSize: 13, fontWeight: 600, color: c.textMuted, marginBottom: 8 }}>
                 {t('home.web_choose_service', { defaultValue: 'Elige tu servicio' })}
               </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, opacity: hasBothLocations ? 1 : 0.5, pointerEvents: hasBothLocations ? 'auto' : 'none' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, pointerEvents: hasBothLocations ? 'auto' : 'none' }}>
                 {WEB_SERVICES.filter((svc) => svc.slug !== 'moto_deportiva' || motoCard.visible).map((svc) => {
                   const isMensajeria = svc.slug === 'mensajeria';
                   const motoLocked = svc.slug === 'moto_deportiva' && (!motoCard.requestable || isScheduled);
@@ -1728,7 +1728,6 @@ function WebHomeScreen() {
                       onClick={() => { if (!motoLocked) setServiceType(svc.slug); }}
                       aria-disabled={motoLocked}
                       style={{
-                        opacity: motoLocked ? 0.55 : 1,
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                         padding: '12px 14px', borderRadius: 12,
                         border: isSelected ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`,
@@ -1737,7 +1736,8 @@ function WebHomeScreen() {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <Image source={svc.img} style={{ width: 40, height: 40 }} resizeMode="contain" />
+                        {/* TG-100: only the picture is dimmed when the card cannot be chosen; the text keeps 4.5:1. */}
+                        <Image source={svc.img} style={{ width: 40, height: 40, opacity: !hasBothLocations || motoLocked ? 0.5 : 1 }} resizeMode="contain" />
                         <div>
                           <div style={{ fontWeight: 600, fontSize: 14, color: c.text }}>
                             {t(svc.nameKey, { defaultValue: svc.defaultName })}
@@ -1935,7 +1935,6 @@ function WebHomeScreen() {
               padding: 16, borderRadius: 12, marginBottom: 16,
               border: selectedEstimate ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`,
               background: selectedEstimate ? c.cardSel : c.panel,
-              opacity: selectedEstimate ? 1 : 0.6,
             }}>
               {!selectedEstimate && (
                 <p style={{ textAlign: 'center', fontSize: 13, color: c.textFaint, margin: 0, padding: '8px 0' }}>
