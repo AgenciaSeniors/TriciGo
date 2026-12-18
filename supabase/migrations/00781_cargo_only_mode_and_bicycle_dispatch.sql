@@ -607,17 +607,28 @@ $p$]);
 
 -- ── G. The panel view ────────────────────────────────────────
 -- grants-exempt: public.panel_driver_profiles the view exists and CREATE OR REPLACE keeps its grants
+-- cargo_only goes after the LAST column, whatever it is: is_test in production (00777 appended it),
+-- vehicle_year without 00777. CREATE OR REPLACE VIEW only accepts new columns at the end (42P16).
+-- The marker is the top-level FROM of pg_get_viewdef; a subquery's FROM is indented deeper.
 DO $view$
 DECLARE
   v_def text := pg_get_viewdef('public.panel_driver_profiles'::regclass);
-  c_old CONSTANT text := 'v.year AS vehicle_year';
+  c_from CONSTANT text := E'\n   FROM ';
+  v_last text;
 BEGIN
-  IF position('cargo_only' IN v_def) = 0 THEN
-    IF (length(v_def) - length(replace(v_def, c_old, ''))) / length(c_old) <> 1 THEN
-      RAISE EXCEPTION '00781: panel_driver_profiles does not end its columns with vehicle_year';
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.panel_driver_profiles'::regclass
+                   AND attname = 'cargo_only' AND attnum > 0 AND NOT attisdropped) THEN
+    IF (length(v_def) - length(replace(v_def, c_from, ''))) / length(c_from) <> 1 THEN
+      RAISE EXCEPTION '00781: panel_driver_profiles does not have exactly one top-level FROM';
     END IF;
     EXECUTE 'CREATE OR REPLACE VIEW public.panel_driver_profiles WITH (security_barrier = true, security_invoker = false) AS '
-      || replace(v_def, c_old, c_old || ', dp.cargo_only');
+      || replace(v_def, c_from, ', dp.cargo_only' || c_from);
+  END IF;
+  SELECT attname INTO v_last FROM pg_attribute
+   WHERE attrelid = 'public.panel_driver_profiles'::regclass AND attnum > 0 AND NOT attisdropped
+   ORDER BY attnum DESC LIMIT 1;
+  IF v_last IS DISTINCT FROM 'cargo_only' THEN
+    RAISE EXCEPTION '00781: panel_driver_profiles does not end with cargo_only (last column %)', v_last;
   END IF;
 END
 $view$;
