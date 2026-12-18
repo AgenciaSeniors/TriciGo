@@ -1,6 +1,6 @@
 # TG-296 · Require an explicit recipient after editing a notification search
 
-Plan only, pending opposite-model review. No executable changes. A QA
+Plan approved by the owner and implemented on this branch (see Status). A QA
 probe for TG-15 on fbbf4021 reproduced a stale selection in the individual
 push form. No message was submitted. The potential impact is a message to
 an unintended recipient. The evidence does not show a real delivery.
@@ -81,3 +81,22 @@ printf '%s\n' apps/admin/src/app/notifications/page.tsx packages/api/src/service
 On fbbf4021, the history suite passed 13 checks and the permission suite
 passed 38. These existing suites do not detect the stale recipient. The
 external probe and its red expectations remain separate from this plan.
+
+## Status
+
+Implemented on `claude/tg296-notification-recipient-1babzx`.
+
+- `e847735` adds `apps/admin/src/screens/__tests__/notificationRecipient.screen.test.tsx`:
+  25 cases with the real page in jsdom and local spies on `adminService.getUsers` and
+  `notificationService.sendAdminPush`. On `de09cd5` with the page unchanged: 22 failed,
+  3 passed (the three controls: operator limited to one person, group confirmation,
+  marketing without access).
+- `48af2b2` changes only `apps/admin/src/app/notifications/page.tsx`. Every manual edit of
+  the search clears the chosen ID and the visible results; only a pick sets the ID and its
+  label. A form-local search generation is bumped on each edit, pick, audience change and
+  close, so late answers and failures are ignored. Audience changes also clear results.
+- Green: the new suite, `notificationHistory` and `massSends` 73/73; `adminPanelAccess`
+  38/38; admin `tsc --noEmit` clean; eslint with no errors (two warnings that predate
+  this change); i18n parity clean. No new user text, so no new locale keys.
+
+Still open: separate code review, and the browser check in the QA round before release.
