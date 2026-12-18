@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useColorScheme } from 'nativewind';
 import { Text } from './Text';
 import { ScreenTitle } from './ScreenTitle';
-import { colors } from '@tricigo/theme';
+import { colors, cubanLight } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
 import { darkBackButton } from './headerColors';
 
@@ -17,6 +17,12 @@ export interface ScreenHeaderProps {
   className?: string;
   /** Use on dark backgrounds — renders white text and translucent back button */
   light?: boolean;
+  /**
+   * Use on a fixed light background that does not follow the theme (Screen
+   * bg="lightPrimary"): the light theme's title, subtitle and back button even
+   * with the dark theme saved (TG-104 R1-05).
+   */
+  onLight?: boolean;
   /** Back button label for screen readers; «Volver» by default. */
   backLabel?: string;
   /**
@@ -66,12 +72,13 @@ export function ScreenHeader({
   rightAction,
   className,
   light,
+  onLight,
   backLabel,
   marginBottom = 24,
 }: ScreenHeaderProps) {
   const { t } = useTranslation('common');
   const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const isDark = colorScheme === 'dark' && !onLight;
   const tone = light ? backButtonColors.onDark : isDark ? backButtonColors.dark : backButtonColors.light;
   return (
     <View className={className} style={{ marginBottom }}>
@@ -91,7 +98,7 @@ export function ScreenHeader({
           </Pressable>
         )}
         <View style={{ flex: 1 }}>
-          <ScreenTitle inverse={light} numberOfLines={2}>{title}</ScreenTitle>
+          <ScreenTitle inverse={light} onLight={onLight} numberOfLines={2}>{title}</ScreenTitle>
         </View>
         {rightAction && <View>{rightAction}</View>}
       </View>
@@ -99,7 +106,11 @@ export function ScreenHeader({
         <Text
           variant="caption"
           color={light ? 'inverse' : 'secondary'}
-          style={[{ marginLeft: onBack ? HEADER_TITLE_INSET : 0 }, light ? { opacity: 0.8 } : null]}
+          style={[
+            { marginLeft: onBack ? HEADER_TITLE_INSET : 0 },
+            light ? { opacity: 0.8 } : null,
+            onLight && !light ? { color: cubanLight.ink.secondary } : null,
+          ]}
           numberOfLines={1}
         >
           {subtitle}

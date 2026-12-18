@@ -19,6 +19,8 @@ export interface SharedHeaderReading {
   title: string;
   /** Font family of the title. */
   titleFont: string;
+  /** Color of the title, as the browser computes it (`rgb(r, g, b)`). */
+  titleColor: string;
 }
 
 /**
@@ -36,6 +38,7 @@ export function readSharedHeader(backLabel = 'Volver'): SharedHeaderReading {
     lineMinHeight: pt(line.style.minHeight),
     title: titleEl?.textContent ?? '',
     titleFont: titleEl?.style.fontFamily ?? '',
+    titleColor: titleEl ? window.getComputedStyle(titleEl).color : '',
   };
 }
 
@@ -199,4 +202,31 @@ export function rowFit(row: HTMLElement, windowWidth: number): RowFit {
     available,
     widths: children.map((_, i) => fixed[i] ?? (grow[i]! > 0 ? (left * grow[i]!) / totalGrow : Number.NaN)),
   };
+}
+
+// ── Contrast ─────────────────────────────────────────────────────
+
+function channels(color: string): [number, number, number] {
+  const hex = color.match(/^#([0-9a-f]{6})$/i);
+  if (hex) {
+    const n = parseInt(hex[1]!, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const rgb = color.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  throw new Error(`not a color: ${color}`);
+}
+
+function luminance(color: string): number {
+  const [r, g, b] = channels(color).map((c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG contrast ratio of two opaque colors (`#rrggbb` or `rgb(…)`). */
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
 }

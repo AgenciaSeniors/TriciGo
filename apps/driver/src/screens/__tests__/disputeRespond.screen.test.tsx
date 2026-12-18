@@ -9,7 +9,9 @@ import { getButton, getField, isDisabled, renderScreen, typeInto, waitFor } from
 import { tr } from '@tricigo/screen-test/i18n';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import DisputeRespondScreen from '../../../app/trip/dispute-respond/[disputeId]';
-import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
+import { contrastRatio, headerTop, readSharedHeader } from '@tricigo/screen-test/brand-layout';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { SCREEN_HEADER_TOP } from '@tricigo/theme';
 
 // Screen bg="lightPrimary" stays light when NativeWind switches to dark.
 vi.mock('nativewind', () => ({
@@ -58,5 +60,27 @@ describe('dispute response: the shared header (TG-104)', () => {
       expect(h.title).toBe(tr('dispute.respond', { ns: 'driver' }));
       expect(h.titleFont).toContain('BricolageGrotesque_700Bold');
     });
+  });
+});
+
+// TG-104 R1-05: the page is a fixed light surface (Screen bg="lightPrimary",
+// #F8FAFC, see packages/ui/src/Screen.tsx), but with the dark theme saved the
+// title took the dark theme's light ink: 1.085:1. A large title needs 3:1.
+const LIGHT_PRIMARY = '#F8FAFC';
+
+describe('dispute response title on its fixed light page', () => {
+  it('stays readable with the dark theme saved', async () => {
+    await renderScreen(DisputeRespondScreen);
+    const h = await waitFor(() => readSharedHeader());
+    expect(contrastRatio(h.titleColor, LIGHT_PRIMARY)).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe.each([0, 47, 59])('dispute response header with a %i pt top inset (TG-104 R1-03)', (top) => {
+  it('puts the header line SCREEN_HEADER_TOP below the safe area', async () => {
+    setSafeAreaInsets({ top, bottom: 34 });
+    await renderScreen(DisputeRespondScreen);
+    await waitFor(() => readSharedHeader());
+    expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
   });
 });

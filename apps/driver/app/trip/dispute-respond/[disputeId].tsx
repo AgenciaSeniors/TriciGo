@@ -10,7 +10,7 @@ import { disputeService } from '@tricigo/api';
 import { getErrorMessage, formatCUP } from '@tricigo/utils';
 import { useAuth } from '@/lib/useAuth';
 import { TintedCard } from '@tricigo/ui/TintedCard';
-import { colors } from '@tricigo/theme';
+import { colors, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import type { RideDispute } from '@tricigo/types';
 
 // The dispute reasons the rider can pick, with their Spanish defaults.
@@ -94,9 +94,11 @@ export default function DisputeRespondScreen() {
 
   return (
     <Screen scroll bg="lightPrimary" statusBarStyle="dark-content" padded>
-      <View className="pt-4 pb-8">
+      {/* TG-104 R1-03: the header line sits SCREEN_HEADER_TOP below the safe area.
+          R1-05: the page stays light in every theme, so the header keeps light ink. */}
+      <View className="pb-8" style={{ paddingTop: SCREEN_HEADER_TOP }}>
         {/* Header */}
-        <ScreenHeader title={t('dispute.respond')} onBack={() => router.back()} />
+        <ScreenHeader title={t('dispute.respond')} onBack={() => router.back()} onLight />
 
         {/* What the driver is actually answering. REASON_LABELS was already
             defined in this file and referenced nowhere — the claim was meant
