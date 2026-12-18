@@ -1,0 +1,25 @@
+---
+{
+  "title": "Choose who gets your trip updates and SOS alerts",
+  "date": "2026-12-18",
+  "audience": "conductor",
+  "features": [
+    "trusted-contacts"
+  ],
+  "screens": [
+    "apps/driver/app/profile/trusted-contacts.tsx"
+  ]
+}
+---
+
+1. In **Profile**, open **Trusted Contacts** and select **Add Contact**. You can save up to five.
+2. Enter a name and a mobile number that can receive text messages. For a Cuban mobile number, you can enter the eight digits. For a foreign number, include **+** and the country code. Email is optional.
+3. Review both options before you select **Save**.
+
+**Auto-share rides** is on by default. It allows a tracking link and an end-of-trip update to be sent for your trips as a passenger. Trip updates use email if provided or text messages if the email field is empty.
+
+**Emergency contact** includes this person in SOS alerts even if you turn off automatic sharing. Contacts with automatic sharing enabled are also included. Sending an alert does not confirm delivery.
+
+Your contacts do not get automatic updates about trips you drive. The setting applies when you ride as a passenger on this account.
+
+You can change automatic sharing in the app's contact list. To remove a contact, select the trash icon next to their name and confirm.
