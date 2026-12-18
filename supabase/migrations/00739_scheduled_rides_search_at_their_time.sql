@@ -37,8 +37,14 @@
 --
 -- A later migration that redefines one of the patched functions must start
 -- from the body this one leaves and keep its "-- 00739" lines.
--- Needs 00714, 00716, 00738 and 00753 (it patches the bodies they leave) and send-push
+-- Needs 00714, 00716, 00738 and 00753 (it patches the bodies they leave), 00769 (the
+-- rides_one_active_per_customer_slot index of section 2b, one slot per rider and kind) and send-push
 -- with push_only: an older one writes the notice in the inbox a second time.
+-- ORDER WITH 00781 (TG-4): both patch admin_offer_ride_to_driver, admin_assign_ride_to_driver and
+-- notify_offline_drivers_for_searching_rides. Either may run first: each also knows the body the other
+-- leaves, and both orders end on the same bodies (offer bb359cab, assign 71499ed4, notify 4cd079f1),
+-- with the "-- 00739" and "-- 00781" lines. A migration that changes one of the patches of either
+-- updates the expected md5 in both files. Rehearsal of the pair: supabase/tests/00739/composite.sh.
 -- Plan: docs/superpowers/plans/2026-12-10-scheduled-rides.md
 -- Rehearsal: supabase/tests/00739/run.sh
 -- ============================================================
@@ -163,8 +169,11 @@ CREATE OR REPLACE TRIGGER rides_scheduled_take_slot
 
 -- 3. The live functions, patched in place. -----------------------------------
 -- Every text in p_olds must be there p_times[i] times; the result must have p_new_md5.
+-- p_alt_bases[k] is another known body (the one 00781 leaves, when it ran first) and p_alt_results[k]
+-- what the same edits make of it.
 CREATE OR REPLACE FUNCTION pg_temp.m00739_patch(p_fn text, p_old_md5 text, p_new_md5 text,
-                                               p_times integer[], p_olds text[], p_news text[])
+                                               p_times integer[], p_olds text[], p_news text[],
+                                               p_alt_bases text[] DEFAULT '{}', p_alt_results text[] DEFAULT '{}')
  RETURNS void
  LANGUAGE plpgsql
 AS $function$
@@ -173,16 +182,21 @@ DECLARE
   v_md5 text;
   v_def text;
   v_old text;
+  v_want text;
   i     integer;
 BEGIN
   IF v_oid IS NULL THEN
     RAISE EXCEPTION '00739: % is missing', p_fn;
   END IF;
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_oid;
-  IF v_md5 = p_new_md5 THEN
+  IF v_md5 = p_new_md5 OR v_md5 = ANY (p_alt_results) THEN
     RETURN;  -- already patched
   END IF;
-  IF v_md5 IS DISTINCT FROM p_old_md5 THEN
+  IF v_md5 = p_old_md5 THEN
+    v_want := p_new_md5;
+  ELSIF array_position(p_alt_bases, v_md5) IS NOT NULL THEN
+    v_want := p_alt_results[array_position(p_alt_bases, v_md5)];
+  ELSE
     RAISE EXCEPTION '00739: % has a body this migration does not know (md5 %, expected %)', p_fn, v_md5, p_old_md5;
   END IF;
   v_def := pg_get_functiondef(v_oid);
@@ -195,8 +209,8 @@ BEGIN
   END LOOP;
   EXECUTE v_def;
   SELECT md5(prosrc) INTO v_md5 FROM pg_proc WHERE oid = v_oid;
-  IF v_md5 IS DISTINCT FROM p_new_md5 THEN
-    RAISE EXCEPTION '00739: % was patched to md5 %, expected %', p_fn, v_md5, p_new_md5;
+  IF v_md5 IS DISTINCT FROM v_want THEN
+    RAISE EXCEPTION '00739: % was patched to md5 %, expected %', p_fn, v_md5, v_want;
   END IF;
 END
 $function$;
@@ -251,7 +265,8 @@ SELECT pg_temp.m00739_patch('public.notify_offline_drivers_for_searching_rides()
         E'          AND r2.created_at <= now() - make_interval(secs => v_after_s)\n'
         || E'          AND NOT (COALESCE(r2.is_scheduled, false) AND r2.scheduled_at IS NOT NULL AND r2.scheduled_at > now())\n'],
   ARRAY[E'      AND public._ride_search_started_at(r) <= now() - make_interval(secs => v_after_s)  -- 00739\n',
-        E'          AND public._ride_search_started_at(r2) <= now() - make_interval(secs => v_after_s)  -- 00739\n']);
+        E'          AND public._ride_search_started_at(r2) <= now() - make_interval(secs => v_after_s)  -- 00739\n'],
+  ARRAY['c5af3ecbb9eb15cc1e1eae38ab0d0d03'], ARRAY['4cd079f1748e2e78648c2a8b4a64456b']);  -- after 00781
 
 -- 3c. Support: the alerts, the list, the page, the manual offer and assignment.
 SELECT pg_temp.m00739_patch('public.notify_support_waiting_rides()',
@@ -285,7 +300,8 @@ SELECT pg_temp.m00739_patch('public.admin_offer_ride_to_driver(uuid,uuid)',
         || E'  -- 00739: taken before its search opens, the ride holds the rider''s slot; not while they are on another ride.\n'
         || E'  IF NOT public._ride_search_open(v_ride) AND public._rider_has_other_active_ride(v_ride) THEN\n'
         || E'    RETURN jsonb_build_object(''error'', ''rider_busy'');\n'
-        || E'  END IF;\n']);
+        || E'  END IF;\n'],
+  ARRAY['849c0a485ed366f16f4462b962e38659'], ARRAY['bb359cab986b094fbc92888df330af6a']);  -- after 00781
 SELECT pg_temp.m00739_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)',
   'f5e0a0a60d22890ed01e7559e8d51da0', 'd4f1fabc8cf76bf1be10009fa509953b', ARRAY[1, 1, 1, 1],
   ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at);\n  END IF;\n', E'''body'', ''Recogida: ''', E'  EXCEPTION WHEN unique_violation THEN\n'],
@@ -301,7 +317,8 @@ SELECT pg_temp.m00739_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)'
         E'  EXCEPTION WHEN unique_violation THEN\n'
         || E'    IF SQLERRM LIKE ''%rides_one_active_per_customer%'' THEN  -- 00739: the rider''s slot, not the driver\n'
         || E'      RETURN jsonb_build_object(''error'', ''rider_busy'');\n'
-        || E'    END IF;\n']);
+        || E'    END IF;\n'],
+  ARRAY['33fc7f1c5ee2cc4d9962381872afaad2'], ARRAY['71499ed45801a9d1fa7f3140ef9b4691']);  -- after 00781
 
 -- 3d. "Sin chofer" and the automatic apology.
 SELECT pg_temp.m00739_patch('public._missed_rider_summary(uuid)',

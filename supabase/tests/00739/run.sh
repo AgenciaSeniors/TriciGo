@@ -92,6 +92,8 @@ if [ "$MIG" != none ]; then
   db -c "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.admin_ride_assist_context(uuid)'::regprocedure), '-- 00738:', '-- before:'); END \$x\$" >/dev/null
   if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X4 applied without 00738";
   elif ! grep -q "admin_ride_assist_context(uuid) has a body this migration does not know" "$TMP/err"; then fails="$fails"$'\n'"X4 $(grep -m1 ERROR "$TMP/err")"; fi
+  # With 00781 (TG-4) in either order: supabase/tests/00739/composite.sh.
+  "$DIR/composite.sh" > "$TMP/composite" 2>&1 || fails="$fails"$'\n'"X5 with 00781: $(grep -m3 -v '^$' "$TMP/composite" | tr '\n' ' ')"
 fi
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1
 fails="$(sed '/^$/d' <<< "$fails")"
