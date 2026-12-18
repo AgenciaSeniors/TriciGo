@@ -11,3 +11,7 @@
 ## Scope and review
 
 The route imports acquisition, marketing statistics and promotion services. Access and money checklists apply to the behavior reviewed. The proposed screen test and this plan match no sensitive paths. The local review runner is unavailable. Leave changes to the application and services for separate review. Use only intercepted GETs and the read-only `admin_signup_code_stats` RPC.
+
+## Publication scope
+
+[Reservation 12264](https://edua56621636.atlassian.net/browse/TG-15?focusedCommentId=12264) resumes only the acquisition and CSV tests on `fa0d993e`. The separate promotion and referral read changes belong to [PR #1646](https://github.com/AgenciaSeniors/TriciGo/pull/1646). Keep that work outside this diff. Repeat the isolated mutations and run the restored tests against the current base. Check compatibility with the two neighboring tab tests in a disposable copy.
