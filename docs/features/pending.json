@@ -1,6 +1,5 @@
 [
   "active-driver",
-  "blog",
   "book",
   "corporate",
   "fleet",
@@ -13,7 +12,6 @@
   "panel-campaigns",
   "panel-cancellations",
   "panel-competitors",
-  "panel-content",
   "panel-customers",
   "panel-dashboard",
   "panel-drivers",
@@ -27,7 +25,6 @@
   "panel-offers",
   "panel-partners",
   "panel-places",
-  "panel-posts",
   "panel-pricing",
   "panel-quests",
   "panel-rides",
