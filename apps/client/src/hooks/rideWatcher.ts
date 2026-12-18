@@ -53,13 +53,20 @@ const DETAIL_TERMINAL = new Set(['completed', 'canceled', 'disputed']);
  * - No matching card (none, another ride, driver or vehicle): every tick, as before.
  * - A matching card with unresolved groups: after 3, 6, 12, then every 30 s (capped, no limit).
  *   Coming to the foreground allows one at once; a new (ride, driver, vehicle) key starts over.
- * - One read in flight at a time; it never delays the status poll (the caller does not await it).
+ * - One read in flight at a time per ride; it never delays the status poll (the caller does not await it).
+ * - A finished ride (a review picked from the rating queue) still gets the read it always had when
+ *   no matching card is shown: once per selection, again only on a foreground check (selecting it,
+ *   coming back to the app). Never on a timer, and a partial card of a finished ride is not retried.
  */
 export function createDriverDetailRetry(userId: string, isStopped: () => boolean) {
-  let inFlight = false;
+  // Rides with a read in flight: one at a time per ride, so a slow read of one review cannot
+  // block the read of the next one selected (its late answer is dropped by stillCurrent).
+  const inFlight = new Set<string>();
   let key: string | null = null;
   let failures = 0;
   let nextAt = 0;
+  // The finished rides whose card was already read once this session (TG170-P1-01).
+  const terminalRead = new Set<string>();
 
   function cardMatches(ride: Ride, shown: RideWithDriver | null): shown is RideWithDriver {
     return !!shown && shown.id === ride.id && shown.driver_id === ride.driver_id
@@ -68,8 +75,15 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
 
   /** Should the card of `ride` be read now? */
   function due(ride: Ride, now: number, foreground: boolean): boolean {
-    if (!ride.driver_id || DETAIL_TERMINAL.has(ride.status) || inFlight) return false;
+    if (!ride.driver_id || inFlight.has(ride.id)) return false;
     const shown = useRideStore.getState().rideWithDriver;
+    if (DETAIL_TERMINAL.has(ride.status)) {
+      if (cardMatches(ride, shown)) return false;
+      const k = rideDetailKey(ride);
+      if (!foreground && terminalRead.has(k)) return false;
+      terminalRead.add(k);
+      return true;
+    }
     if (!cardMatches(ride, shown)) return true;
     if (unresolvedDetailGroups(shown).length === 0) { key = null; failures = 0; return false; }
     const k = rideDetailKey(ride);
@@ -93,25 +107,25 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
     if (user && user.id !== userId) return false;
     const held = useRideStore.getState().activeRide;
     return !!held && held.id === ride.id && held.driver_id === ride.driver_id
-      && !DETAIL_TERMINAL.has(held.status)
+      && (!DETAIL_TERMINAL.has(held.status) || DETAIL_TERMINAL.has(ride.status))
       && (!Object.prototype.hasOwnProperty.call(held, 'vehicle_id') || rideVehicleKey(held) === rideVehicleKey(ride));
   }
 
   /** Read the card of `ride` if it is due; never throws. */
   async function load(ride: Ride, foreground = false): Promise<void> {
     if (!due(ride, Date.now(), foreground)) return;
-    inFlight = true;
+    inFlight.add(ride.id);
     let loaded: RideWithDriver | null = null;
     try {
       loaded = await rideService.getRideWithDriver(ride.id);
     } catch {
       loaded = null; // Retried later: every tick without a card, on the backoff with one.
     } finally {
-      inFlight = false;
+      inFlight.delete(ride.id);
     }
     if (!stillCurrent(ride)) return;
     if (loaded) useRideStore.getState().setRideWithDriver(loaded);
-    noteLoaded(ride);
+    if (!DETAIL_TERMINAL.has(ride.status)) noteLoaded(ride);
   }
 
   /** Back off only while a matching card is on screen; without one every tick asks again. */
@@ -120,7 +134,7 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
     if (cardMatches(ride, shown)) noteResult(ride, shown, Date.now());
   }
 
-  return { load, noteLoaded, isLoading: () => inFlight };
+  return { load, noteLoaded, isLoading: () => inFlight.size > 0 };
 }
 
 /**
