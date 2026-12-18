@@ -11,6 +11,8 @@ import { tr } from '@tricigo/screen-test/i18n';
 import type { PanelRole } from '@tricigo/utils/adminPanelAccess';
 import { formatTRC } from '@tricigo/utils';
 import Disputes from '@/app/disputes/page';
+import Incident from '@/app/incidents/[id]/page';
+import LostFound from '@/app/lost-found/page';
 import Support from '@/app/support/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 
@@ -19,6 +21,7 @@ vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: panel.role, loa
 vi.mock('@/lib/useAdminUser', () => ({
   useAdminUser: () => ({ userId: 'staff', loading: false }),
 }));
+vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'report' }) }));
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
 }));
@@ -207,5 +210,97 @@ describe('/disputes', () => {
     expect(screenText()).not.toContain(label('disputes.toast_resolved'));
     expect(queryAllButtons(label('disputes.escalation_refund_button'))).toHaveLength(0);
     expect(writes()).toHaveLength(1);
+  });
+});
+
+describe('/incidents/[id]', () => {
+  async function openReport(role: PanelRole) {
+    panel.role = role;
+    const table = role === 'marketing' ? 'panel_incident_reports' : 'incident_reports';
+    backend.onPath('/rest/v1/' + table, req => restRowsResponse(req, [{
+      id: 'report', type: 'review_abuse', severity: 'medium', status: 'open', description: 'Revisar comentario',
+      review_id: 'review', reported_by: 'rider', created_at: at, updated_at: at,
+    }]));
+    backend.onPath('/rest/v1/users', () => json([]));
+    backend.onPath('/rest/v1/reviews', req => restRowsResponse(req, [{
+      id: 'review', rating: 2, comment: 'Comentario de prueba', is_visible: true, created_at: at,
+    }]));
+    await renderScreen(() => <AdminToastProvider><Incident /></AdminToastProvider>);
+    await waitFor(() => expect(screenText()).toContain('Comentario de prueba'));
+  }
+
+  it('marketing reads the reported review without actions or internal notes', async () => {
+    await openReport('marketing');
+    expect(screenText()).toContain('Revisar comentario');
+    for (const action of ['investigate', 'hide_review', 'keep_review']) {
+      expect(queryAllButtons(label('incidents.action_' + action))).toHaveLength(0);
+    }
+    expect(backend.requests.map(req => req.path.split('?')[0])).toEqual([
+      '/rest/v1/panel_incident_reports', '/rest/v1/users', '/rest/v1/reviews',
+    ]);
+    expect(writes()).toEqual([]);
+  });
+
+  it.each(['operator', 'admin', 'super_admin'] as const)('%s resolves and hides the reported review together', async role => {
+    backend.onPath('/rest/v1/rpc/ops_update_incident', () => json({ success: true }));
+    await openReport(role);
+    await press(getButton(label('incidents.action_investigate')));
+    await waitFor(() => getButton(label('incidents.action_resolve')));
+    await press(getButton(label('incidents.action_hide_review')));
+    await waitFor(() => expect(screenText()).toContain(label('incidents.review_hidden')));
+    expect(queryAllButtons(label('incidents.action_resolve'))).toHaveLength(0);
+    expect(queryAllButtons(label('incidents.action_hide_review'))).toHaveLength(0);
+    expect(writes()).toEqual([
+      ['POST', '/rest/v1/rpc/ops_update_incident', {
+        p_incident_id: 'report', p_status: 'investigating', p_expected_status: 'open', p_notes: null, p_hide_review: false,
+      }],
+      ['POST', '/rest/v1/rpc/ops_update_incident', {
+        p_incident_id: 'report', p_status: 'resolved', p_expected_status: 'investigating',
+        p_notes: 'Reseña ocultada', p_hide_review: true,
+      }],
+    ]);
+  });
+});
+
+describe('/lost-found', () => {
+  async function openItem(role: PanelRole) {
+    panel.role = role;
+    const table = role === 'marketing' ? 'panel_lost_items' : 'lost_items';
+    backend.onPath('/rest/v1/' + table, () => json([{
+      id: 'item', ride_id: 'test-ride', description: 'Bolso de prueba', category: 'other', photo_urls: [],
+      status: 'reported', driver_found: null, created_at: at,
+    }]));
+    await renderScreen(() => <AdminToastProvider><LostFound /></AdminToastProvider>);
+    await press(await waitFor(() => getButton(/Bolso de prueba/)));
+    await waitFor(() => expect(screenText()).toContain(label('lost_found.no_driver_response')));
+  }
+
+  it('marketing sees the lost item without notes, return arrangements or a close action', async () => {
+    await openItem('marketing');
+    expect(screenText()).not.toContain(label('lost_found.admin_notes_title'));
+    expect(queryAllButtons(label('lost_found.close_report'))).toHaveLength(0);
+    expect(backend.requests).toHaveLength(1);
+    const path = decodeURIComponent(backend.requests[0]!.path);
+    expect(path).toMatch(/^\/rest\/v1\/panel_lost_items\?/);
+    expect(path).not.toMatch(/admin_notes|return_location|return_notes/);
+    expect(writes()).toEqual([]);
+  });
+
+  it.each(['operator', 'admin', 'super_admin'] as const)('%s saves the note and closes the report against its visible status', async role => {
+    backend.onPath('/rest/v1/rpc/ops_update_lost_item', () => json({ success: true }));
+    await openItem(role);
+    const notes = 'El pasajero lo recuperó';
+    await typeInto(getField(label('lost_found.admin_notes_placeholder')), '  ' + notes + '  ');
+    await press(getButton(label('lost_found.save_notes')));
+    await waitFor(() => expect(screenText()).toContain(label('lost_found.toast_notes_saved')));
+    backend.onPath('/rest/v1/lost_items', () => json([]));
+    await press(getButton(label('lost_found.close_report')));
+    await waitFor(() => expect(screenText()).toContain(label('lost_found.toast_closed')));
+    expect(screenText()).toContain(label('lost_found.empty_title'));
+    expect(queryAllButtons(label('lost_found.close_report'))).toHaveLength(0);
+    expect(writes()).toEqual(['notes', 'close'].map(action => [
+      'POST', '/rest/v1/rpc/ops_update_lost_item',
+      { p_item_id: 'item', p_action: action, p_expected_status: 'reported', p_notes: notes },
+    ]));
   });
 });
