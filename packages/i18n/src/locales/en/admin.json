@@ -2026,7 +2026,7 @@
     "support_help_keepalive_s": "Search protected after \"Pedir ayuda\" (seconds)",
     "support_help_keepalive_s_help": "For this long after the rider asks for help, the ride is not cancelled as abandoned even if the rider leaves the app to talk on WhatsApp (default 1800 = 30 min).",
     "team_digest_enabled": "Team daily digest",
-    "team_digest_enabled_help": "true/false — turns on or off the e-mail with the previous day's numbers that panel accounts (super_admin, admin and marketing) receive every morning at 7:00 (Havana time). Turn it on before 8:05: it goes out at 7:05 or, if it was off then, at 8:05. Turned on later, that day gets no digest and an overdue-digest alert arrives; the next day goes out normally.",
+    "team_digest_enabled_help": "Enable (true) or disable (false) the previous day’s email digest for super_admin, admin, marketing and operator. The first send attempt is at 07:05 Cuba time. If sending hasn’t started, there’s another attempt at 08:05. Enabling it later skips that day’s digest and triggers an overdue alert.",
     "team_digest_preview_to": "Daily digest: send only to this account",
     "team_digest_preview_to_help": "The id of one panel account with a verified e-mail that has not unsubscribed. While it has a value, only that account gets the digest (useful for testing); empty = the whole team. A day sent in test mode counts as sent: the rest of the team gets it from the day after you clear it.",
     "whatsapp_invite_title": "Drivers WhatsApp group",
