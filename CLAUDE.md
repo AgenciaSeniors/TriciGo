@@ -3259,6 +3259,17 @@ El naranja de la marca (`--primary`, `#FF4D00`; en el tema oscuro `#FF6D38`) da 
 
 jsdom descarta un `font-size` que no entiende (`clamp()` incluido): la prueba lo lee como la propiedad personalizada `--raw-font-size`. Los íconos SVG con `stroke="#fff"` sobre un relleno naranja (decorativos) no se revisan: el chequeo mira la propiedad `color`.
 
+### Grises y ámbar legibles en las apps (TG-100, 2026-12-18)
+
+Todo texto de las apps llega a 4,5:1 en los dos temas, medido sobre el fondo real donde se dibuja. Dos tokens de `packages/theme`:
+
+- **`subtleText`** (`#666666` claro, `#8A9AAA` oscuro): texto secundario chico en pantallas que ponen su propio fondo (fechas, IDs, leyendas, placeholders).
+- **`accent.warmText`** (`#8A5200` claro, `#FFB547` oscuro): ámbar usado como texto, por ejemplo la línea en dólares de las billeteras. `accent.warm` (`#FFB547`) queda para puntos, rellenos y bordes: como texto sobre blanco da 1,4–1,8:1.
+
+- **Medir la pantalla renderizada, no la paleta.** `renderedContrast.ts` (uno en `src/screens/__tests__` de cada app) compone el color del texto con el fondo y la opacidad de cada ancestro. Una opacidad en el contenedor baja el contraste del texto: las tarjetas de servicio de la home web atenúan solo la imagen, nunca el texto.
+- **El guard** `apps/client/src/__tests__/lowContrastGreysGuard.test.ts` lee pasajero, conductor y `packages/ui`, y falla con un gris bajo como color de texto, `colors.neutral/gray[300/400]` en un estilo de texto o las clases `text-neutral/gray-300/400`. Su allowlist comentada cubre ramas oscuras, superficies oscuras fijas e íconos (que piden 3:1); una entrada que ya no coincide también falla. No sigue un gris guardado antes en una variable.
+- **Pendiente:** íconos por debajo de 3:1, dos rótulos ámbar del conductor (`HomeBottomSheet` y Ganancias), `cubanDark.ink.subtle` (TG-101), `StatusBadge` neutro y `recurring-rides.tsx`.
+
 ### Nombres de las páginas del panel: una sola lista (TG-148, 2026-12-09)
 
 El header del panel tenía su propio mapa de nombres (`BREADCRUMB_LABELS`), distinto del menú: «Pasajeros» arriba y «Usuarios» en el menú, la ruta en inglés para cualquier página que no estaba en la lista («partners») y el id como título de un detalle. Desde TG-148 hay una sola lista, `apps/admin/src/components/layout/panelNav.ts`: el menú (`PANEL_NAV`, que dibuja `Sidebar`) y las páginas que el menú no enlaza (`OTHER_PAGES`: detalles como `/rides/[id]`, que se llaman «Viaje», y las páginas de Ajustes, con el nombre de su tarjeta). El header toma el título y el camino («Operación / Viajes») de ahí con `panelPageName`.
