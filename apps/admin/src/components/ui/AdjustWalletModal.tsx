@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '@tricigo/i18n';
+import { TRICICOIN_NAME } from '@tricigo/utils';
 
 // Mirror the wallet_account_type Postgres enum (see
 // supabase/migrations/00001_initial_schema.sql + 00094_trc_rebase).
@@ -140,7 +141,7 @@ export function AdjustWalletModal({
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                {t('admin_ops.account_customer', { defaultValue: 'Pasajero (wallet)' })}
+                {t('admin_ops.account_customer', { defaultValue: 'Pasajero' })}
               </button>
               <button
                 type="button"
@@ -151,7 +152,7 @@ export function AdjustWalletModal({
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                {t('admin_ops.account_driver', { defaultValue: 'Conductor (cuota)' })}
+                {t('admin_ops.account_driver', { defaultValue: 'Conductor' })}
               </button>
             </div>
           </div>
@@ -189,7 +190,7 @@ export function AdjustWalletModal({
 
         <label className="mt-4 flex flex-col gap-1">
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">
-            {t('admin_ops.amount_label', { defaultValue: 'Monto (CUP)' })}
+            {t('admin_ops.amount_label', { defaultValue: 'Monto (TriciCoin)' })}
           </span>
           <input
             ref={amountRef}
@@ -222,7 +223,7 @@ export function AdjustWalletModal({
           />
           <span className="text-[11px] text-ink-subtle">
             {t('admin_ops.reason_hint', {
-              defaultValue: 'Este mensaje queda en el historial de auditoría y se envía al email business.',
+              defaultValue: 'Este motivo queda en el historial de auditoría y se envía al correo de administración.',
             })}
           </span>
         </label>
@@ -235,12 +236,12 @@ export function AdjustWalletModal({
             <p className="mt-1 text-[13px] text-ink">
               {direction === 'credit' ? '+' : '−'}
               <span className="font-mono">{amount.toLocaleString('es-CU')}</span>
-              <span className="ml-1 text-ink-muted">CUP</span>
+              <span className="ml-1 text-ink-muted">{TRICICOIN_NAME}</span>
               <span className="mx-2 text-ink-subtle">→</span>
               <span className="text-ink-muted">
                 {accountType === 'tricicoin' || accountType === 'driver_cash'
-                  ? t('admin_ops.account_driver', { defaultValue: 'Cuota conductor' })
-                  : t('admin_ops.account_customer', { defaultValue: 'Wallet pasajero' })}
+                  ? t('admin_ops.preview_driver', { defaultValue: 'saldo de trabajo del conductor' })
+                  : t('admin_ops.preview_customer', { defaultValue: 'saldo del pasajero' })}
               </span>
             </p>
           </div>

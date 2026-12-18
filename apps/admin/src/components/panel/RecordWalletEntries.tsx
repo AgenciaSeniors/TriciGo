@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import { adminService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
-import { formatCUP } from '@tricigo/utils';
+import { formatCUP, formatTRC } from '@tricigo/utils';
 import { SectionCard } from '@/components/dashboard/SectionCard';
 import { usePanelRole } from '@/lib/panelRole';
 import { useRecordSection } from '@/hooks/useRecordSection';
@@ -23,7 +23,7 @@ function WalletHistory({ userId, driver, driverRecord, refreshKey }: { userId: s
   const [page, setPage] = useState(0);
   const read = useCallback(() => { void refreshKey; return adminService.getRecordWalletEntries(userId, accountType, page); }, [userId, accountType, page, refreshKey]);
   const state = useRecordSection(`${role}:${userId}:${accountType}:${page}`, read, allowed);
-  const money = (value: number) => accountType === 'customer_cash' ? formatCUP(value) : `${value.toLocaleString('es-CU')} TRC`;
+  const money = (value: number) => accountType === 'customer_cash' ? formatCUP(value) : formatTRC(value);
   return <SectionCard title={t('records.wallet_entries')}>
     {!allowed ? <RecordSectionState /> : <>
       {!driverRecord && <label className="mb-3 flex items-center gap-2">{t('records.account')}<select value={accountType} onChange={event => { setAccountType(event.target.value as AccountType); setPage(0); }}>

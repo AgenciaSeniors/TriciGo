@@ -631,7 +631,7 @@ function AdminDriverDetailPage() {
                   className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface-elevated px-3 text-sm font-medium text-ink hover:bg-surface-sunken disabled:opacity-40 transition-colors"
                 >
                   <span className="text-base leading-none">±</span>
-                  {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TC' })}
+                  {t('admin_ops.adjust_wallet_btn', { defaultValue: 'Ajustar saldo TriciCoin' })}
                 </button>
               )}
               <ActionsMenu
@@ -1273,7 +1273,7 @@ function AdminDriverDetailPage() {
               button tops up. Surfaced so the admin doesn't adjust blind. */}
           <section className="bg-surface-elevated rounded-xl border border-line p-5">
             <h2 className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-3">
-              {t('drivers.work_wallet', { defaultValue: 'Saldo de trabajo (TC)' })}
+              {t('drivers.work_wallet', { defaultValue: 'Saldo de trabajo (TriciCoin)' })}
             </h2>
             {wallet ? (
               <div className="space-y-3">

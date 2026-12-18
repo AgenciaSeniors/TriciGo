@@ -121,7 +121,7 @@ export default function AdminReceiptsPage() {
           <p className="mt-1 font-editorial text-[26px] leading-none italic text-ink">{sums ? formatUsd(sums.usd) : unavailable}</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-3">
-          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_total_tc', { defaultValue: 'TC acreditados' })}</p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-subtle">{t('receipts.kpi_total_tc', { defaultValue: 'TriciCoin acreditados' })}</p>
           <p className="mt-1 font-editorial text-[26px] leading-none italic text-ink">{sums ? formatTc(sums.tc) : unavailable}</p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-3">
@@ -175,7 +175,7 @@ export default function AdminReceiptsPage() {
               <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_user', { defaultValue: 'Usuario' })}</th>
               <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_charged', { defaultValue: 'Cobrado' })}</th>
               <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_fee', { defaultValue: 'Fee' })}</th>
-              <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_tc', { defaultValue: 'TC' })}</th>
+              <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_tc', { defaultValue: 'TriciCoin' })}</th>
               <th className="text-right px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_cup_eq', { defaultValue: 'CUP eq.' })}</th>
               <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_card', { defaultValue: 'Tarjeta' })}</th>
               <th className="text-left px-3 py-2 font-medium text-ink-muted text-[12px]">{t('receipts.col_date', { defaultValue: 'Fecha' })}</th>

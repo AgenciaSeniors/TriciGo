@@ -131,7 +131,7 @@ describe('driver page header', () => {
   it('keeps reject and delete in their own menu, and the wallet button out of it', async () => {
     serve('under_review');
     await open();
-    expect(visibleOutsideMenu(/Ajustar saldo TC$/)).toHaveLength(1);
+    expect(visibleOutsideMenu(/Ajustar saldo TriciCoin$/)).toHaveLength(1);
     await press(getButton(MORE()));
     const items = Array.from(menu()!.querySelectorAll('button')).map((b) => b.textContent);
     expect(items).toEqual([at('drivers.action_reject'), at('users.delete_account_btn')]);
@@ -180,7 +180,7 @@ describe('user page header', () => {
   it('the wallet button is visible; blocking and deleting wait in the menu', async () => {
     serve(true);
     await open();
-    expect(visibleOutsideMenu(/Ajustar saldo TC$/)).toHaveLength(1);
+    expect(visibleOutsideMenu(/Ajustar saldo TriciCoin$/)).toHaveLength(1);
     expect(queryAllButtons(at('users.block_user'))).toHaveLength(0);
     expect(queryAllButtons(at('users.delete_account_btn'))).toHaveLength(0);
     await press(getButton(MORE()));

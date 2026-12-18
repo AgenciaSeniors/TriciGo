@@ -52,7 +52,15 @@ function codeFiles(dir: string, out: string[]): void {
     else if (/\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) && !name.endsWith('.d.ts')) out.push(path);
   }
 }
-const NAMESPACES = ['rider', 'common', 'web', 'driver'];
+// TG-120: the admin panel says TriciCoin too (the apps' name; Eduardo has not
+// decided otherwise).
+const NAMESPACES = ['rider', 'common', 'web', 'driver', 'admin'];
+
+/** The panel's code, where most texts are still `defaultValue`s with no JSON entry. */
+const ADMIN_CODE_DIRS = ['apps/admin/src'];
+
+/** A quoted text that names the old unit: "TRC", 'Ajustar saldo TC', `${n} TRC`. */
+const OLD_UNIT_IN_TEXT = /(['"`])(?:(?!\1).)*\b(?:TC|TRC)\b(?:(?!\1).)*\1|>[^<>{}]*\b(?:TC|TRC)\b[^<>{}]*</;
 const LANGUAGES = ['es', 'en', 'pt'];
 
 /** Texts that keep "créditos" on purpose: the legal definition of TriciCoin. */
@@ -120,6 +128,29 @@ describe('TG-81: one name for the currency', () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('the panel code names no amount or label with the old unit or "créditos de viaje"', () => {
+    const offenders: string[] = [];
+    for (const dir of ADMIN_CODE_DIRS) {
+      const files: string[] = [];
+      codeFiles(join(REPO, dir), files);
+      for (const file of files) {
+        withoutComments(readFileSync(file, 'utf8')).split('\n').forEach((line, i) => {
+          if (OLD_UNIT_IN_TEXT.test(line) || OLD_WORDS.test(line)) offenders.push(`${relative(REPO, file)}:${i + 1}: ${line.trim()}`);
+        });
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the panel code guard sees a quoted old unit and not an identifier', () => {
+    for (const line of ["defaultValue: 'Ajustar saldo TC'", 'unit={stats ? "TRC" : undefined}', '`${n} TRC`', "defaultValue: 'Créditos de viaje'", '<p className="text-sm">1 TRC = 1 CUP</p>']) {
+      expect(OLD_UNIT_IN_TEXT.test(line) || OLD_WORDS.test(line)).toBe(true);
+    }
+    for (const line of ["accountType === 'tricicoin'", 'r.fare_trc', "t('receipts.col_tc')", "abbr: 'TCX'"]) {
+      expect(OLD_UNIT_IN_TEXT.test(line) || OLD_WORDS.test(line)).toBe(false);
+    }
   });
 
   it('no text or default text says a TriciCoin is a dollar', () => {
