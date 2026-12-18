@@ -78,7 +78,7 @@ sentence of proposal 1 ends at "por un tiempo." and PostHog stays "alojada en Es
 | Proposal | Where | Change |
 |---|---|---|
 | 1 | /refunds, `terms.cancellations_text` | Cancelling never costs money; the reputation rule, word for word with 00788 §11 |
-| 2, 3 | `terms.rides_text`, home FAQ | Price shown before confirming, hour bands, weather surcharge, airport minimum; only waiting time and added stops on top |
+| 2, 3 | `terms.rides_text`, home FAQ | Price shown before confirming, hour bands, weather surcharge, a place minimum, without naming the airport (00725 is not live yet), shown before requesting; only waiting time and added stops on top |
 | 4 | `terms.eligibility_text` | A phone where you receive SMS, not "válido en Cuba" |
 | 5 | `privacy.processors_text` | NETOPIA, Google, D7, Digits Cloud, Resend, Expo, FCM, Apple; no Stripe; PostHog in the United States |
 | 6 | `privacy.retention_text` | Delete from the app; rides anonymized after 2 years |

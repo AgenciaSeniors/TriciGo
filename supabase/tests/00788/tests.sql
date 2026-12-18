@@ -10,10 +10,10 @@ BEGIN
   SELECT md5(body_es) es, md5(body_en) en, updated_at FROM public.cms_content WHERE slug = 'privacy' INTO v_privacy;
   SELECT md5(body_es) es, md5(body_en) en, updated_at FROM public.cms_content WHERE slug = 'control' INTO v_control;
 
-  IF v_terms.es IS DISTINCT FROM '21089370e4e377ea33a6c250075b34f9' THEN
+  IF v_terms.es IS DISTINCT FROM 'd617876b6b17f6be65219a6ea9b665e4' THEN
     INSERT INTO rehearsal._t_fail VALUES ('T1 terms body_es is the new text', v_terms.es);
   END IF;
-  IF v_terms.en IS DISTINCT FROM '9f92a38b9bc5afc2766d29ba58800452' THEN
+  IF v_terms.en IS DISTINCT FROM 'd3687c1fb3587b213feb1e0a68b9ca63' THEN
     INSERT INTO rehearsal._t_fail VALUES ('T2 terms body_en is the new text', v_terms.en);
   END IF;
   IF v_privacy.es IS DISTINCT FROM '5c23c905835c9e49fd570387c5126c56' THEN
