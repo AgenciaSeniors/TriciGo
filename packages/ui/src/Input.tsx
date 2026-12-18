@@ -82,7 +82,7 @@ export const Input = forwardRef<TextInput, InputProps & { className?: string }>(
             placeholderTextColor={placeholderColor}
             accessibilityLabel={label ?? props.placeholder}
             accessibilityState={error ? { disabled: false } : undefined}
-            accessibilityHint={hint ?? undefined}
+            accessibilityHint={error || hint || undefined}
             {...props}
             style={phonePrefix ? [{ paddingVertical: 0 }, props.style] : props.style}
           />

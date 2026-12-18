@@ -15,3 +15,12 @@ fall back to the original hint on recovery and keep the caller's explicit
 accessibilityHint authoritative. Exercise all three states by recording
 TextInput props in the screen harness. Run the vehicle and phone suites.
 Leave VoiceOver and TalkBack checks to the physical device round.
+
+## Results
+
+Removing the prefix and selection guards in an isolated copy broke the
+three original scenarios. On the unchanged component, the new check
+received Example instead of Invalid plate. Four controls passed. With
+the default hint fixed, all 49 tests passed across sharedPhoneInput,
+contactPhone, addVehicle and editVehicle. Driver type checking, targeted
+lint and locale parity passed. The harness verifies props, not speech.
