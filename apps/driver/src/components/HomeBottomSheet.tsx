@@ -20,17 +20,19 @@
  * Lógica intacta: todos los snap points, callbacks, haptics, accessibility,
  * desktop sidebar fallback, useEffect del status dot pulse.
  */
-import React, { useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Pressable,
   Animated,
   Image,
+  Platform,
   StyleSheet,
   Text as RNText,
   useColorScheme,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Location from 'expo-location';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
@@ -38,8 +40,12 @@ import { formatCUP, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
+import { DeliveryModeSwitch } from '@/components/DeliveryModeSwitch';
+import type { DeliveryMode } from '@/hooks/useDeliveryMode';
 import type { VehicleType } from '@tricigo/types';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { workVehicle } from '@/utils/offerVehicle';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -109,6 +115,11 @@ export interface HomeBottomSheetProps {
   /** "HH:mm" when the pause of offers after cancelling a ride ends (00726), or null. */
   offerPauseTime?: string | null;
 
+  // ── Rides or deliveries (TG-4) ──
+  /** null: not known yet, or the server does not have the mode. Nothing is shown. */
+  deliveryMode?: DeliveryMode | null;
+  deliveryModeSaving?: boolean;
+  onSetDeliveriesOnly?: (on: boolean) => void;
   // ── The vehicle he works with (00745) ──
   /** "Moto · P481516" ("Sin chapa" without a plate); null while unknown or with none chosen. */
   workVehicleLabel?: string | null;
@@ -283,6 +294,9 @@ function SheetContent({
   workVehicleType,
   onChangeVehicle,
   offerPauseTime,
+  deliveryMode,
+  deliveryModeSaving,
+  onSetDeliveriesOnly,
   onToggleOnline,
   onToggleBreak,
   onSubmitSelfie,
@@ -325,10 +339,12 @@ function SheetContent({
     elevation: 2,
   };
 
+  const reachable = useOnlineStatus();
+
   // ── Status dot pulse ──
   const statusDotPulse = useRef(new Animated.Value(0.6)).current;
   React.useEffect(() => {
-    if (isOnline && !isOnBreak) {
+    if (isOnline && !isOnBreak && reachable) {
       Animated.loop(
         Animated.sequence([
           Animated.timing(statusDotPulse, { toValue: 1, duration: 800, useNativeDriver: true }),
@@ -339,7 +355,7 @@ function SheetContent({
       statusDotPulse.stopAnimation();
       statusDotPulse.setValue(1);
     }
-  }, [isOnline, isOnBreak, statusDotPulse]);
+  }, [isOnline, isOnBreak, statusDotPulse, reachable]);
 
   // ── Banners ──────────────────────────────────────────────────
   const banners = (
@@ -404,7 +420,11 @@ function SheetContent({
           actionDisabled={locationMissing === 'retrying'}
           onActionPress={onRetryLocation}
           palette={palette}
-        />
+        >
+          {Platform.OS === 'android' && (
+            <LocationAccuracyAction onRetryLocation={onRetryLocation} />
+          )}
+        </Banner>
       )}
       {/* The system took the driver offline because his location stopped arriving
           (usually the phone stopped the app, sometimes the network). The
@@ -479,12 +499,12 @@ function SheetContent({
           message={
             fatigueLevel === 'firm'
               ? t('home.fatigue_firm_title', {
-                  hours: sessionHours.toFixed(1),
-                  defaultValue: '{{hours}}h seguidas — para por seguridad',
+                  hours: Math.floor(sessionHours),
+                  defaultValue: 'Llevas {{hours}} h en línea. Para por seguridad.',
                 })
               : t('home.fatigue_soft_title', {
-                  hours: sessionHours.toFixed(1),
-                  defaultValue: 'Llevas {{hours}}h manejando — considera un descanso',
+                  hours: Math.floor(sessionHours),
+                  defaultValue: 'Llevas {{hours}} h en línea',
                 })
           }
           subtitle={
@@ -493,7 +513,7 @@ function SheetContent({
                   defaultValue: 'Manejar fatigado es peligroso para ti y los pasajeros',
                 })
               : t('home.fatigue_soft_subtitle', {
-                  defaultValue: 'Un descanso de 15 min mejora reflejos y humor con los riders',
+                  defaultValue: 'Considera descansar 15 minutos antes de seguir.',
                 })
           }
           actionLabel={t('home.fatigue_take_break', { defaultValue: 'Tomar descanso' })}
@@ -551,6 +571,17 @@ function SheetContent({
     </>
   );
 
+  const deliverySwitch = deliveryMode ? (
+    <DeliveryModeSwitch
+      mode={deliveryMode}
+      saving={!!deliveryModeSaving}
+      palette={palette}
+      onChange={(on) => onSetDeliveriesOnly?.(on)}
+      onOpenCargoSettings={() => router.push('/profile/cargo-settings')}
+    />
+  ) : null;
+  const onlyDeliveries = deliveryMode === 'deliveries' || deliveryMode === 'bicycle';
+
   // ── State 1: OFFLINE ──────────────────────────────────────────
   if (!isOnline) {
     const tod = getTimeOfDayKey();
@@ -584,14 +615,14 @@ function SheetContent({
           <Pressable
             onPressIn={onCtaPressIn}
             onPressOut={onCtaPressOut}
-            onPress={() => { triggerHaptic('heavy'); onToggleOnline(); }}
-            disabled={toggling || isIneligible}
+            onPress={() => { if (reachable) { triggerHaptic('heavy'); onToggleOnline(); } }}
+            disabled={toggling || isIneligible || !reachable}
             accessibilityRole="switch"
-            accessibilityState={{ checked: false, disabled: toggling || isIneligible }}
+            accessibilityState={{ checked: false, disabled: toggling || isIneligible || !reachable }}
             accessibilityLabel={t('home.go_online', { defaultValue: 'Conectarme' })}
             style={[
               { borderRadius: 20, overflow: 'hidden' },
-              (toggling || isIneligible) && styles.disabled,
+              (toggling || isIneligible || !reachable) && styles.disabled,
             ]}
           >
             <LinearGradient
@@ -629,6 +660,9 @@ function SheetContent({
           <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} onChange={onChangeVehicle} t={t} palette={palette} />
         )}
 
+        {!reachable && <RNText accessibilityRole="alert">{t('common.connection_required')}</RNText>}
+        {deliverySwitch}
+
         <View style={{ marginTop: 16 }}>{banners}</View>
 
         {/* Yesterday recap */}
@@ -659,20 +693,27 @@ function SheetContent({
   return (
     <View style={styles.sheetContent}>
       {banners}
+      {isOnBreak && !reachable && <RNText>{t('home.reconnecting')}</RNText>}
 
       {/* Status pill */}
       <StatusPill
-        variant={isOnBreak ? 'break' : 'online'}
-        pulseAnim={!isOnBreak ? statusDotPulse : undefined}
+        variant={isOnBreak || !reachable ? 'break' : 'online'}
+        pulseAnim={!isOnBreak && reachable ? statusDotPulse : undefined}
         label={
           isOnBreak
             ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
-            : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
+            : !reachable
+              ? t('home.reconnecting')
+              : onlyDeliveries
+                ? t('home.idle_status_deliveries')
+                : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
         }
         palette={palette}
       />
       {/* Online: the vehicle without "Cambiar" (it changes only offline). */}
       {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} t={t} palette={palette} />}
+
+      {deliverySwitch}
 
       {/* Hero earnings card — Cuban gradient + orange glow corner */}
       <View
@@ -1018,7 +1059,103 @@ interface BannerProps {
   /** When set, a close (×) button is shown that calls this. */
   onDismiss?: () => void;
   dismissLabel?: string;
+  children?: React.ReactNode;
   palette: Palette;
+}
+
+function LocationAccuracyAction({ onRetryLocation }: { onRetryLocation?: () => void }) {
+  const { t } = useTranslation('driver');
+  const [networkUnavailable, setNetworkUnavailable] = useState(false);
+  const [enabling, setEnabling] = useState(false);
+  const enablingRef = useRef(false);
+  const mountedRef = useRef(false);
+  const statusRequestRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const refreshProviderStatus = useCallback(async () => {
+    const request = ++statusRequestRef.current;
+    let unavailable = false;
+    try {
+      const status = await Location.getProviderStatusAsync();
+      unavailable = status.networkAvailable === false;
+    } catch {
+      // Leave the action hidden if the provider status could not be read.
+    }
+    if (mountedRef.current && request === statusRequestRef.current) {
+      setNetworkUnavailable(unavailable);
+    }
+  }, []);
+
+  useRefreshOnFocus(refreshProviderStatus);
+  useEffect(() => {
+    // A mounted tab can show the notice before it regains focus.
+    if (statusRequestRef.current === 0) void refreshProviderStatus();
+  }, [refreshProviderStatus]);
+
+  async function enableAccuracy() {
+    if (enablingRef.current) return;
+    enablingRef.current = true;
+    setEnabling(true);
+    try {
+      await Location.enableNetworkProviderAsync();
+      if (mountedRef.current) {
+        void refreshProviderStatus();
+        onRetryLocation?.();
+      }
+    } catch {
+      // The driver can dismiss the system dialog and keep using GPS.
+    } finally {
+      enablingRef.current = false;
+      if (mountedRef.current) setEnabling(false);
+    }
+  }
+
+  if (!networkUnavailable) return null;
+  return (
+    <BannerAction
+      label={t('home.location_accuracy_action')}
+      hint={t('home.location_accuracy_hint')}
+      disabled={enabling}
+      onPress={enableAccuracy}
+      accent={STATE_DANGER}
+    />
+  );
+}
+
+function BannerAction({ label, hint, disabled, onPress, accent }: {
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+  onPress: () => void;
+  accent: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={14}
+      accessibilityRole="button"
+      accessibilityHint={hint}
+      accessibilityState={{ disabled: !!disabled }}
+    >
+      <RNText
+        style={{
+          fontSize: 12,
+          color: accent,
+          fontWeight: '700',
+          textDecorationLine: 'underline',
+          marginTop: 4,
+          opacity: disabled ? 0.5 : 1,
+        }}
+      >
+        {label}
+      </RNText>
+    </Pressable>
+  );
 }
 
 function Banner({
@@ -1031,6 +1168,7 @@ function Banner({
   actionDisabled,
   onDismiss,
   dismissLabel,
+  children,
   palette,
 }: BannerProps) {
   const { t } = useTranslation('driver');
@@ -1065,27 +1203,14 @@ function Banner({
           </RNText>
         )}
         {actionLabel && onActionPress && (
-          <Pressable
+          <BannerAction
+            label={actionLabel}
             onPress={onActionPress}
             disabled={actionDisabled}
-            hitSlop={14}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !!actionDisabled }}
-          >
-            <RNText
-              style={{
-                fontSize: 12,
-                color: accent,
-                fontWeight: '700',
-                textDecorationLine: 'underline',
-                marginTop: 4,
-                opacity: actionDisabled ? 0.5 : 1,
-              }}
-            >
-              {actionLabel}
-            </RNText>
-          </Pressable>
+            accent={accent}
+          />
         )}
+        {children}
       </View>
       {onDismiss && (
         <Pressable

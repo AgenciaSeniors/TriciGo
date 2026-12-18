@@ -70,7 +70,7 @@ describe('panelReadService.getRides', () => {
   it('searches addresses when the text is not a ride code, escaping LIKE characters', async () => {
     results.push({ data: [], error: null });
     await panelReadService.getRides({ search: 'Calle 23_%' });
-    expect(calls[0]!.ops).toContainEqual(['or', ['pickup_address.ilike.%Calle 23\\_\\%%,dropoff_address.ilike.%Calle 23\\_\\%%']]);
+    expect(calls[0]!.ops).toContainEqual(['or', [String.raw`pickup_address.ilike."%Calle 23\\_\\%%",dropoff_address.ilike."%Calle 23\\_\\%%"`]]);
   });
 
   it('finds a ride code by its id range alone, with no address filter', async () => {

@@ -2,6 +2,8 @@ export interface PanelPageResult<Row> {
   rows: Row[];
   total: number | null;
   hasMore: boolean;
+  /** The rides list searched only addresses and codes (00776 missing): its total is unknown. */
+  limitedSearch?: boolean;
 }
 
 export interface PanelPageOptions<Filters, Key extends string = string> {

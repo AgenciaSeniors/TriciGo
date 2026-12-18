@@ -1,3 +1,4 @@
+import { getPendingRideCloses, __forgetPendingRideCloses } from '@/services/pendingRideClose';
 // ============================================================
 // Driver trip buttons with no connection, or a slow one (TG-96 points 1 to 4, TG-76).
 //
@@ -17,7 +18,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
 import { logger } from '@tricigo/utils';
 import type { Ride } from '@tricigo/types';
-import { advance, flush, getButton, press, queryAllButtons, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { advance, flush, getButton, press, queryAllButtons, renderScreen, screenText, isDisabled, waitFor } from '@tricigo/screen-test/dom';
 import {
   installFakeSupabase,
   json,
@@ -33,8 +34,9 @@ vi.mock('@/services/locationBackgroundTask', () => ({
   demoteBgLocationToOnline: vi.fn(async () => undefined),
   stopBgLocationTracking: vi.fn(async () => undefined),
 }));
+const net = vi.hoisted(() => ({ listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean | null }) => void>() }));
 vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
+  default: { configure: vi.fn(), refresh: vi.fn(async () => ({ isConnected: true })), addEventListener: vi.fn((fn) => { net.listeners.add(fn); return () => net.listeners.delete(fn); }), fetch: vi.fn(async () => ({ isConnected: true })) },
 }));
 // Realtime presence would open a socket: not what these tests are about.
 vi.mock('@tricigo/api', async (importOriginal) => {
@@ -186,6 +188,8 @@ function screenStatus(): string | null {
 }
 
 beforeEach(async () => {
+  __forgetPendingRideCloses();
+  await act(async () => { for (const fn of net.listeners) fn({ isConnected: true, isInternetReachable: true }); });
   vi.useRealTimers();
   backend = installFakeSupabase();
   await backend.signIn({ id: USER_ID, phone: '+5355550199' });
@@ -199,6 +203,7 @@ beforeEach(async () => {
   // The store lives as long as the app; each test starts as a fresh app.
   const { lastActiveVersion, applySeq } = useDriverRideStore.getInitialState();
   useDriverRideStore.setState({
+    acceptingOffer: null, offerNotices: {}, offerFailure: null, closeClaims: {}, queuedFinish: null,
     incomingRequests: [], dismissedRequests: {}, activeTrip: null, isAdvancing: false,
     lastActiveVersion, applySeq,
   });
@@ -250,6 +255,70 @@ describe('accept with no connection (TG-96 point 1)', () => {
     const logged = JSON.stringify([...logError.mock.calls, ...logWarn.mock.calls]);
     expect(logged).toContain('Network request failed');
     expect(logged).not.toContain('[object Object]');
+  });
+
+  it('keeps the unconfirmed notice after the toast and same-window redelivery', async () => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', dropped);
+    ridesReadDropped = true;
+    offer();
+    const original = useDriverRideStore.getState().incomingRequests[0]!;
+    await renderScreen(Harness);
+    await press(getButton(ACCEPT));
+    await advance(7000);
+    await act(async () => { useDriverRideStore.getState().removeRequest(RIDE_ID); });
+    await act(async () => { useDriverRideStore.getState().addRequest(original); });
+    expect(screenText()).toContain('No pudimos confirmar que aceptaste esta oferta.');
+    expect(rpc('accept_ride_v2')).toHaveLength(1);
+  });
+
+  it('disables a known offline accept with its reason and never queues it on reconnect', async () => {
+    await act(async () => { for (const fn of net.listeners) fn({ isConnected: true, isInternetReachable: false }); });
+    offer();
+    await renderScreen(Harness);
+    expect(isDisabled(getButton(ACCEPT))).toBe(true);
+    expect(screenText()).toContain('Necesitas conexión para continuar.');
+    await press(getButton(ACCEPT));
+    expect(rpc('accept_ride_v2')).toHaveLength(0);
+    await act(async () => { for (const fn of net.listeners) fn({ isConnected: true, isInternetReachable: true }); });
+    expect(rpc('accept_ride_v2')).toHaveLength(0);
+  });
+
+  it('identifies a renewed window and checks assignment before permitting another accept', async () => {
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', dropped);
+    ridesReadDropped = true;
+    offer();
+    await renderScreen(Harness);
+    await press(getButton(ACCEPT));
+    await act(async () => { useDriverRideStore.getState().addRequest(rideRow({ status: 'searching', driver_id: null, offer_expires_at: new Date(Date.now() + 90_000).toISOString() } as Partial<Ride>)); });
+    expect(screenText()).toContain('Recibiste otra oferta para el mismo viaje.');
+    ridesReadDropped = false;
+    serverRide = rideRow({ status: 'accepted' });
+    await press(getButton(ACCEPT));
+    expect(rpc('accept_ride_v2')).toHaveLength(1);
+    expect(screenStatus()).toBe('accepted');
+  });
+
+  it('a stalled accept never extends the server offer clock', async () => {
+    vi.useFakeTimers();
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', never);
+    ridesReadDropped = true;
+    offer();
+    await renderScreen(Harness);
+    await press(getButton(ACCEPT));
+    await advance(61_000);
+    expect(useDriverRideStore.getState().incomingRequests).toHaveLength(0);
+    expect(rpc('accept_ride_v2')).toHaveLength(1);
+    expect(screenStatus()).toBeNull();
+  });
+
+  it('keeps a localized definitive refusal for Home after the card leaves', async () => {
+    backend.onPath('/rest/v1/rpc/accept_ride_v2', () => json({ success: false, error: 'ride_already_taken' }));
+    offer();
+    await renderScreen(Harness);
+    await press(getButton(ACCEPT));
+    expect(useDriverRideStore.getState().incomingRequests).toHaveLength(0);
+    expect(useDriverRideStore.getState().offerFailure).toEqual({ driverId: DRIVER_ID, message: tr('common.ride_already_accepted', { ns: 'driver' }) });
   });
 
   it('shows the trip when the dropped accept had landed on the server', async () => {
@@ -498,7 +567,7 @@ describe('no answer in time (TG-76)', () => {
     await advance(25_000);
 
     expect(screenStatus()).toBe('in_progress');
-    expect(toastTexts()).toContain(tr('trip.finish_offline', { ns: 'driver' }));
+    expect(getPendingRideCloses(DRIVER_ID)).toEqual([expect.objectContaining({ rideId: RIDE_ID, phase: 'checking' })]);
     expect(rpc('driver_finish_ride')).toHaveLength(1);
   });
 });

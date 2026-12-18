@@ -366,6 +366,11 @@
     "no_pending_drivers": "Sem verificações pendentes"
   },
   "drivers": {
+    "type_bicicleta": "Bicicleta",
+    "cargo_only": "Só entregas",
+    "cargo_only_total": "{{total}} em só entregas",
+    "filter_work_aria": "Tipo de trabalho",
+    "filter_any_work": "Viagens e entregas",
     "suspend_effect_offline": "Fica offline e não recebe viagens novas.",
     "suspend_effect_ride": "Se tiver uma viagem em andamento, ela continua: não é cancelada.",
     "suspend_effect_wallet": "A carteira dele não muda.",
@@ -389,6 +394,7 @@
     "suspension_reason": "Motivo da suspensão",
     "all": "Todos",
     "under_review": "Em revisão",
+    "load_error": "Não foi possível carregar os motoristas.",
     "no_drivers": "Nenhum motorista registrado ainda",
     "driver_detail": "Detalhe do motorista",
     "personal_info": "Informações pessoais",
@@ -566,6 +572,7 @@
     "approve_missing_docs": "Faltam documentos: {{done}} de {{total}} verificados"
   },
   "rides": {
+    "type_bicicleta": "Bicicleta",
     "sort_estimated_fare": "Ordenar por tarifa estimada",
     "type_moto_deportiva": "Moto Deportiva",
     "chat_section": "Conversa",
@@ -583,6 +590,8 @@
     "col_status": "Status",
     "col_fare": "Tarifa",
     "col_distance": "Distância",
+    "distance_warning": "Confira a distância",
+    "distance_reason": "A velocidade média supera 180 km/h.",
     "col_payment": "Pagamento",
     "col_date": "Data",
     "filter_all": "Todos",
@@ -656,7 +665,8 @@
     "filter_by_city_aria": "Filtrar por cidade",
     "all_cities": "Todas as cidades",
     "export_csv": "Exportar CSV",
-    "search_address_placeholder": "Buscar por endereço ou código da viagem…",
+    "search_address_placeholder": "Busque por endereço, código, nome ou telefone",
+    "search_limited": "Por enquanto, você só pode buscar por endereço ou código da viagem.",
     "csv_col_origin": "Origem",
     "csv_col_destination": "Destino",
     "csv_col_status": "Estado",
@@ -775,7 +785,7 @@
     "filter_all": "Todos",
     "filter_customer": "Passageiros",
     "filter_driver": "Motoristas",
-    "filter_admin": "Administradores",
+    "filter_team": "Equipe",
     "no_users": "Nenhum usuário",
     "user_not_found": "Usuário não encontrado",
     "personal_info": "Informações pessoais",
@@ -817,7 +827,7 @@
     "col_type": "Tipo",
     "col_note": "Nota",
     "page_eyebrow": "Pessoas · usuários",
-    "page_description": "Todas as pessoas registradas no TriciGo — passageiros, motoristas e equipe.",
+    "page_description": "Veja passageiros, motoristas e a equipe da TriciGo.",
     "load_error": "Não foi possível carregar os usuários.",
     "export_csv": "Exportar CSV",
     "csv_marketing": "Aceita novidades",
@@ -826,7 +836,7 @@
     "role_driver": "Motorista",
     "role_admin": "Administrador",
     "role_super_admin": "Superadministrador",
-    "search_placeholder": "Buscar por nome, telefone ou email…",
+    "search_placeholder": "Busque por nome, telefone ou email",
     "col_email": "Email",
     "col_active": "Ativo",
     "status_active": "Ativo",
@@ -972,6 +982,7 @@
     "priority_high": "Alta",
     "priority_urgent": "Urgente",
     "load_error": "Não foi possível carregar os tickets.",
+    "messages_loading": "Carregando mensagens…",
     "messages_error": "Não foi possível carregar as mensagens.",
     "toast_sent": "Resposta enviada",
     "send_error": "Não foi possível enviar a resposta.",
@@ -1471,6 +1482,7 @@
     "no_service_types": "Sem tipos de serviço"
   },
   "pricing": {
+    "follows_moto": "Segue o preço da moto",
     "rate_unavailable": "Não foi possível confirmar a taxa de câmbio. As alterações não foram salvas. Tente novamente.",
     "usd_anchor_note": "Os preços estão ancorados em USD. Você edita o valor em CUP de hoje e seu equivalente em dólares é salvo; o CUP é recalculado sozinho com a taxa do ElToque para que a inflação não afete nossa receita.",
     "title": "Regras de preço",
@@ -1843,6 +1855,10 @@
     "type_review_abuse": "Avaliação denunciada"
   },
   "platform_config": {
+    "bicicleta_public": "Entregas de bicicleta para todos",
+    "bicicleta_public_help": "Com true, qualquer pessoa pode pedir uma entrega de bicicleta. Com false, só as contas de teste.",
+    "bicicleta_discount_pct": "Desconto da bicicleta (%)",
+    "bicicleta_discount_pct_help": "Quanto a bicicleta é mais barata que a moto. De 0 a 90, com até 4 decimais; outro valor conta como 20. As tarifas são recalculadas quando mudam as da moto ou a taxa de câmbio.",
     "database_only": "Edita este valor na base de dados",
     "replace_secret": "Substituir",
     "netopia_close_enabled": "Encerrar na NETOPIA um pagamento recusado",
@@ -2586,6 +2602,7 @@
     "action_unfeature": "Remover dos destaques"
   },
   "segments": {
+    "unavailable": "Os segmentos ainda não estão disponíveis. Tente novamente mais tarde.",
     "title": "Segmentos",
     "new_users": "Novos",
     "power_users": "Power Users",
@@ -3302,6 +3319,8 @@
     "as_driver": "Como motorista ({{status}})"
   },
   "ride_assist": {
+    "error_driver_cargo_only": "Este motorista está em «Só entregas» e não recebe viagens de passageiros.",
+    "error_vehicle_cannot_carry": "O veículo com que este motorista trabalha não leva este pacote (categoria, peso ou medidas).",
     "ride_ended": "Esta viagem já terminou (status: {{status}}).",
     "offer_sent_at": "Último envio: {{time}}",
     "chip_real": "Motorista real",
@@ -3863,6 +3882,7 @@
     "doc_load_error": "Não foi possível carregar",
     "docs_missing_hint": "Para aprová-lo são necessários a foto e o documento de circulação do veículo.",
     "docs_missing_hint_no_plate": "Para aprová-lo são necessários a foto do veículo e o documento de circulação ou a nota de compra.",
+    "license_missing_hint": "A carteira de motorista mais recente deste condutor está faltando ou ainda não foi verificada. Revise-a na ficha dele antes de aprovar este veículo.",
     "review_with_profile": "É analisado junto com o perfil do motorista.",
     "approve": "Aprovar",
     "confirm_plate": "Confirmar placa",
@@ -3939,6 +3959,7 @@
     "vehicle_changed": "Este veículo mudou enquanto você olhava. Recarregamos a lista.",
     "driver_in_review": "Este motorista está em análise: o veículo dele é aprovado junto com o perfil.",
     "vehicle_documents_missing": "Falta a foto ou o documento de circulação do veículo.",
+    "driver_license_missing": "A carteira de motorista mais recente do condutor está faltando ou não foi verificada.",
     "plate_in_use_elsewhere": "Outra conta está conectada agora com essa placa. Confirme-a quando ela se desconectar.",
     "invalid_decision": "Essa decisão não existe.",
     "VEHICLES_UNAVAILABLE": "Isto ainda não está disponível no servidor. Avise a equipe técnica."

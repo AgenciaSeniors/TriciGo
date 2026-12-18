@@ -1,11 +1,11 @@
 import type { RideStatus } from '@tricigo/types';
 import { isNetworkError } from '@tricigo/utils';
 
-export type FinishRidePhase = 'idle' | 'confirm' | 'sending' | 'awaiting_rider' | 'no_proof' | 'rider_rejected' | 'needs_support' | 'error';
+export type FinishRidePhase = 'idle' | 'pending' | 'not_saved' | 'confirm' | 'sending' | 'awaiting_rider' | 'no_proof' | 'rider_rejected' | 'needs_support' | 'error';
 export type FinishRideFailure =
   | { action: 'notice'; key: 'trip.finish_offline' | 'trip.finish_retry' }
   | { action: 'close'; key: 'trip.finish_ride_closed' }
-  | { action: 'retry'; status: RideStatus }
+  | { action: 'reconcile' }
   | { action: 'wait'; retryAfterS: number }
   | { action: 'phase'; phase: 'no_proof' | 'rider_rejected' | 'needs_support' | 'error' };
 
@@ -15,7 +15,7 @@ export const FINISH_TIMEOUT_MS = 25_000;
 /**
  * Bound the whole call, not only the HTTP request: the Supabase client aborts the request at 30 s
  * (makeTimeoutFetch), but not what runs before it, such as reading the session. While a call is
- * pending, the polls skip and a tap waits behind it. On the emulator on 2026-11-21 the hook sent
+ * pending, duplicate payment taps are dropped. On the emulator on 2026-11-21 the hook sent
  * nothing for 6 minutes and ignored the cash tap while other requests went through; the cause was
  * not found. Give up after `ms` with code FINISH_TIMEOUT. If the server did charge, the trip poll
  * shows the completion.
@@ -35,7 +35,7 @@ export function withFinishTimeout<T>(promise: Promise<T>, ms: number): Promise<T
 const ACTIVE_STATUSES: RideStatus[] = ['accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination'];
 
 /** Classify a refusal without changing UI state or hiding transport errors. */
-export function finishRideFailure(error: unknown, alreadyRetried = false): FinishRideFailure {
+export function finishRideFailure(error: unknown): FinishRideFailure {
   const record = error !== null && typeof error === 'object' ? error as Record<string, unknown> : {};
   const details = record.details !== null && typeof record.details === 'object'
     ? record.details as Record<string, unknown> : {};
@@ -51,9 +51,7 @@ export function finishRideFailure(error: unknown, alreadyRetried = false): Finis
     };
     case 'FINISH_RIDE_CHANGED':
       if (ACTIVE_STATUSES.includes(details.status as RideStatus)) {
-        return alreadyRetried
-          ? { action: 'notice', key: 'trip.finish_retry' }
-          : { action: 'retry', status: details.status as RideStatus };
+        return { action: 'reconcile' };
       }
       return { action: 'close', key: 'trip.finish_ride_closed' };
     // The ride ended, or is no longer this driver's (released or reassigned): nothing to finish here.
