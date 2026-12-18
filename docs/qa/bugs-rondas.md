@@ -1406,6 +1406,33 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** Explicit zero should remove the positive promise and the disabled welcome note.
 - **Retest** Run the [zero amount probes](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-191--zero-amounts-leave-a-positive-offer-visible) on a fresh screen and after focus with simulated configuration.
 
+### TG-253 · Recents · Overlapping writes
+
+- **Status** Local fix proposed. TG-13 item 3, rider 1.8.1 on master `fa0d993e`, 2026-12-18 at 20:23 UTC. In-memory service tests, pending Android and iOS.
+- **Severity** Medium. Recent pickup and drop-off entries can lose their notes.
+- **Jira** [TG-253](https://edua56621636.atlassian.net/browse/TG-253), related to TG-13.
+- **Observed** Two concurrent saves for distant locations left only the second address. An earlier repair could also erase a newer addition.
+- **Expected** Apply service operations in order and retain the ten latest distinct locations.
+- **Retest** Run the [recent-address checks](../superpowers/plans/2026-12-18-tg13-rider-recent-addresses.md#tg-253--overlapping-writes) and confirm on a test build.
+
+### TG-254 · Recents · Neighboring doors
+
+- **Status** Local fix proposed. TG-13 item 3, rider 1.8.1 on master `fa0d993e`, 2026-12-18 at 20:23 UTC. In-memory service tests, pending Android and iOS.
+- **Severity** Medium. A rider loses a distinct location and its associated note.
+- **Jira** [TG-254](https://edua56621636.atlassian.net/browse/TG-254), related to TG-13.
+- **Observed** Two different house numbers eleven metres apart became a single entry.
+- **Expected** Require both matching cleaned text and nearby coordinates before replacing a prior location.
+- **Retest** Run the [recent-address checks](../superpowers/plans/2026-12-18-tg13-rider-recent-addresses.md#tg-254--neighboring-doors) and confirm on a test build.
+
+### TG-258 · Recents · Failed local read
+
+- **Status** Local fix proposed. TG-13 item 3, rider 1.8.1 on master `fa0d993e`, 2026-12-18 at 20:23 UTC. In-memory service tests, pending Android and iOS.
+- **Severity** Medium. A temporary storage failure can wipe the existing recent list.
+- **Jira** [TG-258](https://edua56621636.atlassian.net/browse/TG-258), related to TG-13.
+- **Observed** Saving B after a read failure persisted B alone and dropped A.
+- **Expected** Skip the write when the prior list is unavailable.
+- **Retest** Run the [recent-address checks](../superpowers/plans/2026-12-18-tg13-rider-recent-addresses.md#tg-258--failed-local-read) and confirm on a test build.
+
 ### TG-192 · Referral loading error remains after a successful focus refresh
 
 - **Status** Open. TG-13 item 10, rider on master `97b084b7`, 2026-12-18. Synthetic screen test, pending Android and iOS.
