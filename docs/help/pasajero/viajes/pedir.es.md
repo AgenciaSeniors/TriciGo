@@ -1,0 +1,28 @@
+---
+{
+  "title": "Pedir un viaje para ahora y comprobar el precio",
+  "date": "2026-12-18",
+  "audience": "pasajero",
+  "features": [
+    "book"
+  ],
+  "screens": [
+    "apps/client/app/(tabs)/index.tsx",
+    "apps/web/src/app/book/page.tsx"
+  ]
+}
+---
+
+## En la app de pasajero
+
+1. Toca **Buscar dirección o lugar…**, escribe el destino y elige un resultado. Comprueba dónde te van a recoger. Si el punto no coincide con tu entrada, toca la recogida para corregirlo.
+2. Si se abre el mapa para confirmar una dirección, mueve el mapa hasta que el marcador quede en el lugar correcto y toca **Confirmar ubicación**. Puedes añadir una referencia para que el conductor encuentre la entrada.
+3. Elige el vehículo, revisa el precio y comprueba el **Método de pago**. El botón **Solicitar viaje** incluye el vehículo elegido. Tócalo una sola vez cuando quieras iniciar la búsqueda.
+
+Si falta el precio, revisa los dos puntos y tu conexión. **Reintentar** vuelve a calcular la tarifa. Espera a que aparezca el precio antes de solicitar el viaje.
+
+## En la web
+
+En la portada, pulsa **Solicitar viaje** e inicia sesión si te lo pide. En los campos **¿Dónde te recogemos?** y **¿A dónde vas?**, elige un resultado para cada dirección. Revisa el vehículo, la **Tarifa estimada** y el **Método de pago**. Pulsa **Solicitar viaje** en el formulario para enviar el pedido.
+
+Si el precio se actualiza, revísalo antes de continuar. Cuando veas que ya se está buscando conductor, sigue el pedido en esa pantalla.
