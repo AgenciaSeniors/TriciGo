@@ -50,9 +50,9 @@ export function TripActionFeedback({ controls = true, onRetry }: { controls?: bo
       onPress={() => router.push('/profile/help')} />}
 
     {driverId && tripStepStorageError(driverId) && <Text accessibilityRole="alert">{t('trip.step_not_saved_title')}</Text>}
-    {step?.rideId === trip?.id && <Text accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityState={{ busy: advancing }}>
+    {step && trip && step.rideId === trip.id && <Text accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityState={{ busy: advancing }}>
       {t(advancing ? 'trip.saving_step' : 'trip.pending_step')}
     </Text>}
-    {notice?.rideId === trip?.id && <Text accessibilityRole="alert">{notice?.message}</Text>}
+    {notice && trip && notice.rideId === trip.id && <Text accessibilityRole="alert">{notice.message}</Text>}
   </>;
 }
