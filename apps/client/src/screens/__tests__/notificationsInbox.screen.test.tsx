@@ -140,8 +140,9 @@ describe('notifications inbox icons (TG-84)', () => {
 
 // TG-102 R1-02: the "Viaje completado" body comes from the server: "Pago: 2,974 TRC" since 00699,
 // "Pago: $2.974 CUP" before it, whatever the payment method. Its data carries final_fare_cup and
-// payment_method (00402, kept by send-push), so the inbox writes the amount from the data: TriciCoin
-// for a ride paid with TriciCoin, CUP otherwise. Without that data the body stays as it came.
+// payment_method (00402, kept by send-push), so the inbox writes the amount from the data. Only a body
+// written since 00699 can say TriciCoin: before it, the data's method was read before a ride the wallet
+// did not cover was turned mixed (R1-01). Without that data the body stays as it came.
 describe('the amount of a completed ride (TG-102)', () => {
   const completed = (id: string, body: string, data: Record<string, unknown>) => ({
     id, user_id: RIDER.id, type: 'ride', title: `Viaje completado ${id}`, body,
@@ -150,7 +151,12 @@ describe('the amount of a completed ride (TG-102)', () => {
   });
   const ROWS = [
     completed('trc', 'Pago: 4,568 TRC. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 4568, payment_method: 'tricicoin' }),
-    completed('cupbody', 'Pago: $4.568 CUP. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 4568, payment_method: 'tricicoin' }),
+    // A6 of supabase/tests/00699: before 00699 the data took the method before complete_ride_and_pay
+    // turned a ride the wallet did not cover into mixed, so a legacy body may say tricicoin and
+    // have been settled partly in cash.
+    completed('legacy', 'Pago: $2.974 CUP. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 2974, payment_method: 'tricicoin' }),
+    // After 00699 the body and the data carry the final method.
+    completed('mixed', 'Pago: 2,974 CUP. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 2974, payment_method: 'mixed' }),
     completed('cash', 'Pago: $4.568 CUP. ¡Gracias por viajar con TriciGo!', { final_fare_cup: 4568, payment_method: 'cash' }),
     completed('nodata', 'Pago: 4,568 TRC. ¡Gracias por viajar con TriciGo!', {}),
   ];
@@ -161,11 +167,23 @@ describe('the amount of a completed ride (TG-102)', () => {
 
   it('names TriciCoin for a ride paid with TriciCoin, in the row and its label', async () => {
     await renderScreen(NotificationsScreen);
-    for (const id of ['trc', 'cupbody']) {
-      const row = await waitFor(() => getButton(`Viaje completado ${id}: Pago: 4,568 TriciCoin. ¡Gracias por viajar con TriciGo!`));
-      expect(row.textContent).toContain('Pago: 4,568 TriciCoin. ¡Gracias por viajar con TriciGo!');
-      expect(row.textContent).not.toMatch(/TRC|CUP|\$/);
-    }
+    const row = await waitFor(() => getButton('Viaje completado trc: Pago: 4,568 TriciCoin. ¡Gracias por viajar con TriciGo!'));
+    expect(row.textContent).toContain('Pago: 4,568 TriciCoin. ¡Gracias por viajar con TriciGo!');
+    expect(row.textContent).not.toMatch(/TRC|CUP|\$/);
+  });
+
+  it('keeps CUP on a body written before 00699, whatever method its data names (R1-01)', async () => {
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Viaje completado legacy: Pago: 2,974 CUP. ¡Gracias por viajar con TriciGo!'));
+    expect(row.textContent).toContain('Pago: 2,974 CUP.');
+    expect(row.textContent).not.toMatch(/TriciCoin|TRC|\$/);
+  });
+
+  it('keeps CUP on a current mixed ride (R1-01)', async () => {
+    await renderScreen(NotificationsScreen);
+    const row = await waitFor(() => getButton('Viaje completado mixed: Pago: 2,974 CUP. ¡Gracias por viajar con TriciGo!'));
+    expect(row.textContent).toContain('Pago: 2,974 CUP.');
+    expect(row.textContent).not.toContain('TriciCoin');
   });
 
   it('keeps CUP for a cash ride, without the dollar sign', async () => {
