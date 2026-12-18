@@ -11,8 +11,7 @@
 // ============================================================
 
 import { describe, expect, it, vi } from 'vitest';
-import { act } from 'react';
-import { Animated, AppState } from 'react-native';
+import { Animated } from 'react-native';
 import { formatCUP } from '@tricigo/utils';
 import { renderScreen } from '@tricigo/screen-test/dom';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -71,21 +70,7 @@ describe('home sheet: the action of each state is pinned in view', () => {
     expect(onSheetHeight).toHaveBeenCalled();
     expect(onSheetHeight.mock.lastCall![0]).toBeGreaterThan(0);
   });
-
-  it('snaps back when the driver comes back to the app (the sheet could be left off screen)', async () => {
-    const listeners = new Set<(state: string) => void>();
-    vi.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, fn: (state: string) => void) => {
-      listeners.add(fn);
-      return { remove: () => listeners.delete(fn) };
-    }) as never);
-    const sheetRef = { current: null as null | { snapToIndex: (i: number) => void } };
-    await renderScreen(Sheet, { ...base, sheetRef: sheetRef as never });
-    const snapToIndex = vi.fn();
-    sheetRef.current!.snapToIndex = snapToIndex;
-    await act(async () => { for (const fn of [...listeners]) fn('active'); });
-    expect(snapToIndex).toHaveBeenCalledWith(0);
-    vi.restoreAllMocks();
-  });
+  // Coming back from the background: homeSheetGeometry.screen.test.tsx (B5).
 });
 
 describe('home sheet: the credit and today\'s earnings open it', () => {

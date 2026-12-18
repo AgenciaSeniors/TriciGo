@@ -14,6 +14,15 @@
 
 /** gorhom's handle. */
 export const HOME_SHEET_HANDLE_H = 24;
+/**
+ * The map the sheet always leaves under the header (TG-110 B4): room for the driver's marker and
+ * the recenter button (44 pt, 16 pt above the sheet), also with large text. Content taller than
+ * what is left scrolls inside the sheet, with the action pinned at its bottom.
+ */
+export const HOME_SHEET_MIN_MAP_H = 160;
+/** The recenter button and the gap it keeps under the header. */
+const RECENTER_H = 44;
+const RECENTER_GAP = 8;
 /** The most the sheet covers of the room below the header. */
 const MAX_SHARE = 0.85;
 /** Before the content is measured. */
@@ -33,11 +42,14 @@ export interface HomeSheetSizes {
 /** Pixel snap points, lowest first: the measured opening height, and most of the room. */
 export function homeSheetSnapPoints({ containerH, topInset, peekH, footerH }: HomeSheetSizes): number[] {
   const room = Math.max(0, containerH - topInset);
-  const high = Math.round(room * MAX_SHARE);
+  // The pinned action (with the handle) is never cut; above that, the map keeps its minimum.
+  const actionOnly = footerH > 0 ? HOME_SHEET_HANDLE_H + Math.round(footerH) : 0;
+  const cap = Math.min(room, Math.max(actionOnly, room - HOME_SHEET_MIN_MAP_H));
+  const high = Math.min(cap, Math.round(room * MAX_SHARE));
   const measured = peekH > 0 && footerH > 0;
-  const lowest = measured
-    ? Math.min(room, HOME_SHEET_HANDLE_H + Math.round(peekH) + Math.round(footerH))
-    : Math.round(room * FALLBACK_SHARE);
+  const lowest = Math.min(cap, measured
+    ? HOME_SHEET_HANDLE_H + Math.round(peekH) + Math.round(footerH)
+    : Math.round(room * FALLBACK_SHARE));
   return lowest >= high ? [lowest] : [lowest, high];
 }
 
@@ -60,5 +72,7 @@ export function homeMapInsets({
 }: { windowH: number; containerH: number; topInset: number; sheetH: number }) {
   const underTabBar = Math.max(0, windowH - containerH);
   const paddingBottom = Math.max(0, sheetH) + underTabBar;
-  return { paddingTop: topInset, paddingBottom, recenterBottom: paddingBottom + 16 };
+  // Never under the header (B4): where the sheet leaves no room, the button sits on its edge.
+  const highestBottom = Math.max(0, windowH - topInset - RECENTER_H - RECENTER_GAP);
+  return { paddingTop: topInset, paddingBottom, recenterBottom: Math.min(paddingBottom + 16, highestBottom) };
 }

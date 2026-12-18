@@ -230,19 +230,35 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   }, [onSheetHeight, points, index]);
 
   // reanimated 4.3.0 can leave a settled sheet below the screen after the app was in the
-  // background (CLAUDE.md, TG-96; fixed natively in 4.3.3). Snapping back to where the driver left
-  // it when the app returns keeps "Conectarme" reachable until that upgrade.
+  // background (CLAUDE.md, TG-96; fixed natively in 4.3.3): it drops a settled value after 2 s with
+  // the JS thread paused, and the next render puts the sheet back at its first position. Asking
+  // gorhom for the same index again does nothing (TG-110 B5: animateToPosition returns when the
+  // target equals animatedPosition, which still holds the old value). So after 2 s or more away
+  // the sheet is mounted again, at the index the driver left it, with fresh animated values.
   const internalRef = useRef<BottomSheetLib | null>(null);
   const sheetRef = props.sheetRef ?? internalRef;
   const indexRef = useRef(0);
   indexRef.current = index;
+  const onlineRef = useRef(props.isOnline);
+  onlineRef.current = props.isOnline;
+  const [mount, setMount] = useState({ revision: 0, index: 0, online: props.isOnline });
   useEffect(() => {
     if (isDesktop) return;
+    let leftAt: number | null = null;
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') sheetRef.current?.snapToIndex(Math.min(indexRef.current, points.length - 1));
+      if (state !== 'active') {
+        if (leftAt === null) leftAt = Date.now();
+        return;
+      }
+      const away = leftAt === null ? 0 : Math.abs(Date.now() - leftAt);
+      leftAt = null;
+      if (away < 2000) return;
+      setMount((m) => ({ revision: m.revision + 1, index: Math.max(0, indexRef.current), online: onlineRef.current }));
     });
     return () => sub.remove();
-  }, [isDesktop, sheetRef, points.length]);
+  }, [isDesktop]);
+  // The online⇄offline flip opens the sheet at its lowest height; a remount keeps its index.
+  const initialIndex = mount.online === props.isOnline ? Math.min(mount.index, points.length - 1) : 0;
 
   const content = <SheetContent {...props} t={t} palette={palette} isDark={isDark} onPeekLayout={onPeekLayout} />;
   const action = <SheetAction {...props} t={t} palette={palette} isDark={isDark} />;
@@ -271,10 +287,12 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
     <DraggableSheet
       // Remount on the online⇄offline flip so the sheet opens again at its lowest height, where
       // the day's numbers, the state and the pinned action are all in view.
-      key={props.isOnline ? 'sheet-online' : 'sheet-offline'}
+      key={`${props.isOnline ? 'sheet-online' : 'sheet-offline'}-${mount.revision}`}
       sheetRef={sheetRef}
       snapPoints={points}
-      initialIndex={0}
+      initialIndex={initialIndex}
+      // TG-110 B3: no snap point of gorhom's own, so the index it reports is an index of `points`.
+      enableDynamicSizing={false}
       onChange={setIndex}
       topInset={topInset}
       theme={isDark ? 'dark' : 'light'}
