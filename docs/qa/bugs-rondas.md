@@ -936,6 +936,17 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 - **Repeat locally** using the [baseline and four failing cases](../superpowers/plans/2026-12-18-tg-12-approval-refresh.md#reproduction-before-implementation). The waiting screen is unchanged. The fix needs a separate review.
 - **Still to check on a device** with a QA applicant. Background the app on the waiting screen, approve the test application, return before the next poll and record the route and delay. Repeat with slow data and record any return to registration.
 
+## Before round A · Driver deliveries · TG-12, item 7 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-172 | Driver | Reopen a delivery | The photo or code is requested before saved progress loads and remains visible on read failure | abierto |
+
+- **Gravedad:** media. **Jira:** [TG-172](https://edua56621636.atlassian.net/browse/TG-172).
+- **Observed** on driver 1.8.1 source, base `97b084b7`, 06:27–06:30 UTC. A fresh jsdom mount with a delayed read showed a saved pickup step or a validated code prompt. A successful read corrected the step. A 503 left the wrong prompt and no visible retry.
+- **Expected:** wait for saved progress or offer a retry after a failed read. Never skip a required step.
+- **Retest:** use the [two synthetic network probes](../superpowers/plans/2026-12-18-tg12-delivery-recovery.md#tg-172-reproduction), then repeat on a QA phone after a cold start at each step. Device video and camera testing are pending.
+
 ## Before round A · Driver home · TG-12, case 5 (2026-12-18)
 
 - **Automated reproduction only** (jsdom, driver 1.8.1, base `97b084b7`). The home screen showed “Llevas 6.0h manejando” and “0 viajes” together. The work session starts when the driver goes online, including time waiting for offers. It does not measure driving.

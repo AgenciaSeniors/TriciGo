@@ -10,3 +10,92 @@
 3. Document the simulation boundary and remaining cold-start device checks.
    If an app defect appears, preserve the reproduction separately and leave
    runtime changes to a reviewed follow-up.
+
+## Results before round A
+
+The six cases in `deliveryRecovery.screen.test.tsx` exercise DriverTripView
+and DeliveryPhotoSheet after a fresh mount with an existing cargo ride.
+The stores are seeded in memory. The HTTP backend is synthetic. Navigation,
+native speech and trip transitions are isolated. This does not exercise
+restoring the store from disk, a native camera, uploads or actual delivery.
+
+| Saved proof | Next step after the read |
+|---|---|
+| No pickup photo at pickup | Take pickup photo |
+| Pickup photo at pickup | Start |
+| In progress without validation, with or without delivery photo | Enter recipient code |
+| In progress with validation only | Take delivery photo |
+| In progress with validation and delivery photo | Confirm arrival |
+
+All six passed. Removing the saved proof from the simulated response broke
+the start, validated code and arrival cases. Restoring it returned all six
+to green.
+
+## TG-172 reproduction
+
+The screen treats an unresolved read as absent proof. Holding the response
+exposed one premature control in each of three cases. Returning HTTP 503
+left the same problem in both tested states. One read was observed per
+failed case, with no visible retry. We did not press the premature controls.
+No duplicate upload or duplicate validation has been established.
+
+For each probe, copy `apps/driver/src/screens/__tests__/deliveryRecovery.screen.test.tsx`
+to `deliveryProbe.screen.test.tsx` in the same directory in a disposable checkout.
+Keep everything through the declaration of `detailsPath` and replace the rest
+with one block below. Run `pnpm --filter @tricigo/driver test deliveryProbe.screen`.
+These assertions describe the desired behavior and currently fail. Keep
+the temporary copy out of the regular suite until the fix is reviewed.
+
+### Pending read
+
+```tsx
+  const error = vi.spyOn(console, 'error');
+  let finish!: () => void;
+  backend.onPath(detailsPath, () => new Promise<Response>((resolve) => {
+    finish = () => resolve(json([{ ride_id: ride.id, package_description: 'Paquete de prueba', ...proof }]));
+  }));
+  vi.spyOn(rideService, 'subscribeToWaypoints').mockReturnValue(backend.client.channel('test-stops'));
+  await renderScreen(DriverTripView);
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  const photo = queryAllButtons(trip('take_delivery_photo')).length;
+  const code = queryAllButtons(trip('validate_otp')).length;
+  finish();
+  await waitFor(() => expect(screenText()).toContain('Paquete de prueba'));
+  expect(error).not.toHaveBeenCalledWith('[DriverTripView] Failed to load delivery details', expect.anything());
+  if (proof.pickup_photo_url && status === 'arrived_at_pickup') expect(photo).toBe(0);
+  if (proof.delivery_otp_validated_at) expect(code).toBe(0);
+}
+
+describe('TG-172 pending read', () => {
+  it('hides the pickup button', () => reopen('arrived_at_pickup', pickup));
+  it('hides code entry after verification', () => reopen('in_progress', verified));
+  it('hides code entry after delivery', () => reopen('in_progress', { ...verified, ...delivered }));
+});
+```
+
+### Failed read
+
+```tsx
+  const error = vi.spyOn(console, 'error');
+  backend.onPath(detailsPath, () => json({ message: 'Offline QA' }, { status: 503 }));
+  vi.spyOn(rideService, 'subscribeToWaypoints').mockReturnValue(backend.client.channel('test-stops'));
+  await renderScreen(DriverTripView);
+  await waitFor(() => expect(error).toHaveBeenCalledWith(
+    '[DriverTripView] Failed to load delivery details', 'Offline QA',
+  ));
+  expect(queryAllButtons(trip('take_delivery_photo'))).toHaveLength(0);
+  expect(queryAllButtons(trip('validate_otp'))).toHaveLength(0);
+}
+
+describe('TG-172 failed read', () => {
+  it('hides the pickup button', () => reopen('arrived_at_pickup', pickup));
+  it('hides code entry', () => reopen('in_progress', verified));
+});
+```
+
+For a future fix, keep pending, failed and missing proof distinct. Recheck
+the current ride on retry and ignore late responses for a previous ride.
+Keep the server proof requirements intact. On a QA device force a cold
+start after each successful step, throttle the connection, then interrupt
+and restore it. Record the prompt before and after the response and check
+whether any step must be repeated.
