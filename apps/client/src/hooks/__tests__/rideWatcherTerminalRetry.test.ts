@@ -135,3 +135,62 @@ describe.each<Kind>(['single', 'guest'])('finished ride card after a failed read
     expect(canRate()).toBe(false);
   });
 });
+
+// TG-170 review B1, second round: a key that already had a card landed (`done`) and then fails a read
+// after the rider selects another review and comes back must still recover on the backoff.
+describe('finished ride card after A, B, then a failed read back on A, guest watcher (TG-170 B1)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(AT));
+    useRideStore.setState(INITIAL, true);
+    useAuthStore.setState({ user: { id: 'rider-1' } as never });
+    getActiveRide.mockReset();
+    getActiveRides.mockReset();
+    getRideWithDriver.mockReset();
+    appStateListener = null;
+  });
+  afterEach(() => { stop?.(); stop = null; vi.useRealTimers(); });
+
+  it('the poll recovers the card of A once the network is back', async () => {
+    const a = done('ride-a');
+    const b = done('ride-b');
+    let fail = false;
+    getRideWithDriver.mockImplementation(async (id: string) => {
+      if (fail) throw NETWORK_ERROR;
+      return card(id === a.id ? a : b);
+    });
+    useRideStore.setState({ guestRidesEnabled: true });
+    getActiveRides.mockResolvedValue([]);
+    useRideStore.getState().queueRideReview(a);
+    useRideStore.getState().queueRideReview(b);
+    useRideStore.getState().selectRide(a.id);
+    stop = startGuestRideWatcher('rider-1');
+    await settle();
+    expect(shown()?.id).toBe(a.id);
+    expect(canRate()).toBe(true);
+
+    useRideStore.getState().selectRide(b.id);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(shown()?.id).toBe(b.id);
+
+    fail = true; // the read on coming back to A fails
+    useRideStore.getState().selectRide(a.id);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(useRideStore.getState().activeRide?.id).toBe(a.id);
+    expect(canRate()).toBe(false);
+    const callsBeforeRecovery = getRideWithDriver.mock.calls.length;
+
+    fail = false; // the network is back; no foreground, no new selection, no reopening
+    await vi.advanceTimersByTimeAsync(126_000);
+    expect(getRideWithDriver.mock.calls.length).toBeGreaterThan(callsBeforeRecovery);
+    expect(shown()?.id).toBe(a.id);
+    expect(shown()?.driver_user_id).toBe('user-driver-ride-a');
+    expect(canRate()).toBe(true);
+    expect(appStateListener).not.toBeNull();
+
+    // Landed again: no periodic reads after that.
+    const reads = getRideWithDriver.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(getRideWithDriver.mock.calls.length).toBe(reads);
+  });
+});

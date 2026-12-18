@@ -66,8 +66,8 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
   let key: string | null = null;
   let failures = 0;
   let nextAt = 0;
-  // The finished rides read this session (TG170-P1-01): `done` once a card landed; until then a
-  // failed read waits on the backoff before the poll reads it again (B1).
+  // The finished rides read this session (TG170-P1-01): `done` while the last read landed a card;
+  // after a failed read (also of a key that landed before) the poll reads it again on the backoff (B1).
   const terminalRead = new Map<string, { done: boolean; failures: number; nextAt: number }>();
 
   function cardMatches(ride: Ride, shown: RideWithDriver | null): shown is RideWithDriver {
@@ -136,8 +136,11 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
   function noteTerminal(ride: Ride, landed: boolean): void {
     const k = rideDetailKey(ride);
     const read = terminalRead.get(k) ?? { done: false, failures: 0, nextAt: 0 };
-    if (landed) read.done = true;
+    // `done` describes the last read, not any read: a key that landed a card before and then fails
+    // (A, then B, then back to A with no network) must still be retried on the backoff (B1).
+    if (landed) { read.done = true; read.failures = 0; }
     else {
+      read.done = false;
       read.failures += 1;
       read.nextAt = Date.now()
         + DRIVER_DETAIL_RETRY_DELAYS_MS[Math.min(read.failures, DRIVER_DETAIL_RETRY_DELAYS_MS.length) - 1]!;
