@@ -2,10 +2,11 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { SEARCH_CATEGORIES, mapOsmCategoryToTricigo, categoryQueryCategories, filterCategoryQueryResults, haversineDistance, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, computeSpecificity, stripAccents, fuzzyMatch, isGenericStreetAddress, parseCubanAddress, suggestCrossStreetsSupabase, searchResultEmoji, rankSearchResults, searchResultCap, capSearchResults, searchOriginInCuba, SEARCH_DEBOUNCE_MS, isProviderStreetResult, filterProviderStreetsByLocalAnchor, cleanPlaceName, completeAddress, isCoordinateText, ownName, savedPlaceLabel, usableStoredAddress, asReceived } from '@tricigo/utils';
-import type { SearchBoxResult, CubanParsed, ReceivedText, StreetLine } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, categoryQueryCategories, filterCategoryQueryResults, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, isGenericStreetAddress, parseCubanAddress, parseCornerQuery, suggestCrossStreetsSupabase, searchResultEmoji, searchOriginInCuba, SEARCH_DEBOUNCE_MS, cleanPlaceName, completeAddress, isCoordinateText, isSameText, ownName, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import type { StreetLine } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 import { useShownAddress } from '@/lib/useShownAddress';
+import { fromNominatim, fromSearchBox, mergeAddressResults, type AddressResult, type NominatimItem } from '@/lib/addressResults';
 
 // suggestCrossStreets and parseCubanAddress imported from @tricigo/utils (Supabase-backed, ~5ms)
 
@@ -19,29 +20,6 @@ const CATEGORY_ICONS = {
   banks: '🏦',
   cafes: '☕',
 };
-
-interface AddressResult {
-  address: string;
-  latitude: number;
-  longitude: number;
-  place_name: string;
-  /** 00544: cross-street NAME suggestion with no geometry (lat/lng are NaN).
-   *  handleSelect completes the input instead of committing it. */
-  needsResolution?: boolean;
-  category?: string;
-  /** PR J (2026-05-25): tricigo-vocabulary category (hotel, restaurant,
-   *  gas_station, etc.) populated by the providers via
-   *  mapExternalCategoryToTricigo (Google/Mapbox) or directly by
-   *  search_pois_smart (cuba_pois). Drives the per-row emoji icon. */
-  tricigoCategory?: string | null;
-  source?: 'searchbox' | 'nominatim' | 'supabase' | 'google' | 'mapbox';
-  specificity?: number;
-  /** TG-105: the provider's address was a Plus code, so the row has no street
-   *  line of its own; the enrichment builds one from its coordinates. */
-  addressNeedsStreet?: boolean;
-  /** The provider's text, which rows are compared by. Never shown nor kept. */
-  received?: ReceivedText;
-}
 
 interface SavedLocationItem {
   label: string;
@@ -99,14 +77,18 @@ function getResultIcon(result: AddressResult): string {
   return searchResultEmoji(result);
 }
 
-/** Remove place_name from full address to avoid duplication in secondary line */
+/**
+ * The secondary line of a row: its address when it says something the name
+ * does not. Equal text is not repeated, and only a complete leading segment
+ * equal to the name is removed, never part of a word or a house number.
+ */
 function formatSecondaryAddress(result: AddressResult): string {
-  const full = result.address || '';
-  const name = result.place_name || '';
-  if (full === name || isCoordinateText(full)) return '';
-  if (full.toLowerCase().startsWith(name.toLowerCase())) {
-    const rest = full.slice(name.length).replace(/^[,\s]+/, '');
-    return rest || full;
+  const full = (result.address || '').trim();
+  const name = (result.place_name || '').trim();
+  if (!full || isCoordinateText(full) || isSameText(full, name)) return '';
+  const segments = full.split(',');
+  if (segments.length > 1 && isSameText(segments[0]!, name)) {
+    return segments.slice(1).join(',').trim();
   }
   return full;
 }
@@ -139,6 +121,10 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const searchIdRef = useRef(0); // Race condition prevention
+  // TG-126: the query whose search has settled; the empty message shows only for it.
+  const [settledQuery, setSettledQuery] = useState<string | null>(null);
+  // Bumped when the cache is cleared, so a response already in flight does not refill it.
+  const cacheGenRef = useRef(0);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [dropdownVisible, setDropdownVisible] = useState(false);
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
@@ -157,7 +143,15 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   // Clear Mapbox cache when proximity changes (results are location-dependent)
   useEffect(() => {
     mapboxCacheRef.current.clear();
+    ++cacheGenRef.current;
   }, [proximity?.latitude, proximity?.longitude]);
+
+  // Nothing in flight outlives the box.
+  useEffect(() => () => {
+    ++searchIdRef.current;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    abortRef.current?.abort();
+  }, []);
 
   // Load recent addresses from localStorage on mount (with validation)
   useEffect(() => {
@@ -212,7 +206,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     }
   }, [activeIndex]);
 
-  async function searchNominatimEnhanced(q: string, prox?: { latitude: number; longitude: number }, signal?: AbortSignal): Promise<AddressResult[]> {
+  async function searchNominatimEnhanced(q: string, signal?: AbortSignal): Promise<AddressResult[]> {
     // Own timeout so a stalled 3G request can't hang the search spinner forever
     // (this is a direct external fetch, outside the Supabase client's timeout
     // wrapper). Combine it with the caller's abort signal.
@@ -229,28 +223,10 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
       const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&countrycodes=cu&limit=8&viewbox=${viewbox}&bounded=0&addressdetails=1&namedetails=1&extratags=1`;
       const res = await fetch(url, { headers: { 'Accept-Language': 'es' }, signal: ctrl.signal });
       if (!res.ok) return [];
-      const data = await res.json();
-      return data.map((item: any) => {
-        // Use namedetails for specific POI names when available
-        const nameFromDetails = item.namedetails?.name || item.namedetails?.['name:es'] || '';
-        const genericName = item.name || item.display_name?.split(',')[0] || '';
-        // Prefer the more specific name
-        const placeName = nameFromDetails.length > genericName.length ? nameFromDetails : genericName;
-        // Build category from OSM class/type
-        const category = item.type || item.class || '';
-        const fullAddress = ((item.display_name || '').split(', ').slice(0, 3).join(', '));
-
-        return {
-          address: fullAddress,
-          latitude: parseFloat(item.lat),
-          longitude: parseFloat(item.lon),
-          place_name: placeName,
-          category,
-          tricigoCategory: mapOsmCategoryToTricigo(item.class, item.type),
-          source: 'nominatim' as const,
-          specificity: computeSpecificity(placeName),
-        };
-      });
+      const data: unknown = await res.json();
+      if (!Array.isArray(data)) return [];
+      // TG-126: in the provider shape and cleaned like Google and Mapbox rows.
+      return (data as NominatimItem[]).map(fromNominatim).filter((r): r is AddressResult => r !== null);
     } catch {
       return [];
     } finally {
@@ -263,45 +239,23 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   // SearchBox fallback via the unified helper. We cache the merged
   // results so subsequent same-query renders skip both providers.
   const fetchSearchBox = useCallback(async (q: string, signal?: AbortSignal, categorySearch = false): Promise<AddressResult[]> => {
-    const cached = mapboxCacheRef.current.get(q);
+    // TG-126: cached per origin, and never refilled after the cache was cleared.
+    const origin = searchOriginInCuba(proximity ?? null);
+    const key = `${origin ? `${origin.latitude},${origin.longitude}` : 'national'}|${q}`;
+    const cached = mapboxCacheRef.current.get(key);
     if (cached) return cached;
+    const generation = cacheGenRef.current;
     try {
       const results = await searchAddressUnified(q, getSupabaseClient(), proximity ?? null, signal, 10, sessionTokenRef.current ?? undefined);
-      const items: AddressResult[] = results.map(r => ({
-        address: r.full_address || r.address,
-        latitude: r.latitude,
-        longitude: r.longitude,
-        place_name: r.place_name,
-        category: r.category,
-        tricigoCategory: r.tricigoCategory ?? null,
-        source: r.source === 'google' ? 'google'
-          : r.source === 'mapbox' ? 'mapbox'
-          : (r.source === 'overpass' ? 'nominatim' : r.source) as AddressResult['source'],
-        specificity: r.specificity,
-        addressNeedsStreet: r.addressNeedsStreet || undefined,
-        received: r.received,
-        // PR 4b: keep original SearchBoxResult so handleSelect can fire-and-forget
-        // import-mapbox-poi for Google-sourced selections.
-      }));
-      mapboxCacheRef.current.set(q, items);
+      const items: AddressResult[] = results.map((r) => fromSearchBox(r));
+      if (generation === cacheGenRef.current && !signal?.aborted) mapboxCacheRef.current.set(key, items);
       return items;
     } catch (err: any) {
       if (err?.name === 'AbortError' || categorySearch) return [];
       // Hard fallback: if unified fails entirely, hit Mapbox SearchBox directly
       try {
         const fallback = await searchAddressSearchBox(q, proximity ?? null, signal, 10);
-        return fallback.map(r => ({
-          address: r.full_address || r.address,
-          latitude: r.latitude,
-          longitude: r.longitude,
-          place_name: r.place_name,
-          category: r.category,
-          tricigoCategory: r.tricigoCategory ?? null,
-          source: 'mapbox' as AddressResult['source'],
-          specificity: r.specificity,
-          addressNeedsStreet: r.addressNeedsStreet || undefined,
-          received: r.received,
-        }));
+        return fallback.map((r) => fromSearchBox(r, 'mapbox'));
       } catch {
         return [];
       }
@@ -318,10 +272,10 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     abortRef.current = controller;
 
     setLoading(true);
+    // Keep the original intent when an unresolved address falls back to its street.
+    const originalQuery = q;
 
     try {
-      // Keep the original intent when an unresolved address falls back to its street.
-      const originalQuery = q;
       const categorySearch = categoryQueryCategories(originalQuery) !== null;
       const cubanParsed = categorySearch ? null : parseCubanAddress(q);
 
@@ -376,132 +330,36 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
       }
 
       // ─── PATH 3: NORMAL SEARCH — Search Box + Supabase POIs + Supabase streets + Nominatim in parallel ───
-      // 4 sources in parallel. searchStreetsSupabase is the local street corner
-      // DB (search_streets RPC) — same authoritative source the mobile client
-      // uses. Without it, when Google mis-shoots a Cuban street ("Calle 23" →
-      // "Calle 230" 13 km away in Nuevo Vedado) we had no local anchor to fall
-      // back on and the wrong pin won the ranking on `specificity`.
-      const [searchBoxSettled, poisSettled, streetsSettled, nominatimSettled] = await Promise.allSettled([
+      // TG-126 (F29): a "23 y 12" / "23 esq. 12" query also asks for its corner,
+      // alongside the other sources. A miss leaves the normal list intact.
+      const corner = !categorySearch && !cubanParsed ? parseCornerQuery(q) : null;
+      const [searchBoxSettled, poisSettled, streetsSettled, nominatimSettled, cornerSettled] = await Promise.allSettled([
         fetchSearchBox(q, controller.signal, categorySearch),
-        searchPoisSupabase(q, proximity ?? null, 10, controller.signal).then(items =>
-          items.map(r => ({
-            address: r.full_address || r.address,
-            latitude: r.latitude,
-            longitude: r.longitude,
-            place_name: r.place_name,
-            category: r.category,
-            tricigoCategory: r.tricigoCategory ?? null,
-            source: 'supabase' as const,
-            specificity: r.specificity,
-            addressNeedsStreet: r.addressNeedsStreet || undefined,
-          }))
-        ),
-        searchStreetsSupabase(q, proximity ?? null, 8).then(items =>
-          items.map(r => ({
-            address: r.address,
-            latitude: r.latitude,
-            longitude: r.longitude,
-            place_name: r.place_name || r.address,
-            category: r.category,
-            tricigoCategory: r.tricigoCategory ?? null,
-            source: 'supabase' as const,
-            specificity: r.specificity,
-          }))
-        ),
-        searchNominatimEnhanced(q, proximity, controller.signal),
+        searchPoisSupabase(q, proximity ?? null, 10, controller.signal).then((items) => items.map((r) => fromSearchBox(r, 'supabase'))),
+        searchStreetsSupabase(q, proximity ?? null, 8).then((items) =>
+          items.map((r) => ({ ...fromSearchBox(r, 'supabase'), place_name: r.place_name || r.address }))),
+        searchNominatimEnhanced(q, controller.signal),
+        corner
+          ? lookupIntersectionPoint(corner.main, corner.cross1, undefined, searchOriginInCuba(proximity ?? null) ?? undefined)
+          : Promise.resolve(null),
       ]);
       if (searchIdRef.current !== thisSearchId) return;
 
-      const searchBoxItems = filterCategoryQueryResults(searchBoxSettled.status === 'fulfilled' ? searchBoxSettled.value : [], originalQuery);
-      const poiItems = filterCategoryQueryResults(poisSettled.status === 'fulfilled' ? poisSettled.value : [], originalQuery);
-      const streetItems = filterCategoryQueryResults(streetsSettled.status === 'fulfilled' ? streetsSettled.value : [], originalQuery);
-      const nominatimItems = filterCategoryQueryResults(nominatimSettled.status === 'fulfilled' ? nominatimSettled.value : [], originalQuery);
-
-      // When the local street DB found the query, drop provider (Google/
-      // Mapbox) street-shaped rows that land far from it — the dedupe below
-      // misses Google's exact miss ("Calle 23" → "Calle 230", token overlap
-      // 0.5) so the wrong coordinate slipped through and could win on
-      // `specificity`. See filterProviderStreetsByLocalAnchor for the numbers.
-      const localStreetAnchor = streetItems[0]
-        ? { latitude: streetItems[0].latitude, longitude: streetItems[0].longitude }
-        : null;
-      const searchBoxVenues  = searchBoxItems.filter((r) => !isProviderStreetResult(r));
-      const searchBoxStreets = searchBoxItems.filter(isProviderStreetResult);
-      const trustedSearchBoxStreets = filterProviderStreetsByLocalAnchor(searchBoxStreets, localStreetAnchor);
-
-      // ─── SMART DEDUPLICATION ───
-      // Combine all results, then deduplicate by name similarity + proximity
-      const allItems: AddressResult[] = [
-        ...searchBoxVenues.map(r => ({ ...r, specificity: r.specificity ?? computeSpecificity(r.place_name) })),
-        ...trustedSearchBoxStreets.map(r => ({ ...r, specificity: r.specificity ?? computeSpecificity(r.place_name) })),
-        ...poiItems.map(r => ({ ...r, source: 'supabase' as const, specificity: r.specificity ?? computeSpecificity(r.place_name) })),
-        ...streetItems.map(r => ({ ...r, source: 'supabase' as const, specificity: r.specificity ?? computeSpecificity(r.place_name) })),
-        ...nominatimItems.map(r => ({ ...r, source: 'nominatim' as const, specificity: r.specificity ?? computeSpecificity(r.place_name) })),
-      ];
-
-      // No distance filter here — Mapbox already filters by country=cu
-      // Ranking by proximity is handled later in rankSearchResults()
-      const filtered = allItems;
-
-      // Deduplicate: group by name similarity + spatial proximity
-      const deduped: AddressResult[] = [];
-      const used = new Set<number>();
-      for (let i = 0; i < filtered.length; i++) {
-        if (used.has(i)) continue;
-        let best = filtered[i]!;
-        used.add(i);
-        for (let j = i + 1; j < filtered.length; j++) {
-          if (used.has(j)) continue;
-          const other = filtered[j]!;
-          const dist = haversineDistance(
-            { latitude: best.latitude, longitude: best.longitude },
-            { latitude: other.latitude, longitude: other.longitude },
-          );
-          const bestName = asReceived(best).place_name;
-          const otherName = asReceived(other).place_name;
-          const namesSimilar = fuzzyMatch(bestName, otherName, 0.25)
-            || fuzzyMatch(otherName, bestName, 0.25);
-          // Same name within 500m, or exact coordinates within 100m
-          if ((namesSimilar && dist < 500) || dist < 100) {
-            used.add(j);
-            // Keep the one with higher specificity; prefer searchbox on tie
-            if ((other.specificity ?? 0) > (best.specificity ?? 0)
-              || ((other.specificity ?? 0) === (best.specificity ?? 0) && other.source === 'searchbox')) {
-              best = other;
-            }
-          }
-        }
-        deduped.push(best);
-      }
-
-      let merged = deduped;
-
-      // Fallback: if both empty and query has " y ", try as intersection
-      if (merged.length === 0 && !categorySearch) {
-        const yMatch = q.match(/^(.+?)\s+y\s+(.+)$/i);
-        if (yMatch && yMatch[1].trim().length >= 2 && yMatch[2].trim().length >= 1) {
-          try {
-            const intersection = await lookupIntersectionPoint(yMatch[1].trim(), yMatch[2].trim(), undefined, proximity || undefined);
-            if (searchIdRef.current !== thisSearchId) return;
-            if (intersection) {
-              merged = [{ address: intersection.address, latitude: intersection.latitude, longitude: intersection.longitude, place_name: intersection.address }];
-            }
-          } catch { /* ignore */ }
-        }
-      }
-
-      // ─── MULTI-FACTOR RANKING (proximity-bucket dominant) ───
-      if (merged.length > 1) {
-        const normalizedQuery = stripAccents(q.toLowerCase().trim());
-        merged = rankSearchResults(merged, normalizedQuery, proximity);
-      }
-
-      // Filter out invalid coordinates only — no distance limit (Cuba-wide app)
-      merged = merged.filter(r => r.latitude && r.longitude && isFinite(r.latitude) && isFinite(r.longitude));
-
-      // National search (no origin in Cuba): our best local row keeps a
-      // visible slot even when a mis-pinned provider row outranks it (R6-01).
-      const initial = capSearchResults(merged, searchResultCap(q), poiItems, !searchOriginInCuba(proximity ?? null));
+      const value = <T,>(settled: PromiseSettledResult<T[]>): T[] => (settled.status === 'fulfilled' ? settled.value : []);
+      // TG-126: one pure merge (lib/addressResults): category filter per source,
+      // fresh-row eligibility, the nearby rule, street anchor, venues before
+      // streets, distinct neighbours kept, ranking and cap.
+      const initial = mergeAddressResults({
+        query: originalQuery,
+        searchedQuery: q,
+        origin: proximity ?? null,
+        searchBox: value(searchBoxSettled),
+        pois: value(poisSettled),
+        streets: value(streetsSettled),
+        nominatim: value(nominatimSettled),
+        corner: cornerSettled.status === 'fulfilled' ? cornerSettled.value : null,
+        categorySearch,
+      });
       setResults(initial);
       setIsOpen(true);
       setActiveIndex(-1);
@@ -549,12 +407,16 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     } catch {
       if (searchIdRef.current === thisSearchId) setResults([]);
     } finally {
-      if (searchIdRef.current === thisSearchId) setLoading(false);
+      if (searchIdRef.current === thisSearchId) {
+        setLoading(false);
+        setSettledQuery(originalQuery);
+      }
     }
   }, [proximity, fetchSearchBox, enrichAddress]);
 
   function changeQuery(val: string) {
     ++searchIdRef.current;
+    setSettledQuery(null);
     setResults((previous) => filterCategoryQueryResults(previous, val));
     setActiveIndex(-1);
     setQuery(val);
@@ -604,6 +466,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     }
 
     const picked: AddressResult = { ...result, place_name: rowName(result), received: undefined };
+    cancelSearch();
     setQuery(picked.place_name); // Show immediately
     setIsOpen(false);
     setActiveIndex(-1);
@@ -626,7 +489,17 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     onSelect(picked);
   }
 
+  /** Ends any search in flight or waiting for the debounce (TG-126). */
+  function cancelSearch() {
+    ++searchIdRef.current;
+    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
+    if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
+    setLoading(false);
+    setSettledQuery(null);
+  }
+
   function handleClear() {
+    cancelSearch();
     setQuery('');
     setResults([]);
     setIsOpen(false);
@@ -664,7 +537,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     }
   }
 
-  const showNoResults = (query.length >= 8 || categoryQueryCategories(query) !== null) && !loading && results.length === 0 && isOpen;
+  // TG-126 (F36): the empty message shows once the current nonblank search
+  // settled with nothing, short queries included, never during the debounce.
+  const showNoResults = query.trim().length > 0 && settledQuery === query && !loading && results.length === 0 && isOpen;
   const showDropdown = isOpen && (results.length > 0 || showNoResults || query.length === 0);
   const activeDescendant = activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined;
 
@@ -721,7 +596,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
             // Empty searches always offer category shortcuts, including new accounts.
             if (query.length === 0) {
               setIsOpen(true);
-            } else if (results.length > 0 || (query.length >= 2 && !loading && results.length === 0)) {
+            } else if (results.length > 0 || (settledQuery === query && !loading)) {
               setIsOpen(true);
             }
           }}
@@ -972,18 +847,24 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                     >
                       {highlightMatch(rowName(r), query)}
                     </div>
-                    <div
-                      style={{
-                        fontSize: '0.75rem',
-                        color: 'var(--text-tertiary)',
-                        marginTop: '0.1rem',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {shownAddress(formatSecondaryAddress(r))}
-                    </div>
+                    {(() => {
+                      const secondary = shownAddress(formatSecondaryAddress(r));
+                      if (!secondary || isSameText(secondary, rowName(r))) return null;
+                      return (
+                        <div
+                          style={{
+                            fontSize: '0.75rem',
+                            color: 'var(--text-tertiary)',
+                            marginTop: '0.1rem',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {secondary}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </li>
               ))
