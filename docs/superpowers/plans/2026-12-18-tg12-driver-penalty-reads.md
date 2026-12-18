@@ -248,3 +248,45 @@ here before implementation. The reviewer must run a passing check and
 try an additional case independently. The future screen diff also needs
 the three area reviewers and a separate code review under
 `.agents/skills/cross-review-tricigo/SKILL.md`.
+
+## Implementation (fix is in)
+
+Branch `claude/driver-penalties-race-fix-7ln1c8`, on top of `0e0b886f4`.
+Only `apps/driver/app/profile/penalties.tsx` changed at runtime; the
+service call, texts and CUP formatting are the same.
+
+- `PenaltiesScreen` reads the user from `useAuthStore` and renders
+  `PenaltyHistory` keyed by the user ID (`signed-out` with no user, which
+  makes no GET). Switching accounts or logging out drops the old rows,
+  total and error at once.
+- `useRefreshOnFocus(fetchData)` is the only trigger for the first read,
+  focus and foreground. The extra mount effect is gone, so opening the
+  screen makes one GET.
+- A local counter (`latestRequest`) is bumped before each read and on
+  unmount. An older success or error is ignored, including its attempt to
+  stop the refresh spinner.
+- State is `loading | ready(rows) | error(message)`. Retry sets `loading`,
+  which shows an `ActivityIndicator` (`testID="penalties-loading"`). The
+  empty message shows only for a confirmed empty array. The total is
+  derived from the same rows as the list.
+
+### Tests
+
+`apps/driver/src/screens/__tests__/driverPenaltyReads.screen.test.tsx` now
+holds the four controls, the five probes as regressions and these
+boundaries: one GET on open and no writes, no GET before the user is
+known, account switch while A is pending (late rows and late error),
+logout while a read is pending, an answer after unmount, an older success
+after a newer failure, an older success during a pending retry, and a
+second failed retry followed by an empty answer.
+
+On `0e0b886f4` with the screen unchanged: 11 failed, 7 passed. After the
+fix: 18 passed. Removing the newest-request check fails 4; removing the
+loading state on Retry fails 2. The focused command
+(`driverPenaltyReads bottomEdge pendingApproval`) passes 43/43, driver
+`tsc --noEmit` and eslint with `tools/lint-rules.config.mjs` exit 0, and
+`pnpm check:i18n` passes (no new keys).
+
+Still open: plan and code review for access, dispatch and money, and the
+QA phone checks for pull to refresh listed above. Keep TG-255, TG-256 and
+TG-257 open until both are recorded.
