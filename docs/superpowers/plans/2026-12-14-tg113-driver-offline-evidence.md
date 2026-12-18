@@ -270,3 +270,36 @@ for changing the rider implementation in this driver task.
 The coordinator already reported repository types, driver/admin lint, API/web/admin/screen-test
 related checks, copy guards and i18n passing. Suites and types were not rerun in this retry, per the
 retry instruction. `git diff --check` passes. No commit, install, network call or unrelated edit.
+
+## Review round 1 fix
+
+Finding P1-01 (Codex, BLOQUEADO): when `driver_finish_ride` committed `finish_requested_at` and its
+`awaiting_rider` reply was lost, the close check stayed in `checking` and the passenger's approval or
+rejection was never read again.
+
+Fix (`apps/driver/src/hooks/useFinishRide.ts`): the recovery tick now recognises a lost first GPS
+finish request. A `checking` marker on the GPS path, whose call has settled, whose fresh server row is
+in the same step the call left and holds `finish_requested_at`, is saved as `awaiting_rider` with that
+`requestedAt` (same attempt id, expected-attempt guarded) before any decision. From there the existing
+rules apply: a rejection clears the check and shows it without a charge, an approval issues the one
+continuation, which `runRideClose` stores as `continuing` before dispatch. A `continuing` marker (an
+approval already consumed whose reply was lost) is never recovered this way, so the tests that forbid
+repeating it still hold. The regular path (`complete_ride_and_pay`) is not touched.
+
+Regressions in `apps/driver/src/screens/__tests__/driverOfflineClose.screen.test.tsx`, block
+"a lost awaiting_rider reply is recovered from the server request": lost reply then approval (exactly
+2 close calls, ride completed), lost reply then rejection (rejection shown, 1 close call, no check
+left), lost reply then app restart then approval (exactly 2 close calls, completed).
+
+Commands and results:
+
+- Red, on 76f56f46d code with the new tests:
+  `cd apps/driver && pnpm exec vitest run src/screens/__tests__/driverOfflineClose.screen.test.tsx`
+  → **3 failed | 28 passed (31)** (the three new cases: 1 call instead of 2, rejection not shown).
+- Green, same command after the fix → **31 passed (31)**.
+- `cd apps/driver && pnpm exec vitest run` → **160 files, 1484 tests passed**.
+- `pnpm exec tsc --noEmit -p apps/driver` → exit 0.
+- `cd packages/utils && pnpm exec vitest run src/__tests__/copyAccents.test.ts src/__tests__/copyTuteo.test.ts`
+  → **2 files, 21 tests passed**.
+
+No UI copy changed. No migration, SQL or server change.

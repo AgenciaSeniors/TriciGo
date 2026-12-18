@@ -284,6 +284,72 @@ describe('passenger approval is read, and each approval has one durable continua
   });
 });
 
+describe('a lost awaiting_rider reply is recovered from the server request', () => {
+  // The first GPS finish commits finish_requested_at, then its reply is lost.
+  async function lostAwaitingReply() {
+    const s = await scenario('gps');
+    const asked = new Date().toISOString();
+    s.onClose(() => {
+      s.server = { ...s.server, finish_requested_at: asked, version: 2 };
+      throw new TypeError('Network request failed');
+    });
+    return { s, asked };
+  }
+  const chargeOnClose = (s: Awaited<ReturnType<typeof scenario>>) => s.onClose(() => {
+    s.charge();
+    return json({ status: 'completed', final_fare_cup: 2974, finished_via: 'driver_trail_rider_confirmed', ride_version: s.server.version });
+  });
+
+  it('a passenger approval after the lost reply allows exactly one continuation', async () => {
+    const { s } = await lostAwaitingReply();
+    await renderScreen(DriverTripView);
+    await s.tap();
+    await advance(5000);
+    expect(closeCalls(s.backend)).toHaveLength(1);
+    chargeOnClose(s);
+    s.server = { ...s.server, finish_confirmed_at: new Date().toISOString(), version: 3 };
+    await advance(60_000);
+    await settle();
+    expect(closeCalls(s.backend)).toHaveLength(2);
+    expect(useDriverRideStore.getState().activeTrip?.status).toBe('completed');
+    await advance(60_000);
+    expect(closeCalls(s.backend)).toHaveLength(2);
+  });
+
+  it('a passenger rejection after the lost reply is shown without a charge', async () => {
+    const { s } = await lostAwaitingReply();
+    await renderScreen(DriverTripView);
+    await s.tap();
+    await advance(5000);
+    s.server = { ...s.server, finish_rejected_at: new Date().toISOString(), version: 3 };
+    await advance(60_000);
+    await settle();
+    expect(screenText()).toContain('El pasajero dice que el viaje no terminó');
+    expect(closeCalls(s.backend)).toHaveLength(1);
+    expect(getPendingRideCloses(DRIVER)).toHaveLength(0);
+  });
+
+  it('after a restart, the approval of the lost request allows exactly one continuation', async () => {
+    const { s } = await lostAwaitingReply();
+    const screen = await renderScreen(DriverTripView);
+    await s.tap();
+    await advance(5000);
+    expect(closeCalls(s.backend)).toHaveLength(1);
+    await screen.unmount();
+    __forgetPendingRideCloses();
+    useDriverRideStore.setState(useDriverRideStore.getInitialState());
+    chargeOnClose(s);
+    s.server = { ...s.server, finish_confirmed_at: new Date().toISOString(), version: 3 };
+    await renderScreen(RecoveringTrip);
+    await advance(90_000);
+    await settle();
+    expect(closeCalls(s.backend)).toHaveLength(2);
+    expect(useDriverRideStore.getState().activeTrip?.status).toBe('completed');
+    await advance(60_000);
+    expect(closeCalls(s.backend)).toHaveLength(2);
+  });
+});
+
 describe('close ownership, freshness and confirmed refusals', () => {
   it('both mounted hooks share a synchronous claim, including two taps before repaint', async () => {
     const s = await scenario('regular');

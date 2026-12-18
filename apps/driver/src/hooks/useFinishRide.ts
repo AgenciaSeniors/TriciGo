@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { driverService } from '@tricigo/api';
 import { isFinishAwaitingRider } from '@tricigo/utils';
 import i18next from 'i18next';
+import type { Ride } from '@tricigo/types';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { ownsTrip, tripOwner } from '@/stores/tripOwner';
 import { useDriverStore } from '@/stores/driver.store';
@@ -12,12 +13,21 @@ import { finishRideFailure, type FinishRidePhase } from './finishRidePhase';
 import { withActionTimeout, REREAD_TIMEOUT_MS } from '@/utils/rideActionOutcome';
 import { getDriverOnlineStatus, subscribeConnectivity } from '@/lib/connectivity';
 import {
-  clearPendingRideClose, closeRevision, getPendingRideCloses, loadPendingRideCloses,
+  clearPendingRideClose, closeCallOutstanding, closeRevision, getPendingRideCloses, loadPendingRideCloses,
   readPendingRideClose, runRideClose, sameClose, savePendingRideClose, subscribeRideClose,
   type PendingRideClose,
 } from '@/services/pendingRideClose';
 
 export type { FinishRidePhase } from './finishRidePhase';
+
+/**
+ * The first GPS finish ('checking', never a continuation) asked the passenger: the server row holds an
+ * unanswered or answered request in the same step it left. Only that call can have created it.
+ */
+function isLostRiderRequest(marker: PendingRideClose, row: Ride): boolean {
+  return marker.phase === 'checking' && marker.path === 'gps' && row.status === marker.fromStatus
+    && Number.isFinite(Date.parse(row.finish_requested_at ?? ''));
+}
 const CASH_AFTER_MS = 60_000;
 
 export function useFinishRide() {
@@ -156,7 +166,7 @@ export function useFinishRide() {
     let alive = true;
     const tick = async () => {
       if (!getDriverOnlineStatus()) return;
-      const current = getPendingRideCloses(driverId).find((m) => m.rideId === trip.id);
+      let current = getPendingRideCloses(driverId).find((m) => m.rideId === trip.id);
       // Restore a pre-upgrade unanswered request as a check, never a payment payload.
       if (!current && isFinishAwaitingRider(trip) && !answeredRequests.current.has(`${trip.id}|${trip.finish_requested_at}`)) {
         await savePendingRideClose({ driverId, rideId: trip.id, attemptId: `awaiting:${trip.finish_requested_at}`,
@@ -169,6 +179,13 @@ export function useFinishRide() {
       if (!alive || !row || !ownsTrip(owner) || !sameClose(current)) return;
       if (row.driver_id !== driverId || ['completed', 'canceled', 'disputed'].includes(row.status)) {
         await reconcilePendingRideCloses(driverId); return;
+      }
+      if (isLostRiderRequest(current, row) && !closeCallOutstanding(current)) {
+        // The first GPS finish committed a passenger request and its reply was lost. Record that request
+        // before any continuation. A consumed continuation ('continuing') is never recovered this way.
+        const recovered: PendingRideClose = { ...current, phase: 'awaiting_rider', requestedAt: row.finish_requested_at! };
+        if (!await savePendingRideClose(recovered, current.attemptId) || !alive || !ownsTrip(owner) || !sameClose(recovered)) return;
+        current = recovered;
       }
       if (current.phase !== 'awaiting_rider' || !current.requestedAt
           || Date.parse(row.finish_requested_at ?? '') !== Date.parse(current.requestedAt)) return;
