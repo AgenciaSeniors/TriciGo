@@ -14,7 +14,9 @@ import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-te
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import BlockedUsersScreen from '../../../app/profile/blocked-users';
-import { sideMargin } from '@tricigo/screen-test/brand-layout';
+import { headerTop, sideMargin } from '@tricigo/screen-test/brand-layout';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { SCREEN_HEADER_TOP } from '@tricigo/theme';
 
 // Records className, which react-native-web drops, so the gutter can be read.
 vi.mock('react-native', async (original) =>
@@ -84,5 +86,15 @@ describe('screen gutter (TG-104)', () => {
     while (paper && paper.style.backgroundColor !== 'rgb(255, 251, 245)') paper = paper.parentElement;
     expect(paper).not.toBeNull();
     expect(sideMargin(paper!)).toBe(0);
+  });
+});
+
+describe.each([0, 47, 59])('header height with a %i pt top inset (TG-104 R1-03)', (top) => {
+  it('puts the header line SCREEN_HEADER_TOP below the safe area', async () => {
+    setSafeAreaInsets({ top, bottom: 34 });
+    backend.onPath('/rest/v1/rpc/get_blocked_users', () => json([ANA]));
+    await renderScreen(BlockedUsersScreen);
+    await waitFor(() => getButton('Volver'));
+    expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
   });
 });
