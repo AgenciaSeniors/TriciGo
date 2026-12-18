@@ -284,6 +284,38 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
     });
     return () => sub.remove();
   }, [isDesktop]);
+  // TG-110 m2 R1: "Activar precisión" waits on a system dialog, which can outlive the sheet's
+  // remount above. The request lives here, in the part that is never remounted: a late "yes" still
+  // retries the location once, only on the shift it was asked on, and a remounted sheet does not
+  // open a second dialog while the first is up.
+  const shiftRef = useRef({ revision: 0, online: props.isOnline });
+  if (shiftRef.current.online !== props.isOnline) {
+    shiftRef.current = { revision: shiftRef.current.revision + 1, online: props.isOnline };
+  }
+  const retryLocationRef = useRef(props.onRetryLocation);
+  retryLocationRef.current = props.onRetryLocation;
+  const accuracyInFlight = useRef(false);
+  const [accuracyEnabling, setAccuracyEnabling] = useState(false);
+  const accuracy = useMemo<AccuracyRequest>(() => ({
+    async enable() {
+      if (accuracyInFlight.current) return false;
+      accuracyInFlight.current = true;
+      setAccuracyEnabling(true);
+      const asked = shiftRef.current.revision;
+      try {
+        await Location.enableNetworkProviderAsync();
+        if (shiftRef.current.revision === asked && shiftRef.current.online) retryLocationRef.current?.();
+        return true;
+      } catch {
+        // The driver can dismiss the system dialog and keep using GPS.
+        return false;
+      } finally {
+        accuracyInFlight.current = false;
+        setAccuracyEnabling(false);
+      }
+    },
+  }), []);
+
   // The online⇄offline flip opens the sheet at its lowest height; a remount keeps its index.
   const initialIndex = mount.online === props.isOnline ? Math.min(mount.index, points.length - 1) : 0;
 
@@ -305,6 +337,8 @@ export function HomeBottomSheet(props: HomeBottomSheetProps) {
   const content = (
     <SheetContent
       {...props}
+      accuracy={accuracy}
+      accuracyEnabling={accuracyEnabling}
       onNoticeShown={setShownNotice}
       t={t}
       palette={palette}
@@ -381,6 +415,11 @@ type Palette = {
   shadow: { card: string; hero: string };
 };
 
+interface AccuracyRequest {
+  /** Shows the system dialog; true when the driver accepted it. Retries the location itself. */
+  enable: () => Promise<boolean>;
+}
+
 interface SheetContentProps extends HomeBottomSheetProps {
   t: (key: string, opts?: Record<string, unknown>) => string;
   palette: Palette;
@@ -391,6 +430,9 @@ interface SheetContentProps extends HomeBottomSheetProps {
   autoNavPinned?: boolean;
   /** m2 B5: the one-row countdown, for a screen where the full banner would hide the summary. */
   autoNavCompact?: boolean;
+  /** m2 R1: the "turn on accuracy" request, held by the part of the sheet that never remounts. */
+  accuracy?: AccuracyRequest;
+  accuracyEnabling?: boolean;
   /** The day's numbers were laid out (their height). */
   onSummaryLayout?: (e: LayoutChangeEvent) => void;
   /** The state's action, without the countdown, was laid out. */
@@ -444,6 +486,8 @@ function SheetContent({
   lastRideEarning,
   onPeekLayout,
   onSummaryLayout,
+  accuracy,
+  accuracyEnabling,
   onNoticeShown,
   t,
   palette,
@@ -543,7 +587,7 @@ function SheetContent({
           palette={palette}
         >
           {Platform.OS === 'android' && (
-            <LocationAccuracyAction onRetryLocation={onRetryLocation} palette={palette} />
+            <LocationAccuracyAction accuracy={accuracy} enabling={!!accuracyEnabling} palette={palette} />
           )}
         </Banner>
       ),
@@ -1314,11 +1358,9 @@ interface BannerProps {
   palette: Palette;
 }
 
-function LocationAccuracyAction({ onRetryLocation, palette }: { onRetryLocation?: () => void; palette: Palette }) {
+function LocationAccuracyAction({ accuracy, enabling, palette }: { accuracy?: AccuracyRequest; enabling: boolean; palette: Palette }) {
   const { t } = useTranslation('driver');
   const [networkUnavailable, setNetworkUnavailable] = useState(false);
-  const [enabling, setEnabling] = useState(false);
-  const enablingRef = useRef(false);
   const mountedRef = useRef(false);
   const statusRequestRef = useRef(0);
 
@@ -1348,21 +1390,11 @@ function LocationAccuracyAction({ onRetryLocation, palette }: { onRetryLocation?
   }, [refreshProviderStatus]);
 
   async function enableAccuracy() {
-    if (enablingRef.current) return;
-    enablingRef.current = true;
-    setEnabling(true);
-    try {
-      await Location.enableNetworkProviderAsync();
-      if (mountedRef.current) {
-        void refreshProviderStatus();
-        onRetryLocation?.();
-      }
-    } catch {
-      // The driver can dismiss the system dialog and keep using GPS.
-    } finally {
-      enablingRef.current = false;
-      if (mountedRef.current) setEnabling(false);
-    }
+    // m2 R1: the request (and the retry after a "yes") belongs to the sheet's outer part; this
+    // copy may be gone, mounted again, when the dialog answers.
+    if (!accuracy || enabling) return;
+    const accepted = await accuracy.enable();
+    if (accepted && mountedRef.current) void refreshProviderStatus();
   }
 
   if (!networkUnavailable) return null;

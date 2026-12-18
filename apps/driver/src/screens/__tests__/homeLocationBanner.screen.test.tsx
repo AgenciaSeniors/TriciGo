@@ -9,7 +9,7 @@
 // ============================================================
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act } from 'react';
+import React, { act } from 'react';
 import { Animated, AppState, Platform, type AppStateStatus } from 'react-native';
 import { router } from 'expo-router';
 import * as Location from 'expo-location';
@@ -179,5 +179,72 @@ describe('driver home: rides only', () => {
     await renderScreen(Sheet, sheetProps({ isOnline: false, deliveryMode: 'rides' }));
     await press(getByText(tr('home.delivery_mode_rides_only', { ns: 'driver' })));
     expect(router.push).toHaveBeenCalledWith('/profile/cargo-settings');
+  });
+});
+
+// TG-110 m2 R1: after two seconds or more in the background the sheet is mounted again (TG-110 B5).
+// The system's "turn on accuracy" dialog keeps waiting across that: its late confirmation still
+// retries the location once, and never on another shift.
+describe('driver home: accuracy confirmed after the sheet was mounted again (m2 R1)', { timeout: 30_000 }, () => {
+  const providerStatus = vi.mocked(Location.getProviderStatusAsync);
+  const enableNetworkProvider = vi.mocked(Location.enableNetworkProviderAsync);
+  const networkOff = { locationServicesEnabled: true, backgroundModeEnabled: true, networkAvailable: false };
+  afterEach(() => {
+    providerStatus.mockReset();
+    enableNetworkProvider.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  async function pendingDialogThenRemount(onRetryLocation: () => void) {
+    const listeners = new Set<(state: AppStateStatus) => void>();
+    vi.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      listeners.add(listener);
+      return { remove: () => { listeners.delete(listener); } };
+    });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(5_000_000);
+    providerStatus.mockResolvedValue(networkOff);
+    let accept: () => void = () => {};
+    enableNetworkProvider.mockImplementationOnce(() => new Promise<void>((r) => { accept = r; }) as never);
+    let setOnline: (on: boolean) => void = () => {};
+    function Host() {
+      const [online, set] = React.useState(true);
+      setOnline = set;
+      return <HomeBottomSheet {...sheetProps({ isOnline: online, locationMissing: 'missing', onRetryLocation })} />;
+    }
+    await renderScreen(Host);
+    const before = document.querySelector('[data-testid="bottom-sheet"]')?.getAttribute('data-instance');
+    await press(getButton('Activar precisión'));
+    expect(enableNetworkProvider).toHaveBeenCalledTimes(1);
+    await act(async () => { for (const fn of [...listeners]) fn('background'); });
+    now.mockReturnValue(5_000_000 + 3_000);
+    await act(async () => { for (const fn of [...listeners]) fn('active'); });
+    expect(document.querySelector('[data-testid="bottom-sheet"]')?.getAttribute('data-instance')).not.toBe(before);
+    return { accept: () => act(async () => { accept(); await Promise.resolve(); }), setOnline: (on: boolean) => act(async () => { setOnline(on); }) };
+  }
+
+  it('the late confirmation retries the location once', async () => {
+    const onRetryLocation = vi.fn();
+    const dialog = await pendingDialogThenRemount(onRetryLocation);
+    await dialog.accept();
+    expect(onRetryLocation).toHaveBeenCalledTimes(1);
+    // The remounted sheet does not open a second dialog while the first was pending.
+    expect(enableNetworkProvider).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirmed after the shift ended: no retry', async () => {
+    const onRetryLocation = vi.fn();
+    const dialog = await pendingDialogThenRemount(onRetryLocation);
+    await dialog.setOnline(false);
+    await dialog.accept();
+    expect(onRetryLocation).not.toHaveBeenCalled();
+  });
+
+  it('confirmed on a new shift (offline, then online again): no retry for the old one', async () => {
+    const onRetryLocation = vi.fn();
+    const dialog = await pendingDialogThenRemount(onRetryLocation);
+    await dialog.setOnline(false);
+    await dialog.setOnline(true);
+    await dialog.accept();
+    expect(onRetryLocation).not.toHaveBeenCalled();
   });
 });
