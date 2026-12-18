@@ -1324,6 +1324,33 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** An earlier failure must leave the last confirmed choice in effect. A single failed write must still restore the previous state.
 - **Retest** Use the [delayed failure probe](../superpowers/plans/2026-12-18-tg13-notification-categories.md). Check stored state after reopening the screen and compare with the account in an authorized device round.
 
+### TG-228 · Retry abandons the web fallback
+
+- **Status** Fix proposed in `codex/tg-13-rider-legal-reads`. TG-13 item 12, rider 1.8.1 on master `cc2c5d23`, 2026-12-18 at 16:09 UTC. Terms and Privacy screen tests, pending Android and iOS.
+- **Severity** Medium. A temporary failure can block access to a readable document until the screen is reopened.
+- **Jira** [TG-228](https://edua56621636.atlassian.net/browse/TG-228), related to TG-13.
+- **Observed** The CMS returned no row. After the native browser failed and the rider tapped Retry, the next CMS read failed too. The screen kept showing the error without reopening the browser.
+- **Expected** Retry should offer the matching fallback again after checking the CMS. An obsolete browser callback should have no effect.
+- **Retest** Run the [document checks](../superpowers/plans/2026-12-18-tg13-rider-legal-reads.md#tg-228--retry-abandons-the-web-fallback) and trigger connection and HTTP failures separately on both routes.
+
+### TG-229 · A blank translation hides readable content
+
+- **Status** Fix proposed in `codex/tg-13-rider-legal-reads`. TG-13 item 12, rider 1.8.1 on master `cc2c5d23`, 2026-12-18 at 16:09 UTC. Terms and Privacy screen tests, pending Android and iOS.
+- **Severity** Medium. The screen can be blank even when another translation is available.
+- **Jira** [TG-229](https://edua56621636.atlassian.net/browse/TG-229), related to TG-13.
+- **Observed** A synthetic English body with spaces masked readable Spanish text. With both bodies blank, the screen showed the CMS title alone.
+- **Expected** Use readable text from the alternate language if present. Otherwise load the matching web page.
+- **Retest** Run the [document checks](../superpowers/plans/2026-12-18-tg13-rider-legal-reads.md#tg-229--a-blank-translation-hides-readable-content) and check both language combinations on a test device.
+
+### TG-230 · Returning leaves an earlier version on screen
+
+- **Status** Fix proposed in `codex/tg-13-rider-legal-reads`. TG-13 item 12, rider 1.8.1 on master `cc2c5d23`, 2026-12-18 at 16:09 UTC. Terms and Privacy screen tests, pending Android and iOS.
+- **Severity** Medium. Riders may keep reading an earlier document after an update.
+- **Jira** [TG-230](https://edua56621636.atlassian.net/browse/TG-230), related to TG-13.
+- **Observed** Opening each route and returning twice while it stayed mounted produced one CMS read in total.
+- **Expected** Refresh on return, keeping the current paragraphs visible while waiting. Only the newest result should update the screen.
+- **Retest** Run the [document checks](../superpowers/plans/2026-12-18-tg13-rider-legal-reads.md#tg-230--returning-leaves-an-earlier-version-on-screen) and repeat after backgrounding the app and check for scroll jumps.
+
 ### TG-183 · Dispute validation messages switch to Spanish
 
 - **Status** Open. TG-13 item 7, rider on master `97b084b7`, 2026-12-18. Screen harness only, pending Android and iOS.
