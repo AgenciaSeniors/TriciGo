@@ -21,7 +21,12 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children?: ReactNode }) => <a href={href}>{children}</a>,
 }));
-vi.mock('next/dynamic', () => ({ default: () => () => <div data-testid="map" /> }));
+// The map shows the driver coordinates it receives, so a test can see them.
+vi.mock('next/dynamic', () => ({
+  default: () => ({ driverLat, driverLng }: { driverLat?: number; driverLng?: number }) => (
+    <div data-testid="map" data-driver-lat={driverLat ?? ''} data-driver-lng={driverLng ?? ''} />
+  ),
+}));
 
 import SharedTrackingPage from '@/app/track/share/[token]/page';
 
@@ -32,13 +37,22 @@ const STATE = '/rest/v1/rpc/get_shared_trip_state';
 let backend: FakeSupabase;
 let live: string;
 
+const DRIVER = { lat: 23.14, lng: -82.37 };
+
+/** Answers like the RPC: the driver position comes as the scalars driver_lat and driver_lng. */
 function stateAnswer() {
   return json([{
     status: live,
-    driver_location: { latitude: 23.14, longitude: -82.37 },
+    driver_lat: DRIVER.lat,
+    driver_lng: DRIVER.lng,
     driver_heading: 90,
   }]);
 }
+
+const mapDriver = () => {
+  const map = document.querySelector('[data-testid="map"]');
+  return map ? { lat: map.getAttribute('data-driver-lat'), lng: map.getAttribute('data-driver-lng') } : null;
+};
 
 function shared(status: string) {
   live = status;
@@ -89,12 +103,15 @@ describe('/track/share/<token>: answers that arrive late', () => {
       await renderScreen(SharedTrackingPage);
       await waitFor(() => expect(screenText()).toContain('Capitolio'));
 
-      const lateAnswer = await holdNextPoll(); // asked while the ride was under way
+      await waitFor(() => expect(mapDriver()).toEqual({ lat: String(DRIVER.lat), lng: String(DRIVER.lng) }));
+
+      const lateAnswer = await holdNextPoll(); // asked while the ride was under way, with the driver's GPS
       live = end;
       await waitFor(() => expect(screenText()).toContain(web('track.trip_ended')), 8000);
 
       await lateAnswer();
       expect(screenText()).toContain(web('track.trip_ended'));
+      expect(mapDriver()).toBeNull();
       expect(screenText()).not.toContain('Capitolio');
       expect(screenText()).not.toContain('Carlos');
       expect(document.querySelector('[data-testid="map"]')).toBeNull();
@@ -122,6 +139,8 @@ describe('/track/share/<token>: answers that arrive late', () => {
     await renderScreen(SharedTrackingPage);
     await waitFor(() => expect(screenText()).toContain('Capitolio'));
     expect(document.querySelector('.track-status-badge')?.textContent).toBe(web('track.step_in_progress'));
+
+    await waitFor(() => expect(mapDriver()).toEqual({ lat: String(DRIVER.lat), lng: String(DRIVER.lng) }));
 
     live = 'arrived_at_destination';
     await waitFor(() => expect(document.querySelector('.track-status-badge')?.textContent).toBe(web('track.step_at_destination')), 6000);
