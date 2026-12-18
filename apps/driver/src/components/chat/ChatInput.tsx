@@ -6,7 +6,10 @@ import { colors, midnightEmberScreen } from '@tricigo/theme';
 
 interface QuickReply {
   id: string;
+  /** The chip's label, in the driver's language. */
   text: string;
+  /** What the reply sends, when it differs from the label (Spanish, TG-158). */
+  message?: string;
 }
 
 interface ChatInputProps {
@@ -38,10 +41,11 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
   };
 
   const handleQuickReply = (reply: QuickReply) => {
+    const body = reply.message ?? reply.text;
     if (onQuickReply) {
-      onQuickReply(reply.text);
+      onQuickReply(body);
     } else {
-      onSend(reply.text);
+      onSend(body);
     }
   };
 
@@ -59,6 +63,8 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
             <Pressable
               key={reply.id}
               onPress={() => handleQuickReply(reply)}
+              accessibilityRole="button"
+              accessibilityLabel={reply.text}
               style={[styles.quickReplyPill, isDark ? styles.quickReplyPillDark : styles.quickReplyPillLight]}
             >
               {({ pressed }) => (
