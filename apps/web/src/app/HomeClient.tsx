@@ -453,7 +453,7 @@ export default function HomeClient() {
             <span className="bento-eyebrow">Para empresas</span>
             <h2 className="section-title">Movilidad para tu empresa</h2>
             <p className="section-subtitle">
-              Mueve a tu personal o a tus clientes por toda la ciudad, con todo facturado y bajo control.
+              Mueve a tu personal o a tus clientes por la ciudad, con todo facturado y bajo control.
             </p>
           </div>
 
@@ -622,7 +622,15 @@ export default function HomeClient() {
             {HOME_FAQS.map((f, i) => (
               <details key={i} className="faq-item">
                 <summary>{f.q}</summary>
-                <p>{f.a}</p>
+                <p>
+                  {f.a}
+                  {f.link && (
+                    <>
+                      {' '}
+                      <Link href={f.link.href}>{f.link.label}</Link>
+                    </>
+                  )}
+                </p>
               </details>
             ))}
           </div>
