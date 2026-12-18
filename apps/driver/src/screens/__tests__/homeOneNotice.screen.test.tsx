@@ -134,3 +134,43 @@ describe('home: every text of a notice reads at 4.5:1', () => {
     scheme.value = 'light';
   });
 });
+
+/** The opacity an element is painted with: its own and every ancestor's, up to the notice. */
+function effectiveOpacity(el: Element, stop: Element): number {
+  let alpha = 1;
+  for (let node: Element | null = el; node && node !== stop.parentElement; node = node.parentElement) {
+    const o = parseFloat(getComputedStyle(node).opacity || '1');
+    if (Number.isFinite(o)) alpha *= o;
+  }
+  return alpha;
+}
+
+// TG-110 round 1, B9: a disabled action ("Buscando tu ubicación…", the selfie while it loads,
+// "Reenviar enlace" while it sends) was drawn at opacity 0.5: 3.3:1 in the light theme.
+describe('home: a notice action that is waiting still reads at 4.5:1', () => {
+  it.each(['light', 'dark'] as const)('%s theme', async (theme) => {
+    scheme.value = theme;
+    const paper = parseColor((theme === 'dark' ? cubanDark : cubanLight).bg.paper)!;
+    const cases: [string, HomeBottomSheetProps, string][] = [
+      ['location retrying', { ...base, isOnline: true, locationMissing: 'retrying', onRetryLocation: noop },
+        tr('home.location_retrying', D)],
+      ['selfie loading', { ...base, needsSelfieCheck: true, selfieLoading: true }, tr('verification.take_selfie', D)],
+      ['e-mail resending', { ...base, emailNotice: { email: 'chofer@example.com', linkSent: false, resending: true } },
+        tr('email_notice.resend', { ns: 'common' })],
+    ];
+    for (const [name, props, label] of cases) {
+      const view = await renderScreen(Sheet, props);
+      const notice = notices()[0] as HTMLElement;
+      const bg = over(parseColor(getComputedStyle(notice).backgroundColor)!, paper);
+      const button = [...notice.querySelectorAll('[role="button"]')].find((el) => el.textContent === label) as HTMLElement;
+      expect(button, name).toBeTruthy();
+      expect(button.getAttribute('aria-disabled'), name).toBe('true');
+      const text = [...button.querySelectorAll('div[dir="auto"]')].find((el) => el.textContent === label) ?? button;
+      const color = parseColor(getComputedStyle(text).color)!;
+      const painted = over({ ...color, a: color.a * effectiveOpacity(text, notice) }, bg);
+      expect(contrast(painted, bg), `${theme} ${name}`).toBeGreaterThanOrEqual(4.5);
+      await view.unmount();
+    }
+    scheme.value = 'light';
+  });
+});

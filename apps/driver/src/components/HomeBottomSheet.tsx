@@ -1188,14 +1188,15 @@ function Banner({
             accessibilityRole="button"
             accessibilityState={{ disabled: !!actionDisabled }}
           >
+            {/* TG-110 B9: a waiting action ("Buscando tu ubicación…") is not faded (opacity 0.5 gave
+                3.3:1): it reads in the secondary ink, without the underline that marks a link. */}
             <RNText
               style={{
                 fontSize: 12,
-                color: palette.ink.primary,
+                color: actionDisabled ? palette.ink.secondary : palette.ink.primary,
                 fontWeight: '700',
-                textDecorationLine: 'underline',
+                textDecorationLine: actionDisabled ? 'none' : 'underline',
                 marginTop: 4,
-                opacity: actionDisabled ? 0.5 : 1,
               }}
             >
               {actionLabel}
