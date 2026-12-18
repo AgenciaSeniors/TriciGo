@@ -1112,3 +1112,14 @@ No son bugs todavía. Quedan anotadas para decidir.
   - **QA Auto quedó 11 minutos sin latido** entre dos pruebas: puede que el cron lo haya sacado de línea.
   - **"Depuración inalámbrica" no aparecía** en el Pixel, así que fue por USB.
 - **Datos de prueba que quedaron:** el envío `3d80b6a7` (completado, efectivo, con una `delivery_photo_url` de prueba), el viaje dividido `845c7811` (completado, `mixed`) y `b5dddd43` (cancelado sin marca). QA Pasajero tiene una billetera `customer_cash` en 0 y un asiento de 0 por el viaje dividido. No quedó ningún viaje abierto.
+
+## Automated findings awaiting a device round
+
+### TG-170 · Driver or plate missing after an interrupted secondary read
+
+- **Status** Open. TG-13 item 15, rider 1.8.1 on master `97b084b7`, 2026-12-18 at 05:28 UTC. Local screen harness only. No device round number assigned.
+- **Severity** Medium. The trip remains usable but the passenger loses important vehicle identification.
+- **Jira** TG-170, related to TG-13.
+- **Observed** With an in-progress ride and only the first vehicle read failing, the driver name reappeared without the plate. When only the party profile read failed, the entire card was missing. Each failed read was attempted once during 11 active-ride lookups.
+- **Expected** When connectivity returns and the same driver and vehicle are still assigned, recover the missing details.
+- **Retest** Use the [local reproduction](../superpowers/plans/2026-12-18-tg13-ride-recovery-qa.md#tg-170--reproducing-partial-driver-data-loss) first. On a test device, reopen an assigned test ride under intermittent connectivity, restore connectivity, and verify the driver and plate without restarting. Add the device round ID and capture when confirmed.
