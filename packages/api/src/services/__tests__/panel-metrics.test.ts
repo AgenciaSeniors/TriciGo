@@ -162,7 +162,8 @@ describe('reports on one fully paged creation cohort', () => {
     expect((await panelMetricsService.getReports(panelMetricPeriod(7, at))).state).toBe('complete');
     rows.push(ride('5001'));
     expect(await panelMetricsService.getReports(panelMetricPeriod(7, at))).toMatchObject({ state: 'limited', total: 5001, cap: 5000 });
-  });
+    // Reads 5000 and then 5001 fake rows in pages of 500; it took 6.2 s on a loaded CI runner (5 s default).
+  }, 30_000);
   it('rejects a missing count, partial page, changing total or failed later page', async () => {
     rows = Array.from({ length: 501 }, (_, i) => ride(String(i)));
     missingCount = true;
