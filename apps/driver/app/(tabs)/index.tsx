@@ -187,6 +187,13 @@ function NativeDriverHomeScreen() {
   const offerFailure = useDriverRideStore((s) => s.offerFailure);
   const { profile, isOnline, setOnline, setShiftChangeInFlight } = useDriverStore();
   const user = useAuthStore((s) => s.user);
+  // TG-110 m2 B1: the money on the home belongs to the account the session is on now. useAuth
+  // moves the session (sessionUserId) before the new account's user and profile load; until then
+  // the stores still hold the previous account, whose balance, earnings and last ride must not
+  // show. undefined: no session known yet (the stores are the source, as before the listener).
+  const sessionUserId = useAuthStore((s) => s.sessionUserId);
+  const homeUserId = user && (sessionUserId === undefined || sessionUserId === user.id) ? user.id : undefined;
+  const homeProfileId = profile && homeUserId && profile.user_id === homeUserId ? profile.id : undefined;
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const incomingRequests = useDriverRideStore((s) => s.incomingRequests);
   const removeRequest = useDriverRideStore((s) => s.removeRequest);
@@ -236,13 +243,26 @@ function NativeDriverHomeScreen() {
     }).catch(() => {});
   }, []);
 
-  // DT-2: Today's earnings state
-  const [todayEarnings, setTodayEarnings] = useState({ amount: 0, trips: 0 });
+  // DT-2: Today's earnings state. m2 B1: each figure carries the driver it was read for, and is
+  // shown only for the profile the session owns now (a late answer of another account never is).
+  const [todayRead, setTodayEarnings] = useState<{ driverId: string; amount: number; trips: number } | null>(null);
+  const todayEarnings = useMemo(
+    () => (todayRead && todayRead.driverId === homeProfileId
+      ? { amount: todayRead.amount, trips: todayRead.trips }
+      : { amount: 0, trips: 0 }),
+    [todayRead, homeProfileId],
+  );
   // V2: Yesterday's earnings — fed into HomeBottomSheet for storytelling
   // ("Ayer ganaste $X · N viajes" + "+18% vs ayer" comparison).
-  const [yesterdayEarnings, setYesterdayEarnings] = useState<
-    { amount: number; trips: number } | null
+  const [yesterdayRead, setYesterdayEarnings] = useState<
+    { driverId: string; amount: number; trips: number } | null
   >(null);
+  const yesterdayEarnings = useMemo(
+    () => (yesterdayRead && yesterdayRead.driverId === homeProfileId
+      ? { amount: yesterdayRead.amount, trips: yesterdayRead.trips }
+      : null),
+    [yesterdayRead, homeProfileId],
+  );
 
   // DT-2: Crossfade animation for trip transitions
   const tripFadeAnim = useRef(new Animated.Value(1)).current;
@@ -438,7 +458,8 @@ function NativeDriverHomeScreen() {
   // in `packages/utils/src/__tests__/date.test.ts`, and is reusable in the
   // client app + admin.
   useEffect(() => {
-    if (!profile?.id) return;
+    const driverId = homeProfileId;
+    if (!driverId) return;
     const fetchEarnings = async () => {
       try {
         const supabase = getSupabaseClient();
@@ -453,7 +474,7 @@ function NativeDriverHomeScreen() {
         const { data, error } = await supabase
           .from('rides')
           .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
-          .eq('driver_id', profile.id)
+          .eq('driver_id', driverId)
           // A disputed trip was paid when it completed (the refund, if any,
           // comes out of platform_revenue): it stays in today's earnings.
           .in('status', [...PAID_TRIP_STATUSES])
@@ -472,13 +493,13 @@ function NativeDriverHomeScreen() {
           commissionRate,
         );
         if (__DEV__) console.log('[home/earnings] fetched', {
-          driver_id: profile.id,
+          driver_id: driverId,
           since_utc: sinceUtc.toISOString(),
           trips,
           gross,
           amount,
         });
-        setTodayEarnings({ amount, trips });
+        setTodayEarnings({ driverId, amount, trips });
       } catch (err) {
         console.warn('[home/earnings] exception', String(err));
       }
@@ -487,7 +508,7 @@ function NativeDriverHomeScreen() {
     // Refresh every 60s; cheap and keeps the badge fresh.
     const interval = setInterval(fetchEarnings, 60_000);
     return () => clearInterval(interval);
-  }, [profile?.id, activeTrip?.id]);
+  }, [homeProfileId, activeTrip?.id]);
 
   // V2 — Fetch yesterday's earnings (Havana wall-clock day) so the
   // HomeBottomSheet can show "Ayer ganaste $X · N viajes" + the
@@ -495,7 +516,8 @@ function NativeDriverHomeScreen() {
   // re-fetch when profile or app comes back to foreground so the day
   // boundary re-computes after midnight.
   useEffect(() => {
-    if (!profile?.id) return;
+    const driverId = homeProfileId;
+    if (!driverId) return;
     const fetchYesterday = async () => {
       try {
         const supabase = getSupabaseClient();
@@ -530,7 +552,7 @@ function NativeDriverHomeScreen() {
         const { data, error } = await supabase
           .from('rides')
           .select('final_fare_cup, estimated_fare_cup, tip_amount, completed_at, ride_pricing_snapshots(snapshot_type, commission_amount)')
-          .eq('driver_id', profile.id)
+          .eq('driver_id', driverId)
           .in('status', [...PAID_TRIP_STATUSES])
           .gte('completed_at', yesterdayStartUtc.toISOString())
           .lt('completed_at', todayStartUtc.toISOString());
@@ -545,7 +567,7 @@ function NativeDriverHomeScreen() {
           })),
           commissionRate,
         );
-        setYesterdayEarnings({ amount, trips });
+        setYesterdayEarnings({ driverId, amount, trips });
       } catch (err) {
         console.warn('[home/earnings/yesterday] exception', String(err));
       }
@@ -556,7 +578,7 @@ function NativeDriverHomeScreen() {
     // overnight.
     const interval = setInterval(fetchYesterday, 30 * 60_000);
     return () => clearInterval(interval);
-  }, [profile?.id]);
+  }, [homeProfileId]);
 
   // DT-2: Crossfade animation when activeTrip changes
   useEffect(() => {
@@ -624,8 +646,9 @@ function NativeDriverHomeScreen() {
   // ── The day's numbers and the sheet's height (TG-110) ──
   const lastRide = useLastRideStore((st) => st.last);
   // A closed trip took its commission out of the balance: read it again.
-  const credit = useHomeCredit(user?.id, isOnline, homeCreditRefreshKey(activeTrip, lastRide?.rideId));
-  const lastRideEarning = lastRide && lastRide.driverId === profile?.id ? lastRide.netCup : null;
+  // m2 B1: only the account the session is on (homeUserId / homeProfileId, above).
+  const credit = useHomeCredit(homeUserId, isOnline, homeCreditRefreshKey(activeTrip, lastRide?.rideId));
+  const lastRideEarning = lastRide && homeProfileId && lastRide.driverId === homeProfileId ? lastRide.netCup : null;
   const [containerH, setContainerH] = useState(0);
   const [homeSheetH, setHomeSheetH] = useState(0);
   const sheetTopInset = tripSheetTopInset(insets.top);
