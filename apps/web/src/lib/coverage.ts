@@ -17,10 +17,8 @@ export interface ProvinceFaq {
 export interface ProvinceContent {
   /** <meta name="description"> — 120-160 chars, includes the province name. */
   metaDescription: string;
-  /** Lead sentence(s) under the H1. */
+  /** The one paragraph under the H1, distinct across the 43 transport pages (TG-129). */
   intro: string;
-  /** 2-3 unique paragraphs specific to the province (avoids thin/duplicate content). */
-  bodyParagraphs: string[];
   /** Province-tailored FAQ (rendered visibly). */
   faqs: ProvinceFaq[];
 }

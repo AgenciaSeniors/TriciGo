@@ -127,7 +127,8 @@ function card(overrides: Partial<VehicleCard>): VehicleCard {
         rejection_reason: null,
       },
     ],
-    license: null,
+    // The driver's license is on file: a motor vehicle is not approved without one (00782).
+    license: { id: 'lic-1', storage_path: 'driver-docs/dp-1/drivers_license/c.jpg', mime_type: 'image/jpeg', uploaded_at: '2026-06-01T10:00:00Z', is_verified: true },
     same_plate: [],
     ...overrides,
   };
