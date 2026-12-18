@@ -34,7 +34,10 @@ const GUIDE = `Pedir un viaje con TriciGo es fácil.
 
 ¿Dudas? Escríbenos a soporte@tricigo.com.`;
 
-async function render(body: string): Promise<string> {
+async function render(
+  body: string,
+  related: { id: string; slug: string; title_es: string }[] = [],
+): Promise<string> {
   blog.view.mockResolvedValue({
     post: {
       id: 'p1',
@@ -46,7 +49,7 @@ async function render(body: string): Promise<string> {
       published_at: '2026-11-01T15:00:00Z',
       updated_at: null,
     },
-    related: [],
+    related,
   });
   return renderToString(await BlogPostPage());
 }
@@ -54,6 +57,36 @@ async function render(body: string): Promise<string> {
 beforeEach(() => blog.view.mockReset());
 
 describe('blog post body', () => {
+  // jsdom checks the layout rules. Chromium measurements are in docs/qa/tg17/article.
+  it.each([
+    ['plain text', GUIDE],
+    ['HTML', '<p>Una dirección larga en el artículo.</p>'],
+  ])('lets %s wrap and leaves room for booking and sharing', async (_, body) => {
+    const root = document.createElement('div');
+    root.innerHTML = await render(body);
+    const main = root.querySelector('main')!;
+    expect(main.style.overflowWrap).toBe('anywhere');
+    expect(main.style.paddingInline).toBe('min(1.5rem, 5vw)');
+    const panel = main.querySelector('section')!;
+    expect(panel.getAttribute('style')).toContain('padding-inline:min(1.5rem, 5vw)');
+    expect(panel.querySelector('a')!.getAttribute('href')).toBe('/book');
+    expect(panel.querySelector('button')!.textContent).toBe('Compartir');
+  });
+
+  it('sizes related cards with the text while keeping every destination', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = await render(GUIDE, [
+      { id: 'a', slug: 'equipaje', title_es: 'Recomendaciones para tu viaje' },
+      { id: 'b', slug: 'aeropuerto', title_es: 'Transporte al aeropuerto' },
+    ]);
+    const grid = root.querySelector('section h2 + div')!;
+    expect(Array.from(grid.querySelectorAll('a'), link => link.getAttribute('href'))).toEqual([
+      '/blog/equipaje',
+      '/blog/aeropuerto',
+    ]);
+    expect(grid.getAttribute('style')).toContain('minmax(min(100%, 13.75rem), 1fr)');
+  });
+
   it('shows the four steps of the guide as an ordered list', async () => {
     const html = await render(GUIDE);
     const list = html.match(/<ol[^>]*>([\s\S]*?)<\/ol>/)?.[1] ?? '';
