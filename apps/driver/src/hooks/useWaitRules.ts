@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import NetInfo from '@react-native-community/netinfo';
 import { getSupabaseClient, walletService } from '@tricigo/api';
+import { orderPricingRules } from '@tricigo/utils';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { freeMinutesFrom, maxBillableFrom, type WaitRateBand, type WaitRules } from '@/utils/waitReading';
 
@@ -22,6 +23,8 @@ interface ServiceRow {
 }
 
 interface BandRow {
+  id: string;
+  derived_from?: string | null;  // 00780; missing before it
   per_wait_minute_rate_cup: unknown;
   time_window_start: string | null;
   time_window_end: string | null;
@@ -42,6 +45,26 @@ function complete(rules: WaitRules): boolean {
     && rules.bands !== undefined;
 }
 
+/**
+ * The service's active bands with a wait rate. derived_from comes with 00780 (TG-4): before it the
+ * column does not exist (42703), and the bands are read without it, in the order of their ids, as the
+ * server ordered them then (Codex review of #1551, TG4-B10).
+ */
+async function readBands(serviceType: string) {
+  const supabase = getSupabaseClient();
+  const read = (columns: string) => supabase
+    .from('pricing_rules')
+    .select(columns)
+    .eq('service_type', serviceType)
+    .eq('is_active', true)
+    .not('per_wait_minute_rate_cup', 'is', null);
+  const withDerived = await read('id, derived_from, per_wait_minute_rate_cup, time_window_start, time_window_end, day_of_week');
+  if (withDerived.error && (withDerived.error.code === '42703' || /derived_from/.test(withDerived.error.message ?? ''))) {
+    return read('id, per_wait_minute_rate_cup, time_window_start, time_window_end, day_of_week');
+  }
+  return withDerived;
+}
+
 /** The rules each read that worked gives; a failed read leaves its rules out. */
 async function readRules(serviceType: string): Promise<WaitRules> {
   const supabase = getSupabaseClient();
@@ -51,12 +74,7 @@ async function readRules(serviceType: string): Promise<WaitRules> {
       .select('free_wait_minutes, per_wait_minute_rate_cup')
       .eq('slug', serviceType)
       .maybeSingle(),
-    supabase
-      .from('pricing_rules')
-      .select('per_wait_minute_rate_cup, time_window_start, time_window_end, day_of_week')
-      .eq('service_type', serviceType)
-      .eq('is_active', true)
-      .not('per_wait_minute_rate_cup', 'is', null),
+    readBands(serviceType),
     walletService.getConfigValue('max_billable_wait_minutes'),
   ]);
   const read: WaitRules = {};
@@ -67,7 +85,8 @@ async function readRules(serviceType: string): Promise<WaitRules> {
     read.serviceRate = rateOf(row?.per_wait_minute_rate_cup);
   }
   if (bands.status === 'fulfilled' && !bands.value.error && Array.isArray(bands.value.data)) {
-    read.bands = (bands.value.data as BandRow[]).flatMap((b): WaitRateBand[] => {
+    // The order _wait_charge_for tries them in (00780): days first, then windows, ties by band.
+    read.bands = orderPricingRules(bands.value.data as unknown as BandRow[]).flatMap((b): WaitRateBand[] => {
       const rate = rateOf(b.per_wait_minute_rate_cup);
       return rate === null ? [] : [{ rate, start: b.time_window_start, end: b.time_window_end, days: b.day_of_week }];
     });

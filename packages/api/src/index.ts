@@ -180,7 +180,7 @@ export {
 } from './services/marketing-stats.service';
 export { paymentService, isCardRegionRefusal } from './services/payment.service';
 export type { CardRegionRefusal, RechargeCheck, RechargeResult } from './services/payment.service';
-export { corporateService } from './services/corporate.service';
+export { corporateService, CORPORATE_REQUEST_SESSION_CHANGED } from './services/corporate.service';
 export { fleetService } from './services/fleet.service';
 export { motoDeportivaService } from './services/moto-deportiva.service';
 export type { MotoDeportivaPilot, MotoDeportivaOverview, MotoDeportivaMetrics, MotoDeportivaSubscriber } from './services/moto-deportiva.service';

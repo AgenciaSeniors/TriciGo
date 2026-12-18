@@ -925,7 +925,9 @@
     "all_caught_up_desc": "No tienes notificaciones sin leer.",
     "all_caught_up_title": "Todo al día",
     "mark_all_read_toast": "Todas marcadas como leídas",
-    "show_all": "Ver todas"
+    "show_all": "Ver todas",
+    "load_error_title": "No pudimos cargar tus notificaciones",
+    "load_error_desc": "Revisa tu conexión e inténtalo de nuevo."
   },
 
   "locations": {
@@ -941,6 +943,7 @@
     "mensajeria": "Paquetes"
   },
   "service_type": {
+    "bicicleta_envio": "Bicicleta",
     "moto_deportiva": "Moto Deportiva",
     "triciclo_basico": "Triciclo",
     "triciclo_premium": "Triciclo Premium",
@@ -1196,12 +1199,15 @@
     "form_requires_invoice": "Requiero factura mensual",
     "form_comments_section": "Comentarios",
     "form_comments_placeholder": "Cualquier detalle adicional…",
+    "form_comment_too_long": "El comentario puede tener hasta {{max}} caracteres.",
+    "form_session_changed": "Tu sesión cambió mientras llenabas la solicitud. No enviamos nada. Vuelve a abrir esta pantalla para empezar de nuevo con tu cuenta actual.",
     "form_submitting": "Enviando…",
     "form_submit": "Enviar solicitud"
   },
 
   "lost_found": {
     "title": "Objetos perdidos",
+    "read_failed": "No pudimos comprobar si ya reportaste un objeto perdido en este viaje.",
     "report_item": "Reportar objeto perdido",
     "description_label": "Descripción del objeto",
     "description_placeholder": "Describe el objeto que perdiste...",

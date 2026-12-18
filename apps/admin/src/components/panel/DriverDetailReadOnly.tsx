@@ -90,7 +90,8 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
             <Field label={t('panel_view.driver_acceptance', { defaultValue: 'Tasa de aceptación' })}>{pct(p.acceptance_rate)}</Field>
             <Field label={t('panel_view.driver_area', { defaultValue: 'Municipio' })}>{[p.municipality && municipalityLabel(t, p.municipality), p.province && provinceLabel(t, p.province)].filter(Boolean).join(', ') || '—'}</Field>
             <Field label={t('panel_view.driver_vehicle', { defaultValue: 'Vehículo' })}>{vehicle || '—'}</Field>
-            <Field label={t('panel_view.driver_plate', { defaultValue: 'Chapa' })}>{p.plate_number ?? '—'}</Field>
+            <Field label={t('panel_view.driver_plate', { defaultValue: 'Chapa' })}>{p.plate_number || '—'}</Field>
+            {p.cargo_only && <Field label={t('drivers.filter_work_aria')}>{t('drivers.cargo_only')}</Field>}
             {p.suspended_at && (
               <Field label={t('panel_view.driver_suspended', { defaultValue: 'Suspendido' })}>
                 {formatAdminDate(p.suspended_at)}{p.suspended_reason ? ` · ${p.suspended_reason}` : ''}
@@ -113,7 +114,7 @@ export function DriverDetailReadOnly({ driverId }: { driverId: string }) {
           title={t('panel_view.driver_documents', { defaultValue: 'Documentos' })}
           description={t('panel_view.driver_documents_hint', { defaultValue: 'Qué subió y si está aprobado. Los archivos solo los abre un administrador.' })}
         >
-          <RecordDocumentSummary documents={documents} unavailable={data.documentsUnavailable || data.documentsIncomplete} retry={load} />
+          <RecordDocumentSummary documents={documents} vehicleType={p.vehicle_type} unavailable={data.documentsUnavailable || data.documentsIncomplete} retry={load} />
           {data.documentsUnavailable ? <RecordSectionState retry={load} /> : documents.length === 0 ? (
             <p className="text-[13px] text-ink-muted">{t('panel_view.driver_no_documents', { defaultValue: 'No subió documentos.' })}</p>
           ) : (

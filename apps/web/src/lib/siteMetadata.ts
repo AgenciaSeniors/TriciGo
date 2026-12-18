@@ -113,7 +113,7 @@ export const siteMetadata: Metadata = {
     ...SITE_OPEN_GRAPH,
     title: 'TriciGo: pide tu viaje',
     description:
-      'Solicita un viaje con TriciGo. Triciclos, motos y autos al mejor precio.',
+      'Solicita un viaje con TriciGo. Triciclos, motos y autos con el estimado antes de confirmar.',
     // og:image is provided by the file-based app/opengraph-image.tsx (dynamic,
     // uses the real wordmark logo). No explicit `images` here so it isn't
     // overridden by the old static /og-image.png.
@@ -122,7 +122,7 @@ export const siteMetadata: Metadata = {
     card: 'summary_large_image',
     title: 'TriciGo: pide tu viaje',
     description:
-      'Solicita un viaje con TriciGo. Rápido, seguro y al mejor precio.',
+      'Solicita un viaje con TriciGo y ve el estimado antes de confirmar.',
     // twitter:image also comes from app/opengraph-image.tsx (Next reuses it for Twitter).
   },
   metadataBase: new URL('https://tricigo.com'),
