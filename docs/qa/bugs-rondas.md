@@ -954,6 +954,104 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Para decidir:** si los ajustes por tipo de cambio también se muestran, o se siguen ocultando a propósito. Cambiar la política toca un área de revisión (acceso a datos de dinero) y necesita la revisión cruzada.
 - **Volver a probar:** mandarle un regalo a una cuenta de prueba y mirar su historial; como SQL actuando como el destinatario, `SELECT description FROM ledger_transactions ORDER BY created_at DESC LIMIT 3`.
 
+## Before round A · Driver approval · TG-12, case 1 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-182 | Driver | Waiting for approval | An older profile response requests registration after the approved driver has entered the tabs | abierto |
+
+- **Gravedad:** media. **Jira:** [TG-182](https://edua56621636.atlassian.net/browse/TG-182).
+- **Expected:** once the waiting screen unmounts, no delayed response from it should request navigation. An older response must not override the approved route.
+- **Repeated at 08:08 UTC** on `e65be1e1`. The router spy recorded `/(tabs)` then `/onboarding/personal-info`. In a second case, a late approval requested the tabs after unmount. The final screen on a phone is unknown.
+- **Automated reproduction only** (jsdom, driver 1.8.1, base `97b084b7`). The next poll picks up approval within 15 seconds on the simulated connection. Focus and foreground do not trigger an immediate read. With a delayed unsent response, the router recorded a return to personal details after entering the tabs.
+- **Repeat locally** using the [baseline and four failing cases](../superpowers/plans/2026-12-18-tg-12-approval-refresh.md#reproduction-before-implementation). The waiting screen is unchanged. The fix needs a separate review.
+- **Still to check on a device** with a QA applicant. Background the app on the waiting screen, approve the test application, return before the next poll and record the route and delay. Repeat with slow data and record any return to registration.
+
+## Before round A · Driver offer expiry · TG-12, item 5 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-185 | Driver | Incoming offer | The card still shows a second remaining after expiry and master starts an acceptance on tap | abierto |
+
+- **Gravedad:** media. **Jira:** [TG-185](https://edua56621636.atlassian.net/browse/TG-185).
+- **Expected:** withdraw the offer at the server deadline without sending a refusal. Stop advertising time to accept and block new acceptances.
+- **Automated reproduction only** (08:50 UTC, driver 1.8.1, jsdom). With 1250 ms left at mount, tap at 1500 ms. Both master `97b084b7` and [PR 1539](https://github.com/AgenciaSeniors/TriciGo/pull/1539) at `5ad721a3` showed “Vence en 1s”. Only master called the acceptance handler. No server verdict was requested.
+- **Repeat locally** with the [two probes and nine controls](../superpowers/plans/2026-12-18-tg12-offer-expiry.md#tg-185-reproduction). Coordinate the action check with TG-113.
+- **Device check pending.** Record a QA offer that expires between two countdown updates and compare the last displayed second and tap response with the server deadline.
+
+## Before round A · Driver deliveries · TG-12, item 7 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-172 | Driver | Reopen a delivery | The photo or code is requested before saved progress loads and remains visible on read failure | abierto |
+
+- **Gravedad:** media. **Jira:** [TG-172](https://edua56621636.atlassian.net/browse/TG-172).
+- **Observed** on driver 1.8.1 source, base `97b084b7`, 06:27–06:30 UTC. A fresh jsdom mount with a delayed read showed a saved pickup step or a validated code prompt. A successful read corrected the step. A 503 left the wrong prompt and no visible retry.
+- **Expected:** wait for saved progress or offer a retry after a failed read. Never skip a required step.
+- **Retest:** use the [two synthetic network probes](../superpowers/plans/2026-12-18-tg12-delivery-recovery.md#tg-172-reproduction), then repeat on a QA phone after a cold start at each step. Device video and camera testing are pending.
+
+## Before round A · Driver cancellation · TG-12, item 8 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-180 | Driver | Wait at pickup | The no-show action stays hidden when the timer reaches five minutes without a trip update | abierto |
+
+- **Gravedad:** media. **Jira:** [TG-180](https://edua56621636.atlassian.net/browse/TG-180).
+- **Observed** on driver 1.8.1 source, base `97b084b7`, 07:49 UTC. In jsdom the timer advanced from 04:59 to 05:30. Six simulated reads at the same ride version left the action hidden. A newer version immediately revealed it.
+- **Expected:** show the action at five minutes of waiting by the server clock. The server still decides whether the no-show is verified.
+- **Retest:** [two synthetic clock probes](../superpowers/plans/2026-12-18-tg12-driver-cancellation.md#tg-180-reproduction). Record a stationary pickup on Android and iOS. GPS and parent updates can change the delay. Device checks are pending.
+
+## Before round A · Guest pickup labels · TG-12 and TG-15 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-189 | Driver and admin | Guest ride contacts and ride details | The requester label shows “pidi?” instead of “pidió” | en arreglo ([#1557](https://github.com/AgenciaSeniors/TriciGo/pull/1557)) |
+
+- **Gravedad:** menor. **Jira:** [TG-189](https://edua56621636.atlassian.net/browse/TG-189).
+- **Expected:** “Llamar a quien viaja” and “Llamar a quien pidió el viaje” are distinct on the driver screen. The panel labels the requester “Quien pidió el viaje”.
+- **Local reproduction** at 09:36 and 09:37 UTC (driver 1.8.1 and admin, jsdom, base `97b084b7`). The independent Spanish assertions failed in both screens. With the accent restored, the driver case and both guest detail cases passed. [Steps and limits](../superpowers/plans/2026-12-18-tg12-guest-call-label.md).
+- **Still to verify** after integration. Open a QA ride for another person in Spanish, compare the two call labels on a phone and the requester heading in the panel, and record both screens without contact details. No call is needed.
+
+## Before round A · Driver notification settings · TG-12, item 13 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-188 | Driver | Settings, promotions and offers | A late failed save reverses a newer confirmed choice on screen and in local storage | abierto |
+
+- **Gravedad:** media. **Jira:** [TG-188](https://edua56621636.atlassian.net/browse/TG-188).
+- **Expected:** preserve the last successful choice. A single failed change should still restore the previous value.
+- **Automated reproduction only** (09:24 UTC, driver 1.8.1, base `97b084b7`). With notifications allowed, toggle off, on and off. Hold the first response until the other two succeed, then return 503. The switch and the device preference turn on. Reversing the starting state also reproduces the error.
+- **Repeat locally** with the [six controls and two separate probes](../superpowers/plans/2026-12-18-tg12-notification-order.md#tg-188-reproduction). The rider implementation has its own issue, TG-181.
+- **Still to verify** on Android and iOS with a QA account. Record the switch before and after the delayed error, then reopen settings and check what persisted. No push notification was sent or observed.
+
+## Before round A · Driver referrals · TG-12, item 13 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-195 | Driver | Profile → Referrals | A zero base advertises 500 and the driver welcome override is ignored | abierto |
+| TG-196 | Driver | Profile → Referrals | Returning after a failed request leaves Share disabled and the code missing | abierto |
+
+- **[TG-195](https://edua56621636.atlassian.net/browse/TG-195), gravedad media.** Set the base to zero with driver rewards of 0 and 950. Both cases promise 500 for a passenger. Then use a base reward of 720 with a driver welcome amount of 325. A general welcome amount of 0 hides the note and 125 displays 125. Expect no invented 500 and a welcome note for 325. These are display observations only.
+- **[TG-196](https://edua56621636.atlassian.net/browse/TG-196), gravedad media.** Return 503 on the code request, restore a valid response and refocus. The mounted screen makes no new request. A fresh mount shows the code. Expect recovery on return.
+- **Evidence** from driver 1.8.1 source at 97b084b7, 10:18 UTC, with [five extra probes](../superpowers/plans/2026-12-18-tg12-driver-referrals.md#reproduction-for-tg-195-and-tg-196) in jsdom. No invitations, payments or live accounts. Android and iOS captures are pending. For the passenger app see TG-191 and TG-192.
+
+## Before round A · Driver documents · TG-12, item 13 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-173 | Driver | Profile → Documents | One registration hides another vehicle's rejection and the correction omits the vehicle ID | abierto |
+
+- **Gravedad:** media. **Jira:** [TG-173](https://edua56621636.atlassian.net/browse/TG-173).
+- **Observed** on driver 1.8.1 source, base `97b084b7`, 06:38 UTC. With two synthetic registrations, only the newest appeared. Replacing the rejected file called the upload spy without a vehicle ID. No file was uploaded.
+- **Expected:** keep the rejection visible and associate the correction with its vehicle.
+- **Retest:** [two-vehicle probes](../superpowers/plans/2026-12-18-tg12-vehicle-documents.md#tg-173-reproduction). Device recording and verification of the saved association are pending.
+
+## Before round A · Driver home · TG-12, case 5 (2026-12-18)
+
+- **Automated reproduction only** (jsdom, driver 1.8.1, base `97b084b7`). The home screen showed “Llevas 6.0h manejando” and “0 viajes” together. The work session starts when the driver goes online, including time waiting for offers. It does not measure driving.
+- **Repeat locally** with `pnpm --filter @tricigo/driver test homeOfflineSheet`. The fake backend returns an online shift with no trips. At 5 h 59 min there is no reminder. At 6 h and 10 h the reminders show full hours online in Spanish, English and Portuguese. Starting a break hides the warning.
+- **Still to check on a device** with a QA driver waiting for offers. Capture the home sheet at both thresholds and after pressing “Tomar descanso”. Record the build, device and timestamps in TG-12.
+
 ## Notas de la ronda 3 (2026-11-20)
 
 No son bugs todavía. Quedan anotadas para decidir.
