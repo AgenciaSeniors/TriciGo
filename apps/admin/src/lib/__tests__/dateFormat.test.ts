@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   formatAdminDate,
@@ -8,6 +8,7 @@ import {
   formatAdminLongDay,
   formatAdminTime,
 } from '../formatDate';
+import { findRawDates } from './dateGuard';
 
 // TG-155: the panel shows every date and time one way, in Cuba's clock. The
 // formatters live in lib/formatDate.ts; nothing else formats a date itself.
@@ -22,27 +23,33 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/** Date output written outside the formatter. Number.toLocaleString stays allowed. */
-const RAW_DATE = [
-  /\.toLocaleDateString\(/,
-  /\.toLocaleTimeString\(/,
-  /Intl\.DateTimeFormat\(/,
-  /\.toLocaleString\([^)]*(timeZone|dateStyle|timeStyle|month|hour)/,
-  /new Date\([^)]*\)\.toLocaleString\(/,
-];
+const PROJECT = join(SRC, '..');
+const FIXTURES = join(__dirname, 'fixtures');
+const RAW_FIXTURE = join(FIXTURES, 'rawDates.ts');
+const NUMBER_FIXTURE = join(FIXTURES, 'allowedNumbers.ts');
+const guard = (files: string[]) =>
+  findRawDates({ projectDir: PROJECT, files, extraFiles: [RAW_FIXTURE, NUMBER_FIXTURE], relativeTo: SRC });
 
 describe('panel dates', () => {
   it('no file outside lib/formatDate.ts formats a date itself', () => {
-    const offenders: string[] = [];
-    for (const file of sourceFiles(SRC)) {
-      const rel = relative(SRC, file);
-      if (rel === FORMATTER) continue;
-      readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
-        if (RAW_DATE.some((re) => re.test(line))) offenders.push(`${rel.split(sep).join('/')}:${i + 1}`);
-      });
-    }
-    expect(offenders).toEqual([]);
-  });
+    const files = sourceFiles(SRC).filter((f) => !f.endsWith(FORMATTER));
+    expect(guard(files)).toEqual([]);
+  }, 60_000);
+
+  it('the guard catches a Date formatted by variable, inline, over several lines and through ?.', () => {
+    expect(guard([RAW_FIXTURE])).toEqual([
+      'lib/__tests__/fixtures/rawDates.ts:4',
+      'lib/__tests__/fixtures/rawDates.ts:5',
+      'lib/__tests__/fixtures/rawDates.ts:6',
+      'lib/__tests__/fixtures/rawDates.ts:11',
+      'lib/__tests__/fixtures/rawDates.ts:12',
+      'lib/__tests__/fixtures/rawDates.ts:13',
+    ]);
+  }, 60_000);
+
+  it('the guard leaves number formatting alone', () => {
+    expect(guard([NUMBER_FIXTURE])).toEqual([]);
+  }, 60_000);
 
   it('shows times in Cuba, whatever the browser zone', () => {
     // 2026-01-15 18:30 UTC is 13:30 in Havana (UTC−5 in January).
