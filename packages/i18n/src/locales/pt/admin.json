@@ -4274,6 +4274,10 @@
     "whatsapp_invite_sent_one": "Convite enviado para {{count}} motorista.",
     "whatsapp_invite_sent_many": "Convite enviado para {{count}} motoristas.",
     "whatsapp_invite_sent_other": "Convite enviado para {{count}} motoristas.",
-    "fleet_drivers": "Motoristas da frota"
+    "fleet_drivers": "Motoristas da frota",
+    "eyebrow_ride": "Operação · viagem",
+    "eyebrow_user": "Pessoas · conta",
+    "eyebrow_business": "Crescimento · empresa",
+    "eyebrow_pois": "Mapa · lugares"
   }
 }

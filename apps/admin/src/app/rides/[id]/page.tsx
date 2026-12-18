@@ -26,6 +26,7 @@ import { notifySupportRidesChanged } from '@/lib/supportRides';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { RideDetailReadOnly } from '@/components/panel/RideDetailReadOnly';
 import { rideTypeLabel } from '@/lib/rideType';
+import { PageTitle } from '@/components/panel/PageTitle';
 
 // States from which an admin may cancel a ride (matches valid_transitions
 // rows granting admin/super_admin → canceled, incl. in_progress from mig 00485).
@@ -39,15 +40,15 @@ const CANCELABLE_STATUSES = [
    a raw `arrived_at_destination` showing up in the UI. Keyed by RideStatus,
    the next state added to the union fails the build instead. */
 const STATUS_BADGE: Record<RideStatus, string> = {
-  searching: 'bg-yellow-100 text-yellow-700',
-  accepted: 'bg-blue-100 text-blue-700',
-  driver_en_route: 'bg-blue-100 text-blue-700',
-  arrived_at_pickup: 'bg-blue-100 text-blue-700',
-  in_progress: 'bg-blue-100 text-blue-700',
-  arrived_at_destination: 'bg-blue-100 text-blue-700',
-  completed: 'bg-green-100 text-green-700',
-  canceled: 'bg-red-100 text-red-700',
-  disputed: 'bg-orange-100 text-orange-700',
+  searching: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
+  accepted: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  driver_en_route: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  arrived_at_pickup: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  in_progress: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  arrived_at_destination: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  completed: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  canceled: 'bg-red-500/10 text-red-700 dark:text-red-400',
+  disputed: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
 };
 
 const STATUS_LABEL_KEY: Record<RideStatus, string> = {
@@ -233,10 +234,10 @@ function AdminRideDetailPage() {
     <div className="max-w-4xl">
       <AdminBreadcrumb items={[{ label: 'Viajes', href: '/rides' }, { label: 'Detalle del viaje' }]} />
 
-      <div className="flex items-center justify-between mb-8">
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">{t('rides.ride_detail')} #{ride.id.slice(0, 8)}</h1>
-          <span className={`inline-block mt-2 px-3 py-1 rounded-full text-sm font-medium ${STATUS_BADGE[ride.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
+          <PageTitle eyebrow={t('panel_texts.eyebrow_ride')}>{t('rides.ride_detail')} #{ride.id.slice(0, 8)}</PageTitle>
+          <span className={`mt-2 inline-block rounded-full px-3 py-1 text-sm font-medium ${STATUS_BADGE[ride.status] ?? 'bg-surface-sunken text-ink-muted'}`}>
             {STATUS_LABEL_KEY[ride.status] ? t(STATUS_LABEL_KEY[ride.status]!) : otherLabel(t)}
           </span>
         </div>
@@ -279,7 +280,7 @@ function AdminRideDetailPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
         {/* Route */}
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+        <div className="admin-card p-6">
           <h2 className="text-lg font-bold mb-4">{t('rides.route_section')}</h2>
           <dl className="space-y-3">
             <div>
@@ -365,7 +366,7 @@ function AdminRideDetailPage() {
         </div>
 
         {/* People */}
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6">
+        <div className="admin-card p-6">
           <h2 className="text-lg font-bold mb-4">{t('rides.people_section')}</h2>
           <dl className="space-y-3">
             {guestRideId && <div>
@@ -400,7 +401,7 @@ function AdminRideDetailPage() {
 
       {/* Shipment (cargo) */}
       {isCargo && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
+        <div className="admin-card p-6 mb-8">
           <h2 className="text-lg font-bold mb-4">{t('rides.cargo_section', { defaultValue: 'Envío' })}</h2>
 
           {/* Blockers first: this is what the admin opened the page for. Icon +
@@ -527,7 +528,7 @@ function AdminRideDetailPage() {
            faster to scan, unambiguous about who said what, and survives being
            copied into a support ticket — none of which alternating bubbles
            give you. */}
-      <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
+      <div className="admin-card p-6 mb-8">
         <h2 className="text-lg font-bold mb-4">
           {t('rides.chat_section', { defaultValue: 'Conversación' })}
         </h2>
@@ -589,7 +590,7 @@ function AdminRideDetailPage() {
       {detail.pricingUnavailable && ride.status !== 'canceled' && <section className="mb-5"><h2>{t('panel_view.ride_pricing')}</h2><RecordSectionState retry={() => void refetch()} /></section>}
       {/* Pricing snapshot. A canceled ride has none to show (TG-123). */}
       {pricing && ride.status !== 'canceled' && (
-        <div className="bg-surface-elevated rounded-xl shadow-sm border border-line p-6 mb-8">
+        <div className="admin-card p-6 mb-8">
           <h2 className="text-lg font-bold mb-4">{t('rides.fare_breakdown')}</h2>
           {/* A2 (2026-06-04): split de dinero (reconcilia) en vez de las tasas
               base/per_km/per_min — el snapshot las guarda como DEFAULT del

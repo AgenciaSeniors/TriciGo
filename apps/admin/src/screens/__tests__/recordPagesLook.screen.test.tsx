@@ -1,0 +1,31 @@
+// TG-155: the record pages and /pois wear the redesign: the panel's page
+// title (eyebrow + display title) and admin-card sections, not the old
+// text-3xl heading and shadow-sm cards.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { renderScreen } from '@tricigo/screen-test/dom';
+import { PageTitle } from '@/components/panel/PageTitle';
+
+const APP = join(__dirname, '..', '..', 'app');
+const PAGES = ['rides/[id]/page.tsx'];
+
+describe('record pages', () => {
+  it.each(PAGES)('%s uses the panel page title and cards', (page) => {
+    const src = readFileSync(join(APP, page), 'utf8');
+    expect(src).toContain('<PageTitle');
+    expect(src).not.toMatch(/<h1 className="text-(2xl|3xl) font-bold/);
+    expect(src).not.toContain('bg-surface-elevated rounded-xl shadow-sm border border-line');
+    expect(src).not.toMatch(/(bg|text|border)-(neutral|gray)-\d/);
+  });
+});
+
+describe('PageTitle', () => {
+  it('draws the eyebrow over a display h1', async () => {
+    await renderScreen(() => <PageTitle eyebrow="Operación · viajes">Viaje #1234abcd</PageTitle>);
+    expect(document.body.textContent).toContain('Operación · viajes');
+    const h1 = document.querySelector('h1')!;
+    expect(h1.textContent).toBe('Viaje #1234abcd');
+    expect(h1.className).toContain('font-display');
+  });
+});

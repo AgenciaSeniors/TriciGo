@@ -4274,6 +4274,10 @@
     "whatsapp_invite_sent_one": "Invitation sent to {{count}} driver.",
     "whatsapp_invite_sent_many": "Invitation sent to {{count}} drivers.",
     "whatsapp_invite_sent_other": "Invitation sent to {{count}} drivers.",
-    "fleet_drivers": "Fleet drivers"
+    "fleet_drivers": "Fleet drivers",
+    "eyebrow_ride": "Operations · ride",
+    "eyebrow_user": "People · account",
+    "eyebrow_business": "Growth · business",
+    "eyebrow_pois": "Map · places"
   }
 }
