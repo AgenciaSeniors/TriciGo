@@ -139,4 +139,61 @@ describe('driver contract metadata', () => {
     expect(screenText()).toContain('QA-BETA');
     expect(queryAllButtons(label('download_es'))).toHaveLength(0);
   });
+  it.each(roles)('%s distinguishes a refused read from an absent contract', async role => {
+    panel.role = role;
+    backend.onPath(contracts, () => json({ code: '42501', message: 'Synthetic read failure' }, { status: 403 }));
+    await renderScreen(Page);
+    expect(reads()).toEqual(['eq.profile-a']);
+    expect(screenText()).toContain('Muestra Alfa');
+    expect(screenText()).not.toContain(label('missing'));
+    expect(queryAllButtons(label('generate'))).toHaveLength(0);
+    expect(screenText()).toContain(label('unavailable'));
+    expect(getButton(label('retry'))).toBeDefined();
+  });
+
+  it('shows the contract after a retry succeeds', async () => {
+    let calls = 0;
+    backend.onPath(contracts, req => (++calls === 1
+      ? json({ code: '42501', message: 'Synthetic read failure' }, { status: 403 })
+      : restRowsResponse(req, [sample])));
+    await renderScreen(Page);
+    expect(screenText()).toContain(label('unavailable'));
+    await press(getButton(label('retry')));
+    await flush();
+    expect(reads()).toEqual(['eq.profile-a', 'eq.profile-a']);
+    expect(screenText()).toContain(sample.contract_no);
+    expect(screenText()).not.toContain(label('unavailable'));
+    expect(queryAllButtons(label('retry'))).toHaveLength(0);
+    expect(queryAllButtons(label('generate'))).toHaveLength(0);
+  });
+
+  it('keeps a late retry for the previous profile off the next profile', async () => {
+    const retry = deferred();
+    let alphaCalls = 0;
+    backend.onPath(contracts, req => {
+      if (params(req).get('driver_id') === 'eq.profile-b') return json([]);
+      return ++alphaCalls === 1
+        ? json({ code: '42501', message: 'Synthetic read failure' }, { status: 403 })
+        : retry.promise;
+    });
+    function SwitchProfile() {
+      const [id, setId] = useState('profile-a');
+      panel.id = id;
+      return <><button onClick={() => setId('profile-b')}>Beta</button><Page /></>;
+    }
+    await renderScreen(SwitchProfile);
+    await press(getButton(label('retry')));
+    expect(screenText()).not.toContain(label('unavailable'));
+    expect(queryAllButtons(label('generate'))).toHaveLength(0);
+    await press(getButton('Beta'));
+    await flush();
+    expect(screenText()).toContain('Muestra Beta');
+    expect(screenText()).toContain(label('missing'));
+    retry.release(json([sample]));
+    await flush();
+    expect(reads()).toEqual(['eq.profile-a', 'eq.profile-a', 'eq.profile-b']);
+    expect(screenText()).not.toContain(sample.contract_no);
+    expect(screenText()).toContain(label('missing'));
+    expect(getButton(label('generate'))).toBeDefined();
+  });
 });
