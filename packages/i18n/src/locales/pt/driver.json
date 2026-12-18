@@ -581,6 +581,8 @@
     "title": "Meu desempenho",
     "no_profile": "Sem perfil de motorista",
     "no_data": "Sem dados disponíveis",
+    "load_error": "Não conseguimos carregar seu desempenho. Verifique sua conexão e tente de novo.",
+    "retry": "Tentar de novo",
     "acceptance_label": "Aceitação",
     "acceptance_hint": "Viagens oferecidas recentes",
     "cancellation_label": "Cancelamentos",
