@@ -106,6 +106,7 @@ import { CancelSearchSheet } from '@/components/CancelSearchSheet';
 import { setHomeFocusedForStoreReview } from '@/lib/storeReview';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useRevealOnOpen } from '@/hooks/useRevealOnOpen';
 import { BookingRequestButton } from '@/components/BookingRequestButton';
 import { decideDefaultService, defaultSelectionState, fitsPassengers, type PriceMap } from '@/lib/defaultService';
 import { maxSharedOccupied, shareRideDiscount, type ShareRideTerms } from '@/lib/shareRide';
@@ -3701,6 +3702,9 @@ const VEHICLE_ICONS: Record<string, any> = {
 
 // ── Selecting View ─────────────────────────────────────────
 
+/** The fade over the end of the booking sheet's list: its last line clears it, scrolled to the end. */
+const SHEET_LIST_FADE = 20;
+
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
@@ -4165,6 +4169,7 @@ function SelectingView({ openPicker }: {
   const [suggestionDismissed, setSuggestionDismissed] = useState(false);
   const [selectingDetailsExpanded, setSelectingDetailsExpanded] = useState(false);
   const [promoExpanded, setPromoExpanded] = useState(false);
+  const { listRef: sheetListRef, sectionRef: promoFieldRef } = useRevealOnOpen(promoExpanded, SHEET_LIST_FADE);
   // null until read: an unread balance never claims the wallet falls short (TG-81).
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   // Read again on focus: the rider can leave to recharge and come back (TG-81).
@@ -4833,7 +4838,7 @@ function SelectingView({ openPicker }: {
         >
           <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: mode === 'dark' ? tokens.ink.subtle : colors.neutral[300], marginBottom: 8 }} />
           {/* "handled": "Aplicar" answers the first tap with the keyboard open. */}
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 20 }}>
+          <ScrollView ref={sheetListRef} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: SHEET_LIST_FADE }}>
             {/* TG-83: why the cards below have no price, and what to change. */}
             {tooClose && (
               <View
@@ -5277,7 +5282,8 @@ function SelectingView({ openPicker }: {
               <Ionicons name={promoExpanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.neutral[400]} />
             </Pressable>
             {promoExpanded && (
-              <>
+              // TG-84: the list scrolls to it when it opens; it stayed half behind the fade and the footer.
+              <View ref={promoFieldRef} collapsable={false}>
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
                   <View style={{ flex: 1, backgroundColor: colors.neutral[100], borderRadius: 10, paddingHorizontal: 12, justifyContent: 'center', minHeight: 44 }}>
                     <TextInput
@@ -5300,7 +5306,7 @@ function SelectingView({ openPicker }: {
                     })}
                   </Text>
                 )}
-              </>
+              </View>
             )}
             {/* TG-106: an applied code is a line of the price above, not a second box here. */}
             {/* QA R5-08: an invalid code used to leave no message here. */}
@@ -5366,7 +5372,7 @@ function SelectingView({ openPicker }: {
           <View pointerEvents="none" style={{ height: 0 }}>
             <LinearGradient
               colors={[`${tokens.bg.elev1}00`, tokens.bg.elev1]}
-              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 20 }}
+              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SHEET_LIST_FADE }}
             />
           </View>
           {/* QA R5-05: the reason there is no price (e.g. a point outside Cuba).
