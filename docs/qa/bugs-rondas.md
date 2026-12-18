@@ -94,6 +94,20 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | abierto |
 | TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | abierto |
 
+## Before round A · Passenger downloads · TG-14 item 1 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-277 | Web | Home | Enlarged text pushes the second passenger download off screen and clips the invitation | en arreglo |
+
+- **Gravedad:** menor. **Jira:** [TG-277](https://edua56621636.atlassian.net/browse/TG-277).
+- **Observed at 21:05 UTC** in isolated Chromium on web 0.0.1, base `435897fa`.
+  At 769 px with 32 px root text the closing App Store link began at the right edge.
+  The invitation clipped both links at 360 px.
+- **Expected** that both stores are visible in each group. Tab between
+  the links without horizontal scrolling. Repeat in the full page and
+  on devices using the [captures and steps](../superpowers/plans/2026-12-18-tg14-passenger-downloads.md).
+
 ## Before round A · Company registration · TG-14 item 9 (2026-12-18)
 
 - **Jira** [TG-234](https://edua56621636.atlassian.net/browse/TG-234), related to TG-14. Open, medium severity.

@@ -753,6 +753,19 @@ body {
   margin-bottom: 1.5rem;
 }
 
+/* The same two downloads appear under the hero and inside the invitation.
+   Keep their flex/grid items within their cards when text grows. */
+.hero > :first-child,
+.bento-tile--primary.bento-tile--row > :last-child {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.bento-tile--primary.bento-tile--row {
+  padding-inline: min(1.75rem, 5vw);
+}
+
 .hero__store-buttons {
   display: flex;
   gap: 0.75rem;
@@ -884,6 +897,8 @@ body {
 /* Download CTA */
 .download-cta {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: 3rem;
@@ -901,8 +916,15 @@ body {
   line-height: 1.6;
 }
 
+@media (min-width: 769px) {
+  .download-cta > :first-child { flex: 1 1 11rem; }
+}
+
 .download-cta__buttons {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: min(23rem, 100%);
   gap: 1rem;
   flex-shrink: 0;
 }
@@ -931,11 +953,14 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 11rem;
+  min-width: min(11rem, 100%);
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
   gap: 0.5rem;
   background: #111;
   color: #fff;
-  padding: 0.875rem 1.75rem;
+  padding: 0.875rem min(1.75rem, 4vw);
   border-radius: 0.75rem;
   text-decoration: none;
   font-size: 0.9rem;
