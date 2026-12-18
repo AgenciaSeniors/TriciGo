@@ -16,3 +16,13 @@ Can a rider choose a crossing other than the first one returned while entering �
 ## Boundaries
 
 The runtime edit is limited to apps/client/src/lib/searchRowSelection.ts. Its only imports are tokenOverlapRatio and haversineDistance from packages/utils/src/geo.ts. The review classifier reported no sensitive area for the selector, helpers, new tests or notes. Keep the component, shared helpers, service calls, ride logic, maps and search history unchanged. Use synthetic fixtures and local HTTP interception only.
+
+## Follow-up while testing · reservation 12345
+
+The two screen tests and selector cases now pass for TG-278. A separate first-stage input, “Infanta e/ ” with a final space, rendered no results on the original build. Check this again with the selector fix in place. Inspect the pure parseCubanAddress function separately because a greedy whitespace match may leave a space in the crossing name.
+
+1. Exercise both “entre” and “e/” with one or more trailing spaces after the separator and after “y”. Include a complete block with short street names.
+2. Mount the search again with the trailing space and verify a suggested choice can be tapped. Record any remaining parser failure independently of TG-278.
+3. If reproduced, trim trailing whitespace before matching in parseCubanAddress and rerun the utils suite and rider checks. This parser is shared with the web input. Keep internal spaces, numbers and letters intact. No service, request or lookup change is needed.
+
+The review classifier reported no sensitive area for geo.ts, its direct imports or the additional parser test.
