@@ -1,0 +1,243 @@
+import { act } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { flush, getByText, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { useDriverStore } from '@/stores/driver.store';
+import TripsScreen from '../../../app/(tabs)/trips';
+
+// jsdom has no scroll geometry. Let the real list mount both pages.
+vi.mock('react-native', async importOriginal => {
+  const native = await importOriginal<typeof import('react-native')>();
+  const { FlatList } = native;
+  return { ...native, FlatList: (props: React.ComponentProps<typeof FlatList>) => (
+    <FlatList {...props} initialNumToRender={60} />
+  ) };
+});
+vi.mock('expo-sharing', () => ({ isAvailableAsync: async () => false }));
+
+const driverId = '00000000-0000-4000-8000-000000000067';
+const paid = 'in.(completed,disputed)';
+const canceled = 'in.(canceled)';
+const all = 'in.(completed,canceled,disputed)';
+const label = (key: string) => tr('trips_history.' + key, { ns: 'driver' });
+const path = '/rest/v1/rides';
+let backend: FakeSupabase;
+
+function trip(n: number, status = 'completed') {
+  const time = new Date(Date.UTC(2026, 11, 8, 12, -n)).toISOString();
+  return {
+    id: 'trip-' + n, driver_id: driverId, status, payment_method: 'cash',
+    pickup_address: 'Origen ' + n, dropoff_address: 'Destino ' + n, created_at: time,
+    completed_at: status === 'canceled' ? null : time, final_fare_cup: 500,
+    exchange_rate_usd_cup: 700, ride_pricing_snapshots: [],
+  };
+}
+
+const page = () => Array.from({ length: 20 }, (_, i) => trip(i + 1));
+const history = () => backend.requests.filter(req => req.path.startsWith(path + '?'))
+  .map(req => new URLSearchParams(req.path.split('?')[1]));
+
+beforeEach(() => {
+  useDriverStore.getState().setProfile({ id: driverId } as never);
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/platform_config', emptyRestResponse);
+});
+
+function checkRead(status: string, offset = 0) {
+  expect(backend.requests.every(req => req.method === 'GET')).toBe(true);
+  const query = history().at(-1)!;
+  expect(query.get('driver_id')).toBe('eq.' + driverId);
+  expect(query.get('status')).toBe(status);
+  expect(query.get('order')?.split(',')[0]).toBe('created_at.desc');
+  expect(query.get('limit')).toBe('20');
+  expect(Number(query.get('offset'))).toBe(offset);
+}
+
+it('includes disputes by default and clears an empty canceled filter back to all trips', async () => {
+  backend.onPath(path, req => json(new URLSearchParams(req.path.split('?')[1]).get('status') === canceled ? [] : [trip(1, 'disputed')]));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(/Origen 1\b/));
+  expect(screenText()).toContain(label('disputed'));
+  checkRead(paid);
+  await press(getButton(label('filters')));
+  await press(getByText(label('canceled')));
+  checkRead(canceled);
+  expect(screenText()).toContain(label('no_results_title'));
+  await press(getButton(label('filters')));
+  backend.onPath(path, () => json([trip(2, 'canceled'), trip(1, 'disputed')]));
+  await press(getButton(label('clear_filters')));
+  checkRead(all);
+  expect(getButton(/Origen 1\b/)).toBeTruthy();
+  expect(getButton(/Origen 2\b/)).toBeTruthy();
+});
+
+it('offers Home only after clearing the default filter on a truly empty history', async () => {
+  backend.onPath(path, () => json([]));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('clear_filters')));
+  checkRead(paid);
+  expect(queryAllButtons(label('go_online_cta'))).toHaveLength(0);
+  await press(getButton(label('clear_filters')));
+  checkRead(all);
+  expect(screenText()).toContain(label('no_trips_title'));
+  expect(getButton(label('go_online_cta'))).toBeTruthy();
+  expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+it.each(['overlap', 'empty'])('retains each trip once on a short final page (%s)', async kind => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  checkRead(paid);
+  backend.onPath(path, () => json(kind === 'overlap' ? [trip(20), trip(21)] : []));
+  await press(getButton(label('load_more')));
+  checkRead(paid, 20);
+  expect(queryAllButtons(/Origen 1\b/)).toHaveLength(1);
+  expect(queryAllButtons(/Origen 20\b/)).toHaveLength(1);
+  expect(queryAllButtons(/Origen 21\b/)).toHaveLength(kind === 'overlap' ? 1 : 0);
+  expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+it('retries a failed first read without blaming the filter', async () => {
+  backend.onPath(path, () => json({ message: 'Unavailable' }, { status: 503 }));
+  await renderScreen(TripsScreen);
+  await waitFor(() => expect(screenText()).toContain(label('error_title')));
+  expect(screenText()).not.toContain(label('no_results_title'));
+  backend.onPath(path, () => json([trip(14)]));
+  await press(getButton(tr('common.retry', { ns: 'driver' })));
+  expect(getButton(/Origen 14\b/)).toBeTruthy();
+  expect(screenText()).not.toContain(label('error_title'));
+  checkRead(paid);
+});
+
+it('discards a delayed second page when the driver chooses canceled trips', async () => {
+  backend.onPath(path, () => json(page()));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  await press(getButton(label('filters')));
+  let finish!: (response: Response) => void;
+  const delayed = new Promise<Response>(resolve => { finish = resolve; });
+  backend.onPath(path, () => delayed);
+  await press(getButton(label('load_more')));
+  checkRead(paid, 20);
+  backend.onPath(path, () => json([trip(42, 'canceled')]));
+  await press(getByText(label('canceled')));
+  checkRead(canceled);
+  await act(async () => finish(json([trip(21)])));
+  await flush();
+  expect(queryAllButtons(/Origen 21\b/)).toHaveLength(0);
+  expect(getButton(/Origen 42\b/)).toBeTruthy();
+});
+
+// ── TG-208: only the newest read decides the list, the error and loading ──
+
+const statusOf = (req: { path: string }) => new URLSearchParams(req.path.split('?')[1]).get('status');
+const unavailable = () => json({ message: 'Unavailable' }, { status: 503 });
+
+/** Holds the next history read until the test releases it. */
+function holdNextRead() {
+  let finish!: (response: Response) => void;
+  const held = new Promise<Response>(resolve => { finish = resolve; });
+  backend.onPath(path, () => held);
+  return async (response: Response) => {
+    await act(async () => { finish(response); });
+    // The response goes through several promises in supabase-js: let them settle.
+    for (let i = 0; i < 10; i++) await flush();
+  };
+}
+
+async function openFilters() {
+  await press(getButton(label('filters')));
+}
+
+it.each([
+  ['a trip', () => json([trip(2)])],
+  ['a 503', unavailable],
+])('TG-208: a late focus refresh (%s) does not replace the canceled filter', async (_kind, late) => {
+  backend.onPath(path, () => json([trip(1)]));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(/Origen 1\b/));
+  await openFilters();
+  const release = holdNextRead();
+  await act(async () => { refocusScreens(); });
+  checkRead(paid);
+  backend.onPath(path, () => json([trip(41, 'canceled')]));
+  await press(getByText(label('canceled')));
+  checkRead(canceled);
+  expect(getButton(/Origen 41\b/)).toBeTruthy();
+  await release(late());
+  expect(queryAllButtons(/Origen 2\b/)).toHaveLength(0);
+  expect(screenText()).not.toContain(label('error_title'));
+  expect(getButton(/Origen 41\b/)).toBeTruthy();
+});
+
+it('TG-208: coming back to the same filter keeps the newest read', async () => {
+  backend.onPath(path, () => json([trip(1)]));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(/Origen 1\b/));
+  await openFilters();
+  const release = holdNextRead();
+  await act(async () => { refocusScreens(); });
+  backend.onPath(path, () => json([trip(41, 'canceled')]));
+  await press(getByText(label('canceled')));
+  backend.onPath(path, () => json([trip(43)]));
+  await press(getByText(label('completed')));
+  checkRead(paid);
+  expect(getButton(/Origen 43\b/)).toBeTruthy();
+  await release(json([trip(2)]));
+  expect(queryAllButtons(/Origen 2\b/)).toHaveLength(0);
+  expect(getButton(/Origen 43\b/)).toBeTruthy();
+});
+
+it('TG-208: a filter that loads clears an earlier error', async () => {
+  backend.onPath(path, unavailable);
+  await renderScreen(TripsScreen);
+  await waitFor(() => expect(screenText()).toContain(label('error_title')));
+  backend.onPath(path, req => (statusOf(req) === canceled ? json([trip(41, 'canceled')]) : unavailable()));
+  await openFilters();
+  await press(getByText(label('canceled')));
+  checkRead(canceled);
+  expect(screenText()).not.toContain(label('error_title'));
+  expect(getButton(/Origen 41\b/)).toBeTruthy();
+});
+
+// ── TG-209: more trips after pages that overlap ──
+
+function servePages(rows: ReturnType<typeof trip>[]) {
+  backend.onPath(path, req => {
+    const query = new URLSearchParams(req.path.split('?')[1]);
+    const offset = Number(query.get('offset'));
+    return json(rows.slice(offset, offset + Number(query.get('limit'))));
+  });
+}
+
+it('TG-209: a full page that overlaps the previous one still offers the trips after it', async () => {
+  const rows = Array.from({ length: 41 }, (_, i) => trip(i + 1));
+  servePages(rows);
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  // A newer trip arrives between pages: the second page repeats trip 20.
+  rows.unshift(trip(0));
+  await press(getButton(label('load_more')));
+  checkRead(paid, 20);
+  expect(queryAllButtons(/Origen 20\b/)).toHaveLength(1);
+  expect(queryAllButtons(/Origen 39\b/)).toHaveLength(1);
+  await press(getButton(label('load_more')));
+  checkRead(paid, 40);
+  expect(getButton(/Origen 40\b/)).toBeTruthy();
+  expect(getButton(/Origen 41\b/)).toBeTruthy();
+  expect(queryAllButtons(/Origen 20\b/)).toHaveLength(1);
+  expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
+
+it('TG-209: a short second page ends the list', async () => {
+  servePages(Array.from({ length: 39 }, (_, i) => trip(i + 1)));
+  await renderScreen(TripsScreen);
+  await waitFor(() => getButton(label('load_more')));
+  await press(getButton(label('load_more')));
+  checkRead(paid, 20);
+  expect(getButton(/Origen 39\b/)).toBeTruthy();
+  expect(queryAllButtons(label('load_more'))).toHaveLength(0);
+});
