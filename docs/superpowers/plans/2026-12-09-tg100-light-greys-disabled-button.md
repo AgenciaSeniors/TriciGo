@@ -331,3 +331,20 @@ screen in sunlight.
   (dark only, TG-101), the warm "SUGERENCIA" label in the driver home sheet and the trips count on
   Earnings (same `accent.warm`-as-text problem, files busy with open PRs), and the driver's own orange
   chat bubble (Eduardo's decision).
+
+
+## 9. December 18: Eduardo's answers to the questions of #1578
+
+1. The white text on the driver's own orange chat bubble changes: 3.33:1. It takes the navy that
+   #1516 gave the light time and ticks (`midnightEmberScreen.text.primary`, 5.37:1). The bubble is
+   the same orange in both themes, so the text, the time and the ticks are navy in both
+   (`chatOwnBubble.screen.test.tsx`).
+2. The dark amber dollar `#8A5200` in light stays.
+3. «muted» (`#525252`) and «subtle» (`#666666`) in the Expo-web panels stay the only two greys and are
+   told apart by size: «subtle» only for text of 12 px or less, «muted» for the rest, no bold. Ten uses
+   above 12 px moved to «muted», and the light «muted» of `rides.tsx` (`#666`) became
+   `colors.text.secondary` (`mutedSubtleBySize.test.ts`).
+4. A web home service card that cannot be chosen shows «No disponible» next to its name, ignores a
+   click and has no link cursor (`webHomeCards.screen.test.tsx`).
+5. The neutral `StatusBadge` and the recurring-rides texts wait.
+
