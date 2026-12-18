@@ -2,41 +2,33 @@
 // TG-100 guard — the light greys that measured 2.2–3.9:1 on the apps' light
 // surfaces must not come back as a text colour.
 //
-// Scans apps/client, apps/driver and packages/ui for `#A3A3A3`, `#9CA3AF`,
-// `#999`, `#888`, `#94A3B8`, `#6B7F8F` and `#737373` (and `colors.neutral[300|400]`
-// as the light colour of a placeholder) written as `color`, `placeholderTextColor` or a palette's
-// `text*` key. Backgrounds, borders and dots are not matched. Every hit that
-// stays has a reason below: it is the dark branch of a ternary, it sits on a
-// fixed dark surface, or it is an icon (3:1 is enough for icons).
+// Scans apps/client, apps/driver and packages/ui with findLowGreys
+// (lowContrastGreys.ts; its own cases are in lowContrastGreysDetector.test.ts):
+// hex literals and palette tokens (`colors.neutral[300|400]`) in a style's
+// `color:`, a palette's `text…:` key or a placeholder colour, and the classes
+// `text-neutral-300/400`. Icons (`color=` props), borders, backgrounds and
+// dark-theme branches are not matched. Every hit that stays has a reason
+// below: it sits on a fixed dark surface, or it is a known follow-up.
 // A new hit fails; an entry that no longer matches anything fails too.
 // ============================================================
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { findLowGreys } from './lowContrastGreys';
 
 const REPO = join(__dirname, '..', '..', '..', '..');
 const ROOTS = ['apps/client/app', 'apps/client/src', 'apps/driver/app', 'apps/driver/src', 'packages/ui/src'];
 
-const GREY = String.raw`#(?:a3a3a3|9ca3af|999999|999|888888|888|94a3b8|6b7f8f|737373)\b`;
-const TEXT_PROP = String.raw`(?:\bcolor|placeholderTextColor|\btext(?:Subtle|Faint|Muted))`;
-const LITERAL = new RegExp(String.raw`${TEXT_PROP}\s*[:=]\s*\{?[^,;}\n]{0,80}?['"]${GREY}['"]`, 'gi');
-const PLACEHOLDER = /placeholderTextColor=\{([^}\n]*)\}/g;
-/** The light branch of `isDark ? dark : light` (or the whole expression). */
-const lightBranch = (expr: string) => expr.split(/\s+:\s+/).at(-1)!;
-
 /** `file` + a substring of the matched text → why it may stay. */
 const ALLOWED: Array<{ file: string; match: string; reason: string }> = [
-  { file: 'apps/client/app/notifications/index.tsx', match: "isDark ? '#9CA3AF'", reason: 'dark branch of an icon colour' },
-  { file: 'apps/client/src/components/RideActiveView.tsx', match: "isDark ? '#9CA3AF'", reason: 'dark branch' },
-  { file: 'apps/client/src/components/DriverProfileScreen.tsx', match: 'color="#9CA3AF"', reason: 'icons (car, flag): 3:1 rule, listed as a follow-up' },
-  { file: 'apps/client/src/components/FareSplitSheet.tsx', match: "'#888'", reason: 'icon, 3.5:1 on white (icons need 3:1)' },
-  { file: 'apps/client/src/components/RideCompleteView.tsx', match: "'#888888'", reason: 'icons (people, chevrons), 3.5:1 on white' },
+  { file: 'apps/client/src/components/AcceptedDriverCard.tsx', match: 'colors.neutral[', reason: 'subtitle, rating and vehicle on the card\'s fixed rgba(17,17,17,0.97)' },
+  { file: 'apps/client/src/components/NetopiaCheckout.tsx', match: 'colors.neutral[400]', reason: 'footer on the checkout\'s fixed #0d0d1a' },
+  { file: 'apps/driver/src/components/NetopiaCheckout.tsx', match: 'colors.neutral[400]', reason: 'footer on the checkout\'s fixed #0d0d1a' },
   { file: 'apps/driver/app/(tabs)/index.tsx', match: "'#9ca3af'", reason: 'offline pill, omega banner and break button: fixed dark surfaces (7–8:1)' },
-  { file: 'apps/driver/src/components/vehicle/PlateField.tsx', match: "variant === 'dark' ? '#A3A3A3'", reason: 'icon; dark branch #A3A3A3, light #737373 at 4.7:1' },
-  { file: 'packages/ui/src/Avatar.tsx', match: 'color="#9ca3af"', reason: 'placeholder avatar icon, TG-104' },
-  { file: 'packages/ui/src/HistoryFilters.tsx', match: "dark ? '#9ca3af'", reason: 'dark branch' },
-  { file: 'packages/ui/src/ServiceTypeCard.tsx', match: "'dark' ? '#9ca3af'", reason: 'dark branch of an icon' },
+  { file: 'apps/driver/src/components/NavigationOverlay.tsx', match: 'text-neutral-300', reason: 'a comment explaining why this dark strip sets colours inline' },
+  { file: 'apps/client/app/profile/recurring-rides.tsx', match: 'text-neutral-400', reason: 'follow-up: recurring rides are behind recurring_rides_enabled (off)' },
+  { file: 'packages/ui/src/StatusBadge.tsx', match: 'text-neutral-400', reason: 'follow-up: the neutral badge on bg-neutral-700/60' },
 ];
 
 function files(dir: string): string[] {
@@ -63,10 +55,7 @@ function hits(): Hit[] {
       const file = relative(REPO, path).replace(/\\/g, '/');
       const source = readFileSync(path, 'utf8');
       const at = (index: number) => source.slice(0, index).split('\n').length;
-      for (const m of source.matchAll(LITERAL)) found.push({ file, line: at(m.index), text: m[0] });
-      for (const m of source.matchAll(PLACEHOLDER)) {
-        if (/colors\.neutral\[(?:300|400)\]/.test(lightBranch(m[1]!))) found.push({ file, line: at(m.index), text: m[0] });
-      }
+      for (const h of findLowGreys(source)) found.push({ file, line: at(h.index), text: h.text });
     }
   }
   return found;
