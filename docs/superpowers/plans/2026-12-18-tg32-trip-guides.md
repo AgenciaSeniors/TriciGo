@@ -29,3 +29,13 @@ the inventory had 228 screens, 87 topics, no pending topics and 9 exceptions.
 Separate checks verified the audience, languages and route coverage of all
 195 new articles. These checks do not certify translations or live behavior.
 The content still needs editorial review. No CMS publication is included.
+
+## Follow-up at db1d03bc · reservation 12556
+
+PR #1632 consolidated the driver document readers after these guides
+were written. PR #1689 added a regression fixture for an interrupted
+company request. Check the terms and privacy readers against both
+translations, retry and focus changes. Compare all three localized
+account instructions with the duplicate replay and successful controls.
+Update only the guides and technical notes. Do not change legal language,
+the application, the registry branch or the company service.

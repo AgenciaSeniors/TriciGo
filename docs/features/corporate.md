@@ -16,6 +16,13 @@ and calls `submit_corporate_client_request` (00791). The guides cover the
 required company name, contact phone, sector and size. Persistence of
 optional details is outside these instructions pending TG-251.
 
+A lost confirmation is ambiguous. The request might have committed.
+TG-273 tracks a second record when the applicant retries after a lost
+success response. Check the request list first. A missing row during a
+connection failure is inconclusive. Use the companyRequestReplay fixtures
+with TG273_REPLAY=1 to verify the current behavior without real submissions.
+This guide does not assume idempotent retries.
+
 `getMyAccounts` returns approved companies for active employee memberships.
 The request view appears in the absence of approved memberships.
 `getRequestStatus` excludes fleet accounts. An unavailable read can also
