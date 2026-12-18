@@ -1149,7 +1149,8 @@ export default function BookPage() {
             package_length_cm: deliveryAmount(deliveryDetails.package_length_cm, 'measure'),
             package_width_cm: deliveryAmount(deliveryDetails.package_width_cm, 'measure'),
             package_height_cm: deliveryAmount(deliveryDetails.package_height_cm, 'measure'),
-            client_accompanies: deliveryDetails.client_accompanies,
+            // A bicycle has no seat (TG-4).
+            client_accompanies: deliveryVehicle === 'bicicleta_envio' ? false : deliveryDetails.client_accompanies,
             delivery_vehicle_type: serviceTypeToVehicleType(deliveryVehicle) ?? undefined,
           },
         }),
@@ -1886,7 +1887,8 @@ export default function BookPage() {
                     style={{ ...inputBase, border: '1px solid var(--border)' }}
                   />
                 </div>
-                {/* Client accompanies toggle */}
+                {/* Client accompanies toggle. A bicycle has no seat (TG-4): no option. */}
+                {deliveryVehicle !== 'bicicleta_envio' && (
                 <button type="button"
                   onClick={() => setDeliveryDetails(d => ({ ...d, client_accompanies: !d.client_accompanies }))}
                   style={{
@@ -1918,6 +1920,7 @@ export default function BookPage() {
                     </div>
                   </div>
                 </button>
+                )}
               </div>
             </div>
             );

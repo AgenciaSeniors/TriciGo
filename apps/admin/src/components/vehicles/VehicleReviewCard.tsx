@@ -226,6 +226,9 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
   // a bicycle, only with its photo (TG-4, 00782).
   const isBicycle = card.type === 'bicicleta';
   const missingDocs = card.review_status === 'pending' && (!photo || (!isBicycle && !registration));
+  // A motor vehicle needs the driver's license too: a cyclist was approved without one (00782,
+  // driver_license_missing).
+  const missingLicense = card.review_status === 'pending' && !isBicycle && !card.license;
 
   const typeLabel = labelFor(t, VEHICLE_TYPE_LABEL, card.type);
   const plateText = card.has_plate ? card.plate_number : t('vehicle_review.no_plate');
@@ -458,6 +461,9 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
               {card.has_plate ? t('vehicle_review.docs_missing_hint') : t('vehicle_review.docs_missing_hint_no_plate')}
             </p>
           )}
+          {missingLicense && (
+            <p className="mb-2 text-[12px] text-red-700 dark:text-red-400">{t('vehicle_review.license_missing_hint')}</p>
+          )}
           {!rejecting ? (
             <div className="flex flex-wrap justify-end gap-2">
               {!confirming && (
@@ -474,7 +480,7 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
               <button
                 type="button"
                 onClick={() => void approve()}
-                disabled={busy || missingDocs}
+                disabled={busy || missingDocs || missingLicense}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />

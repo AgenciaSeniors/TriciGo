@@ -42,6 +42,19 @@ export function isCargoRide(
   return ride.ride_mode === 'cargo' || ride.service_type === 'triciclo_cargo';
 }
 
+/**
+ * What the server counts as a delivery when it decides which offers a "Solo mensajería" driver
+ * keeps (00781, _ride_refused_by_mode): ride_mode cargo, or a mensajería order. Not isCargoRide,
+ * which also reads triciclo_cargo: the app would keep offers the server took back, and drop some
+ * it kept.
+ */
+export function isDeliveryForCargoOnly(
+  ride: { ride_mode?: string | null; service_type?: string | null } | null | undefined,
+): boolean {
+  if (!ride) return false;
+  return ride.ride_mode === 'cargo' || ride.service_type === 'mensajeria';
+}
+
 // ── Package specs for compatibility checking ──
 export interface PackageSpecs {
   weightKg?: number;

@@ -62,15 +62,13 @@ describe('sign-up with a bicycle', () => {
   });
 });
 
-// Before 00781 the server refuses the vehicle type: the column the app asks about does not exist yet.
+// Before 00782 the server refuses a bicycle: the function the app asks about does not exist yet.
 function serverWithoutBicycles() {
   const backend = installFakeSupabase();
   backend.onPath('/rest/v1/', () => json([]));
   // The last handler that matches wins.
-  backend.onPath('/rest/v1/driver_profiles', (req) =>
-    req.path.includes('cargo_only')
-      ? json({ code: '42703', message: 'column driver_profiles.cargo_only does not exist' }, { status: 400 })
-      : json([]),
+  backend.onPath('/rest/v1/rpc/bicycles_supported', () =>
+    json({ code: 'PGRST202', message: 'Could not find the function public.bicycles_supported without parameters' }, { status: 404 }),
   );
 }
 

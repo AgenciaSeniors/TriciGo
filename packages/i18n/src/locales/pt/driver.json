@@ -1498,6 +1498,8 @@
     "add_docs_title": "Documentos do veículo",
     "add_docs_subtitle": "Já temos sua carteira de motorista e seu documento de identidade.",
     "doc_photo": "Foto do veículo",
+    "doc_drivers_license": "Carteira de motorista",
+    "license_required": "Envie também sua carteira de motorista.",
     "doc_registration": "Documento do veículo (circulación)",
     "doc_registration_no_plate": "Documento do veículo ou nota fiscal de compra",
     "doc_operating_license": "Licença operacional (se o seu veículo precisar)",

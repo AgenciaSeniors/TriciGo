@@ -1498,6 +1498,8 @@
     "add_docs_title": "Documentos del vehículo",
     "add_docs_subtitle": "Tu licencia de conducción y tu carné ya los tenemos.",
     "doc_photo": "Foto del vehículo",
+    "doc_drivers_license": "Licencia de conducción",
+    "license_required": "Sube también tu licencia de conducción.",
     "doc_registration": "Circulación",
     "doc_registration_no_plate": "Circulación o factura de compra",
     "doc_operating_license": "Licencia operativa (si tu vehículo la necesita)",

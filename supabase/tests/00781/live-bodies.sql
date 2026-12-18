@@ -1092,3 +1092,157 @@ AS $function$
   GROUP BY r.type
   ORDER BY r.type;
 $function$;
+
+-- The new-offer push, as production holds it (copied from supabase/tests/00753/live-bodies.sql).
+CREATE OR REPLACE FUNCTION public.notify_driver_new_offer()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+DECLARE
+  v_driver_user_id UUID;
+  v_ride           rides%ROWTYPE;
+  v_service_key    TEXT;
+  v_headers        JSONB;
+  v_trip_km        NUMERIC;
+  v_pickup_short   TEXT;
+  v_title          TEXT;
+  v_body           TEXT;
+  v_fare_label     TEXT;
+BEGIN
+  SELECT user_id INTO v_driver_user_id
+  FROM driver_profiles
+  WHERE id = NEW.driver_profile_id;
+
+  IF v_driver_user_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT * INTO v_ride FROM rides WHERE id = NEW.ride_id;
+  IF NOT FOUND THEN
+    RETURN NEW;
+  END IF;
+
+  -- Trip distance (pickup -> dropoff), not driver->pickup. Always
+  -- populated for a real ride; never the misleading "0.0 km".
+  v_trip_km := ROUND(COALESCE(v_ride.estimated_distance_m, 0)::numeric / 1000.0, 1);
+
+  v_pickup_short := LEFT(COALESCE(v_ride.pickup_address, ''), 50);
+  IF LENGTH(COALESCE(v_ride.pickup_address, '')) > 50 THEN
+    v_pickup_short := v_pickup_short || '…';
+  END IF;
+
+  v_fare_label := COALESCE(v_ride.estimated_fare_cup, 0)::TEXT || ' CUP';
+
+  v_title := CASE WHEN COALESCE(current_setting('app.ride_fare_raise', true), '') = '1'
+                  THEN 'El pasajero subió la oferta'  -- 00708: set by raise_ride_fare
+                  ELSE 'Viaje disponible cerca' END;
+  v_body  := 'Recogida: ' || v_pickup_short
+    || CASE WHEN v_trip_km > 0 THEN ' · Viaje ' || v_trip_km || ' km' ELSE '' END
+    || ' · ' || v_fare_label;
+
+  v_service_key := get_service_role_key();
+  IF v_service_key IS NULL OR v_service_key = '' THEN
+    RETURN NEW;
+  END IF;
+
+  v_headers := jsonb_build_object(
+    'Content-Type',  'application/json',
+    'Authorization', 'Bearer ' || v_service_key,
+    'apikey',        v_service_key
+  );
+
+  PERFORM net.http_post(
+    url     := 'https://lqaufszburqvlslpcuac.supabase.co/functions/v1/send-push',
+    headers := v_headers,
+    body    := jsonb_build_object(
+      'user_id',  v_driver_user_id::text,
+      'title',    v_title,
+      'body',     v_body,
+      'category', 'ride_offer',
+      'data', jsonb_build_object(
+        'type',       'ride_offer',
+        'ride_id',    NEW.ride_id::text,
+        'offer_id',   NEW.id::text,
+        'expires_at', NEW.expires_at,
+        'service_type', v_ride.service_type
+      )
+    )
+  );
+
+  RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING '[notify_driver_new_offer] exception for offer %: % %', NEW.id, SQLSTATE, SQLERRM;
+  RETURN NEW;
+END;
+$function$;
+
+-- Support's candidate list after 00753 (00753's patch applied to the body in supabase/tests/00753/live-bodies.sql).
+CREATE OR REPLACE FUNCTION public.admin_ride_assist_candidates(p_ride_id uuid, p_service_type text DEFAULT NULL::text)
+ RETURNS TABLE(driver_profile_id uuid, full_name text, phone text, vehicle_type vehicle_type, vehicle_label text, is_online boolean, last_heartbeat_at timestamp with time zone, distance_m integer, busy_ride_id uuid, can_afford boolean, offer_status text, offer_expires_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+#variable_conflict use_column
+DECLARE
+  v_ride  public.rides%ROWTYPE;
+  v_type  text;
+  v_types public.vehicle_type[];
+  v_cargo boolean;
+BEGIN
+  IF NOT public.is_ops_staff() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_ride FROM public.rides WHERE id = p_ride_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  v_type  := COALESCE(p_service_type, v_ride.service_type);
+  v_types := public._vehicle_types_for_service(v_type);
+  v_cargo := (v_ride.ride_mode = 'cargo' OR v_type = 'mensajeria');
+
+  RETURN QUERY
+  SELECT dp.id,
+         u.full_name,
+         u.phone,
+         v.type,
+         -- A NULL or blank field drops out instead of blanking the whole label.
+         concat_ws(' · ', NULLIF(concat_ws(' ', NULLIF(btrim(v.make), ''), NULLIF(btrim(v.model), '')), ''),
+                   NULLIF(btrim(v.color), ''), NULLIF(btrim(v.plate_number), '')),
+         dp.is_online,
+         dp.last_heartbeat_at,
+         ST_Distance(dp.current_location, v_ride.pickup_location)::int,
+         (SELECT a.id FROM public.rides a
+           WHERE a.driver_id = dp.id
+             AND a.status IN ('accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')
+           LIMIT 1),
+         -- 00677: on a company ride the company pays the commission, so no driver lacks the balance.
+         (v_ride.payment_method::text = 'corporate' AND v_ride.corporate_account_id IS NOT NULL)
+         OR COALESCE((public.driver_can_afford_commission(dp.id, v_ride.estimated_fare_cup)->>'ok')::boolean, false),
+         o.status,
+         o.expires_at
+  FROM public.driver_profiles dp
+  JOIN public.users u ON u.id = dp.user_id
+  JOIN LATERAL (
+    SELECT v2.* FROM public.vehicles v2
+    WHERE v2.driver_id = dp.id
+      AND v2.is_active
+      AND (v_types IS NULL OR v2.type = ANY (v_types))
+      AND (NOT v_cargo OR v2.accepts_cargo IS TRUE)
+    ORDER BY v2.created_at DESC
+    LIMIT 1
+  ) v ON true
+  LEFT JOIN public.ride_offers o ON o.ride_id = v_ride.id AND o.driver_profile_id = dp.id
+  WHERE dp.status = 'approved'
+    AND NOT EXISTS (SELECT 1 FROM public.ride_driver_exclusions x
+                     WHERE x.ride_id=p_ride_id AND x.driver_profile_id=dp.id) -- 00753
+    AND u.is_active
+    AND (dp.is_online OR dp.last_heartbeat_at > now() - interval '7 days')
+    AND NOT public._users_blocked(v_ride.customer_id, dp.user_id)
+    AND public._md_driver_allowed(dp.id, v_type)  -- 00679
+  ORDER BY dp.is_online DESC, ST_Distance(dp.current_location, v_ride.pickup_location) ASC NULLS LAST, u.full_name
+  LIMIT 60;
+END;
+$function$;

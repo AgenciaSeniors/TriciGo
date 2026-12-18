@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Alert, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -37,8 +37,12 @@ interface DocSlot extends PhotoSlot {
   optional: boolean;
 }
 
-/** The driver's license and his ID are on file already: a new vehicle brings its own papers. */
+/**
+ * His ID is on file already, and his driver's license unless he signed up with a bicycle (TG-4): a new
+ * vehicle brings its own papers, and the license only when it is missing.
+ */
 const INITIAL_DOCS: DocSlot[] = [
+  { type: 'drivers_license', icon: 'document-text', optional: false, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
   { type: 'vehicle_photo', icon: 'car', optional: false, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
   { type: 'vehicle_registration', icon: 'document-text', optional: false, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
   { type: 'operating_license', icon: 'ribbon-outline', optional: true, uri: null, documentId: null, uploading: false, uploaded: false, error: null },
@@ -64,7 +68,22 @@ export default function AddVehicleScreen() {
   // TG-4: the bicycle only once the server takes it; it brings only its own photo.
   const bicycleSupported = useBicycleSupported();
   const isBicycle = isBicycleFields(fields);
-  const isDocShown = (doc: DocSlot) => !isBicycle || requiredDocumentTypes(fields.type).includes(doc.type);
+  // Whether a driver's license not rejected is on file; null while asking (asked as "on file").
+  const [hasLicense, setHasLicense] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!driverId) return;
+    let alive = true;
+    driverService.getDocuments(driverId)
+      .then((docs) => {
+        if (alive) setHasLicense(docs.some((d) => d.document_type === 'drivers_license' && !d.rejection_reason));
+      })
+      .catch(() => { if (alive) setHasLicense(null); });
+    return () => { alive = false; };
+  }, [driverId]);
+  const isDocShown = (doc: DocSlot) =>
+    doc.type === 'drivers_license'
+      ? !isBicycle && hasLicense === false
+      : !isBicycle || requiredDocumentTypes(fields.type).includes(doc.type);
   // The id of the new vehicle, and the fields of every attempt to register it.
   const vehicleId = useRef(newUuid());
   const sent = useRef<string[]>([]);
@@ -74,6 +93,8 @@ export default function AddVehicleScreen() {
 
   const docLabel = (doc: DocSlot): string => {
     switch (doc.type) {
+      case 'drivers_license':
+        return t('vehicles.doc_drivers_license', { defaultValue: 'Licencia de conducción' });
       case 'vehicle_photo':
         return t('vehicles.doc_photo', { defaultValue: 'Foto del vehículo' });
       case 'vehicle_registration':
@@ -97,7 +118,9 @@ export default function AddVehicleScreen() {
     if (photos.some((doc) => isDocShown(doc) && !doc.optional && !doc.uri)) {
       e.photos = isBicycle
         ? t('profile.bicycle_photo_required')
-        : t('vehicles.docs_required', { defaultValue: 'Sube la foto del vehículo y la circulación.' });
+        : photos.some((doc) => doc.type === 'drivers_license' && isDocShown(doc) && !doc.uri)
+          ? t('vehicles.license_required', { defaultValue: 'Sube también tu licencia de conducción.' })
+          : t('vehicles.docs_required', { defaultValue: 'Sube la foto del vehículo y la circulación.' });
     }
     setErrors(e);
     if (Object.keys(e).length > 0) return;
@@ -137,9 +160,11 @@ export default function AddVehicleScreen() {
       }
 
       // The photos as they are now, also one picked during the upload; each upload is bound to its photo.
+      // The license is the driver's, not the vehicle's: it goes without the vehicle id.
       const failed = await uploadMissing((doc) => driverService.uploadDocument(
-        driverId, doc.type, doc.uri!, `${doc.type}.jpg`, 'image/jpeg', vehicleId.current, doc.documentId!,
-      ));
+        driverId, doc.type, doc.uri!, `${doc.type}.jpg`, 'image/jpeg',
+        doc.type === 'drivers_license' ? undefined : vehicleId.current, doc.documentId!,
+      ), isDocShown);
       if (failed) {
         const message = vehicleErrorText(failed.error, t);
         setPhotos((prev) => prev.map((p) => (p.documentId === failed.slot.documentId ? { ...p, error: message } : p)));

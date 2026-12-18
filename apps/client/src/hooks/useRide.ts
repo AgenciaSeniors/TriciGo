@@ -824,7 +824,8 @@ export function useRideActions() {
               package_length_cm: deliveryAmount(d.delivery.packageLengthCm, 'measure'),
               package_width_cm: deliveryAmount(d.delivery.packageWidthCm, 'measure'),
               package_height_cm: deliveryAmount(d.delivery.packageHeightCm, 'measure'),
-              client_accompanies: d.delivery.clientAccompanies,
+              // A bicycle has no seat (TG-4): never sent with it, whatever the draft held.
+              client_accompanies: d.delivery.deliveryVehicleType === 'bicicleta' ? false : d.delivery.clientAccompanies,
               delivery_vehicle_type: d.delivery.deliveryVehicleType ?? undefined,
             }
           : undefined,

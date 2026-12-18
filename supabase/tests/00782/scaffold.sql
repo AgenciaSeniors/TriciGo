@@ -30,3 +30,24 @@ BEGIN
   END IF;
 END
 $md5$;
+
+-- 00781: "Solo mensajería" follows the chosen vehicle (copied from the migration).
+CREATE OR REPLACE FUNCTION public.tg_vehicles_sync_cargo_only()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  -- Lock first, then write in a new statement: an UPDATE ... WHERE cargo_only alone would miss a
+  -- change of mode that commits at the same moment.
+  PERFORM 1 FROM public.driver_profiles WHERE id = NEW.driver_id FOR NO KEY UPDATE;
+  IF NEW.type = 'bicicleta' THEN
+    UPDATE public.driver_profiles SET cargo_only = true WHERE id = NEW.driver_id AND NOT cargo_only;
+  ELSIF NEW.accepts_cargo IS NOT TRUE THEN
+    UPDATE public.driver_profiles SET cargo_only = false WHERE id = NEW.driver_id AND cargo_only;
+  END IF;
+  RETURN NULL;
+END
+$function$;
+CREATE OR REPLACE TRIGGER trg_vehicles_sync_cargo_only
+  AFTER INSERT OR UPDATE OF type, accepts_cargo, is_active ON public.vehicles
+  FOR EACH ROW WHEN (NEW.is_active) EXECUTE FUNCTION public.tg_vehicles_sync_cargo_only();
