@@ -369,3 +369,81 @@ describe('rider settings: notifications blocked by the phone', () => {
     expect(screenText()).not.toContain(tr('profile.notif_phone_off'));
   });
 });
+
+describe('rider notification categories', () => {
+  const read = '/rest/v1/rpc/ensure_notification_preferences';
+  const update = '/rest/v1/notification_preferences';
+  const categories = [
+    ['rides', 'ride_updates'],
+    ['chat', 'chat_messages'],
+    ['wallet', 'payment_updates'],
+    ['promos', 'promotions'],
+  ] as const;
+  const allOn = { ride_updates: true, chat_messages: true, payment_updates: true, promotions: true };
+  const control = (name: string) => getSwitch(tr(`profile.notif_${name}`));
+  const stored = (name: string) => AsyncStorage.getItem(`@tricigo/notif_${name}`);
+  const writes = () => backend.requests.filter(r => r.method === 'PATCH');
+
+  it.each(categories)('turning off %s only changes %s for the current rider', async (name, column) => {
+    backend.onPath(read, () => json(allOn));
+    backend.onPath(update, () => json({ ...allOn, [column]: false }));
+    await renderScreen(SettingsScreen);
+    await toggle(control(name));
+
+    expect(writes()).toHaveLength(1);
+    const request = writes()[0]!;
+    const url = new URL(request.path, 'https://example.invalid');
+    expect(url.pathname).toBe(update);
+    expect(url.searchParams.get('user_id')).toBe(`eq.${useAuthStore.getState().user!.id}`);
+    expect(request.body).toEqual({ [column]: false, updated_at: expect.any(String) });
+    for (const [key] of categories) {
+      expect(control(key).checked).toBe(key !== name);
+      expect(await stored(key)).toBe(String(key !== name));
+    }
+  });
+
+  function holdRead() {
+    let finish!: (response: Response) => void;
+    const response = new Promise<Response>(resolve => { finish = resolve; });
+    backend.onPath(read, () => response);
+    return async () => {
+      await act(async () => finish(json(allOn)));
+      await flush();
+    };
+  }
+
+  it('shows the stored value until the account preferences arrive', async () => {
+    await AsyncStorage.setItem('@tricigo/notif_chat', 'false');
+    const finish = holdRead();
+    await renderScreen(SettingsScreen);
+    expect(control('chat').checked).toBe(false);
+    await finish();
+    expect(control('chat').checked).toBe(true);
+    expect(await stored('chat')).toBe('true');
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('ignores an earlier account read when the rider has already changed the switch', async () => {
+    const finish = holdRead();
+    backend.onPath(update, () => json({ ...allOn, promotions: false }));
+    await renderScreen(SettingsScreen);
+    await toggle(control('promos'));
+    await finish();
+    expect(control('promos').checked).toBe(false);
+    expect(await stored('promos')).toBe('false');
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('restores a declined category and its device key after a rejected opt-in', async () => {
+    backend.onPath(read, () => json({ ...allOn, promotions: false }));
+    backend.onPath(update, () => json({ message: 'Unavailable' }, { status: 503 }));
+    await renderScreen(SettingsScreen);
+    expect(control('promos').checked).toBe(false);
+    await toggle(control('promos'));
+    expect(writes()[0]?.body).toMatchObject({ promotions: true });
+    expect(control('promos').checked).toBe(false);
+    expect(await stored('promos')).toBe('false');
+    expect(control('wallet').checked).toBe(true);
+    expect(await stored('wallet')).toBe('true');
+  });
+});

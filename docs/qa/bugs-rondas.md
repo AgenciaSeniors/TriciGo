@@ -1136,3 +1136,110 @@ No son bugs todavía. Quedan anotadas para decidir.
   - **QA Auto quedó 11 minutos sin latido** entre dos pruebas: puede que el cron lo haya sacado de línea.
   - **"Depuración inalámbrica" no aparecía** en el Pixel, así que fue por USB.
 - **Datos de prueba que quedaron:** el envío `3d80b6a7` (completado, efectivo, con una `delivery_photo_url` de prueba), el viaje dividido `845c7811` (completado, `mixed`) y `b5dddd43` (cancelado sin marca). QA Pasajero tiene una billetera `customer_cash` en 0 y un asiento de 0 por el viaje dividido. No quedó ningún viaje abierto.
+
+## Automated findings awaiting a device round
+
+### TG-170 · Driver or plate missing after an interrupted secondary read
+
+- **Status** Open. TG-13 item 15, rider 1.8.1 on master `97b084b7`, 2026-12-18 at 05:28 UTC. Local screen harness only. No device round number assigned.
+- **Severity** Medium. The trip remains usable but the passenger loses important vehicle identification.
+- **Jira** TG-170, related to TG-13.
+- **Observed** With an in-progress ride and only the first vehicle read failing, the driver name reappeared without the plate. When only the party profile read failed, the entire card was missing. Each failed read was attempted once during 11 active-ride lookups.
+- **Expected** When connectivity returns and the same driver and vehicle are still assigned, recover the missing details.
+- **Retest** Use the [local reproduction](../superpowers/plans/2026-12-18-tg13-ride-recovery-qa.md#tg-170--reproducing-partial-driver-data-loss) first. On a test device, reopen an assigned test ride under intermittent connectivity, restore connectivity, and verify the driver and plate without restarting. Add the device round ID and capture when confirmed.
+
+### TG-171 · Trusted contacts still show an error after a successful focus refresh
+
+- **Status** Open. TG-13 item 6, rider on master `97b084b7`, 2026-12-18. Local screen harness only, pending device confirmation.
+- **Severity** Low. A manual retry restores the contacts.
+- **Observed** Fail the initial list reads, restore connectivity and return to the screen. The focus request succeeds but the error remains. Retry fetches the same data and displays the list.
+- **Expected** A successful refresh should restore the list without another tap.
+- **Retest** Follow the [reproduction and control](../superpowers/plans/2026-12-18-tg13-trusted-contacts.md#tg-171--a-successful-focus-read-leaves-the-previous-error-visible), then repeat with a test account on Android and iOS. No trip or SOS is needed.
+
+### TG-175 · Editing a legacy saved place removes the Home or Work shortcut
+
+- **Status** Open. TG-13 item 3, rider on master `97b084b7`, 2026-12-18. Local screen tests, pending Android and iOS.
+- **Severity** Medium. The address stays saved, but its shortcut disappears.
+- **Observed** Load a place named Casa or Trabajo with no kind. Change only its note, save, then open the search panel with the saved data. The editor sends `kind: 'other'`. The panel offers to add the shortcut again. The same edit preserves an explicit home or work kind.
+- **Expected** A note edit preserves the original slot, including the first matching legacy place when duplicates exist.
+- **Retest** Use the [legacy fixtures and explicit-kind controls](../superpowers/plans/2026-12-18-tg13-saved-locations.md#reproduction-for-tg-175--editing-a-legacy-place-clears-its-shortcut). Confirm on a test device that the correct shortcut survives a reload.
+
+### TG-176 · The saved-place address picker offers to open the editor again
+
+- **Status** Open. TG-13 item 3, rider on master `97b084b7`, 2026-12-18. Local screen test with a simulated router, pending Android and iOS.
+- **Severity** Low. A redundant navigation request was observed. Loss of draft data has not been established.
+- **Observed** Start adding Home with Work already saved. Enter a note and focus the address field. Pressing “Agregar Trabajo” requests the same editor with `kind=work`.
+- **Expected** The address picker inside the editor offers address choices without links back to the editor. The trip search still offers Home and Work.
+- **Retest** Follow the [picker reproduction](../superpowers/plans/2026-12-18-tg13-saved-locations.md#reproduction-for-tg-176--the-address-picker-links-to-its-own-editor) and repeat on a device with each slot already filled in turn.
+
+### TG-179 · A late language update overwrites the latest choice in the rider profile
+
+- **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18. Local screen test with synthetic HTTP responses, pending Android and iOS.
+- **Severity** Medium. The rider profile in memory disagrees with the language shown and saved locally.
+- **Jira** TG-179, related to TG-13.
+- **Observed** Pick English, then Portuguese. Return the Portuguese profile first and the English profile last. Settings and local storage stay in Portuguese, while the in-memory profile reverts to English. The stored server value is unknown.
+- **Expected** The profile and local language should agree on the last choice after both requests settle.
+- **Retest** Follow the [response ordering reproduction](../superpowers/plans/2026-12-18-tg13-settings-language.md#reproduction-for-tg-179--stale-profile-after-rapid-language-changes). On a test device, repeat both response orders and verify the profile and language after a restart.
+
+### TG-181 · A late failed request reverses a newer push category choice
+
+- **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18 at 08:05 UTC. Simulated HTTP and device storage. Android and iOS pending.
+- **Severity** Medium. The wrong local preference controls whether a promotion is displayed on the phone.
+- **Jira** TG-181, related to TG-13.
+- **Observed** Toggle promotions three times. Settle the last two requests successfully, then reject the first. The switch and storage both flip back to the initial value. Both starting states reproduce the issue.
+- **Expected** An earlier failure must leave the last confirmed choice in effect. A single failed write must still restore the previous state.
+- **Retest** Use the [delayed failure probe](../superpowers/plans/2026-12-18-tg13-notification-categories.md). Check stored state after reopening the screen and compare with the account in an authorized device round.
+
+### TG-183 · Dispute validation messages switch to Spanish
+
+- **Status** Open. TG-13 item 7, rider on master `97b084b7`, 2026-12-18. Screen harness only, pending Android and iOS.
+- **Severity** Low. The rider can correct the description but may not understand the limit.
+- **Jira** TG-183, related to TG-13.
+- **Observed** Select English or Portuguese, choose the wrong route reason and submit 9 or 2,001 characters. All four alerts explain the length limit in Spanish. No dispute is submitted.
+- **Expected** The explanation uses the selected language and the applicable length limit.
+- **Retest** Run the [localized validation checks](../superpowers/plans/2026-12-18-tg13-rider-report-forms.md#tg-183--dispute-validation-switches-to-spanish), then check both limits and corrected descriptions in each language on a test device.
+
+### TG-184 · The dispute form requests an upload before validating the description
+
+- **Status** Open. TG-13 item 7, rider on master `97b084b7`, 2026-12-18. Screen harness with a simulated uploader, pending Android and iOS.
+- **Severity** Medium. Invalid text can trigger unnecessary evidence transfers on a slow connection.
+- **Jira** TG-184, related to TG-13.
+- **Observed** Attach a synthetic photo and submit nine characters. The form calls the upload helper before displaying a length warning. Correcting the draft and resubmitting calls the helper again. Only the corrected dispute reaches the simulated insert endpoint. No file was transferred.
+- **Expected** The invalid draft stays editable without requesting an upload. Submitting the corrected draft requests one upload.
+- **Retest** Follow the [upload order probe](../superpowers/plans/2026-12-18-tg13-rider-report-forms.md#tg-184--dispute-evidence-upload-requested-before-validation) and verify both length boundaries with a simulated uploader.
+
+### TG-191 · Zero referral amounts still show positive offers
+
+- **Status** Open. TG-13 item 10, rider on master `97b084b7`, 2026-12-18. Synthetic screen tests, pending Android and iOS.
+- **Severity** Medium. The screen can promise an amount that the configuration has disabled.
+- **Jira** TG-191, related to TG-13.
+- **Observed** With both values set to zero on first load, the offer says 500 TriciCoin. After refreshing from 750 and 125 to zero, the history updates but both original amounts stay visible. No payment was tested.
+- **Expected** Explicit zero should remove the positive promise and the disabled welcome note.
+- **Retest** Run the [zero amount probes](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-191--zero-amounts-leave-a-positive-offer-visible) on a fresh screen and after focus with simulated configuration.
+
+### TG-192 · Referral loading error remains after a successful focus refresh
+
+- **Status** Open. TG-13 item 10, rider on master `97b084b7`, 2026-12-18. Synthetic screen test, pending Android and iOS.
+- **Severity** Low. Manual retry restores the screen.
+- **Jira** TG-192, related to TG-13.
+- **Observed** Fail the personal code read on mount. Return to the screen with a successful response. The error remains until the rider taps retry.
+- **Expected** The automatic refresh should display the code and history as soon as the requests succeed.
+- **Retest** Follow the [focus and manual retry comparison](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-192--a-successful-focus-refresh-leaves-the-error-visible) before retesting on a device.
+
+### TG-193 · Follow-up read failures reopen an accepted referral
+
+- **Status** Open. TG-13 item 10, rider on master `97b084b7`, 2026-12-18. Simulated RPC and read responses, pending Android and iOS.
+- **Severity** Medium. The rider can see contradictory feedback and submit the same code again.
+- **Jira** TG-193, related to TG-13.
+- **Observed** After the RPC returns an ID, a failed status lookup restores the Apply button despite a success notice. If the initial row lookup fails instead, the screen shows an error and allows another attempt. The simulated retry reports that a code was already used. Focus then restores the accepted state.
+- **Expected** Preserve the confirmed result or reconcile it through a read without another submission.
+- **Retest** Run both [follow-up read probes](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-193--failed-reads-after-a-successful-application) separately. No duplicate award was tested or observed.
+
+### TG-198 · An older device list response can hide a newer refresh
+
+- **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18. Read-only synthetic screen tests, pending Android and iOS.
+- **Severity** Medium. Riders can see a stale device list or an obsolete error.
+- **Jira** TG-198, related to TG-13.
+- **Observed** Start two focus reads. Return the newer tablet list, then the older phone list or a 503. The phone or error replaces the tablet. An older failure arriving before the newer success also leaves the error visible.
+- **Expected** The most recent refresh determines the displayed list or error. A failure of the most recent read should still offer Retry.
+- **Retest** Run the [response ordering probe](../superpowers/plans/2026-12-18-tg13-rider-devices.md#tg-198--overlapping-device-reads-can-hide-a-newer-list). Compare all four sequences with simulated data. No device management action is needed.
