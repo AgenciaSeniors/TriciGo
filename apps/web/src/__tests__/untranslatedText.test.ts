@@ -45,7 +45,6 @@ const ALLOWED: Allowed[] = [
   { text: 'Teléfono', file: 'src/app/profile/corporate/page.tsx', reason: 'column of the corporate invoice PDF (jsPDF), a fiscal document issued in Spanish; translating it is a product and legal decision' },
   { text: 'TriciCoin', file: 'src/app/profile/corporate/page.tsx', reason: 'the currency\'s name, the same in every language' },
   { text: 'soporte@tricigo.com', file: 'src/app/profile/help/page.tsx', reason: 'an e-mail address' },
-  { text: 'Avatar', file: 'src/app/profile/page.tsx', reason: 'the same word in es, en and pt (alt text of the profile photo)' },
   { text: 'TriciGo', file: 'src/app/profile/safety/page.tsx', reason: 'the brand as the title of a notification or of the share sheet, the same in every language' },
   { text: 'Español', file: 'src/app/profile/settings/page.tsx', reason: 'a language in its own language' },
   { text: 'Juan Pérez', file: 'src/app/profile/trusted-contacts/page.tsx', reason: 'a person\'s name used as a placeholder' },

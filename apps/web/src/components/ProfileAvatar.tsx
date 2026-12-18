@@ -25,7 +25,7 @@ export function ProfileAvatar({ url, name, style }: ProfileAvatarProps) {
             width: '100%', height: '100%', borderRadius: '50%',
             background: 'var(--bg-light)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--primary)',
+            fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--primary-text)',
           }}
         >
           {initial}

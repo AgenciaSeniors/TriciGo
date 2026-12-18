@@ -1335,6 +1335,10 @@
     "image_tagline": "Tricycles · Motorbikes · Cars"
   },
   "corporate_request": {
+    "missing_name": "Enter the company name to send.",
+    "missing_sector": "Choose the sector to send.",
+    "missing_size": "Choose the number of employees to send.",
+    "missing_phone": "Enter the contact phone to send.",
     "phone_invalid": "Enter a Cuban mobile: 8 digits starting with 5 or 6.",
     "session_changed": "Your session changed while you were filling in the request. Nothing was sent. Reload the page to start again with your current account.",
     "comment_too_long": "The comment can have up to {{max}} characters."
@@ -1534,5 +1538,7 @@
     "step2": "tricycle, motorbike or car, depending on your trip.",
     "step3_title": "Ride safely:",
     "step3": "follow the trip on the map, share your location and pay in cash or with TriciCoin."
-  }
+  },
+  "corporate_hours_from": "From",
+  "corporate_hours_to": "To"
 }

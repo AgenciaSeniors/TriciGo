@@ -134,8 +134,9 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel, destr
             style={{
               ...button,
               border: 'none',
-              color: '#fff',
-              // #dc2626 with white text is 4.8:1, the red of the ride cancel dialog.
+              // #dc2626 with white text is 4.8:1, the red of the ride cancel dialog;
+              // the orange takes --on-primary (TG-57).
+              color: destructive ? '#fff' : 'var(--on-primary)',
               background: destructive ? '#dc2626' : 'var(--primary)',
             }}
           >

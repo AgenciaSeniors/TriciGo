@@ -1335,6 +1335,10 @@
     "image_tagline": "Triciclos · Motos · Carros"
   },
   "corporate_request": {
+    "missing_name": "Digite o nome da empresa para enviar.",
+    "missing_sector": "Escolha o setor para enviar.",
+    "missing_size": "Escolha a quantidade de funcionários para enviar.",
+    "missing_phone": "Digite o telefone de contato para enviar.",
     "phone_invalid": "Digite um celular cubano: 8 dígitos começando com 5 ou 6.",
     "session_changed": "Sua sessão mudou enquanto você preenchia a solicitação. Nada foi enviado. Recarregue a página para começar de novo com sua conta atual.",
     "comment_too_long": "O comentário pode ter até {{max}} caracteres."
@@ -1534,5 +1538,7 @@
     "step2": "triciclo, moto ou carro, conforme o seu trajeto.",
     "step3_title": "Viaje com segurança:",
     "step3": "acompanhe a viagem no mapa, compartilhe sua localização e pague em dinheiro ou com TriciCoin."
-  }
+  },
+  "corporate_hours_from": "De",
+  "corporate_hours_to": "Até"
 }

@@ -130,7 +130,7 @@ export function FormButton({ children, onClick, type = 'button', disabled, missi
   const look: CSSProperties = disabled
     ? DISABLED_BUTTON_STYLE
     : variant === 'primary'
-      ? { background: 'var(--primary)', color: '#fff', border: '1px solid var(--primary)' }
+      ? { background: 'var(--primary)', color: 'var(--on-primary)', border: '1px solid var(--primary)' }
       : { background: 'transparent', color: 'var(--text-primary)', border: '1px solid var(--border)' };
   return (
     <div style={{ width: '100%' }}>
