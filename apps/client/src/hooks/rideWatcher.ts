@@ -55,8 +55,9 @@ const DETAIL_TERMINAL = new Set(['completed', 'canceled', 'disputed']);
  *   Coming to the foreground allows one at once; a new (ride, driver, vehicle) key starts over.
  * - One read in flight at a time per ride; it never delays the status poll (the caller does not await it).
  * - A finished ride (a review picked from the rating queue) still gets the read it always had when
- *   no matching card is shown: once per selection, again only on a foreground check (selecting it,
- *   coming back to the app). Never on a timer, and a partial card of a finished ride is not retried.
+ *   no matching card is shown: once per selection, again on a foreground check (selecting it,
+ *   coming back to the app). A read that failed or brought no card is retried by the poll after
+ *   3, 6, 12, then every 30 s (B1); once a card landed (a partial one too) it is never read on a timer.
  */
 export function createDriverDetailRetry(userId: string, isStopped: () => boolean) {
   // Rides with a read in flight: one at a time per ride, so a slow read of one review cannot
@@ -65,8 +66,9 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
   let key: string | null = null;
   let failures = 0;
   let nextAt = 0;
-  // The finished rides whose card was already read once this session (TG170-P1-01).
-  const terminalRead = new Set<string>();
+  // The finished rides read this session (TG170-P1-01): `done` once a card landed; until then a
+  // failed read waits on the backoff before the poll reads it again (B1).
+  const terminalRead = new Map<string, { done: boolean; failures: number; nextAt: number }>();
 
   function cardMatches(ride: Ride, shown: RideWithDriver | null): shown is RideWithDriver {
     return !!shown && shown.id === ride.id && shown.driver_id === ride.driver_id
@@ -79,10 +81,8 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
     const shown = useRideStore.getState().rideWithDriver;
     if (DETAIL_TERMINAL.has(ride.status)) {
       if (cardMatches(ride, shown)) return false;
-      const k = rideDetailKey(ride);
-      if (!foreground && terminalRead.has(k)) return false;
-      terminalRead.add(k);
-      return true;
+      const read = terminalRead.get(rideDetailKey(ride));
+      return foreground || !read || (!read.done && now >= read.nextAt);
     }
     if (!cardMatches(ride, shown)) return true;
     if (unresolvedDetailGroups(shown).length === 0) { key = null; failures = 0; return false; }
@@ -123,9 +123,26 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
     } finally {
       inFlight.delete(ride.id);
     }
-    if (!stillCurrent(ride)) return;
-    if (loaded) useRideStore.getState().setRideWithDriver(loaded);
-    if (!DETAIL_TERMINAL.has(ride.status)) noteLoaded(ride);
+    const current = stillCurrent(ride);
+    if (current && loaded) useRideStore.getState().setRideWithDriver(loaded);
+    if (DETAIL_TERMINAL.has(ride.status)) {
+      noteTerminal(ride, current && cardMatches(ride, useRideStore.getState().rideWithDriver));
+    } else if (current) {
+      noteLoaded(ride);
+    }
+  }
+
+  /** A finished ride's read ended: done with a card on screen, else wait on the backoff (B1). */
+  function noteTerminal(ride: Ride, landed: boolean): void {
+    const k = rideDetailKey(ride);
+    const read = terminalRead.get(k) ?? { done: false, failures: 0, nextAt: 0 };
+    if (landed) read.done = true;
+    else {
+      read.failures += 1;
+      read.nextAt = Date.now()
+        + DRIVER_DETAIL_RETRY_DELAYS_MS[Math.min(read.failures, DRIVER_DETAIL_RETRY_DELAYS_MS.length) - 1]!;
+    }
+    terminalRead.set(k, read);
   }
 
   /** Back off only while a matching card is on screen; without one every tick asks again. */
@@ -323,7 +340,12 @@ export function startRideWatcher(userId: string): () => void {
       }
       return;
     }
-    if (fs === 'idle' || fs === 'completed') return;
+    if (fs === 'idle') return;
+    if (fs === 'completed') {
+      // B1: a finished ride whose card read failed is read again on the backoff; with its card shown, never.
+      if (pinned.driver_id && DETAIL_TERMINAL.has(pinned.status)) void detail.load(pinned, foreground);
+      return;
+    }
 
     // Persistent-search heartbeat. `cleanup_orphan_searching_rides` cancels
     // any ride whose `searching_seen_at` went stale, so with no beat EVERY

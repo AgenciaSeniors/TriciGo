@@ -1,0 +1,137 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+// TG-170 review B1: a failed read of a finished ride's driver card is retried by the poll, so the
+// rating card gets driver_user_id without a foreground, a new selection or reopening the screen.
+
+let appStateListener: ((state: string) => void) | null = null;
+vi.mock('react-native', () => ({
+  AppState: {
+    currentState: 'active',
+    addEventListener: vi.fn((_event: string, fn: (state: string) => void) => {
+      appStateListener = fn;
+      return { remove: vi.fn(() => { appStateListener = null; }) };
+    }),
+  },
+}));
+vi.mock('i18next', () => ({ default: { t: (key: string) => key } }));
+vi.mock('expo-notifications', () => ({
+  scheduleNotificationAsync: vi.fn(async () => 'id'),
+  cancelScheduledNotificationAsync: vi.fn(async () => undefined),
+}));
+vi.mock('react-native-toast-message', () => ({ default: { show: vi.fn() } }));
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: vi.fn(async () => null),
+    setItem: vi.fn(async () => undefined),
+    removeItem: vi.fn(async () => undefined),
+  },
+}));
+vi.mock('@tricigo/utils', () => ({
+  logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  triggerHaptic: vi.fn(),
+  trackEvent: vi.fn(),
+  deliveryVehicleToSlug: (v: string) => v,
+  RIDE_CONFIG: { MAX_WAYPOINTS: 3 },
+}));
+vi.mock('@/hooks/rideStatusEffects', () => ({ fireRideStatusEffects: vi.fn() }));
+
+const getActiveRide = vi.fn();
+const getActiveRides = vi.fn();
+const getRideWithDriver = vi.fn();
+vi.mock('@tricigo/api', () => ({
+  rideService: {
+    getActiveRide: (...a: unknown[]) => getActiveRide(...a),
+    getActiveRides: (...a: unknown[]) => getActiveRides(...a),
+    getRideById: vi.fn(async () => null),
+    getRideWithDriver: (...a: unknown[]) => getRideWithDriver(...a),
+    subscribeToRide: () => ({ unsubscribe: () => undefined }),
+    touchSearchingRide: vi.fn(async () => undefined),
+  },
+}));
+
+import { useRideStore } from '@/stores/ride.store';
+import { useAuthStore } from '@/stores/auth.store';
+import { startRideWatcher, startGuestRideWatcher } from '../rideWatcher';
+import type { Ride } from '@tricigo/types';
+
+const INITIAL = useRideStore.getState();
+const NETWORK_ERROR = new TypeError('Network request failed');
+const AT = '2026-12-18T10:00:00Z';
+
+function done(id: string): Ride {
+  return {
+    id, customer_id: 'rider-1', status: 'completed', driver_id: `driver-${id}`, vehicle_id: `veh-${id}`,
+    service_type: 'triciclo_basico', payment_method: 'cash', estimated_fare_cup: 1500, estimated_fare_trc: 1500,
+    final_fare_cup: 1500, updated_at: AT, completed_at: AT, version: 9,
+  } as unknown as Ride;
+}
+function card(ride: Ride) {
+  return { ...ride, driver_user_id: `user-${ride.driver_id}`, driver_name: 'Ana A.', driver_avatar_url: null,
+    vehicle_plate: 'A111111', vehicle_make: 'Lada' };
+}
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const shown = () => useRideStore.getState().rideWithDriver;
+const canRate = () => !!shown()?.driver_user_id && shown()?.id === useRideStore.getState().activeRide?.id;
+
+type Kind = 'single' | 'guest';
+let stop: (() => void) | null = null;
+
+function begin(kind: Kind, ride: Ride) {
+  if (kind === 'single') {
+    getActiveRide.mockResolvedValue(ride);
+    stop = startRideWatcher('rider-1');
+  } else {
+    useRideStore.setState({ guestRidesEnabled: true });
+    getActiveRides.mockResolvedValue([]);
+    useRideStore.getState().queueRideReview(ride);
+    useRideStore.getState().selectRide(ride.id);
+    stop = startGuestRideWatcher('rider-1');
+  }
+}
+
+describe.each<Kind>(['single', 'guest'])('finished ride card after a failed read, %s watcher (TG-170 B1)', (kind) => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(AT));
+    useRideStore.setState(INITIAL, true);
+    useAuthStore.setState({ user: { id: 'rider-1' } as never });
+    getActiveRide.mockReset();
+    getActiveRides.mockReset();
+    getRideWithDriver.mockReset();
+    appStateListener = null;
+  });
+  afterEach(() => { stop?.(); stop = null; vi.useRealTimers(); });
+
+  it('the poll reads the card again once the network is back, on the backoff', async () => {
+    const ride = done('ride-a');
+    let fail = true;
+    getRideWithDriver.mockImplementation(async () => { if (fail) throw NETWORK_ERROR; return card(ride); });
+    begin(kind, ride);
+    await settle();
+    expect(getRideWithDriver).toHaveBeenCalledTimes(1);
+    expect(canRate()).toBe(false);
+
+    fail = false; // the network is back; no foreground, no new selection
+    await vi.advanceTimersByTimeAsync(42_000);
+    expect(shown()?.driver_user_id).toBe('user-driver-ride-a');
+    expect(canRate()).toBe(true);
+    expect(appStateListener).not.toBeNull(); // the watcher never got a foreground event
+
+    // The card landed: no periodic reads after that.
+    const reads = getRideWithDriver.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(getRideWithDriver.mock.calls.length).toBe(reads);
+  });
+
+  it('a read that brings no card waits on the backoff, without a read per tick', async () => {
+    const ride = done('ride-b');
+    getRideWithDriver.mockResolvedValue(null);
+    begin(kind, ride);
+    await settle();
+    await vi.advanceTimersByTimeAsync(120_000);
+    // 3, 6, 12, then every 30 s: a handful of reads in two minutes, never one per 3 s tick.
+    expect(getRideWithDriver.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(getRideWithDriver.mock.calls.length).toBeLessThanOrEqual(8);
+    expect(canRate()).toBe(false);
+  });
+});
