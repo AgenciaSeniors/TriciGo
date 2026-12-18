@@ -216,3 +216,9 @@
     border-radius: 999px;
   }
 }
+
+/* TG-155: dark map tiles. Inverts the OpenStreetMap tile layer only (see
+   components/maps/mapTiles.ts); the hue turn keeps water blue and parks green. */
+.dark .panel-map-tiles {
+  filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9);
+}

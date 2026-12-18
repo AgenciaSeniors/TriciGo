@@ -29,6 +29,7 @@ import type { Ride, OnlineFleetDriver, VehicleType } from '@tricigo/types';
 import dynamic from 'next/dynamic';
 import { hasRecentSignal } from '@tricigo/utils';
 import { markerSizeForZoom } from './markerSize';
+import { MAP_TILE_ATTRIBUTION, MAP_TILE_CLASS, MAP_TILE_URL } from '@/components/maps/mapTiles';
 import { SERVICE_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 
 // Dynamically import Leaflet components (no SSR)
@@ -432,10 +433,7 @@ export default function LiveMapPage() {
             scrollWheelZoom
             style={{ height: '100%', width: '100%' }}
           >
-            <TileLayer
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            />
+            <TileLayer url={MAP_TILE_URL} attribution={MAP_TILE_ATTRIBUTION} className={MAP_TILE_CLASS} />
             <MapFitBoundsDynamic points={visiblePoints} fitKey={fitKey} />
             <MapZoomWatcherDynamic onZoomChange={handleZoomChange} />
 

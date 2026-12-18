@@ -20,6 +20,7 @@
 
 import { useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, CircleMarker, Circle, useMapEvents, useMap } from 'react-leaflet';
+import { MAP_TILE_ATTRIBUTION, MAP_TILE_CLASS, MAP_TILE_URL } from '@/components/maps/mapTiles';
 
 interface Props {
   latitude: number;
@@ -72,10 +73,7 @@ export default function PartnerPlacePicker({ latitude, longitude, radiusM, onCha
         scrollWheelZoom
         style={{ height: '100%', width: '100%' }}
       >
-        <TileLayer
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        />
+        <TileLayer url={MAP_TILE_URL} attribution={MAP_TILE_ATTRIBUTION} className={MAP_TILE_CLASS} />
         <ClickCapture onChange={onChange} />
         <Recenter lat={latitude} lng={longitude} trigger={recenterKey} />
         <Circle
