@@ -1,24 +1,11 @@
 import { useEffect } from 'react';
 import type { AppNotification } from '@tricigo/types';
 import { notificationService } from '@tricigo/api';
-import { startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
+import { getDriverUnreadSnapshot } from '@/services/unreadSnapshot';
+import { alreadyCounted, startUnreadCountRequest, useNotificationStore } from '@/stores/notification.store';
 
 /** Waits before asking the count again after a failed one; after the last, the next notice or visit asks. */
 const RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000, 30_000];
-
-/**
- * Whether the total applied already has this notification: its id came with the count or was added
- * since, or the count had more unread than ids and this one is no newer than the oldest of them
- * (TG-116 review v6, R1). A time that does not read says no: the next count fixes the total.
- */
-function alreadyCounted(notification: AppNotification): boolean {
-  const { unreadCountedIds, unreadCountedBefore } = useNotificationStore.getState();
-  if (unreadCountedIds.includes(notification.id)) return true;
-  if (!unreadCountedBefore || !notification.created_at) return false;
-  const createdAt = Date.parse(notification.created_at);
-  const edge = Date.parse(unreadCountedBefore);
-  return Number.isFinite(createdAt) && Number.isFinite(edge) && createdAt <= edge;
-}
 
 /**
  * Keep the home bell current without letting late responses overwrite newer totals.
@@ -39,7 +26,6 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let failures = 0;
     let latestCount = 0;
-    const counted = new Set<string>();
 
     const refreshCount = async () => {
       if (retryTimer) {
@@ -49,7 +35,7 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
       const mine = ++latestCount;
       const request = startUnreadCountRequest();
       try {
-        const snapshot = await notificationService.getUnreadSnapshot(userId);
+        const snapshot = await getDriverUnreadSnapshot(userId);
         if (cancelled) return;
         failures = 0;
         setUnreadCount(snapshot.count, request, snapshot);
@@ -70,13 +56,8 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
       userId,
       (notification: AppNotification | undefined) => {
         if (cancelled) return;
-        const id = notification?.id;
-        if (notification && id) {
-          // Repeated, or late after a count that already had it (reviews v5 and v6, R1): the total has it.
-          if (counted.has(id) || alreadyCounted(notification)) return;
-          counted.add(id);
-        }
-        if (notification?.read !== true) incrementUnread(id);
+        if (notification?.id && alreadyCounted(notification)) return;
+        if (notification?.read !== true) incrementUnread(notification);
         failures = 0;
         void refreshCount();
       },

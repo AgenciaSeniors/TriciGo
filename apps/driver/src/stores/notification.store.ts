@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import type { UnreadSnapshot } from '@tricigo/api';
 import type { AppNotification } from '@tricigo/types';
+import type { DriverUnreadSnapshot } from '@/services/unreadSnapshot';
 
 /** Taken when an async unread count starts; see `startUnreadCountRequest`. */
 export interface UnreadCountRequest {
@@ -14,26 +14,19 @@ interface NotificationState {
   unreadGeneration: number;
   /** Ticket of the newest async count applied, so an older answer never replaces a newer one. */
   unreadAppliedTicket: number;
-  /**
-   * Notifications a total already counted: the newest unread ones of every count applied since
-   * sign-in, and each one added since. A late delivery of one of them adds nothing (TG-116 review
-   * v5, R1), also after it was read (review v7, R1). Cleared only by `reset`.
-   */
-  unreadCountedIds: string[];
-  /**
-   * Set when the count applied had more unread than ids: every notification created up to this
-   * time is in the total, sampled or not (TG-116 review v6, R1).
-   */
-  unreadCountedBefore: string | null;
+  /** Recent sampled and delivered IDs with their server creation times. */
+  unreadCountedIds: ReadonlyMap<string, number>;
+  /** Inclusive time covered by truncated samples and evictions, in microseconds since epoch. */
+  unreadCountedBefore: number | null;
   notifications: AppNotification[];
   isLoading: boolean;
 
   setUnreadCount: (
     count: number,
     request?: UnreadCountRequest,
-    counted?: Pick<UnreadSnapshot, 'ids' | 'countedBefore'>,
+    counted?: Pick<DriverUnreadSnapshot, 'rows' | 'countedBefore'>,
   ) => void;
-  incrementUnread: (id?: string) => void;
+  incrementUnread: (notification?: Pick<AppNotification, 'id' | 'created_at'>) => void;
   decrementUnread: (by?: number) => void;
   setNotifications: (items: AppNotification[]) => void;
   appendNotifications: (items: AppNotification[]) => void;
@@ -47,11 +40,54 @@ interface NotificationState {
 /** The count brings up to 50 ids; the ones added since are kept up to this many in all. */
 const COUNTED_IDS_MAX = 200;
 
+// Postgres can create two notifications within a millisecond. Keep the remaining
+// fractional digits so the later one still counts even just past the cutoff.
+function createdMicros(timestamp: string): number {
+  const millis = Date.parse(timestamp);
+  // An unknown time sorts last and can never extend or fall inside the cutoff.
+  if (!Number.isFinite(millis)) return Infinity;
+  const fraction = timestamp.match(/\.(\d+)/)?.[1] ?? '';
+  return millis * 1000 + Number(fraction.slice(3, 6).padEnd(3, '0'));
+}
+
+function rememberCounted(
+  state: NotificationState,
+  rows: DriverUnreadSnapshot['rows'],
+  countedBefore?: string | null,
+) {
+  const ids = new Map(state.unreadCountedIds);
+  let edge = state.unreadCountedBefore;
+  function advance(time: number) {
+    if (Number.isFinite(time) && (edge === null || time > edge)) edge = time;
+  }
+  if (countedBefore) advance(createdMicros(countedBefore));
+  for (const row of rows) {
+    ids.set(row.id, createdMicros(row.created_at));
+  }
+  // Evict by creation time so out-of-order deliveries advance the cutoff only
+  // as far as needed. Missing timestamps still deduplicate by ID while cached.
+  if (ids.size > COUNTED_IDS_MAX) {
+    const oldest = [...ids].sort(([, a], [, b]) => a - b);
+    for (const [id, time] of oldest) {
+      if (ids.size <= COUNTED_IDS_MAX) break;
+      advance(time);
+      ids.delete(id);
+    }
+  }
+  return { unreadCountedIds: ids, unreadCountedBefore: edge };
+}
+
+export function alreadyCounted(notification: AppNotification): boolean {
+  const { unreadCountedIds, unreadCountedBefore } = useNotificationStore.getState();
+  return unreadCountedIds.has(notification.id) ||
+    (unreadCountedBefore !== null && createdMicros(notification.created_at) <= unreadCountedBefore);
+}
+
 export const useNotificationStore = create<NotificationState>((set) => ({
   unreadCount: 0,
   unreadGeneration: 0,
   unreadAppliedTicket: 0,
-  unreadCountedIds: [],
+  unreadCountedIds: new Map(),
   unreadCountedBefore: null,
   notifications: [],
   isLoading: false,
@@ -60,21 +96,17 @@ export const useNotificationStore = create<NotificationState>((set) => ({
   // was applied. Applying one does not bump the generation, so a newer count running at the
   // same time still lands.
   setUnreadCount: (count, request, counted) => set((s) => {
-    // The ids are kept across counts: a notification seen by any count is already in a total, so
-    // a late delivery of it adds nothing even after it was read and left the counts (review v7, R1).
-    const fresh = new Set(counted?.ids ?? []);
-    const has = {
-      unreadCountedIds: [...s.unreadCountedIds.filter((id) => !fresh.has(id)), ...fresh].slice(-COUNTED_IDS_MAX),
-      unreadCountedBefore: counted?.countedBefore ?? null,
+    if (request && (request.generation !== s.unreadGeneration || request.ticket <= s.unreadAppliedTicket)) return s;
+    return {
+      unreadCount: count,
+      ...(request ? { unreadAppliedTicket: request.ticket } : { unreadGeneration: s.unreadGeneration + 1 }),
+      ...(counted && rememberCounted(s, counted.rows, counted.countedBefore)),
     };
-    if (!request) return { unreadCount: count, unreadGeneration: s.unreadGeneration + 1, ...has };
-    if (request.generation !== s.unreadGeneration || request.ticket <= s.unreadAppliedTicket) return s;
-    return { unreadCount: count, unreadAppliedTicket: request.ticket, ...has };
   }),
-  incrementUnread: (id) => set((s) => ({
+  incrementUnread: (notification) => set((s) => ({
     unreadCount: s.unreadCount + 1,
     unreadGeneration: s.unreadGeneration + 1,
-    ...(id && { unreadCountedIds: [...s.unreadCountedIds, id].slice(-COUNTED_IDS_MAX) }),
+    ...(notification?.id && rememberCounted(s, [notification])),
   })),
   decrementUnread: (by = 1) =>
     set((s) => ({
@@ -105,7 +137,7 @@ export const useNotificationStore = create<NotificationState>((set) => ({
   reset: () => set((s) => ({
     unreadCount: 0,
     unreadGeneration: s.unreadGeneration + 1,
-    unreadCountedIds: [],
+    unreadCountedIds: new Map(),
     unreadCountedBefore: null,
     notifications: [],
     isLoading: false,
