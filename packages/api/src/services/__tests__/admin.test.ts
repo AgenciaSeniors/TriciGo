@@ -533,7 +533,8 @@ describe('adminService', () => {
 
       const result = await adminService.getUsers(0, 20, { search: 'Maria' });
 
-      expect(chain.or).toHaveBeenCalledWith('full_name.ilike.%Maria%,phone.ilike.%Maria%');
+      // Quoted operands, and no email arm: the notification picker keeps name and phone.
+      expect(chain.or).toHaveBeenCalledWith('full_name.ilike."%Maria%",phone.ilike."%Maria%"');
       expect(result).toEqual(users);
     });
 
@@ -821,7 +822,7 @@ describe('adminService', () => {
 
       const result = await adminService.getRides({ search: 'Vedado' });
 
-      expect(chain.or).toHaveBeenCalledWith('pickup_address.ilike.%Vedado%,dropoff_address.ilike.%Vedado%');
+      expect(chain.or).toHaveBeenCalledWith('pickup_address.ilike."%Vedado%",dropoff_address.ilike."%Vedado%"');
       expect(result).toEqual(rides);
     });
 

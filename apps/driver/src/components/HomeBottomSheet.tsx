@@ -42,6 +42,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
 import type { VehicleType } from '@tricigo/types';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { workVehicle } from '@/utils/offerVehicle';
 import { firstHomeNotice } from '@/utils/homeNotice';
 import { homeSheetHeightAt, homeSheetSnapPoints } from '@/utils/homeSheet';
@@ -358,10 +359,12 @@ function SheetContent({
     elevation: 2,
   };
 
+  const reachable = useOnlineStatus();
+
   // ── Status dot pulse ──
   const statusDotPulse = useRef(new Animated.Value(0.6)).current;
   React.useEffect(() => {
-    if (isOnline && !isOnBreak) {
+    if (isOnline && !isOnBreak && reachable) {
       Animated.loop(
         Animated.sequence([
           Animated.timing(statusDotPulse, { toValue: 1, duration: 800, useNativeDriver: true }),
@@ -372,7 +375,7 @@ function SheetContent({
       statusDotPulse.stopAnimation();
       statusDotPulse.setValue(1);
     }
-  }, [isOnline, isOnBreak, statusDotPulse]);
+  }, [isOnline, isOnBreak, statusDotPulse, reachable]);
 
   // ── Notices: one at a time (TG-110). Each is built here as before, and the sheet shows only
   // the first of HOME_NOTICE_ORDER that is on (utils/homeNotice).
@@ -512,12 +515,12 @@ function SheetContent({
           message={
             fatigueLevel === 'firm'
               ? t('home.fatigue_firm_title', {
-                  hours: sessionHours.toFixed(1),
-                  defaultValue: '{{hours}}h seguidas — para por seguridad',
+                  hours: Math.floor(sessionHours),
+                  defaultValue: 'Llevas {{hours}} h en línea. Para por seguridad.',
                 })
               : t('home.fatigue_soft_title', {
-                  hours: sessionHours.toFixed(1),
-                  defaultValue: 'Llevas {{hours}}h manejando — considera un descanso',
+                  hours: Math.floor(sessionHours),
+                  defaultValue: 'Llevas {{hours}} h en línea',
                 })
           }
           subtitle={
@@ -526,7 +529,7 @@ function SheetContent({
                   defaultValue: 'Manejar fatigado es peligroso para ti y los pasajeros',
                 })
               : t('home.fatigue_soft_subtitle', {
-                  defaultValue: 'Un descanso de 15 min mejora reflejos y humor con los riders',
+                  defaultValue: 'Considera descansar 15 minutos antes de seguir.',
                 })
           }
           actionLabel={t('home.fatigue_take_break', { defaultValue: 'Tomar descanso' })}
@@ -608,16 +611,22 @@ function SheetContent({
         isDark={isDark}
       />
       {isOnline ? (
-        <StatusPill
-          variant={isOnBreak ? 'break' : 'online'}
-          pulseAnim={!isOnBreak ? statusDotPulse : undefined}
-          label={
-            isOnBreak
-              ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
-              : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
-          }
-          palette={palette}
-        />
+        <>
+          {/* TG-113: on a break the break stays the state; the outage is said beside it. */}
+          {isOnBreak && !reachable && <RNText style={{ color: palette.ink.secondary, marginBottom: 6 }}>{t('home.reconnecting')}</RNText>}
+          <StatusPill
+            variant={isOnBreak || !reachable ? 'break' : 'online'}
+            pulseAnim={!isOnBreak && reachable ? statusDotPulse : undefined}
+            label={
+              isOnBreak
+                ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
+                : !reachable
+                  ? t('home.reconnecting')
+                  : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
+            }
+            palette={palette}
+          />
+        </>
       ) : (
         <RNText
           style={{
@@ -767,6 +776,7 @@ function SheetAction({
   t,
   palette,
 }: SheetContentProps) {
+  const reachable = useOnlineStatus();
   const GLOW_CTA = {
     shadowColor: '#FF4D00',
     shadowOffset: { width: 0, height: 6 },
@@ -776,19 +786,22 @@ function SheetAction({
   };
 
   if (!isOnline) {
+    // TG-113: without a reachable server "Conectarme" is off, and the reason sits under it.
+    const off = toggling || isIneligible || !reachable;
     return (
+      <>
       <Animated.View style={{ transform: [{ scale: ctaScaleAnim }], ...GLOW_CTA }}>
         <Pressable
           onPressIn={onCtaPressIn}
           onPressOut={onCtaPressOut}
-          onPress={() => { triggerHaptic('heavy'); onToggleOnline(); }}
-          disabled={toggling || isIneligible}
+          onPress={() => { if (reachable) { triggerHaptic('heavy'); onToggleOnline(); } }}
+          disabled={off}
           accessibilityRole="switch"
-          accessibilityState={{ checked: false, disabled: toggling || isIneligible }}
+          accessibilityState={{ checked: false, disabled: off }}
           accessibilityLabel={t('home.go_online', { defaultValue: 'Conectarme' })}
           style={[
             { borderRadius: 20, overflow: 'hidden' },
-            (toggling || isIneligible) && styles.disabled,
+            off && styles.disabled,
           ]}
         >
           <LinearGradient
@@ -821,6 +834,12 @@ function SheetAction({
           </LinearGradient>
         </Pressable>
       </Animated.View>
+      {!reachable && (
+        <RNText accessibilityRole="alert" style={{ color: palette.ink.secondary, textAlign: 'center', marginTop: 8 }}>
+          {t('common.connection_required')}
+        </RNText>
+      )}
+      </>
     );
   }
 

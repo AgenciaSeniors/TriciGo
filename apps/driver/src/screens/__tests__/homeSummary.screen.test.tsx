@@ -13,7 +13,11 @@ import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
+  default: {
+    addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })),
+    // TG-113: connectivity configures NetInfo's reachability check when it loads.
+    configure: vi.fn(), refresh: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),
+  },
 }));
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/DriverTripView', () => ({ DriverTripView: () => null, useActiveTripMapData: () => null }));

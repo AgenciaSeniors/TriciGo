@@ -9,7 +9,11 @@ import { renderScreen } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-test/fakeSupabase';
 
 vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
+  default: {
+    addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })),
+    // TG-113: connectivity configures NetInfo's reachability check when it loads.
+    configure: vi.fn(), refresh: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),
+  },
 }));
 vi.mock('@/services/locationBackgroundTask', () => ({
   startBgLocationTracking: vi.fn(async () => undefined),

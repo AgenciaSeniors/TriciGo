@@ -62,7 +62,7 @@ const TITLES: Record<string, string> = {
   offerPause: tr('home.offer_pause_title', { ...D, time: '17:30' }),
   systemDrop: tr('home.system_drop_title', { ...D, time: '16:50' }),
   autoNav: tr('home.high_demand_zone', { ...D, seconds: 5 }),
-  fatigue: tr('home.fatigue_firm_title', { ...D, hours: '9.0' }),
+  fatigue: tr('home.fatigue_firm_title', { ...D, hours: 9 }),
   email: tr('email_notice.title', { ns: 'common' }),
   whatsapp: tr('home.whatsapp_group_title', D),
 };

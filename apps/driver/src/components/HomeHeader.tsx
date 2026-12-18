@@ -11,6 +11,7 @@ import React from 'react';
 import { View, Image, StyleSheet, Platform, Text as RNText } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { NotificationBell } from '@/components/NotificationBell';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 /** The height of every pill of the header (the bell is a 44 pt circle). */
 export const HOME_HEADER_ITEM_H = 44;
@@ -26,6 +27,9 @@ export interface HomeHeaderProps {
 
 export function HomeHeader({ isOnline, notifEnabled }: HomeHeaderProps) {
   const { t } = useTranslation('driver');
+  // TG-113: online without signal reads "Sin conexión · reintentando" with a grey dot.
+  const reachable = useOnlineStatus();
+  const live = isOnline && reachable;
   return (
     <View style={styles.row} pointerEvents="box-none">
       <View
@@ -48,9 +52,9 @@ export function HomeHeader({ isOnline, notifEnabled }: HomeHeaderProps) {
           <NotificationBell testID="home-header-bell" />
         )}
         <View testID="home-header-status" style={[styles.pill, styles.status]}>
-          <View style={[styles.dot, { backgroundColor: isOnline ? '#22c55e' : '#737373' }]} />
-          <RNText numberOfLines={1} style={[styles.statusText, { color: isOnline ? '#4ade80' : '#C9CDD4' }]}>
-            {isOnline ? t('home.online') : t('home.offline')}
+          <View style={[styles.dot, { backgroundColor: live ? '#22c55e' : '#737373' }]} />
+          <RNText numberOfLines={1} style={[styles.statusText, { color: live ? '#4ade80' : '#C9CDD4' }]}>
+            {isOnline ? (reachable ? t('home.online') : t('home.reconnecting')) : t('home.offline')}
           </RNText>
         </View>
       </View>

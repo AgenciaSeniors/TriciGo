@@ -1,3 +1,5 @@
+import { TripActionFeedback } from '@/components/trip/TripActionFeedback';
+import { getDriverOnlineStatus } from '@/lib/connectivity';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -177,6 +179,7 @@ function ActiveTripMap({
 function NativeDriverHomeScreen() {
   const { t } = useTranslation('driver');
   const insets = useSafeAreaInsets();
+  const offerFailure = useDriverRideStore((s) => s.offerFailure);
   const { profile, isOnline, setOnline, setShiftChangeInFlight } = useDriverStore();
   const user = useAuthStore((s) => s.user);
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
@@ -1049,6 +1052,7 @@ function NativeDriverHomeScreen() {
       Toast.show({ type: 'error', text1: t('driver.cannot_offline_active_ride', { defaultValue: 'No puedes desconectarte durante un viaje activo' }) });
       return;
     }
+    if (!isOnline && !getDriverOnlineStatus()) return;
     setToggling(true);
     // The system-offline recovery may be reconnecting right now (the app keeps
     // showing "En línea" through a system drop). Keep it out while this runs,
@@ -1530,6 +1534,8 @@ function NativeDriverHomeScreen() {
       )}
 
       {/* ── Layer 3: HomeBottomSheet (Midnight Ember v2) ── */}
+      {offerFailure?.driverId === profile?.id && <RNText accessibilityRole="alert">{offerFailure?.message}</RNText>}
+      <TripActionFeedback />
       <HomeBottomSheet
         isOnline={isOnline}
         isOnBreak={isOnBreak}

@@ -12,14 +12,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Animated, AppState } from 'react-native';
-import { advance, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { advance, renderScreen, screenText, waitFor, isDisabled, press } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import * as Notifications from 'expo-notifications';
+import NetInfo from '@react-native-community/netinfo';
 
+const network = vi.hoisted(() => ({ config: null as null | { reachabilityUrl: string; reachabilityMethod: string; useNativeReachability: boolean; reachabilityTest: (r: Response) => Promise<boolean> }, failure: null as null | (() => void), listeners: new Set<(state: { isConnected: boolean; isInternetReachable: boolean | null }) => void>() }));
 vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
+  default: {
+    configure: vi.fn((config) => { network.config = config; }), refresh: vi.fn(async () => ({ isConnected: true })),
+    addEventListener: vi.fn((fn) => { network.listeners.add(fn); return () => network.listeners.delete(fn); }),
+    fetch: vi.fn(async () => ({ isConnected: true })),
+  },
 }));
+vi.mock('@tricigo/api', async (original) => {
+  const actual = await original<typeof import('@tricigo/api')>();
+  return { ...actual, setNetworkFailureListener: (fn: () => void) => { network.failure = fn; },
+    rideService: { ...actual.rideService, subscribeToRide: vi.fn(() => ({ unsubscribe: vi.fn() })), subscribeToNewRides: vi.fn(() => ({ unsubscribe: vi.fn() })) } };
+});
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
 vi.mock('@/components/DriverTripView', () => ({ DriverTripView: () => null, useActiveTripMapData: () => null }));
 // The floating bubble is a native module.
@@ -41,10 +52,10 @@ import HomeScreen from '../../../app/(tabs)/index';
 
 const D = { ns: 'driver' };
 /** "Conectarme": a switch, not a button, for a screen reader. */
-function goOnline(): Element {
+function goOnline(): HTMLElement {
   const hits = document.querySelectorAll(`[role="switch"][aria-label="${tr('home.go_online', D)}"]`);
   expect(hits).toHaveLength(1);
-  return hits[0]!;
+  return hits[0]! as HTMLElement;
 }
 /** Every notice on screen, in order. */
 const notices = () => [...document.querySelectorAll('[role="alert"]')];
@@ -65,6 +76,40 @@ describe('home off shift: "Conectarme" is where the sheet opens', () => {
     ctaScaleAnim: new Animated.Value(1), onCtaPressIn: noop, onCtaPressOut: noop,
   };
   const Sheet = (p: HomeBottomSheetProps) => <HomeBottomSheet {...p} />;
+
+  it('keeps the shift but replaces searching when Supabase is unreachable, including unknown recovery', async () => {
+    await renderScreen(Sheet, { ...props, isOnline: true });
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: false }); });
+    expect(screenText()).toContain('Sin conexión · reintentando');
+    expect(screenText()).not.toContain(tr('home.idle_status', D));
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: null }); });
+    expect(screenText()).toContain('Sin conexión · reintentando');
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });
+    expect(screenText()).toContain(tr('home.idle_status', D));
+  });
+
+  it('configures a GET health check that requires 200, and immediately rechecks unanswered transport with a five second throttle', async () => {
+    expect(network.config).toMatchObject({ reachabilityMethod: 'GET', useNativeReachability: false });
+    expect(network.config?.reachabilityUrl).toMatch(/\/auth\/v1\/health$/);
+    expect(await network.config!.reachabilityTest(new Response(null, { status: 200 }))).toBe(true);
+    expect(await network.config!.reachabilityTest(new Response(null, { status: 204 }))).toBe(false);
+    vi.useFakeTimers();
+    network.failure!();
+    network.failure!();
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(1);
+    await advance(5001);
+    network.failure!();
+    expect(NetInfo.refresh).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it('keeps break context during an outage', async () => {
+    await renderScreen(Sheet, { ...props, isOnline: true, isOnBreak: true });
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: false }); });
+    expect(screenText()).toContain(tr('home.break_status', D));
+    expect(screenText()).toContain('Sin conexión · reintentando');
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });
+  });
 
   it('the button is pinned to the bottom of the sheet, whatever the notice (TG-110)', async () => {
     await renderScreen(Sheet, { ...props, isIneligible: true });
@@ -168,5 +213,31 @@ describe('home: selected vehicle drawing (TG-104)', { timeout: 30_000 }, () => {
     await renderScreen(HomeScreen);
     await waitFor(() => expect(document.querySelector(`[aria-label="${tr(`home.offer_vehicle_${type}`, { ns: 'driver' })}"]`)).not.toBeNull());
     expect(document.body.innerHTML).toContain(`vehicles/selection/${type}.png`);
+  });
+});
+
+describe('the real Home uses reachability without changing the shift', () => {
+  it('updates both searching labels on a reachable WiFi with failed Supabase, and disables Connect off shift', async () => {
+    const user = { id: '11111111-1111-4111-8111-111111111111', full_name: 'QA Driver', role: 'driver' };
+    const backend = installFakeSupabase();
+    backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
+    backend.onPath('/rest/v1/rpc/', () => json(null));
+    await backend.signIn(user);
+    useAuthStore.setState({ user: user as never, isInitialized: true });
+    useDriverStore.setState({ profile: { id: '22222222-2222-4222-8222-222222222222', user_id: user.id, status: 'approved', is_online: true } as never,
+      isOnline: true, isProfileLoaded: true });
+    await renderScreen(HomeScreen);
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: false }); });
+    expect(screenText().split('Sin conexión · reintentando').length - 1).toBeGreaterThanOrEqual(2);
+    expect(screenText()).not.toContain(tr('home.idle_status', D));
+    expect(useDriverStore.getState().isOnline).toBe(true);
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });
+    expect(screenText()).toContain(tr('home.idle_status', D));
+    await act(async () => { useDriverStore.getState().setOnline(false); for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: false }); });
+    expect(isDisabled(goOnline())).toBe(true);
+    expect(screenText()).toContain('Necesitas conexión para continuar.');
+    await press(goOnline());
+    expect(useDriverStore.getState().isOnline).toBe(false);
+    await act(async () => { for (const fn of network.listeners) fn({ isConnected: true, isInternetReachable: true }); });
   });
 });
