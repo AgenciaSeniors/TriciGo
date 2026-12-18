@@ -6,7 +6,7 @@
 
 import type { ComponentType, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getButton, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeRequest, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { resetTestAccountsProbe } from '@tricigo/api';
@@ -69,6 +69,8 @@ const MARKS = ['customer_is_test', 'driver_is_test', 'is_test'];
 let backend: FakeSupabase;
 /** false: the schema before 00777 (panel views without the marks). */
 let applied: boolean;
+/** false: panel_ride_search before 00784 (00777 applied, the search view still without the marks). */
+let searchMarks: boolean;
 let tables: Record<string, Record<string, unknown>[]>;
 
 /** What PostgREST answers when a select or a filter names a column the view does not have. */
@@ -88,6 +90,10 @@ function answer(req: FakeRequest): Response {
   }
   const q = query(req);
   const names = [...q.entries()].map(([k, v]) => `${k}=${v}`).join('&');
+  if (!searchMarks && name === 'panel_ride_search') {
+    const missing = MARKS.find((m) => names.includes(m));
+    if (missing) return json({ code: '42703', message: `column panel_ride_search.${missing} does not exist`, details: null, hint: null }, { status: 400 });
+  }
   if (!applied && (name === 'panel_rides' || name === 'panel_driver_profiles')) {
     const missing = MARKS.find((m) => names.includes(m));
     if (missing) return missingColumn(missing);
@@ -114,7 +120,8 @@ beforeEach(() => {
   panel.role = 'admin';
   nav.path = '/';
   applied = true;
-  tables = { panel_rides: RIDES };
+  searchMarks = true;
+  tables = { panel_rides: RIDES, panel_ride_search: RIDES };
   csv.rows = []; csv.headers = [];
   resetTestAccountsProbe();
   backend.onPath('/functions/v1/health-check', () => json({ ok: true }));
@@ -168,6 +175,48 @@ describe('/rides', () => {
     await waitFor(() => expect(screenText()).toContain('Real a real'), PATIENCE_MS);
     expect(screenText()).toContain('Test a test');
     expect(chips()).toBe(0);
+  });
+});
+
+describe('/rides search (panel_ride_search, 00784)', () => {
+  const search = async (url: string) => {
+    await show(RidesPage, url);
+    await typeInto(getField(tr('admin:rides.search_address_placeholder')), 'Real');
+  };
+  const searchReads = () => readsOf('panel_ride_search').filter((p) => p.includes('or=('));
+
+  it('search results with a test account show «Prueba», and not the real ones', async () => {
+    await search('/rides');
+    await waitFor(() => expect(searchReads().length).toBeGreaterThan(0), PATIENCE_MS);
+    await waitFor(() => expect(screenText()).toContain('Real a real'), PATIENCE_MS);
+    expect(rowChip('Test a test')).toBe(true);
+    expect(rowChip('Real a test')).toBe(true);
+    expect(rowChip('Real a real')).toBe(false);
+  });
+
+  it('?tests=hide sends customer_is_test=eq.false to panel_ride_search', async () => {
+    await search('/rides?tests=hide');
+    await waitFor(() => expect(searchReads().some((p) => p.includes('customer_is_test=eq.false'))).toBe(true), PATIENCE_MS);
+    await waitFor(() => expect(screenText()).toContain('Real a real'), PATIENCE_MS);
+    expect(screenText()).not.toContain('Test a test');
+  });
+
+  it('before 00784, a search with ?tests=hide shows the notice, not the rows', async () => {
+    searchMarks = false;
+    await search('/rides?tests=hide');
+    await waitFor(() => expect(screenText()).toContain(tr('test_accounts.filter_unavailable', { ns: 'admin' })), PATIENCE_MS);
+    expect(screenText()).not.toContain('Test a test');
+  });
+
+  it('before 00784, a search without the filter lists the rows without marks', async () => {
+    searchMarks = false;
+    tables.panel_ride_search = RIDES.map(({ customer_is_test: _c, driver_is_test: _d, ...r }) => r);
+    await search('/rides');
+    // The first read names the marks and fails; the second reads without them.
+    await waitFor(() => expect(searchReads().some((p) => !p.includes('customer_is_test'))).toBe(true), PATIENCE_MS);
+    await waitFor(() => expect(chips()).toBe(0), PATIENCE_MS);
+    expect(screenText()).toContain('Test a test');
+    expect(screenText()).not.toContain(tr('test_accounts.filter_unavailable', { ns: 'admin' }));
   });
 });
 

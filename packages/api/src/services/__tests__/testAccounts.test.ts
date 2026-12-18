@@ -84,6 +84,50 @@ describe('rides and drivers lists', () => {
   });
 });
 
+describe('rides search (panel_ride_search) and the test-account marks (00784)', () => {
+  const searchUrls = () => requests.filter((u) => u.pathname.endsWith('/panel_ride_search'));
+  /** panel_ride_search before 00784: it has no test-account column. */
+  const searchWithoutMarks = (url: URL): Answer =>
+    url.pathname.endsWith('/panel_ride_search')
+    && /customer_is_test|driver_is_test/.test(`${url.searchParams.get('select')}${url.search}`)
+      ? { status: 400, body: { code: '42703', message: 'column panel_ride_search.customer_is_test does not exist', details: null, hint: null } }
+      : { status: 200, body: [{ id: 'r1', customer_is_test: undefined }], headers: { 'Content-Range': '0-0/1' } };
+
+  it('a text search with tests=hide sends customer_is_test=eq.false to panel_ride_search, rows and count', async () => {
+    await panelReadService.getRidesPage({ filters: { search: 'Luz', tests: 'hide' }, page: 0, pageSize: 20 });
+    await panelReadService.getRidesTotal({ search: 'Luz', tests: 'hide' });
+    const [rows, count] = searchUrls();
+    for (const url of [rows!, count!]) expect(url.searchParams.get('customer_is_test')).toBe('eq.false');
+    expect(rows!.searchParams.get('select')!.split(',')).toEqual(expect.arrayContaining(['customer_is_test', 'driver_is_test']));
+  });
+
+  it('without the filter the search selects the marks and does not filter', async () => {
+    await panelReadService.getRidesPage({ filters: { search: 'Luz' }, page: 0, pageSize: 20 });
+    const [rows] = searchUrls();
+    expect(rows!.searchParams.has('customer_is_test')).toBe(false);
+    expect(rows!.searchParams.get('select')!.split(',')).toContain('driver_is_test');
+  });
+
+  it('before 00784 a search with tests=hide rejects with TEST_FILTER_UNAVAILABLE', async () => {
+    answer = searchWithoutMarks;
+    await expect(panelReadService.getRidesPage({ filters: { search: 'Luz', tests: 'hide' }, page: 0, pageSize: 20 }))
+      .rejects.toMatchObject({ code: 'TEST_FILTER_UNAVAILABLE' });
+  });
+
+  it('before 00784 a search without the filter reads again without the marks', async () => {
+    answer = searchWithoutMarks;
+    const page = await panelReadService.getRidesPage({ filters: { search: 'Luz' }, page: 0, pageSize: 20 });
+    expect(page.rows.map((r) => r.id)).toEqual(['r1']);
+    expect(page.limitedSearch).toBeUndefined();
+    const [first, second] = searchUrls();
+    expect(first!.searchParams.get('select')).toContain('customer_is_test');
+    const retry = second!.searchParams.get('select')!.split(',');
+    expect(retry).toContain('payment_status');
+    expect(retry).not.toContain('customer_is_test');
+    expect(retry).not.toContain('driver_is_test');
+  });
+});
+
 describe('testAccountsExcluded (is 00777 applied?)', () => {
   it('true when panel_rides has customer_is_test, asked once per session', async () => {
     expect(await panelReadService.testAccountsExcluded()).toBe(true);
