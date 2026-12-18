@@ -43,6 +43,11 @@ interface NotificationState {
    */
   unreadCountedBefore: number | null;
   notifications: AppNotification[];
+  /**
+   * The view (account and filter) whose first page `notifications` holds, as the inbox names it;
+   * null until a first page loads. The inbox shows the rows only for that view (TG-223).
+   */
+  listView: string | null;
   isLoading: boolean;
 
   setUnreadCount: (
@@ -58,7 +63,8 @@ interface NotificationState {
    * while its account and session are current, and return whether they did.
    */
   decrementUnread: (by?: number, request?: InboxRequest) => boolean;
-  setNotifications: (items: AppNotification[], request?: InboxRequest) => boolean;
+  /** A first page; `view` names what it was read for (see `listView`). */
+  setNotifications: (items: AppNotification[], request?: InboxRequest, view?: string) => boolean;
   appendNotifications: (items: AppNotification[], request?: InboxRequest) => boolean;
   prependNotification: (item: AppNotification) => void;
   markRead: (id: string, request?: InboxRequest) => boolean;
@@ -139,6 +145,7 @@ function emptyUnreadState(s: NotificationState, owner: string | null) {
     unreadEvictedIds: new Set<string>(),
     unreadCountedBefore: null,
     notifications: [],
+    listView: null,
     isLoading: false,
   };
 }
@@ -175,6 +182,7 @@ export const useNotificationStore = create<NotificationState>((set) => {
   unreadEvictedIds: new Set(),
   unreadCountedBefore: null,
   notifications: [],
+  listView: null,
   isLoading: false,
 
   // An async count applies only if no local change came after it started and no newer count
@@ -216,7 +224,8 @@ export const useNotificationStore = create<NotificationState>((set) => {
       unreadCount: Math.max(0, s.unreadCount - by),
       unreadGeneration: s.unreadGeneration + 1,
     })),
-  setNotifications: (items, request) => apply(request, () => ({ notifications: items })),
+  setNotifications: (items, request, view) =>
+    apply(request, () => ({ notifications: items, ...(view !== undefined && { listView: view }) })),
   appendNotifications: (items, request) =>
     apply(request, (s) => ({ notifications: [...s.notifications, ...items] })),
   prependNotification: (item) =>

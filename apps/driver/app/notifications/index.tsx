@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { View, FlatList, Pressable, RefreshControl } from 'react-native';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { EmptyState } from '@tricigo/ui/EmptyState';
+import { ErrorState } from '@tricigo/ui/ErrorState';
+import { Button } from '@tricigo/ui/Button';
 import { Skeleton } from '@tricigo/ui/Skeleton';
 import { useTranslation } from '@tricigo/i18n';
 import { notificationService } from '@tricigo/api';
@@ -66,6 +68,36 @@ function getDateGroup(dateStr: string, t: (key: string, opts?: Record<string, un
 
 type GroupedNotification = { type: 'header'; title: string } | { type: 'item'; data: AppNotification };
 
+type InboxFilter = 'all' | 'unread';
+
+/** What a page is read for: one account and one filter. Its rows never show for another (TG-223). */
+function inboxView(userId: string, filter: InboxFilter): string {
+  return `${userId}:${filter}`;
+}
+
+/** A read of this screen that failed: the first page or the next one, for a view and store session. */
+interface ListFailure {
+  view: string;
+  session: number;
+  page: 'first' | 'next';
+}
+
+/** A failed refresh or next page, under rows that stay: what failed and a retry. */
+function ListNotice({ message, retryLabel, onRetry }: { message: string; retryLabel: string; onRetry: () => void }) {
+  return (
+    <View
+      className="flex-row items-center mx-4 mb-3 px-3 py-2 rounded-xl"
+      style={{ backgroundColor: colors.error.light }}
+    >
+      <Ionicons name="alert-circle-outline" size={18} color={colors.error.dark} />
+      <Text variant="caption" className="mx-2" style={{ flex: 1, color: colors.error.dark }}>
+        {message}
+      </Text>
+      <Button title={retryLabel} variant="outline" size="sm" onPress={onRetry} />
+    </View>
+  );
+}
+
 function SkeletonNotification() {
   return (
     <View className="flex-row px-4 py-3.5 items-center">
@@ -89,21 +121,45 @@ export default function NotificationsScreen() {
   // the inbox; it reloads without leaving the screen (TG-164, B2).
   const sessionGeneration = useAuthStore((s) => s.sessionGeneration);
   const {
-    notifications, unreadCount, isLoading, setNotifications, appendNotifications,
+    notifications, listView, ownerSession, unreadCount, isLoading, setNotifications, appendNotifications,
     markRead, markAllRead, setLoading, setUnreadCount, decrementUnread,
   } = useNotificationStore();
 
-  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [filter, setFilter] = useState<InboxFilter>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [hasMore, setHasMore] = useState(true);
+  const [failure, setFailure] = useState<ListFailure | null>(null);
+
+  // TG-223: every first-page read (mount, focus, filter, session, pull to refresh, Reintentar)
+  // takes a new generation, and only a read of the current generation writes the rows, the
+  // failure and the loading flag: a slower, older read (another filter, an earlier focus) never
+  // replaces a newer result. A next page shares the generation of the first page it continues.
+  const generationRef = useRef(0);
+  const firstPagePendingRef = useRef(false);
+  const appendingRef = useRef(false);
 
   const fetchNotifications = useCallback(async (reset = false) => {
+    if (reset) {
+      generationRef.current += 1;
+      firstPagePendingRef.current = false;
+      appendingRef.current = false;
+    } else if (firstPagePendingRef.current || appendingRef.current) {
+      // No next page while the first one is on its way (no offset yet) or another one is.
+      return;
+    }
     if (!user?.id) return;
     // The session is another account's whose row still loads: nothing of this user is asked.
     const { sessionUserId } = useAuthStore.getState();
     if (sessionUserId !== undefined && sessionUserId !== user.id) return;
+    const generation = generationRef.current;
+    const isCurrent = () => generationRef.current === generation;
+    const view = inboxView(user.id, filter);
     // Every result below is tied to this account's session: the store drops it after a switch.
     const inbox = startInboxRequest(user.id);
+    if (reset) firstPagePendingRef.current = true;
+    else appendingRef.current = true;
+    // Reading a page again hides its earlier failure until the new answer.
+    setFailure((f) => (reset || f?.page === 'next' ? null : f));
     setLoading(true, inbox);
     // The badge is optional: a failed or slow count must not hide a received page.
     const request = startUnreadCountRequest(user.id);
@@ -117,18 +173,31 @@ export default function NotificationsScreen() {
         limit: 20,
         offset,
       });
-      const applied = reset ? setNotifications(data, inbox) : appendNotifications(data, inbox);
+      if (!isCurrent()) return;
+      const applied = reset ? setNotifications(data, inbox, view) : appendNotifications(data, inbox);
       if (applied) setHasMore(data.length === 20);
     } catch (err) {
       console.error('Error fetching notifications:', err);
+      // Shown only while this read is the newest one and its account's session holds.
+      if (isCurrent() && inboxRequestCurrent(inbox)) {
+        setFailure({ view, session: inbox.session, page: reset ? 'first' : 'next' });
+      }
     } finally {
-      setLoading(false, inbox);
+      if (isCurrent()) {
+        if (reset) firstPagePendingRef.current = false;
+        else appendingRef.current = false;
+        setLoading(false, inbox);
+      }
     }
   }, [user?.id, filter, notifications.length]);
 
   useEffect(() => {
     fetchNotifications(true);
   }, [user?.id, filter, sessionGeneration]);
+
+  // Nothing that answers after the screen is gone writes to the inbox: a page of this visit's
+  // filter would land under the next visit's.
+  useEffect(() => () => { generationRef.current += 1; }, []);
 
   // Stale-on-mount: reload the inbox on focus / app foreground (loop-safe — the
   // hook holds the unstable fetchNotifications in a ref).
@@ -205,15 +274,30 @@ export default function NotificationsScreen() {
     }
   };
 
+  const view = user?.id ? inboxView(user.id, filter) : null;
+  // The rows in the store are this view's: a first page read for it loaded. Another filter's or
+  // another account's stay hidden until this view's own page loads (TG-223).
+  const confirmed = view !== null && listView === view;
+  const rows = useMemo(() => (confirmed ? notifications : []), [confirmed, notifications]);
+  const failedPage = failure && failure.view === view && failure.session === ownerSession ? failure.page : null;
+  // Nothing of this view loaded and its first page failed: an error, never «Sin notificaciones».
+  // The unread count says nothing here: zero unread can still mean read notifications.
+  const firstPageFailed = !confirmed && failedPage === 'first';
+  // A refresh of rows already shown failed: they stay, with a notice.
+  const refreshFailed = confirmed && failedPage === 'first';
+  const nextPageFailed = confirmed && failedPage === 'next';
+  const retryFirstPage = () => { void fetchNotifications(true); };
+
   const handleLoadMore = () => {
-    if (!isLoading && hasMore) {
+    // A failed next page waits for its Reintentar: reaching the end again does not ask again.
+    if (confirmed && hasMore && !nextPageFailed) {
       fetchNotifications(false);
     }
   };
 
   // Group notifications by date
   const groupedData = useMemo((): GroupedNotification[] => {
-    const filtered = notifications;
+    const filtered = rows;
     if (filtered.length === 0) return [];
 
     const groups: GroupedNotification[] = [];
@@ -229,10 +313,10 @@ export default function NotificationsScreen() {
     }
 
     return groups;
-  }, [notifications, t]);
+  }, [rows, t]);
 
   // The bell and this badge use the account total, not just the loaded page.
-  const remainingUnread = Math.max(0, unreadCount - notifications.filter((n) => !n.read).length);
+  const remainingUnread = Math.max(0, unreadCount - rows.filter((n) => !n.read).length);
   // A failed count leaves the total at zero: an unread notification on the page still offers the
   // action (review v5, R2).
   const hasUnread = unreadCount > 0 || notifications.some((n) => !n.read);
@@ -300,8 +384,9 @@ export default function NotificationsScreen() {
     );
   };
 
-  // Skeleton loading state
-  if (isLoading && notifications.length === 0) {
+  // Skeleton: nothing of this view to show yet and no failure, so its first page is on its way.
+  // A pull to refresh keeps the list, whose own spinner shows.
+  if (!confirmed && !firstPageFailed && !refreshing) {
     return (
       <Screen bg="lightPrimary" statusBarStyle="dark-content" padded={false}>
         <ScreenHeader
@@ -369,10 +454,19 @@ export default function NotificationsScreen() {
         })}
       </View>
 
-      {!isLoading && remainingUnread > 0 && (
+      {/* The hint needs a page that loaded: without one the count says nothing about the list. */}
+      {confirmed && !isLoading && remainingUnread > 0 && (
         <Text variant="caption" color="secondary" className="px-4 pb-3">
           {t('notifications.more_unread', { count: remainingUnread })}
         </Text>
+      )}
+
+      {refreshFailed && (
+        <ListNotice
+          message={t('notifications.refresh_error', { defaultValue: 'No se pudieron actualizar las notificaciones.' })}
+          retryLabel={t('common:retry', { defaultValue: 'Reintentar' })}
+          onRetry={retryFirstPage}
+        />
       )}
 
       <FlatList
@@ -381,11 +475,26 @@ export default function NotificationsScreen() {
           item.type === 'header' ? `header-${index}` : `notif-${item.data.id}`
         }
         renderItem={renderItem}
-        ListEmptyComponent={!isLoading ? (
+        ListEmptyComponent={firstPageFailed ? (
+          // Inside the list, so pull to refresh still works.
+          <ErrorState
+            icon="cloud-offline-outline"
+            title={t('notifications.load_error_title', { defaultValue: 'No se pudieron cargar las notificaciones' })}
+            description={t('notifications.load_error_desc', { defaultValue: 'Revisa tu conexión y vuelve a intentarlo.' })}
+            onRetry={retryFirstPage}
+          />
+        ) : confirmed ? (
           <EmptyState
             icon="notifications-off-outline"
             title={t('notifications.empty')}
             description={t('notifications.empty_desc')}
+          />
+        ) : null}
+        ListFooterComponent={nextPageFailed ? (
+          <ListNotice
+            message={t('notifications.load_more_error', { defaultValue: 'No se pudieron cargar más notificaciones.' })}
+            retryLabel={t('common:retry', { defaultValue: 'Reintentar' })}
+            onRetry={() => { void fetchNotifications(false); }}
           />
         ) : null}
         refreshControl={
