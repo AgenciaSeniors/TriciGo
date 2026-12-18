@@ -1,4 +1,4 @@
-# Signed-out desktop checks (TG-14)
+# Signed-out browser checks (TG-14)
 
 Use a fresh local build of the web with the public Supabase settings from the
 web build job. The blog needs a published post and the legal pages need CMS
@@ -22,7 +22,13 @@ In another terminal at the same root:
 
 ```sh
 pnpm exec playwright test scripts/qa/web-desktop.spec.mjs --browser=firefox --fully-parallel --workers=2
+WEB_QA_WIDTH=360 pnpm exec playwright test scripts/qa/web-desktop.spec.mjs --browser=firefox --fully-parallel --workers=2
 ```
+
+The default is 1366 × 850 CSS pixels. The second command uses 360 × 800.
+The spec checks the actual inner width on every visit. Only 360 and 1366 are
+supported. These runs check browser layout. Android Chrome and iPhone Safari
+still need a separate pass on devices.
 
 Set `WEB_QA_PORT` if the local server uses another port. Add
 `--grep 'system dark, saved light'` to repeat one preference pair.
@@ -31,10 +37,12 @@ Keep screenshots from failed checks under `test-results/` out of Git.
 
 ## Reading a run
 
-The 21 entry points each get four fresh contexts at 1366 × 850. Each system
+At each width, every entry point gets four fresh browser contexts. Each system
 preference runs alone and with the opposite saved preference. The test checks
 the resolved theme, heading, title, canonical on public pages, footer alignment,
-width and uncaught page errors. It also follows the first article, checks that
+width and uncaught page errors. At 1366 all four footer sections must be on
+one row. At 360 they must stack within the viewport without overlapping.
+The test also follows the first article, verifies its canonical URL, checks that
 support offers contact and FAQ access without a session, and verifies that
 booking and business registration retain the destination at sign-in.
 

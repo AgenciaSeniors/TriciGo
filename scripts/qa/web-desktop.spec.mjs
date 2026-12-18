@@ -3,6 +3,8 @@ import { test, expect } from '@playwright/test';
 
 const port = Number(process.env.WEB_QA_PORT || 3103);
 const origin = 'http://127.0.0.1:' + port;
+const width = Number(process.env.WEB_QA_WIDTH ?? 1366);
+if (![360, 1366].includes(width)) throw new Error('WEB_QA_WIDTH must be 360 or 1366.');
 const routes = [
   '/', '/triciclo', '/moto', '/auto', '/mensajeria', '/conductores',
   '/empresas', '/empresas/registro', '/blog', '/terms', '/privacy',
@@ -10,20 +12,34 @@ const routes = [
   '/transporte', '/recargar', '/login', '/support', '/book',
 ];
 
-test.use({ viewport: { width: 1366, height: 850 }, locale: 'es-CU', screenshot: 'only-on-failure' });
+test.use({ viewport: { width, height: width === 360 ? 800 : 850 }, locale: 'es-CU', screenshot: 'only-on-failure' });
 
 async function checkLayout(page, theme) {
+  expect(await page.evaluate(() => window.innerWidth), 'effective CSS viewport width').toBe(width);
   await expect(page.locator('main h1').first()).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
   await expect(page).toHaveTitle(/\S/);
   await page.evaluate(async () => { await document.fonts.ready; });
   const columns = page.locator('.footer-grid > div');
   await expect(columns).toHaveCount(4);
-  const tops = await columns.evaluateAll(nodes =>
-    nodes.map(node => node.getClientRects().length ? Math.round(node.getBoundingClientRect().top) : null),
-  );
-  expect(tops).not.toContain(null);
-  expect(new Set(tops).size, 'footer columns must stay on one row').toBe(1);
+  const boxes = await columns.evaluateAll(nodes => nodes.map(node => {
+    const { top, bottom, left, right } = node.getBoundingClientRect();
+    return { top, bottom, left, right };
+  }));
+  for (const box of boxes) {
+    expect(box.bottom).toBeGreaterThan(box.top);
+    expect(box.right).toBeGreaterThan(box.left);
+  }
+  if (width === 360) {
+    for (const [i, box] of boxes.entries()) {
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(width);
+      if (i) expect(box.top, 'footer sections must stack').toBeGreaterThanOrEqual(boxes[i - 1].bottom);
+    }
+  } else {
+    const tops = boxes.map(box => Math.round(box.top));
+    expect(new Set(tops).size, 'footer columns must stay on one row').toBe(1);
+  }
   const overflow = await page.evaluate(() => {
     const root = document.documentElement;
     return root.scrollWidth - root.clientWidth;
@@ -66,6 +82,7 @@ async function visit(page, path, theme) {
     const href = await post.getAttribute('href');
     await post.click();
     await expect(page).toHaveURL(origin + href);
+    await expect(page.locator('link[rel="canonical"]')).toHaveJSProperty('href', 'https://tricigo.com' + href);
     await expect(page.locator('main h1').first()).toHaveText(headline);
     await checkLayout(page, theme);
   }
