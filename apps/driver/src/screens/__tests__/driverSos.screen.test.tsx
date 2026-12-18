@@ -20,6 +20,8 @@ import { tr } from '@tricigo/screen-test/i18n';
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
+    configure: vi.fn(),
+    refresh: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),
     addEventListener: () => () => {},
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
   },

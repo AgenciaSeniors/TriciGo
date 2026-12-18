@@ -105,7 +105,7 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 
 ## Automated panel findings awaiting a browser round
 
-These TG-15 findings use the real screens with synthetic HTTP on `97b084b7`.
+These TG-15 findings use the real screens with synthetic HTTP on `97b084b7` unless noted.
 Device checks remain pending. No live account, delivery or payment was involved.
 
 | Jira | Screen | Reproduction and expected behavior | Severity | Status |
@@ -116,6 +116,9 @@ Device checks remain pending. No live account, delivery or payment was involved.
 | TG-187 | Promotions | [Save after another editor deletes the promotion](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). The panel reports success when no row changed. It should explain that the record is gone and refresh the list. | Medium | Open |
 | TG-190 | Referral amounts | [Save only the driver bonus when the passenger key is missing](../superpowers/plans/2026-12-18-tg15-referral-amounts-qa.md). The passenger field drops from 500 to 0 CUP until reload. It should keep showing the default. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-referral-amounts.png) | Low | Open |
 | TG-197 | Moto Deportiva | [Select 7 days, then 90, and return the 7-day reply last](../superpowers/plans/2026-12-18-tg15-moto-deportiva-qa.md). The older reply replaces or clears the 90-day totals. Only the latest request should update the selected period. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-moto-deportiva.png) | Medium | Open |
+| TG-199 | Fleet directory | [Load exactly 20 or 40 accounts](../superpowers/plans/2026-12-18-tg15-fleet-directory-qa.md) on `e98aee66`. Next opens an empty page. The last page should disable Next even when full. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-fleet-directory.png) | Medium | Open |
+| TG-204 | Support | [Type in A, then open B](../superpowers/plans/2026-12-18-tg15-support-drafts.md#tg-204). On `071d86a1` the intercepted reply action targets B with A's draft. Keep drafts with their original ticket. | High | Open |
+| TG-205 | Support | [Switch while reading or replying](../superpowers/plans/2026-12-18-tg15-support-drafts.md#tg-205). On `071d86a1` B can show messages or status from A. Preserve the selected conversation. | Medium | Open |
 
 ## Fichas
 
@@ -1012,6 +1015,18 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Local reproduction** at 09:36 and 09:37 UTC (driver 1.8.1 and admin, jsdom, base `97b084b7`). The independent Spanish assertions failed in both screens. With the accent restored, the driver case and both guest detail cases passed. [Steps and limits](../superpowers/plans/2026-12-18-tg12-guest-call-label.md).
 - **Still to verify** after integration. Open a QA ride for another person in Spanish, compare the two call labels on a phone and the requester heading in the panel, and record both screens without contact details. No call is needed.
 
+## Before round A · Driver lost items · TG-12, item 9 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| [TG-202](https://edua56621636.atlassian.net/browse/TG-202) | Driver | Trip history → Lost items | A failed detail read displays the same message as an empty list | abierto |
+| [TG-203](https://edua56621636.atlassian.net/browse/TG-203) | Driver | Trip history → Lost items | A report closed before the driver responded still offers both answers | abierto |
+
+- **Severity** Medium for both. Repeated twice against driver 1.8.1 on `90262412` at 11:45 UTC using synthetic HTTP and jsdom.
+- **TG-202** Compare an HTTP 503 with a successful empty response. Only the latter should display “No hay objetos reportados”.
+- **TG-203** Open a closed report with `driver_found` null. “Lo encontré” and “No lo encontré” should be absent as they are for a closed report with a negative answer. Keep both actions for a pending report.
+- [Test output](../superpowers/plans/2026-12-18-tg12-lost-item-reads.png) and [reproduction](../superpowers/plans/2026-12-18-tg12-lost-item-reads.md#reproduce-the-two-failures). No response submitted. Network recovery, navigation and recordings on Android and iOS remain pending.
+
 ## Before round A · Driver notification settings · TG-12, item 13 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
@@ -1341,3 +1356,12 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** Start two focus reads. Return the newer tablet list, then the older phone list or a 503. The phone or error replaces the tablet. An older failure arriving before the newer success also leaves the error visible.
 - **Expected** The most recent refresh determines the displayed list or error. A failure of the most recent read should still offer Retry.
 - **Retest** Run the [response ordering probe](../superpowers/plans/2026-12-18-tg13-rider-devices.md#tg-198--overlapping-device-reads-can-hide-a-newer-list). Compare all four sequences with simulated data. No device management action is needed.
+
+### TG-200 · An older startup read overrides the theme selected in Profile
+
+- **Status** Fix proposed in [#1582](https://github.com/AgenciaSeniors/TriciGo/pull/1582). TG-13 item 12, rider 1.8.1 on master `e98aee66`, 2026-12-18 at 10:57 UTC. Simulated storage timing, pending Android and iOS.
+- **Severity** Low. The visible selection and the saved appearance disagree.
+- **Jira** [TG-200](https://edua56621636.atlassian.net/browse/TG-200), related to TG-13.
+- **Observed** Hold the initial dark preference read. Choose light in Profile and verify that it is saved. Complete the earlier read. The selector switches to dark while storage still contains light.
+- **Expected** The newer choice stays selected. With no intervening choice, the saved mode should be restored.
+- **Retest** Run the [delayed preference probe](../superpowers/plans/2026-12-18-tg13-profile-appearance.md#tg-200--a-delayed-restore-can-replace-a-newer-profile-choice). On a test device, establish whether Profile can become interactive before the preference read finishes.

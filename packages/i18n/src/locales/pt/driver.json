@@ -5,6 +5,7 @@
     "call_requester": "Ligar para quem pediu a viagem"
   },
   "errors": {
+    "upload_file_missing": "Escolha a foto de novo.",
     "generic": "Ocorreu um erro. Tente novamente."
   },
 
@@ -164,7 +165,10 @@
     "shared_ride_chip_one": "Compartilhada · {{count}} assento",
     "shared_ride_chip_many": "Compartilhada · {{count}} assentos",
     "shared_ride_chip_other": "Compartilhada · {{count}} assentos",
-    "reject_hint": "Rejeite esta viagem e aguarde a próxima"
+    "reject_hint": "Rejeite esta viagem e aguarde a próxima",
+    "reconnecting": "Sem conexão · tentando novamente",
+    "accept_unconfirmed": "Não foi possível confirmar se você aceitou esta oferta.",
+    "offer_renewed": "Você recebeu outra oferta para a mesma viagem."
   },
 
   "trip": {
@@ -188,6 +192,8 @@
     "delivery_photo_desc": "Tire uma foto do pacote entregue como comprovante",
     "delivery_photo_saved": "Foto de entrega salva",
     "delivery_photo_title": "Foto de entrega",
+    "delivery_proof_loading": "Verificando as provas da entrega já salvas…",
+    "delivery_proof_failed": "Não conseguimos verificar as provas da entrega já salvas. Confira sua conexão e tente de novo.",
     "delivery_photo_upload_failed": "Erro ao enviar a foto. Tente de novo.",
     "delivery_photo_step_changed": "A viagem mudou de etapa e esta foto não é mais necessária.",
     "delivery_photo_not_yours": "Esta viagem não está mais atribuída a você.",
@@ -391,7 +397,7 @@
     "finish_confirm_no": "Ainda não",
     "finish_cancel_anyway": "Não, cancelar mesmo assim",
     "finish_waiting_title": "Esperando o passageiro confirmar",
-    "finish_waiting_body": "Ele recebeu um aviso no app. Quando confirmar, a viagem é cobrada.",
+    "finish_waiting_body": "O passageiro recebeu um aviso. Vamos consultar a resposta quando você tiver conexão.",
     "finish_collect_cash": "Cobrar {{amount}} em dinheiro",
     "finish_back": "Voltar para a viagem",
     "finish_rejected_title": "O passageiro diz que a viagem não terminou",
@@ -402,8 +408,8 @@
     "finish_dont_cancel": "Não cancele: uma viagem cancelada não pode ser cobrada.",
     "finish_write_support": "Escrever para o suporte",
     "finish_support_msg": "Fiz a viagem {{code}} mas o app não me deixa finalizar.",
-    "finish_offline": "Sem conexão, tente de novo",
-    "finish_retry": "Não foi possível finalizar agora, tente de novo",
+    "finish_offline": "Aguardando confirmação do encerramento",
+    "finish_retry": "A viagem continua ativa. Confira o status antes de confirmar novamente.",
     "finish_ride_closed": "Esta viagem já foi encerrada",
     "base_fare": "Tarifa base",
     "distance_charge": "Distância",
@@ -450,7 +456,7 @@
     "rider_confirmed_arrival_sub_pickup": "Toque em \"Cheguei no passageiro\" de novo para avançar",
     "rider_confirmed_arrival_sub_destination": "Toque em \"Cheguei ao destino\" para concluir",
     "low_gps_warning": "GPS limitado — a tarifa será ajustada automaticamente",
-    "complete_queued_offline": "Sem conexão — a viagem será finalizada e cobrada quando você reconectar",
+    "complete_queued_offline": "Aguardando confirmação do encerramento",
     "awaiting_rider_confirm": "Aguardando o passageiro",
     "awaiting_rider_confirm_sub": "Você está a {{distance}}m. Pedimos ao passageiro que confirme.",
     "arrived_pickup_title": "Você chegou ao passageiro",
@@ -465,7 +471,17 @@
     "pickup_photo_preview": "Prévia da foto da coleta",
     "delivery_photo_preview": "Prévia da foto da entrega",
     "cargo_badge": "CARGA",
-    "receipt_dialog_title": "Recibo do TriciGo"
+    "receipt_dialog_title": "Recibo do TriciGo",
+    "saving_step": "Salvando…",
+    "pending_step": "Etapa pendente. Vamos enviar quando a conexão voltar.",
+    "confirmed_step": "A viagem mudou. A etapa confirmada é “{{step}}”.",
+    "charging": "Cobrando…",
+    "close_pending_ride": "Viagem {{code}}: {{status}}",
+    "close_pending": "Aguardando confirmação do encerramento",
+    "check_close": "Consultar status",
+    "close_not_sent": "Não foi possível salvar o encerramento. A solicitação não foi enviada.",
+    "close_review": "A viagem continua ativa. Confira o status antes de confirmar novamente.",
+    "pending_start_at_destination": "Você chegou ao destino. Use “Já terminei a viagem” quando tiver conexão."
   },
 
   "ride": {
@@ -1249,7 +1265,7 @@
     "session_unavailable": "Sua sessão não está disponível. Feche o app completamente e abra-o novamente.",
     "ride_already_accepted": "Outro motorista já aceitou esta viagem",
     "accept_offline_title": "Não foi possível aceitar: sem conexão",
-    "accept_offline_body": "A oferta continua aqui. Toque em Aceitar de novo antes que o tempo acabe.",
+    "accept_offline_body": "Não foi possível confirmar se você aceitou esta oferta.",
     "driver_label": "Motorista",
     "home_tab": "Início",
     "profile_tab": "Perfil",
@@ -1275,7 +1291,7 @@
     "ride_not_found": "Viagem não disponível",
     "driver_not_online": "Você precisa estar online para aceitar viagens",
     "driver_stale_heartbeat": "Reconectando…",
-    "driver_stale_heartbeat_sub": "Sua conexão foi reativada. Toque em Aceitar de novo.",
+    "driver_stale_heartbeat_sub": "Confira a oferta antes de aceitar novamente.",
     "driver_has_active_ride": "Você já tem uma viagem ativa",
     "driver_not_found_profile": "Perfil de motorista não encontrado",
     "service_config_missing": "Serviço temporariamente indisponível",
@@ -1288,7 +1304,8 @@
     "insufficient_balance_detail": "Você precisa de {{req}} TriciCoin. Seu saldo atual: {{bal}} TriciCoin.",
     "accept_failed": "Não foi possível aceitar a viagem",
     "storage_unavailable": "Não é possível acessar o armazenamento",
-    "phone_placeholder": "5XXXXXXX ou 6XXXXXXX"
+    "phone_placeholder": "5XXXXXXX ou 6XXXXXXX",
+    "connection_required": "Você precisa de conexão para continuar."
   },
   "overlay": {
     "prompt_title": "Não perca nenhuma corrida",
@@ -1493,6 +1510,7 @@
     "submit": "Enviar para análise",
     "submitted": "Seu veículo está em análise. Avisaremos quando o aprovarmos.",
     "upload_failed": "Não foi possível enviar: {{doc}}. Tente de novo.",
+    "upload_file_missing": "Não foi possível enviar: {{doc}}. Escolha a foto de novo.",
     "unavailable": "Esta função ainda não está disponível.",
     "plate_no_plate_hint": "Se não tiver placa, marque “Meu veículo não tem placa”.",
     "change_offline_hint": "Fique offline antes de mudar o tipo ou a placa do veículo com que você trabalha.",

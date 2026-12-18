@@ -131,3 +131,22 @@ or runtime change. Confirm the current TG-113 head before reviewing.
 
 The reviewer commands passed locally on December 18. The plan review
 could not start because the independent runner was unavailable.
+
+### Implementation review (December 18, branch `claude/tg172-185-driver-trip`)
+
+Read against master after TG-113 (#1539). `handleAccept` already refuses a
+press at or after `deadlineMs`, so the stale-tap probe passes on master; only
+the countdown text and state were left. Implemented as planned, with no
+change to the press guard, the accept path or the server deadline.
+
+- `IncomingRideCard` keeps the one-second interval and adds one timeout at
+  the deadline itself. It calls the existing `tick`, so the expiry effect
+  stays the only place that fires `onExpire`. An early wake-up (clock
+  correction) re-arms for the time left. The timeout is cleared on a new
+  deadline, on leaving the foreground and on unmount, and re-armed on resume.
+- `offerExpiry.screen.test.tsx` adds: expiry at 1249/1250 ms, no "1s" at
+  1500 ms, a stale press after the deadline with no timer run, a same-ride
+  reissue whose old wake-up must not retire the new offer, a re-armed
+  wake-up after resume, and a retry after a failed acceptance past the
+  deadline. On the base four failed (both text cases, the reissue and the
+  resume case, which all wait for the deadline wake-up).
