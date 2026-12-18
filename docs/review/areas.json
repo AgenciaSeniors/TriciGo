@@ -53,6 +53,7 @@
     "apps/client/src/hooks/useRecentAddresses.ts",
     "apps/client/src/hooks/useRefreshOnFocus.ts",
     "apps/client/src/hooks/useReportAppOpen.ts",
+    "apps/client/src/hooks/useRevealOnOpen.ts",
     "apps/client/src/hooks/useRoutePolyline.ts",
     "apps/client/src/hooks/useSavedLocations.ts",
     "apps/client/src/hooks/useSupportPhone.ts",
