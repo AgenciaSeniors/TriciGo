@@ -7,7 +7,8 @@
 // ============================================================
 
 import { act, type ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '@tricigo/i18n';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -70,6 +71,10 @@ async function holdNextPoll(): Promise<() => Promise<void>> {
   return () => act(async () => { arrive(); await new Promise((resolve) => setTimeout(resolve, 50)); });
 }
 
+afterEach(async () => {
+  await i18n.changeLanguage('es');
+});
+
 beforeEach(() => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -121,6 +126,23 @@ describe('/track/share/<token>: answers that arrive late', () => {
     live = 'arrived_at_destination';
     await waitFor(() => expect(document.querySelector('.track-status-badge')?.textContent).toBe(web('track.step_at_destination')), 6000);
     expect(document.querySelector('[data-testid="map"]')).not.toBeNull();
+  });
+
+  it('stops polling when the reload of a language change is what sees the end', async () => {
+    shared('in_progress');
+    await renderScreen(SharedTrackingPage);
+    await waitFor(() => expect(screenText()).toContain('Capitolio'));
+    const before = stateReads();
+    await waitFor(() => expect(stateReads()).toBeGreaterThan(before), 6000); // the next poll is about 3 s away
+
+    shared('completed');
+    await act(async () => { await i18n.changeLanguage('en'); }); // fetchRide runs again and sees the end first
+    await waitFor(() => expect(document.querySelector('[data-testid="map"]')).toBeNull(), 3000);
+    expect(screenText()).not.toContain('Capitolio');
+
+    const atEnd = stateReads();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 7000)); });
+    expect(stateReads()).toBeLessThanOrEqual(atEnd + 1); // a poll already on its way may still answer
   });
 
   it('an end shows', async () => {

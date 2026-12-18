@@ -176,11 +176,13 @@ export default function SharedTrackingPage() {
   // Fix: poll the token-gated get_shared_trip_state RPC every 3s — the
   // canonical post-BUG-277 pattern. One small request returns ride
   // status (drives the stepper) + the latest driver GPS sample. Stops
-  // once the ride reaches a terminal state.
+  // once the ride reaches a terminal state, whoever saw it: the poll or fetchRide,
+  // which runs again on a language change. The effect depends on `rideEnded`, so the
+  // end clears the interval in the cleanup in both cases.
+  const rideEnded = ride ? ENDED_STATUSES.includes(ride.status) : false;
   useEffect(() => {
-    if (!ride) return;
+    if (!ride || rideEnded) return;
     const isTerminalStatus = (s: string) => ENDED_STATUSES.includes(s);
-    if (isTerminalStatus(ride.status)) return;
 
     let cancelled = false;
 
@@ -217,7 +219,7 @@ export default function SharedTrackingPage() {
     poll(); // immediate first sample
     const interval = setInterval(poll, 3000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [ride?.id, token]);
+  }, [ride?.id, rideEnded, token]);
 
   // The driver takes the photo of the delivery right before completing it, and
   // fetchRide reads the ride and the delivery at the same time: its delivery can be
