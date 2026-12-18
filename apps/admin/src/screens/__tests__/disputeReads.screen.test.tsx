@@ -2,11 +2,11 @@
 import Disputes from '@/app/disputes/page';
 import { AdminToastProvider } from '@/components/ui/AdminToast';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { flush, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { PanelRole } from '@tricigo/utils/adminPanelAccess';
-import { params, serve } from './pagingFixture';
+import { deferred, params, serve } from './pagingFixture';
 
 const panel = vi.hoisted(() => ({ role: 'operator' as PanelRole }));
 vi.mock('@/lib/panelRole', () => ({ usePanelRole: () => ({ role: panel.role, loading: false }) }));
@@ -118,4 +118,127 @@ it.each(roles)('keeps each case paired with its own proposal during sequential r
   expect(screenText()).toContain(label('pick_title'));
   expect(screenText()).not.toContain(second.description);
   expect(screenText()).not.toContain(proposal(second.id).reason);
+});
+
+// TG-233: a late read of an older filter must not replace the current tray or its error.
+for (const role of roles) {
+  it.each(['rows', 'error'])('ignores a late open tray response as ' + role + ' with %s', async kind => {
+    panel.role = role;
+    const late = deferred();
+    const older = dispute('OLD', 'open');
+    const current = dispute('NEW', 'closed');
+    const api = serve(backend, source(), [older, current], req => {
+      if (params(req).get('status') === 'eq.open') return late.promise;
+    });
+    await openTray();
+    expect(api.lastPage().get('status')).toBe('eq.open');
+    await switchTab('closed');
+    expectTray('closed', [current]);
+    late.release(kind === 'rows' ? json([older]) : unavailable());
+    await flush();
+    expect(screenText()).not.toContain(label('load_error_title'));
+    expectTray('closed', [current]);
+  });
+}
+
+// TG-235: a late proposal read of the previous selection must never show under the new one.
+for (const role of staff) {
+  it.each(['pending', 'none'])('keeps the second proposal as ' + role + ' after the first returns %s', async kind => {
+    panel.role = role;
+    const late = deferred();
+    serve(backend, source(), [first, second]);
+    backend.onPath(proposals, req => params(req).get('dispute_id') === 'eq.AAA'
+      ? late.promise : restRowsResponse(req, [proposal(second.id)]));
+    await openTray();
+    await switchTab('escalated');
+    await select(first.id);
+    await select(second.id);
+    const reads = backend.requests.filter(req => req.path.startsWith(proposals));
+    expect(reads.map(req => params(req).get('dispute_id'))).toEqual(['eq.AAA', 'eq.BBB']);
+    expect(screenText()).toContain(second.description);
+    expect(screenText()).toContain(proposal(second.id).reason);
+    late.release(restRowsResponse(reads[0]!, kind === 'pending' ? [proposal(first.id)] : []));
+    await flush();
+    expect(screenText()).toContain(second.description);
+    expect(screenText()).not.toContain(proposal(first.id).reason);
+    expect(screenText()).toContain(proposal(second.id).reason);
+  });
+}
+
+// TG-235, the other ways a proposal read can arrive late or wrong. Admin is the role that sees the pay button.
+const refundButton = () => queryAllButtons(label('escalation_refund_button'));
+
+it('keeps the newest read after switching A, B and back to A', async () => {
+  panel.role = 'admin';
+  const reads: ReturnType<typeof deferred>[] = [];
+  serve(backend, source(), [first, second]);
+  backend.onPath(proposals, () => { const d = deferred(); reads.push(d); return d.promise; });
+  await openTray();
+  await switchTab('escalated');
+  await select(first.id);
+  await select(second.id);
+  await select(first.id);
+  const sent = backend.requests.filter(req => req.path.startsWith(proposals));
+  expect(sent.map(req => params(req).get('dispute_id'))).toEqual(['eq.AAA', 'eq.BBB', 'eq.AAA']);
+  reads[2]!.release(restRowsResponse(sent[2]!, [proposal(first.id)]));
+  await flush();
+  // The older reads end later: the first AAA read with nothing, the BBB read with its proposal.
+  reads[0]!.release(restRowsResponse(sent[0]!, []));
+  reads[1]!.release(restRowsResponse(sent[1]!, [proposal(second.id)]));
+  await flush();
+  expect(screenText()).toContain(first.description);
+  expect(screenText()).toContain(proposal(first.id).reason);
+  expect(screenText()).not.toContain(proposal(second.id).reason);
+  expect(refundButton()).toHaveLength(1);
+});
+
+it('shows no proposal or pay button while the new read is pending, and none after deselecting', async () => {
+  panel.role = 'admin';
+  const late = deferred();
+  serve(backend, source(), [first, second]);
+  backend.onPath(proposals, req => params(req).get('dispute_id') === 'eq.BBB'
+    ? late.promise : restRowsResponse(req, [proposal(first.id)]));
+  await openTray();
+  await switchTab('escalated');
+  await select(first.id);
+  expect(screenText()).toContain(proposal(first.id).reason);
+  await select(second.id);
+  expect(screenText()).toContain(second.description);
+  expect(screenText()).not.toContain(proposal(first.id).reason);
+  expect(refundButton()).toHaveLength(0);
+  await switchTab('open');
+  const read = backend.requests.filter(req => req.path.startsWith(proposals)).at(-1)!;
+  late.release(restRowsResponse(read, [proposal(second.id)]));
+  await flush();
+  expect(screenText()).toContain(label('pick_title'));
+  expect(screenText()).not.toContain(proposal(second.id).reason);
+  expect(refundButton()).toHaveLength(0);
+});
+
+it('ignores a proposal row that belongs to another dispute', async () => {
+  panel.role = 'super_admin';
+  serve(backend, source(), [first, second]);
+  backend.onPath(proposals, req => restRowsResponse(req, [proposal(first.id)]));
+  await openTray();
+  await switchTab('escalated');
+  await select(second.id);
+  expect(screenText()).toContain(second.description);
+  expect(screenText()).not.toContain(proposal(first.id).reason);
+  expect(refundButton()).toHaveLength(0);
+});
+
+it('drops a late proposal error of the previous selection', async () => {
+  panel.role = 'operator';
+  const late = deferred();
+  serve(backend, source(), [first, second]);
+  backend.onPath(proposals, req => params(req).get('dispute_id') === 'eq.AAA'
+    ? late.promise : restRowsResponse(req, [proposal(second.id)]));
+  await openTray();
+  await switchTab('escalated');
+  await select(first.id);
+  await select(second.id);
+  late.release(json({ message: 'Proposal read failed' }, { status: 400 }));
+  await flush();
+  expect(screenText()).not.toContain('Proposal read failed');
+  expect(screenText()).toContain(proposal(second.id).reason);
 });
