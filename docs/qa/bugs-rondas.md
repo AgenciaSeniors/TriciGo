@@ -105,7 +105,7 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 
 ## Automated panel findings awaiting a browser round
 
-These TG-15 findings use the real screens with synthetic HTTP on `97b084b7`.
+These TG-15 findings use the real screens with synthetic HTTP on `97b084b7` unless noted.
 Device checks remain pending. No live account, delivery or payment was involved.
 
 | Jira | Screen | Reproduction and expected behavior | Severity | Status |
@@ -116,6 +116,7 @@ Device checks remain pending. No live account, delivery or payment was involved.
 | TG-187 | Promotions | [Save after another editor deletes the promotion](../superpowers/plans/2026-12-18-tg15-promotions-qa.md). The panel reports success when no row changed. It should explain that the record is gone and refresh the list. | Medium | Open |
 | TG-190 | Referral amounts | [Save only the driver bonus when the passenger key is missing](../superpowers/plans/2026-12-18-tg15-referral-amounts-qa.md). The passenger field drops from 500 to 0 CUP until reload. It should keep showing the default. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-referral-amounts.png) | Low | Open |
 | TG-197 | Moto Deportiva | [Select 7 days, then 90, and return the 7-day reply last](../superpowers/plans/2026-12-18-tg15-moto-deportiva-qa.md). The older reply replaces or clears the 90-day totals. Only the latest request should update the selected period. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-moto-deportiva.png) | Medium | Open |
+| TG-199 | Fleet directory | [Load exactly 20 or 40 accounts](../superpowers/plans/2026-12-18-tg15-fleet-directory-qa.md) on `e98aee66`. Next opens an empty page. The last page should disable Next even when full. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-fleet-directory.png) | Medium | Open |
 
 ## Fichas
 
