@@ -167,6 +167,7 @@
     "shared_ride_chip_other": "Compartilhada · {{count}} assentos",
     "reject_hint": "Rejeite esta viagem e aguarde a próxima",
     "reconnecting": "Sem conexão · tentando novamente",
+    "reconnecting_short": "Sem conexão",
     "accept_unconfirmed": "Não foi possível confirmar se você aceitou esta oferta.",
     "offer_renewed": "Você recebeu outra oferta para a mesma viagem."
   },

@@ -167,6 +167,7 @@
     "shared_ride_chip_other": "Shared · {{count}} seats",
     "reject_hint": "Reject this ride and wait for the next one",
     "reconnecting": "Offline · reconnecting",
+    "reconnecting_short": "No connection",
     "accept_unconfirmed": "We couldn't confirm that you accepted this offer.",
     "offer_renewed": "You received another offer for the same trip."
   },

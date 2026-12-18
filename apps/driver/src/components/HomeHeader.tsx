@@ -8,7 +8,7 @@
  * the logo. The language lives in Settings (Perfil → Configuración).
  */
 import React from 'react';
-import { View, Image, StyleSheet, Platform, Text as RNText } from 'react-native';
+import { View, Image, StyleSheet, Platform, Text as RNText, useWindowDimensions } from 'react-native';
 import { useTranslation } from '@tricigo/i18n';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
@@ -18,6 +18,40 @@ export const HOME_HEADER_ITEM_H = 44;
 const GAP = 8;
 const PILL_BG = 'rgba(14,14,26,0.9)';
 const PILL_BORDER = 'rgba(255,255,255,0.06)';
+
+/**
+ * TG-110 round 1, R1: what the header shows on a narrow phone. With the bell, the fixed parts
+ * (the screen margins, the logo pill with its wordmark, the bell, the gaps and the status pill's
+ * dot and padding) take 252 pt; "Conductor" (12 pt) and the status (13 pt) share the rest. When
+ * both do not fit, "Conductor" goes first; then the pills get compact (a smaller wordmark,
+ * 10 pt padding: 32 pt less); then the status is said in its short form ("Sin conexión"). Text
+ * widths are estimated from Inter semibold (Codex measured at most 7 pt a letter at 12-13 pt).
+ * A width of 0 (not known yet) keeps the full header.
+ */
+const FIXED_WITH_BELL = 252;
+const COMPACT_SAVING = 32;
+const BELL_AND_GAP = HOME_HEADER_ITEM_H + GAP;
+const PT_PER_CHAR = 7;
+const textWidth = (text: string) => Math.ceil(text.length * PT_PER_CHAR);
+
+export function homeHeaderFits({ width, bell, label, status, compact = false }: {
+  width: number; bell: boolean; label: string | null; status: string; compact?: boolean;
+}): boolean {
+  const fixed = FIXED_WITH_BELL - (bell ? 0 : BELL_AND_GAP) - (compact ? COMPACT_SAVING : 0);
+  const labelW = label ? GAP + textWidth(label) : 0;
+  return fixed + labelW + textWidth(status) <= width;
+}
+
+export interface HomeHeaderLayout { showLabel: boolean; compact: boolean; status: string }
+
+export function homeHeaderLayout({ width, bell, label, status, short }: {
+  width: number; bell: boolean; label: string; status: string; short: string;
+}): HomeHeaderLayout {
+  if (width <= 0 || homeHeaderFits({ width, bell, label, status })) return { showLabel: true, compact: false, status };
+  if (homeHeaderFits({ width, bell, label: null, status })) return { showLabel: false, compact: false, status };
+  if (homeHeaderFits({ width, bell, label: null, status, compact: true })) return { showLabel: false, compact: true, status };
+  return { showLabel: false, compact: true, status: short.length < status.length ? short : status };
+}
 
 export interface HomeHeaderProps {
   isOnline: boolean;
@@ -30,20 +64,33 @@ export function HomeHeader({ isOnline, notifEnabled }: HomeHeaderProps) {
   // TG-113: online without signal reads "Sin conexión · reintentando" with a grey dot.
   const reachable = useOnlineStatus();
   const live = isOnline && reachable;
+  const { width } = useWindowDimensions();
+  const fullStatus = isOnline ? (reachable ? t('home.online') : t('home.reconnecting')) : t('home.offline');
+  const layout = homeHeaderLayout({
+    width,
+    bell: notifEnabled,
+    label: t('common.driver_label', { defaultValue: 'Conductor' }),
+    status: fullStatus,
+    // The short form names the state; only "reconnecting" has a long one.
+    short: isOnline && !reachable ? t('home.reconnecting_short') : fullStatus,
+  });
   return (
     <View style={styles.row} pointerEvents="box-none">
       <View
         testID="home-header-logo"
-        style={[styles.pill, styles.logo, Platform.OS === 'web' && ({ backdropFilter: 'blur(12px)' } as object)]}
+        {...({ dataSet: { compact: String(layout.compact) } } as object)}
+        style={[styles.pill, styles.logo, layout.compact && styles.compactPill, Platform.OS === 'web' && ({ backdropFilter: 'blur(12px)' } as object)]}
       >
         <Image
           source={require('../../assets/logo-wordmark-white.png')}
-          style={styles.wordmark}
+          style={[styles.wordmark, layout.compact && styles.compactWordmark]}
           resizeMode="contain"
         />
-        <RNText numberOfLines={1} style={styles.label}>
-          {t('common.driver_label', { defaultValue: 'Conductor' })}
-        </RNText>
+        {layout.showLabel && (
+          <RNText numberOfLines={1} style={styles.label}>
+            {t('common.driver_label', { defaultValue: 'Conductor' })}
+          </RNText>
+        )}
       </View>
 
       <View testID="header-actions" style={styles.actions}>
@@ -51,10 +98,10 @@ export function HomeHeader({ isOnline, notifEnabled }: HomeHeaderProps) {
           // The bell is already a 44 pt circle on the same background (NotificationBell).
           <NotificationBell testID="home-header-bell" />
         )}
-        <View testID="home-header-status" style={[styles.pill, styles.status]}>
+        <View testID="home-header-status" style={[styles.pill, styles.status, layout.compact && styles.compactPill]}>
           <View style={[styles.dot, { backgroundColor: live ? '#22c55e' : '#737373' }]} />
           <RNText numberOfLines={1} style={[styles.statusText, { color: live ? '#4ade80' : '#C9CDD4' }]}>
-            {isOnline ? (reachable ? t('home.online') : t('home.reconnecting')) : t('home.offline')}
+            {layout.status}
           </RNText>
         </View>
       </View>
@@ -106,6 +153,14 @@ const styles = StyleSheet.create({
   status: {
     paddingHorizontal: 14,
     gap: 6,
+  },
+  // R1: 16 pt less of wordmark and 8 pt less of padding in each of the two pills.
+  compactPill: {
+    paddingHorizontal: 10,
+  },
+  compactWordmark: {
+    width: 60,
+    height: 19,
   },
   dot: {
     width: 10,
