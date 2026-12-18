@@ -233,7 +233,7 @@
       ],
       "screens": [
         "apps/client/app/(tabs)/index.tsx",
-        "apps/driver/app/trip/[id].tsx",
+        "apps/driver/app/(tabs)/index.tsx",
         "apps/web/src/app/book/page.tsx"
       ],
       "articles": {
