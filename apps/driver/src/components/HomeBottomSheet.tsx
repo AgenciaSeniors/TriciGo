@@ -44,6 +44,7 @@ import { DeliveryModeSwitch } from '@/components/DeliveryModeSwitch';
 import type { DeliveryMode } from '@/hooks/useDeliveryMode';
 import type { VehicleType } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { TripNotice } from '@/components/trip/TripNotice';
 import { workVehicle } from '@/utils/offerVehicle';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
@@ -84,6 +85,8 @@ export interface HomeBottomSheetProps {
    * dispatch cannot offer him anything. 'retrying' while a new attempt runs.
    */
   locationMissing?: 'missing' | 'retrying' | null;
+  /** What is left of a trip or an offer (TG-113): a close without an answer, an accept that failed. Before the banners. */
+  tripFeedback?: React.ReactNode;
 
   // ── Data ──
   todayEarnings: { amount: number; trips: number };
@@ -279,6 +282,7 @@ function SheetContent({
   selfieLoading,
   notificationsBlocked,
   locationMissing,
+  tripFeedback,
   todayEarnings,
   yesterdayEarnings,
   userName,
@@ -660,10 +664,10 @@ function SheetContent({
           <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} onChange={onChangeVehicle} t={t} palette={palette} />
         )}
 
-        {!reachable && <RNText accessibilityRole="alert">{t('common.connection_required')}</RNText>}
+        {!reachable && <TripNotice surface="home" icon="cloud-offline-outline" alert text={t('common.connection_required')} style={{ marginTop: 12 }} />}
         {deliverySwitch}
 
-        <View style={{ marginTop: 16 }}>{banners}</View>
+        <View style={{ marginTop: 16 }}>{tripFeedback}{banners}</View>
 
         {/* Yesterday recap */}
         {yesterdayEarnings && yesterdayEarnings.amount > 0 && (
@@ -692,8 +696,9 @@ function SheetContent({
 
   return (
     <View style={styles.sheetContent}>
+      {tripFeedback}
       {banners}
-      {isOnBreak && !reachable && <RNText>{t('home.reconnecting')}</RNText>}
+      {isOnBreak && !reachable && <TripNotice surface="home" icon="cloud-offline-outline" text={t('home.reconnecting')} style={{ marginBottom: 10 }} />}
 
       {/* Status pill */}
       <StatusPill
