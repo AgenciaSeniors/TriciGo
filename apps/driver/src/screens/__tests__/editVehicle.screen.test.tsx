@@ -433,3 +433,35 @@ describe('Editar vehículo', () => {
     });
   });
 });
+
+// TG-4 on TG-6 (00782): a bicycle is edited without plate, year or seats, and needs only its photo.
+describe('Editar vehículo: bicicleta', () => {
+  const BICI = vehicle({
+    id: '00000000-0000-4000-8000-0000000000a4', type: 'bicicleta', make: '', model: '', year: 0, capacity: 0,
+    plate_number: 'Sin chapa', has_plate: false, is_active: false, accepts_cargo: true,
+  });
+
+  it('saves a bicycle with only its photo, "Sin chapa", year and seats 0', async () => {
+    installFakeSupabase().onPath('/rest/v1/vehicles', (req) => restRowsResponse(req, [MOTO, BICI]));
+    const update = vi.spyOn(driverService, 'updateVehicle').mockResolvedValue({ ...BICI, color: 'Azul' } as Vehicle);
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);
+    setSearchParams({ vehicleId: BICI.id });
+    await renderScreen(EditVehicleScreen);
+
+    await waitFor(() => expect(getField(driver('onboarding.vehicle_color')).value).toBe(BICI.color));
+    expect(() => getField(driver('onboarding.plate_number'))).toThrow();
+    expect(() => getField(driver('onboarding.vehicle_year'))).toThrow();
+    expect(screenText()).not.toContain(driver('profile.license_photo'));
+
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Azul');
+    await attachPhoto(driver('profile.vehicle_photo_label'), 'file:///bici.jpg');
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(driver('profile.cargo_save')));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+
+    expect(update.mock.calls[0]![1]).toMatchObject({
+      type: 'bicicleta', year: 0, capacity: 0, plate_number: 'Sin chapa', has_plate: false, color: 'Azul',
+    });
+    expect(upload.mock.calls.map((c) => c[1])).toEqual(['vehicle_photo']);
+  });
+});

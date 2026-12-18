@@ -98,7 +98,8 @@ export function deliveryFormProblems(form: DeliveryFormFields): DeliveryFormProb
   else if (!isValidRecipientPhone(form.recipientPhone)) problems.push({ field: 'recipient_phone', code: 'invalid' });
 
   const weight = parseAmount(form.weightKg);
-  if (weight !== null && !(weight > 0 && weight <= MAX_WEIGHT_KG)) problems.push({ field: 'weight', code: 'invalid' });
+  // The server keeps 2 decimals: 0.001 would be stored as 0 kg (TG-4, Codex review of #1551).
+  if (weight !== null && !(weight >= 0.01 && weight <= MAX_WEIGHT_KG)) problems.push({ field: 'weight', code: 'invalid' });
 
   const measures = [form.lengthCm, form.widthCm, form.heightCm].map(parseAmount);
   if (measures.some((m) => m !== null && !(m > 0))) problems.push({ field: 'measures', code: 'invalid' });

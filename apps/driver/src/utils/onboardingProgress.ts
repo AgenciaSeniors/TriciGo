@@ -1,4 +1,5 @@
-import type { DocumentType, DriverStatus } from '@tricigo/types';
+import type { DocumentType, DriverStatus, VehicleType } from '@tricigo/types';
+import { requiredDocumentTypes, vehicleNeedsPlate } from '@tricigo/utils';
 
 export const DOC_LABELS: Record<DocumentType, string> = {
   national_id: 'onboarding.national_id',
@@ -19,7 +20,26 @@ export type OnboardingStepRoute =
 export interface OnboardingDraftProgress {
   personalInfo: { full_name: string; identity_number: string; address: string };
   vehicle: { type: string | null; plate_number: string };
-  documents: { uploaded: boolean; optional?: boolean }[];
+  documents: { uploaded: boolean; optional?: boolean; document_type?: string }[];
+}
+
+/** The vehicle step's draft, as the review checks it before it registers the vehicle. */
+export interface VehicleDraft {
+  type: string | null;
+  make: string;
+  model: string;
+  plate_number: string;
+  year: string;
+}
+
+/**
+ * Whether the vehicle step is complete for its type (TG-4): a bicycle has no make, model, plate or
+ * year to ask for, so it is complete with its type. The same rule as the vehicle form.
+ */
+export function vehicleDraftComplete(v: VehicleDraft): boolean {
+  if (!v.type) return false;
+  if (!vehicleNeedsPlate(v.type as VehicleType)) return true;
+  return !!(v.make.trim() && v.model.trim() && v.plate_number.trim() && v.year.trim());
 }
 
 /**
@@ -30,8 +50,12 @@ export interface OnboardingDraftProgress {
 export function missingOnboardingStep(draft: OnboardingDraftProgress): OnboardingStepRoute {
   const p = draft.personalInfo;
   if (!p.full_name || !p.identity_number || !p.address) return '/onboarding/personal-info';
-  if (!draft.vehicle.type || !draft.vehicle.plate_number) return '/onboarding/vehicle-info';
-  if (draft.documents.some((d) => !d.optional && !d.uploaded)) return '/onboarding/documents';
+  const type = draft.vehicle.type as VehicleType | null;
+  if (!type || (vehicleNeedsPlate(type) && !draft.vehicle.plate_number)) return '/onboarding/vehicle-info';
+  // Only the documents this vehicle needs: a bicycle has no license or registration (TG-4).
+  const required = requiredDocumentTypes(type) as readonly string[];
+  const needed = draft.documents.filter((d) => (d.document_type ? required.includes(d.document_type) : !d.optional));
+  if (needed.some((d) => !d.uploaded)) return '/onboarding/documents';
   return '/onboarding/review';
 }
 
