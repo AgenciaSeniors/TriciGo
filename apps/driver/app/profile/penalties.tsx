@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { View, FlatList, RefreshControl, useColorScheme } from 'react-native';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { View, FlatList, RefreshControl, ActivityIndicator, useColorScheme } from 'react-native';
 import { router } from 'expo-router';
 import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,38 +16,48 @@ import { Ionicons } from '@expo/vector-icons';
 import { ErrorState } from '@tricigo/ui/ErrorState';
 import type { CancellationPenalty } from '@tricigo/types';
 
+type PenaltyReadState =
+  | { status: 'loading' }
+  | { status: 'ready'; rows: CancellationPenalty[] }
+  | { status: 'error'; message: string };
+
 export default function PenaltiesScreen() {
+  const userId = useAuthStore((s) => s.user?.id);
+  // Keyed by account: switching accounts or logging out drops the previous
+  // driver's rows, total and error at once, and starts a fresh read.
+  return <PenaltyHistory key={userId ?? 'signed-out'} userId={userId} />;
+}
+
+function PenaltyHistory({ userId }: { userId: string | undefined }) {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
-  const userId = useAuthStore((s) => s.user?.id);
 
-  const [penalties, setPenalties] = useState<CancellationPenalty[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [read, setRead] = useState<PenaltyReadState>({ status: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
+  // Only the newest request may write the screen (TG-256). Bumped on unmount
+  // so an answer that arrives later is ignored.
+  const latestRequest = useRef(0);
+  useEffect(() => () => { latestRequest.current += 1; }, []);
 
   const fetchData = useCallback(async () => {
     if (!userId) return;
+    const request = ++latestRequest.current;
     try {
       const data = await driverService.getCancellationPenalties(userId, 50);
-      setPenalties(data);
+      if (request !== latestRequest.current) return;
+      setRead({ status: 'ready', rows: data });
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request !== latestRequest.current) return;
+      setRead({ status: 'error', message: getErrorMessage(err) });
     }
+    setRefreshing(false);
   }, [userId]);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  // Stale-on-mount: refetch penalties on focus / app foreground (an admin
-  // penalty should appear without a full restart).
+  // Initial read, return to the screen and app foreground (TG-255): a
+  // successful read replaces an earlier error.
   useRefreshOnFocus(fetchData);
 
   const onRefresh = useCallback(() => {
@@ -55,6 +65,13 @@ export default function PenaltiesScreen() {
     fetchData();
   }, [fetchData]);
 
+  const onRetry = useCallback(() => {
+    // Show progress, never the empty message, until the retry settles (TG-257).
+    setRead({ status: 'loading' });
+    fetchData();
+  }, [fetchData]);
+
+  const penalties = read.status === 'ready' ? read.rows : [];
   const totalAmount = penalties.reduce((sum, p) => sum + p.amount, 0);
 
   const renderPenalty = ({ item }: { item: CancellationPenalty }) => (
@@ -84,7 +101,7 @@ export default function PenaltiesScreen() {
     </Card>
   );
 
-  if (error) return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); fetchData(); }} />;
+  if (read.status === 'error') return <ErrorState title={t('common.error', { defaultValue: 'Error' })} description={read.message} onRetry={onRetry} />;
 
   return (
     <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} edges={SCREEN_EDGES_NO_BOTTOM}>
@@ -124,14 +141,18 @@ export default function PenaltiesScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={midnightEmber.screen.text.secondary} />
           }
           ListEmptyComponent={
-            !loading ? (
+            read.status === 'loading' ? (
+              <View className="items-center py-12" testID="penalties-loading">
+                <ActivityIndicator size="large" color={midnightEmber.screen.text.secondary} />
+              </View>
+            ) : (
               <View className="items-center py-12">
                 <Ionicons name="checkmark-circle-outline" size={48} color={midnightEmber.screen.text.secondary} />
                 <Text variant="body" color="primary" className="opacity-30 mt-3">
                   {t('penalties.no_penalties', { defaultValue: 'No tienes penalidades' })}
                 </Text>
               </View>
-            ) : null
+            )
           }
         />
       </View>
