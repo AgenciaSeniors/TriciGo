@@ -578,6 +578,36 @@ body {
   }
 }
 
+/* Titled sections on public information pages */
+.content-section {
+  margin-bottom: 2rem;
+}
+
+.content-section > h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-bottom: 0.75rem;
+  color: var(--text-primary);
+}
+
+.content-section--large {
+  margin-bottom: 2.5rem;
+}
+
+.content-section--large > h2 {
+  font-size: 1.35rem;
+}
+
+.content-section > div {
+  color: var(--text-secondary);
+  line-height: 1.7;
+  font-size: 0.95rem;
+}
+
+.content-section a {
+  text-decoration: underline;
+}
+
 /* ── Landing Page ─────────────────────────────── */
 
 .section {

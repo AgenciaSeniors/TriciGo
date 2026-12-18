@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Section } from '@/components/ui/Section';
 import { pageShareMetadata } from '@/lib/siteMetadata';
 import { CONTACT_PHONE, SUPPORT_EMAIL } from '@/lib/contact';
 
@@ -16,19 +17,6 @@ export const metadata: Metadata = {
   }),
 };
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section style={{ marginBottom: '2rem' }}>
-      <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
-        {title}
-      </h2>
-      <div style={{ color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '0.95rem' }}>
-        {children}
-      </div>
-    </section>
-  );
-}
-
 export default function ContactPage() {
   return (
     <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem' }}>
@@ -44,7 +32,7 @@ export default function ContactPage() {
           Para dudas, incidencias o solicitudes, escríbenos a{' '}
           <a
             href={`mailto:${SUPPORT_EMAIL}`}
-            style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
+            style={{ color: 'var(--primary-text)', fontWeight: 600 }}
           >
             {SUPPORT_EMAIL}
           </a>
@@ -58,7 +46,7 @@ export default function ContactPage() {
             También puedes comunicarte con nosotros por teléfono al{' '}
             <a
               href={`tel:${CONTACT_PHONE}`}
-              style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}
+              style={{ color: 'var(--primary-text)', fontWeight: 600 }}
             >
               {CONTACT_PHONE}
             </a>

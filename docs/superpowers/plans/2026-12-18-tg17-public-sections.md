@@ -15,3 +15,16 @@ to tell an inline link apart from nearby text without relying on hue.
 4. Repeat the captures, measure text contrast and run mobile and desktop
    Lighthouse, the web suite, type check, lint, locale checks, build and local
    browser smoke. Document any limitations of the offline backend.
+
+## Results
+
+Contact failed the link test with a computed decoration of `none` before
+the change. The business page and two heading controls passed. After the
+extraction all four passed. [Section captures and measurements](../../qa/tg17/sections/README.md)
+cover both widths, both themes and both preference sources.
+
+All 1,334 web tests in 119 files passed. Type checking, translations and
+the production build (105 pages) passed. Lint found 19 existing warnings and
+no errors. The local browser smoke passed seven routes. Synthetic API
+responses cannot populate the server's blog, so the two blog checks and
+post-deployment navigation remain outstanding.
