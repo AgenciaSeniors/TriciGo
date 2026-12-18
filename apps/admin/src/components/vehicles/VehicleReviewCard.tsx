@@ -432,12 +432,13 @@ export function VehicleReviewCard({ card, urls, canReview, showDriver = true, on
             required={false}
           />
         )}
-        {showDriver && (
+        {/* A bicycle needs no driver's license (TG-4): its tile shows only when one is on file, never as missing. */}
+        {showDriver && (!isBicycle || card.license) && (
           <DocumentTile
             label={t('vehicle_review.doc_drivers_license')}
             doc={card.license ?? undefined}
             url={urlOf(card.license)}
-            required
+            required={!isBicycle}
           />
         )}
       </div>

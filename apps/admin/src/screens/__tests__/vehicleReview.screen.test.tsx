@@ -405,6 +405,41 @@ describe('panel: vehicle review queue', () => {
     expect(card.textContent).not.toContain('·  ');
   });
 
+  // Review pr1551-tg4-v1 R01: a bicycle asks for no driver's license, so the card does not list it as missing.
+  it("a bicycle without a driver's license shows no missing license", async () => {
+    queue = [
+      pendingCard({
+        type: 'bicicleta',
+        make: '',
+        model: '',
+        year: 0,
+        capacity: 0,
+        has_plate: false,
+        plate_number: 'Sin chapa',
+        accepts_cargo: true,
+        license: null,
+        documents: [doc('vehicle_photo', 'driver-docs/dp-1/vehicle_photo/a.jpg')],
+      }),
+    ];
+    await renderScreen(Page);
+    const label = `${a('drivers.type_bicicleta')} ${a('vehicle_review.no_plate')}`;
+    await settle(() => cardOf(label));
+    const card = cardOf(label);
+
+    expect(card.textContent).not.toContain(a('vehicle_review.doc_drivers_license'));
+    expect(card.textContent).not.toContain(a('vehicle_review.license_missing_hint'));
+    expect(isDisabled(buttonIn(card, a('vehicle_review.approve'))!)).toBe(false);
+  });
+
+  it("a motor vehicle without a driver's license lists it as missing", async () => {
+    queue = [pendingCard({ license: null })];
+    await renderScreen(Page);
+    await settle(() => cardOf('Auto P372819'));
+    const card = cardOf('Auto P372819');
+
+    expect(card.textContent).toContain(`${a('vehicle_review.doc_drivers_license')}${a('vehicle_review.doc_missing')}`);
+  });
+
   it('a role without drivers.review sees the vehicles and no action', async () => {
     panel.role = 'marketing';
     queue = [pendingCard(), plateToConfirmCard()];
