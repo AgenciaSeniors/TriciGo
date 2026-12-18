@@ -13,7 +13,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo en Pinar del Río?", a: "Abre la app de TriciGo, indica tu punto de recogida y destino dentro de Pinar del Río, y elige triciclo como tipo de vehículo. Verás el precio estimado antes de confirmar y podrás seguir el viaje en tiempo real. En Pinar del Río el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible." },
       { q: "¿En qué municipios de Pinar del Río está TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En localidades como Pinar del Río, Viñales, Consolación del Sur, San Luis, San Juan y Martínez, La Palma, Los Palacios, Minas de Matahambre, Guane, Mantua y Sandino el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cuánto cuesta un viaje en Pinar del Río?", a: "El precio depende del tipo de vehículo (triciclo, moto o auto), la distancia y el tiempo del trayecto. Con TriciGo ves el estimado en CUP antes de confirmar, sin sorpresas. Puedes pagar en efectivo o con créditos TriciCoin desde la propia app." },
+      { q: "¿Cuánto cuesta un viaje en Pinar del Río?", a: "Para comparar un triciclo, una moto y un auto en Pinar del Río, fíjate en el estimado en CUP de cada opción. Cambia según la hora, la distancia y la duración del viaje. La espera adicional puede aumentar el total. Puedes pagar en efectivo o con créditos TriciCoin desde la propia app." },
     ],
   },
   artemisa: {
@@ -22,7 +22,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo en Artemisa?", a: "Abre la app de TriciGo, indica tu punto de recogida y tu destino dentro de Artemisa, y elige triciclo como tipo de vehículo. Verás el precio estimado antes de confirmar; al aceptar, podrás seguir al conductor en el mapa en tiempo real hasta que llegue. Como en Artemisa el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes." },
       { q: "¿En qué municipios de Artemisa está disponible TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En municipios como Artemisa, Mariel, Bauta, San Antonio de los Baños, Güira de Melena, Guanajay y San Cristóbal el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cómo se paga un viaje en Artemisa y en qué moneda?", a: "Puedes pagar en efectivo en pesos cubanos (CUP) o con créditos TriciCoin desde la app. El precio estimado se muestra antes de confirmar el viaje, para que sepas cuánto pagarás sin sorpresas al llegar." },
+      { q: "¿Cómo se paga un viaje en Artemisa y en qué moneda?", a: "Puedes pagar en efectivo en pesos cubanos (CUP) o con créditos TriciCoin desde la app. Antes de confirmar, revisa el estimado en CUP. El total puede incluir un cargo por espera." },
     ],
   },
   la_habana: {
@@ -31,7 +31,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo en La Habana?", a: "Abre la app de TriciGo, escribe tu punto de recogida y tu destino dentro de La Habana, y elige el triciclo como tipo de vehículo. Verás el precio estimado antes de confirmar. Una vez aceptado, sigues al conductor en el mapa en tiempo real hasta que llega por ti." },
       { q: "¿En qué municipios de La Habana está disponible TriciGo?", a: "TriciGo se despliega por zonas en la provincia, con presencia en municipios como Habana Vieja, Centro Habana, Plaza de la Revolución, Playa, Diez de Octubre y otros. La cobertura crece a medida que TriciGo llega a más áreas. Consulta la disponibilidad en la app según tu ubicación." },
-      { q: "¿Cuánto cuesta un viaje en La Habana?", a: "El precio depende de la hora, la distancia, la duración y el tipo de vehículo (triciclo, moto o auto). Siempre ves el estimado en CUP antes de confirmar. Puedes pagar en efectivo o con créditos TriciCoin desde la misma app." },
+      { q: "¿Cuánto cuesta un viaje en La Habana?", a: "En La Habana, el estimado en CUP depende de la hora, el vehículo, la distancia y la duración del trayecto. Lo ves antes de confirmar. Si el conductor tiene que esperar más del tiempo sin costo, se suma un cargo por espera. Puedes pagar en efectivo o con créditos TriciCoin desde la misma app." },
     ],
   },
   mayabeque: {
@@ -40,7 +40,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo o un auto en Mayabeque?", a: "Descarga la app de TriciGo, indica tu punto de recogida y tu destino dentro de Mayabeque, y elige entre triciclo, moto, auto o mensajería. Verás el precio estimado antes de confirmar y podrás seguir el viaje en tiempo real con conductores verificados. En Mayabeque TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar." },
       { q: "¿En qué municipios de Mayabeque está disponible TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En áreas como San José de las Lajas, Güines, Batabanó, Bejucal y Quivicán el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cuánto cuesta un viaje en Mayabeque y cómo se paga?", a: "El precio se calcula según la distancia y el tipo de vehículo, y siempre lo ves estimado en CUP antes de confirmar el viaje. Puedes pagar en efectivo o con créditos TriciCoin desde la propia app, sin sorpresas al finalizar." },
+      { q: "¿Cuánto cuesta un viaje en Mayabeque y cómo se paga?", a: "En Mayabeque, el recorrido y el vehículo influyen en el precio. Aun para el mismo trayecto, el estimado en CUP puede variar con la hora. La espera adicional puede aumentar el importe. Puedes pagar en efectivo o con créditos TriciCoin desde la propia app." },
     ],
   },
   matanzas: {
@@ -49,7 +49,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo o un viaje en Matanzas?", a: "Descarga la app de TriciGo, indica tu punto de recogida y tu destino dentro de Matanzas, y elige el tipo de servicio: triciclo, moto, auto o mensajería. Verás el precio estimado antes de confirmar y, una vez aceptado, podrás seguir al conductor en tiempo real. En Matanzas el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible." },
       { q: "¿En qué municipios de Matanzas está disponible TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En la ciudad de Matanzas, Cárdenas, Colón, Jovellanos y el resto de la provincia el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cuánto cuesta un viaje en Matanzas y cómo se paga?", a: "El precio depende de la distancia, el tipo de vehículo y la ruta dentro de la provincia. Siempre ves el estimado en CUP antes de confirmar, sin sorpresas. Puedes pagar en efectivo al conductor o con créditos TriciCoin desde tu billetera en la app." },
+      { q: "¿Cuánto cuesta un viaje en Matanzas y cómo se paga?", a: "En Matanzas verás un estimado en CUP antes de confirmar. Además de la distancia y la duración del trayecto, importan la hora y el vehículo. El total puede incluir un cargo por espera. Puedes pagar en efectivo al conductor o con créditos TriciCoin desde tu billetera en la app." },
     ],
   },
   villa_clara: {
@@ -57,7 +57,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     intro: "Villa Clara está en el centro de Cuba, con cabecera en Santa Clara y municipios como Sagua la Grande, Remedios y Caibarién, de cara a los cayos del norte.",
     faqs: [
       { q: "¿Cómo pido un triciclo en Villa Clara?", a: "Abre la app de TriciGo, indica tu punto de recogida y destino dentro de Villa Clara, por ejemplo en Santa Clara, Sagua la Grande o Remedios, y elige triciclo como tipo de servicio. Verás el precio estimado en CUP antes de confirmar y podrás seguir al conductor en tiempo real. Como en Villa Clara el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes." },
-      { q: "¿Cuánto cuesta un viaje en Villa Clara?", a: "El precio depende de la distancia, el tiempo y el servicio que elijas (triciclo, moto o auto). TriciGo te muestra siempre el estimado en CUP antes de que confirmes, sin sorpresas. Puedes pagar en efectivo o con créditos TriciCoin desde la app." },
+      { q: "¿Cuánto cuesta un viaje en Villa Clara?", a: "Al elegir el vehículo en Villa Clara, compara el estimado en CUP para la hora de tu viaje. El precio depende también de la distancia y la duración. Si el conductor te espera más del tiempo sin costo, se añade un cargo por espera. Puedes pagar en efectivo o con créditos TriciCoin desde la app." },
       { q: "¿En qué municipios de Villa Clara está TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En Santa Clara y municipios como Placetas, Caibarién, Camajuaní, Manicaragua o Santo Domingo el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
     ],
   },
@@ -67,7 +67,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo en Cienfuegos?", a: "Abre la app de TriciGo, escribe tu punto de recogida y destino dentro de Cienfuegos, elige triciclo como tipo de vehículo y confirma. Verás el precio estimado en CUP antes de aceptar y podrás seguir al conductor en tiempo real hasta que llegue. En Cienfuegos TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar." },
       { q: "¿En qué municipios de Cienfuegos está TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En la ciudad de Cienfuegos y municipios como Palmira, Cruces, Cumanayagua, Lajas, Rodas, Abreus y Aguada de Pasajeros el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cuánto cuesta un viaje en Cienfuegos?", a: "El precio depende de la distancia, el tiempo y el tipo de vehículo que elijas (triciclo, moto o auto). TriciGo te muestra el estimado en CUP antes de que confirmes, sin sorpresas. Puedes pagar en efectivo o con créditos TriciCoin desde la app." },
+      { q: "¿Cuánto cuesta un viaje en Cienfuegos?", a: "Para un trayecto por Cienfuegos, verás el estimado en CUP antes de confirmar. La hora, la distancia, la duración del recorrido y el tipo de vehículo influyen en el cálculo. La espera adicional puede aumentar el total. Puedes pagar en efectivo o con créditos TriciCoin desde la app." },
     ],
   },
   sancti_spiritus: {
@@ -76,7 +76,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo en Sancti Spíritus?", a: "Abre la app de TriciGo, escribe tu punto de recogida y tu destino dentro de Sancti Spíritus, elige triciclo y confirma. Verás el precio estimado en CUP antes de aceptar y podrás seguir al conductor en tiempo real hasta que llegue. En Sancti Spíritus el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible." },
       { q: "¿En qué municipios de Sancti Spíritus está TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En Sancti Spíritus, Trinidad, Cabaiguán, Yaguajay, Jatibonico, Taguasco, Fomento y La Sierpe el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cómo se paga un viaje en Sancti Spíritus?", a: "Puedes pagar en efectivo en pesos cubanos (CUP) o con créditos TriciCoin dentro de la app. El precio estimado aparece antes de confirmar, sin sorpresas, y cada viaje cuenta con botón SOS y conductores verificados." },
+      { q: "¿Cómo se paga un viaje en Sancti Spíritus?", a: "Puedes pagar en efectivo en pesos cubanos (CUP) o con créditos TriciCoin dentro de la app. Antes de confirmar, revisa el estimado en CUP. El total puede incluir un cargo por espera." },
     ],
   },
   ciego_de_avila: {
@@ -85,7 +85,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo en Ciego de Ávila?", a: "Abre la app de TriciGo, escribe tu punto de recogida y destino dentro de Ciego de Ávila, elige triciclo como tipo de vehículo y confirma. Verás el precio estimado en CUP antes de aceptar y podrás seguir el viaje en tiempo real. Como en Ciego de Ávila el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes." },
       { q: "¿En qué municipios de Ciego de Ávila está TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En la ciudad de Ciego de Ávila y municipios como Morón, Chambas, Majagua o Primero de Enero el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cuánto cuesta un viaje en Ciego de Ávila?", a: "El precio depende de la distancia, el tipo de vehículo (triciclo, moto o auto) y la ruta dentro de la provincia. Con TriciGo siempre ves el estimado en CUP antes de confirmar, sin sorpresas ni regateos. Puedes pagar en efectivo o con créditos TriciCoin desde la misma app." },
+      { q: "¿Cuánto cuesta un viaje en Ciego de Ávila?", a: "En Ciego de Ávila, el estimado en CUP puede cambiar con la hora aunque mantengas la ruta y el vehículo. También cuentan la distancia y la duración del viaje. Al total puede sumarse un cargo por espera. Puedes pagar en efectivo o con créditos TriciCoin desde la misma app." },
     ],
   },
   camaguey: {
@@ -94,7 +94,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo en Camagüey?", a: "Abre la app de TriciGo, marca tu punto de recogida y tu destino dentro de Camagüey, elige triciclo (o moto, auto o mensajería) y confirma. Verás el precio estimado en CUP antes de aceptar y podrás seguir al conductor en tiempo real hasta que llegue. En Camagüey TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar." },
       { q: "¿En qué municipios de Camagüey está disponible TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En la ciudad de Camagüey y municipios como Florida, Vertientes, Nuevitas, Guáimaro o Santa Cruz del Sur el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cuánto cuesta un viaje en Camagüey y cómo se paga?", a: "El precio depende de la distancia, el tipo de vehículo y el recorrido. La app te muestra un estimado en CUP antes de confirmar, sin sorpresas ni regateos. Puedes pagar en efectivo o con créditos TriciCoin dentro de la aplicación." },
+      { q: "¿Cuánto cuesta un viaje en Camagüey y cómo se paga?", a: "El precio de un recorrido por Camagüey varía según la hora, el vehículo, la distancia y la duración. Verás el estimado en CUP antes de confirmar. El total puede incluir un cargo por espera. Puedes pagar en efectivo o con créditos TriciCoin dentro de la aplicación." },
     ],
   },
   las_tunas: {
@@ -121,7 +121,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo en Granma?", a: "Abre la app de TriciGo, indica tu punto de recogida y tu destino dentro de Granma, por ejemplo en Bayamo o Manzanillo, y elige triciclo. Verás el precio estimado en CUP antes de confirmar; luego sigues al conductor en tiempo real hasta que llegue. Como en Granma el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes." },
       { q: "¿En qué municipios de Granma está TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En Bayamo, Manzanillo y municipios como Jiguaní, Yara, Niquero o Guisa el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cómo pago mi viaje en Granma?", a: "Puedes pagar en efectivo en CUP o con créditos TriciCoin desde tu billetera en la app. En ambos casos ves el estimado antes de confirmar, así sabes cuánto costará el trayecto. Para mensajería, moto o auto el precio también se muestra por adelantado según el tipo de servicio y la distancia." },
+      { q: "¿Cómo pago mi viaje en Granma?", a: "Puedes pagar en efectivo en CUP o con créditos TriciCoin desde tu billetera en la app. Antes de confirmar, revisa el estimado en CUP. El total puede incluir un cargo por espera." },
     ],
   },
   santiago_de_cuba: {
@@ -130,7 +130,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo en Santiago de Cuba?", a: "Abre la app de TriciGo, escribe tu punto de recogida y tu destino dentro de Santiago de Cuba y elige la opción de triciclo. Verás el precio estimado antes de confirmar y, una vez aceptado el viaje, podrás seguir al conductor en tiempo real. En Santiago de Cuba TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar." },
       { q: "¿En qué municipios de Santiago de Cuba está TriciGo?", a: "TriciGo funciona sobre todo en La Habana. En Santiago de Cuba, Palma Soriano, Contramaestre, San Luis, Songo-La Maya, Mella, Segundo Frente, Tercer Frente y Guamá el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu municipio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cuánto cuesta un viaje en Santiago de Cuba?", a: "El precio depende de la distancia, el tipo de vehículo (triciclo, moto o auto) y las condiciones del momento. Con TriciGo siempre ves el costo estimado en pesos cubanos (CUP) antes de confirmar, sin sorpresas al final. Puedes pagar en efectivo o con créditos TriciCoin, según lo que prefieras para cada trayecto." },
+      { q: "¿Cuánto cuesta un viaje en Santiago de Cuba?", a: "En Santiago de Cuba, compara los vehículos disponibles para tu recorrido. Antes de confirmar verás un estimado en CUP según la hora, la distancia y la duración del viaje. La espera adicional puede aumentar el importe. Puedes pagar en efectivo o con créditos TriciCoin, según lo que prefieras para cada trayecto." },
     ],
   },
   guantanamo: {
@@ -148,7 +148,7 @@ export const PROVINCE_CONTENT: Record<string, ProvinceContent> = {
     faqs: [
       { q: "¿Cómo pido un triciclo en Nueva Gerona o el resto de la Isla?", a: "Abre la app de TriciGo, escribe tu punto de recogida y tu destino dentro del municipio especial, elige triciclo y verás el precio estimado en CUP antes de confirmar. Al aceptar, te asignamos un conductor verificado y puedes seguir el viaje en tiempo real. En la Isla TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar." },
       { q: "¿En qué zonas de Isla de la Juventud está TriciGo?", a: "Isla de la Juventud es un municipio especial único, sin subdivisiones: Nueva Gerona es la cabecera y existen núcleos como Santa Fe, La Fe y La Demajagua. TriciGo funciona sobre todo en La Habana; en la Isla el servicio está empezando y depende de que haya conductores cerca, así que abre la app en tu barrio y mira si hay alguno disponible antes de confirmar." },
-      { q: "¿Cuánto cuesta un viaje en la Isla?", a: "El precio depende de la distancia, el tipo de vehículo que elijas (triciclo, moto o auto) y la ruta. Con TriciGo siempre ves el estimado en CUP antes de confirmar, sin sorpresas ni regateo. Puedes pagar en efectivo o con créditos TriciCoin desde la app. El estimado se calcula al momento, así que basta con introducir tu origen y destino, por ejemplo de Nueva Gerona a Santa Fe, para conocer el costo antes de pedir. En la Isla el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible." },
+      { q: "¿Cuánto cuesta un viaje en la Isla?", a: "Para ir, por ejemplo, de Nueva Gerona a Santa Fe, marca el recorrido y elige el vehículo. Verás el estimado en CUP para esa hora antes de confirmar. Puede sumarse un cargo por espera. Puedes pagar en efectivo o con TriciCoin. En la Isla el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible." },
     ],
   },
 };
