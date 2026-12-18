@@ -7,7 +7,7 @@ import type { CityContent } from './cities';
 export const CITY_CONTENT: Record<string, CityContent> = {
   "pinar_del_rio": {
     "metaDescription": "Del Parque de la Independencia al Teatro Milanés o rumbo a Viñales: pide tu viaje en Pinar del Río con TriciGo y mira el precio en CUP antes de confirmar.",
-    "intro": "En la capital tabacalera, entre el Parque de la Independencia, el Teatro José Jacinto Milanés y la salida rumbo a Viñales, TriciGo está empezando y depende de que haya conductores cerca. Abre la app para ver si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "En la capital tabacalera, la vida de la ciudad pasa entre el Parque de la Independencia, el Teatro José Jacinto Milanés y la salida rumbo a Viñales.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Pinar del Río con TriciGo?",
@@ -25,7 +25,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "vinales": {
     "metaDescription": "Muévete por Viñales, del Parque Martí a los miradores del Valle, en triciclo, moto o auto. TriciGo te muestra el precio en CUP antes de salir.",
-    "intro": "En Viñales, entre mogotes y secaderos de tabaco, TriciGo está empezando y depende de que haya conductores cerca. Si hay alguno disponible, la app te muestra el precio en CUP antes de confirmar, para entrar al pueblo desde la Carretera a Pinar o salir hacia un mirador del Valle.",
+    "intro": "En Viñales, entre mogotes y secaderos de tabaco, se entra al pueblo por la Carretera a Pinar y se sale hacia los miradores del Valle.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Viñales con TriciGo?",
@@ -43,7 +43,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "artemisa": {
     "metaDescription": "¿Vas al centro, al Mausoleo a los Mártires o a la terminal de Artemisa? Pide triciclo, moto o auto con TriciGo y sigue al conductor en el mapa.",
-    "intro": "En Artemisa, cabecera provincial agrícola a un paso de La Habana, TriciGo está empezando y depende de que haya conductores cerca. Abre la app y mira si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Artemisa es la cabecera provincial agrícola a un paso de La Habana: del parque del centro a los repartos y a los pueblos de alrededor hay distancias cortas.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo, moto o auto en Artemisa con TriciGo?",
@@ -61,7 +61,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "san_antonio_de_los_banos": {
     "metaDescription": "En la Villa del Humor, del Museo del Humor al río Ariguanabo: pide triciclo, moto o auto en San Antonio de los Baños y ve el precio antes de confirmar.",
-    "intro": "En San Antonio de los Baños, la Villa del Humor a orillas del río Ariguanabo, TriciGo está empezando y depende de que haya conductores cerca. En la app ves si hay alguno disponible y cuánto vas a pagar en CUP antes de confirmar.",
+    "intro": "San Antonio de los Baños, la Villa del Humor, está a orillas del río Ariguanabo, en el sur de Artemisa.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en San Antonio de los Baños?",
@@ -151,7 +151,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "san_jose_de_las_lajas": {
     "metaDescription": "Del centro a la terminal o rumbo a la Autopista Nacional: pide transporte en San José de las Lajas, capital de Mayabeque, y mira la tarifa en CUP antes.",
-    "intro": "En San José de las Lajas, capital de Mayabeque, TriciGo está empezando y depende de que haya conductores cerca. Abre la app para ver si hay alguno disponible en tu punto y la tarifa en CUP antes de confirmar.",
+    "intro": "San José de las Lajas es la capital de Mayabeque, sobre la Carretera Central, con la Universidad Agraria a las afueras.",
     "faqs": [
       {
         "q": "¿Puedo pedir un triciclo o una moto para moverme dentro de San José de las Lajas?",
@@ -169,7 +169,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "guines": {
     "metaDescription": "Del parque a los repartos o de la finca al mercado: en Güines, Mayabeque, pide triciclo, motorina o auto desde el celular y mira cuánto pagas antes de salir.",
-    "intro": "En Güines, centro agrícola del valle de Mayabeque, TriciGo está empezando y depende de que haya conductores cerca. Si hay alguno disponible, la app te muestra el precio en CUP antes de que confirmes.",
+    "intro": "Güines es el centro agrícola del valle de Mayabeque, rodeado de campos de caña y de cultivos, al sur de La Habana.",
     "faqs": [
       {
         "q": "¿Qué tipo de transporte puedo pedir en Güines con TriciGo?",
@@ -187,7 +187,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "matanzas": {
     "metaDescription": "Cruza la ciudad de los puentes, de Versalles al centro o a Pueblo Nuevo, sin sorpresas: en Matanzas, TriciGo te muestra el precio en CUP antes de confirmar.",
-    "intro": "En Matanzas, la Atenas de Cuba y ciudad de los puentes, TriciGo está empezando y depende de que haya conductores cerca. Abre la app y mira si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Matanzas, la Atenas de Cuba, es la ciudad de los puentes, cruzada por los ríos San Juan y Yumurí antes de llegar a la bahía.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Matanzas con TriciGo?",
@@ -205,7 +205,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "cardenas": {
     "metaDescription": "Por el centro de la Ciudad Bandera, a los repartos o rumbo a Varadero: pide tu viaje en Cárdenas con TriciGo y conoce el precio en CUP antes de subirte.",
-    "intro": "En Cárdenas, la Ciudad Bandera, entre el centro en cuadrícula, los repartos y la salida rumbo a Varadero, TriciGo está empezando y depende de que haya conductores cerca. En la app ves si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Cárdenas, la Ciudad Bandera, tiene el centro en cuadrícula, los repartos alrededor y la salida rumbo a Varadero.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Cárdenas con TriciGo?",
@@ -223,7 +223,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "santa_clara": {
     "metaDescription": "Del Parque Vidal al Mausoleo del Che, al Tren Blindado o a la UCLV: elige triciclo, moto o auto en Santa Clara y sigue tu viaje en el mapa con TriciGo.",
-    "intro": "En Santa Clara, capital de Villa Clara, entre el Parque Vidal, el Mausoleo del Che, el Tren Blindado y la UCLV, TriciGo está empezando y depende de que haya conductores cerca. Abre la app para ver si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Santa Clara, capital de Villa Clara y nudo del centro de Cuba, se recorre del Parque Vidal al Mausoleo del Che, al Tren Blindado y a la UCLV.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo, una moto o un taxi en Santa Clara con TriciGo?",
@@ -241,7 +241,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "cienfuegos": {
     "metaDescription": "Punta Gorda, el Paseo del Prado y el Teatro Tomás Terry, a un viaje de distancia. Pide transporte en Cienfuegos, la Perla del Sur, con el precio en CUP claro.",
-    "intro": "En Cienfuegos, la Perla del Sur, entre Punta Gorda, el Paseo del Prado y el centro afrancesado, TriciGo está empezando y depende de que haya conductores cerca. La app te dice si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Cienfuegos, la Perla del Sur, va de Punta Gorda al Paseo del Prado y al centro afrancesado frente a la bahía.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Cienfuegos con TriciGo?",
@@ -259,7 +259,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "sancti_spiritus": {
     "metaDescription": "Del Puente Yayabo a la Parroquial Mayor o a tu reparto: en la ciudad de Sancti Spíritus, TriciGo te dice cuánto vas a pagar en CUP antes de subirte.",
-    "intro": "En Sancti Spíritus, entre el casco colonial, el Puente Yayabo y los repartos, TriciGo está empezando y depende de que haya conductores cerca. Abre la app y mira si hay alguno disponible y cuánto vas a pagar en CUP antes de confirmar.",
+    "intro": "En Sancti Spíritus, el casco colonial y el Puente Yayabo dan paso a los repartos de la ciudad.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Sancti Spíritus con TriciGo?",
@@ -277,7 +277,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "trinidad": {
     "metaDescription": "No cargues maletas sobre los adoquines: pide un triciclo o una moto en Trinidad, de la Plaza Mayor a tu casa de renta, o un auto hasta Playa Ancón.",
-    "intro": "En Trinidad, la ciudad colonial Patrimonio de la Humanidad, entre calles empedradas, la Plaza Mayor y las casas de tejas, TriciGo está empezando y depende de que haya conductores cerca. En la app ves si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Trinidad, la ciudad colonial Patrimonio de la Humanidad en Sancti Spíritus, tiene calles empedradas, la Plaza Mayor y las casas de tejas del casco histórico.",
     "faqs": [
       {
         "q": "¿Conviene un triciclo o un auto para moverse dentro del casco histórico de Trinidad?",
@@ -295,7 +295,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "ciego_de_avila": {
     "metaDescription": "En la Ciudad de los Portales, del Parque Martí a la terminal de ómnibus: pide triciclo, motorina o auto en Ciego de Ávila y mira el precio en CUP antes.",
-    "intro": "En Ciego de Ávila, la Ciudad de los Portales, TriciGo está empezando y depende de que haya conductores cerca. Abre la app para ver si hay alguno disponible y el precio en CUP antes de confirmar, del Parque Martí a donde tengas que llegar.",
+    "intro": "Ciego de Ávila, la Ciudad de los Portales, tiene su centro en el Parque Martí, con portales a lo largo de sus calles principales.",
     "faqs": [
       {
         "q": "¿Cómo pido un taxi, un triciclo o una moto en Ciego de Ávila con TriciGo?",
@@ -313,7 +313,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "moron": {
     "metaDescription": "De la calle Martí al hospital o a la estación, y viajes largos hacia Cayo Coco: pide transporte en Morón, la Ciudad del Gallo, con TriciGo y precio en CUP.",
-    "intro": "En Morón, la Ciudad del Gallo, TriciGo está empezando y depende de que haya conductores cerca. Si hay alguno disponible, la app te muestra el precio en CUP antes de confirmar.",
+    "intro": "Morón, la Ciudad del Gallo, es la puerta de entrada a Cayo Coco y Cayo Guillermo, con la laguna de la Leche al norte.",
     "faqs": [
       {
         "q": "¿Puedo pedir un triciclo o una motorina para moverme dentro de Morón?",
@@ -331,7 +331,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "camaguey": {
     "metaDescription": "Deja que el conductor se sepa el laberinto: pide triciclo, moto o auto en Camagüey, de la Plaza San Juan de Dios a los repartos, con el precio en CUP antes.",
-    "intro": "En la ciudad de los tinajones y del laberinto de calles, moverse tiene su truco. En Camagüey TriciGo está empezando y depende de que haya conductores cerca: abre la app y mira si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "En la ciudad de los tinajones y del laberinto de calles, moverse tiene su truco: plazas pequeñas, calles que se tuercen y un centro histórico declarado Patrimonio de la Humanidad.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en el centro histórico de Camagüey?",
@@ -349,7 +349,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "las_tunas": {
     "metaDescription": "En la ciudad de las esculturas o rumbo a Puerto Padre: pide un triciclo, una moto o un auto en Las Tunas con TriciGo y ve el precio en CUP antes de salir.",
-    "intro": "En la ciudad de Las Tunas, la de las esculturas y el Cucalambé, el centro es llano y las distancias son cortas. TriciGo está empezando y depende de que haya conductores cerca: en la app ves si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "En la ciudad de Las Tunas, la de las esculturas y el Cucalambé, el centro es llano y las distancias son cortas, de la terminal a la plaza y a los repartos de las afueras.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en la ciudad de Las Tunas?",
@@ -367,7 +367,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "holguin": {
     "metaDescription": "Del Parque Calixto García a las calles Frexes y Martí: muévete por Holguín, la Ciudad de los Parques, en triciclo, moto o auto y sin regatear la tarifa.",
-    "intro": "En Holguín, la Ciudad de los parques, TriciGo está empezando y depende de que haya conductores cerca. Abre la app para ver si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Holguín, la Ciudad de los parques, tiene su centro en el Parque Calixto García, con calles en cuadrícula y otros parques a pocas cuadras.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Holguín con TriciGo?",
@@ -385,7 +385,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "bayamo": {
     "metaDescription": "Parque Céspedes, Paseo Bayamés o el hospital: en Bayamo, la Ciudad de los Coches, pide tu viaje o manda un paquete y mira el precio en CUP antes.",
-    "intro": "En Bayamo, la Ciudad de los Coches y cuna del Himno Nacional, TriciGo está empezando y depende de que haya conductores cerca. La app te dice si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Bayamo, la Ciudad de los Coches y cuna del Himno Nacional, es la capital de Granma, a orillas del río Bayamo.",
     "faqs": [
       {
         "q": "¿Qué tipo de transporte puedo pedir en Bayamo con TriciGo?",
@@ -403,7 +403,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "manzanillo": {
     "metaDescription": "Del malecón a La Glorieta y el Parque Céspedes: en Manzanillo, Granma, pide triciclo, motorina o auto desde el celular y sigue el viaje en vivo.",
-    "intro": "En Manzanillo, junto al golfo de Guacanayabo, entre el malecón, La Glorieta y el Parque Céspedes, TriciGo está empezando y depende de que haya conductores cerca. Abre la app y mira si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Manzanillo, junto al golfo de Guacanayabo, se recorre por el malecón o subiendo de La Glorieta hacia el Parque Céspedes.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Manzanillo con TriciGo?",
@@ -421,7 +421,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "santiago_de_cuba": {
     "metaDescription": "Sube las lomas sin cansarte: del Parque Céspedes a Enramadas o al Tivolí, pide triciclo, moto o auto en la ciudad de Santiago de Cuba con TriciGo.",
-    "intro": "En Santiago de Cuba, la capital del Caribe cubano, entre lomas empinadas y el bullicio del Parque Céspedes, TriciGo está empezando y depende de que haya conductores cerca. En la app ves si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Santiago de Cuba, la capital del Caribe cubano, sube y baja entre lomas empinadas, calor todo el año y el bullicio del Parque Céspedes.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Santiago de Cuba?",
@@ -439,7 +439,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "guantanamo": {
     "metaDescription": "Del centro a la Plaza Mariana Grajales o hacia el Zoológico de Piedra: en la ciudad de Guantánamo, pide tu viaje y conoce el precio en CUP antes de salir.",
-    "intro": "En la cuna del changüí, TriciGo está empezando y depende de que haya conductores cerca. Abre la app para ver si hay alguno disponible en Guantánamo y el precio en CUP antes de confirmar.",
+    "intro": "En la cuna del changüí, la ciudad de Guantánamo va del calor seco de la mañana a la salida hacia Boquerón.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo, moto o auto en Guantánamo con TriciGo?",
@@ -457,7 +457,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "baracoa": {
     "metaDescription": "De la Catedral al Fuerte Matachín o al malecón, al pie de El Yunque: pide un triciclo o una motorina en Baracoa con TriciGo y mira el precio en CUP antes.",
-    "intro": "En Baracoa, la primada ciudad de Cuba, al pie de El Yunque y entre los ríos Toa y Miel, TriciGo está empezando y depende de que haya conductores cerca. La app te dice si hay alguno disponible y el precio en CUP antes de confirmar.",
+    "intro": "Baracoa, la primada ciudad de Cuba, está al pie de El Yunque, entre los ríos Toa y Miel.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo en Baracoa?",

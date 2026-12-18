@@ -162,11 +162,13 @@ describe('province and city pages say it honestly', () => {
   });
 });
 
-// The place copy itself (TG-124): outside La Habana, any text that tells you to
-// order, open the app or check coverage also says the service is starting and
-// depends on drivers being near. La Habana keeps saying it works there.
+// The place copy itself (TG-124): outside La Habana, the note under the intro
+// says the service is starting (tested above). The intro describes the place and
+// never presents the service as running there; repeating the note's sentence in
+// every intro made the 38 intros read alike (publicCopy.test.ts, TG-129). Any
+// text that tells you to order, open the app or check coverage says it depends
+// on drivers being near. La Habana keeps saying it works there.
 describe('province and city copy outside La Habana', () => {
-  const STARTING = 'está empezando y depende de que haya conductores cerca';
   const NEAR = /conductores cerca/;
   /** A text that sends you to order or to the app. */
   const ORDERING = /\b(pid[eo]s?|pide|pedir|abr(e|es|ir) la app|descarga la app|disponibilidad|cobertura|revisa en la app|consulta)\b/i;
@@ -186,9 +188,10 @@ describe('province and city copy outside La Habana', () => {
     expect(cities.filter((p) => !p.havana)).toHaveLength(22);
   });
 
-  it.each(outside.map((p) => [p.place, p.content.intro]))('%s intro says it is starting and depends on drivers near', (_place, intro) => {
-    expect(intro).toContain(STARTING);
+  it.each(outside.map((p) => [p.place, p.content.intro]))('%s intro describes the place and does not say the service runs there', (_place, intro) => {
     expect(intro).not.toMatch(RUNNING);
+    expect(intro).not.toContain('empezando');
+    if (ORDERING.test(intro)) expect(intro).toMatch(NEAR);
   });
 
   it.each(outside.map((p) => [p.place, p.content.faqs]))('%s FAQ answers that send you to order also say it depends on drivers near', (_place, faqs) => {
