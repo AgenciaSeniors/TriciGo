@@ -38,9 +38,26 @@ export default function SupportPage() {
   const [statusFilter, setStatusFilter] = useState<Filter>('open');
   const [selected, setSelected] = useState<SupportTicket | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
-  const [reply, setReply] = useState('');
-  const [sending, setSending] = useState(false);
+  // TG-155: each ticket keeps its own draft, and every async answer checks that its ticket is
+  // still the open one before it touches the conversation (selectedIdRef is set synchronously).
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const reply = selected ? drafts[selected.id] ?? '' : '';
+  const sending = !!selected && sendingId === selected.id;
+  const setDraft = useCallback((ticketId: string, text: string) => {
+    setDrafts((prev) => {
+      if (text) return { ...prev, [ticketId]: text };
+      const { [ticketId]: _dropped, ...rest } = prev;
+      return rest;
+    });
+  }, []);
+  const selectTicket = useCallback((ticket: SupportTicket | null) => {
+    selectedIdRef.current = ticket?.id ?? null;
+    setSelected(ticket);
+    setMessages([]);
+  }, []);
 
   const TABS: StatusTab<Filter>[] = useMemo(() => [
     { id: 'all', label: t('support.filter_all', { defaultValue: 'Todos' }) },
@@ -91,14 +108,15 @@ export default function SupportPage() {
   }, [messages]);
 
   const openTicketDetail = useCallback(async (ticket: SupportTicket) => {
-    setSelected(ticket);
+    selectTicket(ticket);
     try {
       const msgs = await supportService.getMessages(ticket.id);
+      if (selectedIdRef.current !== ticket.id) return;
       setMessages(msgs);
     } catch (err) {
-      showToast('error', getErrorMessage(err));
+      if (selectedIdRef.current === ticket.id) showToast('error', getErrorMessage(err));
     }
-  }, [showToast]);
+  }, [selectTicket, showToast]);
 
   // The new-ticket push opens /support?ticket=<id> (00732): show that ticket, whatever the filter.
   // Read from window.location, as /drivers?status=, to avoid useSearchParams' Suspense requirement.
@@ -122,23 +140,29 @@ export default function SupportPage() {
   }, [openTicketDetail, showToast, t]);
 
   const handleReply = async () => {
-    if (!selected || !reply.trim()) return;
-    setSending(true);
+    if (!selected || !reply.trim() || sendingId) return;
+    const ticketId = selected.id;
+    const text = reply;
+    setSendingId(ticketId);
     try {
       // The server answers as support and moves an open ticket to in_progress in the same call.
-      const { message: msg, status } = await caseOpsService.replyTicket(selected.id, reply);
-      setMessages((prev) => [...prev, msg]);
-      setReply('');
-      showToast('success', t('support.toast_sent', { defaultValue: 'Respuesta enviada' }));
-
-      if (status !== selected.status) {
-        setSelected((prev) => (prev ? { ...prev, status } : null));
-        setTickets((prev) => prev.map((x) => (x.id === selected.id ? { ...x, status } : x)));
+      const { message: msg, status } = await caseOpsService.replyTicket(ticketId, text);
+      // The sent text leaves its own ticket's draft, unless the draft changed meanwhile.
+      setDrafts((prev) => {
+        if (prev[ticketId] !== text) return prev;
+        const { [ticketId]: _sent, ...rest } = prev;
+        return rest;
+      });
+      setTickets((prev) => prev.map((x) => (x.id === ticketId ? { ...x, status } : x)));
+      if (selectedIdRef.current === ticketId) {
+        setMessages((prev) => [...prev, msg]);
+        setSelected((prev) => (prev?.id === ticketId ? { ...prev, status } : prev));
       }
+      showToast('success', t('support.toast_sent', { defaultValue: 'Respuesta enviada' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
     } finally {
-      setSending(false);
+      setSendingId((prev) => (prev === ticketId ? null : prev));
     }
   };
 
@@ -150,14 +174,12 @@ export default function SupportPage() {
       setTickets((prev) =>
         prev.map((x) => (x.id === ticketId ? { ...x, status: newStatus } : x)),
       );
-      if (selected?.id === ticketId) {
-        setSelected((prev) => (prev ? { ...prev, status: newStatus } : null));
-      }
+      setSelected((prev) => (prev?.id === ticketId ? { ...prev, status: newStatus } : prev));
       showToast('success', t('support.toast_status_updated', { defaultValue: 'Estado actualizado' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
       if (isOpsStaleError(err)) {
-        setSelected(null);
+        if (selectedIdRef.current === ticketId) selectTicket(null);
         void fetchTickets();
       }
     }
@@ -274,8 +296,7 @@ export default function SupportPage() {
         activeTab={statusFilter}
         onTabChange={(id) => {
           setStatusFilter(id);
-          setSelected(null);
-          setMessages([]);
+          selectTicket(null);
         }}
       />
 
@@ -306,7 +327,7 @@ export default function SupportPage() {
             <div className="flex h-[calc(100dvh-11rem)] min-h-[420px] flex-col lg:h-[660px]">
               <button
                 type="button"
-                onClick={() => { setSelected(null); setMessages([]); }}
+                onClick={() => selectTicket(null)}
                 className="flex items-center gap-1.5 border-b border-line px-4 py-2.5 text-left text-[12.5px] font-medium text-primary-700 dark:text-primary-400 lg:hidden"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -396,7 +417,7 @@ export default function SupportPage() {
                 <div className="flex items-center gap-2 border-t border-line px-4 py-3">
                   <input
                     value={reply}
-                    onChange={(e) => setReply(e.target.value)}
+                    onChange={(e) => setDraft(selected.id, e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey && reply.trim()) {
                         e.preventDefault();
