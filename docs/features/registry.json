@@ -816,8 +816,10 @@
       "state": "on",
       "flags": [],
       "screens": [
-        "apps/driver/app/profile/performance.tsx",
-        "apps/driver/app/profile/penalties.tsx"
+        "apps/driver/app/(tabs)/earnings.tsx",
+        "apps/driver/app/(tabs)/profile.tsx",
+        "apps/driver/app/profile/penalties.tsx",
+        "apps/driver/app/profile/performance.tsx"
       ],
       "articles": {
         "conductor": "viajes/rendimiento"
@@ -856,7 +858,9 @@
         "recurring_rides_enabled"
       ],
       "screens": [
+        "apps/client/app/(tabs)/profile.tsx",
         "apps/client/app/profile/recurring-rides.tsx",
+        "apps/web/src/app/profile/page.tsx",
         "apps/web/src/app/profile/recurring-rides/page.tsx"
       ],
       "articles": {
@@ -975,7 +979,9 @@
       ],
       "screens": [
         "apps/client/app/(tabs)/index.tsx",
-        "apps/web/src/app/book/page.tsx"
+        "apps/client/app/(tabs)/rides.tsx",
+        "apps/web/src/app/book/page.tsx",
+        "apps/web/src/app/rides/page.tsx"
       ],
       "articles": {
         "pasajero": "viajes/programar"
