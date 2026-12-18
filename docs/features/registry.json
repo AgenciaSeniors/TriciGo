@@ -979,7 +979,13 @@
       "screens": [
         "apps/client/app/profile/safety.tsx",
         "apps/driver/app/profile/safety.tsx",
-        "apps/web/src/app/profile/safety/page.tsx"
+        "apps/web/src/app/profile/safety/page.tsx",
+        "apps/client/app/(tabs)/profile.tsx",
+        "apps/driver/app/(tabs)/profile.tsx",
+        "apps/web/src/app/profile/page.tsx",
+        "apps/client/app/profile/help.tsx",
+        "apps/driver/app/profile/help.tsx",
+        "apps/web/src/app/support/page.tsx"
       ],
       "articles": {
         "pasajero": "seguridad/ayuda",
@@ -1070,11 +1076,20 @@
       "screens": [
         "apps/client/app/profile/safety.tsx",
         "apps/driver/app/profile/safety.tsx",
-        "apps/web/src/app/profile/safety/page.tsx"
+        "apps/web/src/app/profile/safety/page.tsx",
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/driver/app/(tabs)/index.tsx",
+        "apps/web/src/app/track/[id]/page.tsx",
+        "apps/admin/src/app/page.tsx",
+        "apps/admin/src/app/incidents/page.tsx",
+        "apps/admin/src/app/incidents/[id]/page.tsx"
       ],
       "articles": {
         "pasajero": "seguridad/sos",
-        "conductor": "seguridad/sos"
+        "conductor": "seguridad/sos",
+        "panel/admin": "seguridad/sos",
+        "panel/operador": "seguridad/sos",
+        "panel/marketing": "seguridad/sos"
       }
     },
     "split-fare": {
