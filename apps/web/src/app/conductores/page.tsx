@@ -103,7 +103,7 @@ export default function ConductoresPage() {
   };
 
   return (
-    <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 860, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
@@ -160,9 +160,9 @@ export default function ConductoresPage() {
           <li
             key={step.title}
             style={{
-              display: 'flex', alignItems: 'flex-start', gap: '1rem',
+              display: 'flex', alignItems: 'flex-start', gap: 'min(3vw, 1rem)',
               background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-              borderRadius: '0.85rem', padding: '1.1rem 1.2rem',
+              borderRadius: '0.85rem', padding: '1.1rem min(4vw, 1.2rem)',
             }}
           >
             <span
@@ -200,7 +200,7 @@ export default function ConductoresPage() {
             key={b.title}
             style={{
               background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-              borderRadius: '0.85rem', padding: '1.1rem 1.2rem',
+              borderRadius: '0.85rem', padding: '1.1rem min(4vw, 1.2rem)',
             }}
           >
             <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 0.35rem', color: 'var(--text-primary)' }}>
@@ -222,7 +222,7 @@ export default function ConductoresPage() {
             key={f.q}
             style={{
               background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-              borderRadius: '0.85rem', padding: '0.9rem 1.1rem',
+              borderRadius: '0.85rem', padding: '0.9rem min(4vw, 1.1rem)',
             }}
           >
             <summary style={{ fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.95rem' }}>
@@ -238,7 +238,7 @@ export default function ConductoresPage() {
       <div
         style={{
           background: 'linear-gradient(135deg, var(--primary), #FB923C)',
-          borderRadius: '1rem', padding: '2rem 1.5rem', textAlign: 'center', color: 'var(--on-primary)',
+          borderRadius: '1rem', padding: '2rem min(4vw, 1.5rem)', textAlign: 'center', color: 'var(--on-primary)',
         }}
       >
         <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: '0 0 0.5rem' }}>
