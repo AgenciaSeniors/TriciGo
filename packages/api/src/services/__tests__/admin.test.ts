@@ -58,6 +58,46 @@ describe('adminService', () => {
   });
 
   // ==================== Dashboard ====================
+  describe('getDriverUtilization', () => {
+    it.each([null, [], { online: 1, busy: null, idle: 1, offline: 0 }, { online: 1, busy: 0, idle: 1, offline: NaN }])(
+      'rejects unavailable utilization rather than showing a measured zero: %j', async (data) => {
+        mockRpc.mockResolvedValue({ data, error: null });
+        await expect(adminService.getDriverUtilization()).rejects.toThrow();
+      },
+    );
+
+    it('retains a measured all-zero snapshot', async () => {
+      const row = { online: 0, busy: 0, idle: 0, offline: 0 };
+      mockRpc.mockResolvedValue({ data: [row], error: null });
+      await expect(adminService.getDriverUtilization()).resolves.toEqual(row);
+    });
+
+    it('passes the caller abort signal to the snapshot query', async () => {
+      const signal = new AbortController().signal;
+      const abortSignal = vi.fn().mockResolvedValue({ data: { online: 2, busy: 1, idle: 1, offline: 3 }, error: null });
+      mockRpc.mockReturnValue({ abortSignal });
+      await adminService.getDriverUtilization(signal);
+      expect(abortSignal).toHaveBeenCalledWith(signal);
+    });
+  });
+
+  describe('getPlatformEarnings', () => {
+    const row = { platform_balance: 981, earnings_today: 888, earnings_this_week: 834, earnings_this_month: 1456, commission_rate: 0.15 };
+
+    it('preserves the legacy eight-date commission and all other raw CUP amounts', async () => {
+      mockRpc.mockResolvedValue({ data: [row], error: null });
+      await expect(adminService.getPlatformEarnings()).resolves.toEqual(row);
+      expect(mockRpc).toHaveBeenCalledWith('get_platform_earnings');
+    });
+
+    it.each([null, [], { ...row, earnings_this_week: null }, { ...row, earnings_this_month: 'invalid' }])(
+      'rejects missing or invalid earnings instead of manufacturing amounts: %j', async (data) => {
+        mockRpc.mockResolvedValue({ data, error: null });
+        await expect(adminService.getPlatformEarnings()).rejects.toThrow();
+      },
+    );
+  });
+
   describe('getDashboardMetrics', () => {
     // Two reads at once: the home's metrics (00737) and the vehicle queue's number (00745).
     function rpcAnswers(answers: Record<string, { data: unknown; error: unknown }>) {

@@ -934,11 +934,18 @@ export const adminService = {
     const { data, error } = await supabase.rpc('get_platform_earnings');
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
+    const amount = (key: string): number => {
+      const value = row?.[key];
+      if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) {
+        throw new Error(`Platform earnings unavailable: ${key}`);
+      }
+      return Number(value);
+    };
     return {
-      platform_balance: Number(row?.platform_balance ?? 0),
-      earnings_today: Number(row?.earnings_today ?? 0),
-      earnings_this_week: Number(row?.earnings_this_week ?? 0),
-      earnings_this_month: Number(row?.earnings_this_month ?? 0),
+      platform_balance: amount('platform_balance'),
+      earnings_today: amount('earnings_today'),
+      earnings_this_week: amount('earnings_this_week'),
+      earnings_this_month: amount('earnings_this_month'),
       commission_rate: Number(row?.commission_rate ?? 0.15),
     };
   },
@@ -2321,12 +2328,21 @@ export const adminService = {
   /**
    * Get driver utilization snapshot.
    */
-  async getDriverUtilization() {
+  async getDriverUtilization(signal?: AbortSignal) {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('get_driver_utilization');
+    let query = supabase.rpc('get_driver_utilization');
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query;
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data;
-    return (row ?? { online: 0, busy: 0, idle: 0, offline: 0 }) as { online: number; busy: number; idle: number; offline: number };
+    const count = (key: string): number => {
+      const value: unknown = row?.[key];
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+        throw new Error(`Driver utilization unavailable: ${key}`);
+      }
+      return value;
+    };
+    return { online: count('online'), busy: count('busy'), idle: count('idle'), offline: count('offline') };
   },
 
   // ==================== WALLET OPS (admin adjustments) ====================
