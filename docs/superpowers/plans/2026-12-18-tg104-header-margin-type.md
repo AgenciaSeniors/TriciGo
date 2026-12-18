@@ -177,3 +177,47 @@ swapped in, or is left for later.
 | `driver/app/trip/[id].tsx` | own back link | 16, 12 | sans label/caption | #1474 |
 | `driver/app/wallet/gift.tsx` | ScreenHeader | 16 | sans label/caption | - |
 | `driver/app/wallet/recharge.tsx` | own back button | 16, 20 | sans label/caption | - |
+
+## Status at the end of the first run (2026-12-18)
+
+### Shared pieces, done
+- `@tricigo/theme`: `SCREEN_GUTTER` / `layout.screenGutter` (20), `screenTitleText`, `sectionLabelText`.
+- `@tricigo/ui`: `ScreenTitle`, `SectionLabel`, `IconTile` (new); `ScreenHeader` (44 pt circle,
+  44 pt title line, brand title, `marginBottom` and `backLabel` props); `ProfileScreenHeader`
+  (now `ScreenHeader`); `Screen` (`padded` = 20 pt inline); `MenuRow` (every box is the
+  orange `IconTile`, destructive stays red).
+- `@tricigo/screen-test/brand-layout`: `readSharedHeader`, `sectionLabels`,
+  `recordClassNames` and `sideMargin` for screen tests.
+- Guards: `apps/{client,driver}/src/__tests__/sharedHeader.test.ts` (no back button of a
+  screen's own, with an allowlist that only shrinks).
+
+Through the shared pieces, every screen that already used `ScreenHeader` (24 rider, 8 driver),
+`ProfileScreenHeader` (15 driver, 3 fleet forms), `<Screen padded>` or `MenuRow` with
+`iconBg` changed with them.
+
+### Screens moved one by one
+- Driver: `profile/ticket-detail`, `wallet/recharge`, `trip/dispute-respond/[disputeId]`
+  (shared header); `profile/blocked-users`, `profile/reviews` (gutter, full-bleed page).
+- Rider: `src/components/DriverProfileScreen` (shared header), `support` (section labels),
+  `profile/ride-preferences` (gutter).
+
+### Left
+- Busy with open PRs (swap the shared piece only when they land): rider home
+  `(tabs)/index.tsx` (#1551 #1524 #1474 #1463 #1434), driver home `(tabs)/index.tsx`
+  (#1551 #1539 #1474 #1463 #1289 #1282), the booking sheet labels («AGREGAR PARADA»,
+  «Método de pago», «Pasajeros», #1524), rider `(tabs)/rides|wallet`, driver
+  `(tabs)/profile|trips|wallet|earnings`, driver `trip/[id]` (#1474), driver auth and
+  onboarding screens (#1289 #1551 #1463), driver `profile/add-vehicle|edit-vehicle|edit|
+  cargo-settings|vehicle`, driver `notifications` (#1540), rider `ride/[id]` (#1434).
+- Not busy, not done yet: driver `chat/[rideId]` (avatar, presence and safety menu in its
+  header), driver `profile/penalties` (padded `Screen` + `px-5`, 40 pt), rider
+  `profile/ticket-detail` (`px-5` inside padded `Screen`), rider and driver
+  `profile/privacy|terms` (unpadded, `px-4` header and `px-5` body), driver
+  `profile/performance` (uppercase sans card labels, with a contrast test), rider
+  `profile/safety` and driver `profile/safety` (their own coloured icon boxes, not
+  `MenuRow`), driver `profile/settings` (`SettingsRow` boxes are already one colour,
+  navy sunken with orange glyph: decide if they move to `IconTile`), rider auth screens
+  (`verify-otp` «Volver» link), rider `ConfirmLocationScreen` (map overlay arrow).
+- Margin guard: only the back-button guard is in. A guard for outer paddings needs the
+  outer container told apart from inner ones; with `sideMargin` it can be done per screen
+  in screen tests instead.
