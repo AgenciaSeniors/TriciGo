@@ -996,7 +996,13 @@
     "reply_aria": "Respuesta",
     "sending": "Enviando…",
     "ticket_ride": "Ver el viaje",
-    "ticket_not_found": "Ese ticket ya no existe."
+    "ticket_not_found": "Ese ticket ya no existe.",
+    "empty_all": "Todavía no hay ningún ticket.",
+    "empty_open": "No hay tickets abiertos. Nada pendiente.",
+    "empty_in_progress": "No hay tickets en progreso.",
+    "empty_waiting_user": "No hay tickets esperando respuesta del usuario.",
+    "empty_resolved": "No hay tickets resueltos.",
+    "empty_closed": "No hay tickets cerrados."
   },
   "audit": {
     "title": "Auditoría",

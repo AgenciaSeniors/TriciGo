@@ -220,7 +220,7 @@ export default function SupportPage() {
           <DataEmptyState
             icon={Headphones}
             title={t('support.empty_title', { defaultValue: 'Sin tickets' })}
-            body={t('support.empty_body', { defaultValue: 'Nada pendiente en este alcance. Buen trabajo.' })}
+            body={t(`support.empty_${statusFilter}`)}
           />
         </div>
       );

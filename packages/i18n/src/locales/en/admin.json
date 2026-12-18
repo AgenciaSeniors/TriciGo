@@ -996,7 +996,13 @@
     "reply_aria": "Reply",
     "sending": "Sending…",
     "ticket_ride": "See the ride",
-    "ticket_not_found": "That ticket no longer exists."
+    "ticket_not_found": "That ticket no longer exists.",
+    "empty_all": "There are no tickets yet.",
+    "empty_open": "No open tickets. Nothing waiting.",
+    "empty_in_progress": "No tickets in progress.",
+    "empty_waiting_user": "No tickets waiting for the user's answer.",
+    "empty_resolved": "No resolved tickets.",
+    "empty_closed": "No closed tickets."
   },
   "audit": {
     "title": "Audit",

@@ -996,7 +996,13 @@
     "reply_aria": "Resposta",
     "sending": "Enviando…",
     "ticket_ride": "Ver a viagem",
-    "ticket_not_found": "Esse ticket não existe mais."
+    "ticket_not_found": "Esse ticket não existe mais.",
+    "empty_all": "Ainda não há nenhum ticket.",
+    "empty_open": "Nenhum ticket aberto. Nada pendente.",
+    "empty_in_progress": "Nenhum ticket em andamento.",
+    "empty_waiting_user": "Nenhum ticket aguardando resposta do usuário.",
+    "empty_resolved": "Nenhum ticket resolvido.",
+    "empty_closed": "Nenhum ticket fechado."
   },
   "audit": {
     "title": "Auditoria",

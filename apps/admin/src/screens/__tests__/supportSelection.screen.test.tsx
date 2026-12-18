@@ -4,6 +4,7 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
 import { caseOpsService, supportService } from '@tricigo/api';
 import type { SupportTicket, TicketMessage, TicketStatus } from '@tricigo/types';
 
@@ -109,5 +110,24 @@ describe('support: one ticket at a time', () => {
     expect(detail.textContent).not.toMatch(/En progreso|Resuelto/);
     expect(replyField().value).toBe('Draft B');
     expect(getButton(/Resolver/)).toBeTruthy();
+  });
+});
+
+describe('support: empty tray (R4)', () => {
+  const at = (key: string) => tr(key, { ns: 'admin' });
+  const TABS = ['all', 'open', 'in_progress', 'waiting_user', 'resolved', 'closed'] as const;
+
+  it('names the status of each empty tab', async () => {
+    vi.mocked(supportService.getAllTickets).mockResolvedValue([]);
+    await renderScreen(Support);
+    const tray = () => document.querySelector('[data-testid="support-tray"]')!.textContent ?? '';
+    const seen = new Set<string>();
+    for (const tab of TABS) {
+      await press(getButton(new RegExp(`^${at(`support.filter_${tab}`)}`)));
+      const body = at(`support.empty_${tab}`);
+      await waitFor(() => expect(tray()).toContain(body));
+      seen.add(body);
+    }
+    expect(seen.size).toBe(TABS.length);
   });
 });
