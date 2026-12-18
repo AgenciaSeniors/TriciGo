@@ -925,7 +925,9 @@
     "all_caught_up_desc": "No tienes notificaciones sin leer.",
     "all_caught_up_title": "Todo al día",
     "mark_all_read_toast": "Todas marcadas como leídas",
-    "show_all": "Ver todas"
+    "show_all": "Ver todas",
+    "load_error_title": "No pudimos cargar tus notificaciones",
+    "load_error_desc": "Revisa tu conexión e inténtalo de nuevo."
   },
 
   "locations": {
@@ -941,6 +943,7 @@
     "mensajeria": "Paquetes"
   },
   "service_type": {
+    "bicicleta_envio": "Bicicleta",
     "moto_deportiva": "Moto Deportiva",
     "triciclo_basico": "Triciclo",
     "triciclo_premium": "Triciclo Premium",
