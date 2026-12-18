@@ -12,6 +12,10 @@ CI (`.github/workflows/migration-rehearsal.yml`) runs it on Postgres 17 + PostGI
   copy of the template runs `tests.sql` only through `run_tests`, also in a second pass such as a
   CRLF copy. An error the server raises inside a statement (a statement timeout, out of memory)
   still makes psql exit 3, so it still prints that `FAIL` line.
+  In a copy of the template, the file it writes a CRLF copy to is removed on every way out: set
+  the trap on the line that makes it, before the copy is written
+  (`tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT`), and never set a later `trap ... EXIT` without it
+  (bash keeps one, the last). Every `exit 2` between the copy and an `rm` at the end would leave it.
   Older runners (their own `val`/`ok`/`ko` helpers) also preserve psql's exit status:
   a failed scaffold, exit 2 (no connection or a lost connection), or exit 126 or higher
   (the client could not execute or was killed) stops the rehearsal with exit 2 and a diagnostic
@@ -40,8 +44,12 @@ What else CI runs:
   rehearsal folder it touches for an older migration: GREEN only;
 - a **pure rename** (same content, the renumbering of a collision): nothing;
 - every PR: the template itself, RED and GREEN, as a control of the server and the client;
-- every PR: the template and the runners that define `run_tests`, with a substitute `psql` that fails
-  on `tests.sql` (`scripts/ci/rehearse-changed-migrations.test.mjs`, no server needed).
+- every PR: the template and every runner that defines `run_tests`, with a substitute `psql`
+  (`scripts/ci/rehearse-changed-migrations.test.mjs`, no server needed): psql failing to run
+  `tests.sql` (1, 2, 137) is exit 2 with no `FAIL` line, an error raised by `tests.sql` (3) is a
+  `FAIL`. A runner that writes a CRLF copy of its migration must set the trap above, and is run
+  with the connection lost just before, at and after the call that gets the copy: exit 2, no
+  `FAIL` line, and the copy is gone.
 
 A file under `supabase/migrations/` whose name is not `<number>_<name>.sql` fails the check: no
 other check would see it.
