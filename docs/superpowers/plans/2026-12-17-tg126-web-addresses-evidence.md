@@ -44,3 +44,34 @@ Plan review R1 regressions are in `addressResults.screen.test.tsx`, "R1: distinc
 | `node scripts/review-areas.mjs --base origin/master` | `dispatch` (BookingMap, book page), plus `access` and `money` because `book/page.tsx` calls `customerService` and `corporateService` (file-level match; those calls were not changed) |
 
 `bookAddresses.screen.test.tsx` and `savedLocations.screen.test.tsx` from the plan's list do not exist yet: they belong to step 3 (see the plan's status section).
+
+## Review round 1 fix
+
+Codex code review round 1 (BLOQUEADO, B01 to B12 and R01). Each probe became a test that failed on `67cc9463e` and passes after the fix. Commands run in `apps/web` in the Linux sandbox; nothing contacted production or an external service.
+
+| Finding | Test | Red (before the fix) | Green |
+| --- | --- | --- | --- |
+| B01 name strength before source precedence | `addressResults.screen.test.tsx`, "B01" | 2 failed: the spa came first with its own point; spa and hotel merged | passed (commit `8f36a71`) |
+| B02 numbered houses beside a generic street | `addressResults.screen.test.tsx`, "B02" (adapter and component) | 2 failed: the merge kept only `['Calle Obispo']`; the box listed no #55 or #57 | passed (`8f36a71`) |
+| B03 no map, destination searched from the booking origin | `bookAddresses.screen.test.tsx`, "B03" | 1 failed: "No se encontraron direcciones" for Hotel El Castillo next to a pickup restored in Baracoa | passed (`00b74e6`) |
+| B04 a new origin drops the search of the old one | `addressResults.screen.test.tsx`, "B04" (debounce, request, visible list) | 3 failed: the Havana hotel stayed in the Holguín list | passed (`169ca9f`) |
+| B05 Enter never picks a row of the previous query | `addressResults.screen.test.tsx`, "B05" | 1 failed: `onSelect` called with Hotel Nacional after typing Capitolio | passed (`169ca9f`) |
+| B06 camera moving since before load | `bookWithoutWebGl.screen.test.tsx`, "since before load" | 1 failed: confirm enabled while the camera moved | passed (`a54ccf6`) |
+| B07 a late GPS answer never replaces a confirmed pickup | `bookAddresses.screen.test.tsx`, "B07" | 1 failed: field became `GPSviejo e/ Azul y Rojo, Vedado` | passed, POST keeps `POINT(-82.3666 23.1136)` (`00b74e6`) |
+| B08 a fix outside Cuba never fills the pickup | `bookAddresses.screen.test.tsx`, "B08" | 1 failed: field became `Rua Augusta e/ Paulista y Oscar Freire…` | passed; a fix in La Habana still fills it (`00b74e6`) |
+| B09 editing an endpoint drops its point | `bookAddresses.screen.test.tsx`, "B09" | 1 failed: 2 ride POSTs after typing Teatro Martí | passed: no POST, button disabled, text kept (`00b74e6`) |
+| B10 the ride carries names and streets | `bookAddresses.screen.test.tsx`, "B10" (in time, late, never) | 3 failed: field without Capitolio Nacional; ride sent before the street; base labels missing | passed: `A_FULL`/`B_FULL` and the original POINTs; late answer waited for; past 3 s the name and original address (`00b74e6`) |
+| B11 saving with a nickname keeps the public place | `savedLocations.screen.test.tsx` | 2 failed: PATCH address `La Habana Vieja, La Habana`; an edited text without a pick was saved | passed: PATCH keeps `A_FULL`, the point and the label `Museo` apart, also after reload and edit (`6301344`) |
+| B12 saved details go to the note only | `addressResults.screen.test.tsx`, "B12"; `bookAddresses.screen.test.tsx`, "B12"; `savedLocations.screen.test.tsx` | 2 failed: details undefined and pickup note empty; recents got `Museo` | passed: note `Puerta azul` in the pickup, moved by a swap, cleared on replacement, never in an address or recents; owner list shows it (`169ca9f`, `00b74e6`, `6301344`) |
+| R01 recents keep neighbouring houses | `addressResults.screen.test.tsx`, "R01" | 1 failed: recents `['Calle Obispo #57']` | passed: both houses, no duplicate on repeat (`169ca9f`) |
+
+Existing tests changed on purpose: `bookStoredPlace.screen.test.tsx` now expects "212 Cafe" in the field with its house and block (plan step 3), and `bookDeliveryForm.screen.test.tsx` waits 5 s instead of 2 s because a request waits up to 3 s for the street lines of its ends.
+
+| Command | Result |
+| --- | --- |
+| `pnpm --filter @tricigo/web test` (`npx vitest run` in `apps/web`) | 119 files, 1344 tests passed |
+| `pnpm exec tsc --noEmit -p apps/web` | No errors |
+| `pnpm --filter @tricigo/web build` | Built |
+| `npx eslint --config ../../tools/lint-rules.config.mjs` on the changed files | 0 errors; the 2 warnings in `book/page.tsx` predate this round |
+
+All twelve P1 findings and R01 are fixed. Still open from the plan (not part of this round): reader assertions of step 4 and the `web.address_too_long` copy.
