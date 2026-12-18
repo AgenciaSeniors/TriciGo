@@ -37,7 +37,7 @@ export default function HelpPage() {
       answer: t('profile.faq_a3', { ns: 'common' }),
     },
     {
-      question: t('help.q4_question', { defaultValue: '¿Qué son los TriciCoins?' }),
+      question: t('help.q4_question', { defaultValue: '¿Qué es TriciCoin?' }),
       answer: t('help.q4_answer', { defaultValue: 'TriciCoin es el crédito de viaje prepago de TriciGo. Puedes ganarlo con referidos, promociones y quests, y se usa únicamente para pagar viajes dentro de la app. No es dinero ni una moneda, y no se puede convertir a efectivo.' }),
     },
     {
