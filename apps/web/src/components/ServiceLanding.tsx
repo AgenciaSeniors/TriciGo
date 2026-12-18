@@ -159,7 +159,7 @@ export async function ServiceLanding({ slug }: { slug: string }) {
                   fontSize: '0.92rem',
                 }}
               >
-                <Image src={o.img} alt={o.label} width={32} height={32} style={{ width: 32, height: 32, objectFit: 'contain' }} />
+                <Image src={o.img} alt="" width={32} height={32} style={{ width: 32, height: 32, objectFit: 'contain' }} />
                 {o.label}
               </Link>
             ))}
