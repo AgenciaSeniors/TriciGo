@@ -23,4 +23,8 @@
 
 Si alguien se registra con tu código y luego cancela su primer viaje, la invitación puede seguir pendiente. Para que cuente, debe completar su primer viaje y cumplir las condiciones del programa.
 
-Si te invitaron a ti, confirma tu teléfono. Busca **¿Tienes un código de referido?**, escribe el código que te enviaron y toca **Aplicar código**. No puedes usar el tuyo. Si abriste un enlace y ya ves la confirmación, no lo escribas otra vez. La opción puede desaparecer si ya usaste el código de otra persona.
+Si te invitaron a ti, confirma tu teléfono. Busca **¿Tienes un código de referido?**, escribe el código que te enviaron y toca **Aplicar código**. No puedes usar el tuyo.
+
+Si la app muestra un error, comprueba tu conexión y toca **Reintentar**. Si ya viste la confirmación, ya sea en la app o al abrir un enlace, no vuelvas a enviar el código aunque aparezca el formulario otra vez.
+
+El importe de la invitación puede estar desactualizado. Para saber cuánto recibiste, revisa los movimientos de tu billetera.

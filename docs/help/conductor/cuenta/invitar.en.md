@@ -20,4 +20,8 @@
 
 The driver you invited must complete a trip with another customer. A trip requested by you or by the driver won’t count. Driver approval alone won’t earn the bonus.
 
-If someone invited you, verify your phone number. Find **Have a referral code?**, enter the code they sent and tap **Apply code**. You can’t use your own code. If you followed a link and saw confirmation, skip manual entry. The field can disappear once someone has referred you.
+If someone invited you, verify your phone number. Find **Have a referral code?**, enter the code they sent and tap **Apply code**. You can’t use your own code. If you saw a confirmation after entering the code or opening a link, skip the form even if it appears again.
+
+If you see dots in place of your code, check your connection. Leave **Referrals** and reopen it from your profile. Wait for your code to appear before sharing it.
+
+The amount on the invitation can be out of date. Check your wallet transactions to see how much you received.

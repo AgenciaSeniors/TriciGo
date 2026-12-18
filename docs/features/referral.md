@@ -32,3 +32,24 @@ settings are separate from a feature switch.
 For a local check, mock pending, rewarded and invalidated rows, an
 unconfirmed phone, an already referred account and an acquisition link.
 Compare the driver and passenger histories with the wallet entries.
+
+## Mobile recovery and display limits
+
+The profile invitation is not a wallet receipt. A configured zero can
+leave a positive default on both screens (TG-191, TG-195). The driver
+screen also omits the driver-specific welcome read. When retesting,
+compare the displayed values with zero, a positive override and the
+fallback separately. These tests do not establish the payout.
+
+- Rider (TG-192). After a failed code request, refocus can load the
+  code behind a stale error. Retry clears the error before calling
+  the loader. A failed status read after success can also bring the
+  form back (TG-193). A visible form is not evidence that the previous
+  application failed. Avoid asking the rider to submit twice.
+- Driver (TG-196). The mounted view does not retry a failed code request
+  on focus. A new mount with a successful response restores it. There
+  is no Retry button on that view. Check Share before and after the
+  remount without opening the system sheet.
+
+These cases used synthetic responses in jsdom. Repeat on the appropriate
+mobile app. Do not assume that the web profile follows the same path.

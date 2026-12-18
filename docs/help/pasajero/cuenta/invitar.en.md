@@ -23,4 +23,8 @@
 
 If your friend signs up with your code and cancels their first ride, the referral can stay pending. They need to complete their first qualifying ride.
 
-If someone invited you, verify your phone number. Find **Have a referral code?**, enter the code they sent and tap **Apply code**. You can’t use your own code. If you followed a link and saw confirmation, skip manual entry. The field can disappear once someone has referred you.
+If someone invited you, verify your phone number. Find **Have a referral code?**, enter the code they sent and tap **Apply code**. You can’t use your own code.
+
+If the app shows an error, check your connection and tap **Retry**. If you saw a confirmation after entering the code or opening a link, skip the form even if it appears again.
+
+The amount on the invitation can be out of date. Check your wallet transactions to see how much you received.

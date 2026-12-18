@@ -23,4 +23,8 @@
 
 Se a pessoa se cadastrar com seu código e cancelar a primeira corrida, a indicação pode continuar pendente. Ela precisa concluir a primeira corrida que atenda às condições do programa.
 
-Se você recebeu um convite, confirme seu telefone. Procure **Tem um código de indicação?**, digite o código recebido e toque em **Aplicar código**. Você não pode usar seu próprio código. Se abriu um link e já viu a confirmação, não precisa digitar o código de novo. O campo pode sumir quando a indicação for registrada.
+Se você recebeu um convite, confirme seu telefone. Procure **Tem um código de indicação?**, digite o código recebido e toque em **Aplicar código**. Você não pode usar seu próprio código.
+
+Se o app mostrar um erro, confira sua conexão e toque em **Tentar novamente**. Se já viu a confirmação ao digitar o código ou abrir um link, não envie o código de novo, mesmo que o formulário reapareça.
+
+O valor do convite pode estar desatualizado. Consulte o extrato da carteira para saber quanto recebeu.

@@ -20,4 +20,8 @@
 
 O motorista que você indicou precisa concluir uma corrida com outro cliente. Corridas pedidas por você ou pelo próprio motorista não contam. Só a aprovação do cadastro não gera o bônus.
 
-Se você recebeu um convite, confirme seu telefone. Procure **Tem um código de indicação?**, digite o código recebido e toque em **Aplicar código**. Você não pode usar seu próprio código. Se abriu um link e já viu a confirmação, não precisa digitar o código de novo. O campo pode sumir quando a indicação for registrada.
+Se você recebeu um convite, confirme seu telefone. Procure **Tem um código de indicação?**, digite o código recebido e toque em **Aplicar código**. Você não pode usar seu próprio código. Se já viu a confirmação ao digitar o código ou abrir um link, não envie o código de novo, mesmo que o formulário reapareça.
+
+Se aparecerem pontos no lugar do código, confira sua conexão. Saia de **Indicações**. Ao abrir de novo essa tela pelo perfil, espere o código aparecer antes de compartilhar.
+
+O valor do convite pode estar desatualizado. Consulte o extrato da carteira para saber quanto recebeu.
