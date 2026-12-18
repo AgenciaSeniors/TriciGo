@@ -119,6 +119,8 @@ Device checks remain pending. No live account, delivery or payment was involved.
 | TG-199 | Fleet directory | [Load exactly 20 or 40 accounts](../superpowers/plans/2026-12-18-tg15-fleet-directory-qa.md) on `e98aee66`. Next opens an empty page. The last page should disable Next even when full. [Synthetic test capture](../superpowers/plans/2026-12-18-tg15-fleet-directory.png) | Medium | Open |
 | TG-204 | Support | [Type in A, then open B](../superpowers/plans/2026-12-18-tg15-support-drafts.md#tg-204). On `071d86a1` the intercepted reply action targets B with A's draft. Keep drafts with their original ticket. | High | Open |
 | TG-205 | Support | [Switch while reading or replying](../superpowers/plans/2026-12-18-tg15-support-drafts.md#tg-205). On `071d86a1` B can show messages or status from A. Preserve the selected conversation. | Medium | Open |
+| TG-206 | Reviews | [Read 1,000 of 2,000 ratings](../superpowers/plans/2026-12-18-tg15-review-reads.md#tg-206). On `f2cdfe01` the average is 5.0 or 1.0 instead of 3.0. | Medium | Open |
+| TG-207 | Reviews | [Fail one summary count](../superpowers/plans/2026-12-18-tg15-review-reads.md#tg-207). On `f2cdfe01` the panel shows zero despite a successful list. Show unavailable and allow retry. | Medium | Open |
 
 ## Fichas
 
