@@ -227,3 +227,31 @@ BEGIN
   END IF;
 END
 $t$;
+
+-- T9 a cyclist adds a moto: it is not approved without a driver's license --------------------------
+DO $t$
+DECLARE v_res text;
+BEGIN
+  v_res := rehearsal.run_as('a0000000-0000-4000-8000-000000000030', $q$
+    INSERT INTO public.vehicles (id, driver_id, type, make, model, year, color, plate_number, has_plate, capacity, is_active)
+    VALUES ('c0000000-0000-4000-8000-000000000031', 'b0000000-0000-4000-8000-000000000030', 'moto', 'Suzuki', 'AX', 2010,
+            'Roja', 'Sin chapa', false, 1, false) $q$);
+  IF v_res <> 'ok' THEN PERFORM rehearsal.fail('T9 the cyclist adds a moto', v_res); RETURN; END IF;
+  INSERT INTO public.driver_documents (id, driver_id, vehicle_id, document_type, storage_path, mime_type) VALUES
+    ('e0000000-0000-4000-8000-000000000031', 'b0000000-0000-4000-8000-000000000030', 'c0000000-0000-4000-8000-000000000031',
+     'vehicle_photo', 'driver-docs/b0000000-0000-4000-8000-000000000030/vehicle_photo/moto.jpg', 'image/jpeg'),
+    ('e0000000-0000-4000-8000-000000000032', 'b0000000-0000-4000-8000-000000000030', 'c0000000-0000-4000-8000-000000000031',
+     'vehicle_registration', 'driver-docs/b0000000-0000-4000-8000-000000000030/vehicle_registration/moto.jpg', 'image/jpeg');
+  v_res := rehearsal.review('a0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000031', 'approve');
+  IF v_res NOT LIKE '%driver_license_missing%' THEN
+    PERFORM rehearsal.fail('T9 the moto of a driver without a license is not approved', v_res);
+  END IF;
+  INSERT INTO public.driver_documents (id, driver_id, document_type, storage_path, mime_type)
+  VALUES ('e0000000-0000-4000-8000-000000000033', 'b0000000-0000-4000-8000-000000000030', 'drivers_license',
+          'driver-docs/b0000000-0000-4000-8000-000000000030/drivers_license/1.jpg', 'image/jpeg');
+  v_res := rehearsal.review('a0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000031', 'approve');
+  IF v_res NOT LIKE '%"success": true%' THEN
+    PERFORM rehearsal.fail('T9 with his license it is approved', v_res);
+  END IF;
+END
+$t$;

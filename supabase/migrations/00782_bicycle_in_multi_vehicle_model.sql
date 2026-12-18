@@ -88,7 +88,7 @@ $p$  IF NOT NEW.has_plate AND NEW.type::text NOT IN ('moto', 'triciclo', 'bicicl
 $p$]);
 
 -- ── B. Reviewing a bicycle ───────────────────────────────────
-SELECT pg_temp.m00782_patch('public.ops_review_vehicle(uuid,text,text,text)', '3a8e4edafe53add5ed4846004ce1716b', 'c7fafcc1bae06363e638cc858f2229bc', ARRAY[
+SELECT pg_temp.m00782_patch('public.ops_review_vehicle(uuid,text,text,text)', '3a8e4edafe53add5ed4846004ce1716b', '99c5719f344d1f6687b524f85af31acd', ARRAY[
 $p$             AND d.document_type::text IN ('vehicle_photo', 'vehicle_registration')) < 2 THEN
 $p$,
 $p$             AND d.document_type::text IN ('vehicle_photo', 'vehicle_registration')
@@ -101,7 +101,22 @@ $p$  v_label := CASE v_vehicle.type::text WHEN 'moto' THEN 'moto' WHEN 'triciclo
 $p$,
 $p$  v_label := CASE v_vehicle.type::text WHEN 'moto' THEN 'moto' WHEN 'triciclo' THEN 'triciclo'
                                        WHEN 'bicicleta' THEN 'bicicleta'  -- 00782
-$p$]);
+$p$,
+$p$
+  IF p_decision = 'approve' THEN
+    v_key := $p$,
+$p$
+  -- 00782: a cyclist was approved without a driver's license. A motor vehicle needs one on file that
+  -- was not rejected (the card shows it).
+  IF p_decision = 'approve' AND NOT v_confirm AND v_vehicle.type::text <> 'bicicleta'
+     AND NOT EXISTS (SELECT 1 FROM driver_documents d
+                      WHERE d.driver_id = v_vehicle.driver_id AND d.document_type::text = 'drivers_license'
+                        AND d.rejection_reason IS NULL) THEN
+    RETURN jsonb_build_object('error', 'driver_license_missing');
+  END IF;
+
+  IF p_decision = 'approve' THEN
+    v_key := $p$]);
 
 -- ── A (cont.) and C. 00781's own functions ───────────────────
 CREATE OR REPLACE FUNCTION public.tg_vehicles_delivery_rules()
