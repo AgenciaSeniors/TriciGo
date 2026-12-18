@@ -37,6 +37,32 @@ The runner drops and recreates `rehearsal_00783`.
    passed. `node scripts/check-migration-grants.mjs` passed for 52 relations in 166 files.
    `pnpm check-types` passed all 10 tasks, with all 10 cached on repeat.
    `pnpm review:areas` identified `schema`.
+   `node --test scripts/ci/rehearsal-plan.test.mjs scripts/ci/rehearse-changed-migrations.test.mjs`
+   passed 182 of 182 planner and runner tests.
+
+## PostgreSQL rehearsal in GitHub Actions
+
+[Migration rehearsal on ed8dff67](https://github.com/AgenciaSeniors/TriciGo/actions/runs/50230725398/job/154919843867)
+ran both commands above with PostgreSQL 17.5, PostGIS and `en_US.utf8`. The CI runner
+requires RED exit 1 with a FAIL line and GREEN exit 0. It reported the following in order.
+
+```text
+bash supabase/tests/00783/run.sh none
+FAIL B1 stable destination request
+FAIL B1 stable pickup request
+FAIL manual arrival RPC missing
+FAIL R2 default disabled
+FAIL R3 request-specific replies
+
+bash supabase/tests/00783/run.sh supabase/migrations/00783_destination_confirmation.sql
+PASS
+1 rehearsal(s) run, 0 problem(s).
+```
+
+The four existing-column notices on the second application were expected. Subsequent
+test additions separate the next 260 m tap from the 500 m bound, exercise a 299 s yes,
+check proximity after a refusal and cover the in-band manual boundary values. Use the
+[latest PR checks](https://github.com/AgenciaSeniors/TriciGo/pull/1553/checks) for the expanded run.
 
 ## What the rehearsal checks
 
@@ -77,6 +103,78 @@ The diff adds local variables, rejects missing identities and stale arrival step
 the active leg and distance, deduplicates B.3 and checks refusal in B.4. It retains terminal
 transition guards, ordinary transitions, GPS consent, proximity, pickup billing timestamps,
 the existing far event and the trail fallback. The versioned wrapper is unchanged.
+
+<details>
+<summary>Driver RPC body diff against the 00692 snapshot</summary>
+
+```diff
+--- update_ride_status_v2 (00692)
++++ update_ride_status_v2 (00783)
+@@ -13,2 +13,4 @@
+   v_bypass_max_m  INTEGER := 500;
++  v_at timestamptz;
++  v_gate jsonb;
+ BEGIN
+@@ -30,4 +32,11 @@
+   SELECT user_id INTO v_driver_user_id FROM driver_profiles WHERE id = v_ride.driver_id;
+-  IF NOT is_admin() AND auth.uid() IS DISTINCT FROM v_driver_user_id THEN
++  IF auth.uid() IS NULL OR v_driver_user_id IS NULL
++     OR (is_admin() IS NOT TRUE AND auth.uid() IS DISTINCT FROM v_driver_user_id) THEN
+     RAISE EXCEPTION 'Forbidden';
++  END IF;
++
++  IF (p_new_status = 'arrived_at_pickup' AND v_ride.status <> 'driver_en_route'
++        AND NOT (v_ride.status = 'accepted' AND is_admin() IS TRUE))
++     OR (p_new_status = 'arrived_at_destination' AND v_ride.status <> 'in_progress') THEN
++    RAISE EXCEPTION USING MESSAGE='ride_changed', DETAIL='ride_changed';
+   END IF;
+@@ -92,4 +101,8 @@
+     -- Path B.2: rider already confirmed bypass (GPS jitter case)
+-    IF v_ride.gps_override_confirmed_at IS NOT NULL
+-       AND v_ride.gps_override_confirmed_at > now() - INTERVAL '5 minutes' THEN
++    v_at := clock_timestamp();
++    IF v_distance_m <= v_bypass_max_m
++       AND v_ride.gps_override_request_id IS NOT NULL
++       AND v_ride.gps_override_target = v_target_label
++       AND v_ride.gps_override_confirmed_at >= v_ride.gps_override_requested_at
++       AND v_ride.gps_override_confirmed_at > v_at - INTERVAL '5 minutes' THEN
+       UPDATE rides SET status = p_new_status::ride_status, gps_check_distance_m = v_distance_m::integer, updated_at = now() WHERE id = p_ride_id;
+@@ -103,4 +116,23 @@
+     IF v_distance_m <= v_bypass_max_m THEN
+-      UPDATE rides SET gps_override_requested_at = now(), gps_check_distance_m = v_distance_m::integer WHERE id = p_ride_id;
+-      RETURN jsonb_build_object('success', false, 'gated', true, 'reason', 'pending_rider_confirmation', 'distance_m', v_distance_m::integer, 'target', v_target_label, 'threshold_m', v_threshold_m);
++      -- A pending request (including a refusal) never ages out. Only
++      -- a consumed, expired yes or a different leg needs a fresh identity.
++      IF v_ride.gps_override_request_id IS NULL OR v_ride.gps_override_requested_at IS NULL
++         OR v_ride.gps_override_target IS DISTINCT FROM v_target_label
++         OR v_ride.gps_override_confirmed_at IS NOT NULL THEN
++        UPDATE rides SET gps_override_request_id = gen_random_uuid(),
++          gps_override_target = v_target_label, gps_override_requested_at = v_at,
++          gps_override_confirmed_at = NULL, gps_override_rejection_id = NULL,
++          gps_override_rejected_at = NULL, gps_check_distance_m = v_distance_m::integer
++          WHERE id = p_ride_id RETURNING * INTO v_ride;
++      END IF;
++      v_gate := jsonb_build_object('success',false,'gated',true,'reason','pending_rider_confirmation',
++        'target',v_target_label,'threshold_m',v_threshold_m,'distance_m',v_distance_m::integer,
++        'request_id',v_ride.gps_override_request_id,'requested_at',v_ride.gps_override_requested_at,
++        'answer',CASE WHEN v_ride.gps_override_rejection_id IS NULL THEN 'pending' ELSE 'rejected' END,
++        'rejection_id',v_ride.gps_override_rejection_id);
++      IF v_target_label = 'destination' THEN
++        v_gate := v_gate || jsonb_build_object('deadline',v_ride.gps_override_requested_at + interval '60 seconds',
++          'remaining_s',public._arrival_remaining_seconds(v_ride.gps_override_requested_at,v_at));
++      END IF;
++      RETURN v_gate;
+     END IF;
+@@ -114,2 +146,6 @@
+     IF p_new_status = 'arrived_at_destination' AND p_confirm_far THEN
++      IF v_ride.gps_override_target='destination' AND v_ride.gps_override_rejection_id IS NOT NULL
++         AND v_ride.gps_override_confirmed_at IS NULL THEN
++        RAISE EXCEPTION USING MESSAGE='rider_rejected', DETAIL='rider_rejected';
++      END IF;
+       UPDATE rides SET
+```
+
+</details>
 
 The legacy `rider_confirm_driver_arrival` body is absent from the repository. No replacement
 was invented. The trigger checks its write to the ride, tested with simulated legacy writes.
