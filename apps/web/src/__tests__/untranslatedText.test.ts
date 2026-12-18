@@ -71,6 +71,7 @@ const ALLOWED: Allowed[] = [
   { text: 'NETOPIA Payments', file: 'src/app/web-footer.tsx', reason: 'brand: the payment processor\'s badge' },
   { text: 'TriciGo &copy;', file: 'src/app/web-footer.tsx', reason: 'brand and the copyright sign' },
   { text: 'TriciGo', file: 'src/app/web-header.tsx', reason: 'brand name' },
+  { text: 'TriciGo', file: 'src/components/ui/Wordmark.tsx', reason: 'the image alt is the brand name in every locale' },
   { text: 'MODO DEMO · ${} · NO PRODUCCIÓN', file: 'src/components/DemoBanner.tsx', reason: 'banner shown only in demo builds (NEXT_PUBLIC_DEMO_MODE), for the team' },
   { text: 'Brasília', file: 'src/config/demo.ts', reason: 'name of a city, shown only in demo builds' },
   { text: 'La Habana', file: 'src/config/demo.ts', reason: 'name of a city, shown only in demo builds' },

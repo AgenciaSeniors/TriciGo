@@ -1,5 +1,6 @@
 'use client';
 
+import { Wordmark } from '@/components/ui/Wordmark';
 import { useTranslation } from '@tricigo/i18n/web';
 import { useFeatureFlag } from '@tricigo/api';
 import { PLAY_STORE_CLIENT, APP_STORE_CLIENT } from '@/lib/storeLinks';
@@ -13,7 +14,7 @@ export function WebFooter() {
       <div className="footer-grid">
         <div>
           <div className="footer-brand-name">
-            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
+            <Wordmark />
           </div>
           <p className="footer-brand-desc">
             {t('footer.location')}

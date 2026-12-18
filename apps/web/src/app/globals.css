@@ -2099,9 +2099,6 @@ a.bento-tile:hover {
 }
 
 .footer-brand-name {
-  font-size: var(--text-xl);
-  font-weight: 800;
-  color: var(--primary-text);
   margin-bottom: var(--space-sm);
 }
 

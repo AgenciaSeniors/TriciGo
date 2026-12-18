@@ -4,6 +4,7 @@
 // so it shows in the language picked on the web; the server still renders it,
 // in Spanish, so no JavaScript is needed to read it.
 
+import { Wordmark } from '@/components/ui/Wordmark';
 import { useTranslation } from '@tricigo/i18n/web';
 import { PLAY_STORE_DRIVER, APP_STORE_DRIVER } from '@/lib/storeLinks';
 
@@ -27,18 +28,12 @@ export function DriverDocumentsContent() {
         <div
           aria-label={t('profile.driver_app_name', { ns: 'common', defaultValue: 'TriciGo Conductor' })}
           style={{
-            fontSize: '1.5rem',
-            fontWeight: 800,
-            letterSpacing: '-0.01em',
-            color: 'var(--text-primary)',
             display: 'flex',
-            alignItems: 'baseline',
+            alignItems: 'center',
             gap: '0.5rem',
           }}
         >
-          <span>
-            Trici<span style={{ color: 'var(--primary-text)' }}>Go</span>
-          </span>
+          <Wordmark />
           <span
             style={{
               fontSize: '0.6875rem',
