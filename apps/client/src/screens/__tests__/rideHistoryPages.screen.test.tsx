@@ -1,5 +1,5 @@
 import { act } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
@@ -63,7 +63,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+function expectPages(expected: Array<[string, number]>) {
   expect(replies).toHaveLength(0);
   expect(backend.requests.every(req => req.method === 'GET')).toBe(true);
   for (const query of queries) {
@@ -71,10 +71,7 @@ afterEach(() => {
     expect(query.get('order')).toBe('created_at.desc,id.desc');
     expect(query.get('limit')).toBe('20');
   }
-});
-
-function pages() {
-  return queries.map(query => [query.get('status'), Number(query.get('offset'))]);
+  expect(queries.map(query => [query.get('status'), Number(query.get('offset'))])).toEqual(expected);
 }
 
 async function chooseStatus(status: 'canceled' | 'completed') {
@@ -99,7 +96,7 @@ it('offers the first ride only for an unfiltered empty history', async () => {
   expect(screenText()).toContain(label('no_rides_title'));
   expect(screenText()).not.toContain(label('no_results_title'));
   expect(queryAllButtons(more)).toHaveLength(0);
-  expect(pages()).toEqual([[all, 0]]);
+  expectPages([[all, 0]]);
 });
 
 it('clears an empty status filter from the list and restores disputed rides', async () => {
@@ -117,14 +114,14 @@ it('clears an empty status filter from the list and restores disputed rides', as
   await press(getButton(label('clear_filters')));
   expect(getButton(/Origen de prueba 31/).textContent).toContain(label('disputed'));
   expect(queryAllButtons(label('clear_filters'))).toHaveLength(0);
-  expect(pages()).toEqual([[all, 0], [canceled, 0], [all, 0]]);
+  expectPages([[all, 0], [canceled, 0], [all, 0]]);
 });
 
 it.each(['overlap', 'empty'])('keeps the first page after a short final page (%s)', async kind => {
   await openCanceledPage();
   replies.push(json(kind === 'overlap' ? [ride(20), ride(21)] : []));
   await press(getButton(more));
-  expect(pages()).toEqual([[all, 0], [canceled, 0], [canceled, 20]]);
+  expectPages([[all, 0], [canceled, 0], [canceled, 20]]);
   expect(queryAllButtons(more)).toHaveLength(0);
   expect(queryAllButtons(/Origen de prueba 1\b/)).toHaveLength(1);
   expect(queryAllButtons(/Origen de prueba 20\b/)).toHaveLength(1);
@@ -140,7 +137,7 @@ it('retries the first page with the same status after a failed next page', async
   expect(getButton(/Origen de prueba 40/)).toBeTruthy();
   expect(queryAllButtons(more)).toHaveLength(0);
   expect(queryAllButtons(/Origen de prueba 1\b/)).toHaveLength(0);
-  expect(pages()).toEqual([[all, 0], [canceled, 0], [canceled, 20], [canceled, 0]]);
+  expectPages([[all, 0], [canceled, 0], [canceled, 20], [canceled, 0]]);
 });
 
 it('drops the old second page when the rider switches status before it arrives', async () => {
@@ -155,5 +152,5 @@ it('drops the old second page when the rider switches status before it arrives',
   await flush();
   expect(queryAllButtons(/Origen de prueba 42/)).toHaveLength(0);
   expect(getButton(/Origen de prueba 41/)).toBeTruthy();
-  expect(pages()).toEqual([[all, 0], [canceled, 0], [canceled, 20], [completed, 0]]);
+  expectPages([[all, 0], [canceled, 0], [canceled, 20], [completed, 0]]);
 });
