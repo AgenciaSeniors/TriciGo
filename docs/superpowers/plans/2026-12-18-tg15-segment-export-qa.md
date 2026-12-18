@@ -23,7 +23,7 @@ passenger and city data. Keep campaigns and the visual redesign outside this wor
 
 ## Limits
 
-Only this plan and screen tests change. No live database, real accounts,
+Only screen tests and QA documentation change. No live database, real accounts,
 campaign actions or external files are involved. The server decides membership,
 email eligibility and permissions. Those checks and actual device downloads
 remain outside the scope of these local tests.
@@ -90,3 +90,7 @@ On the branch all 12 cases passed. The full panel suite passed 776 tests in 51
 files with `pnpm --filter @tricigo/admin exec vitest run --maxWorkers=2`.
 Admin type checking and `pnpm check:i18n` passed. Admin lint reported zero
 errors and 16 warnings in unchanged files.
+
+
+The branch passed 776 tests across 51 files with two workers. Type checking
+and translation checks passed. Lint reported 16 existing warnings and no errors.

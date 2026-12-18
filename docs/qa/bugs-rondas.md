@@ -93,6 +93,16 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-08 | Pasajero | Objeto perdido y disputa | Con la función apagada, la pantalla dice "Feature not available", en inglés | arreglado (#1277) |
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | abierto |
 
+## Automated panel findings awaiting a browser round
+
+These TG-15 findings use the real screens with synthetic HTTP on `97b084b7`.
+Neither is a device result. No account was used and no announcement was sent.
+
+| Jira | Screen | Reproduction and expected behavior | Severity | Status |
+| --- | --- | --- | --- | --- |
+| TG-174 | Announcements | [Change only a title](../superpowers/plans/2026-12-18-tg15-content-editor-qa.md). The update clears the city, making a city-specific card global on activation. Editing text should leave the audience untouched. | Medium | Open |
+| TG-178 | Segments | [Return PGRST202 for counts](../superpowers/plans/2026-12-18-tg15-segment-export-qa.md). The page shows a generic server error. It should explain that segments are temporarily unavailable. | Low | Open |
+
 ## Fichas
 
 ### R1-01 · "1 viajes" en la tarjeta del conductor
