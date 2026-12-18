@@ -77,6 +77,72 @@ BEGIN
     INSERT INTO rehearsal._t_fail VALUES ('T10 return shape kept, second run anonymizes 0', v_res::text || ' / ' || v_res2::text);
   END IF;
 
+  -- T13: the stops of old closed rides lose their address; coordinates, order and fare stay.
+  IF EXISTS (SELECT 1 FROM public.ride_waypoints
+              WHERE ride_id IN ('10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000003',
+                                '10000000-0000-0000-0000-000000000007')
+                AND address <> 'ANONYMIZED') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T13 old closed rides: stop addresses cleared',
+      (SELECT string_agg(address, ' | ') FROM public.ride_waypoints
+        WHERE address <> 'ANONYMIZED'
+          AND ride_id IN ('10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000003',
+                          '10000000-0000-0000-0000-000000000007')));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.ride_waypoints WHERE ride_id = '10000000-0000-0000-0000-000000000001'
+                  AND latitude = 23.1401 AND longitude = -82.3601 AND sort_order = 1)
+     OR (SELECT estimated_fare_cup FROM public.rides WHERE id = '10000000-0000-0000-0000-000000000001') <> 2000 THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T14 old closed rides: stop coordinates, order and fare kept', NULL);
+  END IF;
+
+  -- T15: the package details of old closed rides lose the free text and the recipient.
+  IF EXISTS (SELECT 1 FROM public.delivery_details
+              WHERE ride_id IN ('10000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000007')
+                AND (pickup_description IS NOT NULL OR dropoff_description IS NOT NULL OR notes IS NOT NULL
+                     OR special_instructions IS NOT NULL OR package_description IS NOT NULL
+                     OR recipient_name IS NOT NULL OR recipient_phone IS NOT NULL OR delivery_otp IS NOT NULL)) THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T15 old closed rides: delivery text and recipient cleared',
+      (SELECT string_agg(coalesce(notes, '-') || '/' || coalesce(recipient_name, '-'), ' | ')
+         FROM public.delivery_details
+        WHERE ride_id IN ('10000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000007')));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.delivery_details WHERE ride_id = '10000000-0000-0000-0000-000000000003'
+                  AND package_type = 'box' AND package_category = 'parcel' AND estimated_weight = '2kg'
+                  AND estimated_weight_kg = 2.0 AND delivery_vehicle_type = 'moto'
+                  AND delivery_photo_url = 'https://x/d3.jpg' AND pickup_photo_url = 'https://x/p3.jpg') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T16 old closed rides: package type, category, weight, vehicle and photo URLs kept', NULL);
+  END IF;
+
+  -- T17: a recent ride and an old one still in progress keep their stops and package details.
+  IF (SELECT count(*) FROM public.ride_waypoints
+       WHERE (ride_id = '10000000-0000-0000-0000-000000000004' AND address = 'Parada reciente')
+          OR (ride_id = '10000000-0000-0000-0000-000000000005' AND address = 'Parada abierta')) <> 2
+     OR (SELECT count(*) FROM public.delivery_details
+          WHERE ride_id IN ('10000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000005')
+            AND notes IS NOT NULL AND recipient_name IS NOT NULL AND recipient_phone IS NOT NULL
+            AND delivery_otp IS NOT NULL AND pickup_description IS NOT NULL
+            AND special_instructions IS NOT NULL AND package_description IS NOT NULL) <> 2
+     -- 2000 + 500 from inserting its stop in the scaffold (recalc stand-in); the run adds nothing.
+     OR (SELECT estimated_fare_cup FROM public.rides WHERE id = '10000000-0000-0000-0000-000000000005') <> 2500 THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T17 recent and open rides keep their stops and package details', NULL);
+  END IF;
+
+  -- T18: the second run clears nothing anywhere.
+  IF coalesce((v_res2 ->> 'waypoints_cleared')::int, -1) <> 0
+     OR coalesce((v_res2 ->> 'deliveries_cleared')::int, -1) <> 0
+     OR coalesce((v_res ->> 'waypoints_cleared')::int, -1) <> 3
+     OR coalesce((v_res ->> 'deliveries_cleared')::int, -1) <> 2 THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T18 first run clears 3 stops and 2 deliveries, second run 0', v_res::text || ' / ' || v_res2::text);
+  END IF;
+
+  -- T19: money rows are not touched.
+  IF NOT EXISTS (SELECT 1 FROM public.wallet_accounts WHERE id = 'f0000000-0000-0000-0000-00000000000a'
+                  AND user_id = 'a0000000-0000-0000-0000-00000000000a' AND balance = 4000)
+     OR NOT EXISTS (SELECT 1 FROM public.ledger_transactions WHERE id = 'f1000000-0000-0000-0000-000000000003'
+                  AND reference_id = '10000000-0000-0000-0000-000000000003'
+                  AND user_id = 'a0000000-0000-0000-0000-00000000000a' AND description = 'Viaje de Ana') THEN
+    INSERT INTO rehearsal._t_fail VALUES ('T19 wallet and ledger rows untouched', NULL);
+  END IF;
+
   -- T11: SECURITY DEFINER, search_path, owner and grants as in 00342.
   SELECT p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) AS owner, md5(replace(p.prosrc, chr(13), '')) AS md5
     INTO v_fn FROM pg_proc p WHERE p.oid = 'public.anonymize_old_rides()'::regprocedure;

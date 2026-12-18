@@ -111,6 +111,119 @@ $fn$;
 CREATE TRIGGER rides_set_vehicle BEFORE INSERT OR UPDATE OF driver_id, vehicle_id ON public.rides
   FOR EACH ROW EXECUTE FUNCTION public.tg_rides_set_vehicle();
 
+-- 00029 ride_waypoints and delivery_details (00014, 00084, 00085, 00505), with the production
+-- columns. Their UPDATE triggers that anonymize_old_rides reaches: 00717 normalize phone
+-- (verbatim), 00438 protect OTP (verbatim, over auth.uid()/is_admin() stand-ins) and a stand-in
+-- of 00341/00386 trg_recalc_fare_on_waypoint_change (the real recalc returns early for a closed
+-- ride; the stand-in adds 500 to an open ride's fare, so a write on an open ride would show).
+CREATE TABLE public.ride_waypoints (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id uuid NOT NULL REFERENCES public.rides(id) ON DELETE CASCADE,
+  sort_order integer NOT NULL,
+  latitude double precision NOT NULL,
+  longitude double precision NOT NULL,
+  address text NOT NULL,
+  arrived_at timestamptz,
+  departed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE public.delivery_details (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ride_id uuid NOT NULL UNIQUE REFERENCES public.rides(id),
+  pickup_description text,
+  dropoff_description text,
+  package_type text,
+  estimated_weight text,
+  recipient_phone text,
+  recipient_name text,
+  delivery_photo_url text,
+  notes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  package_description text,
+  estimated_weight_kg numeric(6,2),
+  special_instructions text,
+  package_category text,
+  client_accompanies boolean DEFAULT false,
+  delivery_vehicle_type text,
+  pickup_photo_url text,
+  delivery_otp text,
+  delivery_otp_validated_at timestamptz
+);
+CREATE FUNCTION public.uid_stub() RETURNS uuid LANGUAGE sql STABLE AS
+  $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE OR REPLACE FUNCTION public._normalize_recipient_phone(p_phone text)
+RETURNS text
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path = ''
+AS $fn$
+DECLARE
+  v_trimmed  text;
+  v_cleaned  text;
+  v_national text;
+BEGIN
+  IF p_phone IS NULL THEN
+    RETURN NULL;
+  END IF;
+  v_trimmed := regexp_replace(p_phone, '^\s+|\s+$', '', 'g');
+  v_cleaned := regexp_replace(v_trimmed, '[\s().-]', '', 'g');
+  v_national := regexp_replace(v_cleaned, '^\+?53(?=\d{8}$)', '');
+  IF v_national ~ '^[2-7]\d{7}$' THEN
+    RETURN '+53' || v_national;
+  END IF;
+  IF v_cleaned !~ '^\+53' AND v_cleaned ~ '^\+[1-9]\d{7,14}$' THEN
+    RETURN v_cleaned;
+  END IF;
+  RETURN v_trimmed;
+END;
+$fn$;
+CREATE OR REPLACE FUNCTION public.tg_delivery_details_normalize_phone()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $fn$
+BEGIN
+  NEW.recipient_phone := public._normalize_recipient_phone(NEW.recipient_phone);
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER trg_delivery_details_normalize_phone
+  BEFORE INSERT OR UPDATE OF recipient_phone ON public.delivery_details
+  FOR EACH ROW EXECUTE FUNCTION public.tg_delivery_details_normalize_phone();
+CREATE OR REPLACE FUNCTION public.tg_delivery_details_protect_otp()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+BEGIN
+  IF is_admin() THEN RETURN NEW; END IF;
+  IF uid_stub() IS NULL THEN RETURN NEW; END IF;
+  IF current_setting('app.trusted_delivery_update', true) = '1' THEN RETURN NEW; END IF;
+  NEW.delivery_otp              := OLD.delivery_otp;
+  NEW.delivery_otp_validated_at := OLD.delivery_otp_validated_at;
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER trg_delivery_details_protect_otp
+  BEFORE UPDATE ON public.delivery_details
+  FOR EACH ROW EXECUTE FUNCTION public.tg_delivery_details_protect_otp();
+CREATE FUNCTION public.tg_recalc_fare_on_waypoint_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  UPDATE public.rides SET estimated_fare_cup = estimated_fare_cup + 500
+   WHERE id = COALESCE(NEW.ride_id, OLD.ride_id)
+     AND status NOT IN ('completed', 'canceled', 'disputed');
+  RETURN COALESCE(NEW, OLD);
+END
+$fn$;
+CREATE TRIGGER trg_recalc_fare_on_waypoint_change
+  AFTER INSERT OR UPDATE OR DELETE ON public.ride_waypoints
+  FOR EACH ROW EXECUTE FUNCTION public.tg_recalc_fare_on_waypoint_change();
+-- Money rows tied to rides, to prove the function never touches them.
+CREATE TABLE public.wallet_accounts (id uuid PRIMARY KEY, user_id uuid, balance integer NOT NULL);
+CREATE TABLE public.ledger_transactions (id uuid PRIMARY KEY, reference_id uuid, user_id uuid, description text);
+
 -- Live in production.
 CREATE OR REPLACE FUNCTION public.anonymize_old_rides()
  RETURNS jsonb
@@ -186,3 +299,32 @@ INSERT INTO public.rides (id, customer_id, status, pickup_address, dropoff_addre
   requester_rides_along, passenger_name, passenger_phone, created_at) VALUES
   ('10000000-0000-0000-0000-000000000006', 'a0000000-0000-0000-0000-00000000000a', 'completed', 'X', 'Y', 1800,
    false, 'Luis Perez', '+5355551234', now() - interval '760 days');
+
+-- R7: old ride the dcbaf7078 body of 00792 already unlinked; only its stop and its package
+-- details still hold text about a person.
+INSERT INTO public.rides (id, customer_id, status, pickup_address, dropoff_address, final_fare_cup, created_at) VALUES
+  ('10000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000099', 'completed',
+   'ANONYMIZED', 'ANONYMIZED', 3000, now() - interval '1000 days');
+INSERT INTO public.ride_waypoints (ride_id, sort_order, latitude, longitude, address) VALUES
+  ('10000000-0000-0000-0000-000000000001', 1, 23.1401, -82.3601, 'Calle Ficticia 42, casa de Persona Prueba'),
+  ('10000000-0000-0000-0000-000000000003', 1, 23.1402, -82.3602, 'Casa de Ana, Calle 8'),
+  ('10000000-0000-0000-0000-000000000004', 1, 23.1404, -82.3604, 'Parada reciente'),
+  ('10000000-0000-0000-0000-000000000005', 1, 23.1405, -82.3605, 'Parada abierta'),
+  ('10000000-0000-0000-0000-000000000007', 1, 23.1407, -82.3607, 'Calle Ficticia 7');
+INSERT INTO public.delivery_details (ride_id, pickup_description, dropoff_description, package_type, estimated_weight,
+  recipient_phone, recipient_name, delivery_photo_url, notes, package_description, estimated_weight_kg,
+  special_instructions, package_category, delivery_vehicle_type, pickup_photo_url, delivery_otp) VALUES
+  ('10000000-0000-0000-0000-000000000003', 'Porton azul', 'Al lado de la bodega', 'box', '2kg',
+   '+5355551234', 'Persona Prueba', 'https://x/d3.jpg', 'Llamar a Persona Prueba', 'Zapatos', 2.0,
+   'Dejar con el vecino', 'parcel', 'moto', 'https://x/p3.jpg', '1234'),
+  ('10000000-0000-0000-0000-000000000004', 'a', 'b', 'box', '1kg', '+5355550000', 'Reciente', NULL, 'nota r4',
+   'x', 1.0, 'y', 'parcel', 'moto', NULL, '4444'),
+  ('10000000-0000-0000-0000-000000000005', 'a', 'b', 'box', '1kg', '+5355550005', 'Abierto', NULL, 'nota r5',
+   'x', 1.0, 'y', 'parcel', 'moto', NULL, '5555'),
+  ('10000000-0000-0000-0000-000000000007', 'c', 'd', 'document', NULL, '+5355550007', 'Destinatario Siete',
+   NULL, 'nota r7', 'Papeles', NULL, 'Tocar fuerte', 'document', 'auto', NULL, '7777');
+INSERT INTO public.wallet_accounts VALUES
+  ('f0000000-0000-0000-0000-00000000000a', 'a0000000-0000-0000-0000-00000000000a', 4000);
+INSERT INTO public.ledger_transactions VALUES
+  ('f1000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000003',
+   'a0000000-0000-0000-0000-00000000000a', 'Viaje de Ana');
