@@ -16,6 +16,11 @@ interface ChatBubbleProps {
   theme?: 'light' | 'dark';
 }
 
+// The driver's own bubble is the brand orange in both themes. White reaches
+// only 3.33:1 on it, so the text, the time and the ticks are navy: 5.4:1
+// (TG-100). The ticks tell sent from read by their shape.
+const OWN_INK = midnightEmberScreen.text.primary;
+
 const DELIVERY_ICON = {
   queued: 'time-outline',
   sent: 'checkmark',
@@ -32,9 +37,9 @@ export function ChatBubble({
   theme = 'dark',
 }: ChatBubbleProps) {
   const isDark = theme === 'dark';
-  const timestampStyle = isDark
-    ? (isOwn ? styles.ownTimestampDark : styles.otherTimestampDark)
-    : (isOwn ? styles.ownTimestampLight : styles.otherTimestampLight);
+  const timestampStyle = isOwn
+    ? styles.ownTimestamp
+    : (isDark ? styles.otherTimestampDark : styles.otherTimestampLight);
 
   return (
     <View style={[styles.container, isOwn ? styles.ownContainer : styles.otherContainer]}>
@@ -60,9 +65,7 @@ export function ChatBubble({
               <Ionicons
                 name={DELIVERY_ICON[delivery]}
                 size={14}
-                color={isDark
-                  ? (delivery === 'read' ? '#BFDBFE' : 'rgba(255,255,255,0.8)')
-                  : midnightEmberScreen.text.primary}
+                color={OWN_INK}
               />
             </View>
           )}
@@ -114,7 +117,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter',
   },
   ownText: {
-    color: '#FFFFFF',
+    color: OWN_INK,
   },
   otherTextDark: {
     color: '#F1F1F3',
@@ -132,12 +135,9 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: 'Inter',
   },
-  ownTimestampDark: {
-    color: 'rgba(255,255,255,0.85)',
-  },
   // Even opaque white reaches only 3.33:1 against the orange bubble.
-  ownTimestampLight: {
-    color: midnightEmberScreen.text.primary,
+  ownTimestamp: {
+    color: OWN_INK,
   },
   otherTimestampDark: {
     color: 'rgba(255,255,255,0.6)',
