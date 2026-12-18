@@ -70,7 +70,8 @@ describe('contact phones from abroad', () => {
 // TG-211: in a short window the sheet caps its height at 88 % and Save fell
 // below the screen with nothing to scroll. Every control of the form has to
 // live inside one vertical scroll container in the sheet, and that container
-// must not grow past its content (no blank space under a small form).
+// must not grow past its content (no blank space under a small form) but must
+// shrink to the cap so its content scrolls instead of overflowing.
 function scrollParent(el: Element): HTMLElement | null {
   let parent = el.parentElement;
   while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
@@ -84,6 +85,7 @@ function expectInOneScroll(elements: Element[]) {
   expect(sheet.contains(scroll)).toBe(true);
   for (const el of elements) expect(scrollParent(el)).toBe(scroll);
   expect(getComputedStyle(scroll!).flexGrow).toBe('0');
+  expect(getComputedStyle(scroll!).flexShrink).toBe('1');
 }
 
 const formControls = () => [

@@ -3,7 +3,7 @@
 ## Finding
 
 [Issue](https://edua56621636.atlassian.net/browse/TG-211) from the small
-window check in [TG-116](2026-12-18-tg116-trusted-contact-copy.md).
+window check in [TG-116](https://edua56621636.atlassian.net/browse/TG-116).
 Linux, Chromium 156 offline, 2026-12-18 12:58 UTC. The two React Native
 Web forms can put Save entirely below the viewport. This happened on
 master f2cdfe01 and with the locale changes from 81ac12ef. The additional
@@ -12,8 +12,6 @@ line in the latter shifts the action another 16 CSS pixels at 360 × 720.
 Both apps put the inputs, switches and Save directly inside BottomSheet.
 Its inner View caps height at 88% and does not provide a scroll container.
 The sheet lives in a modal, outside the profile's scroll view.
-
-![Driver form in a simulated 360 by 720 viewport after attempting to scroll](2026-12-18-tg211-contact-sheet.png)
 
 ## Reproduction
 
