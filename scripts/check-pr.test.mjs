@@ -4,9 +4,9 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { changedFiles, commitExists, isAncestor, readBlobs } from './lib/git-read.mjs';
 import {
@@ -314,6 +314,97 @@ describe('open PR files (scripts/lib/open-pr-files.mjs)', () => {
   test('a listing that is not an array is an error, not an empty list', () => {
     assert.throws(() => openPrFiles(null, () => []), /not an array/);
     assert.throws(() => openPrFiles({ data: [] }, () => []), /not an array/);
+  });
+});
+
+describe('open PR files CLI (scripts/list-open-pr-files.mjs)', { skip: process.platform === 'win32' && 'the fake gh is a shell script' }, () => {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), 'list-open-pr-files.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'open-pr-files-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  // A fake `gh` first in PATH: it answers `gh api --paginate repos/<repo>/pulls/<n>/files?...` with <n>.txt,
+  // fails with HTTP 502 when <n>.fail exists, and logs every call.
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'gh'),
+    [
+      '#!/bin/sh',
+      'echo "$@" >> "$FAKE_GH/calls.log"',
+      `n=$(printf '%s' "$3" | sed -E 's#.*/pulls/([0-9]+)/files.*#\\1#')`,
+      'if [ -f "$FAKE_GH/$n.fail" ]; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi',
+      'cat "$FAKE_GH/$n.txt"',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(join(bin, 'gh'), 0o755);
+  let caseNo = 0;
+  const setup = (listing, rest = {}, failing = []) => {
+    const work = join(dir, `case-${++caseNo}`);
+    mkdirSync(work);
+    for (const [n, files] of Object.entries(rest)) writeFileSync(join(work, `${n}.txt`), files.map((f) => `${f}\n`).join(''));
+    for (const n of failing) writeFileSync(join(work, `${n}.fail`), '');
+    const list = join(work, 'open-list.json');
+    writeFileSync(list, JSON.stringify(listing));
+    return { work, list, out: join(work, 'open-prs.json') };
+  };
+  const runCli = (args, work, env = {}) =>
+    spawnSync(process.execPath, [cli, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_GH: work, GITHUB_REPOSITORY: 'acme/app', ...env },
+    });
+  const calls = (work) => (existsSync(join(work, 'calls.log')) ? readFileSync(join(work, 'calls.log'), 'utf8').trim().split('\n') : []);
+  const files = (n, prefix = 'f') => Array.from({ length: n }, (_, i) => ({ path: `${prefix}/${i}.ts` }));
+
+  test('writes [{ number, files }] for check-pr.mjs, completing over REST only the PRs that need it', () => {
+    const full = ['a.ts', 'supabase/migrations/00652_late.sql'];
+    const { work, list, out } = setup(
+      [{ number: 1, files: files(2) }, { number: 2, files: null }, { number: 3, files: files(LISTING_PAGE) }],
+      { 2: ['b.ts'], 3: full },
+    );
+    const r = runCli([list, out], work);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), [
+      { number: 1, files: ['f/0.ts', 'f/1.ts'] },
+      { number: 2, files: ['b.ts'] },
+      { number: 3, files: full },
+    ]);
+    assert.match(r.stdout, /open PRs read: 3 \(2 read in full over REST: #2, #3\)/);
+    assert.deepEqual(calls(work), [
+      'api --paginate repos/acme/app/pulls/2/files?per_page=100 --jq .[].filename',
+      'api --paginate repos/acme/app/pulls/3/files?per_page=100 --jq .[].filename',
+    ]);
+  });
+
+  test('missing arguments or repository exit 2 without writing anything', () => {
+    const { work, list, out } = setup([{ number: 1, files: files(1) }]);
+    for (const [args, env] of [[[], {}], [[list], {}], [[list, out], { GITHUB_REPOSITORY: '' }]]) {
+      const r = runCli(args, work, env);
+      assert.equal(r.status, 2, JSON.stringify(args));
+      assert.match(r.stderr, /usage/);
+    }
+    assert.equal(existsSync(out), false);
+    assert.deepEqual(calls(work), []);
+  });
+
+  test('a REST failure after a successful read fails the step and leaves no partial list', () => {
+    const { work, list, out } = setup(
+      [{ number: 4, files: null }, { number: 5, files: null }, { number: 6, files: files(1) }],
+      { 4: ['c.ts'] },
+      [5],
+    );
+    const r = runCli([list, out], work);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /HTTP 502/);
+    assert.equal(existsSync(out), false);
+    assert.equal(calls(work).length, 2);
+  });
+
+  test('a listing that is not an array fails instead of writing an empty list', () => {
+    const { work, list, out } = setup({ data: [] });
+    const r = runCli([list, out], work);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /not an array/);
+    assert.equal(existsSync(out), false);
   });
 });
 
