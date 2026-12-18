@@ -12,7 +12,8 @@ export interface QuickReplyItem {
 
 interface QuickReplyBarProps {
   replies: QuickReplyItem[];
-  onPress: (label: string) => void;
+  /** Gets the shown label and the reply's key (to look up what it sends). */
+  onPress: (label: string, key: string) => void;
   /** Theme variant — matches the chat screen background */
   variant?: 'light' | 'dark';
 }
@@ -49,7 +50,7 @@ export function QuickReplyBar({ replies, onPress, variant = 'light' }: QuickRepl
               borderWidth: 1,
               borderColor: variant === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)',
             }}
-            onPress={() => onPress(reply.label)}
+            onPress={() => onPress(reply.label, reply.key)}
             accessibilityRole="button"
             accessibilityLabel={reply.label}
           >
