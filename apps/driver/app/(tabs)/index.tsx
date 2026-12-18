@@ -42,7 +42,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { HomeHeader } from '@/components/HomeHeader';
 import { homeCreditRefreshKey, useHomeCredit } from '@/hooks/useHomeCredit';
 import { useLastRideStore } from '@/stores/lastRide.store';
-import { homeMapInsets } from '@/utils/homeSheet';
+import { HOME_MAP_CONTROL_TOPS, homeMapControlsBottom, homeMapInsets } from '@/utils/homeSheet';
 import { AUTO_NAV_SECONDS, autoNavStep, type HomeNoticeKey } from '@/utils/homeNotice';
 import { tripSheetTopInset } from '@/utils/tripSheet';
 import { useNotificationUnreadCount } from '@/hooks/useNotificationUnreadCount';
@@ -652,12 +652,6 @@ function NativeDriverHomeScreen() {
   const [containerH, setContainerH] = useState(0);
   const [homeSheetH, setHomeSheetH] = useState(0);
   const sheetTopInset = tripSheetTopInset(insets.top);
-  const homeMap = homeMapInsets({
-    windowH: SCREEN_HEIGHT,
-    containerH: containerH || SCREEN_HEIGHT,
-    topInset: sheetTopInset,
-    sheetH: homeSheetH,
-  });
 
   useNotificationUnreadCount(user?.id, notifCenterEnabled);
 
@@ -875,6 +869,20 @@ function NativeDriverHomeScreen() {
   // Gated to dev/demo builds — never shown to real drivers in production.
   const vehiclePreviewAvailable =
     __DEV__ || process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
+  const homeMap = homeMapInsets({
+    windowH: SCREEN_HEIGHT,
+    containerH: containerH || SCREEN_HEIGHT,
+    topInset: sheetTopInset,
+    sheetH: homeSheetH,
+    // m2 B6: the round buttons of the right column, so the recenter button never sits on them.
+    columnBottom: homeMapControlsBottom({
+      safeTop: insets.top,
+      popular: isOnline && hasPopularLocations,
+      simple: isOnline,
+      suggest: isOnline && !!driverLocation,
+      preview: vehiclePreviewAvailable,
+    }),
+  });
   const [vehiclePreview, setVehiclePreview] = useState(false);
   useEffect(() => {
     if (!vehiclePreviewAvailable) return;
@@ -1386,6 +1394,7 @@ function NativeDriverHomeScreen() {
           // Float the recenter button bottom-right, just above the sheet's real height, and keep
           // the driver's own marker in the map the sheet leaves (TG-110: both assumed a 45 % sheet).
           recenterBottom={homeMap.recenterBottom}
+          recenterSide={homeMap.recenterSide}
           idleCameraPadding={homeSheetH > 0 ? { paddingTop: homeMap.paddingTop, paddingBottom: homeMap.paddingBottom } : undefined}
           vehicleType={ownVehicleType}
         />
@@ -1426,7 +1435,7 @@ function NativeDriverHomeScreen() {
           accessibilityLabel={t('home.popular_zones_toggle', { defaultValue: 'Mostrar zonas populares' })}
           style={{
             position: 'absolute',
-            top: insets.top + 64,
+            top: insets.top + HOME_MAP_CONTROL_TOPS.popular,
             right: 12,
             width: 44,
             height: 44,
@@ -1463,7 +1472,7 @@ function NativeDriverHomeScreen() {
            toggle: filled icon when active, outline when off. */}
       {isOnline && (
         <MapRoundButton
-          top={insets.top + 116}
+          top={insets.top + HOME_MAP_CONTROL_TOPS.simple}
           onPress={toggleSimpleMapMode}
           accessibilityRole="switch"
           checked={simpleMapMode}
@@ -1490,7 +1499,7 @@ function NativeDriverHomeScreen() {
           accessibilityLabel="Vehículos de prueba"
           style={({ pressed }) => ({
             position: 'absolute',
-            top: insets.top + 220,
+            top: insets.top + HOME_MAP_CONTROL_TOPS.preview,
             right: 12,
             width: 44,
             height: 44,
@@ -1518,7 +1527,7 @@ function NativeDriverHomeScreen() {
            Sits below the simple-map toggle on the right edge. */}
       {isOnline && driverLocation && (
         <MapRoundButton
-          top={insets.top + 168}
+          top={insets.top + HOME_MAP_CONTROL_TOPS.suggest}
           onPress={() => {
             setSubmitPoiCoords({
               lat: driverLocation.latitude,

@@ -1364,3 +1364,24 @@ describe('guest pickup on the driver screen', { timeout: 30_000 }, () => {
     expect(screenText()).not.toContain(label('call_requester'));
   });
 });
+
+// TG-110 m2 B6: on the home (no trip), the recenter button goes to the edge the home picks, so it
+// never sits on the right column of round buttons when the sheet rises.
+describe('driver home recenter button side (TG-110 m2 B6)', () => {
+  const recenter = () => getButton(tr('map.recenter', D));
+  it.each([['left', '12px', ''], ['right', '', '12px']] as const)('recenterSide %s', async (side, left, right) => {
+    await renderScreen(() => (
+      <RideMapView
+        height={800}
+        driverLocation={{ latitude: 23.1357, longitude: -82.3666 }}
+        followMode={false}
+        onRecenter={() => undefined}
+        recenterBottom={500}
+        recenterSide={side}
+      />
+    ));
+    await waitFor(() => expect(recenter().style.bottom).toBe('500px'), WAIT_MS);
+    expect(recenter().style.left).toBe(left);
+    expect(recenter().style.right).toBe(right);
+  });
+});

@@ -60,21 +60,48 @@ export function homeSheetHeightAt(points: readonly number[], index: number): num
 }
 
 /**
+ * Where the round buttons of the map's right column sit, below the safe-area top (index.tsx):
+ * popular zones, simple map, suggest a place and, in dev builds, the vehicle preview. 44 pt each.
+ */
+export const HOME_MAP_CONTROL_TOPS = { popular: 64, simple: 116, suggest: 168, preview: 220 } as const;
+const CONTROL_H = 44;
+
+/** The bottom edge (window y) of the lowest round button shown in the right column, or 0. */
+export function homeMapControlsBottom({
+  safeTop,
+  ...shown
+}: { safeTop: number } & Record<keyof typeof HOME_MAP_CONTROL_TOPS, boolean>): number {
+  let bottom = 0;
+  for (const key of Object.keys(HOME_MAP_CONTROL_TOPS) as Array<keyof typeof HOME_MAP_CONTROL_TOPS>) {
+    if (shown[key]) bottom = Math.max(bottom, safeTop + HOME_MAP_CONTROL_TOPS[key] + CONTROL_H);
+  }
+  return bottom;
+}
+
+/**
  * The camera padding and the recenter button's offset for a sheet of `sheetH`. The map is drawn
  * window-tall, so its bottom edge lies under the tab bar: the distance from it to the sheet's top
  * edge is the tab bar plus the sheet.
+ *
+ * TG-110 m2 B6: the recenter button shares the right edge with the round buttons of the right
+ * column (`columnBottom`, homeMapControlsBottom). When the sheet rises so far that the button
+ * would reach them, it moves to the left edge, where nothing else is touchable below the header.
  */
 export function homeMapInsets({
   windowH,
   containerH,
   topInset,
   sheetH,
-}: { windowH: number; containerH: number; topInset: number; sheetH: number }) {
+  columnBottom = 0,
+}: { windowH: number; containerH: number; topInset: number; sheetH: number; columnBottom?: number }) {
   const underTabBar = Math.max(0, windowH - containerH);
   const paddingBottom = Math.max(0, sheetH) + underTabBar;
   // Never under the header (B4): where the sheet leaves no room, the button sits on its edge.
   const highestBottom = Math.max(0, windowH - topInset - RECENTER_H - RECENTER_GAP);
-  return { paddingTop: topInset, paddingBottom, recenterBottom: Math.min(paddingBottom + 16, highestBottom) };
+  const recenterBottom = Math.min(paddingBottom + 16, highestBottom);
+  const recenterTop = windowH - recenterBottom - RECENTER_H;
+  const recenterSide: 'right' | 'left' = columnBottom > 0 && recenterTop < columnBottom + RECENTER_GAP ? 'left' : 'right';
+  return { paddingTop: topInset, paddingBottom, recenterBottom, recenterSide };
 }
 
 /** The sheet content's top padding (HomeBottomSheet) and DraggableSheet's footer padding (8 + 8). */

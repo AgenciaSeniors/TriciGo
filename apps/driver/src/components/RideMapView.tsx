@@ -106,6 +106,11 @@ interface RideMapViewProps {
    */
   recenterBottom?: number;
   /**
+   * TG-110 m2 B6: the edge the recenter button sits on with `recenterBottom`. The driver home puts
+   * it on the left when the right edge, at that height, holds the column of round buttons.
+   */
+  recenterSide?: 'left' | 'right';
+  /**
    * Without a trip: the camera's top and bottom padding, so the driver's own marker sits in the
    * map the home sheet leaves (TG-110). Omit to keep the camera unpadded.
    */
@@ -668,6 +673,7 @@ function RideMapViewInner(
     darkStyle = false,
     onRecenter,
     recenterBottom,
+    recenterSide = 'right',
     idleCameraPadding,
     vehicleType,
     followMode,
@@ -1738,7 +1744,7 @@ function RideMapViewInner(
               : recenterBottom != null
                 ? { bottom: recenterBottom }
                 : { top: insets.top + 12 }),
-            right: 12,
+            ...(!isTripMap && recenterBottom != null && recenterSide === 'left' ? { left: 12 } : { right: 12 }),
             width: 44,
             height: 44,
             borderRadius: 22,

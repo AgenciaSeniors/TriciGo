@@ -144,3 +144,51 @@ describe('B5: back from the background, the sheet is mounted again where the dri
     vi.restoreAllMocks();
   });
 });
+
+// ============================================================
+// TG-110 m2 round 1, B6: the recenter button never sits on the round buttons of the right column
+// (popular zones, simple map, suggest a place). Online with a location, at 480, 640 and 800 pt,
+// with the sheet open and expanded: no two touch areas overlap.
+// ============================================================
+import { HOME_MAP_CONTROL_TOPS, homeMapControlsBottom } from '@/utils/homeSheet';
+
+describe('m2 B6: the map controls never overlap', () => {
+  const W = 360;
+  const SIZE = 44;
+  type Rect = { x: number; y: number; name: string };
+  const hit = (a: Rect, b: Rect) => a.x < b.x + SIZE && b.x < a.x + SIZE && a.y < b.y + SIZE && b.y < a.y + SIZE;
+  const statusBar = 24;
+  const topInset = statusBar + 60;
+
+  it.each([
+    [480, { peekH: 150, footerH: 64 }],
+    [480, { peekH: 150, footerH: 180 }],
+    [640, { peekH: 150, footerH: 64 }],
+    [640, { peekH: 430, footerH: 92 }],
+    [800, { peekH: 150, footerH: 64 }],
+    [800, { peekH: 430, footerH: 152 }],
+  ] as const)('window %i pt, sheet %o', (windowH, measured) => {
+    const containerH = windowH - 64;
+    const points = homeSheetSnapPoints({ containerH, topInset, ...measured });
+    const columnBottom = homeMapControlsBottom({ safeTop: statusBar, popular: true, simple: true, suggest: true, preview: false });
+    const column: Rect[] = (['popular', 'simple', 'suggest'] as const).map((name) => ({
+      name, x: W - 12 - SIZE, y: statusBar + HOME_MAP_CONTROL_TOPS[name],
+    }));
+    for (let index = 0; index < points.length; index += 1) {
+      const sheetH = homeSheetHeightAt(points, index);
+      const { recenterBottom, recenterSide } = homeMapInsets({ windowH, containerH, topInset, sheetH, columnBottom });
+      const recenter: Rect = { name: 'recenter', x: recenterSide === 'left' ? 12 : W - 12 - SIZE, y: windowH - recenterBottom - SIZE };
+      for (const button of column) expect(hit(recenter, button), `${button.name} at index ${index}`).toBe(false);
+      // Still under the header and above the sheet's top edge or on it, as before.
+      expect(recenter.y, `index ${index}`).toBeGreaterThanOrEqual(topInset);
+    }
+  });
+
+  it('offline (no column) or with room under the column, it stays bottom-right above the sheet', () => {
+    const r = homeMapInsets({ windowH: 800, containerH: 736, topInset: 84, sheetH: 250, columnBottom: 0 });
+    expect(r.recenterSide).toBe('right');
+    const below = homeMapInsets({ windowH: 800, containerH: 736, topInset: 84, sheetH: 250, columnBottom: 236 });
+    expect(below.recenterSide).toBe('right');
+    expect(below.recenterBottom).toBe(250 + 64 + 16);
+  });
+});
