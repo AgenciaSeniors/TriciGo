@@ -11,10 +11,11 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Alert, AppState, Linking } from 'react-native';
+import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import { flush, getButton, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
-import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { themeStore } from '@/stores/theme.store';
@@ -121,6 +122,56 @@ function getRadio(label: string): HTMLElement {
   if (hits.length !== 1) throw new Error(`Expected one option named ${label}, found ${hits.length}`);
   return hits[0]!;
 }
+
+describe('rider settings: default payment (TG-43, R8-06)', () => {
+  const profile = { id: '33333333-3333-4333-8333-333333333333', default_payment_method: 'mixed' };
+  const path = '/rest/v1/customer_profiles';
+  const row = () => getButton(tr('profile.payment_method'));
+  const saves = () => backend.requests.filter(r => r.path.startsWith(path) && r.method === 'PATCH');
+
+  async function openPicker(fail = false) {
+    backend.onPath(path, req => {
+      if (req.method === 'GET') return restRowsResponse(req, [profile]);
+      if (fail) return json({ message: 'save failed' }, { status: 400 });
+      return restRowsResponse(req, [{ ...profile, default_payment_method: 'tricicoin' }]);
+    });
+    await renderScreen(SettingsScreen);
+    await waitFor(() => expect(row().textContent).toContain(tr('profile.payment_mixed')));
+    await press(row());
+  }
+
+  it('opens all three options without saving and ignores the current choice', async () => {
+    await openPicker();
+    expect(saves()).toHaveLength(0);
+    const methods = document.querySelectorAll('[role="radiogroup"] [role="radio"]');
+    expect(Array.from(methods, method => method.getAttribute('aria-label'))).toEqual([
+      tr('profile.payment_cash'), tr('profile.payment_tricicoin'), tr('profile.payment_mixed'),
+    ]);
+    const current = getRadio(tr('profile.payment_mixed'));
+    await press(current);
+    expect(saves()).toHaveLength(0);
+    expect(row().textContent).toContain(tr('profile.payment_mixed'));
+  });
+
+  it('saves the chosen method once on the loaded customer profile', async () => {
+    await openPicker();
+    await press(getRadio(tr('profile.payment_tricicoin')));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]!.path).toContain('id=eq.' + profile.id);
+    expect(saves()[0]!.body).toEqual({ default_payment_method: 'tricicoin' });
+    expect(row().textContent).toContain(tr('profile.payment_tricicoin'));
+  });
+
+  it('shows the previous method and a warning when the write fails', async () => {
+    await openPicker(true);
+    await press(getRadio(tr('profile.payment_cash')));
+    await waitFor(() => expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', text1: tr('errors.preferences_save_failed') }),
+    ));
+    expect(saves()).toHaveLength(1);
+    expect(row().textContent).toContain(tr('profile.payment_mixed'));
+  });
+});
 
 describe('rider profile: appearance', () => {
   it('offers Automático, Claro and Oscuro', async () => {
