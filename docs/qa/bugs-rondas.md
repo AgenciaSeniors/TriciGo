@@ -1210,3 +1210,12 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** After the RPC returns an ID, a failed status lookup restores the Apply button despite a success notice. If the initial row lookup fails instead, the screen shows an error and allows another attempt. The simulated retry reports that a code was already used. Focus then restores the accepted state.
 - **Expected** Preserve the confirmed result or reconcile it through a read without another submission.
 - **Retest** Run both [follow-up read probes](../superpowers/plans/2026-12-18-tg13-rider-referrals.md#tg-193--failed-reads-after-a-successful-application) separately. No duplicate award was tested or observed.
+
+### TG-198 · An older device list response can hide a newer refresh
+
+- **Status** Open. TG-13 item 12, rider on master `97b084b7`, 2026-12-18. Read-only synthetic screen tests, pending Android and iOS.
+- **Severity** Medium. Riders can see a stale device list or an obsolete error.
+- **Jira** TG-198, related to TG-13.
+- **Observed** Start two focus reads. Return the newer tablet list, then the older phone list or a 503. The phone or error replaces the tablet. An older failure arriving before the newer success also leaves the error visible.
+- **Expected** The most recent refresh determines the displayed list or error. A failure of the most recent read should still offer Retry.
+- **Retest** Run the [response ordering probe](../superpowers/plans/2026-12-18-tg13-rider-devices.md#tg-198--overlapping-device-reads-can-hide-a-newer-list). Compare all four sequences with simulated data. No device management action is needed.
