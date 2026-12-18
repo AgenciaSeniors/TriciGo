@@ -187,7 +187,6 @@ const DARK_KNOWN_BELOW_AA: Record<string, number> = {
   'darkColors.text.tertiary': 4.29,
   'driverDarkColors.text.tertiary': 2.9,
   'driverMapDarkColors.text.tertiary': 2.6,
-  'midnightEmberMap.text.tertiary': 3.87,
   '<Text color="tertiary"> dark': 4.29,
 };
 

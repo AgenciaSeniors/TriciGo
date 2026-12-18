@@ -55,7 +55,9 @@ export const midnightEmberMap = {
     /** Crema tibia — no white clínico (cubanDark.ink.primary). */
     primary: '#F4F0EA',
     secondary: '#B7C4CF',
-    tertiary: '#6B7F8F',
+    /** 5.1:1 or more on every map surface (was #6B7F8F, 3.6–4.6:1). TG-100.
+     *  Same value as `subtleText.dark`. Solid muted marks use `line.muted`. */
+    tertiary: '#8A9AAA',
     inverse: '#070A12',
     /** Texto sobre accent (orange). */
     onAccent: '#FFFFFF',
@@ -65,6 +67,9 @@ export const midnightEmberMap = {
     hairline: 'rgba(244,240,234,0.06)',
     default: 'rgba(244,240,234,0.12)',
     strong: 'rgba(244,240,234,0.20)',
+    /** Solid muted marks (drop-off dot, past trip steps): the old tertiary
+     *  #6B7F8F, kept when the text got lighter (TG-100). Not for text. */
+    muted: '#6B7F8F',
   },
 } as const;
 
