@@ -19,6 +19,7 @@
     "cancel_ask": "¿Cancelar este viaje programado? Es gratis.",
     "cancel_keep": "No, dejarlo",
     "cancel_failed": "No pudimos cancelar el viaje. Revisa tu conexión e inténtalo de nuevo.",
+    "cancel_unavailable": "Todavía no puedes cancelar este viaje desde aquí. Escríbenos desde Soporte y lo cancelamos.",
     "canceled": "Viaje cancelado",
     "canceling": "Cancelando...",
     "live_searching": "Ya estamos buscando conductor para tu viaje.",

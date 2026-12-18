@@ -115,8 +115,10 @@ export function isScheduledRideLive(ride: ScheduledRideLike): boolean {
 /** How often an open detail reads again a scheduled ride that may have moved. */
 export const SCHEDULED_DETAIL_REFRESH_MS = 30_000;
 
-// activate_scheduled_rides opens a search at most 2 hours ahead, whatever the setting says.
-const EARLIEST_SEARCH_MS = 125 * 60_000;
+// activate_scheduled_rides opens a search at most 2 hours ahead (scheduled_search_lead_min, up to 120),
+// and support may offer or assign it scheduled_support_early_min (120 by default) before that (00739).
+// A larger support margin set in the panel is not followed here.
+const EARLIEST_SEARCH_MS = (120 + 120 + 5) * 60_000;
 
 /** The ride can change without the rider doing anything: it is under way, or its search may open. */
 export function scheduledRideMayMove(ride: ScheduledRideLike, nowMs: number): boolean {

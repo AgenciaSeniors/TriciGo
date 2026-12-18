@@ -2107,7 +2107,8 @@ export const rideService = {
   /**
    * Cancel a ride booked for later from its detail, which says it is free (00739, TG-90). The server
    * does it only while nobody took the ride, under the ride's lock. Once a driver has it, canceling
-   * can cost stars: it cancels nothing and this throws RIDE_CHANGED. There is no fallback to
+   * can cost stars: it cancels nothing and this throws RIDE_CHANGED. Without the RPC (a server before
+   * 00739) it throws SCHEDULED_CANCEL_UNAVAILABLE. There is no fallback to
    * cancel_ride: it would cancel an accepted ride on the strength of "it is free".
    */
   async cancelScheduledRide(
@@ -2115,6 +2116,11 @@ export const rideService = {
     reason = 'rider_canceled',
   ): Promise<{ ratingImpact: CancellationRatingImpact; driverCancellation: DriverCancellationResult | null }> {
     const { data, error } = await getSupabaseClient().rpc('cancel_scheduled_ride', { p_ride_id: rideId, p_reason: reason });
+    // A server without 00739: nothing was canceled and nothing can be here. Not a connection problem,
+    // and never cancel_ride instead (it does not promise the cancellation is free).
+    if (error && ['PGRST202', '42883'].includes(error.code ?? '') && /cancel_scheduled_ride/.test(error.message ?? '')) {
+      throw new AppError('cancel_scheduled_ride is not deployed', 'SCHEDULED_CANCEL_UNAVAILABLE', 503);
+    }
     if (error) throw error;
     return parseCancelRideResult(data);
   },

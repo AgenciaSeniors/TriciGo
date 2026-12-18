@@ -105,7 +105,8 @@ describe('canceling it from its detail, for free', () => {
   it.each([
     ['a driver took it', { status: 200, body: { error: 'ride_changed', status: 'accepted' } }, { code: 'RIDE_CHANGED' }],
     ['it was closed already', { status: 200, body: { error: 'ride_already_closed', status: 'canceled' } }, { code: 'RIDE_ALREADY_CLOSED' }],
-    ['the server does not have the check', { status: 404, body: { code: 'PGRST202', message: 'Could not find the function' } }, { code: 'PGRST202' }],
+    ['the server does not have the check (before 00739)', { status: 404, body: { code: 'PGRST202', message: 'Could not find the function public.cancel_scheduled_ride(p_reason, p_ride_id) in the schema cache' } }, { code: 'SCHEDULED_CANCEL_UNAVAILABLE' }],
+    ['another missing function is not taken for it', { status: 404, body: { code: 'PGRST202', message: 'Could not find the function public.other' } }, { code: 'PGRST202' }],
   ])('%s: it throws, and never goes to cancel_ride', async (_case, answer, error) => {
     rpcs = [];
     cancelAnswer = answer;

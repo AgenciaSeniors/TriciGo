@@ -86,12 +86,14 @@ describe('isWaitingForItsTime', () => {
     expect(isScheduledRideLive({ status: 'accepted', is_scheduled: false })).toBe(false);
   });
 
-  it('an open detail reads it again from 2 hours before, the earliest its search can open', () => {
+  it('an open detail reads it again from 4 hours before, the earliest support may take it', () => {
     const inMinutes = (m: number) => ({ ...ride, scheduled_at: at(m * MIN).toISOString() });
-    expect(scheduledRideMayMove(inMinutes(180), NOW)).toBe(false);
+    // Support may take it from scheduled_support_early_min (120) before a search that opens up to 120 early.
+    expect(scheduledRideMayMove(inMinutes(230), NOW)).toBe(true);
+    expect(scheduledRideMayMove(inMinutes(260), NOW)).toBe(false);
     expect(scheduledRideMayMove(inMinutes(120), NOW)).toBe(true);
     expect(scheduledRideMayMove(inMinutes(-5), NOW)).toBe(true);
-    expect(scheduledRideMayMove({ ...inMinutes(180), status: 'accepted' }, NOW)).toBe(true);
+    expect(scheduledRideMayMove({ ...inMinutes(260), status: 'accepted' }, NOW)).toBe(true);
     expect(scheduledRideMayMove({ ...inMinutes(-5), status: 'canceled' }, NOW)).toBe(false);
   });
 });

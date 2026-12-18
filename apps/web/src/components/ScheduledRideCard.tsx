@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslation } from '@tricigo/i18n/web';
 import { rideService, serverNowMs } from '@tricigo/api';
@@ -22,10 +22,20 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
   const { t, i18n } = useTranslation('common');
   const [canceling, setCanceling] = useState(false);
   const [failed, setFailed] = useState(false);
-  // The server found a driver on it: true even if the read that follows fails.
+  // The server found a driver on it: true even if the read that follows fails. A later read that
+  // shows the ride waiting for its time again (the driver gave it back) clears it.
   const [taken, setTaken] = useState(false);
+  const takenAt = useRef<Ride | null>(null);
+  // The server cannot cancel it for free (no cancel_scheduled_ride yet): the button goes away.
+  const [unavailable, setUnavailable] = useState(false);
   const waiting = isWaitingForItsTime(ride);
   const live = isScheduledRideLive(ride);
+  useEffect(() => {
+    if (taken && waiting && takenAt.current && ride !== takenAt.current) {
+      takenAt.current = null;
+      setTaken(false);
+    }
+  }, [ride, taken, waiting]);
 
   useReadAgain(onRefresh, waiting || live);
   useEffect(() => {
@@ -46,9 +56,13 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
       onRefresh();
     } catch (err) {
       const code = (err as { code?: string } | null)?.code;
-      if (code === 'RIDE_CHANGED') setTaken(true);
+      if (code === 'RIDE_CHANGED') {
+        takenAt.current = ride;
+        setTaken(true);
+      }
       // Closed already (support, or another tab): the detail says how it ended.
       if (code === 'RIDE_CHANGED' || code === 'RIDE_ALREADY_CLOSED') onRefresh();
+      else if (code === 'SCHEDULED_CANCEL_UNAVAILABLE') setUnavailable(true);
       else setFailed(true);
     } finally {
       setCanceling(false);
@@ -92,18 +106,26 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
           defaultValue: '{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.',
         })}
       </p>
-      <button
-        type="button"
-        onClick={cancel}
-        disabled={canceling}
-        style={{
-          width: '100%', padding: '0.7rem', borderRadius: '0.75rem', border: '1px solid var(--error)',
-          background: 'transparent', color: 'var(--error)', fontWeight: 600, fontSize: '0.875rem',
-          cursor: canceling ? 'not-allowed' : 'pointer',
-        }}
-      >
-        {canceling ? t('schedule.canceling', { defaultValue: 'Cancelando...' }) : t('schedule.cancel', { defaultValue: 'Cancelar viaje' })}
-      </button>
+      {unavailable ? (
+        <p role="alert" style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+          {t('schedule.cancel_unavailable', {
+            defaultValue: 'Todavía no puedes cancelar este viaje desde aquí. Escríbenos desde Soporte y lo cancelamos.',
+          })}
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={cancel}
+          disabled={canceling}
+          style={{
+            width: '100%', padding: '0.7rem', borderRadius: '0.75rem', border: '1px solid var(--error)',
+            background: 'transparent', color: 'var(--error)', fontWeight: 600, fontSize: '0.875rem',
+            cursor: canceling ? 'not-allowed' : 'pointer',
+          }}
+        >
+          {canceling ? t('schedule.canceling', { defaultValue: 'Cancelando...' }) : t('schedule.cancel', { defaultValue: 'Cancelar viaje' })}
+        </button>
+      )}
       {failed && (
         <p role="alert" style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: 'var(--error)' }}>
           {t('schedule.cancel_failed', { defaultValue: 'No pudimos cancelar el viaje. Revisa tu conexión e inténtalo de nuevo.' })}

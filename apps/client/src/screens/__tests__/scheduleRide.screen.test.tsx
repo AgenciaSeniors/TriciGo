@@ -10,9 +10,10 @@
 // ============================================================
 
 import { act } from 'react';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
+import { Alert as WebAlert } from 'react-native-web';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { getButton, getByText, press, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
@@ -238,6 +239,69 @@ describe('rider app, the detail of a scheduled ride', () => {
     expect(freeCancel()).toHaveLength(0);
     expect(Toast.show).not.toHaveBeenCalledWith(expect.objectContaining({ text1: 'Viaje cancelado' }));
   }, 30000);
+
+  it('a server without cancel_scheduled_ride: no free cancel that cannot work, no blame on the connection', async () => {
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', () => json({
+      code: 'PGRST202', details: null, hint: null,
+      message: 'Could not find the function public.cancel_scheduled_ride(p_reason, p_ride_id) in the schema cache',
+    }, { status: 404 }));
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Viaje programado'));
+    await (await confirmCancel())();
+    await waitFor(() => expect(screenText()).toContain('Todavía no puedes cancelar este viaje desde aquí.'));
+    expect(screenText()).not.toContain('Revisa tu conexión');
+    expect(Toast.show).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(cancels()).toEqual(['cancel_scheduled_ride']);
+    expect(freeCancel()).toHaveLength(0);
+  }, 30000);
+
+  it('refused because a driver took it, then released: a later read shows the free cancel again', async () => {
+    await renderScreen(RideDetailScreen);
+    await waitFor(() => getByText('Viaje programado'));
+    const yes = await confirmCancel();
+    accept();
+    await yes();
+    await waitFor(() => expect(screenText()).toContain('No cancelamos nada'));
+    // The driver gives it back before its search opens: it waits for its time again.
+    row = { ...ride };
+    await act(async () => { refocusScreens(); });
+    await waitFor(() => expect(freeCancel()).toHaveLength(1));
+    expect(screenText()).not.toContain('No cancelamos nada');
+  }, 30000);
+
+  describe('in the web build (react-native-web: Alert.alert does nothing)', () => {
+    const os = Platform.OS;
+    let confirm: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      (Platform as { OS: string }).OS = 'web';
+      vi.mocked(Alert.alert).mockImplementation(WebAlert.alert);
+      confirm = vi.fn();
+      vi.stubGlobal('confirm', confirm);
+    });
+    afterEach(() => {
+      (Platform as { OS: string }).OS = os;
+      vi.mocked(Alert.alert).mockReset();
+      vi.unstubAllGlobals();
+    });
+
+    it('confirming cancels once', async () => {
+      confirm.mockReturnValue(true);
+      await renderScreen(RideDetailScreen);
+      await waitFor(() => getByText('Viaje programado'));
+      await press(getButton('Cancelar viaje'));
+      await waitFor(() => expect(cancels()).toEqual(['cancel_scheduled_ride']));
+      expect(confirm).toHaveBeenCalledWith('¿Cancelar este viaje programado? Es gratis.');
+    }, 30000);
+
+    it('dismissing cancels nothing', async () => {
+      confirm.mockReturnValue(false);
+      await renderScreen(RideDetailScreen);
+      await waitFor(() => getByText('Viaje programado'));
+      await press(getButton('Cancelar viaje'));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(cancels()).toEqual([]);
+    }, 30000);
+  });
 });
 
 // Last: useFeatureFlag keeps the value it read for 5 minutes.

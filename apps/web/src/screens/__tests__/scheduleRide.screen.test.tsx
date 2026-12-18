@@ -230,4 +230,28 @@ describe('web /rides/[id], a ride waiting for its hour', () => {
       expect(buttons()).toHaveLength(0);
       expect(liveLink()).not.toBeNull();
     });
+
+  it('a server without cancel_scheduled_ride: no free cancel that cannot work, no blame on the connection', async () => {
+    backend.onPath('/rest/v1/rpc/cancel_scheduled_ride', () => json({
+      code: 'PGRST202', details: null, hint: null,
+      message: 'Could not find the function public.cancel_scheduled_ride(p_reason, p_ride_id) in the schema cache',
+    }, { status: 404 }));
+    await open();
+    await press(getButton('Cancelar viaje'));
+    await waitFor(() => expect(screenText()).toContain('Todavía no puedes cancelar este viaje desde aquí.'), WAIT_MS);
+    expect(screenText()).not.toContain('Revisa tu conexión');
+    expect(cancels()).toEqual(['cancel_scheduled_ride']);
+    expect(buttons()).toHaveLength(0);
+  });
+
+  it('refused because a driver took it, then released: a later read shows the free cancel again', async () => {
+    await open();
+    confirm.mockImplementation(() => { accept(); return true; });
+    await press(getButton('Cancelar viaje'));
+    await waitFor(() => expect(screenText()).toContain('No cancelamos nada'), WAIT_MS);
+    ride = { ...ride, status: 'searching', scheduled_notified: false, driver_id: null, accepted_at: null };
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(buttons()).toHaveLength(1), WAIT_MS);
+    expect(screenText()).not.toContain('No cancelamos nada');
+  });
 });

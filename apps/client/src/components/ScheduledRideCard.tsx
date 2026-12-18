@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Card } from '@tricigo/ui/Card';
@@ -23,10 +23,20 @@ import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: () => void }) {
   const { t, i18n } = useTranslation('common');
   const [canceling, setCanceling] = useState(false);
-  // The server found a driver on it: true even if the read that follows fails.
+  // The server found a driver on it: true even if the read that follows fails. A later read that
+  // shows the ride waiting for its time again (the driver gave it back) clears it.
   const [taken, setTaken] = useState(false);
+  const takenAt = useRef<Ride | null>(null);
+  // The server cannot cancel it for free (no cancel_scheduled_ride yet): the button goes away.
+  const [unavailable, setUnavailable] = useState(false);
   const waiting = isWaitingForItsTime(ride);
   const live = isScheduledRideLive(ride);
+  useEffect(() => {
+    if (taken && waiting && takenAt.current && ride !== takenAt.current) {
+      takenAt.current = null;
+      setTaken(false);
+    }
+  }, [ride, taken, waiting]);
 
   // Not on mount: the detail has just read it.
   const mounted = useRef(false);
@@ -51,7 +61,14 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
       onRefresh();
     } catch (err) {
       const code = (err as { code?: string } | null)?.code;
-      if (code === 'RIDE_CHANGED') setTaken(true);
+      if (code === 'RIDE_CHANGED') {
+        takenAt.current = ride;
+        setTaken(true);
+      }
+      if (code === 'SCHEDULED_CANCEL_UNAVAILABLE') {
+        setUnavailable(true);
+        return;
+      }
       // Closed already (support, or another phone): the detail says how it ended.
       if (code === 'RIDE_CHANGED' || code === 'RIDE_ALREADY_CLOSED') {
         onRefresh();
@@ -65,6 +82,19 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
     } finally {
       setCanceling(false);
     }
+  };
+
+  const askToCancel = () => {
+    const question = t('schedule.cancel_ask', { defaultValue: '¿Cancelar este viaje programado? Es gratis.' });
+    // react-native-web's Alert.alert does nothing: the web build asks with the browser.
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && typeof window.confirm === 'function' && window.confirm(question)) void cancel();
+      return;
+    }
+    Alert.alert(t('schedule.cancel', { defaultValue: 'Cancelar viaje' }), question, [
+      { text: t('schedule.cancel_keep', { defaultValue: 'No, dejarlo' }), style: 'cancel' },
+      { text: t('schedule.cancel', { defaultValue: 'Cancelar viaje' }), style: 'destructive', onPress: () => { void cancel(); } },
+    ]);
   };
 
   if (live || (waiting && taken)) {
@@ -93,22 +123,21 @@ export function ScheduledRideCard({ ride, onRefresh }: { ride: Ride; onRefresh: 
           defaultValue: '{{when}}, hora de Cuba. Te avisaremos cuando un conductor acepte.',
         })}
       </Text>
-      <Button
-        title={t('schedule.cancel', { defaultValue: 'Cancelar viaje' })}
-        variant="outline"
-        fullWidth
-        loading={canceling}
-        onPress={() =>
-          Alert.alert(
-            t('schedule.cancel', { defaultValue: 'Cancelar viaje' }),
-            t('schedule.cancel_ask', { defaultValue: '¿Cancelar este viaje programado? Es gratis.' }),
-            [
-              { text: t('schedule.cancel_keep', { defaultValue: 'No, dejarlo' }), style: 'cancel' },
-              { text: t('schedule.cancel', { defaultValue: 'Cancelar viaje' }), style: 'destructive', onPress: () => { void cancel(); } },
-            ],
-          )
-        }
-      />
+      {unavailable ? (
+        <Text variant="bodySmall" color="secondary" accessibilityRole="alert">
+          {t('schedule.cancel_unavailable', {
+            defaultValue: 'Todavía no puedes cancelar este viaje desde aquí. Escríbenos desde Soporte y lo cancelamos.',
+          })}
+        </Text>
+      ) : (
+        <Button
+          title={t('schedule.cancel', { defaultValue: 'Cancelar viaje' })}
+          variant="outline"
+          fullWidth
+          loading={canceling}
+          onPress={askToCancel}
+        />
+      )}
     </Card>
   );
 }
