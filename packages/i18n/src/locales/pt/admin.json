@@ -250,7 +250,8 @@
       "growth": "Crescimento",
       "content": "Conteúdo",
       "system": "Sistema"
-    }
+    },
+    "weather": "Clima e chuva"
   },
   "referrals": {
     "title": "Indicações",
@@ -388,6 +389,7 @@
     "suspension_reason": "Motivo da suspensão",
     "all": "Todos",
     "under_review": "Em revisão",
+    "load_error": "Não foi possível carregar os motoristas.",
     "no_drivers": "Nenhum motorista registrado ainda",
     "driver_detail": "Detalhe do motorista",
     "personal_info": "Informações pessoais",
@@ -582,6 +584,8 @@
     "col_status": "Status",
     "col_fare": "Tarifa",
     "col_distance": "Distância",
+    "distance_warning": "Confira a distância",
+    "distance_reason": "A velocidade média supera 180 km/h.",
     "col_payment": "Pagamento",
     "col_date": "Data",
     "filter_all": "Todos",
@@ -655,7 +659,8 @@
     "filter_by_city_aria": "Filtrar por cidade",
     "all_cities": "Todas as cidades",
     "export_csv": "Exportar CSV",
-    "search_address_placeholder": "Buscar por endereço ou código da viagem…",
+    "search_address_placeholder": "Busque por endereço, código, nome ou telefone",
+    "search_limited": "Por enquanto, você só pode buscar por endereço ou código da viagem.",
     "csv_col_origin": "Origem",
     "csv_col_destination": "Destino",
     "csv_col_status": "Estado",
@@ -774,7 +779,7 @@
     "filter_all": "Todos",
     "filter_customer": "Passageiros",
     "filter_driver": "Motoristas",
-    "filter_admin": "Administradores",
+    "filter_team": "Equipe",
     "no_users": "Nenhum usuário",
     "user_not_found": "Usuário não encontrado",
     "personal_info": "Informações pessoais",
@@ -816,7 +821,7 @@
     "col_type": "Tipo",
     "col_note": "Nota",
     "page_eyebrow": "Pessoas · usuários",
-    "page_description": "Todas as pessoas registradas no TriciGo — passageiros, motoristas e equipe.",
+    "page_description": "Veja passageiros, motoristas e a equipe da TriciGo.",
     "load_error": "Não foi possível carregar os usuários.",
     "export_csv": "Exportar CSV",
     "csv_marketing": "Aceita novidades",
@@ -825,7 +830,7 @@
     "role_driver": "Motorista",
     "role_admin": "Administrador",
     "role_super_admin": "Superadministrador",
-    "search_placeholder": "Buscar por nome, telefone ou email…",
+    "search_placeholder": "Busque por nome, telefone ou email",
     "col_email": "Email",
     "col_active": "Ativo",
     "status_active": "Ativo",
@@ -971,6 +976,7 @@
     "priority_high": "Alta",
     "priority_urgent": "Urgente",
     "load_error": "Não foi possível carregar os tickets.",
+    "messages_loading": "Carregando mensagens…",
     "messages_error": "Não foi possível carregar as mensagens.",
     "toast_sent": "Resposta enviada",
     "send_error": "Não foi possível enviar a resposta.",
@@ -2102,7 +2108,9 @@
     "netopia_fee_usd_help": "Taxa que era somada a cada recarga. Não é mais usado: alterá-lo não tem efeito.",
     "netopia_fee_type": "Tipo de taxa da NETOPIA",
     "netopia_fee_type_help": "Como era calculada a taxa por recarga. Não é mais usado: alterá-lo não tem efeito.",
-    "empty": "Não há configurações para mostrar."
+    "empty": "Não há configurações para mostrar.",
+    "weather_manual_surge_multiplier": "Taxa da chuva manual",
+    "weather_manual_surge_multiplier_help": "Multiplicador que o botão «Está chovendo» de Clima e chuva aplica enquanto está ligado. Padrão 1.7. Entre 1 e 3."
   },
   "exchange_rate": {
     "title": "Taxa de câmbio",
@@ -2583,6 +2591,7 @@
     "action_unfeature": "Remover dos destaques"
   },
   "segments": {
+    "unavailable": "Os segmentos ainda não estão disponíveis. Tente novamente mais tarde.",
     "title": "Segmentos",
     "new_users": "Novos",
     "power_users": "Power Users",
@@ -4116,7 +4125,20 @@
     "enable_title": "Ativar a taxa por mau tempo",
     "disable_title": "Desativar a taxa por mau tempo",
     "enable_confirm": "As novas viagens em todo o país vão custar mais quando houver mau tempo. A taxa começa na próxima verificação do clima, em até 15 minutos.",
-    "disable_confirm": "As novas viagens deixam de ter taxa em todo o país, mesmo com mau tempo. As viagens já pedidas mantêm o preço."
+    "disable_confirm": "As novas viagens deixam de ter taxa em todo o país, mesmo com mau tempo. As viagens já pedidas mantêm o preço.",
+    "subtitle": "O mau tempo (chuva, tempestade, ciclone, frio extremo) é a única coisa que aumenta a tarifa. O tempo é verificado em cinco pontos de Havana a cada 15 minutos e a taxa vale para todo o país. Se chover e a taxa não ligar sozinha, ligue aqui embaixo.",
+    "tuning_note": "A taxa da chuva manual, o limite de frio extremo e sua taxa são ajustados em Configuração da plataforma. As taxas automáticas são fixas: garoa ×1.3, chuva ×1.7, chuva forte ×2, tempestade ×2.2.",
+    "manual_title": "Chuva manual",
+    "manual_status": "Chuva declarada manualmente até {{time}}",
+    "manual_blocked": "A taxa por mau tempo está desativada: enquanto continuar assim, a chuva manual não aumenta a tarifa.",
+    "manual_on": "Ligada até {{time}}: as novas viagens custam ×{{mult}}. Desliga sozinha.",
+    "manual_off": "Se estiver chovendo e a taxa não ligou sozinha, ligue: durante {{hours}} horas as novas viagens custam pelo menos ×{{mult}}, e depois desliga sozinha.",
+    "manual_turn_on": "Está chovendo",
+    "manual_turn_off": "Desligar",
+    "manual_on_title": "Declarar chuva",
+    "manual_off_title": "Desligar a chuva manual",
+    "manual_on_confirm": "As novas viagens em todo o país custam ×{{mult}} até {{time}}, e depois desliga sozinha. Se o clima já marca uma taxa mais alta, fica a mais alta. As viagens já pedidas mantêm o preço.",
+    "manual_off_confirm": "As novas viagens voltam à taxa que o clima marcar. As viagens já pedidas mantêm o preço."
   },
   "pois": {
     "deactivate": "Desativar"

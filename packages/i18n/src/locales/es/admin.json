@@ -11,7 +11,7 @@
   },
   "guest_ride": {
     "title": "Viaje para otra persona",
-    "requester": "Quien pidi? el viaje"
+    "requester": "Quien pidió el viaje"
   },
   "moto_deportiva": {
     "show_card_title": "Poner la tarjeta en la app",
@@ -250,7 +250,8 @@
       "growth": "Crecimiento",
       "content": "Contenido",
       "system": "Sistema"
-    }
+    },
+    "weather": "Clima y lluvia"
   },
   "referrals": {
     "title": "Referidos",
@@ -388,6 +389,7 @@
     "suspension_reason": "Motivo de suspensión",
     "all": "Todos",
     "under_review": "En revisión",
+    "load_error": "No pudimos cargar los conductores.",
     "no_drivers": "No hay conductores registrados aún",
     "driver_detail": "Detalle del conductor",
     "personal_info": "Información personal",
@@ -582,6 +584,8 @@
     "col_status": "Estado",
     "col_fare": "Tarifa",
     "col_distance": "Distancia",
+    "distance_warning": "Revisa la distancia",
+    "distance_reason": "La velocidad media supera los 180 km/h.",
     "col_payment": "Pago",
     "col_date": "Fecha",
     "filter_all": "Todos",
@@ -655,7 +659,8 @@
     "filter_by_city_aria": "Filtrar por ciudad",
     "all_cities": "Todas las ciudades",
     "export_csv": "Exportar CSV",
-    "search_address_placeholder": "Buscar por dirección o código del viaje…",
+    "search_address_placeholder": "Busca por dirección, código, nombre o teléfono",
+    "search_limited": "Por ahora solo puedes buscar por dirección o código del viaje.",
     "csv_col_origin": "Origen",
     "csv_col_destination": "Destino",
     "csv_col_status": "Estado",
@@ -774,7 +779,7 @@
     "filter_all": "Todos",
     "filter_customer": "Pasajeros",
     "filter_driver": "Conductores",
-    "filter_admin": "Administradores",
+    "filter_team": "Equipo",
     "no_users": "No hay usuarios",
     "user_not_found": "Usuario no encontrado",
     "personal_info": "Información personal",
@@ -816,7 +821,7 @@
     "col_type": "Tipo",
     "col_note": "Nota",
     "page_eyebrow": "Gente · pasajeros",
-    "page_description": "Todas las personas registradas en TriciGo — pasajeros, conductores y equipo.",
+    "page_description": "Aquí aparecen los pasajeros, los conductores y el equipo de TriciGo.",
     "load_error": "No pudimos cargar los pasajeros.",
     "export_csv": "Exportar CSV",
     "csv_marketing": "Acepta novedades",
@@ -825,7 +830,7 @@
     "role_driver": "Conductor",
     "role_admin": "Administrador",
     "role_super_admin": "Superadministrador",
-    "search_placeholder": "Buscar por nombre, teléfono o email…",
+    "search_placeholder": "Busca por nombre, teléfono o correo",
     "col_email": "Email",
     "col_active": "Activo",
     "status_active": "Activo",
@@ -971,6 +976,7 @@
     "priority_high": "Alta",
     "priority_urgent": "Urgente",
     "load_error": "No pudimos cargar los tickets.",
+    "messages_loading": "Cargando mensajes…",
     "messages_error": "No pudimos cargar los mensajes.",
     "toast_sent": "Respuesta enviada",
     "send_error": "No pudimos enviar la respuesta.",
@@ -2102,7 +2108,9 @@
     "netopia_fee_usd_help": "Cargo que se sumaba a cada recarga. Ya no se usa: cambiarlo no tiene efecto.",
     "netopia_fee_type": "Tipo de cargo de NETOPIA",
     "netopia_fee_type_help": "Cómo se calculaba el cargo por recarga. Ya no se usa: cambiarlo no tiene efecto.",
-    "empty": "No hay ajustes para mostrar."
+    "empty": "No hay ajustes para mostrar.",
+    "weather_manual_surge_multiplier": "Recargo de la lluvia a mano",
+    "weather_manual_surge_multiplier_help": "Multiplicador que aplica el botón «Está lloviendo» de Clima y lluvia mientras está prendido. Por defecto 1.7. Entre 1 y 3."
   },
   "exchange_rate": {
     "title": "Tasa de cambio",
@@ -2583,6 +2591,7 @@
     "action_unfeature": "Quitar de destacadas"
   },
   "segments": {
+    "unavailable": "Los segmentos todavía no están disponibles. Intenta de nuevo más tarde.",
     "title": "Segmentos",
     "new_users": "Nuevos",
     "power_users": "Power Users",
@@ -4116,7 +4125,20 @@
     "enable_title": "Activar el recargo por mal tiempo",
     "disable_title": "Desactivar el recargo por mal tiempo",
     "enable_confirm": "Los viajes nuevos de todo el país van a costar más cuando haya mal tiempo. El recargo empieza con el próximo chequeo del clima, en 15 minutos como máximo.",
-    "disable_confirm": "Los viajes nuevos dejan de tener recargo en todo el país, aunque haya mal tiempo. Los viajes ya pedidos conservan su precio."
+    "disable_confirm": "Los viajes nuevos dejan de tener recargo en todo el país, aunque haya mal tiempo. Los viajes ya pedidos conservan su precio.",
+    "subtitle": "El mal tiempo (lluvia, tormenta, ciclón, frío extremo) es lo único que sube la tarifa. Se mira el tiempo en cinco puntos de La Habana cada 15 minutos y el recargo se aplica en todo el país. Si llueve y no se prendió solo, préndelo aquí abajo.",
+    "tuning_note": "El recargo de la lluvia a mano, el umbral de frío extremo y su recargo se ajustan en Configuración de plataforma. Los recargos automáticos son fijos: llovizna ×1.3, lluvia ×1.7, lluvia fuerte ×2, tormenta ×2.2.",
+    "manual_title": "Lluvia a mano",
+    "manual_status": "Lluvia declarada a mano hasta las {{time}}",
+    "manual_blocked": "El recargo por mal tiempo está desactivado: mientras siga así, la lluvia a mano no sube la tarifa.",
+    "manual_on": "Prendida hasta las {{time}}: los viajes nuevos cuestan ×{{mult}}. Se apaga sola.",
+    "manual_off": "Si está lloviendo y el recargo no se prendió solo, préndelo: durante {{hours}} horas los viajes nuevos cuestan al menos ×{{mult}}, y después se apaga solo.",
+    "manual_turn_on": "Está lloviendo",
+    "manual_turn_off": "Apagar",
+    "manual_on_title": "Declarar lluvia",
+    "manual_off_title": "Apagar la lluvia a mano",
+    "manual_on_confirm": "Los viajes nuevos de todo el país cuestan ×{{mult}} hasta las {{time}}, y después se apaga solo. Si el clima ya marca un recargo más alto, queda el más alto. Los viajes ya pedidos conservan su precio.",
+    "manual_off_confirm": "Los viajes nuevos vuelven al recargo que marque el clima. Los viajes ya pedidos conservan su precio."
   },
   "pois": {
     "deactivate": "Desactivar"

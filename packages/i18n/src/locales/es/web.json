@@ -136,7 +136,7 @@
     "body": "Usamos cookies esenciales para que el sitio funcione. Si aceptas, también usamos PostHog para medir cómo se usa la web y mejorarla. Puedes cambiar tu elección cuando quieras.",
     "accept": "Aceptar",
     "essential_only": "Solo esenciales",
-    "more": "Más información",
+    "more": "Política de cookies",
     "current_all": "Aceptaste las cookies de analítica.",
     "current_essential": "Elegiste solo las cookies esenciales.",
     "current_none": "Todavía no elegiste: solo usamos las esenciales.",
@@ -380,6 +380,7 @@
     "partner_discount_badge": "-{{pct}}% en tu viaje"
   },
   "book": {
+    "address_too_long": "Esta dirección tiene más de {{max}} caracteres. Elige el lugar de nuevo en la búsqueda o en el mapa.",
     "pickup_eta": "Llega en ~{{min}} min",
     "trip_duration": "Viaje de ~{{min}} min",
     "route_distance": "{{distance}} km de recorrido",
@@ -617,6 +618,9 @@
     "contact_title": "Contacto",
     "contact_text": "Si tienes preguntas sobre esta Política de Privacidad o deseas ejercer tus derechos, contáctanos:",
     "contact_email": "soporte@tricigo.com"
+  },
+  "legal_page": {
+    "toc": "En esta página"
   },
   "terms": {
     "title": "Términos y Condiciones de Servicio",

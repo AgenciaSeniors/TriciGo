@@ -17,6 +17,7 @@ import {
   stopBgLocationTracking,
 } from '@/services/locationBackgroundTask';
 import { acquirePosition } from '@/services/currentPosition';
+import { settingsDialogRefused, takeSettingsDialogTurn } from '@/services/locationSettingsDialog';
 import NetInfo from '@react-native-community/netinfo';
 import { useAuthStore } from '@/stores/auth.store';
 import { useLocationStore } from '@/stores/location.store';
@@ -786,200 +787,219 @@ export function useDriverLocationTracking(
         // The seed position for a driver who does not move is sent by
         // sendCurrentPosition (called above, right after the permission).
 
-        subscriptionRef.current = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.BestForNavigation,
-            // 3m / 1s during active trip — perceptually instant.
-            distanceInterval: isActiveTrip ? 3 : 30,
-            timeInterval: isActiveTrip ? 1000 : 10000,
-          },
-          (loc) => {
-            if (cancelled) return;
-            // Ignore stale locations older than 90s (30s was too aggressive for slow traffic)
-            const locationAge = Date.now() - loc.timestamp;
-            if (locationAge > 90000) return;
+        if (cancelled) return;
+        const watchOptions = {
+          accuracy: Location.Accuracy.BestForNavigation,
+          // 3m / 1s during active trip — perceptually instant.
+          distanceInterval: isActiveTrip ? 3 : 30,
+          timeInterval: isActiveTrip ? 1000 : 10000,
+        };
+        function onLocation(loc: Location.LocationObject) {
+          if (cancelled) return;
+          // Ignore stale locations older than 90s (30s was too aggressive for slow traffic)
+          const locationAge = Date.now() - loc.timestamp;
+          if (locationAge > 90000) return;
 
-            // BUG-267 v3: heading source hierarchy with EMA smoothing +
-            // mock-provider awareness.
-            //
-            // History:
-            //  - v1 used coords.heading directly → 0° during pickup waits.
-            //  - v2 added bearing-from-deltas fallback with 5m threshold →
-            //    fixed real-GPS driving but broke for Lockito Journey paused
-            //    on a coord (moveDist=0 → fallback skipped → 0° again).
-            //  - v3 (this version): drop threshold to 2m (1m if mocked),
-            //    detect loc.mocked on Android, preserve the previously
-            //    smoothed heading when mocked-and-stationary, and EMA-smooth
-            //    the final value to dampen short-distance bearing noise.
-            const rawHeading = loc.coords.heading;
-            // expo-location surfaces loc.mocked on Android when GPS came from
-            // a mock provider (Lockito, joystick apps). iOS has no equivalent
-            // and the property is undefined — defaults to "not mocked".
-            const isMocked =
-              (loc as unknown as { mocked?: boolean }).mocked === true;
-            const previousHeading =
-              smoothedHeadingRef.current ?? useLocationStore.getState().heading;
-            const isValidRaw =
-              typeof rawHeading === 'number' &&
-              Number.isFinite(rawHeading) &&
-              rawHeading > 0 && // exclude 0 (Lockito) and negatives (Android)
-              rawHeading <= 360;
+          // BUG-267 v3: heading source hierarchy with EMA smoothing +
+          // mock-provider awareness.
+          //
+          // History:
+          //  - v1 used coords.heading directly → 0° during pickup waits.
+          //  - v2 added bearing-from-deltas fallback with 5m threshold →
+          //    fixed real-GPS driving but broke for Lockito Journey paused
+          //    on a coord (moveDist=0 → fallback skipped → 0° again).
+          //  - v3 (this version): drop threshold to 2m (1m if mocked),
+          //    detect loc.mocked on Android, preserve the previously
+          //    smoothed heading when mocked-and-stationary, and EMA-smooth
+          //    the final value to dampen short-distance bearing noise.
+          const rawHeading = loc.coords.heading;
+          // expo-location surfaces loc.mocked on Android when GPS came from
+          // a mock provider (Lockito, joystick apps). iOS has no equivalent
+          // and the property is undefined — defaults to "not mocked".
+          const isMocked =
+            (loc as unknown as { mocked?: boolean }).mocked === true;
+          const previousHeading =
+            smoothedHeadingRef.current ?? useLocationStore.getState().heading;
+          const isValidRaw =
+            typeof rawHeading === 'number' &&
+            Number.isFinite(rawHeading) &&
+            rawHeading > 0 && // exclude 0 (Lockito) and negatives (Android)
+            rawHeading <= 360;
 
-            const last = lastCoordRef.current;
-            const moveDist = last
-              ? distanceMeters(
-                  last.lat,
-                  last.lng,
-                  loc.coords.latitude,
-                  loc.coords.longitude,
-                )
-              : 0;
-            const moveThreshold = isMocked ? 1 : 2; // metres
-
-            let nextHeading: number | null;
-            if (isValidRaw) {
-              nextHeading = rawHeading;
-            } else if (last && moveDist >= moveThreshold) {
-              nextHeading = bearingBetween(
+          const last = lastCoordRef.current;
+          const moveDist = last
+            ? distanceMeters(
                 last.lat,
                 last.lng,
                 loc.coords.latitude,
                 loc.coords.longitude,
-              );
-            } else {
-              // Preserve the previously smoothed bearing. Critical for
-              // mock providers like Lockito Journey that pause on the
-              // same coord (moveDist=0) — without this we'd snap to 0/north
-              // every pause and the marker would visibly "jump" upright.
-              nextHeading = previousHeading;
-            }
+              )
+            : 0;
+          const moveThreshold = isMocked ? 1 : 2; // metres
 
-            const heading =
-              nextHeading != null
-                ? smoothHeading(nextHeading, smoothedHeadingRef.current)
-                : null;
-            if (heading != null) {
-              smoothedHeadingRef.current = heading;
-            }
-            lastCoordRef.current = {
-              lat: loc.coords.latitude,
-              lng: loc.coords.longitude,
-            };
+          let nextHeading: number | null;
+          if (isValidRaw) {
+            nextHeading = rawHeading;
+          } else if (last && moveDist >= moveThreshold) {
+            nextHeading = bearingBetween(
+              last.lat,
+              last.lng,
+              loc.coords.latitude,
+              loc.coords.longitude,
+            );
+          } else {
+            // Preserve the previously smoothed bearing. Critical for
+            // mock providers like Lockito Journey that pause on the
+            // same coord (moveDist=0) — without this we'd snap to 0/north
+            // every pause and the marker would visibly "jump" upright.
+            nextHeading = previousHeading;
+          }
 
-            const pos: LocationState = {
-              latitude: loc.coords.latitude,
-              longitude: loc.coords.longitude,
-              heading,
-            };
-            setLocation(pos);
-            // TG-77: the latest arrival of this shift, so a late first position
-            // does not replace it (see sendCurrentPosition).
-            const sampleSeq = nextPositionArrival();
-            watcherFixRef.current = {
+          const heading =
+            nextHeading != null
+              ? smoothHeading(nextHeading, smoothedHeadingRef.current)
+              : null;
+          if (heading != null) {
+            smoothedHeadingRef.current = heading;
+          }
+          lastCoordRef.current = {
+            lat: loc.coords.latitude,
+            lng: loc.coords.longitude,
+          };
+
+          const pos: LocationState = {
+            latitude: loc.coords.latitude,
+            longitude: loc.coords.longitude,
+            heading,
+          };
+          setLocation(pos);
+          // TG-77: the latest arrival of this shift, so a late first position
+          // does not replace it (see sendCurrentPosition).
+          const sampleSeq = nextPositionArrival();
+          watcherFixRef.current = {
+            pos,
+            speed: loc.coords.speed ?? null,
+            seq: sampleSeq,
+            receivedAt: Date.now(),
+          };
+
+          // Share location globally for in-app navigation
+          useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading);
+
+          const online = getOnlineStatus();
+
+          if (online) {
+            // BUG-273 — Throttle GPS uploads to AT MOST 1 per second.
+            //
+            // Root cause confirmed in Foz network test: every GPS callback
+            // (which fires every ~0.2 s at highway speed because of
+            // distanceInterval:3m) was firing 2 POSTs in parallel — 10
+            // POSTs/sec. React Native's fetch concurrency saturates and
+            // most calls die with "Network request failed". Throttling
+            // to 1/sec drops the load 10x and matches the rider's poll
+            // cadence (no need to send more often than the rider can read).
+            const nowMs = Date.now();
+            const sinceLastUpload = nowMs - (lastUploadRef.current ?? 0);
+            if (sinceLastUpload < 1000) {
+              return; // skip this callback — we already uploaded recently
+            }
+            lastUploadRef.current = nowMs;
+
+            // BUG-275: ONE atomic RPC instead of TWO separate POSTs.
+            // Halves the per-second request rate seen by Cloudflare/
+            // Supabase, eliminates the "every other sample fails" pattern.
+            //
+            // TG-77: through the app's writer, one write at a time. If a write
+            // is still on its way, this sample waits, and a later arrival
+            // replaces it (it is then not written at all).
+            void writePosition({
+              driverId: driverId!,
               pos,
               speed: loc.coords.speed ?? null,
               seq: sampleSeq,
-              receivedAt: Date.now(),
-            };
-
-            // Share location globally for in-app navigation
-            useLocationStore.getState().setLocation(pos.latitude, pos.longitude, pos.heading);
-
-            const online = getOnlineStatus();
-
-            if (online) {
-              // BUG-273 — Throttle GPS uploads to AT MOST 1 per second.
-              //
-              // Root cause confirmed in Foz network test: every GPS callback
-              // (which fires every ~0.2 s at highway speed because of
-              // distanceInterval:3m) was firing 2 POSTs in parallel — 10
-              // POSTs/sec. React Native's fetch concurrency saturates and
-              // most calls die with "Network request failed". Throttling
-              // to 1/sec drops the load 10x and matches the rider's poll
-              // cadence (no need to send more often than the rider can read).
-              const nowMs = Date.now();
-              const sinceLastUpload = nowMs - (lastUploadRef.current ?? 0);
-              if (sinceLastUpload < 1000) {
-                return; // skip this callback — we already uploaded recently
-              }
-              lastUploadRef.current = nowMs;
-
-              // BUG-275: ONE atomic RPC instead of TWO separate POSTs.
-              // Halves the per-second request rate seen by Cloudflare/
-              // Supabase, eliminates the "every other sample fails" pattern.
-              //
-              // TG-77: through the app's writer, one write at a time. If a write
-              // is still on its way, this sample waits, and a later arrival
-              // replaces it (it is then not written at all).
-              void writePosition({
-                driverId: driverId!,
-                pos,
-                speed: loc.coords.speed ?? null,
-                seq: sampleSeq,
-                rideId: activeRideId,
-                onSent: () => {
-                  mapLogger.gps({
-                    event: 'upload_ok',
-                    lat: pos.latitude,
-                    lng: pos.longitude,
-                    heading: pos.heading ?? null,
-                    speed: loc.coords.speed ?? null,
-                    has_ride: !!activeRideId,
-                    app: 'driver',
-                  });
-                },
-                onFailed: (err) => {
-                  mapLogger.gps({
-                    event: 'upload_fail',
-                    lat: pos.latitude,
-                    lng: pos.longitude,
-                    heading: pos.heading ?? null,
-                    has_ride: !!activeRideId,
-                    app: 'driver',
-                    error: String((err as { message?: string })?.message ?? err),
-                  });
-                  if (activeRideId) {
-                    // Buffer the sample for later flush via 5-second
-                    // periodic retry (BUG-273 v2). The bulk endpoint will
-                    // re-insert into ride_location_events when network recovers.
-                    bufferLocation({
-                      latitude: pos.latitude,
-                      longitude: pos.longitude,
-                      heading: pos.heading,
-                      speed: loc.coords.speed ?? null,
-                      accuracy: loc.coords.accuracy ?? null,
-                      timestamp: Date.now(),
-                      rideId: activeRideId,
-                      driverId: driverId!,
-                      clientEventId: newClientEventId(),
-                    });
-                  }
-                },
-              });
-
-              // F604: Send heartbeat every 60s (throttled by lastHeartbeat ref)
-              if (!lastHeartbeatRef.current || nowMs - lastHeartbeatRef.current > 60_000) {
-                lastHeartbeatRef.current = nowMs;
-                driverService.sendHeartbeat(driverId!).catch((err) => {
-                  console.warn('[GPS upload] sendHeartbeat failed', String((err as { message?: string })?.message ?? err));
+              rideId: activeRideId,
+              onSent: () => {
+                mapLogger.gps({
+                  event: 'upload_ok',
+                  lat: pos.latitude,
+                  lng: pos.longitude,
+                  heading: pos.heading ?? null,
+                  speed: loc.coords.speed ?? null,
+                  has_ride: !!activeRideId,
+                  app: 'driver',
                 });
-              }
-            } else {
-              // Offline — buffer the location for later flush
-              bufferLocation({
-                latitude: pos.latitude,
-                longitude: pos.longitude,
-                heading: pos.heading,
-                speed: loc.coords.speed ?? null,
-                accuracy: loc.coords.accuracy ?? null,
-                timestamp: Date.now(),
-                rideId: activeRideId,
-                driverId: driverId!,
-                clientEventId: newClientEventId(),
+              },
+              onFailed: (err) => {
+                mapLogger.gps({
+                  event: 'upload_fail',
+                  lat: pos.latitude,
+                  lng: pos.longitude,
+                  heading: pos.heading ?? null,
+                  has_ride: !!activeRideId,
+                  app: 'driver',
+                  error: String((err as { message?: string })?.message ?? err),
+                });
+                if (activeRideId) {
+                  // Buffer the sample for later flush via 5-second
+                  // periodic retry (BUG-273 v2). The bulk endpoint will
+                  // re-insert into ride_location_events when network recovers.
+                  bufferLocation({
+                    latitude: pos.latitude,
+                    longitude: pos.longitude,
+                    heading: pos.heading,
+                    speed: loc.coords.speed ?? null,
+                    accuracy: loc.coords.accuracy ?? null,
+                    timestamp: Date.now(),
+                    rideId: activeRideId,
+                    driverId: driverId!,
+                    clientEventId: newClientEventId(),
+                  });
+                }
+              },
+            });
+
+            // F604: Send heartbeat every 60s (throttled by lastHeartbeat ref)
+            if (!lastHeartbeatRef.current || nowMs - lastHeartbeatRef.current > 60_000) {
+              lastHeartbeatRef.current = nowMs;
+              driverService.sendHeartbeat(driverId!).catch((err) => {
+                console.warn('[GPS upload] sendHeartbeat failed', String((err as { message?: string })?.message ?? err));
               });
             }
-          },
-        );
+          } else {
+            // Offline — buffer the location for later flush
+            bufferLocation({
+              latitude: pos.latitude,
+              longitude: pos.longitude,
+              heading: pos.heading,
+              speed: loc.coords.speed ?? null,
+              accuracy: loc.coords.accuracy ?? null,
+              timestamp: Date.now(),
+              rideId: activeRideId,
+              driverId: driverId!,
+              clientEventId: newClientEventId(),
+            });
+          }
+        }
+
+        let subscription: Location.LocationSubscription;
+        try {
+          subscription = await Location.watchPositionAsync({
+            ...watchOptions,
+            mayShowUserSettingsDialog: takeSettingsDialogTurn(),
+          }, onLocation);
+        } catch (err) {
+          if (cancelled) return;
+          if (!settingsDialogRefused(err)) throw err;
+          subscription = await Location.watchPositionAsync({
+            ...watchOptions,
+            mayShowUserSettingsDialog: false,
+          }, onLocation);
+        }
+        if (cancelled) {
+          subscription.remove();
+          return;
+        }
+        subscriptionRef.current = subscription;
       } catch {
         if (!cancelled) setError('location_error');
       }
