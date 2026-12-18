@@ -35,6 +35,11 @@ it('keeps every airport destination and lets the route grid shrink to the readin
   expect(Array.from(grid.querySelectorAll('a'), link => link.getAttribute('href'))).toEqual(
     AIRPORT_ROUTES.map(({ slug }) => `${AIRPORT.hubPath}/${slug}`),
   );
+  for (const { slug, destino, distancia } of AIRPORT_ROUTES) {
+    const link = grid.querySelector(`a[href="${AIRPORT.hubPath}/${slug}"]`)!;
+    expect(link.firstChild?.textContent?.trim()).toBe(destino);
+    expect(link.querySelector('span')?.textContent).toBe(distancia);
+  }
   expect(grid.getAttribute('style')).toContain('minmax(min(100%, 13.75rem), 1fr)');
   checkReflow(page, '2.25rem', 1);
 });

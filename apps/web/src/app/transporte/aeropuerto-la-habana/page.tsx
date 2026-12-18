@@ -88,7 +88,7 @@ export default async function AirportHubPage() {
               fontSize: '0.95rem',
             }}
           >
-            Al {r.destino}
+            {r.destino}
             <span style={{ display: 'block', fontSize: '0.78rem', fontWeight: 400, color: 'var(--text-tertiary)', marginTop: '0.2rem' }}>
               {r.distancia}
             </span>
