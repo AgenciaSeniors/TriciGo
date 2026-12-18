@@ -67,3 +67,7 @@ TG-215   reads after refocus               expected 2, received 1
 ```
 
 For a retest, distinguish error, empty and populated results. Verify that returning to the same detail picks up a newly arranged return without requiring a full reopen. Check Android and iOS separately. Real driver responses, permissions and device navigation remain unverified.
+
+## Validation
+
+The focused run (`riderLostItemStatus.screen lostItemReport.screen riderReportForms.screen`) passed 17 tests across three files. The full client run (`pnpm --filter @tricigo/client exec vitest run --maxWorkers=2`) passed 1,998 tests across 204 files. Type checks and i18n passed. Client lint reported 63 warnings in other files and no errors.
