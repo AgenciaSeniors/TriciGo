@@ -5,6 +5,7 @@
 
 import { classifyWalletTxn, type WalletTxnView } from './ledger';
 import { cubaTimeZone } from './date';
+import { TRICICOIN_NAME } from './currency';
 import { csvCell } from './csvCell';
 import { rideCharge, riderExpectedFareTrc } from './farePresentation';
 
@@ -39,7 +40,7 @@ const HEADERS_ES = [
   'Recogida',
   'Destino',
   'Tarifa CUP',
-  'Tarifa TRC',
+  `Tarifa ${TRICICOIN_NAME}`,
   'Distancia (km)',
   'Duración (min)',
 ];
@@ -53,7 +54,7 @@ const HEADERS_EN = [
   'Pickup',
   'Dropoff',
   'Fare CUP',
-  'Fare TRC',
+  `Fare ${TRICICOIN_NAME}`,
   'Distance (km)',
   'Duration (min)',
 ];
@@ -77,8 +78,8 @@ const STATUS_LABELS: Record<string, Record<string, string>> = {
 };
 
 const PAYMENT_LABELS: Record<string, Record<string, string>> = {
-  es: { cash: 'Efectivo', tricicoin: 'TriciCoin', mixed: 'Mixto', stripe: 'Tarjeta', tropipay: 'Tarjeta (legacy)', corporate: 'Corporativo' },
-  en: { cash: 'Cash', tricicoin: 'TriciCoin', mixed: 'Mixed', stripe: 'Card', tropipay: 'Card (legacy)', corporate: 'Corporate' },
+  es: { cash: 'Efectivo', tricicoin: TRICICOIN_NAME, mixed: 'Mixto', stripe: 'Tarjeta', tropipay: 'Tarjeta (legacy)', corporate: 'Corporativo' },
+  en: { cash: 'Cash', tricicoin: TRICICOIN_NAME, mixed: 'Mixed', stripe: 'Card', tropipay: 'Card (legacy)', corporate: 'Corporate' },
 };
 
 const SERVICE_LABELS: Record<string, Record<string, string>> = {
@@ -153,7 +154,7 @@ export function generateHistoryCSV(
 
     const row = [
       ride.id.slice(0, 8),
-      date,
+      escapeCsv(date),
       STATUS_LABELS[locale]?.[ride.status] ?? ride.status,
       SERVICE_LABELS[locale]?.[ride.service_type] ?? ride.service_type,
       PAYMENT_LABELS[locale]?.[ride.payment_method] ?? ride.payment_method,
@@ -189,8 +190,8 @@ interface ExportableLedgerTransaction {
   }>;
 }
 
-const WALLET_HEADERS_ES = ['Fecha', 'Tipo', 'Descripción', 'Monto (TRC)', 'Balance (TRC)'];
-const WALLET_HEADERS_EN = ['Date', 'Type', 'Description', 'Amount (TRC)', 'Balance (TRC)'];
+const WALLET_HEADERS_ES = ['Fecha', 'Tipo', 'Descripción', `Monto (${TRICICOIN_NAME})`, `Balance (${TRICICOIN_NAME})`];
+const WALLET_HEADERS_EN = ['Date', 'Type', 'Description', `Amount (${TRICICOIN_NAME})`, `Balance (${TRICICOIN_NAME})`];
 
 // Direction-aware label from the shared classifier kind (same criterion as the
 // in-app surfaces; plain strings because the CSV has no i18n `t()`).
