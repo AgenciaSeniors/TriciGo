@@ -8,14 +8,14 @@ import { renderScreen } from '@tricigo/screen-test/dom';
 import { PageTitle } from '@/components/panel/PageTitle';
 
 const APP = join(__dirname, '..', '..', 'app');
-const PAGES = ['rides/[id]/page.tsx', 'users/[id]/page.tsx'];
+const PAGES = ['rides/[id]/page.tsx', 'users/[id]/page.tsx', 'businesses/[id]/page.tsx'];
 
 describe('record pages', () => {
   it.each(PAGES)('%s uses the panel page title and cards', (page) => {
     const src = readFileSync(join(APP, page), 'utf8');
     expect(src).toContain('<PageTitle');
     expect(src).not.toMatch(/<h1 className="text-(2xl|3xl) font-bold/);
-    expect(src).not.toContain('bg-surface-elevated rounded-xl shadow-sm border border-line');
+    expect(src).not.toMatch(/className="bg-surface-elevated (rounded-xl shadow-sm border border-line|border-line rounded-xl)/);
     expect(src).not.toMatch(/(bg|text|border)-(neutral|gray)-\d/);
   });
 });
