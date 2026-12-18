@@ -1254,6 +1254,8 @@
   "corporate_budget": "Budget",
   "corporate_remaining": "TriciCoin remaining",
   "corporate_balance": "Corporate balance",
+  "corporate_balance_load_error": "We couldn't load the balance",
+  "corporate_balance_retry": "Retry",
   "corporate_recharge_btn": "Top up",
   "corporate_recharge_amount_usd": "Amount in USD ($100–$10,000)",
   "corporate_generating": "Generating...",
