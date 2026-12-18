@@ -252,6 +252,80 @@ describe('F65 /profile/saved-locations', () => {
   });
 });
 
+describe('F65 /profile/saved-locations: writes in a row (TG-135 B1 v1)', () => {
+  const GYM = { label: 'Gym', address: 'Calle L #200, Vedado', latitude: 23.141, longitude: -82.381, kind: 'other' };
+  const OFFICE = { label: 'Office', address: 'Calle 23 #500, Vedado', latitude: 23.142, longitude: -82.382, kind: 'other' };
+  let stored: unknown[];
+  let releaseFirst: () => void;
+
+  beforeEach(() => {
+    stored = [GYM, OFFICE];
+    let held = false;
+    const gate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    backend.onPath('/rest/v1/customer_profiles', async (req) => {
+      if (req.method === 'PATCH') {
+        // The first PATCH answers only when the test lets it.
+        if (!held) { held = true; await gate; }
+        stored = (req.body as { saved_locations: unknown[] }).saved_locations;
+      }
+      return restRowsResponse(req, [{ id: 'cp1', user_id: USER, saved_locations: stored }]);
+    });
+  });
+
+  const names = () => (stored as { label: string }[]).map((l) => l.label);
+
+  it('two deletions while the first is still saving leave the list empty', async () => {
+    await renderScreen(SavedLocationsPage);
+    await waitFor(() => expect(screenText()).toContain('Office'));
+    await press(getButton(tr('web.delete_location_named', { name: 'Gym' })));
+    await answer(true);
+    await waitFor(() => expect(sent('PATCH', '/rest/v1/customer_profiles')).toHaveLength(1));
+    // The second delete is asked while the first PATCH is still in flight.
+    await press(getButton(tr('web.delete_location_named', { name: 'Office' })));
+    await waitFor(askDialog);
+    releaseFirst();
+    await waitFor(() => expect(screenText()).not.toContain('Gym'));
+    await answer(true);
+    await waitFor(() => expect(sent('PATCH', '/rest/v1/customer_profiles')).toHaveLength(2));
+    await waitFor(() => expect(screenText()).not.toContain('Office'));
+    expect(sent('PATCH', '/rest/v1/customer_profiles').map((r) => (r.body as { saved_locations: { label: string }[] }).saved_locations.map((l) => l.label)))
+      .toEqual([['Office'], []]);
+    expect(names()).toEqual([]);
+  });
+
+  it('a save of Office while Gym is being deleted keeps Gym deleted', async () => {
+    await renderScreen(SavedLocationsPage);
+    await waitFor(() => expect(screenText()).toContain('Office'));
+    await press(getButton(tr('web.edit_location_named', { name: 'Office' })));
+    await press(getButton(tr('web.delete_location_named', { name: 'Gym' })));
+    await answer(true);
+    await waitFor(() => expect(sent('PATCH', '/rest/v1/customer_profiles')).toHaveLength(1));
+    await typeInto(field('saved-location-name'), 'Oficina');
+    await press(getButton(tr('save')));
+    releaseFirst();
+    await waitFor(() => expect(sent('PATCH', '/rest/v1/customer_profiles')).toHaveLength(2));
+    await waitFor(() => expect(document.querySelector('[role="status"]')?.textContent).toBe(tr('web.location_saved')));
+    expect(names()).toEqual(['Oficina']);
+    expect(screenText()).not.toContain('Gym');
+  });
+
+  it('a save of Gym while Gym is being deleted does not bring it back', async () => {
+    await renderScreen(SavedLocationsPage);
+    await waitFor(() => expect(screenText()).toContain('Office'));
+    await press(getButton(tr('web.edit_location_named', { name: 'Gym' })));
+    await press(getButton(tr('web.delete_location_named', { name: 'Gym' })));
+    await answer(true);
+    await waitFor(() => expect(sent('PATCH', '/rest/v1/customer_profiles')).toHaveLength(1));
+    await typeInto(field('saved-location-name'), 'Gimnasio');
+    await press(getButton(tr('save')));
+    releaseFirst();
+    await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toBe(tr('web.location_edit_gone')));
+    expect(sent('PATCH', '/rest/v1/customer_profiles')).toHaveLength(1);
+    expect(names()).toEqual(['Office']);
+    expect(screenText()).not.toContain('Gimnasio');
+  });
+});
+
 describe('/profile/devices', () => {
   it('asks in its own dialog, and a failed removal shows on the page', async () => {
     backend.onPath('/rest/v1/user_known_devices', (req) =>

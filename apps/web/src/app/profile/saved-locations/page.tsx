@@ -51,6 +51,12 @@ export default function SavedLocationsPage() {
   const [profileId, setProfileId] = useState<string | null>(null);
   const [locations, setLocations] = useState<SavedLocation[]>([]);
   const [loading, setLoading] = useState(true);
+  // TG-135 B1: the list as last saved, and the writes in a row. A delete or a
+  // save waits for the one before it and is computed on the list it left, the
+  // place found by identity (never an index or a list read before an await).
+  // Before, the second of two quick deletes wrote back the place the first removed.
+  const locationsRef = useRef<SavedLocation[]>([]);
+  const writesRef = useRef<Promise<unknown>>(Promise.resolve());
 
   // Form state
   const [showForm, setShowForm] = useState(false);
@@ -60,9 +66,12 @@ export default function SavedLocationsPage() {
   const [formDetails, setFormDetails] = useState('');
   const [formLat, setFormLat] = useState(0);
   const [formLng, setFormLng] = useState(0);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  // The saved place being edited (its object in the list), null for a new one.
+  const [editing, setEditing] = useState<SavedLocation | null>(null);
   const [selectMode, setSelectMode] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [selected, setSelected] = useState<SavedLocation | null>(null);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
   // TG-126 review round 1 (B11): the place picked in the form, and the street
   // line of its point. `formAddress` is what gets saved: the public name and
   // its street, never the nickname. A new pick, an edit, the map or a cancel
@@ -130,7 +139,8 @@ export default function SavedLocationsPage() {
     try {
       const profile = await customerService.ensureProfile(userId);
       setProfileId(profile.id);
-      setLocations(profile.saved_locations ?? []);
+      locationsRef.current = profile.saved_locations ?? [];
+      setLocations(locationsRef.current);
     } catch (err) {
       console.error('Error loading saved locations:', err);
     } finally {
@@ -141,6 +151,28 @@ export default function SavedLocationsPage() {
   useEffect(() => {
     if (userId) loadLocations();
   }, [userId, loadLocations]);
+
+  /**
+   * Writes the list one change at a time. `change` gets the list as the
+   * previous write left it and returns the new one, or null to write nothing.
+   * Resolves with the list it saved (null: nothing written); throws if the
+   * PATCH failed, and the list stays as it was.
+   */
+  function writeLocations(
+    pid: string,
+    change: (current: SavedLocation[]) => SavedLocation[] | null,
+  ): Promise<SavedLocation[] | null> {
+    const run = writesRef.current.catch(() => undefined).then(async () => {
+      const next = change(locationsRef.current);
+      if (!next) return null;
+      await customerService.updateProfile(pid, { saved_locations: next });
+      locationsRef.current = next;
+      setLocations(next);
+      return next;
+    });
+    writesRef.current = run;
+    return run;
+  }
 
   async function handleSave() {
     if (!profileId || !formLabel.trim() || !formAddress.trim()) return;
@@ -160,19 +192,24 @@ export default function SavedLocationsPage() {
       details: details || null,
     };
 
-    let updated: SavedLocation[];
-    if (editingIndex !== null) {
-      updated = locations.map((loc, i) => (i === editingIndex ? newLoc : loc));
-    } else {
-      updated = [...locations, newLoc];
-    }
-
+    const target = editing;
+    let gone = false;
     try {
-      await customerService.updateProfile(profileId, { saved_locations: updated });
-      setLocations(updated);
+      await writeLocations(profileId, (current) => {
+        if (!target) return [...current, newLoc];
+        // The place was deleted while the form was open: it does not come back.
+        if (!current.includes(target)) { gone = true; return null; }
+        return current.map((loc) => (loc === target ? newLoc : loc));
+      });
+      if (gone) {
+        setMessage({ tone: 'error', text: t('web.location_edit_gone', { defaultValue: 'Esta ubicación ya se eliminó. No se guardaron los cambios.' }) });
+        setScrollTo('list');
+        return;
+      }
+      if (selected === target) setSelected(null);
       setShowForm(false);
       setSelectMode(false);
-      setEditingIndex(null);
+      setEditing(null);
       setFormLabel('');
       dropFormPlace();
       setFormKind('other');
@@ -185,10 +222,9 @@ export default function SavedLocationsPage() {
     }
   }
 
-  async function handleDelete(index: number) {
-    if (!profileId) return;
-    const loc = locations[index];
-    if (!loc) return;
+  async function handleDelete(loc: SavedLocation) {
+    const pid = profileId;
+    if (!pid) return;
     const ok = await confirm({
       title: t('web.delete_location_confirm', { defaultValue: '¿Eliminar ubicación?' }),
       message: savedPlaceLabel(loc, placeNames),
@@ -196,11 +232,13 @@ export default function SavedLocationsPage() {
       destructive: true,
     });
     if (!ok) return;
-    const updated = locations.filter((_, i) => i !== index);
     try {
-      await customerService.updateProfile(profileId, { saved_locations: updated });
-      setLocations(updated);
-      if (selectedIndex === index) setSelectedIndex(null);
+      // Computed on the list the previous write left, the place found by identity.
+      const done = await writeLocations(pid, (current) => (current.includes(loc) ? current.filter((l) => l !== loc) : null));
+      if (!done) return;
+      setSelected((s) => (s === loc ? null : s));
+      // Deleting the place being edited closes its form: saving it would bring it back.
+      if (editingRef.current === loc) closeForm();
       setMessage({ tone: 'success', text: t('web.location_deleted', { defaultValue: 'Ubicación eliminada.' }) });
     } catch (err) {
       console.error('Error deleting location:', err);
@@ -208,12 +246,11 @@ export default function SavedLocationsPage() {
     }
   }
 
-  function handleEdit(index: number) {
-    const loc = locations[index];
+  function handleEdit(loc: SavedLocation) {
     ++formGenRef.current;
     formLineRef.current = Promise.resolve(null);
     setAddressEditing(false);
-    setEditingIndex(index);
+    setEditing(loc);
     setFormLabel(loc.label);
     setFormAddress(loc.address);
     setFormKind(loc.kind ?? 'other');
@@ -226,8 +263,19 @@ export default function SavedLocationsPage() {
     setScrollTo('form');
   }
 
+  function closeForm() {
+    setShowForm(false);
+    setSelectMode(false);
+    setEditing(null);
+    setFormLabel('');
+    dropFormPlace();
+    setAddressEditing(false);
+    setFormKind('other');
+    setFormDetails('');
+  }
+
   function handleAddNew() {
-    setEditingIndex(null);
+    setEditing(null);
     setFormLabel('');
     dropFormPlace();
     setAddressEditing(false);
@@ -269,8 +317,8 @@ export default function SavedLocationsPage() {
     setSelectMode(!selectMode);
   }
 
-  function handleLocationClick(index: number) {
-    setSelectedIndex(selectedIndex === index ? null : index);
+  function handleLocationClick(loc: SavedLocation) {
+    setSelected(selected === loc ? null : loc);
   }
 
   if (authLoading) {
@@ -350,7 +398,7 @@ export default function SavedLocationsPage() {
         <div style={{ marginBottom: '1.5rem' }}>
           <SavedLocationsMap
             locations={locations}
-            selectedIndex={selectedIndex}
+            selectedIndex={selected ? locations.indexOf(selected) : null}
             selectMode={selectMode}
             onMapClick={selectMode ? handleMapClick : undefined}
           />
@@ -390,14 +438,14 @@ export default function SavedLocationsPage() {
           {locations.map((loc, index) => (
             <div
               key={index}
-              onClick={() => handleLocationClick(index)}
+              onClick={() => handleLocationClick(loc)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 padding: '1rem 1.25rem',
                 borderBottom: index < locations.length - 1 ? '1px solid var(--border-light)' : 'none',
                 cursor: 'pointer',
-                background: selectedIndex === index ? 'rgba(255,77,0,0.05)' : 'transparent',
+                background: selected === loc ? 'rgba(255,77,0,0.05)' : 'transparent',
                 transition: 'background 0.15s ease',
               }}
             >
@@ -405,7 +453,7 @@ export default function SavedLocationsPage() {
                 width: 44,
                 height: 44,
                 borderRadius: '50%',
-                background: selectedIndex === index ? 'rgba(255,77,0,0.1)' : 'var(--bg-page)',
+                background: selected === loc ? 'rgba(255,77,0,0.1)' : 'var(--bg-page)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -431,7 +479,7 @@ export default function SavedLocationsPage() {
               <button
                 type="button"
                 aria-label={t('web.edit_location_named', { defaultValue: 'Editar {{name}}', name: savedPlaceLabel(loc, placeNames) })}
-                onClick={(e) => { e.stopPropagation(); handleEdit(index); }}
+                onClick={(e) => { e.stopPropagation(); handleEdit(loc); }}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', minWidth: 44, minHeight: 44 }}
               >
                 <EditIcon />
@@ -439,7 +487,7 @@ export default function SavedLocationsPage() {
               <button
                 type="button"
                 aria-label={t('web.delete_location_named', { defaultValue: 'Eliminar {{name}}', name: savedPlaceLabel(loc, placeNames) })}
-                onClick={(e) => { e.stopPropagation(); void handleDelete(index); }}
+                onClick={(e) => { e.stopPropagation(); void handleDelete(loc); }}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', minWidth: 44, minHeight: 44 }}
               >
                 <DeleteIcon />
@@ -460,7 +508,7 @@ export default function SavedLocationsPage() {
           scrollMarginTop: '1rem',
         }}>
           <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem' }}>
-            {editingIndex !== null ? t('web.edit_location', { defaultValue: 'Editar ubicación' }) : t('web.new_location', { defaultValue: 'Nueva ubicación' })}
+            {editing ? t('web.edit_location', { defaultValue: 'Editar ubicación' }) : t('web.new_location', { defaultValue: 'Nueva ubicación' })}
           </h3>
 
           <div style={{ marginBottom: '1rem' }}>
@@ -598,7 +646,7 @@ export default function SavedLocationsPage() {
           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
             <button
               type="button"
-              onClick={() => { setShowForm(false); setSelectMode(false); setEditingIndex(null); setFormLabel(''); dropFormPlace(); setAddressEditing(false); setFormKind('other'); setFormDetails(''); }}
+              onClick={closeForm}
               style={{
                 flex: 1, minHeight: 44, padding: '0.75rem', background: 'transparent', color: 'var(--text-secondary)',
                 border: '1px solid var(--border)', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer',
