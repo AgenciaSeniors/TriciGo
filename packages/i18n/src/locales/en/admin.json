@@ -1487,7 +1487,7 @@
     "usd_anchor_note": "Prices are anchored in USD. You edit today's CUP value and its USD equivalent is stored; the CUP auto-recalculates with the ElToque rate so inflation doesn't erode our revenue.",
     "title": "Pricing rules",
     "filter_all": "All",
-    "filter_triciclo": "Triciclo Basic",
+    "filter_triciclo": "Tricycle",
     "filter_moto": "Moto",
     "filter_auto": "Auto",
     "filter_confort": "Comfort",
@@ -2392,7 +2392,7 @@
     "empty_title": "No allied companies",
     "empty_body": "When a corporate account joins, it will appear here.",
     "commission_reverted": "Commission is back to the general one",
-    "tax_id": "Tax ID: {{id}}",
+    "tax_id": "NIT (tax ID): {{id}}",
     "current_commission": "Current commission: {{value}}%. The platform absorbs the {{diff}}-point difference.",
     "commission_hint": "The general commission is 15%. Lower it only for special agreements: the rider pays less and the driver earns the same. Leave it empty to use the general one."
   },

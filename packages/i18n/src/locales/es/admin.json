@@ -1487,7 +1487,7 @@
     "usd_anchor_note": "Los precios están anclados en USD. Editas el valor en CUP de hoy y queda guardado su equivalente en dólares; el CUP se recalcula solo con la tasa de ElToque para que la inflación no afecte nuestro ingreso.",
     "title": "Reglas de precio",
     "filter_all": "Todos",
-    "filter_triciclo": "Triciclo Básico",
+    "filter_triciclo": "Triciclo",
     "filter_moto": "Moto",
     "filter_auto": "Auto",
     "filter_confort": "Confort",
@@ -2392,7 +2392,7 @@
     "empty_title": "Sin empresas aliadas",
     "empty_body": "Cuando se sume una cuenta corporativa, va a aparecer aquí.",
     "commission_reverted": "La comisión volvió a la general",
-    "tax_id": "Identificación fiscal: {{id}}",
+    "tax_id": "NIT: {{id}}",
     "current_commission": "Comisión actual: {{value}}%. La plataforma absorbe la diferencia de {{diff}} puntos.",
     "commission_hint": "La comisión general es 15%. Redúcela solo para acuerdos especiales: el pasajero paga menos y el conductor cobra lo mismo. Déjala vacía para usar la general."
   },
