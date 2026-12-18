@@ -5,7 +5,7 @@ local data only. It never calls a model, an account service or a payment provide
 
 ```sh
 node --test scripts/qa/driver-assistant.test.mjs
-node scripts/qa/driver-assistant.mjs prepare sample-model sample-voice > ../sheet.json
+node scripts/qa/driver-assistant.mjs prepare sample-model sample-voice faq-7 build-9 > ../sheet.json
 node scripts/qa/driver-assistant.mjs rubric > ../rubric.json
 node scripts/qa/driver-assistant.mjs score < ../sheet.json
 ```
@@ -30,8 +30,8 @@ single-vehicle FAQ. The case set is a test artifact and must never seed the live
 
 ## Run a comparison
 
-1. Pin the same approved FAQ snapshot and assistant build for all candidates. Record their
-   versions alongside the worksheets. Check that each expected fact is supported, including
+1. Pin the same approved FAQ snapshot and assistant build for all candidates. Replace
+   `faq-7` and `build-9` with their identifiers in each prepare command. Check that each expected fact is supported, including
    vehicle rules, charges and service coverage. Resolve contradictions before comparing.
 2. Prepare a new worksheet for every model and voice combination, with the actual labels
    in place of `sample-model` and `sample-voice`. Run all 90 cases for each combination.
@@ -48,6 +48,29 @@ single-vehicle FAQ. The case set is a test artifact and must never seed the live
 
 The live runner, approved model list, final voices, approved FAQ and spending authorization
 are separate prerequisites. No model was measured by the CLI tests.
+
+## Compare a complete set
+
+Use comma-separated model and voice IDs followed by the completed worksheet files.
+Use short, non-sensitive labels without commas or surrounding spaces. For example, two
+models and two voices need exactly four worksheets.
+
+```sh
+node scripts/qa/driver-assistant.mjs compare alpha,beta first,second \
+  ../alpha-first.json ../alpha-second.json ../beta-first.json ../beta-second.json
+```
+
+The report lists independent resolutions, handoffs, failures, cost and the cost target
+per pair in roster order. It contains no replies. A complete run with any failures
+prints the report and exits 1. Missing evidence, duplicate or absent pairs, undeclared
+candidates, stale cases or mismatched FAQ or build IDs produce no comparison and exit 2.
+Inspect a partial sheet with `score` instead. Worksheets prepared without the two optional
+identifiers support individual scoring only. The CLI checks declared identifiers and
+does not independently verify the source documents.
+
+For each candidate, use the 20 IDs in `reviewCases` to read replies in each original
+worksheet. The same ten routine and ten serious prompts apply to every voice and
+include English and Portuguese. Complete this review even if every automated check passed.
 
 ## Per-row evidence
 

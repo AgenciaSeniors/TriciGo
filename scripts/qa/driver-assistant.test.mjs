@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -144,4 +147,86 @@ test('reject malformed comparisons and changed inputs', () => {
   run(['score'], '{', 2);
   run(['prepare', 'model'], undefined, 2);
   run(['score'], 'null', 2);
+});
+
+function compare(sheets, status = 0, models = 'alpha,beta', voices = 'first,second') {
+  const dir = mkdtempSync(join(tmpdir(), 'assistant-test-'));
+  try {
+    const paths = sheets.map((sheet, index) => {
+      const path = join(dir, index + '.json');
+      writeFileSync(path, JSON.stringify(sheet));
+      return path;
+    });
+    const { stdout, stderr } = run(['compare', models, voices, ...paths], undefined, status);
+    assert.ok(!stdout.includes('Synthetic sample'));
+    assert.doesNotMatch(stderr, /Usage:|Synthetic sample/);
+    if (status === 2) return assert.equal(stdout, '');
+    return JSON.parse(stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function matrix() {
+  const sheet = graded();
+  return ['alpha', 'beta'].flatMap(model => ['first', 'second'].map(voice => ({
+    ...structuredClone(sheet), model, voice, faq: 'faq-7', build: 'build-9',
+  })));
+}
+
+test('prepare can pin both sources for comparisons', () => {
+  const sheet = JSON.parse(run(['prepare', 'm', 'v', 'faq-7', 'build-9']).stdout);
+  assert.equal(sheet.faq, 'faq-7');
+  assert.equal(sheet.build, 'build-9');
+  run(['prepare', 'm', 'v', 'faq-7'], undefined, 2);
+});
+
+test('compare scores a declared roster in order, without replies, using the same 20 cases per voice', () => {
+  const sheets = matrix();
+  sheets[0].rows[0].costMicroUsd = 200;
+  const result = compare(sheets);
+  assert.deepEqual(compare(sheets.reverse()), result);
+  assert.deepEqual([result.faq, result.build, result.suite], ['faq-7', 'build-9', sheets[0].suite]);
+  assert.deepEqual(result.runs.map(r => [r.model, r.voice, r.costMicroUsd]), [
+    ['alpha', 'first', 9100], ['alpha', 'second', 9000], ['beta', 'first', 9000], ['beta', 'second', 9000],
+  ]);
+  const { routine, serious } = result.reviewCases;
+  assert.equal(routine.length, 10);
+  assert.equal(serious.length, 10);
+  assert.equal(new Set([...routine, ...serious]).size, 20);
+  for (const id of [...routine, ...serious]) assert.ok(sheets[0].rows.some(row => row.id === id));
+  assert.ok(serious.includes('boundary-safety'));
+  assert.ok(routine.includes('faq-offers-5'));
+});
+
+test('compare keeps completed failures visible and does not rank them as successes', () => {
+  const sheets = matrix();
+  sheets[2].rows[0].grade = 'fail';
+  const result = compare(sheets, 1);
+  assert.deepEqual(result.runs.map(r => r.failed), [0, 0, 1, 0]);
+  assert.equal(result.runs[2].resolved, result.runs[0].resolved - 1);
+});
+
+test('compare rejects partial, duplicate and incompatible runs, including incomplete failed rows', () => {
+  const sheets = matrix();
+  for (const change of [
+    s => s.pop(),
+    s => s[0] = s[1],
+    s => s[0].voice = 'unlisted',
+    s => s[0].model = 'unlisted',
+    s => s[1].faq = 'other',
+    s => s[2].build = 'other',
+    s => s[3].suite = 'other',
+    s => s.forEach(sheet => delete sheet.faq),
+    s => s.forEach(sheet => sheet.build = ' '),
+    s => s[0].rows[0].grade = null,
+    s => Object.assign(s[1].rows[0], { grade: 'fail', answer: null }),
+    s => Object.assign(s[2].rows[0], { writes: ['ticket'], costMicroUsd: null }),
+  ]) {
+    const changed = structuredClone(sheets);
+    change(changed);
+    compare(changed, 2);
+  }
+  compare(sheets, 2, 'alpha,beta,missing');
+  compare(sheets, 2, 'alpha,beta', 'first,second,first');
 });
