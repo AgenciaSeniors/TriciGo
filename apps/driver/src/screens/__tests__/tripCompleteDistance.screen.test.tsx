@@ -12,7 +12,7 @@ import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fak
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('@react-native-community/netinfo', () => ({
-  default: { addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
+  default: { configure: vi.fn(), refresh: vi.fn(async () => ({ isConnected: true })), addEventListener: vi.fn(() => vi.fn()), fetch: vi.fn(async () => ({ isConnected: true })) },
 }));
 vi.mock('@/services/locationBackgroundTask', () => ({
   demoteBgLocationToOnline: vi.fn(async () => undefined),

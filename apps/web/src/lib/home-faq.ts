@@ -2,9 +2,13 @@
 // no longer shows it (TG-127). Spanish (canonical locale).
 // Answers describe only real, shipped features.
 
+import { COVERAGE_PATH } from './coverageClaim';
+
 export interface HomeFaq {
   q: string;
   a: string;
+  /** A link shown after the answer. */
+  link?: { href: string; label: string };
 }
 
 export const HOME_FAQS: HomeFaq[] = [
@@ -14,11 +18,13 @@ export const HOME_FAQS: HomeFaq[] = [
   },
   {
     q: '¿En qué ciudades opera TriciGo?',
-    a: 'TriciGo se despliega ciudad por ciudad. Abre la app o mira la página de cobertura para ver las zonas con servicio disponible en cada momento.',
+    a: 'Hoy funcionamos sobre todo en La Habana. En el resto de Cuba el servicio está empezando y depende de que haya conductores cerca: abre la app para ver si hay conductores en tu zona.',
+    // Where the service runs, explained on /transporte (TG-124).
+    link: { href: COVERAGE_PATH, label: 'Dónde funcionamos' },
   },
   {
     q: '¿Cuánto cuesta un viaje?',
-    a: 'Siempre ves el precio estimado antes de confirmar, así sabes cuánto vas a pagar y nadie te clava. El monto depende de la distancia, el tipo de vehículo y la demanda.',
+    a: 'Siempre ves el precio estimado antes de confirmar, así sabes cuánto vas a pagar y nadie te clava. El monto depende de la hora, la distancia, la duración y el tipo de vehículo, y con mal tiempo puede subir.',
   },
   {
     q: '¿Necesito tarjeta de crédito para viajar?',

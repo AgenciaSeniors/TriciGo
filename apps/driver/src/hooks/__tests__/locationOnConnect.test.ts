@@ -18,6 +18,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Alert } from 'react-native';
 import { startBgLocationTracking } from '@/services/locationBackgroundTask';
+import { __resetSettingsDialogForTests } from '@/services/locationSettingsDialog';
 
 vi.mock('@/services/locationBackgroundTask', () => ({
   startBgLocationTracking: vi.fn(async () => undefined),
@@ -148,6 +149,7 @@ async function advance(ms: number) {
 }
 
 function resetHarness() {
+  __resetSettingsDialogForTests();
   resetPositionWriter();
   vi.useFakeTimers();
   vi.clearAllMocks();
@@ -466,6 +468,71 @@ async function fireWatcher(loc: ReturnType<typeof fixAt>) {
 
 const lastSent = () => updateDriverPosition.mock.calls.at(-1)?.[0];
 const lastStored = () => storeSetLocation.mock.calls.at(-1)?.slice(0, 2);
+
+describe('foreground location settings dialog (TG-161)', () => {
+  beforeEach(resetHarness);
+  afterEach(teardownHarness);
+
+  const refusal = { code: 'ERR_LOCATION_SETTINGS_UNSATISFIED' };
+
+  it('restarts a refused watcher with the same options and callback and processes its fixes', async () => {
+    getCurrentPositionAsync.mockResolvedValue(null);
+    watchPositionAsync.mockRejectedValueOnce(refusal);
+
+    await render(true, 'ride-1');
+
+    expect(watchPositionAsync).toHaveBeenCalledTimes(2);
+    const [first, retry] = watchPositionAsync.mock.calls;
+    expect(retry).toEqual([{ ...first![0], mayShowUserSettingsDialog: false }, first![1]]);
+    expect(retry![1]).toBe(first![1]);
+
+    await fireWatcher(fixAt(NOW_SPOT.lat, NOW_SPOT.lng, Date.now()));
+    expect(lastStored()).toEqual([NOW_SPOT.lat, NOW_SPOT.lng]);
+  });
+
+  it.each([false, true])('removes a late watcher after a ride change (fallback: %s)', async (fallback) => {
+    getCurrentPositionAsync.mockResolvedValue(null);
+    const stale = deferred<{ remove: () => void }>();
+    const removeStale = vi.fn();
+    const removeActive = vi.fn();
+    if (fallback) watchPositionAsync.mockRejectedValueOnce(refusal);
+    watchPositionAsync.mockReturnValueOnce(stale.promise).mockResolvedValueOnce({ remove: removeActive });
+
+    await render(true);
+    expect(watchPositionAsync).toHaveBeenCalledTimes(fallback ? 2 : 1);
+    await render(true, 'ride-2');
+    await act(async () => { stale.resolve({ remove: removeStale }); });
+
+    expect(removeStale).toHaveBeenCalledTimes(1);
+    expect(removeActive).not.toHaveBeenCalled();
+    await render(false);
+    expect(removeActive).toHaveBeenCalledTimes(1);
+    expect(removeStale).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the dialog off in the next automatic TG-77 cycle', async () => {
+    getCurrentPositionAsync.mockRejectedValue(UNKNOWN);
+    await render(true);
+    await advance(4_000);
+
+    expect(latest?.positionMissing).toBe('missing');
+    expect(getCurrentPositionAsync).toHaveBeenCalledTimes(3);
+    expect(getCurrentPositionAsync).toHaveBeenNthCalledWith(1, {
+      accuracy: 3,
+      mayShowUserSettingsDialog: true,
+    });
+    expect(watchPositionAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ mayShowUserSettingsDialog: false }),
+      expect.any(Function),
+    );
+
+    await advance(POSITION_RETRY_INTERVAL_MS + 4_000);
+    const retryCalls = getCurrentPositionAsync.mock.calls.slice(3);
+    expect(retryCalls).toEqual(
+      Array.from({ length: 3 }, () => [{ accuracy: 3, mayShowUserSettingsDialog: false }]),
+    );
+  });
+});
 
 describe('a late first position never replaces a newer one from the watcher (TG-77)', () => {
   beforeEach(resetHarness);

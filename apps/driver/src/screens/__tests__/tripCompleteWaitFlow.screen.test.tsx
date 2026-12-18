@@ -1,3 +1,4 @@
+import { __forgetPendingRideCloses } from '@/services/pendingRideClose';
 // ============================================================
 // "Finalizar" carries the waiting into the trip summary (TG-36).
 //
@@ -20,6 +21,7 @@ import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
+    configure: vi.fn(), refresh: vi.fn(async () => ({})),
     addEventListener: () => () => {},
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
   },

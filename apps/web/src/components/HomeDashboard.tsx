@@ -152,7 +152,9 @@ export function HomeDashboard({ userId, onRebook, onSelectService, onApplyPromo 
           <button
             type="button"
             onClick={() => onRebook({
-              label: lastDropoff,
+              // TG-126 review round 1: the text of a past ride is its address, not
+              // a name; the shown fallback ("Punto en el mapa") is never sent.
+              label: usableStoredAddress(lastRide.dropoff_address, { latitude: lastRide.dropoff_lat as number, longitude: lastRide.dropoff_lng as number }),
               // TG-105: a ride of before may carry a Plus code; send what the server resolves.
               address: usableStoredAddress(lastRide.dropoff_address, { latitude: lastRide.dropoff_lat as number, longitude: lastRide.dropoff_lng as number }),
               // dropoff_location on the raw history row is a WKB hex string —

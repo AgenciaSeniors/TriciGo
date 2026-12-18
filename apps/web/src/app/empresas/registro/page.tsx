@@ -15,9 +15,15 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getSupabaseClient, corporateService } from '@tricigo/api';
+import { CORPORATE_REQUEST_SESSION_CHANGED, getSupabaseClient, corporateService } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
-import { getErrorMessage, isValidCubanPhone, normalizeCubanPhone } from '@tricigo/utils';
+import {
+  CORPORATE_REQUEST_COMMENT_MAX,
+  corporateRequestCommentTooLong,
+  getErrorMessage,
+  isValidCubanPhone,
+  normalizeCubanPhone,
+} from '@tricigo/utils';
 
 // Labels are keys of the web namespace (the same as the form in
 // /profile/corporate), translated where the chips render.
@@ -136,17 +142,23 @@ export default function EmpresasRegistroPage() {
 
   // A Cuban mobile, as the login and the fleet request ask for; sent in E.164.
   const phoneInvalid = !!contactPhone.trim() && !isValidCubanPhone(contactPhone);
+  // The server caps the whole request (00791); this limit always fits in it.
+  const commentTooLong = corporateRequestCommentTooLong(comments);
 
   const canSubmit =
     !!name.trim() &&
     !!contactPhone.trim() &&
     !phoneInvalid &&
+    !commentTooLong &&
     !!sector &&
     !!size &&
     !submitting;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // userId is the account that opened this page: the draft is that
+    // person's. The service refuses to send it if the session is now another
+    // account or none.
     if (!userId || !canSubmit) return;
     setError(null);
     setSubmitting(true);
@@ -170,7 +182,11 @@ export default function EmpresasRegistroPage() {
       });
       setSubmitted(true);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(
+        (err as { code?: string } | null)?.code === CORPORATE_REQUEST_SESSION_CHANGED
+          ? t('corporate_request.session_changed')
+          : getErrorMessage(err),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -476,8 +492,14 @@ export default function EmpresasRegistroPage() {
             onChange={(e) => setComments(e.target.value)}
             placeholder={t('company_signup.comments_placeholder', { defaultValue: 'Cualquier info que nos ayude a entender tu caso' })}
             rows={4}
+            aria-invalid={commentTooLong || undefined}
             style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }}
           />
+          {commentTooLong && (
+            <p style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: '#c53030' }}>
+              {t('corporate_request.comment_too_long', { max: CORPORATE_REQUEST_COMMENT_MAX })}
+            </p>
+          )}
         </div>
 
         {error && (
