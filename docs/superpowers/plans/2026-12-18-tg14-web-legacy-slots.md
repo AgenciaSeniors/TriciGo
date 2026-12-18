@@ -57,3 +57,68 @@ choice between edits. Keep the original order and cover duplicates,
 renames and intentional changes before shipping. The profile writer
 requires access review. Leave the passenger implementation to #1615.
 Check the web flow after reload in the four browsers from TG-14.
+
+## TG-242 implementation plan for access review
+
+**Goal.** Preserve the shortcut a place held before a note-only edit,
+including when the list contains duplicates or a translated label. Keep
+the user's explicit choice when they change the chip.
+
+**Dependency.** Reuse the two exported helpers in #1615, last checked at
+`a5491619`. The current web branch cannot import them until they are
+available on its base. Confirm their behaviour and exports again at
+implementation time. Do not introduce a second label matcher.
+
+### Changes and checks
+
+1. In `apps/web/src/app/profile/saved-locations/page.tsx`, keep the
+   chosen type separate from the displayed chip. In `handleEdit`, reset
+   the explicit choice and show the held slot from the full ordered list,
+   or the explicit kind if one exists. Use the original index, since labels
+   need not be unique. An untyped duplicate without a slot displays Other.
+2. Record a chip press even if the chip appears selected. In `handleSave`,
+   compute the stored kind for an edit from the original row, its held slot,
+   the explicit choice or null, and the trimmed new label. With an absent
+   result, omit the optional kind. An unchanged legacy duplicate must stay
+   untyped. Renaming it to Oficina cannot grant it the Work shortcut.
+3. Clear the edit choice on add, cancel and successful save. Preserve the
+   draft on failure. Keep the old add flow, point validation, address lookup
+   generation check and note trimming. Never substitute the current map
+   selection for the index being edited.
+4. Promote the four failing rows above into the screen test. Also check
+   duplicate Casa entries, a rename to Oficina, explicit Other, deliberate
+   chip changes, cancelling and opening a different row, and 503 followed
+   by retry. Inspect the outgoing payload before reloading it. Verify the
+   actual shortcut after reopening the saved list.
+
+### Access boundary and rollback
+
+Keep the existing authenticated profile lookup and the profile ID it
+returns. Never take the owner or profile ID from a query parameter or
+form field. Check that no write occurs without the current profile and
+that a successful edit sends one PATCH to the same profile, preserving
+all other rows, order and unrelated fields. The fake backend checks the
+request shape only. It cannot prove database isolation. No service,
+policy, schema, cross-account lookup or migration is proposed. Keep all
+test addresses synthetic. Reject the change if it needs a broader write.
+
+If an explicit choice or duplicate regresses, revert the editor change
+and retain the regression tests for review. A rollback cannot reconstruct
+an earlier kind already saved as other. Do not relabel historical rows
+automatically.
+
+## Verification commands for the reviewer
+
+Run in the web branch from the repository root. The screen controls run
+before #1615 lands. The second command should identify the access checklist.
+
+```sh
+pnpm --filter @tricigo/web exec vitest run --maxWorkers=1 savedLocations
+printf '%s\\0' apps/web/src/app/profile/saved-locations/page.tsx | node scripts/review-areas.mjs --stdin
+pnpm --filter @tricigo/web check-types
+pnpm --filter @tricigo/web lint
+```
+
+For the negative control use the four extra rows above. Review the eventual
+profile writer separately. The present PR changes tests and documentation
+only.
