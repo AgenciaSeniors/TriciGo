@@ -41,6 +41,7 @@ vi.mock('@/lib/exportCsv', () => ({
 
 import HomePage from '@/app/page';
 import RidesPage from '@/app/rides/page';
+import DriversPage from '@/app/drivers/page';
 import ReviewsPage from '@/app/reviews/page';
 import FunnelPage from '@/app/funnel/page';
 import ReportsPage from '@/app/reports/page';
@@ -167,6 +168,45 @@ describe('/rides', () => {
     await waitFor(() => expect(screenText()).toContain('Real a real'), PATIENCE_MS);
     expect(screenText()).toContain('Test a test');
     expect(chips()).toBe(0);
+  });
+});
+
+const driverBase = {
+  user_id: 'u', is_online: false, total_rides_completed: 0, total_rides: 0, status: 'approved', rating_avg: 5,
+  acceptance_rate: null, total_rides_offered: null, city_id: null, zone_id: null, municipality: null, province: null,
+  created_at: '2026-12-18T14:00:00.000Z', approved_at: null, suspended_at: null, suspended_reason: null, is_on_break: false,
+  auto_accept_enabled: null, last_heartbeat_at: '2026-12-18T14:00:00.000Z', auto_offline_at: null, terms_accepted_at: null,
+  phone: '+5355550000', email: null, vehicle_type: 'triciclo', plate_number: 'P1', vehicle_make: null, vehicle_model: null,
+  vehicle_color: null, vehicle_year: null,
+};
+const DRIVERS = [
+  { ...driverBase, id: 'dddddddd-0000-4000-8000-000000000001', full_name: 'Chofer Prueba', is_test: true },
+  { ...driverBase, id: 'dddddddd-0000-4000-8000-000000000002', full_name: 'Chofer Real', is_test: false },
+];
+/** The mobile card list of /drivers (md:hidden): jsdom renders it next to the desktop table. */
+const mobileList = () => document.querySelector('[data-testid="drivers-mobile-list"]') as HTMLElement;
+const mobileCard = (text: string) =>
+  Array.from(mobileList().querySelectorAll('a')).find((a) => a.textContent?.includes(text));
+
+describe('/drivers', () => {
+  beforeEach(() => { nav.path = '/drivers'; tables.panel_driver_profiles = DRIVERS; });
+
+  it('the mobile cards mark test drivers with «Prueba», and not the real ones', async () => {
+    await show(DriversPage, '/drivers');
+    await waitFor(() => expect(mobileCard('Chofer Real')).toBeDefined(), PATIENCE_MS);
+    expect(mobileCard('Chofer Prueba')?.querySelector('[data-testid="test-chip"]')).not.toBeNull();
+    expect(mobileCard('Chofer Real')?.querySelector('[data-testid="test-chip"]')).toBeNull();
+  });
+
+  it('before 00777, ?tests=hide shows the notice and the link in the mobile list, not the empty state', async () => {
+    applied = false;
+    await show(DriversPage, '/drivers?connection=online&tests=hide');
+    await waitFor(() => expect(mobileList().textContent).toContain(tr('test_accounts.filter_unavailable', { ns: 'admin' })), PATIENCE_MS);
+    const link = Array.from(mobileList().querySelectorAll('a'))
+      .find((a) => a.textContent === tr('test_accounts.filter_unavailable_link', { ns: 'admin' }));
+    expect(link?.getAttribute('href')).toBe('/drivers?connection=online');
+    expect(mobileList().textContent).not.toContain(tr('drivers.no_drivers', { ns: 'admin' }));
+    expect(mobileList().textContent).not.toContain('Chofer Real');
   });
 });
 

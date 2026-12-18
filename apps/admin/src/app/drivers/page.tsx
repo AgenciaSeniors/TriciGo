@@ -155,6 +155,17 @@ export default function DriversPage() {
     );
   }, [drivers, t]);
 
+  // TG-143: the same notice in the desktop table and the mobile list (a test sees one of them per
+  // viewport, and jsdom renders both).
+  const filterUnavailableNotice = (
+    <div role="status" data-testid="test-filter-unavailable" className="flex flex-col items-center gap-2 text-center text-sm text-ink">
+      <p>{t('test_accounts.filter_unavailable')}</p>
+      <a href={fullListHref} className="font-medium text-primary-700 underline dark:text-primary-400">
+        {t('test_accounts.filter_unavailable_link')}
+      </a>
+    </div>
+  );
+
   // ─── Render ────────────────────────────────────────────────
   return (
     <div className="min-h-screen">
@@ -350,14 +361,7 @@ export default function DriversPage() {
             <tbody>
               {testFilterUnavailable ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10">
-                    <div role="status" data-testid="test-filter-unavailable" className="flex flex-col items-center gap-2 text-center text-sm text-ink">
-                      <p>{t('test_accounts.filter_unavailable')}</p>
-                      <a href={fullListHref} className="font-medium text-primary-700 underline dark:text-primary-400">
-                        {t('test_accounts.filter_unavailable_link')}
-                      </a>
-                    </div>
-                  </td>
+                  <td colSpan={7} className="px-4 py-10">{filterUnavailableNotice}</td>
                 </tr>
               ) : loading ? (
                 <tr><td colSpan={7} className="px-0 py-0"><AdminTableSkeleton rows={5} columns={7} /></td></tr>
@@ -457,8 +461,10 @@ export default function DriversPage() {
       </div>
 
       {/* ─── Mobile card list ───────────────────────────────── */}
-      <div className="md:hidden space-y-2">
-        {loading ? (
+      <div className="md:hidden space-y-2" data-testid="drivers-mobile-list">
+        {testFilterUnavailable ? (
+          <div className="bg-surface-elevated rounded-xl border border-line p-6">{filterUnavailableNotice}</div>
+        ) : loading ? (
           <div className="bg-surface-elevated rounded-xl border border-line p-4">
             <AdminTableSkeleton rows={5} columns={1} />
           </div>
@@ -482,8 +488,9 @@ export default function DriversPage() {
                   {getInitials(name)}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="font-medium text-sm text-ink truncate">
-                    {name}
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="font-medium text-sm text-ink truncate">{name}</span>
+                    {driver.is_test === true && <TestChip />}
                   </div>
                   <div className="text-xs text-ink-muted truncate mt-0.5">
                     {[driver.users?.full_name?.trim() && driver.users.phone, vehicle?.plate_number].filter(Boolean).join(' · ')}
