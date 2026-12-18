@@ -13,6 +13,7 @@ import { act } from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, Platform } from 'react-native';
+// @ts-expect-error react-native-web ships no types; its Alert is the one the web build runs.
 import { Alert as WebAlert } from 'react-native-web';
 import { router } from 'expo-router';
 import Toast from 'react-native-toast-message';

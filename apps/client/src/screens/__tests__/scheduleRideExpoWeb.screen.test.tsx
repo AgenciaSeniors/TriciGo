@@ -84,7 +84,7 @@ it('the hour changed while the final price is asked: the old hour is never booke
   await press(await waitFor(() => getButton('elegir Origen')));
   await press(getButton('elegir Destino'));
   const checkbox = await waitFor(() => {
-    const label = [...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Programar viaje'));
+    const label = Array.from(document.querySelectorAll('label')).find((l) => l.textContent?.includes('Programar viaje'));
     expect(label).toBeTruthy();
     return label!.querySelector('input')!;
   }, 15000);
