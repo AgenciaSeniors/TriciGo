@@ -28,6 +28,9 @@ import {
 import { tr } from '@tricigo/screen-test/i18n';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { themeStore } from '@/stores/theme.store';
+import { cubanDark, cubanLight } from '@tricigo/theme';
+import { painted } from './renderedContrast';
 import HomeScreen from '../../../app/(tabs)/index';
 
 vi.mock('@/components/RideMapView', () => ({ RideMapView: () => null, default: () => null }));
@@ -248,6 +251,32 @@ describe('the delivery form and the keyboard on an iPhone', () => {
     } finally {
       (Platform as { OS: string }).OS = os;
       spy.mockRestore();
+    }
+  }, 30000);
+});
+
+// TG-100 round 2 (B3): the placeholders of the package form, painted on their
+// own field in each theme. In dark they used ink.subtle (#6B7F8F, 4.29:1 on
+// the #11172A field).
+describe.each([
+  ['light', cubanLight],
+  ['dark', cubanDark],
+] as const)('delivery form placeholders, %s theme', (mode, tokens) => {
+  it('every placeholder reads at 4.5:1 or more on its field', async () => {
+    themeStore.setState({ resolvedScheme: mode } as never);
+    try {
+      await openDeliveryToHotelNacional();
+      await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+      const fields = ['Nombre', 'Teléfono del destinatario', 'Descripción del paquete', 'Peso estimado (kg)', 'Largo (cm)', 'Instrucciones especiales (opcional)'];
+      for (const name of fields) {
+        const field = getField(name);
+        const placeholder = field.style.getPropertyValue('--placeholderTextColor');
+        expect(placeholder, `${name} has a placeholder colour`).not.toBe('');
+        const p = painted(field, tokens.bg.paper, placeholder);
+        expect(p.ratio, `${mode} ${name}: ${p.text} on ${p.background}`).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      themeStore.setState({ resolvedScheme: 'light' } as never);
     }
   }, 30000);
 });
