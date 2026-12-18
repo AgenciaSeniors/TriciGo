@@ -2,12 +2,10 @@
 
 Branch `claude/tg122-wallet-history-j94uyu`, from the plan commit `0eb329d`. 18 December 2026. No production database, Edge Function or external service was contacted. No migration was applied anywhere but the local rehearsal cluster.
 
-## Product decisions still open (Eduardo)
+## Product decisions (Eduardo, 2026-12-18)
 
-Both are implemented with the plan's proposed values and can change before merge.
-
-1. **Gift review threshold: 10,000 CUP.** One constant, `GIFT_REVIEW_THRESHOLD_CUP` in `packages/utils/src/ledger.ts`. An original peer gift at or above it gets a non-blocking "large amount" flag (`giftReviewReasons`). 9,999 does not flag, 10,000 does. The panel does not show the flag yet (section 3 is left).
-2. **How "Este mes" counts.** `get_my_month_ride_value` (00778) counts the caller's rides as rider with status `completed` or `disputed` and `completed_at` inside the current America/Havana calendar month, half-open (from the first instant of the month up to, not including, the first instant of the next). Every payment method counts once, whole: cash, mixed, balance, split and company-paid. Canceled and unfinished rides do not count. The amount is the sum of stored `final_fare_cup` ("Valor de los viajes", the value of the rides, not personal spend), and it is null as soon as one of those rides has no stored fare, so the screen keeps the count and hides the amounts. Changing this means changing that function and the D1 to D4 checks of the rehearsal.
+1. **No gift review flag by amount.** The launch gifts were 10,000 CUP, so a large amount says nothing on its own. `giftReviewReasons` only flags the same name on both sides (`same_name`); the proposed `GIFT_REVIEW_THRESHOLD_CUP` was removed. The panel does not show the flag yet (section 3 is left).
+2. **How "Este mes" counts (accepted as below).** `get_my_month_ride_value` (00778) counts the caller's rides as rider with status `completed` or `disputed` and `completed_at` inside the current America/Havana calendar month, half-open (from the first instant of the month up to, not including, the first instant of the next). Every payment method counts once, whole: cash, mixed, balance, split and company-paid. Canceled and unfinished rides do not count. The amount is the sum of stored `final_fare_cup` ("Valor de los viajes", the value of the rides, not personal spend), and it is null as soon as one of those rides has no stored fare, so the screen keeps the count and hides the amounts. Changing this means changing that function and the D1 to D4 checks of the rehearsal.
 
 ## What changed
 

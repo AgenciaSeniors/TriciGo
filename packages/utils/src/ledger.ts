@@ -230,12 +230,6 @@ export function movementMatchesFilter(kind: WalletMovementKind, filter: WalletMo
   return filter === 'all' || walletMovementGroup(kind) === filter;
 }
 
-/**
- * TG-122, PROPOSED VALUE pending Eduardo's decision: an original peer gift of this many CUP or
- * more gets a non-blocking "review" flag in the panel. Change it here only.
- */
-export const GIFT_REVIEW_THRESHOLD_CUP = 10_000;
-
 /** The sender name notifications fall back to (00468); it says nothing about who sent. */
 const PLACEHOLDER_NAMES = new Set(['alguien']);
 
@@ -249,7 +243,9 @@ export function normalizePersonName(name: string | null | undefined): string {
     .trim();
 }
 
-export type GiftReviewReason = 'same_name' | 'large_amount';
+// TG-122: no flag by amount. Eduardo, 2026-12-18: the launch gifts were 10,000 CUP, so a large
+// amount says nothing on its own.
+export type GiftReviewReason = 'same_name';
 
 /**
  * Review flags for an ORIGINAL peer gift in the panel. A flag only labels the row for a person to
@@ -268,7 +264,6 @@ export function giftReviewReasons(gift: {
   const from = normalizePersonName(gift.senderName);
   const to = normalizePersonName(gift.recipientName);
   if (from !== '' && from === to && !PLACEHOLDER_NAMES.has(from)) reasons.push('same_name');
-  if (Number.isFinite(gift.amount) && gift.amount >= GIFT_REVIEW_THRESHOLD_CUP) reasons.push('large_amount');
   return reasons;
 }
 

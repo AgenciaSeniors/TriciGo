@@ -217,7 +217,6 @@ import {
   walletMovementGroup,
   movementMatchesFilter,
   WALLET_MOVEMENT_FILTERS,
-  GIFT_REVIEW_THRESHOLD_CUP,
   giftReviewReasons,
 } from '../ledger';
 
@@ -251,16 +250,16 @@ describe('classifyWalletMovement (mirror of 00778 _wallet_movement_kind)', () =>
   });
 });
 
-describe('giftReviewReasons (proposed threshold, pending product decision)', () => {
-  it('flags at the threshold, not one below', () => {
-    expect(GIFT_REVIEW_THRESHOLD_CUP).toBe(10_000);
+describe('giftReviewReasons', () => {
+  it('never flags a gift by its amount alone', () => {
     expect(giftReviewReasons({ amount: 9_999, senderName: 'Ana', recipientName: 'Luis' })).toEqual([]);
-    expect(giftReviewReasons({ amount: 10_000, senderName: 'Ana', recipientName: 'Luis' })).toEqual(['large_amount']);
+    expect(giftReviewReasons({ amount: 10_000, senderName: 'Ana', recipientName: 'Luis' })).toEqual([]);
+    expect(giftReviewReasons({ amount: 1_000_000, senderName: 'Ana', recipientName: 'Luis' })).toEqual([]);
   });
 
   it('flags the same name after case, spaces and accents, with different accounts', () => {
     expect(giftReviewReasons({ amount: 50, senderName: '  José  Pérez', recipientName: 'jose perez ' })).toEqual(['same_name']);
-    expect(giftReviewReasons({ amount: 20_000, senderName: 'María', recipientName: 'MARIA' })).toEqual(['same_name', 'large_amount']);
+    expect(giftReviewReasons({ amount: 20_000, senderName: 'María', recipientName: 'MARIA' })).toEqual(['same_name']);
   });
 
   it('never flags a reversal, a platform sender or empty or placeholder names by name', () => {

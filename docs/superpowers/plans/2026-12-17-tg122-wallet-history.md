@@ -125,7 +125,7 @@ Branch `claude/tg122-wallet-history-j94uyu`. Evidence and commands: `2026-12-17-
 - Migration `00778_wallet_history.sql` with `get_my_wallet_movements` (owner read, filters, net, zero exclusion, tuple cursor with one extra row, gift focus), `get_my_wallet_history_accounts` (owned personal wallets, legacy ones only with history) and `get_my_month_ride_value` (D43 server read). Authenticated only. No ledger, wallet, policy or grant changes.
 - Rehearsal `supabase/tests/00778/` (red without the migration, green after two applications, CRLF copy and three negative tests of the migration's own checks), with `kinds.psv` shared by the SQL and TypeScript tests.
 - `@tricigo/types`: `WalletMovement`, cursor, page, history account and month value types.
-- `@tricigo/utils`: `classifyWalletMovement`, `walletMovementGroup`, `movementMatchesFilter`, `WALLET_MOVEMENT_FILTERS`, `formatSignedCUP`, `formatSignedTriciCoin`, `GIFT_REVIEW_THRESHOLD_CUP` and `giftReviewReasons`.
+- `@tricigo/utils`: `classifyWalletMovement`, `walletMovementGroup`, `movementMatchesFilter`, `WALLET_MOVEMENT_FILTERS`, `formatSignedCUP`, `formatSignedTriciCoin` and `giftReviewReasons` (same name only; no amount threshold, Eduardo 2026-12-18).
 - `@tricigo/api`: `walletService.getMovements` (with the degraded 00729 read on PGRST202 for "Todos" only), `getGiftMovement`, `getHistoryAccounts` and `getMonthRideValue`.
 
 **Left.**
