@@ -63,7 +63,9 @@ Deno.serve(async (req) => {
     const { ride_id } = body;
     if (!ride_id) return new Response(JSON.stringify({ ok: false, error: 'invalid_params', detail: 'ride_id required' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
-    const { data: ride, error: rideError } = await supabase.from('rides').select('*').eq('id', ride_id).single();
+    const { data: ride, error: rideError } = await supabase.from('rides')
+      .select('customer_id, payment_method, status, payment_status, payment_intent_id, final_fare_cup, exchange_rate_usd_cup')
+      .eq('id', ride_id).single();
     if (rideError || !ride) return new Response(JSON.stringify({ ok: false, error: 'ride_not_found' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
     // Caller must be the ride customer or admin.

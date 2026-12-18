@@ -6,14 +6,17 @@ import { createBrowserClient } from '@/lib/supabase-server';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage, havanaDayRangeUtc, havanaMidnightUtc } from '@tricigo/utils';
 import { formatAdminDate } from '@/lib/formatDate';
+import { REVIEW_TAG_LABEL, labelFor } from '@/lib/labels';
 import type { Review } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { usePanelCan } from '@/lib/usePanelCan';
 import { caseOpsService } from '@tricigo/api';
 import { isOpsStaleError, opsErrorMessage } from '@/lib/opsErrors';
+import { TestChip } from '@/components/ui/TestChip';
 
 const PAGE_SIZE = 20;
 
@@ -22,6 +25,8 @@ type RatingFilter = 'all' | '5' | '4' | '3' | '2' | '1';
 interface ReviewRow extends Review {
   reviewer_name?: string;
   reviewee_name?: string;
+  /** TG-143: the reviewer or the reviewee is a test account. */
+  involves_test?: boolean;
   tag_keys?: string[];
   is_featured?: boolean;
 }
@@ -60,6 +65,7 @@ export default function ReviewsPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -78,15 +84,19 @@ export default function ReviewsPage() {
 
   const fetchStats = useCallback(async () => {
     const supabase = createBrowserClient();
-    const { count: totalCount } = await supabase
+    // TG-143: the stats leave out reviews where either side is a test account (users.is_test,
+    // there since 00488, so this works before 00777 too). The list keeps them, marked.
+    const realOnly = (columns: string, head: boolean) => supabase
       .from('reviews')
-      .select('*', { count: 'exact', head: true });
+      .select(`${columns}, reviewer:users!reviews_reviewer_id_fkey!inner(is_test), reviewee:users!reviews_reviewee_id_fkey!inner(is_test)`,
+        head ? { count: 'exact', head: true } : undefined)
+      .eq('reviewer.is_test', false)
+      .eq('reviewee.is_test', false);
+    const { count: totalCount } = await realOnly('id', true);
 
     // "Hoy" anchored to Cuba's day, not the admin's browser timezone.
     const todayStart = havanaMidnightUtc();
-    const { count: todayCount } = await supabase
-      .from('reviews')
-      .select('*', { count: 'exact', head: true })
+    const { count: todayCount } = await realOnly('id', true)
       .gte('created_at', todayStart.toISOString());
 
     // Compute average rating from the reviews table directly.
@@ -94,9 +104,9 @@ export default function ReviewsPage() {
     // deployed yet; admin volume is low enough that a full select is fine.)
     let avg = 0;
     if (totalCount && totalCount > 0) {
-      const { data: allRatings } = await supabase.from('reviews').select('rating');
+      const { data: allRatings } = await realOnly('rating', false);
       if (allRatings && allRatings.length > 0) {
-        const sum = allRatings.reduce((acc: number, r: { rating: number }) => acc + r.rating, 0);
+        const sum = (allRatings as unknown as { rating: number }[]).reduce((acc: number, r) => acc + r.rating, 0);
         avg = sum / allRatings.length;
       }
     }
@@ -108,20 +118,22 @@ export default function ReviewsPage() {
     });
   }, []);
 
+  const beginRequest = useRequestGuard();
   const fetchReviews = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
       const supabase = createBrowserClient();
       const from = page * PAGE_SIZE;
-      const to = from + PAGE_SIZE - 1;
+      const to = from + PAGE_SIZE;
 
       let query = supabase
         .from('reviews')
         .select(
           `*,
-          reviewer:users!reviews_reviewer_id_fkey(full_name),
-          reviewee:users!reviews_reviewee_id_fkey(full_name)`,
+          reviewer:users!reviews_reviewer_id_fkey(full_name, is_test),
+          reviewee:users!reviews_reviewee_id_fkey(full_name, is_test)`,
         )
         .order('created_at', { ascending: false })
         .range(from, to);
@@ -134,9 +146,11 @@ export default function ReviewsPage() {
       if (dateTo) query = query.lt('created_at', havanaDayRangeUtc(dateTo).end.toISOString());
 
       const { data, error: dbError } = await query;
+      if (!isLatest()) return;
       if (dbError) throw dbError;
 
-      const reviewIds = (data ?? []).map((r: Record<string, unknown>) => r.id as string);
+      const pageRows = (data ?? []).slice(0, PAGE_SIZE);
+      const reviewIds = pageRows.map((r: Record<string, unknown>) => r.id as string);
       let tagsMap: Record<string, string[]> = {};
       if (reviewIds.length > 0) {
         // Schema drift: review_tags was refactored from `tag_key TEXT` (FK to
@@ -178,22 +192,28 @@ export default function ReviewsPage() {
         }
       }
 
-      const rows: ReviewRow[] = (data ?? []).map((r: Record<string, unknown>) => ({
+      const rows: ReviewRow[] = pageRows.map((r: Record<string, unknown>) => ({
         ...(r as unknown as Review),
         reviewer_name: (r.reviewer as { full_name?: string } | null)?.full_name ?? undefined,
         reviewee_name: (r.reviewee as { full_name?: string } | null)?.full_name ?? undefined,
+        involves_test: (r.reviewer as { is_test?: boolean } | null)?.is_test === true
+          || (r.reviewee as { is_test?: boolean } | null)?.is_test === true,
         tag_keys: tagsMap[(r as unknown as Review).id] ?? [],
         is_featured: (r as Record<string, unknown>).is_featured as boolean | undefined,
       }));
 
+      if (!isLatest()) return;
       setReviews(rows);
+      setHasMore((data?.length ?? 0) > PAGE_SIZE);
     } catch (err) {
+      if (!isLatest()) return;
       setReviews([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [page, ratingFilter, dateFrom, dateTo, t]);
+  }, [beginRequest, page, ratingFilter, dateFrom, dateTo]);
 
   useEffect(() => {
     void fetchStats();
@@ -262,11 +282,18 @@ export default function ReviewsPage() {
     () => [
       {
         id: 'reviewer',
+        truncate: {
+          maxWidth: '13rem',
+          text: (r) => `${r.reviewer_name ?? r.reviewer_id} → ${r.reviewee_name ?? r.reviewee_id}`,
+        },
         header: t('reviews.col_from_to', { defaultValue: 'De → para' }),
         cell: (r) => (
           <span className="flex min-w-0 flex-col">
-            <span className="truncate font-medium text-ink">
-              {r.reviewer_name ?? r.reviewer_id.substring(0, 8) + '…'}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-medium text-ink">
+                {r.reviewer_name ?? r.reviewer_id.substring(0, 8) + '…'}
+              </span>
+              {r.involves_test && <TestChip />}
             </span>
             <span className="truncate text-[11.5px] text-ink-muted">
               → {r.reviewee_name ?? r.reviewee_id.substring(0, 8) + '…'}
@@ -289,6 +316,7 @@ export default function ReviewsPage() {
       },
       {
         id: 'comment',
+        truncate: { maxWidth: '16rem', text: (r) => r.comment },
         header: t('reviews.col_comment', { defaultValue: 'Comentario' }),
         cell: (r) =>
           r.comment ? (
@@ -301,7 +329,7 @@ export default function ReviewsPage() {
       },
       {
         id: 'tags',
-        header: t('reviews.col_tags', { defaultValue: 'Tags' }),
+        header: t('reviews.col_tags', { defaultValue: 'Etiquetas' }),
         cell: (r) =>
           (r.tag_keys ?? []).length > 0 ? (
             <span className="flex flex-wrap gap-1">
@@ -310,7 +338,7 @@ export default function ReviewsPage() {
                   key={tag}
                   className="rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted"
                 >
-                  {tag}
+                  {labelFor(t, REVIEW_TAG_LABEL, tag)}
                 </span>
               ))}
               {(r.tag_keys ?? []).length > 3 && (
@@ -377,19 +405,19 @@ export default function ReviewsPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <KpiCard label={t('reviews.kpi_total', { defaultValue: 'Total de reseñas' })} value={String(stats.total)} loading={false} />
+        <KpiCard label={t('reviews.kpi_total', { defaultValue: 'Total de reseñas' })} value={String(stats.total)} hint={t('test_accounts.excluded')} loading={false} />
         <KpiCard
           label={t('reviews.kpi_average', { defaultValue: 'Promedio' })}
           value={stats.average > 0 ? stats.average.toFixed(1) : '—'}
           unit={stats.average > 0 ? '★' : undefined}
           tone="warning"
+          hint={t('test_accounts.excluded')}
           loading={false}
         />
-        <KpiCard label={t('reviews.kpi_today', { defaultValue: 'Hoy' })} value={String(stats.today)} tone="primary" loading={false} />
+        <KpiCard label={t('reviews.kpi_today', { defaultValue: 'Hoy' })} value={String(stats.today)} hint={t('test_accounts.excluded')} tone="primary" loading={false} />
       </div>
 
       <FilterBar<RatingFilter>
-        sticky
         tabs={RATING_TABS}
         activeTab={ratingFilter}
         onTabChange={(id) => {
@@ -459,17 +487,32 @@ export default function ReviewsPage() {
         }}
         sort={sort}
         onSortChange={setSort}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: reviews.length === PAGE_SIZE }}
+        pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
+        pageSizes={[]}
         onPaginationChange={(next) => setPage(next.page)}
         rowActions={canAct || canFeature ? [
           ...(canAct ? [{
-            label: t('reviews.action_toggle_visibility', { defaultValue: 'Mostrar/Ocultar' }),
+            label: t('reviews.action_hide', { defaultValue: 'Ocultar' }),
+            visible: (r: ReviewRow) => r.is_visible,
+            onClick: (r: ReviewRow) => {
+              if (actionLoading !== r.id) void handleToggleVisibility(r);
+            },
+          }, {
+            label: t('reviews.action_show', { defaultValue: 'Mostrar' }),
+            visible: (r: ReviewRow) => !r.is_visible,
             onClick: (r: ReviewRow) => {
               if (actionLoading !== r.id) void handleToggleVisibility(r);
             },
           }] : []),
           ...(canFeature ? [{
-            label: t('reviews.action_toggle_featured', { defaultValue: 'Destacar' }),
+            label: t('reviews.action_feature', { defaultValue: 'Destacar' }),
+            visible: (r: ReviewRow) => !r.is_featured,
+            onClick: (r: ReviewRow) => {
+              if (actionLoading !== r.id) void handleToggleFeatured(r);
+            },
+          }, {
+            label: t('reviews.action_unfeature', { defaultValue: 'Quitar de destacadas' }),
+            visible: (r: ReviewRow) => !!r.is_featured,
             onClick: (r: ReviewRow) => {
               if (actionLoading !== r.id) void handleToggleFeatured(r);
             },

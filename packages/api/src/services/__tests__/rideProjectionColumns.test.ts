@@ -1,0 +1,30 @@
+// The apps read a ride through RIDE_COLUMNS (TG-10). A field of `Ride` left out of
+// that list reads as undefined, with no error: the arrival marked far from the pin
+// (rides.completed_far_from_pin, 00537) lost its warning that way (TG-10
+// cross-review R2). Every field of the type is a column the list reads, or one of
+// the few that are not columns of rides.
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { RIDE_COLUMNS, RIDE_COLUMNS_WITH_GUEST } from '../_ride-projection';
+
+/** Fields of Ride that are not columns of rides: rows of other tables, or values computed in the apps. */
+const NOT_COLUMNS = new Set(['waypoints', 'splits', 'estimated_fare_usd', 'final_fare_usd', 'offer_expires_at']);
+
+const types = readFileSync(fileURLToPath(new URL('../../../../types/src/ride.ts', import.meta.url)), 'utf8');
+const rideBody = /export interface Ride \{([\s\S]*?)\n\}/.exec(types)?.[1] ?? '';
+const rideFields = [...rideBody.matchAll(/^ {2}(\w+)\??:/gm)].map((match) => match[1] ?? '');
+const columns = (list: string) => new Set(list.split(',').map((column) => column.trim()));
+
+describe('RIDE_COLUMNS', () => {
+  it('reads every field of Ride that is a column of rides', () => {
+    expect(rideFields.length).toBeGreaterThan(50);
+    const read = columns(RIDE_COLUMNS_WITH_GUEST);
+    expect(rideFields.filter((field) => !read.has(field) && !NOT_COLUMNS.has(field))).toEqual([]);
+  });
+
+  it('reads the arrival marked far from the pin, with or without the guest column', () => {
+    expect(columns(RIDE_COLUMNS).has('completed_far_from_pin')).toBe(true);
+    expect(columns(RIDE_COLUMNS_WITH_GUEST).has('completed_far_from_pin')).toBe(true);
+  });
+});

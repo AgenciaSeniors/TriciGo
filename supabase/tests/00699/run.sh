@@ -24,11 +24,24 @@ fresh() {
 }
 # Apply a migration file as postgres, the scaffold's owner, which is not a superuser (as in production).
 apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1"; }
+# Run tests.sql. psql exits 3 when a statement of it raised an error (ON_ERROR_STOP): that is a
+# result, and run_tests returns 3. Any other failure (2: the connection was lost; 1: psql could not
+# run the file) means the rehearsal could not run, so it stops the script with exit 2 and the
+# message on stderr: exit 1 with a FAIL line is what CI takes as the expected RED. Call it
+# directly, never inside $( ), where exit only leaves the subshell.
+run_tests() {
+  local rc=0
+  db -f "$DIR/tests.sql" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 # The failures recorded by tests.sql, without carriage returns. No pipe: a failed read must stop the
-# script, never look like "no failures".
+# script, never look like "no failures". This runs inside $( ), where exit only leaves the subshell,
+# so every caller adds `|| exit 2`, and the message goes to stderr: on stdout it would be captured
+# and printed as a FAIL line, which CI would take as the expected RED.
 read_fails() {
   local out
-  out=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail"; exit 2; }
+  out=$(db -c "SELECT name || coalesce(': ' || detail, '') FROM rehearsal._t_fail ORDER BY 1") || { echo "could not read rehearsal._t_fail" >&2; exit 2; }
   printf '%s' "${out//$'\r'/}"
 }
 
@@ -39,8 +52,8 @@ if [ "$MIG" != none ]; then
     apply "$MIG" >/dev/null || { echo "FAIL migration (pass $pass)"; exit 1; }
   done
 fi
-db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
-fails=$(read_fails)
+run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
+fails=$(read_fails) || exit 2
 
 if [ "$MIG" != none ]; then
   want_md5=$(sed -nE "s/.*c_new_md5 +constant text := '([0-9a-f]{32})'.*/\1/p" "$MIG")
@@ -50,10 +63,11 @@ if [ "$MIG" != none ]; then
   fresh
   sed 's/$/\r/' "$MIG" > "$tmp"
   if apply "$tmp" >/dev/null 2>&1; then
-    db -f "$DIR/tests.sql" >/dev/null || fails+=$'\n'"N1 tests.sql raised an error after a CRLF copy"
-    crlf_fails=$(read_fails)
+    run_tests || fails+=$'\n'"N1 tests.sql raised an error after a CRLF copy"
+    crlf_fails=$(read_fails) || exit 2
     [ -n "$crlf_fails" ] && fails+=$'\n'"N1 a CRLF copy passes the tests: ${crlf_fails//$'\n'/; }"
-    got=$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.notify_ride_status_change()'::regprocedure")
+    got=$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.notify_ride_status_change()'::regprocedure") \
+      || { echo "could not read the body of notify_ride_status_change" >&2; exit 2; }
     [ "${got//$'\r'/}" = "$want_md5" ] || fails+=$'\n'"N1 a CRLF copy leaves the body md5 $want_md5: ${got//$'\r'/}"
   else
     fails+=$'\n'"N1 a CRLF copy applies"

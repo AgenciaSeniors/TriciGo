@@ -8,7 +8,60 @@ import { AppError } from '../errors';
 
 export type CampaignChannel = 'push' | 'email' | 'both';
 export type CampaignAudience = 'customer' | 'driver';
-export type CampaignSegment = 'new_users' | 'power_users' | 'inactive' | 'all' | 'by_city';
+export type CampaignSegment =
+  | 'new_users'
+  | 'power_users'
+  | 'inactive'
+  | 'all'
+  | 'by_city'
+  // 00707, passengers only: a driver campaign of these reaches nobody.
+  | 'never_rode'
+  | 'missed_ride'
+  | 'lapsed';
+
+/** Segments that exist only for passengers (00707). */
+export const PASSENGER_ONLY_SEGMENTS: readonly CampaignSegment[] = ['never_rode', 'missed_ride', 'lapsed'];
+
+/** The segments admin_segment_counts counts (by_city needs a city: segmentUsers gives its total). */
+export type SegmentCountKey = 'new_users' | 'power_users' | 'inactive' | 'never_rode' | 'missed_ride' | 'lapsed';
+
+/** One passenger of a segment, as admin_segment_users (00707) returns it. */
+export interface SegmentUser {
+  id: string;
+  full_name: string | null;
+  phone: string | null;
+  email: string | null;
+  rides_count: number;
+  last_ride_at: string | null;
+  city_name: string | null;
+  /** null: never asked about marketing messages (00618). */
+  marketing_opt_in: boolean | null;
+}
+
+export interface SegmentPage {
+  users: SegmentUser[];
+  /** How many people the whole segment has. */
+  total: number;
+}
+
+/** PostgREST's cap on a set, and admin_segment_users' cap on p_limit. */
+const SEGMENT_EXPORT_PAGE = 1000;
+
+function segmentError(error: { code?: string; message: string; details?: string | null }): Error {
+  if (error.details === 'segments_forbidden') {
+    // 400, not 403: getErrorMessage turns 401/403 into "session expired".
+    return new AppError(error.message, 'SEGMENTS_FORBIDDEN', 400);
+  }
+  if (error.details === 'segment_unknown') {
+    return new AppError(error.message, 'SEGMENT_UNKNOWN', 400);
+  }
+  if (error.code === 'PGRST202') {
+    return new AppError('Los segmentos todavía no están disponibles. Intenta de nuevo más tarde.', 'SEGMENTS_UNAVAILABLE', 503);
+  }
+  return error as Error;
+}
+
+type SegmentRow = SegmentUser & { total_count: number };
 
 export interface NewCampaign {
   name: string;
@@ -98,5 +151,63 @@ export const campaignService = {
       throw error;
     }
     return data as string;
+  },
+
+  /** How many passengers each segment reaches today (00707). */
+  async segmentCounts(): Promise<Record<SegmentCountKey, number>> {
+    const { data, error } = await getSupabaseClient().rpc('admin_segment_counts');
+    if (error) throw segmentError(error);
+    return data as Record<SegmentCountKey, number>;
+  },
+
+  /**
+   * How many people a campaign of this segment and audience would reach now (00735, the same
+   * function send-campaign reads). Before that migration it counts passengers through the Segments
+   * page RPC; drivers have no count there: null.
+   */
+  async audienceCount(
+    segment: CampaignSegment,
+    audience: CampaignAudience,
+    cityId: string | null = null,
+  ): Promise<number | null> {
+    const { data, error } = await getSupabaseClient().rpc('admin_campaign_audience_count', {
+      p_segment: segment,
+      p_audience: audience,
+      p_city_id: cityId,
+    });
+    if (!error) return data as number;
+    if (error.code !== 'PGRST202') throw segmentError(error);
+    if (audience !== 'customer') return null;
+    return (await campaignService.segmentUsers(segment, { cityId, limit: 1 })).total;
+  },
+
+  /** One page of the passengers of a segment, newest account first (00707). */
+  async segmentUsers(
+    segment: CampaignSegment,
+    options: { cityId?: string | null; limit?: number; offset?: number } = {},
+  ): Promise<SegmentPage> {
+    const { data, error } = await getSupabaseClient().rpc('admin_segment_users', {
+      p_segment: segment,
+      p_city_id: options.cityId ?? null,
+      p_limit: options.limit ?? 20,
+      p_offset: options.offset ?? 0,
+    });
+    if (error) throw segmentError(error);
+    const rows = (data ?? []) as SegmentRow[];
+    return {
+      users: rows.map(({ total_count: _total, ...user }) => user),
+      total: rows[0]?.total_count ?? 0,
+    };
+  },
+
+  /** Every passenger of a segment, for the CSV export: pages of 1000 until a short one. */
+  async exportSegment(segment: CampaignSegment, cityId: string | null = null): Promise<SegmentUser[]> {
+    const byId = new Map<string, SegmentUser>();
+    for (let offset = 0; ; offset += SEGMENT_EXPORT_PAGE) {
+      const page = await campaignService.segmentUsers(segment, { cityId, limit: SEGMENT_EXPORT_PAGE, offset });
+      for (const user of page.users) byId.set(user.id, user);
+      if (page.users.length < SEGMENT_EXPORT_PAGE) break;
+    }
+    return [...byId.values()];
   },
 };

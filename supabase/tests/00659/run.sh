@@ -18,9 +18,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 RIDER=a0000000-0000-4000-8000-000000000001
 DIEGO=d0000000-0000-4000-8000-000000000001     # driver of OWN and OWN_IP
@@ -41,7 +48,8 @@ asanon(){ printf "BEGIN; SET LOCAL ROLE anon; %s ROLLBACK;" "$1"; }
 asowner(){ printf "BEGIN; %s ROLLBACK;" "$1"; }
 PT(){ echo "INSERT INTO public.ride_location_events (ride_id, driver_id, location, recorded_at) VALUES ('$1', '$2', $3, $4);"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "
   INSERT INTO public.users (id, role, full_name) VALUES
@@ -53,7 +61,7 @@ fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CR
     ('$FOREIGN', '$RIDER', '$DP_ANA', 'driver_en_route', $PT_A, $PT_B, now() - interval '25 minutes', NULL),
     ('$SEARCH', '$RIDER', NULL, 'searching', $PT_A, $PT_B, NULL, NULL);" >/dev/null 2>&1 || return 1; }
 
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 
 if [ "$MIG" != "none" ]; then
   echo "== apply migration (1st, one transaction, as the owner, search_path = '') =="
@@ -148,7 +156,7 @@ PY
   # N1: a body other than the one 00659 patches is refused, and nothing is applied.
   fresh pr659n >/dev/null
   run pr659n "$(printf "SET ROLE tricigo_owner; DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.update_ride_status_v2(uuid,text,double precision,double precision,boolean,boolean)'::regprocedure), 'Path D:', 'Path D (changed):'); END \$x\$;")" >/dev/null
-  r=$($BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" 2>&1 | tr -d '\r')
+  r=$($BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "is not the body this migration patches"; then ok "N1 an unknown update_ride_status_v2 body stops the migration"; else ko "N1" "got [$r]"; fi
   val "N1b ...and the transaction left no received_at column" \
     "SELECT count(*) FROM information_schema.columns WHERE table_name = 'ride_location_events' AND column_name = 'received_at';" "0" pr659n
@@ -157,27 +165,27 @@ PY
   fresh pr659n >/dev/null
   $BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" >/dev/null 2>&1
   run pr659n "GRANT UPDATE ON public.ride_location_events TO authenticated;" >/dev/null
-  r=$($BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$TMP/verify.sql" 2>&1 | tr -d '\r')
+  r=$($BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$TMP/verify.sql" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "still holds a write privilege"; then ok "N2 the checks catch UPDATE granted back to authenticated"; else ko "N2" "got [$r]"; fi
 
   # N3: the checks catch a changed guard body.
   fresh pr659n >/dev/null
   $BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" >/dev/null 2>&1
   run pr659n "SET ROLE tricigo_owner; DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.tg_ride_location_events_guard()'::regprocedure), 'RETURN NULL;', 'RETURN NEW;'); END \$x\$;" >/dev/null
-  r=$($BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$TMP/verify.sql" 2>&1 | tr -d '\r')
+  r=$($BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$TMP/verify.sql" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "tg_ride_location_events_guard has an unexpected body"; then ok "N3 the checks catch a guard that no longer drops foreign points"; else ko "N3" "got [$r]"; fi
 
   # N4: the checks catch a disabled guard.
   fresh pr659n >/dev/null
   $BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" >/dev/null 2>&1
   run pr659n "ALTER TABLE public.ride_location_events DISABLE TRIGGER trg_ride_location_events_guard;" >/dev/null
-  r=$($BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$TMP/verify.sql" 2>&1 | tr -d '\r')
+  r=$($BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -c "$AS_OWNER" -f "$TMP/verify.sql" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q "missing or disabled"; then ok "N4 the checks catch a disabled guard trigger"; else ko "N4" "got [$r]"; fi
 
   # N5: a CRLF copy (SQL Editor pasted from Windows) applies, passes its own checks and behaves.
   sed 's/$/\r/' "$MIG" > "$TMP/n5.sql"
   fresh pr659n >/dev/null
-  if $BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n5.sql" >/dev/null 2>&1; then
+  if $BIN/psql $CONN -d pr659n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$TMP/n5.sql" >/dev/null 2>&1; check_rc "$?" CRLF; then
     val "N5 a CRLF copy applies and still drops a point on another driver's ride" \
       "$(as $DIEGO "$(PT $FOREIGN $DP_DIEGO "$PT_A" "now()") $(COUNT $FOREIGN)")" "0" pr659n
   else ko "N5" "CRLF copy did not apply"; fi

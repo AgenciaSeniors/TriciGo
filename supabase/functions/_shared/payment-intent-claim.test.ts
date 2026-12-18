@@ -27,6 +27,10 @@ describe('unclaimedReply', () => {
     expect(unclaimedReply('processing')).toBe('retry');
   });
 
+  it('asks to retry when the intent is claimable again: another run gave the claim back', () => {
+    for (const status of CLAIMABLE_STATUSES) expect(unclaimedReply(status)).toBe('retry');
+  });
+
   it('acknowledges an intent that is already settled', () => {
     expect(unclaimedReply('completed')).toBe('ack');
     expect(unclaimedReply('refunded')).toBe('ack');

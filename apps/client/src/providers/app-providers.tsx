@@ -10,6 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   initOfflineQueue,
   setOnlineStatus,
+  setNetworkFailureListener,
   registerAllOfflineMutations,
 } from '@tricigo/api';
 import { useAuthInit } from '@/hooks/useAuth';
@@ -40,6 +41,18 @@ const reachability = netInfoReachabilityConfig(
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '',
 );
 if (reachability) NetInfo.configure(reachability);
+
+// TG-91: a request that got no answer re-checks the connection now. NetInfo
+// alone checks every 60 s while online, so on a Wi-Fi without internet the
+// "Sin conexión" banner took about half a minute to show. At most every 5 s.
+let lastConnectivityRecheck = 0;
+setNetworkFailureListener(() => {
+  const now = Date.now();
+  // Math.abs: a phone clock set back an hour must not stop the re-checks.
+  if (Math.abs(now - lastConnectivityRecheck) < 5_000) return;
+  lastConnectivityRecheck = now;
+  NetInfo.refresh().catch(() => { /* the next failure or NetInfo's own check tries again */ });
+});
 
 // Initialize offline queue with AsyncStorage adapter
 initOfflineQueue({

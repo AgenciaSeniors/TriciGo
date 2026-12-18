@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Gift } from 'lucide-react';
 import { referralService } from '@tricigo/api/services/referral';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import type { Referral, ReferralStatus } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
@@ -143,18 +144,12 @@ export default function ReferralsPage() {
       {
         id: 'referrer_id',
         header: t('referrals.col_referrer', { defaultValue: 'Referente' }),
-        cell: (r) => `${r.referrer_id.substring(0, 8)}…`,
-        mono: true,
-        hideBelow: 'md',
-        width: '140px',
+        cell: (r) => <PersonCell id={r.referrer_id} person={r.referrer} />,
       },
       {
         id: 'referee_id',
         header: t('referrals.col_referee', { defaultValue: 'Referido' }),
-        cell: (r) => `${r.referee_id.substring(0, 8)}…`,
-        mono: true,
-        hideBelow: 'md',
-        width: '140px',
+        cell: (r) => <PersonCell id={r.referee_id} person={r.referee} />,
       },
       {
         id: 'status',
@@ -249,16 +244,14 @@ export default function ReferralsPage() {
         rowActions={!can('referrals.rewards') ? undefined : [
           {
             label: t('referrals.action_reward', { defaultValue: 'Premiar' }),
-            onClick: (r) => {
-              if (r.status === 'pending') handleReward(r);
-            },
+            visible: (r) => r.status === 'pending',
+            onClick: handleReward,
           },
           {
             label: t('referrals.action_invalidate', { defaultValue: 'Invalidar' }),
             tone: 'danger',
-            onClick: (r) => {
-              if (r.status === 'pending') handleInvalidate(r);
-            },
+            visible: (r) => r.status === 'pending',
+            onClick: handleInvalidate,
           },
         ]}
       />

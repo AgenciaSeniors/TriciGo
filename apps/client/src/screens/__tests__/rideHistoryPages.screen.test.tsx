@@ -1,0 +1,156 @@
+import { act } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { flush, getButton, press, queryAllButtons, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { tr } from '@tricigo/screen-test/i18n';
+import type { User } from '@tricigo/types';
+import { useAuthStore } from '@/stores/auth.store';
+import RidesScreen from '../../../app/(tabs)/rides';
+
+// jsdom has no scroll geometry. Keep both pages mounted in the real list.
+vi.mock('react-native', async importOriginal => {
+  const native = await importOriginal<typeof import('react-native')>();
+  const { FlatList } = native;
+  return {
+    ...native,
+    FlatList: (props: React.ComponentProps<typeof FlatList>) => (
+      <FlatList {...props} initialNumToRender={40} />
+    ),
+  };
+});
+
+const rider: User = {
+  id: '11111111-1111-4111-8111-111111111111', role: 'customer', full_name: 'Pasajera Prueba',
+  phone: null, is_active: true, level: 'bronce', email: null, avatar_url: null,
+  preferred_language: 'es', total_rides: 0, total_spent: 0, cancellation_count: 0,
+  last_cancellation_at: null, sms_notifications_enabled: false,
+  created_at: '2026-12-01T12:00:00Z', updated_at: '2026-12-01T12:00:00Z',
+};
+
+const label = (key: string) => tr(`rides_history.${key}`, { ns: 'rider' });
+const more = label('load_more');
+const all = 'in.(completed,canceled,disputed)';
+const canceled = 'in.(canceled)';
+const completed = 'in.(completed)';
+const historyPath = '/rest/v1/rides';
+let backend: FakeSupabase;
+let replies: Array<Response | Promise<Response>>;
+let queries: URLSearchParams[];
+
+function ride(n: number, status: 'completed' | 'canceled' | 'disputed' = 'canceled') {
+  return {
+    id: `ride-${n}`, customer_id: rider.id, status, ride_mode: 'passenger',
+    service_type: 'triciclo_basico', payment_method: 'cash',
+    pickup_address: `Origen de prueba ${n}`, dropoff_address: `Destino de prueba ${n}`,
+    created_at: new Date(Date.UTC(2026, 11, 10, 14, -n)).toISOString(),
+    final_fare_cup: status === 'canceled' ? null : 1000,
+  };
+}
+
+const fullPage = () => Array.from({ length: 20 }, (_, i) => ride(i + 1));
+
+beforeEach(() => {
+  useAuthStore.getState().setUser(rider);
+  backend = installFakeSupabase();
+  backend.onPath('/rest/v1/platform_config', () => json([]));
+  replies = [];
+  queries = [];
+  backend.onPath(historyPath, req => {
+    const query = new URLSearchParams(req.path.split('?')[1]);
+    if (query.has('is_scheduled')) return json([]);
+    queries.push(query);
+    return replies.shift() ?? json({ message: 'Unexpected history read' }, { status: 400 });
+  });
+});
+
+function expectPages(expected: Array<[string, number]>) {
+  expect(replies).toHaveLength(0);
+  expect(backend.requests.every(req => req.method === 'GET')).toBe(true);
+  for (const query of queries) {
+    expect(query.get('customer_id')).toBe(`eq.${rider.id}`);
+    expect(query.get('order')).toBe('created_at.desc,id.desc');
+    expect(query.get('limit')).toBe('20');
+  }
+  expect(queries.map(query => [query.get('status'), Number(query.get('offset'))])).toEqual(expected);
+}
+
+async function chooseStatus(status: 'canceled' | 'completed') {
+  const chip = document.querySelector<HTMLElement>(`[role="radio"][aria-label="${label(status)}"]`);
+  if (!chip) throw new Error(`Missing status chip: ${status}`);
+  await press(chip);
+}
+
+async function openCanceledPage() {
+  replies.push(json([ride(30, 'completed')]), json(fullPage()));
+  await renderScreen(RidesScreen);
+  await waitFor(() => getButton(/Origen de prueba 30/));
+  await press(getButton(label('filters')));
+  await chooseStatus('canceled');
+  await waitFor(() => getButton(more));
+}
+
+it('offers the first ride only for an unfiltered empty history', async () => {
+  replies.push(json([]));
+  await renderScreen(RidesScreen);
+  await waitFor(() => getButton(label('request_cta')));
+  expect(screenText()).toContain(label('no_rides_title'));
+  expect(screenText()).not.toContain(label('no_results_title'));
+  expect(queryAllButtons(more)).toHaveLength(0);
+  expectPages([[all, 0]]);
+});
+
+it('clears an empty status filter from the list and restores disputed rides', async () => {
+  const original = [ride(31, 'disputed')];
+  replies.push(json(original), json([]), json(original));
+  await renderScreen(RidesScreen);
+  await waitFor(() => getButton(/Origen de prueba 31/));
+  await press(getButton(label('filters')));
+  await chooseStatus('canceled');
+  expect(screenText()).toContain(label('no_results_title'));
+  expect(queryAllButtons(label('request_cta'))).toHaveLength(0);
+
+  // Collapse the filter panel to exercise the empty list's own action.
+  await press(getButton(label('filters')));
+  await press(getButton(label('clear_filters')));
+  expect(getButton(/Origen de prueba 31/).textContent).toContain(label('disputed'));
+  expect(queryAllButtons(label('clear_filters'))).toHaveLength(0);
+  expectPages([[all, 0], [canceled, 0], [all, 0]]);
+});
+
+it.each(['overlap', 'empty'])('keeps the first page after a short final page (%s)', async kind => {
+  await openCanceledPage();
+  replies.push(json(kind === 'overlap' ? [ride(20), ride(21)] : []));
+  await press(getButton(more));
+  expectPages([[all, 0], [canceled, 0], [canceled, 20]]);
+  expect(queryAllButtons(more)).toHaveLength(0);
+  expect(queryAllButtons(/Origen de prueba 1\b/)).toHaveLength(1);
+  expect(queryAllButtons(/Origen de prueba 20\b/)).toHaveLength(1);
+  expect(queryAllButtons(/Origen de prueba 21\b/)).toHaveLength(kind === 'overlap' ? 1 : 0);
+});
+
+it('retries the first page with the same status after a failed next page', async () => {
+  await openCanceledPage();
+  replies.push(json({ message: 'Sin conexión' }, { status: 503 }), json([ride(40)]));
+  await press(getButton(more));
+  expect(screenText()).toContain(label('error_title'));
+  await press(getButton(tr('retry')));
+  expect(getButton(/Origen de prueba 40/)).toBeTruthy();
+  expect(queryAllButtons(more)).toHaveLength(0);
+  expect(queryAllButtons(/Origen de prueba 1\b/)).toHaveLength(0);
+  expectPages([[all, 0], [canceled, 0], [canceled, 20], [canceled, 0]]);
+});
+
+it('drops the old second page when the rider switches status before it arrives', async () => {
+  await openCanceledPage();
+  let finish!: (value: Response) => void;
+  replies.push(new Promise(resolve => { finish = resolve; }), json([ride(41, 'completed')]));
+  await press(getButton(more));
+  await chooseStatus('completed');
+  expect(getButton(/Origen de prueba 41/)).toBeTruthy();
+
+  await act(async () => finish(json([ride(42)])));
+  await flush();
+  expect(queryAllButtons(/Origen de prueba 42/)).toHaveLength(0);
+  expect(getButton(/Origen de prueba 41/)).toBeTruthy();
+  expectPages([[all, 0], [canceled, 0], [canceled, 20], [completed, 0]]);
+});

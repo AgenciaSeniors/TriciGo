@@ -22,9 +22,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''; SET cli
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 PLAT=00000000-0000-0000-0000-000000000001
 ANON=00000000-0000-0000-0000-000000000099
@@ -116,12 +123,13 @@ seed(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "
     ('$PAY', 'pending', now() - interval '10 minutes'), ('$STALE', 'pending', now() - interval '3 hours');
   INSERT INTO public.trusted_contacts (user_id, phone) VALUES ('$B', '+5355550000');" >/dev/null; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
          seed "$1" 2>&1 || return 1; }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 scaffold bodies are prod's" \
   "SELECT string_agg(proname || '=' || md5(prosrc), ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('settle_and_scrub_for_deletion', 'anonymize_user_references', 'ensure_wallet_account');" \
   "anonymize_user_references=eaa9e7adb090aed60d7b88b2e9ebb245 ensure_wallet_account=6f01c44a2ecd5afe0b625347b43c203f settle_and_scrub_for_deletion=bdd55bcb414a9355487bb425c5aa27dc"
@@ -216,8 +224,8 @@ PY
     "executable by clients"
   # N5: a CRLF copy (SQL Editor pasted from Windows) applies, passes its own checks and behaves.
   CRLF=$(mktemp); sed 's/$/\r/' "$MIG" > "$CRLF"
-  fresh pr657n >/dev/null || { ko "N5" "scaffold failed"; }
-  if $BIN/psql $CONN -d pr657n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$CRLF" >/dev/null 2>&1; then
+  fresh pr657n >/dev/null || { echo "scaffold failed" >&2; exit 2; }
+  if $BIN/psql $CONN -d pr657n -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$CRLF" >/dev/null 2>&1; check_rc "$?" CRLF; then
     val "N5 a CRLF copy applies and still deletes the second referee" \
       "$(tx "SELECT pg_temp.try_delete('$A') || '|' || pg_temp.try_delete('$B');")" "deleted|deleted" pr657n
   else ko "N5" "CRLF copy did not apply"; fi

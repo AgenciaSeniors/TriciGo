@@ -21,6 +21,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey, isServiceKeyToken } from '../_shared/service-key.ts';
 import { fetchMailableEmails } from '../_shared/mailable-emails.ts';
 import { isPanelStaffRole } from '../_shared/panel-roles.ts';
+import { bulkCampaignHtml } from '../_shared/email-templates/bulk_campaign.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -38,10 +39,6 @@ interface BulkEmailRequest {
   subject: string;
   body_html: string;
   promo_code_id?: string | null;
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 async function sleep(ms: number) {
@@ -129,17 +126,12 @@ Deno.serve(async (req) => {
     let sent = 0;
     let failed = 0;
     for (const user of recipients) {
-      const personalizedHtml = `
-<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"/><title>${escapeHtml(subject)}</title></head>
-<body style="font-family: system-ui, -apple-system, sans-serif; color: #111; max-width: 600px; margin: 0 auto; padding: 24px;">
-  <h2 style="color: #FF4D00;">Hola ${escapeHtml(user.full_name ?? '')},</h2>
-  ${body_html}
-  ${promoCode ? `<div style="margin: 20px 0; padding: 16px; background: #fff3e0; border-radius: 8px; text-align: center;">
-    <p style="margin: 0; color: #666; font-size: 12px;">Usa el código:</p>
-    <p style="margin: 4px 0 0 0; font-family: ui-monospace, monospace; font-size: 22px; font-weight: 700; color: #FF4D00;">${escapeHtml(promoCode)}</p>
-  </div>` : ''}
-  <p style="color: #777; font-size: 11px; margin-top: 32px;">TriciGo · tricigo.com</p>
-</body></html>`;
+      // Same brand layout as every other TriciGo email (shared header, footer).
+      const personalizedHtml = bulkCampaignHtml({
+        full_name: user.full_name,
+        body_html,
+        promo_code: promoCode,
+      });
 
       try {
         const r = await fetch('https://api.resend.com/emails', {

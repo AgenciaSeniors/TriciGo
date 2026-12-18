@@ -68,6 +68,11 @@ export const colors = {
     dark: '#1E40AF',
   },
 
+  link: {
+    /** Go Orange 700 for small text on light surfaces, including the orange prediction chip. */
+    onLight: '#BF3800',
+  },
+
   // Background variations
   background: {
     primary: '#FFFFFF',
@@ -81,7 +86,8 @@ export const colors = {
   text: {
     primary: '#111111',
     secondary: '#525252',
-    tertiary: '#737373',
+    /** 4.8:1 or more on every light background (was #737373, 4.2:1 on #F0F0F0). */
+    tertiary: '#666666',
     inverse: '#FFFFFF',
     accent: '#FF4D00',
   },
@@ -195,7 +201,7 @@ export const driverLightColors = {
   text: {
     primary: '#111111',
     secondary: '#525252',
-    tertiary: '#737373',
+    tertiary: '#666666',
     inverse: '#FFFFFF',
     accent: '#FF4D00',
   },
@@ -253,8 +259,8 @@ export const driverStandardLightColors = {
   },
   text: {
     primary: '#0F172A',
-    secondary: '#64748B',
-    tertiary: '#94A3B8',
+    secondary: '#475569',
+    tertiary: '#5E6D82',
     inverse: '#FFFFFF',
     accent: '#FF4D00',
   },
@@ -286,8 +292,11 @@ export const cubanLight = {
   },
   ink: {
     primary: '#1A1414',     // Headings, body principal (casi negro cálido)
-    secondary: '#6B7F8F',   // Labels, secondary text
-    subtle: '#A9B4BC',      // Placeholders, meta, disabled
+    // Warm greys, 4.5:1 or more on paper, elev1 and elev2 (TG-100). They were
+    // #6B7F8F (3.6–4.2:1) and #A9B4BC (1.8–2.1:1). accent.dusk keeps #6B7F8F
+    // for dividers and markers.
+    secondary: '#5C534D',   // Labels, secondary text — 7.5:1 on white, 6.5:1 on elev2
+    subtle: '#716760',      // Placeholders, meta, disabled — 5.5:1 on white, 4.8:1 on elev2
   },
   accent: {
     orange: '#FF4D00',      // Primary accent (brand)
@@ -322,6 +331,8 @@ export const cubanDark = {
     duskDeep: '#3A4F5E',    // Pizarra profunda — fill sólido frío (par con accent.orange)
   },
   line: 'rgba(244, 240, 234, 0.08)',
+  /** Opaque border for dark cards and sheets — `line` painted over elev1. */
+  border: '#232839',
   shadow: {
     card: '0 2px 20px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.4)',
     hero: '0 8px 40px rgba(255, 77, 0, 0.25), 0 2px 6px rgba(0, 0, 0, 0.5)',

@@ -4,7 +4,7 @@ Es para un dev del equipo que hace rondas de pruebas con su propio Claude, en su
 
 **Cómo se usa:** el dev clona el repo, abre Claude Code en su copia y le pide: "Haz una ronda de pruebas siguiendo `docs/qa/guia-rondas.md`". También puede pegar este archivo entero en el chat de Claude. Claude lee la guía, revisa que esté todo lo de la sección 3 y, si falta algo, se lo pide al dev antes de empezar.
 
-Las rondas anteriores y sus bugs están en `docs/qa/bugs-rondas.md`. Los detalles del emulador y de las cuentas de prueba están en `CLAUDE.md` § "Rondas de prueba en el emulador", que Claude carga solo al abrir el repo.
+Qué rondas hay para la versión 2.0.0, cuándo y qué cubre cada una está en `docs/qa/plan-2.0.0.md`. Las rondas anteriores y sus bugs están en `docs/qa/bugs-rondas.md`. Los detalles del emulador y de las cuentas de prueba están en `CLAUDE.md` § "Rondas de prueba en el emulador", que Claude carga solo al abrir el repo.
 
 **Todo pasa en producción.** Las apps hablan con la base real, y los viajes, pushes, SMS y correos son reales. Por eso existen las reglas de la sección 4.
 
@@ -20,14 +20,14 @@ Una ronda es una pasada por la app como la haría una persona, buscando lo que e
 
 Puede haber varias rondas a la vez. Cada una tiene su número, su dispositivo y su parte de la app, y nunca usan la misma cuenta.
 
-**Dónde estamos (2026-11-23):** las rondas 1 a 8 probaron la app del pasajero en Android: buscar, elegir el servicio, el viaje, las notificaciones, la accesibilidad, la billetera, el perfil, los ajustes y los idiomas. Los arreglos de las rondas 1 a 7 están en master y salieron por OTA. R7-02 y los diez bugs de la ronda 8 siguen abiertos. La sección 9 dice qué falta probar.
+**Dónde estamos (2026-12-04):** las rondas 1 a 9 probaron la app del pasajero en Android: buscar, elegir el servicio, el viaje, las notificaciones, la accesibilidad, la billetera, el perfil, los ajustes, los idiomas, los envíos, dividir la tarifa y Moto Deportiva. La ronda 9 se hizo en un Pixel 6a con la app de Play. Los arreglos de las rondas 1 a 9 están en master y salieron por OTA, salvo R9-04 y R9-09, que siguen abiertos. 20 bugs figuran como "arreglado" y falta volver a probarlos. Nunca se probó en una ronda la app del conductor, iOS, la web ni el panel. La sección 9 dice qué falta probar.
 
 ## 2. Herramientas
 
 | Herramienta | Para qué | Cómo conseguirla |
 |---|---|---|
 | Claude Code (app de escritorio o CLI) | Hace la ronda: maneja el teléfono, lee el código, escribe el reporte | claude.com/claude-code |
-| El repo `AgenciaSeniors/TriciGo` | El código, esta guía, el registro de bugs y los scripts | `git clone https://github.com/AgenciaSeniors/TriciGo` |
+| El repo `AgenciaSeniors/TriciGo` | El código, esta guía, el registro de bugs y los scripts | `git clone https://github.com/AgenciaSeniors/TriciGo`. Es privado: Eduardo da el acceso |
 | Node 20 o más nuevo y pnpm 9.15.4 | Instalar las dependencias y correr Metro | nodejs.org; `corepack enable` y `corepack prepare pnpm@9.15.4 --activate` |
 | Android SDK Platform-Tools (`adb`) | Conectar el teléfono, instalar el APK, leer la pantalla | developer.android.com/tools/releases/platform-tools, o con Android Studio |
 | Python 3 | `scripts/qa/adb_ui.py`, que lee la pantalla como texto (no necesita paquetes) | python.org |
@@ -52,8 +52,9 @@ Nada de esto está en el repo. Si falta algo, Claude no empieza y se lo dice al 
    - Para probar la app del conductor, esa misma cuenta tiene que ser un conductor aprobado y de prueba. La aprobación paga el bono de conductor (00691), así que Eduardo decide cómo aprobarla.
 4. **Si Claude va a tener acceso SQL a prod** (el MCP de Supabase). Con él se manejan los choferes y el pasajero QA de la tabla de abajo, que no pueden iniciar sesión. Sin él, un viaje de pasajero llega hasta "Buscando conductor" y ahí se queda. En la app del conductor no llegan ofertas, salvo que Eduardo cree el viaje.
 5. **Los APK de desarrollo** (dev client):
-   - Pasajero: el artifact `tricigo-client-dev-apk` del run 42969497071 de `android-dev-client-client.yml`, armado el 11-11-2026 desde `cd0a3b0d`. Vence el 2027-02-09. Se baja con `gh run download 42969497071 --name tricigo-client-dev-apk`. El 2026-11-22 seguía sirviendo con master, porque desde entonces no cambió nada nativo de esa app.
-   - Conductor: no hay ninguno vigente. Eduardo lo pasa o se arma con `gh workflow run android-dev-client-driver.yml --ref master` (10 a 15 minutos).
+   - Pasajero: no hay ninguno vigente. El del 11-11-2026 (run 42969497071, desde `cd0a3b0d`) ya no sirve: la 1.8.1 agregó un módulo nativo, `expo-store-review`.
+   - Conductor: no hay ninguno vigente. El último es del 31-07-2026.
+   - Se arman desde master con `gh workflow run android-dev-client-client.yml --ref master` y `gh workflow run android-dev-client-driver.yml --ref master` (10 a 15 minutos cada uno). Se bajan con `gh run download <run> --name tricigo-client-dev-apk` (o `tricigo-driver-dev-apk`). Lanzar un workflow lo decide Eduardo.
    - Un APK viejo sirve mientras no cambien los módulos nativos. Para saberlo: `git diff <commit del APK> origin/master -- apps/<app>/package.json apps/<app>/app.json` no tiene que mostrar dependencias, plugins ni permisos nuevos (la versión y los textos no importan).
 
 **Cuentas de prueba que ya existen** (todas `is_test`, sin SMS, con números de ficción, así que nadie puede iniciar sesión con ellas: se manejan solo por SQL):
@@ -209,33 +210,7 @@ Sirve sin teléfono, y es la única forma de probar sin internet. Lo mismo que `
 
 ## 9. Qué falta probar
 
-Las rondas 1 a 8 (del 17 al 22 de noviembre de 2026) probaron solo la app del pasajero, y solo en Android. Esto es lo que queda, de lo más urgente a lo menos. Los bugs que figuran como "abierto" en `docs/qa/bugs-rondas.md` no se vuelven a anotar: si se ven distintos, se suma una nota a su ficha.
-
-1. **Volver a probar en un teléfono real** los arreglos que ya salieron por OTA y solo se probaron en el emulador o en ningún lado:
-   - R6-01 y R7-01 (#1265), con los pasos de sus fichas;
-   - volver a compartir el enlace del viaje (#1261): después de "Dejar de compartir" y compartir otra vez, tiene que volver a aparecer "Dejar de compartir";
-   - el turno del conductor (#1264): con el conductor en línea, cerrar la app desde Recientes ya no lo saca de línea, y los latidos siguen llegando. Para salir de línea hay que tocar "Desconectar". Necesita la cuenta de conductor de la sección 3.
-2. **Confirmar o descartar** lo que la ronda 8 vio en el código sin llegar a verlo en pantalla (sus notas en `docs/qa/bugs-rondas.md`):
-   - tocar "¿Llegaste a tu destino?" en la bandeja de notificaciones de la app abre el detalle del viaje, sin los botones para responder;
-   - en un viaje pagado en parte con la billetera y en parte en efectivo, el detalle dice solo TriciCoin;
-   - una segunda "Casa" no reemplaza a la primera en Lugares guardados;
-   - en Recargar, "25,50" se lee como 25.
-3. **App del conductor, entera** (necesita la cuenta de conductor de prueba de la sección 3):
-   - entrar, el registro y los documentos;
-   - conectarse y desconectarse;
-   - la tarjeta de la oferta, aceptar, llegar, iniciar y terminar el viaje, cobrar en efectivo y "Ya terminé el viaje";
-   - el chat, las ganancias, la billetera, el perfil y las notificaciones.
-4. **iPhone.** Ninguna ronda se hizo en iOS. La 1.8.1 (#1263) declara español, inglés y portugués en iOS y traduce los textos de los permisos, así que hay que verlos con el build de TestFlight. Apple no muestra el pedido de calificación en TestFlight: ese punto no se ve ahí. Esta guía maneja teléfonos Android: con un iPhone, el dev prueba a mano y Claude le arma el reporte.
-5. **Pasajero, lo que quedó afuera:**
-   - envíos (Mensajería) con la prueba de entrega, con un destinatario de ficción (completarlo manda un SMS real a ese número);
-   - viajes programados (la app todavía no deja elegir la hora; la web sí);
-   - dividir la tarifa y regalos entre cuentas de prueba (el código de QA Pasajero para recibir regalos está en las notas de la ronda 8);
-   - la tarjeta de Moto Deportiva;
-   - cancelar dentro de los 2 minutos después de que el chofer aceptó;
-   - objetos perdidos y disputas, solo en viajes de prueba;
-   - Lugares guardados, Notificaciones y Ayuda en inglés y en portugués.
-6. **Web (tricigo.com):** pedir un viaje, seguir un viaje compartido y la recarga desde el exterior, hasta la pantalla de pago.
-7. **Panel admin:** solo con una cuenta del equipo, y solo mirar: ninguna acción sobre cuentas o viajes reales.
+Lo dice `docs/qa/plan-2.0.0.md`, sección 4, con una lista por superficie, y la tarea de Jira de la ronda (TG-12 a TG-15). Los bugs que figuran como "abierto" en `docs/qa/bugs-rondas.md` no se vuelven a anotar: si se ven distintos, se suma una nota a su ficha.
 
 ## 10. El reporte
 
@@ -256,6 +231,7 @@ El reporte tiene cuatro partes:
    ### R9-01 · Título corto de lo que pasa
 
    - **Ronda 9, AAAA-MM-DD.** Pantalla y app, y con qué cuenta o viaje.
+   - **Gravedad:** grave, media o menor (`docs/qa/plan-2.0.0.md`, sección 5).
    - **Qué pasa:** lo que se ve, con el texto exacto entre comillas.
    - **Esperado:** lo que tendría que pasar.
    - **Causa:** archivo:línea y por qué, si se vio. Si no, no va esta línea.
@@ -266,3 +242,5 @@ El reporte tiene cuatro partes:
 4. **Notas:** lo que no es un bug todavía pero conviene decidir (textos raros, mayúsculas, cosas que confunden), lo que no se pudo probar y por qué, y los problemas del entorno (el teléfono, el emulador, Metro), para que el siguiente no los vuelva a descubrir.
 
 Los bugs que se vuelven a probar de la lista de "arreglado" van en el reporte con su ID de siempre y el resultado: "verificado" o "volvió a pasar".
+
+Cada bug nuevo también se carga en Jira como "Error", con la gravedad como prioridad y la etiqueta de la ronda. Cómo, en `docs/qa/plan-2.0.0.md`, sección 5. Lo carga quien tenga acceso al Jira de TriciGo; si el dev no lo tiene, lo hace Eduardo con el reporte.

@@ -3,6 +3,7 @@
  * Takes rows (array of objects) and column definitions,
  * generates a CSV file and triggers download.
  */
+import { csvCell } from '@tricigo/utils';
 
 type ColumnDef = {
   key: string;
@@ -11,13 +12,8 @@ type ColumnDef = {
   format?: (value: unknown) => string;
 };
 
-function escapeCSV(value: unknown): string {
-  const str = String(value ?? '');
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
+// Quotes when needed and keeps a spreadsheet from running a user-typed name as a formula.
+const escapeCSV = csvCell;
 
 export function exportToCsv(
   rows: Record<string, unknown>[],

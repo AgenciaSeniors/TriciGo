@@ -8,6 +8,20 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
 import { getServiceKey } from './service-key.ts';
 
+/**
+ * Where a call was counted: the database (check_rate_limit) or this isolate's memory
+ * (no service client, or check_rate_limit failed). A give-back has to go to the same
+ * place: the database never counted a memory token, so refund_rate_limit cannot free it.
+ */
+export type RateLimitSource = 'db' | 'memory';
+
+export interface RateLimitResult {
+  allowed: boolean;
+  remaining: number;
+  retryAfterMs: number;
+  source: RateLimitSource;
+}
+
 // --------------- In-memory fallback ---------------
 const localStore = new Map<string, { count: number; resetAt: number }>();
 
@@ -22,21 +36,28 @@ function rateLimitLocal(
   key: string,
   maxRequests: number,
   windowMs: number,
-): { allowed: boolean; remaining: number; retryAfterMs: number } {
+): RateLimitResult {
   const now = Date.now();
   const entry = localStore.get(key);
 
   if (!entry || entry.resetAt <= now) {
     localStore.set(key, { count: 1, resetAt: now + windowMs });
-    return { allowed: true, remaining: maxRequests - 1, retryAfterMs: 0 };
+    return { allowed: true, remaining: maxRequests - 1, retryAfterMs: 0, source: 'memory' };
   }
 
-  if (entry.count >= maxRequests) {
-    return { allowed: false, remaining: 0, retryAfterMs: entry.resetAt - now };
-  }
-
+  // Count every call, denied or not, like check_rate_limit (00105). Callers that give
+  // a denied request's token back (send-sms-otp's send lock) would otherwise remove
+  // the token of the request that holds the bucket.
   entry.count++;
-  return { allowed: true, remaining: maxRequests - entry.count, retryAfterMs: 0 };
+  if (entry.count > maxRequests) {
+    return { allowed: false, remaining: 0, retryAfterMs: entry.resetAt - now, source: 'memory' };
+  }
+  return { allowed: true, remaining: maxRequests - entry.count, retryAfterMs: 0, source: 'memory' };
+}
+
+function refundLocal(key: string): void {
+  const entry = localStore.get(key);
+  if (entry && entry.count > 0) entry.count--;
 }
 
 // --------------- DB-backed rate limiter ---------------
@@ -57,7 +78,7 @@ export async function rateLimit(
   key: string,
   maxRequests: number,
   windowMs: number,
-): Promise<{ allowed: boolean; remaining: number; retryAfterMs: number }> {
+): Promise<RateLimitResult> {
   try {
     const supabase = getServiceClient();
     if (!supabase) return rateLimitLocal(key, maxRequests, windowMs);
@@ -77,6 +98,7 @@ export async function rateLimit(
       allowed: row.allowed,
       remaining: Math.max(0, maxRequests - row.current_count),
       retryAfterMs: row.allowed ? 0 : Math.max(0, new Date(row.reset_at).getTime() - Date.now()),
+      source: 'db',
     };
   } catch (err) {
     // Graceful degradation: fall back to in-memory
@@ -94,16 +116,22 @@ export async function rateLimit(
  * who never received a code isn't locked out of retrying — the budget is meant
  * to throttle *successful* sends, not provider failures.
  *
+ * Pass the `source` the matching rateLimit() call returned. A token counted in
+ * memory (check_rate_limit failed) is given back in memory; sent to
+ * refund_rate_limit it would free nothing, and the memory token would stay taken
+ * for the whole window (send-sms-otp's send lock then held every retry back for
+ * 60 s with a "sent" answer and no SMS). Without `source`, the give-back goes to
+ * the database whenever there is a service client, as before.
+ *
  * Best-effort: a missing RPC (migration 00500 not yet applied) or any DB error
  * is swallowed so it can never block the caller's failure path.
  */
-export async function refundRateLimit(key: string, windowMs: number): Promise<void> {
+export async function refundRateLimit(key: string, windowMs: number, source?: RateLimitSource): Promise<void> {
   try {
     const supabase = getServiceClient();
-    if (!supabase) {
+    if (!supabase || source === 'memory') {
       // In-memory fallback path: give the local token back.
-      const entry = localStore.get(key);
-      if (entry && entry.count > 0) entry.count--;
+      refundLocal(key);
       return;
     }
     const windowSeconds = Math.ceil(windowMs / 1000);

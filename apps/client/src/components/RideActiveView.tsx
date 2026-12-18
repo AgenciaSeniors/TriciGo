@@ -1,5 +1,6 @@
+import type { RideCancelExpectation } from '@tricigo/api/services/ride';
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard } from 'react-native';
+import { View, Pressable, Linking, Alert, ActivityIndicator, Dimensions, Animated, ScrollView, Keyboard, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,8 +9,9 @@ import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { StatusStepper } from '@tricigo/ui/StatusStepper';
 import { StopsList } from '@tricigo/ui';
-import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider } from '@tricigo/utils';
+import { formatTRC, formatCUP, haversineDistance, logger, formatArrivalTime, buildShareUrl, triggerHaptic, riderExpectedFareCup, riderExpectedFareTrc, isFinishAwaitingRider, canInviteToSplit, requesterShareTrc, splitAmountTrc, usablePosition, serviceMarkerType, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import Toast from 'react-native-toast-message';
 import * as Clipboard from 'expo-clipboard';
@@ -17,10 +19,10 @@ import { isTripShared, shareRideLink } from '@/lib/sharedTrip';
 import { rideShareDeps } from '@/lib/rideShareDeps';
 import { forgetRideShareToken, rememberRideShareToken } from '@/lib/rideShareToken';
 import { useRideSharedMark } from '@/hooks/useRideSharedMark';
-import { incidentService, rideService, trustedContactService, getSupabaseClient, deliveryService } from '@tricigo/api';
-import type { DeliveryDetails } from '@tricigo/api';
+import { incidentService, rideService, trustedContactService, getSupabaseClient } from '@tricigo/api';
 import type { RideSplit } from '@tricigo/types';
 import { useRideStore } from '@/stores/ride.store';
+import { colors, darkColors, cubanLight, cubanDark } from '@tricigo/theme';
 import { useRideActions } from '@/hooks/useRide';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
@@ -28,7 +30,6 @@ import { RideMapView } from '@/components/RideMapView';
 import { TripActionBar } from '@/components/TripActionBar';
 import { useDriverPositionWithCache } from '@/hooks/useDriverPosition';
 import { useUnreadChatCount } from '@/hooks/useUnreadChatCount';
-import { formatTimeAgo } from '@tricigo/utils/offlineLabels';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { useDriverToPickupRoute, useLiveDriverRoute } from '@/hooks/useDriverToPickupRoute';
 import { useETA } from '@/hooks/useETA';
@@ -40,30 +41,51 @@ import { ETABadge } from '@tricigo/ui/ETABadge';
 import { DriverCard } from '@tricigo/ui/DriverCard';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { CancelRideSheet } from '@/components/CancelRideSheet';
+import { FareSplitSheet } from '@/components/FareSplitSheet';
 import { SafetySheet } from '@/components/SafetySheet';
 import { AddressSearchInput } from '@/components/AddressSearchInput';
 import { ConfirmLocationScreen } from '@/components/ConfirmLocationScreen';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
 import { ArrivalCard } from '@/components/ArrivalCard';
 import { RideFinishConfirmCard } from '@/components/RideFinishConfirmCard';
-import { ProximityBanner } from '@/components/ProximityBanner';
+import { ProximityBanner, PROXIMITY_BANNER_HEIGHT } from '@/components/ProximityBanner';
 import { useProximityAlert } from '@/hooks/useProximityAlert';
+import { isDeliveryRide, rideCopyKey } from '@/lib/deliveryCopy';
+import { arrivedFarFromPin, destinationArrivalBodyKey, destinationArrivalTitleKey } from '@/lib/arrivalCopy';
+import { useRideDeliveryDetails } from '@/hooks/useRideDeliveryDetails';
 import { useMapDetail } from '@/hooks/useMapDetail';
-import type { GeoPoint } from '@tricigo/utils';
+import type { GeoPoint, RideEtaPhase, TripRoute } from '@tricigo/utils';
 import { getRouteETA } from '@/services/mapbox.service';
+import { pickRideEtaMinutes, pickTripRoute, rideEtaPhase, sameStops, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
+import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
+
+/** The status title is the panel's second child (index 1); see the ScrollView below. */
+const STATUS_TITLE_CHILD_INDEX = 1;
+
+/** Wait before asking again for the stops when a request for them failed. */
+const STOPS_RETRY_MS = 5_000;
+
+/** A previous Directions measure may bridge a slow request within these limits. */
+const ROUTE_ETA_MAX_DISTANCE_M = 300;
+const ROUTE_ETA_MAX_AGE_MS = 60_000;
 
 export function RideActiveView() {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const insets = useSafeAreaInsets();
   const { mapDetail } = useMapDetail();
+
+  // QA R9-05: a delivery's sender is usually not in the car, so the trip copy is wrong for them.
+  const isDelivery = useRideStore((s) => isDeliveryRide(s.activeRide));
+  const farFromPin = useRideStore((s) => arrivedFarFromPin(s.activeRide));
 
   const RIDE_STEPS = [
     { key: 'accepted', label: t('ride.status_accepted') },
     { key: 'driver_en_route', label: t('ride.status_driver_en_route') },
     { key: 'arrived_at_pickup', label: t('ride.status_arrived_at_pickup') },
-    { key: 'in_progress', label: t('ride.status_in_progress') },
-    { key: 'arrived_at_destination', label: t('ride.status_arrived_at_destination', { defaultValue: 'At destination' }) },
+    { key: 'in_progress', label: t(rideCopyKey('ride.status_in_progress', isDelivery)) },
+    { key: 'arrived_at_destination', label: t(rideCopyKey('ride.status_arrived_at_destination', isDelivery), { defaultValue: 'At destination' }) },
   ];
   const activeRide = useRideStore((s) => s.activeRide);
   const [answeredFinishRequests, setAnsweredFinishRequests] = useState<ReadonlySet<string>>(() => new Set());
@@ -74,7 +96,9 @@ export function RideActiveView() {
   const isLoading = useRideStore((s) => s.isLoading);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const setSplits = useRideStore((s) => s.setSplits);
+  const refreshSplits = useRideStore((s) => s.refreshSplits);
+  const splits = useRideStore((s) => s.splits);
+  const [splitSheetVisible, setSplitSheetVisible] = useState(false);
   const userId = useAuthStore((s) => s.user?.id);
   const userFullName = useAuthStore((s) => s.user?.full_name ?? null);
   const { cancelRide } = useRideActions();
@@ -101,32 +125,37 @@ export function RideActiveView() {
         .map((w) => ({ latitude: w.latitude, longitude: w.longitude })),
     [waypoints],
   );
-  /** Status array parallel to waypointPoints — used by RideMapView to
-   *  pulse the marker of the next stop the driver is going to. */
-  const waypointStatuses = useMemo<Array<'pending' | 'current' | 'completed'>>(() => {
-    const sorted = [...waypoints].sort((a, b) => a.sort_order - b.sort_order);
-    // First one that has neither arrived nor departed is "current".
-    let currentAssigned = false;
-    return sorted.map((w) => {
-      if (w.departed_at) return 'completed';
-      if (!currentAssigned) {
-        currentAssigned = true;
-        return 'current';
-      }
-      return 'pending';
-    });
-  }, [waypoints]);
-  /** Stops the driver still has to visit (not yet departed), in order. The
-   *  live trip route threads through these so a newly added stop is actually
-   *  drawn on the map during in_progress. */
-  const pendingWaypointPoints = useMemo(
-    () =>
-      waypoints
-        .filter((w) => !w.departed_at && typeof w.latitude === 'number' && typeof w.longitude === 'number')
-        .sort((a, b) => a.sort_order - b.sort_order)
-        .map((w) => ({ latitude: w.latitude, longitude: w.longitude })),
+  // Keep a stop visible until departure, even while the driver waits there.
+  const visibleWaypoints = useMemo(
+    () => [...waypoints]
+      .filter((w) => !w.departed_at && Number.isFinite(w.latitude) && Number.isFinite(w.longitude))
+      .sort((a, b) => a.sort_order - b.sort_order),
     [waypoints],
   );
+  // TG-71: arrival completes the routing leg. Do not route back through a
+  // stop the driver has already marked, even if departure is still pending.
+  const pendingWaypoints = useMemo(
+    () => visibleWaypoints.filter((w) => !w.arrived_at),
+    [visibleWaypoints],
+  );
+  const visibleWaypointPoints = useMemo(
+    () => visibleWaypoints.map((w) => ({ latitude: w.latitude, longitude: w.longitude })),
+    [visibleWaypoints],
+  );
+  const pendingWaypointPoints = useMemo(
+    () => pendingWaypoints.map((w) => ({ latitude: w.latitude, longitude: w.longitude })),
+    [pendingWaypoints],
+  );
+  const waypointStatuses = useMemo<Array<'pending' | 'current' | 'completed'>>(() => {
+    let currentAssigned = false;
+    return visibleWaypoints.map((w) => {
+      if (w.arrived_at) return 'completed';
+      if (currentAssigned) return 'pending';
+      currentAssigned = true;
+      return 'current';
+    });
+  }, [visibleWaypoints]);
+  const waypointNumbers = useMemo(() => visibleWaypoints.map((w) => w.sort_order), [visibleWaypoints]);
   const routeData = useRoutePolyline(
     activeRide?.pickup_location ?? null,
     activeRide?.dropoff_location ?? null,
@@ -168,30 +197,33 @@ export function RideActiveView() {
   );
 
   // The polyline we hand to the map: live during the trip, static otherwise.
-  const routeCoordinates = isInProgress
-    ? (liveDriverToDropoffRoute ?? routeData.coordinates)
-    : routeData.coordinates;
+  // Each route knows the stops it was asked for. While the live one still skips
+  // a stop just added, the planned route through it is drawn and measured.
+  const plannedRoute = useMemo<TripRoute | null>(
+    () => (routeData.coordinates ? { coordinates: routeData.coordinates, stops: routeData.stops } : null),
+    [routeData.coordinates, routeData.stops],
+  );
+  const tripRoute = isInProgress
+    ? pickTripRoute(liveDriverToDropoffRoute, plannedRoute, waypointPoints, pendingWaypointPoints)
+    : plannedRoute;
+  const routeCoordinates = tripRoute?.coordinates ?? null;
+  // A length planned through other stops is another trip's.
+  const plannedDistanceM = sameStops(routeData.stops, waypointPoints) ? routeData.distanceM : null;
 
   const driverToPickupRoute = useDriverToPickupRoute(
     driverPosition,
     activeRide?.pickup_location ?? null,
     activeRide?.status ?? null,
   );
-  const { etaMinutes, isCalculating } = useETA({
+  const { etaMinutes, etaPhase, etaStops, isCalculating } = useETA({
     driverLocation: driverPosition,
     pickupLocation: activeRide?.pickup_location ?? null,
     dropoffLocation: activeRide?.dropoff_location ?? null,
     rideStatus: activeRide?.status ?? null,
     estimatedDurationS: activeRide?.estimated_duration_s,
-  });
-
-  // Trip progress (Uber-style progress bar during in_progress)
-  const tripProgress = useTripProgress({
-    driverLocation: driverPosition,
-    routeCoordinates: routeCoordinates,
-    totalDistanceM: routeData.distanceM,
-    etaMinutes,
-    rideStatus: activeRide?.status ?? null,
+    pendingStops: pendingWaypointPoints,
+    // TG-107: the vehicle's minutes, as at booking, not the router's car time.
+    serviceType: activeRide?.service_type ?? null,
   });
 
   // Arrival banner states
@@ -226,36 +258,104 @@ export function RideActiveView() {
     if (hapticType) triggerHaptic(hapticType as any);
   }, [activeRide?.status]);
 
-  // INFRA-2: Mapbox Directions route ETA (more accurate than haversine)
-  const [routeETA, setRouteETA] = useState<{ durationMinutes: number; distanceKm: number } | null>(null);
+  // INFRA-2: Mapbox Directions route ETA (more accurate than haversine).
+  // TG-71: tagged with the leg it measured, so a figure for the pickup is never
+  // shown once the driver arrived, nor the trip's own duration as the wait. And
+  // with the stops it went through, so one measured through other stops goes.
+  const [routeETA, setRouteETA] = useState<{ durationMinutes: number; distanceKm: number; nextStopMinutes?: number | null; phase: RideEtaPhase; stops: GeoPoint[]; origin: GeoPoint; rideId: string; measuredAt: number } | null>(null);
   // Latest-wins guard: getRouteETA fires on every driverPosition change, so a
   // slow older request could resolve after a newer one and overwrite a fresher
   // ETA. Only the most recent request may set state.
   const etaReqIdRef = useRef(0);
 
   useEffect(() => {
-    if (!driverPosition || !activeRide) return;
+    const reqId = ++etaReqIdRef.current;
+    if (!driverPosition || !activeRide) {
+      setRouteETA(null);
+      return;
+    }
 
-    const target = activeRide.status === 'driver_en_route' || activeRide.status === 'accepted'
+    // A new status drops any request still in flight for the previous leg.
+    const phase = rideEtaPhase(activeRide.status);
+    // Arrived (or not under way): there is no leg to measure. Measuring to the
+    // dropoff while the driver waits at the pickup gave the trip's duration,
+    // shown as "~12 min" next to "Tu conductor llegó" (TG-71).
+    if (!phase) {
+      setRouteETA(null);
+      return;
+    }
+
+    const target = phase === 'pickup'
       ? { lat: activeRide.pickup_location?.latitude ?? 0, lng: activeRide.pickup_location?.longitude ?? 0 }
       : { lat: activeRide.dropoff_location?.latitude ?? 0, lng: activeRide.dropoff_location?.longitude ?? 0 };
 
-    const reqId = ++etaReqIdRef.current;
+    const stops = phase === 'dropoff' ? pendingWaypointPoints : [];
+    const origin = { latitude: driverPosition.latitude, longitude: driverPosition.longitude };
+    const rideId = activeRide.id;
+    const measuredAt = Date.now();
+    // Keep the last measure while recalculating the same itinerary. Render
+    // limits its age and distance; a failed latest request discards it below.
+    setRouteETA((eta) => eta && eta.rideId === rideId && eta.phase === phase
+      && sameStops(eta.stops, stops) ? eta : null);
+
+    let cancelled = false;
     getRouteETA(
       { lat: driverPosition.latitude, lng: driverPosition.longitude },
       target,
+      stops.map((s) => ({ lat: s.latitude, lng: s.longitude })),
+      activeRide.service_type,
     ).then((result) => {
-      if (etaReqIdRef.current === reqId && result) setRouteETA(result);
+      if (!cancelled && etaReqIdRef.current === reqId) {
+        setRouteETA(result ? { ...result, phase, stops, origin, rideId, measuredAt } : null);
+      }
     });
-  }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.status]);
+    return () => { cancelled = true; };
+  }, [driverPosition?.latitude, driverPosition?.longitude, activeRide?.id, activeRide?.status, activeRide?.service_type, pendingWaypointPoints]);
 
-  // Use Mapbox route ETA when available, fall back to useETA hook
-  const displayEtaMinutes = routeETA?.durationMinutes ?? etaMinutes;
-  const displayDistanceKm = routeETA?.distanceKm ?? (
+  // One arrival figure per status (TG-71): Mapbox first, then the useETA hook,
+  // each only when it measured this status's leg, through the stops still
+  // pending. None once the driver arrived.
+  // R1-01: bridge small movements during a slow request, but a measure cannot
+  // remain authoritative indefinitely when Directions does not answer.
+  const currentRouteETA = routeETA && routeETA.rideId === activeRide?.id
+    && routeETA.phase === rideEtaPhase(activeRide?.status)
+    && driverPosition && haversineDistance(routeETA.origin, driverPosition) <= ROUTE_ETA_MAX_DISTANCE_M
+    && Date.now() - routeETA.measuredAt <= ROUTE_ETA_MAX_AGE_MS
+    && sameStops(routeETA.stops, routeETA.phase === 'dropoff' ? pendingWaypointPoints : []) ? routeETA : null;
+  const displayEtaMinutes = pickRideEtaMinutes(activeRide?.status, [
+    currentRouteETA ? { phase: currentRouteETA.phase, minutes: currentRouteETA.durationMinutes, stops: currentRouteETA.stops } : null,
+    { phase: etaPhase, minutes: etaMinutes, stops: etaStops },
+  ], pendingWaypointPoints);
+  const nextStop = activeRide?.status === 'in_progress' ? visibleWaypoints[0] : undefined;
+  // Without a route, the same vehicle model as every other figure here (TG-107).
+  const nextStopGuess = driverPosition && nextStop && activeRide
+    ? vehicleTripMinutes(tripLeftGuessM(driverPosition, [], nextStop), activeRide.service_type)
+    : null;
+  const nextStopMinutes = nextStop
+    ? nextStop.arrived_at ? 0 : currentRouteETA?.nextStopMinutes ?? nextStopGuess
+    : null;
+  const displayDistanceKm = currentRouteETA?.distanceKm ?? (
     driverPosition && activeRide?.pickup_location
       ? (haversineDistance(driverPosition, activeRide.pickup_location) / 1000)
       : null
   );
+
+  // Trip progress (Uber-style progress bar during in_progress). Its minutes are
+  // the screen's one figure for the dropoff leg; its distance is measured on
+  // the route ahead of the driver (TG-71: it stayed at 0 % and the full trip).
+  const tripProgress = useTripProgress({
+    driverLocation: driverPosition,
+    routeCoordinates: routeCoordinates,
+    routeStops: tripRoute?.stops ?? null,
+    totalDistanceM: plannedDistanceM ?? activeRide?.estimated_distance_m ?? null,
+    etaMinutes: displayEtaMinutes,
+    rideStatus: activeRide?.status ?? null,
+    dropoffLocation: activeRide?.dropoff_location ?? null,
+    // A route that was not asked to visit one of them (fetched before it was
+    // added or loaded) does not move the bar (#1390 review).
+    pendingStops: pendingWaypointPoints,
+    routedDistanceRemainingM: currentRouteETA ? currentRouteETA.distanceKm * 1000 : null,
+  });
 
   // Proximity alerts (driver ~2 min from pickup / approaching destination)
   const proximityAlert = useProximityAlert({
@@ -263,6 +363,7 @@ export function RideActiveView() {
     rideStatus: activeRide?.status ?? null,
     etaMinutes: displayEtaMinutes,
     driverName: rideWithDriver?.driver_name ?? null,
+    isDelivery,
   });
 
   // X3.2: Dynamic map height — 40% of screen
@@ -388,16 +489,13 @@ export function RideActiveView() {
     }
   }, [driverPosition, activeRide?.status]);
 
-  // Stale position detection (4.3) — position older than 60s. Based on the real
-  // GPS-fix timestamp (recordedAt) so a driver who goes offline mid-ride (the
-  // position freezes but isCached stays false after the first poll) still trips
-  // the banner. Falls back to the cached timestamp when there's no live recordedAt.
-  const positionAgeMs = driverPosition?.recordedAt != null
-    ? Date.now() - driverPosition.recordedAt
-    : (driverPosState.isCached && driverPosState.cachedAt
-        ? Date.now() - new Date(driverPosState.cachedAt).getTime()
-        : null);
-  const positionIsStale = positionAgeMs != null ? positionAgeMs > 60_000 : false;
+  // Stale position (4.3): more than a minute old. The hook knows which clock each time
+  // came from and checks it every second, so a driver who goes offline mid-ride trips
+  // the banner even if nothing else redraws this screen.
+  const positionIsStale = driverPosState.isStale;
+  // TG-107: no arrival figure next to "Posición desactualizada". It was worked out from the
+  // last position the server had, and "Llega en ~7 min" under the stale notice read as live.
+  const shownEtaMinutes = positionIsStale ? null : displayEtaMinutes;
 
   // `waypoints` state is declared earlier (near the useRoutePolyline
   // call) so the route hook sees them. Only the add-stop UI state
@@ -409,6 +507,9 @@ export function RideActiveView() {
   // X1.6: Use refs for subscription channels to ensure proper cleanup on ride change
   const waypointChannelRef = useRef<ReturnType<typeof rideService.subscribeToWaypoints> | null>(null);
   const splitChannelRef = useRef<ReturnType<typeof rideService.subscribeToSplits> | null>(null);
+  // Only the latest request for the stops may write them.
+  const stopsRequestRef = useRef(0);
+  const refetchStopsRef = useRef<() => void>(() => {});
 
   // Fetch existing waypoints + subscribe to inserts AND updates (driver arrive/depart)
   useEffect(() => {
@@ -421,25 +522,36 @@ export function RideActiveView() {
 
     if (!activeRide) return;
     const rideId = activeRide.id;
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const refetch = () => {
+      clearTimeout(retry);
+      const request = ++stopsRequestRef.current;
       rideService.getRideWaypoints(rideId)
-        // Bugfix: the service returns `Waypoint[]` with a nested
-        // `location: GeoPoint` but the local state uses flat
-        // latitude/longitude fields — the `as typeof waypoints` cast
-        // was unsound and downstream `wp.latitude` reads were landing
-        // on `undefined` at runtime. Flatten the shape explicitly.
-        .then((wps) => setWaypoints(wps.map((wp) => ({
-          id: wp.id,
-          address: wp.address,
-          sort_order: wp.sort_order,
-          latitude: wp.location.latitude,
-          longitude: wp.location.longitude,
-          arrived_at: wp.arrived_at ?? null,
-          departed_at: wp.departed_at ?? null,
-        }))))
-        .catch(() => {});
+        .then((wps) => {
+          if (closed || request !== stopsRequestRef.current) return;
+          setWaypoints(wps.map((wp) => ({
+            id: wp.id,
+            address: wp.address,
+            sort_order: wp.sort_order,
+            latitude: wp.location.latitude,
+            longitude: wp.location.longitude,
+            arrived_at: wp.arrived_at ?? null,
+            departed_at: wp.departed_at ?? null,
+          })));
+        })
+        // The first requests of a cold start are often lost, and nothing else
+        // asks for the stops until one changes.
+        .catch(() => {
+          if (!closed && request === stopsRequestRef.current) retry = setTimeout(refetch, STOPS_RETRY_MS);
+        });
     };
+    refetchStopsRef.current = refetch;
     refetch();
+    // The live channel does not deliver what happened while the app was away.
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refetch();
+    });
 
     // Realtime payloads arrive with `location` as opaque GEOGRAPHY
     // hex (no latitude/longitude extracted). Instead of trying to
@@ -452,6 +564,9 @@ export function RideActiveView() {
     );
 
     return () => {
+      closed = true;
+      clearTimeout(retry);
+      appState.remove();
       if (waypointChannelRef.current) {
         const supabase = getSupabaseClient();
         supabase.removeChannel(waypointChannelRef.current);
@@ -460,21 +575,10 @@ export function RideActiveView() {
     };
   }, [activeRide?.id]);
 
-  // Fetch delivery details for cargo rides so we can surface the OTP card
-  // (the customer shares the code with the recipient before drop-off).
-  // Non-blocking: does nothing for passenger rides or if the row isn't there.
-  const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
-  useEffect(() => {
-    if (!activeRide?.id || activeRide.ride_mode !== 'cargo') {
-      setDeliveryDetails(null);
-      return;
-    }
-    let cancelled = false;
-    deliveryService.getDeliveryDetails(activeRide.id)
-      .then((dd) => { if (!cancelled && dd) setDeliveryDetails(dd); })
-      .catch(() => { /* no delivery_details — non-blocking */ });
-    return () => { cancelled = true; };
-  }, [activeRide?.id, activeRide?.ride_mode]);
+  // Delivery details for cargo rides: the package card and the OTP card (the customer shares
+  // the code with the recipient before drop-off). Non-blocking, and a failed read is tried
+  // again (useRideDeliveryDetails, TG-107).
+  const deliveryDetails = useRideDeliveryDetails(activeRide);
 
   // Subscribe to real-time split changes (invitations, acceptances, payments)
   useEffect(() => {
@@ -487,11 +591,7 @@ export function RideActiveView() {
 
     if (!activeRide?.id || !activeRide.is_split) return;
 
-    // Fetch existing splits
-    rideService.getSplitsForRide(activeRide.id)
-      .then((existingSplits) => setSplits(existingSplits))
-      .catch(() => {});
-
+    // The list itself is read by the effect below.
     splitChannelRef.current = rideService.subscribeToSplits(
       activeRide.id,
       // Bugfix: realtime callbacks are typed `Record<string, unknown>`
@@ -511,6 +611,17 @@ export function RideActiveView() {
       }
     };
   }, [activeRide?.id, activeRide?.is_split]);
+
+  // Read the splits when the ride becomes split and again each time it moves
+  // on: a declined invite deletes its row, and the channel above only hears
+  // inserts and updates, so a decline would stay on screen as "Pendiente".
+  // The store coordinates reads across all screens and preserves mutations.
+  useEffect(() => {
+    if (!activeRide?.id || !activeRide.is_split) return;
+    const rideId = activeRide.id;
+    refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
+      .catch(() => {});
+  }, [activeRide?.id, activeRide?.is_split, activeRide?.status, refreshSplits]);
 
   // I3: pending stop waiting for user confirmation + its fare delta preview.
   const [pendingStop, setPendingStop] = useState<
@@ -592,7 +703,10 @@ export function RideActiveView() {
         latitude: pendingStop.location.latitude,
         longitude: pendingStop.location.longitude,
       } as typeof waypoints[number];
-      setWaypoints((prev) => [...prev, wpWithCoords]);
+      // The live channel may have brought it already.
+      setWaypoints((prev) => [...prev.filter((stop) => stop.id !== wpWithCoords.id), wpWithCoords]);
+      // A list asked for before it was added does not have it: ask again.
+      refetchStopsRef.current();
       setPendingStop(null);
       // The sheet is open while `addStopVisible || pendingStop`: clearing only
       // `pendingStop` swapped it back to the empty search (QA R6-07).
@@ -603,8 +717,8 @@ export function RideActiveView() {
       // the new fare + ETA instantly. Best-effort: the watcher (which now
       // detects estimated_* changes) covers it within ~3s if this fails.
       try {
-        const fresh = await rideService.getActiveRide(activeRide.customer_id);
-        if (fresh) useRideStore.getState().setActiveRide(fresh);
+        const fresh = await rideService.getRideById(activeRide.id, activeRide.customer_id);
+        if (fresh) useRideStore.getState().updateRideFromRealtime(fresh);
       } catch {
         /* watcher will catch up */
       }
@@ -635,6 +749,8 @@ export function RideActiveView() {
   };
 
   // Cancel sheet state
+  const cancelExpectation = useRef<RideCancelExpectation | undefined>(undefined);
+  const cancelRideId = useRef<string | undefined>(undefined);
   const [cancelSheetVisible, setCancelSheetVisible] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [ratingImpact, setRatingImpact] = useState<import('@tricigo/types').CancellationRatingImpact | null>(null);
@@ -660,14 +776,17 @@ export function RideActiveView() {
   const { sharedByRider, markShared: markTripShared, clearShared } = useRideSharedMark(activeRide?.id);
   const [autoShareContacts, setAutoShareContacts] = useState(0);
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || activeRide?.requester_rides_along === false) return;
     let cancelled = false;
     trustedContactService.getContacts(userId)
       .then((cs) => { if (!cancelled) setAutoShareContacts(cs.filter((c) => c.auto_share).length); })
       .catch(() => { /* no contacts known */ });
     return () => { cancelled = true; };
-  }, [userId]);
-  const tripShared = isTripShared({ shareToken: activeRide?.share_token, sharedByRider, autoShareContacts });
+  }, [userId, activeRide?.requester_rides_along]);
+  const tripShared = isTripShared({
+    shareToken: activeRide?.share_token, sharedByRider,
+    autoShareContacts: activeRide?.requester_rides_along === false ? 1 : autoShareContacts,
+  });
   // Every button that sends the tracking link shares through here (R2-06).
   const shareDeps = useMemo(() => rideShareDeps(markTripShared), [markTripShared]);
 
@@ -807,7 +926,7 @@ export function RideActiveView() {
     triggerHaptic('heavy');
     Alert.alert(
       t('ride.sos_title'),
-      t('ride.sos_body'),
+      t(activeRide.requester_rides_along === false ? 'guest_ride.sos_body' : 'ride.sos_body'),
       [
         { text: t('ride.sos_cancel'), style: 'cancel' },
         {
@@ -818,7 +937,7 @@ export function RideActiveView() {
               // Tres acciones SOS en paralelo:
               //   1. createSOSReport      → registra el incidente en DB
               //   2. broadcastEmergency   → SMS automático a trusted
-              //                              contacts con auto_share=true
+              //                              contacts con auto_share o is_emergency
               //                              (vía edge function)
               //   3. Linking.openURL(tel) → línea cubana 106 (policía)
               // Antes solo se hacían (1) y (3) — los contactos de
@@ -836,7 +955,7 @@ export function RideActiveView() {
                 description: 'SOS activado por pasajero durante viaje',
               }).catch((err) => {
                 logger.error('SOS report failed', { error: String(err) });
-                Toast.show({ type: 'error', text1: t('errors.sos_report_failed', { ns: 'common' }) });
+                Toast.show({ type: 'emergency', text1: t('errors.sos_report_failed', { ns: 'common' }) });
               });
 
               // Broadcast a trusted contacts en paralelo. Best-effort:
@@ -846,12 +965,15 @@ export function RideActiveView() {
               // driverPosition = GPS vivo del vehículo (polled); el pickup es
               // solo fallback — un SOS a mitad de viaje debe apuntar a donde
               // está el vehículo, no a donde empezó.
-              const lat = driverPosition?.latitude ?? activeRide.pickup_location?.latitude ?? 0;
-              const lng = driverPosition?.longitude ?? activeRide.pickup_location?.longitude ?? 0;
-              trustedContactService.broadcastEmergency({
+              // Sin ninguna de las dos no se manda posición (nunca 0,0): el SMS
+              // dice que no se conoce.
+              const at =
+                usablePosition(driverPosition?.latitude, driverPosition?.longitude) ??
+                usablePosition(activeRide.pickup_location?.latitude, activeRide.pickup_location?.longitude);
+              if (activeRide.requester_rides_along !== false) void trustedContactService.broadcastEmergency({
                 rideId: activeRide.id,
-                latitude: lat,
-                longitude: lng,
+                latitude: at?.latitude ?? null,
+                longitude: at?.longitude ?? null,
                 driverName: rideWithDriver?.driver_name ?? null,
                 vehiclePlate: rideWithDriver?.vehicle_plate ?? null,
                 riderName: userFullName,
@@ -861,7 +983,6 @@ export function RideActiveView() {
                     type: 'success',
                     text1: t('ride.sos_contacts_notified', {
                       count: res.contacts_notified,
-                      defaultValue: `${res.contacts_notified} contactos avisados`,
                     }),
                   });
                 } else {
@@ -869,7 +990,7 @@ export function RideActiveView() {
                   // believed their contacts were alerted when they weren't. The
                   // emergency path must say so, so they fall back to calling 106.
                   Toast.show({
-                    type: 'error',
+                    type: 'emergency',
                     text1: t('ride.sos_contacts_not_reached', {
                       defaultValue: 'No pudimos avisar a tus contactos. Llama al 106.',
                     }),
@@ -880,7 +1001,7 @@ export function RideActiveView() {
                 // SF-02: even on a thrown error, warn the rider their contacts
                 // were NOT reached (the tel:106 fallback still runs below).
                 Toast.show({
-                  type: 'error',
+                  type: 'emergency',
                   text1: t('ride.sos_contacts_not_reached', {
                     defaultValue: 'No pudimos avisar a tus contactos. Llama al 106.',
                   }),
@@ -896,6 +1017,9 @@ export function RideActiveView() {
 
   const handleCancelPress = async () => {
     if (!userId) return;
+    cancelRideId.current = activeRide.id;
+    cancelExpectation.current = { status: activeRide.status, driver_id: activeRide.driver_id,
+      driver_redispatch_at: activeRide.driver_redispatch_at ?? null };
     triggerHaptic('light');
     setPreviewLoading(true);
     try {
@@ -916,7 +1040,15 @@ export function RideActiveView() {
 
   const handleCancelConfirm = (reason: string) => {
     setCancelSheetVisible(false);
-    cancelRide(reason);
+    void cancelRide(reason, cancelExpectation.current, cancelRideId.current);
+  };
+
+  // The cancel sheet's safety action (TG-114). iOS does not show a modal while
+  // another one is still sliding out, so the safety sheet opens once the
+  // cancel sheet's slide (about 300 ms) is over.
+  const handleSafetyFromCancel = () => {
+    setCancelSheetVisible(false);
+    setTimeout(() => setSafetySheetVisible(true), 350);
   };
 
   // Delivery OTP (cargo rides). isCargoActive gates the OTP card so it shows
@@ -958,9 +1090,10 @@ export function RideActiveView() {
     accepted: t('ride.driver_assigned'),
     driver_en_route: t('ride.driver_arriving'),
     arrived_at_pickup: t('ride.driver_arrived'),
-    in_progress: t('ride.in_progress'),
-    arrived_at_destination: t('ride.arrived_at_destination_title', { defaultValue: "You've arrived" }),
+    in_progress: t(rideCopyKey('ride.in_progress', isDelivery)),
+    arrived_at_destination: t(destinationArrivalTitleKey(isDelivery, farFromPin), { defaultValue: "You've arrived" }),
   };
+  const arrivalBodyKey = destinationArrivalBodyKey(isDelivery, farFromPin);
 
   return (
     <View className="flex-1 pt-4">
@@ -1012,8 +1145,7 @@ export function RideActiveView() {
           </View>
           <Text variant="caption" color="secondary" className="mb-3">
             {t('ride.driver_no_gps_body', {
-              defaultValue: `${rideWithDriver?.driver_name ?? 'Tu conductor'} nos avisó que su GPS no funciona. No podrás ver su ubicación en tiempo real ni el sistema validará automáticamente cuándo llega.`,
-              driverName: rideWithDriver?.driver_name ?? 'Tu conductor',
+              driverName: rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' }),
             })}
           </Text>
           <Text variant="caption" color="tertiary" className="mb-3">
@@ -1053,7 +1185,7 @@ export function RideActiveView() {
                     text1: t('ride.driver_no_gps_canceled', { defaultValue: 'Viaje cancelado sin cargo' }),
                   });
                 } catch (err) {
-                  Toast.show({ type: 'error', text1: t('ride.driver_no_gps_failed', { defaultValue: 'No se pudo cancelar' }) });
+                  Toast.show({ type: 'error', text1: t('ride.driver_no_gps_cancel_failed', { defaultValue: 'No se pudo cancelar' }) });
                 }
               }}
               style={{ flex: 1 }}
@@ -1083,15 +1215,14 @@ export function RideActiveView() {
             </Text>
           </View>
           <Text variant="caption" color="secondary" className="mb-3">
-            {t('ride.gps_check_body', {
-              defaultValue: `${rideWithDriver?.driver_name ?? 'Tu conductor'} dice que llegó (${(activeRide as any).gps_check_distance_m ?? '?'}m según su GPS). Confirma si lo ves cerca.`,
-              driverName: rideWithDriver?.driver_name ?? 'Tu conductor',
+            {activeRide.requester_rides_along === false ? t('guest_ride.confirm_arrival') : t('ride.gps_check_body', {
+              driverName: rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' }),
               distance: (activeRide as any).gps_check_distance_m ?? '?',
             })}
           </Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button
-              title={t('ride.gps_check_yes', { defaultValue: 'Sí, lo veo' })}
+              title={activeRide.requester_rides_along === false ? t('guest_ride.arrival_yes') : t('ride.gps_check_yes', { defaultValue: 'Sí, lo veo' })}
               size="md"
               onPress={async () => {
                 if (!activeRide.id) return;
@@ -1105,7 +1236,7 @@ export function RideActiveView() {
                   // taps the button.
                   if (userId) {
                     try {
-                      const fresh = await rideService.getActiveRide(userId);
+                      const fresh = await rideService.getRideById(activeRide.id, userId);
                       if (fresh) useRideStore.getState().updateRideFromRealtime(fresh);
                     } catch { /* polling will catch up within 3 s */ }
                   }
@@ -1116,7 +1247,7 @@ export function RideActiveView() {
               style={{ flex: 1 }}
             />
             <Button
-              title={t('ride.gps_check_no', { defaultValue: 'No lo veo' })}
+              title={activeRide.requester_rides_along === false ? t('guest_ride.arrival_no') : t('ride.gps_check_no', { defaultValue: 'No lo veo' })}
               variant="outline"
               size="md"
               onPress={() => {
@@ -1131,26 +1262,10 @@ export function RideActiveView() {
         </View>
       )}
 
-      {/* Proximity banners */}
-      {proximityAlert.showPickupBanner && (
-        <ProximityBanner
-          type="pickup"
-          driverName={rideWithDriver?.driver_name}
-          etaMinutes={displayEtaMinutes ?? 2}
-          onDismiss={proximityAlert.dismissPickupBanner}
-        />
-      )}
-      {proximityAlert.showDropoffBanner && (
-        <ProximityBanner
-          type="dropoff"
-          etaMinutes={displayEtaMinutes ?? 2}
-          onDismiss={proximityAlert.dismissDropoffBanner}
-        />
-      )}
-
       {/* Live map with route polyline */}
       <View style={{ position: 'relative' }}>
         <RideMapView
+          bottomOverlay={proximityAlert.showPickupBanner || proximityAlert.showDropoffBanner ? PROXIMITY_BANNER_HEIGHT : 0}
           pickupLocation={activeRide.pickup_location}
           dropoffLocation={activeRide.dropoff_location}
           driverLocation={driverPosition}
@@ -1160,11 +1275,14 @@ export function RideActiveView() {
           // under way you ARE in that vehicle, and a bubble over it saying
           // "arrives in 12 min" is nonsense — which is why the ETA card
           // below hides itself in the same states.
-          driverEtaMinutes={tripProgress.isActive ? null : displayEtaMinutes}
-          routeProgress={tripProgress.isActive ? tripProgress.progressPercent / 100 : null}
+          driverEtaMinutes={tripProgress.isActive ? null : shownEtaMinutes}
+          // The share of the drawn line behind the driver, not of the trip:
+          // the live line starts at the driver (#1390 review).
+          routeProgress={tripProgress.isActive ? tripProgress.routeTravelledFraction : null}
           routeCoordinates={routeCoordinates}
           driverToPickupRoute={driverToPickupRoute}
-          waypointLocations={waypointPoints}
+          waypointLocations={visibleWaypointPoints}
+          waypointNumbers={waypointNumbers}
           waypointStatuses={waypointStatuses}
           // BUG-267 v3: drive the Uber-style follow camera based on ride
           // status. RideMapView centers on the driver with state-specific
@@ -1174,14 +1292,8 @@ export function RideActiveView() {
           // BUG-232: derive vehicleType from the ride's service_type so the
           // driver marker renders the correct vehicle icon (almendrón for
           // auto, triciclo, etc.) instead of the generic blue dot fallback.
-          vehicleType={(() => {
-            const slug = activeRide.service_type ?? '';
-            if (slug.startsWith('auto_confort')) return 'confort';
-            if (slug.startsWith('auto_')) return 'auto';
-            if (slug.startsWith('moto_')) return 'moto';
-            if (slug.startsWith('triciclo_')) return 'triciclo';
-            return 'auto';
-          })()}
+          // TG-66: the Moto Deportiva gets its own marker (moto + glow).
+          vehicleType={serviceMarkerType(activeRide.service_type)}
           height={mapHeight}
           show3dBuildings={mapDetail}
         />
@@ -1204,6 +1316,24 @@ export function RideActiveView() {
             )}
           </View>
         )}
+        {/* Proximity banners: on the map's bottom edge, clear of SOS and of the driver (TG-150). */}
+        {proximityAlert.showPickupBanner && (
+          <ProximityBanner
+            type="pickup"
+            driverName={rideWithDriver?.driver_name}
+            serviceType={activeRide.service_type}
+            etaMinutes={shownEtaMinutes}
+            onDismiss={proximityAlert.dismissPickupBanner}
+          />
+        )}
+        {proximityAlert.showDropoffBanner && (
+          <ProximityBanner
+            type="dropoff"
+            isDelivery={isDelivery}
+            etaMinutes={shownEtaMinutes}
+            onDismiss={proximityAlert.dismissDropoffBanner}
+          />
+        )}
       </View>
       {/* Bug B — fixed action bar: Mensaje · Llamar · Seguridad.
            Sits between the map and the scrolling panel so it's always
@@ -1224,15 +1354,23 @@ export function RideActiveView() {
            Outer Screen has scroll disabled for the 'active' flow. */}
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 24 }}
+        // The screen no longer reserves the home indicator (TG-71): the list
+        // runs to the bottom edge and ends with that inset plus a margin.
+        contentContainerStyle={{ paddingBottom: rideFlowContentEndPadding(insets.bottom) }}
+        // TG-71: the status title stays pinned under the action bar instead of
+        // sliding under it; the rest of the panel scrolls beneath the title.
+        stickyHeaderIndices={[STATUS_TITLE_CHILD_INDEX]}
         keyboardShouldPersistTaps="handled"
       >
+      {/* Child 0: everything above the status title, in one View so the
+          title's index never moves when a banner comes or goes. */}
+      <View>
       {/* 00697: first thing under the action bar, where the floating SOS button can't cover it. */}
       {finishRequestKey && isFinishAwaitingRider(activeRide) && !answeredFinishRequests.has(finishRequestKey) && (
         <RideFinishConfirmCard
           key={finishRequestKey}
           rideId={activeRide.id}
-          driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu chofer' })}
+          driverName={rideWithDriver?.driver_name ?? t('ride.your_driver', { defaultValue: 'Tu conductor' })}
           fareCup={riderExpectedFareCup(activeRide)}
           isDark={isDark}
           onAnswered={() => {
@@ -1294,14 +1432,12 @@ export function RideActiveView() {
             </View>
           );
         }
+        // Read by the phone under a minute ago when this renders: past that, the stale banner above takes over.
         if (driverPosState.isCached && driverPosState.cachedAt) {
           return (
             <View className="items-center mt-1">
               <Text variant="caption" color="secondary" className="opacity-60">
-                {t('ride.last_seen', {
-                  time: formatTimeAgo(driverPosState.cachedAt),
-                  defaultValue: 'Visto hace {{time}}',
-                })}
+                {t('ride.last_seen', { defaultValue: 'Visto hace un momento' })}
               </Text>
             </View>
           );
@@ -1370,7 +1506,14 @@ export function RideActiveView() {
         </>
       )}
 
-      {/* Status message */}
+      </View>
+
+      {/* Status message — child 1, the sticky header. Opaque, so what scrolls
+          under it is hidden instead of showing through. */}
+      <View
+        testID="ride-status-title"
+        style={{ backgroundColor: isDark ? cubanDark.bg.paper : cubanLight.bg.paper }}
+      >
       <Text
         variant="h4"
         className="text-center mb-3"
@@ -1379,29 +1522,59 @@ export function RideActiveView() {
       >
         {statusMessage[activeRide.status] ?? activeRide.status}
       </Text>
+      {arrivalBodyKey && (
+        <Text variant="bodySmall" color="secondary" className="text-center mb-3 px-4" testID="arrived-far-body">
+          {t(arrivalBodyKey)}
+        </Text>
+      )}
+      </View>
 
-      {/* Trip Progress Bar — shown during in_progress and arrived_at_destination */}
-      {tripProgress.isActive && (
+      {nextStop && (
+        <Card variant="outlined" padding="md" className="mb-4">
+          <Text variant="body" testID="next-stop-name">
+            {t('ride.next_stop_name', { name: shownAddress(nextStop.address) })}
+          </Text>
+          {/* Measured from the driver's position, so hidden while it is stale (the trip
+              estimates do the same with #1505, TG-107). The stop name stays, and so does
+              "less than a minute" once the server says the driver reached the stop. */}
+          {nextStopMinutes != null && (!positionIsStale || nextStop.arrived_at) && (
+            <Text variant="caption" color="secondary" testID="next-stop-eta">
+              {nextStopMinutes < 1
+                ? t('ride.next_stop_less_than_minute')
+                : t('ride.next_stop_eta', { minutes: nextStopMinutes })}
+            </Text>
+          )}
+        </Card>
+      )}
+
+      {/* Trip Progress Bar — shown during in_progress and arrived_at_destination. Not after
+          an arrival marked away from the pin: "100 %" and "0.0 km restantes" were false (TG-107). */}
+      {tripProgress.isActive && !farFromPin && (
         <View className="mb-4">
           <TripProgressBar
             progressPercent={tripProgress.progressPercent}
-            distanceRemainingKm={tripProgress.distanceRemainingKm}
-            etaMinutes={tripProgress.etaMinutes}
-            arrivalTime={tripProgress.arrivalTime}
+            distanceRemainingKm={tripProgress.distanceRemainingKm ?? ''}
+            etaMinutes={positionIsStale ? null : tripProgress.etaMinutes}
+            arrivalTime={positionIsStale ? null : tripProgress.arrivalTime}
             isCalculating={isCalculating}
-            distanceLabel={t('ride.trip_progress_remaining', { distance: tripProgress.distanceRemainingKm, defaultValue: '{{distance}} km restantes' })}
-            etaLabel={tripProgress.etaMinutes != null
+            distanceLabel={tripProgress.distanceRemainingKm != null
+              ? t('ride.trip_progress_remaining', { distance: tripProgress.distanceRemainingKm, defaultValue: '{{distance}} km restantes' })
+              : t('ride.eta_calculating')}
+            etaLabel={tripProgress.etaMinutes != null && !positionIsStale
               ? (tripProgress.etaMinutes === 0
                 ? t('ride.arriving', { defaultValue: 'Llegando' })
-                : t('ride.trip_progress_eta', { minutes: tripProgress.etaMinutes, defaultValue: '~{{minutes}} min' }))
+                : t('ride.trip_progress_eta', { minutes: tripProgress.etaMinutes, defaultValue: 'Quedan ~{{minutes}} min' }))
               : undefined}
-            arrivalLabel={tripProgress.arrivalTime != null ? t('ride.trip_progress_arrival', { time: tripProgress.arrivalTime, defaultValue: 'Llegas ~{{time}}' }) : undefined}
+            arrivalLabel={tripProgress.arrivalTime != null && !positionIsStale ? t(rideCopyKey('ride.trip_progress_arrival', isDelivery), { time: tripProgress.arrivalTime, defaultValue: 'Llegas ~{{time}}' }) : undefined}
+            stopsLabel={activeRide.status === 'in_progress' && pendingWaypointPoints.length > 0
+              ? t('ride.trip_progress_stops_included', { count: pendingWaypointPoints.length })
+              : undefined}
           />
         </View>
       )}
 
       {/* ETA Badge — pre-pickup statuses (accepted, driver_en_route, arrived_at_pickup) */}
-      {!tripProgress.isActive && displayEtaMinutes !== null && (
+      {!tripProgress.isActive && shownEtaMinutes !== null && (
         <View className="items-center mb-4">
           <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
             <ETABadge
@@ -1411,13 +1584,13 @@ export function RideActiveView() {
                   : activeRide.status === 'driver_en_route' && driverPosition && activeRide.pickup_location
                     ? t('ride.distance_eta_clock', {
                         distance: displayDistanceKm !== null ? displayDistanceKm.toFixed(1) : (haversineDistance(driverPosition, activeRide.pickup_location) / 1000).toFixed(1),
-                        eta: displayEtaMinutes,
-                        time: formatArrivalTime(displayEtaMinutes),
+                        eta: shownEtaMinutes,
+                        time: formatArrivalTime(shownEtaMinutes),
                       })
-                    : t('ride.eta_driver_arriving', { minutes: displayEtaMinutes })
+                    : t('ride.eta_driver_arriving', { minutes: shownEtaMinutes })
               }
               isCalculating={isCalculating}
-              urgent={displayEtaMinutes > 0 && displayEtaMinutes <= 3}
+              urgent={shownEtaMinutes > 0 && shownEtaMinutes <= 3}
               /* variant defaults to 'auto' — follows the OS theme so the
                  pill stays readable on dark mode (was a cream pill with
                  near-invisible text under the status stepper). */
@@ -1430,6 +1603,8 @@ export function RideActiveView() {
       {showDestinationBanner && (
         <ArrivalBanner
           type="destination_arrival"
+          isDelivery={isDelivery}
+          farFromPin={farFromPin}
           onDismiss={() => setShowDestinationBanner(false)}
         />
       )}
@@ -1438,15 +1613,17 @@ export function RideActiveView() {
       {rideWithDriver?.driver_name && (
         <Animated.View className="mb-4" style={{ shadowColor: '#000', shadowOffset: { width: 0, height: -2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 5, transform: [{ translateY: slideUpAnim }] }}>
           <Pressable
-            onPress={() => rideWithDriver.driver_user_id && router.push(`/driver-profile/${rideWithDriver.driver_user_id}`)}
+            onPress={() => rideWithDriver.driver_user_id && router.push(`/driver-profile/${rideWithDriver.driver_user_id}?rideId=${rideWithDriver.id}`)}
             accessibilityRole="button"
-            accessibilityLabel={t('ride.view_driver_profile', { defaultValue: 'View driver profile' })}
+            accessibilityLabel={t('ride.view_driver_profile', { defaultValue: 'Ver perfil del conductor' })}
           >
           <DriverCard
             driverName={rideWithDriver.driver_name}
             driverAvatarUrl={rideWithDriver.driver_avatar_url}
-            driverRating={driverExpanded ? rideWithDriver.driver_rating : null}
-            driverTotalRides={driverExpanded ? rideWithDriver.driver_total_rides : null}
+            // TG-107: the stars and rides count stay in view during the ride; they
+            // only appeared after "Ver más" and on the end-of-ride screen.
+            driverRating={rideWithDriver.driver_rating}
+            driverTotalRides={rideWithDriver.driver_total_rides}
             vehicleMake={rideWithDriver.vehicle_make}
             vehicleModel={rideWithDriver.vehicle_model}
             vehicleColor={rideWithDriver.vehicle_color}
@@ -1493,7 +1670,7 @@ export function RideActiveView() {
           opacity: isSharing ? 0.6 : 1,
         }}
         accessibilityRole="button"
-        accessibilityLabel={t('ride.share_trip')}
+        accessibilityLabel={t(rideCopyKey('ride.share_trip', isDelivery))}
       >
         <Ionicons name="share-outline" size={18} color={isDark ? '#93C5FD' : '#3B82F6'} />
         <Text style={{
@@ -1502,7 +1679,7 @@ export function RideActiveView() {
           fontWeight: '600',
           marginLeft: 8,
         }}>
-          {t('ride.share_trip')}
+          {t(rideCopyKey('ride.share_trip', isDelivery))}
         </Text>
       </Pressable>
 
@@ -1536,12 +1713,45 @@ export function RideActiveView() {
       {/* Route info — pickup + dropoff (paradas abajo en el nuevo StopsList) */}
       <Card variant="outlined" padding="md" className="mb-4">
         <RouteSummary
-          pickupAddress={activeRide.pickup_address}
-          dropoffAddress={activeRide.dropoff_address}
+          pickupAddress={shownAddress(activeRide.pickup_address)}
+          dropoffAddress={shownAddress(activeRide.dropoff_address)}
           pickupLabel={t('ride.pickup')}
           dropoffLabel={t('ride.dropoff')}
         />
       </Card>
+
+      {/* TG-107: what goes and to whom, for the whole delivery. The recipient used to show
+          only inside the code card below, and the package never. */}
+      {isCargoActive && deliveryDetails && (deliveryDetails.package_description?.trim() || deliveryDetails.recipient_name?.trim()) && (
+        <Card variant="outlined" padding="md" className="mb-4" testID="delivery-package-card">
+          <View className="flex-row items-center mb-2">
+            <Ionicons name="cube-outline" size={18} color="#FF4D00" />
+            <Text variant="label" className="ml-2">
+              {t('delivery_trip.package_card_title', { defaultValue: 'Tu envío' })}
+            </Text>
+          </View>
+          {deliveryDetails.package_description?.trim() ? (
+            <View className="flex-row justify-between" style={{ gap: 12 }}>
+              <Text variant="caption" color="secondary">
+                {t('delivery_trip.package', { defaultValue: 'Paquete' })}
+              </Text>
+              <Text variant="caption" className="font-semibold" style={{ flexShrink: 1, textAlign: 'right' }} numberOfLines={2}>
+                {deliveryDetails.package_description.trim()}
+              </Text>
+            </View>
+          ) : null}
+          {deliveryDetails.recipient_name?.trim() ? (
+            <View className="flex-row justify-between mt-1" style={{ gap: 12 }}>
+              <Text variant="caption" color="secondary">
+                {t('delivery.recipient', { defaultValue: 'Destinatario' })}
+              </Text>
+              <Text variant="caption" className="font-semibold" style={{ flexShrink: 1, textAlign: 'right' }} numberOfLines={1}>
+                {deliveryDetails.recipient_name.trim()}
+              </Text>
+            </View>
+          ) : null}
+        </Card>
+      )}
 
       {/* Delivery OTP — cargo rides: the customer shares this 4-digit code
           with the recipient; the driver asks for it at drop-off. Mirrors
@@ -1581,17 +1791,6 @@ export function RideActiveView() {
               fullWidth
             />
           )}
-          {deliveryDetails.recipient_name && (
-            <View
-              className="flex-row justify-between mt-3 pt-3 border-t"
-              style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)' }}
-            >
-              <Text variant="caption" color="secondary">
-                {t('delivery.recipient', { defaultValue: 'Destinatario' })}
-              </Text>
-              <Text variant="caption" className="font-semibold">{deliveryDetails.recipient_name}</Text>
-            </View>
-          )}
         </Card>
       )}
 
@@ -1603,7 +1802,7 @@ export function RideActiveView() {
             stops={waypoints.map((wp) => ({
               id: wp.id,
               sort_order: wp.sort_order,
-              address: wp.address,
+              address: shownAddress(wp.address),
               arrived_at: wp.arrived_at,
               departed_at: wp.departed_at,
             }))}
@@ -1669,11 +1868,98 @@ export function RideActiveView() {
         );
       })()}
 
+      {/* Dividir tarifa (QA R9-01). Until 2026-11 it lived only in the
+          booking review, which nothing shows since a298a627, so no screen
+          offered it. It belongs here: the invite needs the ride. The button
+          shows on a TriciCoin ride before pickup (canInviteToSplit): the
+          split_insert policy refuses invites once the trip starts, and
+          createSplitInvite refuses any other payment method. Once the trip
+          starts the invitees and the shares stay on screen, without it. */}
+      {(() => {
+        const canInvite = canInviteToSplit(activeRide);
+        if (!canInvite && splits.length === 0) return null;
+        const fareTrc = riderExpectedFareTrc(activeRide) ?? riderExpectedFareCup(activeRide);
+        const hasSplits = splits.length > 0;
+        const headerLabel = hasSplits
+          ? t('ride.split_with_count', {
+              count: splits.length,
+              defaultValue: 'Dividido con {{count}} personas',
+            })
+          : t('ride.split_fare', { defaultValue: 'Dividir tarifa' });
+        const header = (
+          <>
+            <Ionicons
+              name="people-outline"
+              size={20}
+              color={hasSplits ? colors.brand.orange : isDark ? darkColors.text.secondary : colors.neutral[500]}
+            />
+            <Text variant="body" color={hasSplits ? 'accent' : 'secondary'} className="ml-3 flex-1">
+              {headerLabel}
+            </Text>
+            {canInvite && (
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={isDark ? darkColors.text.secondary : colors.neutral[400]}
+              />
+            )}
+          </>
+        );
+        return (
+          <Card variant="outlined" padding="md" className="mb-4">
+            {canInvite ? (
+              <Pressable
+                className="flex-row items-center"
+                onPress={() => setSplitSheetVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel={headerLabel}
+              >
+                {header}
+              </Pressable>
+            ) : (
+              <View className="flex-row items-center">{header}</View>
+            )}
+            {hasSplits && (
+              <View className="mt-3">
+                <View className="flex-row justify-between items-center py-1">
+                  <Text variant="bodySmall">
+                    {t('ride.split_estimated_share')}
+                  </Text>
+                  <Text variant="bodySmall" className="font-bold">
+                    {formatCUP(requesterShareTrc(fareTrc, splits))}
+                  </Text>
+                </View>
+                {splits.map((split) => (
+                  <View
+                    key={split.id}
+                    className="flex-row justify-between items-center py-1 border-t border-neutral-100 dark:border-neutral-800"
+                  >
+                    <View className="flex-1 mr-2">
+                      <Text variant="bodySmall" numberOfLines={1}>
+                        {split.user_name || formatPhoneForDisplay(split.user_phone) || '...'}
+                      </Text>
+                      <Text variant="caption" color={split.accepted_at ? 'accent' : 'secondary'}>
+                        {split.accepted_at
+                          ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
+                          : t('ride.split_pending', { defaultValue: 'Pendiente' })}
+                      </Text>
+                    </View>
+                    <Text variant="bodySmall" className="font-bold">
+                      ~{formatCUP(splitAmountTrc(fareTrc, split.share_pct))}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </Card>
+        );
+      })()}
+
       {/* Cancel button */}
       {canCancel && (
         <>
           <Button
-            title={t('ride.cancel_ride')}
+            title={t(rideCopyKey('ride.cancel_ride', isDelivery))}
             variant="outline"
             size="lg"
             fullWidth
@@ -1711,7 +1997,7 @@ export function RideActiveView() {
               {t('ride.confirm_stop_title', { defaultValue: '¿Agregar esta parada?' })}
             </Text>
             <Text variant="body" color="secondary" className="mb-4" numberOfLines={2}>
-              {pendingStop.address}
+              {shownAddress(pendingStop.address)}
             </Text>
 
             {pendingStop.estimateFailed ? (
@@ -1809,6 +2095,14 @@ export function RideActiveView() {
         )}
       </BottomSheet>
 
+      <FareSplitSheet
+        // Closes by itself once the trip starts: the server refuses new invites.
+        visible={splitSheetVisible && canInviteToSplit(activeRide)}
+        onClose={() => setSplitSheetVisible(false)}
+        rideId={activeRide.id}
+        estimatedFareTrc={riderExpectedFareTrc(activeRide) ?? riderExpectedFareCup(activeRide)}
+      />
+
       {/* Cancel ride bottom sheet */}
       <CancelRideSheet
         visible={cancelSheetVisible}
@@ -1818,6 +2112,8 @@ export function RideActiveView() {
         ratingImpact={ratingImpact}
         previewLoading={previewLoading}
         rideStatus={activeRide?.status ?? null}
+        driverName={rideWithDriver?.driver_name ?? null}
+        onSafety={handleSafetyFromCancel}
       />
 
       {/* Safety bottom sheet. driverId is used ONLY for incident_reports.against_user_id
@@ -1827,6 +2123,7 @@ export function RideActiveView() {
         visible={safetySheetVisible}
         onClose={() => setSafetySheetVisible(false)}
         rideId={activeRide.id}
+        guestRide={activeRide.requester_rides_along === false}
         driverId={rideWithDriver?.driver_user_id ?? null}
         userId={userId!}
         driverPhone={rideWithDriver?.driver_phone ?? null}

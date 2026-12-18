@@ -9,13 +9,23 @@
 // Imported by:
 //   - _shared/email-templates/_layout.ts (HEX, FONT_STACK, LOGO_URL)
 //   - generate-recharge-receipt/index.ts (RGB tuples + LOGO_URL)
+//   - generate-driver-contract/index.ts (RGB tuples)
+//   - send-team-digest/index.ts
+//   - send-login-email-link/index.ts (BRAND_HEX.primary)
 // ============================================================
 
 // ── Hex strings (HTML / CSS) ─────────────────────────────────────
 export const BRAND_HEX = {
-  primary: '#F97316',       // Orange-500
-  primaryDark: '#EA580C',   // Orange-600 (button hover/border)
-  primaryLight: '#FFF7ED',  // Orange-50 (subtle highlight bg)
+  // The apps' "Go Orange" scale (packages/theme/tailwind-preset.js), so the
+  // emails, the PDFs and the apps show one orange (TG-3, decided 2026-11-27).
+  // Edge functions are Deno and cannot import @tricigo/theme: brand.test.ts
+  // compares these three values with the preset.
+  primary: '#FF4D00',       // primary-500
+  primaryDark: '#E64400',   // primary-600 (promo code text, accents)
+  primaryLight: '#FFF3ED',  // primary-50 (subtle highlight bg)
+  // Text on an orange button or pill: black, like the web's --on-primary (TG-57). White on #FF4D00 is
+  // 3.33:1 and small text needs 4.5:1; black is 6.3:1 (Eduardo, 2026-12-12).
+  onPrimary: '#000000',
   ink: '#0F172A',           // Slate-900
   text: '#334155',          // Slate-700
   muted: '#64748B',         // Slate-500
@@ -61,11 +71,10 @@ export const BRAND_RGB = {
 // Logo strategy:
 //   - LOGO_URL: the wordmark PNG, used by the *PDF* (where we have full
 //     control of the canvas color so contrast is fine).
-//   - LOGO_ICON_URL: square icon (192×192 source, displayed at 48×48 =
-//     retina-4x). Used in *email* headers because Gmail Android force-
-//     applies dark mode and the wordmark's black "Trici" disappears
-//     against the dark background. The icon is single-color (orange on
-//     white pin) and reads correctly on every theme.
+//   - LOGO_ICON_URL: square icon (192×192 source). Not used by the email
+//     header any more: it shows the all-white wordmark on the orange band
+//     (logo-email-on-orange.png, see the header of
+//     email-templates/_layout.ts for why it must not sit on the white card).
 const DEFAULT_LOGO_URL = 'https://tricigo.com/logo-wordmark.png';
 export const LOGO_URL =
   (typeof Deno !== 'undefined' ? Deno.env.get('EMAIL_LOGO_URL') : undefined) ??

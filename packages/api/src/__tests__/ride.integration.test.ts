@@ -49,7 +49,15 @@ const mockFrom = vi.fn().mockImplementation((table: string) => {
 
 vi.mock('../client', () => ({
   getSupabaseClient: () => ({
-    auth: { getUser: mockGetUser },
+    auth: {
+      getUser: mockGetUser,
+      // createRide reads the caller from the local session (TG-91): mirror whatever
+      // user mockGetUser hands out, so the tests keep setting it in one place.
+      getSession: vi.fn(async () => {
+        const { data } = await mockGetUser();
+        return { data: { session: data?.user ? { user: data.user } : null }, error: null };
+      }),
+    },
     from: mockFrom,
     rpc: mockRpc,
   }),
@@ -61,6 +69,8 @@ vi.mock('@tricigo/utils', () => ({
   haversineDistance: vi.fn().mockReturnValue(3000),
   estimateRoadDistance: vi.fn().mockReturnValue(3900),
   estimateDuration: vi.fn().mockReturnValue(600),
+  // TG-106: a plausible route comes back unchanged.
+  plausibleRoute: vi.fn((route: object) => ({ ...route, lifted: false })),
   cupToTrcCentavos: vi.fn().mockImplementation((cup: number, rate: number) =>
     Math.round(cup / rate),
   ),
@@ -94,6 +104,7 @@ vi.mock('@tricigo/utils', () => ({
 vi.mock('./exchange-rate.service', () => ({
   exchangeRateService: {
     getUsdCupRate: vi.fn().mockResolvedValue(120),
+    getConfirmedUsdCupRate: vi.fn().mockResolvedValue(120),
   },
 }));
 

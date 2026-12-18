@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CancellationRatingImpact } from '@tricigo/types';
-import { cancelPenaltyNotice } from '../cancelPenaltyNotice';
+import { cancelPenaltyNotice } from '@tricigo/utils';
 import { defaultRechargeAmountUsd } from '../rechargeAmount';
 import { chatSenderName } from '../chatSender';
 
@@ -18,8 +18,12 @@ const impact = (over: Partial<CancellationRatingImpact> = {}): CancellationRatin
 // every no-penalty case, including a safety cancel (never penalized) and the
 // two free minutes after the driver accepts.
 describe('cancelPenaltyNotice', () => {
-  it('shows nothing until a reason is picked', () => {
-    expect(cancelPenaltyNotice({ reason: null, ratingImpact: impact() })).toBeNull();
+  // TG-114: the consequence used to appear only after a reason was picked.
+  it('shows the projected consequence before a reason is picked', () => {
+    expect(cancelPenaltyNotice({ reason: null, ratingImpact: impact({ rating_penalized: true }) })).toBe('penalized');
+    expect(cancelPenaltyNotice({ reason: null, ratingImpact: impact() })).toBe('none');
+    expect(cancelPenaltyNotice({ reason: null, ratingImpact: null })).toBe('unknown');
+    expect(cancelPenaltyNotice({ reason: null, ratingImpact: null, previewLoading: true })).toBeNull();
   });
 
   it('warns when cancelling lowers the rating', () => {

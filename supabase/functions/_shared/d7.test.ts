@@ -53,3 +53,71 @@ describe('sendSmsViaD7 data coding', () => {
     });
   });
 });
+
+describe('sendSmsViaD7 time limit and tracking', () => {
+  it('passes the signal to fetch and says timeout when it was aborted', async () => {
+    const controller = new AbortController();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      expect(init.signal).toBe(controller.signal);
+      controller.abort();
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    });
+    expect(await sendSmsViaD7('+5355512345', 'hola', { signal: controller.signal })).toEqual({
+      ok: false,
+      status: 0,
+      error: 'timeout',
+    });
+  });
+
+  it('sends no signal when it gets none (the request is unchanged)', async () => {
+    await sendSmsViaD7('+5355512345', 'hola');
+    expect(Object.keys(fetchMock.mock.calls[0][1])).not.toContain('signal');
+  });
+
+  it('logs an sms_deliveries insert that answers { error }, without the phone, and stays accepted', async () => {
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => {
+      errors.push(a.map(String).join(' '));
+    });
+    const tracker = {
+      from: () => ({ insert: async () => ({ data: null, error: { code: '23505', message: 'duplicate key value' } }) }),
+    };
+    const res = await sendSmsViaD7('+5355512345', 'hola', { tracker: tracker as never });
+    expect(res.ok).toBe(true);
+    expect(errors.join('\n')).toContain('sms_deliveries insert failed');
+    expect(errors.join('\n')).toContain('23505');
+    expect(errors.join('\n')).not.toContain('5355512345');
+  });
+});
+
+describe('sendSmsViaD7 onAccepted', () => {
+  it('is called with the request id before the sms_deliveries insert finishes', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const tracker = {
+      from: () => ({
+        insert: () => {
+          order.push('insert started');
+          return new Promise((resolve) => {
+            release = () => resolve({ error: null });
+          });
+        },
+      }),
+    };
+    const sent = sendSmsViaD7('+5355512345', 'hola', {
+      tracker: tracker as never,
+      onAccepted: (r) => order.push(`accepted ${r.requestId}`),
+    });
+    await vi.waitFor(() => expect(order).toEqual(['accepted req-1', 'insert started']));
+    release();
+    expect((await sent).ok).toBe(true);
+  });
+
+  it('is not called when D7 refuses', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ errors: ['blocked'] }), { status: 200 }));
+    const onAccepted = vi.fn();
+    await sendSmsViaD7('+5355512345', 'hola', { onAccepted });
+    expect(onAccepted).not.toHaveBeenCalled();
+  });
+});

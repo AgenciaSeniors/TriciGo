@@ -44,11 +44,14 @@
  *   - 10 ocurrencias de `<RNText>` con Inter inline → consumen
  *     `midnightEmber.text.*` styles explícitamente.
  */
+import { offerAttemptKey, useDriverRideStore } from '@/stores/ride.store';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { getDriverOnlineStatus } from '@/lib/connectivity';
 import React, { useMemo, useRef, useCallback, useState, useEffect } from 'react';
-import { View, Animated, Pressable, Text as RNText, Easing, ActivityIndicator } from 'react-native';
+import { View, Animated, Image, Pressable, Text as RNText, Easing, ActivityIndicator, AppState, type ImageSourcePropType } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCUP, cupToTrcCentavos, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, cupToTrcCentavos, fetchRoute, haversineDistance, jitterLocation, triggerHaptic, isCargoRide, cubaTimeZone } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { presenceService, serverNowMs, trackValidationEvent, walletService } from '@tricigo/api';
 import { midnightEmber } from '@tricigo/theme';
@@ -56,6 +59,11 @@ import { useLocationStore } from '@/stores/location.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
 import type { Ride, SearchingDriverPresence } from '@tricigo/types';
+
+import { offerDeadlineMs, offerElapsedFraction, offerSecondsLeft } from '@/utils/offerCountdown';
+import { reportOfferShown } from '@/utils/offerEvents';
+import { offerVehicle } from '@/utils/offerVehicle';
+import { OfferPackageSummary } from '@/components/offer/OfferPackageSummary';
 
 interface ServiceConfig {
   base_fare_cup: number;
@@ -69,7 +77,8 @@ interface IncomingRideCardProps {
   /** May be async — the card shows a spinner and freezes the countdown until
    *  it settles, so a slow network can't make the offer vanish mid-accept. */
   onAccept: (rideId: string) => void | Promise<void>;
-  onReject?: (rideId: string) => void;
+  /** With the offer_expires_at of the offer this card rendered: the refusal is bound to it (TG-41). */
+  onReject?: (rideId: string, seenExpiresAt: string | null) => void;
   /** Countdown ran out with no driver action. Kept distinct from onReject so a
    *  silent expiry is NOT remembered as an explicit refusal (which would stop
    *  the server re-offer from ever re-ringing this driver). */
@@ -86,6 +95,9 @@ interface IncomingRideCardProps {
 // offer now DECLINES it (the driver must tap "Aceptar" to take the ride).
 type ProfitTier = 'great' | 'good' | 'short';
 
+// The same offer can move between the main card and the list of other offers.
+const pickupRouteRequests = new WeakMap<Ride, ReturnType<typeof fetchRoute>>();
+
 function IncomingRideCardInner({
   ride,
   onAccept,
@@ -96,6 +108,8 @@ function IncomingRideCardInner({
   riderRating,
 }: IncomingRideCardProps) {
   const { t } = useTranslation('driver');
+  const reachable = useOnlineStatus();
+  const notices = useDriverRideStore((s) => s.offerNotices);
 
   // ── Distance + ETA from driver to pickup ──────────────
   const driverLat = useLocationStore((s) => s.latitude);
@@ -104,6 +118,9 @@ function IncomingRideCardInner({
   // ── Presence broadcast ────────────────────────────────
   const driverProfile = useDriverStore((s) => s.profile);
   const user = useAuthStore((s) => s.user);
+  const noticeKey = offerAttemptKey(driverProfile?.id ?? '', ride.id, ride.offer_expires_at);
+  const notice = notices[noticeKey];
+  const renewed = !notice && Object.keys(notices).some((key) => key.startsWith(`${driverProfile?.id}|${ride.id}|`));
 
   useEffect(() => {
     if (!driverLat || !driverLng || !driverProfile || !user) return;
@@ -142,7 +159,7 @@ function IncomingRideCardInner({
       .catch(() => { /* best-effort: queda en 0.15 */ });
   }, []);
 
-  const pickupDistanceKm = useMemo(() => {
+  const straightLinePickupKm = useMemo(() => {
     if (!driverLat || !driverLng || !ride.pickup_location?.latitude || !ride.pickup_location?.longitude) return null;
     const meters = haversineDistance(
       { latitude: driverLat, longitude: driverLng },
@@ -150,6 +167,37 @@ function IncomingRideCardInner({
     );
     return Math.round(meters / 100) / 10;
   }, [driverLat, driverLng, ride.pickup_location]);
+
+  const pickupLat = ride.pickup_location?.latitude;
+  const pickupLng = ride.pickup_location?.longitude;
+  const hasDriverPosition = Boolean(driverLat && driverLng);
+  const pickupRouteRequest = useRef<{ rideId: string; promise: ReturnType<typeof fetchRoute> } | null>(null);
+  const [roadPickup, setRoadPickup] = useState<{ rideId: string; km: number } | null>(null);
+
+  useEffect(() => {
+    if (pickupRouteRequest.current?.rideId !== ride.id) pickupRouteRequest.current = null;
+    if (!hasDriverPosition || !pickupLat || !pickupLng) return;
+    const { latitude, longitude } = useLocationStore.getState();
+    if (!latitude || !longitude) return;
+
+    // Keep the first request across updates to this offer's snapshot.
+    const promise = pickupRouteRequest.current?.promise ?? pickupRouteRequests.get(ride)
+      ?? fetchRoute({ lat: latitude, lng: longitude }, { lat: pickupLat, lng: pickupLng });
+    pickupRouteRequests.set(ride, promise);
+    pickupRouteRequest.current = { rideId: ride.id, promise };
+
+    let active = true;
+    void promise.then((route) => {
+      if (active && route && Number.isFinite(route.distance_m) && route.distance_m > 0) {
+        setRoadPickup({ rideId: ride.id, km: Math.round(route.distance_m / 100) / 10 });
+      }
+    }).catch(() => { /* Keep showing the straight-line distance. */ });
+    return () => { active = false; };
+  }, [ride, hasDriverPosition, pickupLat, pickupLng]);
+
+  const displayedPickupKm = straightLinePickupKm != null && roadPickup?.rideId === ride.id
+    ? roadPickup.km
+    : straightLinePickupKm;
 
   // ── Net earnings (fare − platform commission live) ────
   // BUG-225: la tarifa source-of-truth es el campo del servidor.
@@ -191,111 +239,166 @@ function IncomingRideCardInner({
     return Math.round(fare * (1 - commissionRate));
   }, [driverFare.cup, commissionRate]);
 
-  // ── Profit tier solo decide el tiempo de auto-accept,
-  //    NO un color visual (eso era el rainbow legacy). ──
+  // Keep the profit tier on the straight-line distance for telemetry.
   const profitTier: ProfitTier = useMemo(() => {
-    if (!pickupDistanceKm || pickupDistanceKm <= 0) return 'good';
-    const perKm = netEarnings / pickupDistanceKm;
+    if (!straightLinePickupKm || straightLinePickupKm <= 0) return 'good';
+    const perKm = netEarnings / straightLinePickupKm;
     if (perKm >= 80) return 'great';
     if (perKm >= 40) return 'good';
     return 'short';
-  }, [netEarnings, pickupDistanceKm]);
+  }, [netEarnings, straightLinePickupKm]);
 
-  // ── Offer expiry countdown ────────────────────────────
-  // Inaction now DECLINES the offer (industry-standard). The countdown
-  // runs the server offer window (offer_expires_at, else 30s — matching
-  // the stale-request sweep in useIncomingRequests). When it hits 0 we
-  // call onReject to dismiss the offer locally; the ride stays `searching`
-  // for other drivers. UNA sola progress bar arriba, intensidad del color
-  // sigue una familia (accent → accent oscuro → danger).
-  const OFFER_WINDOW_MS = 30_000;
-
-  const computeWindowMs = useCallback(() => {
-    const expiresAt = ride.offer_expires_at
-      ? new Date(ride.offer_expires_at).getTime()
-      : null;
-    // A server timestamp, measured against the server's clock (serverClock.ts).
-    return expiresAt ? Math.max(0, expiresAt - serverNowMs()) : OFFER_WINDOW_MS;
-  }, [ride.offer_expires_at]);
-
-  const progressAnim = useRef(new Animated.Value(0)).current;
-  const [secondsLeft, setSecondsLeft] = useState(() =>
-    Math.max(1, Math.ceil(computeWindowMs() / 1000)),
+  // Inaction DECLINES the offer: when the window runs out the card calls
+  // onExpire and the ride stays `searching` for other drivers.
+  //
+  // TG-34: the seconds are recomputed from the server clock on every tick and
+  // whenever the app comes back to the front. Android stops React Native
+  // timers while the app is in the background or the screen is off
+  // (JavaTimerManager.onHostPause), so a countdown that only subtracted 1 per
+  // tick froze and, on resume, showed seconds that no longer existed: the
+  // driver tapped "Aceptar" on an offer that was long gone.
+  const deadlineMs = useMemo(
+    () => offerDeadlineMs(ride.offer_expires_at, serverNowMs()),
+    // A new deadline only when the offer itself changes: support extended or
+    // re-armed it (00628), or the rider raised the fare, and the store
+    // refreshed this card in place with a later expiry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ride.id, ride.offer_expires_at],
   );
-  const expiredFiredRef = useRef(false);
 
-  // An accept is in flight. Two jobs: drive the button's spinner/disabled
-  // state, and STOP the countdown from throwing the card away underneath a
-  // request that is still travelling. Before this, tapping "Aceptar" gave a
-  // haptic buzz and nothing else — no spinner, no disabled state — while the
-  // timer kept running; on a stalled connection the offer expired in the
-  // driver's hand and he was left certain he had accepted a ride the server
-  // never heard about. A ref mirrors it because the interval callback closes
-  // over its first render.
+  // The synchronous ref coalesces taps; the server offer clock keeps running during the request.
   const [accepting, setAccepting] = useState(false);
   const acceptingRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => () => { mountedRef.current = false; }, []);
 
-  useEffect(() => {
-    expiredFiredRef.current = false;
+  const progressAnim = useRef(new Animated.Value(0)).current;
+  const windowStartRef = useRef(serverNowMs());
+  const [secondsLeft, setSecondsLeft] = useState(() => offerSecondsLeft(deadlineMs, serverNowMs()));
+  // expirePending: the window just ran out and the expiry effect has not run
+  // yet. expireDone: it already ran for this deadline, so a later resume does
+  // not fire it twice. expiredWhileAway: it ran out while the app was not in
+  // front (seen on resume), for the funnel.
+  const expirePendingRef = useRef(false);
+  // Also render when a card already at zero expires on resume.
+  const [expirySequence, setExpirySequence] = useState(0);
+  const expireDoneRef = useRef(false);
+  const expiredWhileAwayRef = useRef(false);
 
-    const totalMs = computeWindowMs();
-    const totalS = Math.max(1, Math.ceil(totalMs / 1000));
-    setSecondsLeft(totalS);
-
-    progressAnim.setValue(0);
+  const syncProgress = useCallback((nowMs: number) => {
+    progressAnim.stopAnimation();
+    progressAnim.setValue(offerElapsedFraction(windowStartRef.current, deadlineMs, nowMs));
     Animated.timing(progressAnim, {
       toValue: 1,
-      duration: Math.max(0, totalMs),
+      duration: Math.max(0, deadlineMs - nowMs),
       easing: Easing.linear,
       useNativeDriver: false,
     }).start();
+  }, [deadlineMs, progressAnim]);
 
-    const interval = setInterval(() => {
-      // Hold the clock while an accept is travelling. The request is the
-      // driver's answer to this offer; letting the timer discard the card
-      // mid-flight is what turned a slow network into "acepté y se cayó".
-      // Whatever the server replies, useDriverRide removes the request on
-      // both the success and the failure path, so the card can't get stuck.
-      if (acceptingRef.current) return;
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          expiredFiredRef.current = true;
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+  const tick = useCallback((fromResume: boolean) => {
+    // A stalled accept cannot add time to the server offer window.
+    if (AppState.currentState !== 'active') return;
+    const left = offerSecondsLeft(deadlineMs, serverNowMs());
+    setSecondsLeft(left);
+    if (left === 0 && !expireDoneRef.current) {
+      expireDoneRef.current = true;
+      expirePendingRef.current = true;
+      expiredWhileAwayRef.current = fromResume;
+      setExpirySequence((sequence) => sequence + 1);
+    }
+  }, [deadlineMs]);
 
-    return () => clearInterval(interval);
-    // Restarts when the same ride comes back with a later expiry: support
-    // extended or re-armed the offer (00628), and the store refreshed this
-    // card in place instead of mounting a new one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ride.id, ride.offer_expires_at]);
+  useEffect(() => {
+    expirePendingRef.current = false;
+    expireDoneRef.current = false;
+    expiredWhileAwayRef.current = false;
+    windowStartRef.current = serverNowMs();
+    syncProgress(windowStartRef.current);
+    tick(false);
+    const interval = setInterval(() => tick(false), 1000);
+    // TG-185: the interval only updates once a second, so a deadline that falls
+    // between two updates kept showing "1s" past it. One more timer wakes at the
+    // deadline itself. If a clock correction makes it fire early, it re-arms for
+    // what is left; tick() and the expiry effect still decide, once.
+    let wake: ReturnType<typeof setTimeout> | null = null;
+    const disarm = () => {
+      if (wake !== null) clearTimeout(wake);
+      wake = null;
+    };
+    const arm = () => {
+      disarm();
+      const leftMs = deadlineMs - serverNowMs();
+      if (leftMs <= 0) return;
+      wake = setTimeout(() => {
+        wake = null;
+        tick(false);
+        if (AppState.currentState === 'active') arm();
+      }, leftMs);
+    };
+    if (AppState.currentState === 'active') arm();
+    let previousState = AppState.currentState;
+    const sub = AppState.addEventListener('change', (state) => {
+      const resumed = previousState !== 'active' && state === 'active';
+      previousState = state;
+      if (state !== 'active') {
+        disarm();
+        return;
+      }
+      if (!resumed) return;
+      syncProgress(serverNowMs());
+      tick(true);
+      arm();
+    });
+    return () => {
+      clearInterval(interval);
+      disarm();
+      sub.remove();
+      progressAnim.stopAnimation();
+    };
+  }, [ride.id, deadlineMs, progressAnim, syncProgress, tick]);
 
   // Side-effect of the offer expiring (outside setState). Declines the
   // offer — the mirror image of the old auto-accept: no action = no ride.
   useEffect(() => {
-    if (expiredFiredRef.current && secondsLeft === 0) {
-      expiredFiredRef.current = false;
-      triggerHaptic('warning');
-      trackValidationEvent('driver_ride_offer_expired', {
-        profit_level: profitTier,
-        distance_km: pickupDistanceKm,
-        net_earnings: netEarnings,
-      }, ride.id);
-      Toast.show({
-        type: 'info',
-        text1: t('home.offer_expired', { defaultValue: 'Oferta expirada' }),
-        visibilityTime: 1500,
-      });
-      onExpire?.(ride.id);
-    }
+    if (!expirePendingRef.current || secondsLeft !== 0) return;
+    expirePendingRef.current = false;
+    triggerHaptic('warning');
+    trackValidationEvent('driver_ride_offer_expired', {
+      profit_level: profitTier,
+      distance_km: straightLinePickupKm,
+      net_earnings: netEarnings,
+      expired_while_away: expiredWhileAwayRef.current,
+    }, ride.id);
+    Toast.show({
+      type: 'info',
+      text1: t('home.offer_expired', { defaultValue: 'Oferta expirada' }),
+      visibilityTime: 1500,
+    });
+    onExpire?.(ride.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [secondsLeft]);
+  }, [secondsLeft, expirySequence, ride.id, deadlineMs]);
+
+  // TG-34 funnel: the driver could see the offer, because the card is up while
+  // the app is in front. Once per offer (ride id and expiry), when the card
+  // mounts in front or the app comes back to the front with time left.
+  const shownKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const key = `${ride.id}|${ride.offer_expires_at ?? ''}`;
+    const report = () => {
+      if (shownKeyRef.current === key) return;
+      const left = offerSecondsLeft(deadlineMs, serverNowMs());
+      if (left === 0) return;
+      shownKeyRef.current = key;
+      reportOfferShown(ride.id, { seconds_left: left, distance_km: straightLinePickupKm, net_earnings: netEarnings });
+    };
+    if (AppState.currentState === 'active') report();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') report();
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ride.id, ride.offer_expires_at, deadlineMs]);
 
   // ── Handlers ──────────────────────────────────────────
   const handleReject = useCallback(() => {
@@ -303,14 +406,14 @@ function IncomingRideCardInner({
     trackValidationEvent('driver_ride_rejected', {
       profit_level: profitTier,
       seconds_remaining: secondsLeft,
-      distance_km: pickupDistanceKm,
+      distance_km: straightLinePickupKm,
       net_earnings: netEarnings,
     }, ride.id);
-    onReject?.(ride.id);
-  }, [onReject, ride.id, profitTier, secondsLeft, pickupDistanceKm, netEarnings]);
+    onReject?.(ride.id, ride.offer_expires_at ?? null);
+  }, [onReject, ride.id, ride.offer_expires_at, profitTier, secondsLeft, straightLinePickupKm, netEarnings]);
 
   const handleAccept = useCallback(async () => {
-    if (acceptingRef.current) return;   // double-tap
+    if (acceptingRef.current || !getDriverOnlineStatus() || serverNowMs() >= deadlineMs || (notice && !notice.verified)) return;
     acceptingRef.current = true;
     setAccepting(true);
     triggerHaptic('medium');
@@ -327,7 +430,7 @@ function IncomingRideCardInner({
       acceptingRef.current = false;
       if (mountedRef.current) setAccepting(false);
     }
-  }, [onAccept, ride.id]);
+  }, [onAccept, ride.id, deadlineMs, notice]);
 
   // ── Derived display values ────────────────────────────
   const tripDistanceKm = ride.estimated_distance_m
@@ -343,13 +446,8 @@ function IncomingRideCardInner({
 
   const fare = driverFare.cup || 0;
 
-  // Service type → icono.
-  const vehicleIcon =
-    ride.service_type === 'triciclo_basico' || ride.service_type === 'triciclo_cargo'
-      ? ('bicycle-outline' as const)
-      : ride.service_type === 'moto_standard' || ride.service_type === 'moto_deportiva'
-        ? ('flash-outline' as const)
-        : ('car-outline' as const);
+  // The vehicle's own picture: the triciclo used to show a bicycle icon (TG-96).
+  const vehicle = offerVehicle(ride.service_type);
 
   const paymentLabel =
     ride.payment_method === 'cash'
@@ -357,7 +455,7 @@ function IncomingRideCardInner({
       : ride.payment_method === 'corporate'
         ? t('home.payment_corporate', { defaultValue: 'Corporativo' })
         : ride.payment_method === 'mixed'
-          ? t('home.payment_mixed', { defaultValue: 'Mixto' })
+          ? t('home.payment_mixed', { defaultValue: 'Pago mixto' })
           : t('trip.tricicoin');
 
   // Progress bar color: una familia (accent), intensidad por urgencia.
@@ -419,6 +517,7 @@ function IncomingRideCardInner({
         <View style={{
           flexDirection: 'row',
           alignItems: 'baseline',
+          flexWrap: 'wrap',
           gap: 10,
           marginBottom: 10,
         }}
@@ -429,7 +528,7 @@ function IncomingRideCardInner({
             ...midnightEmber.text.hero,
             color: midnightEmber.accent.warm,
           }}>
-            ${fare.toLocaleString()}
+            {formatCUP(fare)}
           </RNText>
           {surgePercent > 0 && (
             <View style={{
@@ -451,6 +550,22 @@ function IncomingRideCardInner({
               </RNText>
             </View>
           )}
+          {(ride.fare_raise_cup ?? 0) > 0 && (
+            <View style={{
+              backgroundColor: midnightEmber.accent[300],
+              paddingHorizontal: 9,
+              paddingVertical: 3,
+              borderRadius: midnightEmber.radius.pill,
+            }}>
+              <RNText style={{
+                ...midnightEmber.text.dataSm,
+                color: midnightEmber.accent[800],
+                fontWeight: '700',
+              }}>
+                {t('home.offer_raised_label', { amount: formatCUP(ride.fare_raise_cup ?? 0) })}
+              </RNText>
+            </View>
+          )}
         </View>
 
         {/* ── META LINE: trip stats + rating en una sola tira ── */}
@@ -460,9 +575,9 @@ function IncomingRideCardInner({
           marginBottom: 16,
         }}>
           {[
-            pickupDistanceKm != null
+            displayedPickupKm != null
               ? t('home.meta_pickup_distance', {
-                  km: pickupDistanceKm,
+                  km: displayedPickupKm,
                   defaultValue: 'AL RECOGER {{km}} KM',
                 })
               : null,
@@ -581,7 +696,7 @@ function IncomingRideCardInner({
           gap: 6,
           marginBottom: 16,
         }}>
-          <Chip icon={vehicleIcon} />
+          {vehicle && <Chip image={vehicle.image} imageLabel={t(vehicle.labelKey)} />}
           {ride.service_type === 'moto_deportiva' && (
             <Chip
               icon="flash"
@@ -624,6 +739,9 @@ function IncomingRideCardInner({
             />
           )}
         </View>
+
+        {/* ── Paquete de un envío: qué es, cuánto pesa, cuánto mide (TG-9) ── */}
+        {isCargoRide(ride) && <OfferPackageSummary rideId={ride.id} />}
 
         {/* ── Scheduled banner (solo si aplica) ── */}
         {ride.scheduled_at && (
@@ -680,7 +798,7 @@ function IncomingRideCardInner({
             disabled={accepting}
             accessibilityRole="button"
             accessibilityState={{ disabled: accepting }}
-            accessibilityLabel={t('home.reject', { defaultValue: 'No me sirve' })}
+            accessibilityLabel={t('home.reject', { defaultValue: 'Rechazar' })}
             accessibilityHint={t('home.reject_hint', {
               defaultValue: 'Rechaza este viaje y espera el siguiente',
             })}
@@ -709,13 +827,13 @@ function IncomingRideCardInner({
               opacity: accepting ? 0.75 : 1,
             }}
             onPress={handleAccept}
-            disabled={accepting}
+            disabled={accepting || !reachable || !!notice && !notice.verified}
             accessibilityRole="button"
-            accessibilityState={{ disabled: accepting, busy: accepting }}
+            accessibilityState={{ disabled: accepting || !reachable || !!notice && !notice.verified, busy: accepting }}
             accessibilityLabel={
               accepting
                 ? t('home.accepting', { defaultValue: 'Aceptando viaje' })
-                : t('home.accept', { defaultValue: 'Aceptar viaje' })
+                : t('home.accept', { defaultValue: 'Aceptar' })
             }
           >
             {accepting
@@ -732,6 +850,8 @@ function IncomingRideCardInner({
           </Pressable>
         </View>
 
+        {!reachable && <RNText accessibilityRole="alert">{t('common.connection_required')}</RNText>}
+        {(notice || renewed) && <RNText accessibilityRole="alert">{notice?.message ?? t('home.offer_renewed')}</RNText>}
         {/* ── Offer expiry caption ── */}
         <View style={{
           flexDirection: 'row',
@@ -768,11 +888,14 @@ function IncomingRideCardInner({
 
 interface ChipProps {
   icon?: keyof typeof Ionicons.glyphMap;
+  image?: ImageSourcePropType;
+  /** What the picture shows, for screen readers. */
+  imageLabel?: string;
   label?: string;
   variant?: 'default' | 'accent';
 }
 
-function Chip({ icon, label, variant = 'default' }: ChipProps) {
+function Chip({ icon, image, imageLabel, label, variant = 'default' }: ChipProps) {
   const isAccent = variant === 'accent';
   return (
     <View
@@ -797,6 +920,14 @@ function Chip({ icon, label, variant = 'default' }: ChipProps) {
           name={icon}
           size={13}
           color={isAccent ? midnightEmber.accent[800] : midnightEmber.map.text.secondary}
+        />
+      )}
+      {image && (
+        <Image
+          source={image}
+          style={{ width: 30, height: 30, marginVertical: -6 }}
+          resizeMode="contain"
+          accessibilityLabel={imageLabel}
         />
       )}
       {label && (

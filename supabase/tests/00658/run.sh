@@ -19,9 +19,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 ANON=00000000-0000-0000-0000-000000000099
 ANA=a0000000-0000-4000-8000-000000000001      # rider, phone 5355500001
@@ -67,7 +74,8 @@ validate(){ echo "SELECT (public.validate_promo_code('bienvenida', '$1', 4000))-
 balance(){ echo "SELECT coalesce((SELECT balance FROM public.wallet_accounts WHERE user_id = '$1' AND account_type = '${2:-customer_cash}'), 0);"; }
 ref_state(){ echo "SELECT status FROM public.referrals WHERE referee_id = '$1';"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "
   INSERT INTO public.users (id, role, full_name) VALUES
@@ -87,7 +95,7 @@ fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CR
   -- paid and used before the migration (the backfill claims them)
   INSERT INTO public.referrals (referrer_id, referee_id, code, status, rewarded_at) VALUES ('$BETO', '$FEDE', 'BETO1', 'rewarded', now() - interval '1 day');
   INSERT INTO public.promotion_uses (promotion_id, user_id) VALUES ('$PROMO', '$GINA');" >/dev/null 2>&1; }
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 FNS="('tg_rides_validate_promo_discount', 'tg_rides_rollback_promo_on_cancel', 'validate_promo_code', 'apply_referral_code',
       'trg_referral_reward_on_complete', 'trg_referral_reward_on_driver_first_ride', 'trg_referral_reward_on_driver_approved',
@@ -99,7 +107,7 @@ OLD_MD5="1e241e471b6225c45c592a45f251e5a2,5090797ad15e4ac76b82961849f241e5,02515
 NEW_MD5="0d9b9f8b7fb753465290e281091a03da,51e1c19964c02c7a5b054d8f3b222f16,0fd8994f3d1dd121e5168ff58ab0fdbc,cad4cf62d95e5055950b67564c6da7f4,20d16698a937f65b06fb304f8741be8b,3bc3a0dae8246b17284d19908a615acb,d26ecb59805e46327b893a17f5c488a8,952805817a1ea73ab0fbb93f28884a30"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 if [ "$MIG" = "none" ]; then
   val "S0 the scaffold carries prod's live bodies" "$(bodies)" "$OLD_MD5"
 fi
@@ -202,18 +210,18 @@ if [ "$MIG" != "none" ]; then
   fresh $NEG
   run $NEG "DO \$x\$ BEGIN EXECUTE replace(pg_get_functiondef('public.tg_rides_validate_promo_discount()'::regprocedure),
             E'  RETURN NEW;\nEND;', E'  RETURN NEW; -- local edit\nEND;'); END \$x\$;" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "is not the body read from prod" \
+  r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "is not the body read from prod" \
     && ok "N1 a body it does not know is not replaced" || ko "N1" "got [$r]"
   fresh $NEG
   run $NEG "SET ROLE tricigo_owner; CREATE TABLE public.reward_claims (identity_hash text NOT NULL, claim text NOT NULL,
             user_id uuid NOT NULL, ride_id uuid, referral_id uuid, claimed_at timestamptz NOT NULL DEFAULT now(),
             released_at timestamptz, PRIMARY KEY (identity_hash, claim)); GRANT SELECT ON public.reward_claims TO PUBLIC;" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "clients can read the reward salt or claims" \
+  r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "clients can read the reward salt or claims" \
     && ok "N2 a read grant through PUBLIC aborts it" || ko "N2" "got [$r]"
   fresh $NEG
   run $NEG "SET ROLE tricigo_owner; CREATE TABLE public.reward_identity_salt (id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1), salt text NOT NULL);
             INSERT INTO public.reward_identity_salt VALUES (1, 'x');" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "reward_identity_salt has no salt" \
+  r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "reward_identity_salt has no salt" \
     && ok "N3 a missing salt aborts it" || ko "N3" "got [$r]"
   fresh $NEG
   SALT="$(printf 'a%.0s' $(seq 64))"
@@ -225,15 +233,18 @@ if [ "$MIG" != "none" ]; then
             released_at timestamptz, PRIMARY KEY (identity_hash, claim));
             INSERT INTO public.reward_claims (identity_hash, claim, user_id, released_at)
             VALUES (encode(sha256(convert_to('$SALT:5355500007', 'UTF8')), 'hex'), 'referral_referee', '$FEDE', now());" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "paid referrals without a claim" \
+  r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "paid referrals without a claim" \
     && ok "N4 a paid referral left unclaimed aborts it" || ko "N4" "got [$r]"
   fresh $NEG
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  r=$(apply_err $NEG "$CRLF"); rm -f "$CRLF"
-  if [ "$r" = applied ] && [ "$(run $NEG "$(bodies)")" = "$NEW_MD5" ] && [ "$(run $NEG "$HELPERS")" = "$HELPERS_MD5" ] \
-     && [ "$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0")" = "0" ]; then
+  r=$(apply_err $NEG "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$CRLF"
+CHECK_RESULT_8=$(run $NEG "$(bodies)"); check_rc "$?" "${CHECK_NAME:-query}"
+  CHECK_RESULT_9=$(run $NEG "$HELPERS"); check_rc "$?" "${CHECK_NAME:-query}"
+  CHECK_RESULT_10=$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0"); check_rc "$?" "${CHECK_NAME:-query}"
+    if [ "$r" = applied ] && [ "${CHECK_RESULT_8}" = "$NEW_MD5" ] && [ "${CHECK_RESULT_9}" = "$HELPERS_MD5" ] \
+     && [ "${CHECK_RESULT_10}" = "0" ]; then
     ok "N5 pasted with CRLF line ends, the bodies still match git"
-  else ko "N5" "apply [$r], bodies [$(run $NEG "$(bodies)")]"; fi
+  else CHECK_RESULT_11=$(run $NEG "$(bodies)"); check_rc "$?" "${CHECK_NAME:-query}"; ko "N5" "apply [$r], bodies [${CHECK_RESULT_11}]"; fi
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $NEG" >/dev/null 2>&1
 fi
 

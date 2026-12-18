@@ -1,19 +1,28 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { getSupabaseClient, customerService } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
+import { enrichWithCrossStreets, reverseGeocode, savedPlaceLabel, usablePosition } from '@tricigo/utils';
+import type { LocationPreset } from '@tricigo/utils';
+import { completeLine, presetLabel, saysItsBlock } from '@/lib/pickedLocation';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
+import { useShownAddress } from '@/lib/useShownAddress';
+
+function MapLoading() {
+  const { t } = useTranslation();
+  return (
+    <div style={{ width: '100%', height: 280, borderRadius: '1rem', background: 'var(--bg-page)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>{t('web.loading_map')}</p>
+    </div>
+  );
+}
 
 const SavedLocationsMap = dynamic(() => import('./SavedLocationsMap'), {
   ssr: false,
-  loading: () => (
-    <div style={{ width: '100%', height: 280, borderRadius: '1rem', background: 'var(--bg-page)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>Cargando mapa...</p>
-    </div>
-  ),
+  loading: () => <MapLoading />,
 });
 
 interface SavedLocation {
@@ -29,6 +38,11 @@ interface SavedLocation {
 
 export default function SavedLocationsPage() {
   const { t } = useTranslation();
+  const { shownAddress } = useShownAddress();
+  const placeNames = {
+    home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
+    work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),
+  };
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -47,6 +61,42 @@ export default function SavedLocationsPage() {
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  // TG-126 review round 1 (B11): the place picked in the form, and the street
+  // line of its point. `formAddress` is what gets saved: the public name and
+  // its street, never the nickname. A new pick, an edit, the map or a cancel
+  // ends the lookup of the previous one.
+  const formGenRef = useRef(0);
+  // The text to save once the pending lookup ends (null: the form's text as it is).
+  const formLineRef = useRef<Promise<string | null>>(Promise.resolve(null));
+  const formAddressRef = useRef(formAddress);
+  formAddressRef.current = formAddress;
+  const [addressEditing, setAddressEditing] = useState(false);
+
+  /** A new place for the form: saved as its name and address, completed by its street line. */
+  function pickFormPlace(place: LocationPreset) {
+    const gen = ++formGenRef.current;
+    const base = presetLabel(place);
+    setFormAddress(base);
+    setFormLat(place.latitude);
+    setFormLng(place.longitude);
+    setAddressEditing(false);
+    if (saysItsBlock(place)) { formLineRef.current = Promise.resolve(null); return; }
+    const pending = completeLine(place.latitude, place.longitude);
+    formLineRef.current = pending.then((line) => {
+      const full = presetLabel(place, line);
+      if (gen === formGenRef.current && line) setFormAddress(full);
+      return full;
+    });
+  }
+
+  /** The form has no place: its point and pending lookup go (an edit, a clear, a cancel). */
+  function dropFormPlace(keepText = false) {
+    ++formGenRef.current;
+    formLineRef.current = Promise.resolve(null);
+    if (!keepText) setFormAddress('');
+    setFormLat(0);
+    setFormLng(0);
+  }
 
   useEffect(() => {
     getSupabaseClient().auth.getSession().then(({ data: { session } }) => {
@@ -75,10 +125,16 @@ export default function SavedLocationsPage() {
 
   async function handleSave() {
     if (!profileId || !formLabel.trim() || !formAddress.trim()) return;
+    // A place without a point (an edited text not picked again) is never saved.
+    if (addressEditing || !usablePosition(formLat, formLng)) return;
+    // B11: the street line of a new pick, waited for at most 3 s from the pick.
+    const gen = formGenRef.current;
+    const composed = await formLineRef.current;
+    if (gen !== formGenRef.current) return;
     const details = formDetails.replace(/\s+/g, ' ').trim().slice(0, 200);
     const newLoc: SavedLocation = {
       label: formLabel.trim(),
-      address: formAddress.trim(),
+      address: (composed ?? formAddressRef.current).trim(),
       latitude: formLat,
       longitude: formLng,
       kind: formKind,
@@ -99,11 +155,9 @@ export default function SavedLocationsPage() {
       setSelectMode(false);
       setEditingIndex(null);
       setFormLabel('');
-      setFormAddress('');
+      dropFormPlace();
       setFormKind('other');
       setFormDetails('');
-      setFormLat(0);
-      setFormLng(0);
     } catch (err) {
       console.error('Error saving location:', err);
       alert(t('web.save_location_error', { defaultValue: 'Error al guardar ubicación. Intenta de nuevo.' }));
@@ -126,6 +180,9 @@ export default function SavedLocationsPage() {
 
   function handleEdit(index: number) {
     const loc = locations[index];
+    ++formGenRef.current;
+    formLineRef.current = Promise.resolve(null);
+    setAddressEditing(false);
     setEditingIndex(index);
     setFormLabel(loc.label);
     setFormAddress(loc.address);
@@ -140,17 +197,42 @@ export default function SavedLocationsPage() {
   function handleAddNew() {
     setEditingIndex(null);
     setFormLabel('');
-    setFormAddress('');
-    setFormLat(0);
-    setFormLng(0);
+    dropFormPlace();
+    setAddressEditing(false);
+    setFormKind('other');
+    setFormDetails('');
     setShowForm(true);
     setSelectMode(false);
   }
 
-  function handleMapClick(lat: number, lng: number, address: string) {
-    setFormLat(lat);
-    setFormLng(lng);
-    setFormAddress(address);
+  /**
+   * A map point is a new pick. Review round 2 (B11): the generation is taken
+   * when the rider clicks, not when the address arrives, so a newer pick, an
+   * edit, a cancel or leaving the map mode drops this answer. The point and
+   * its address reach the form together.
+   */
+  const mapClickGenRef = useRef(-1);
+  function handleMapClick(lat: number, lng: number) {
+    const gen = ++formGenRef.current;
+    mapClickGenRef.current = gen;
+    formLineRef.current = Promise.resolve(null);
+    const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    void reverseGeocode(lat, lng)
+      .catch(() => null)
+      .then((found) => {
+        if (gen !== formGenRef.current) return;
+        setAddressEditing(false);
+        setFormLat(lat);
+        setFormLng(lng);
+        setFormAddress(found || fallback);
+      });
+  }
+
+  /** Leaving the map mode ends the lookup of a click still in flight (B11). */
+  function toggleSelectMode() {
+    // Only a click still waiting for its address: a search pick keeps its line.
+    if (selectMode && mapClickGenRef.current === formGenRef.current) ++formGenRef.current;
+    setSelectMode(!selectMode);
   }
 
   function handleLocationClick(index: number) {
@@ -160,7 +242,7 @@ export default function SavedLocationsPage() {
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
       </div>
     );
   }
@@ -169,7 +251,7 @@ export default function SavedLocationsPage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('web.login_required_locations', { defaultValue: 'Inicia sesión para ver tus ubicaciones' })}</p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -238,7 +320,7 @@ export default function SavedLocationsPage() {
             onMapClick={selectMode ? handleMapClick : undefined}
           />
           {selectMode && (
-            <p style={{ fontSize: '0.8rem', color: 'var(--primary)', fontWeight: 500, textAlign: 'center', margin: '0.5rem 0 0' }}>
+            <p style={{ fontSize: '0.8rem', color: 'var(--primary-text)', fontWeight: 500, textAlign: 'center', margin: '0.5rem 0 0' }}>
               {t('web.tap_map_to_select', { defaultValue: 'Toca el mapa para seleccionar la ubicación' })}
             </p>
           )}
@@ -291,17 +373,23 @@ export default function SavedLocationsPage() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 marginRight: '1rem',
-                color: 'var(--primary)',
+                color: 'var(--primary-text)',
                 flexShrink: 0,
                 transition: 'background 0.15s ease',
               }}>
                 {getIcon(loc)}
               </div>
               <div style={{ flex: 1 }}>
-                <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)' }}>{loc.label}</p>
+                <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)' }}>{savedPlaceLabel(loc, placeNames)}</p>
                 <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-tertiary)' }}>
-                  {loc.address || t('web.no_address', { defaultValue: 'Sin dirección' })}
+                  {shownAddress(loc.address) || t('web.no_address', { defaultValue: 'Sin dirección' })}
                 </p>
+                {/* B12: the owner sees the details the driver gets. */}
+                {loc.details?.trim() && (
+                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    {t('web.location_details', { defaultValue: 'Detalles para el conductor' })}: {loc.details.trim()}
+                  </p>
+                )}
               </div>
               <button onClick={(e) => { e.stopPropagation(); handleEdit(index); }} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem' }}>
                 <EditIcon />
@@ -361,7 +449,7 @@ export default function SavedLocationsPage() {
                     flex: 1, padding: '0.5rem', borderRadius: '0.5rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600,
                     border: `1px solid ${active ? 'var(--primary)' : 'var(--border)'}`,
                     background: active ? 'rgba(255,77,0,0.08)' : 'var(--bg-page)',
-                    color: active ? 'var(--primary)' : 'var(--text-secondary)',
+                    color: active ? 'var(--primary-text)' : 'var(--text-secondary)',
                   }}
                 >
                   {label}
@@ -373,15 +461,19 @@ export default function SavedLocationsPage() {
           <div style={{ marginBottom: '1rem' }}>
             <AddressAutocomplete
               label={t('web.address', { defaultValue: 'Dirección' })}
-              placeholder="Buscar dirección..."
-              value={formAddress}
+              placeholder={t('web.address_placeholder')}
+              value={addressEditing ? undefined : shownAddress(formAddress)}
               mapboxToken={process.env.NEXT_PUBLIC_MAPBOX_TOKEN || ''}
+              enrichAddress={enrichWithCrossStreets}
               onSelect={(r) => {
-                setFormAddress(r.address);
-                setFormLat(r.latitude);
-                setFormLng(r.longitude);
+                const name = r.displayName ?? r.place_name;
+                pickFormPlace({ label: name || r.address, address: r.address, latitude: r.latitude, longitude: r.longitude });
+                // The place's own name is offered as the label only when there is none.
+                if (!formLabel.trim() && name) setFormLabel(name.slice(0, 100));
                 setSelectMode(false);
               }}
+              onEdit={() => { setAddressEditing(true); dropFormPlace(true); }}
+              onClear={() => { setAddressEditing(false); dropFormPlace(); }}
             />
           </div>
 
@@ -406,7 +498,7 @@ export default function SavedLocationsPage() {
 
           {/* Pick from map button */}
           <button
-            onClick={() => setSelectMode(!selectMode)}
+            onClick={toggleSelectMode}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -415,7 +507,7 @@ export default function SavedLocationsPage() {
               width: '100%',
               padding: '0.65rem',
               background: selectMode ? 'rgba(255,77,0,0.08)' : 'transparent',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               border: `1px solid ${selectMode ? 'var(--primary)' : 'var(--border)'}`,
               borderRadius: '0.5rem',
               fontSize: '0.85rem',
@@ -450,31 +542,31 @@ export default function SavedLocationsPage() {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#38a169" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
-              {formAddress}
+              {shownAddress(formAddress)}
             </div>
           )}
 
           <div style={{ display: 'flex', gap: '0.75rem' }}>
             <button
-              onClick={() => { setShowForm(false); setSelectMode(false); setEditingIndex(null); setFormLabel(''); setFormAddress(''); setFormLat(0); setFormLng(0); }}
+              onClick={() => { setShowForm(false); setSelectMode(false); setEditingIndex(null); setFormLabel(''); dropFormPlace(); setAddressEditing(false); setFormKind('other'); setFormDetails(''); }}
               style={{
                 flex: 1, padding: '0.75rem', background: 'transparent', color: 'var(--text-secondary)',
                 border: '1px solid var(--border)', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: 'pointer',
               }}
             >
-              {t('common.cancel', { defaultValue: 'Cancelar' })}
+              {t('cancel', { defaultValue: 'Cancelar' })}
             </button>
             <button
               onClick={handleSave}
               disabled={!formLabel.trim() || !formAddress.trim()}
               style={{
-                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: '#fff',
+                flex: 1, padding: '0.75rem', background: 'var(--primary)', color: 'var(--on-primary)',
                 border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600,
                 cursor: !formLabel.trim() || !formAddress.trim() ? 'not-allowed' : 'pointer',
                 opacity: !formLabel.trim() || !formAddress.trim() ? 0.6 : 1,
               }}
             >
-              {t('common.save', { defaultValue: 'Guardar' })}
+              {t('save', { defaultValue: 'Guardar' })}
             </button>
           </div>
         </div>
@@ -486,7 +578,7 @@ export default function SavedLocationsPage() {
           onClick={handleAddNew}
           style={{
             display: 'block', width: '100%', padding: '0.875rem',
-            background: 'transparent', color: 'var(--primary)', border: '1px solid var(--primary)',
+            background: 'transparent', color: 'var(--primary-text)', border: '1px solid var(--primary)',
             borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 600, cursor: 'pointer',
           }}
         >

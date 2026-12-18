@@ -65,16 +65,22 @@ beforeAll(async () => {
 beforeEach(() => {
   limiter.rateLimit.mockReset();
   limiter.refundRateLimit.mockClear();
+  failSource = 'db';
   db.verify = { data: { ok: false, error: 'invalid_code', attempts_remaining: 3 }, error: null };
   db.rpcs = [];
 });
 
+// Where the fake limiter says it counted the day token (the real one answers 'memory'
+// when check_rate_limit fails); every other bucket is counted in the database.
+let failSource: 'db' | 'memory' = 'db';
 function buckets(...full: string[]) {
   limiter.rateLimit.mockImplementation(async (key: string) => {
     const allowed = !full.some((prefix) => key.startsWith(prefix));
-    return { allowed, remaining: allowed ? 1 : 0, retryAfterMs: allowed ? 0 : 3_600_000 };
+    const source = key.startsWith('otp-fail-day:') ? failSource : 'db';
+    return { allowed, remaining: allowed ? 1 : 0, retryAfterMs: allowed ? 0 : 3_600_000, source };
   });
 }
+const failRefunds = () => limiter.refundRateLimit.mock.calls.filter((c: unknown[]) => c[0] === FAIL_KEY);
 
 const link = () =>
   handler(
@@ -100,7 +106,7 @@ describe('link-phone shares the daily budget of failed codes with verify-otp', (
     buckets();
     const res = await link();
     expect(res.status).toBe(400);
-    expect(limiter.refundRateLimit).not.toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(failRefunds()).toEqual([]);
   });
 
   it('gives it back when the code is right', async () => {
@@ -108,7 +114,7 @@ describe('link-phone shares the daily budget of failed codes with verify-otp', (
     db.verify = { data: { ok: true }, error: null };
     const res = await link();
     expect(res.status).toBe(200);
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY, 'db');
   });
 
   it('gives it back when the check itself fails', async () => {
@@ -116,7 +122,7 @@ describe('link-phone shares the daily budget of failed codes with verify-otp', (
     db.verify = { data: null, error: { message: 'db down' } };
     const res = await link();
     expect(res.status).toBe(503);
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY, 'db');
   });
 
   it('does not check any code once the number spent its budget', async () => {
@@ -125,5 +131,26 @@ describe('link-phone shares the daily budget of failed codes with verify-otp', (
     const res = await link();
     expect(res.status).toBe(429);
     expect(db.rpcs).not.toContain('verify_cuba_otp');
+  });
+});
+
+describe('link-phone gives the day token back where the limiter counted it', () => {
+  // When check_rate_limit fails, the limiter counts the token in the isolate's memory.
+  // Given back through refund_rate_limit, it freed nothing and stayed counted as a
+  // failed check (cross-review sms-send-brake-v2, same class as R1).
+  it('gives it back to memory after a right code, when that is where it was counted', async () => {
+    buckets();
+    failSource = 'memory';
+    db.verify = { data: { ok: true }, error: null };
+    await link();
+    expect(failRefunds()).toEqual([[FAIL_KEY, DAY, 'memory']]);
+  });
+
+  it('and when the check itself fails', async () => {
+    buckets();
+    failSource = 'memory';
+    db.verify = { data: null, error: { message: 'db down' } };
+    expect((await link()).status).toBe(503);
+    expect(failRefunds()).toEqual([[FAIL_KEY, DAY, 'memory']]);
   });
 });

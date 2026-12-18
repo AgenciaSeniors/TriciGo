@@ -2,12 +2,15 @@
 // Runs the migration rehearsals a PR needs (scripts/ci/lib/rehearsal-plan.mjs) against the
 // Postgres of PGHOST/PGPORT (the runners default to 127.0.0.1:5433, user pgtest):
 //   node scripts/ci/rehearse-changed-migrations.mjs --base origin/master --head HEAD
+// Use a disposable cluster only. Each run drops all extra databases and user-created roles, so the
+// cleanup refuses a host that is not local and a cluster whose postgres database lacks the comment
+// tricigo-rehearsal-disposable (COMMENT ON DATABASE postgres IS 'tricigo-rehearsal-disposable').
 // --head must be the checked-out commit: the plan reads git, the runners run from the working tree.
 // RED: `run.sh none` must exit 1 and print a line starting with FAIL (the tests see the bug).
 // GREEN: `run.sh <migration>` must exit 0. Each run may take up to 10 minutes; its output is
 // shown while it runs.
 // Exit 0: every rehearsal behaved. Exit 1: one failed, is missing or timed out. Exit 2: could not run.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { changedFiles, git, listTree, mergeBase, readBlobs } from '../lib/git-read.mjs';
 import { planRehearsals } from './lib/rehearsal-plan.mjs';
@@ -23,10 +26,72 @@ function fail(message) {
   process.exit(2);
 }
 
+// The cleanup is destructive, so it only touches a local cluster that was marked as disposable when
+// it was created (the workflow marks its container). The runners default to the same local target.
+const DISPOSABLE_MARK = 'tricigo-rehearsal-disposable';
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+// Roles outlive databases. Drop the databases first, including any extra template such as
+// template_postgis. \gexec runs each non-null column separately, left to right, so DROP DATABASE
+// is outside a transaction and each DROP OWNED runs in postgres before its DROP ROLE.
+// OIDs below FirstNormalObjectId (16384) are reserved for built-in objects. The guard runs first:
+// with ON_ERROR_STOP an unmarked cluster stops psql before any DROP.
+const CLEANUP_SQL = String.raw`
+SET search_path = pg_catalog;
+DO $guard$
+BEGIN
+  IF shobj_description((SELECT oid FROM pg_database WHERE datname = 'postgres'), 'pg_database')
+     IS DISTINCT FROM '${DISPOSABLE_MARK}' THEN
+    RAISE EXCEPTION 'not a disposable rehearsal cluster: database postgres lacks the comment ${DISPOSABLE_MARK}';
+  END IF;
+END
+$guard$;
+SELECT CASE WHEN datistemplate THEN format('ALTER DATABASE %I IS_TEMPLATE false', datname) END,
+       format('DROP DATABASE %I WITH (FORCE)', datname)
+FROM pg_database
+WHERE datname NOT IN ('postgres', 'template0', 'template1')
+\gexec
+SELECT format('DROP OWNED BY %I', rolname),
+       format('DROP ROLE %I', rolname)
+FROM pg_roles
+WHERE oid >= 16384 AND rolname <> current_user AND rolname !~ '^pg_'
+\gexec
+`;
+
+function cleanCluster(runner, arg) {
+  const { PGHOST, PGHOSTADDR, PGPORT, PGUSER } = process.env;
+  const host = PGHOST || '127.0.0.1';
+  if (!LOCAL_HOSTS.has(host)) {
+    fail(`refusing to clean ${host} before ${runner} ${arg}: the cleanup only runs on a local disposable cluster`);
+  }
+  // libpq connects to PGHOSTADDR instead of resolving PGHOST, so a local PGHOST proves nothing on its own.
+  if (PGHOSTADDR && !LOCAL_HOSTS.has(PGHOSTADDR)) {
+    fail(`refusing to clean PGHOSTADDR ${PGHOSTADDR} before ${runner} ${arg}: the cleanup only runs on a local disposable cluster`);
+  }
+  // A connection service (pg_service.conf) can set its own host or hostaddr and override both
+  // checks above, for the cleanup and for every runner. Rehearsals never need one.
+  for (const name of ['PGSERVICE', 'PGSERVICEFILE']) {
+    if (process.env[name]) {
+      fail(`refusing to clean with ${name} set before ${runner} ${arg}: a connection service can point at another host`);
+    }
+  }
+  // Resolve PGBIN in the same shell as the runners, including Git Bash on Windows.
+  const result = spawnSync('bash', [
+    '-c', 'exec "${PGBIN:-/usr/lib/postgresql/16/bin}/psql" "$@"', 'psql',
+    '-h', host, '-p', PGPORT || '5433', '-U', PGUSER || 'pgtest',
+    '-d', 'postgres', '-X', '-w', '-q', '-v', 'ON_ERROR_STOP=1',
+  ], { input: CLEANUP_SQL, encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
+  if (result.status !== 0) {
+    const reason = result.error?.message || result.stderr?.trim() || `psql exited ${result.signal ?? result.status}`;
+    fail(`could not clean the cluster before ${runner} ${arg}: ${reason}`);
+  }
+}
+
 // Runs one runner with bash, streaming its output: { status, stdout, timedOut, error }.
 // On timeout it kills the run and returns at once: waiting for `close` would wait for every
 // process that still holds the output pipes, such as a psql stuck on a lock.
 function run(runner, arg) {
+  cleanCluster(runner, arg);
   return new Promise((resolve) => {
     console.log(`::group::bash ${runner} ${arg}`);
     const child = spawn('bash', [runner, arg], { stdio: ['ignore', 'pipe', 'pipe'], detached: OWN_GROUP });

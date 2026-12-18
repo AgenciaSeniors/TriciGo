@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Pressable, Share, Animated, type GestureResponderEvent } from 'react-native';
+import { View, Pressable, Share, Animated, ScrollView, type GestureResponderEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import * as Print from 'expo-print';
@@ -9,21 +10,29 @@ import Toast from 'react-native-toast-message';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
-import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, TIP_PERCENT_OPTIONS, tipAmountForPercent } from '@tricigo/utils';
+import { useRevealFocusedField } from '@tricigo/ui/useRevealFocusedField';
+import { formatTRC, formatCUP, generateReceiptHTML, triggerSelection, triggerHaptic, trackEvent, getErrorMessage, logger, buildShareUrl, riderChargedTotal, riderChargedTotalTrc, settledSplitFare, requesterOwnPayment, TIP_PERCENT_OPTIONS, tipAmountForPercent, formatPhoneForDisplay } from '@tricigo/utils';
 import { RIDE_CONFIG } from '@/config/ride';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n';
 import { reviewService } from '@tricigo/api/services/review';
-import { rideService, notificationService, useFeatureFlag, getSupabaseClient } from '@tricigo/api';
-import { darkColors } from '@tricigo/theme';
+import { rideService, notificationService, rideReceiptErrorReason, useFeatureFlag, getSupabaseClient, deliveryService } from '@tricigo/api';
+import type { DeliveryDetails } from '@tricigo/api';
+import { colors, darkColors } from '@tricigo/theme';
 import { useRideStore } from '@/stores/ride.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { useRideStops } from '@/hooks/useRideStops';
+import { noteRatingForStoreReview } from '@/lib/storeReview';
 import { DriverCard } from '@tricigo/ui/DriverCard';
 import { Input } from '@tricigo/ui/Input';
 import { Ionicons } from '@expo/vector-icons';
 import { ConfettiOverlay } from '@/components/ConfettiOverlay';
+import { DeliveryProofCard } from '@/components/DeliveryProofCard';
+import { celebratesFirstRide, completionTitleKey, isDeliveryRide, ratedTitleKey, rideCopyKey } from '@/lib/deliveryCopy';
+import { loadDeliveryProof } from '@/lib/deliveryProof';
+import { rideFlowContentEndPadding } from '@/lib/rideFlowLayout';
 import type { RideSplit } from '@tricigo/types';
 
 // Fallback tags in case DB fetch fails
@@ -62,7 +71,7 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
     }
   }, [filled]);
 
-  const color = fillAnim.interpolate({ inputRange: [0, 1], outputRange: ['#D1D5DB', '#FBBF24'] });
+  const color = fillAnim.interpolate({ inputRange: [0, 1], outputRange: ['#D1D5DB', colors.primary[500]] });
 
   return (
     <Pressable
@@ -81,6 +90,8 @@ function AnimatedStar({ filled, onPress, delay = 0, label, checked }: {
 
 export function RideCompleteView() {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
+  const insets = useSafeAreaInsets();
   const isDark = useThemeStore((s) => s.resolvedScheme) === 'dark';
   const activeRide = useRideStore((s) => s.activeRide);
   const rideWithDriver = useRideStore((s) => s.rideWithDriver);
@@ -89,9 +100,29 @@ export function RideCompleteView() {
   const splits = useRideStore((s) => s.splits);
   const addSplit = useRideStore((s) => s.addSplit);
   const updateSplit = useRideStore((s) => s.updateSplit);
-  const setSplits = useRideStore((s) => s.setSplits);
-  const resetAll = useRideStore((s) => s.resetAll);
+  const refreshSplits = useRideStore((s) => s.refreshSplits);
+  const addConfirmedTip = useRideStore((s) => s.addConfirmedTip);
+  const resetAll = () => {
+    const state = useRideStore.getState();
+    if ((state.guestRidesEnabled || state.trackingRideSlots) && activeRide?.id) state.dismissRide(activeRide.id);
+    else state.resetAll();
+  };
   const userId = useAuthStore((s) => s.user?.id);
+
+  // QA R9-05: a delivery ends with who received the package, not like a ride.
+  const isDelivery = isDeliveryRide(activeRide);
+  const [deliveryDetails, setDeliveryDetails] = useState<DeliveryDetails | null>(null);
+  useEffect(() => {
+    if (!activeRide?.id || !isDelivery) {
+      setDeliveryDetails(null);
+      return;
+    }
+    let cancelled = false;
+    // A failed read resolves to null: the proof is extra, the screen works without it.
+    void loadDeliveryProof(activeRide.id, isDelivery, (id) => deliveryService.getDeliveryDetails(id))
+      .then((dd) => { if (!cancelled) setDeliveryDetails(dd); });
+    return () => { cancelled = true; };
+  }, [activeRide?.id, isDelivery]);
 
   const [selectedRating, setSelectedRating] = useState<number | null>(null);
   const [comment, setComment] = useState('');
@@ -99,6 +130,12 @@ export function RideCompleteView() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
+  // TG-107: the list scrolls on its own (the home tab's Screen no longer does on this step),
+  // so it reveals the whole field being typed in itself, as Screen did: the comment and the
+  // custom tip (iOS; TG-150).
+  const listRef = useRef<ScrollView>(null);
+  const listContentRef = useRef<View>(null);
+  useRevealFocusedField(listRef, listContentRef);
   const [tipSent, setTipSent] = useState(false);
   const [sendingTip, setSendingTip] = useState(false);
   const [receiptEmailed, setReceiptEmailed] = useState(false);
@@ -107,6 +144,8 @@ export function RideCompleteView() {
   // the user gets feedback (was silently no-op on failure).
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
   const [isFirstRide, setIsFirstRide] = useState(false);
+  // Cross-review R1-01: a delivery never gets the first-ride celebration.
+  const celebrate = celebratesFirstRide(isDelivery, isFirstRide);
   const [showTipConfetti, setShowTipConfetti] = useState(false);
   const [customTipOpen, setCustomTipOpen] = useState(false);
   const [customTipValue, setCustomTipValue] = useState('');
@@ -156,6 +195,7 @@ export function RideCompleteView() {
 
   // Subscribe to real-time split updates (payment confirmations post-ride)
   const splitChannelRef = useRef<any>(null);
+  const [settledRideId, setSettledRideId] = useState<string | null>(null);
   useEffect(() => {
     // Clean up previous subscription
     if (splitChannelRef.current) {
@@ -166,28 +206,48 @@ export function RideCompleteView() {
 
     if (!activeRide?.id || !activeRide.is_split) return;
 
-    // Fetch current splits state
-    rideService.getSplitsForRide(activeRide.id)
-      .then((existingSplits) => setSplits(existingSplits))
-      .catch(() => {});
+    // Fetch current splits state. The summary waits for a read of this ride; a failed
+    // read retries on its own, and a realtime change reads again at once (TG-111 R1).
+    const rideId = activeRide.id;
+    let canceled = false;
+    let failures = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const readSplits = () => {
+      clearTimeout(retry);
+      retry = undefined;
+      refreshSplits(rideId, () => rideService.getSplitsForRide(rideId))
+        .then(() => {
+          failures = 0;
+          if (!canceled) setSettledRideId(rideId);
+        })
+        .catch(() => {
+          if (canceled) return;
+          failures += 1;
+          retry = setTimeout(readSplits, Math.min(30_000, 2_000 * 2 ** (failures - 1)));
+        });
+    };
+    readSplits();
+    const readAgainIfFailed = () => { if (retry) readSplits(); };
 
     splitChannelRef.current = rideService.subscribeToSplits(
       activeRide.id,
       // Bugfix: realtime callback payload is typed Record<string, unknown>
       // (Supabase generic). Cast to RideSplit for the store; the row shape
       // is stable at runtime, only the callback signature is opaque.
-      (newSplit) => { if (newSplit?.id) addSplit(newSplit as unknown as RideSplit); },
-      (updatedSplit) => { if (updatedSplit?.id) updateSplit(updatedSplit as unknown as RideSplit); },
+      (newSplit) => { if (newSplit?.id) { addSplit(newSplit as unknown as RideSplit); readAgainIfFailed(); } },
+      (updatedSplit) => { if (updatedSplit?.id) { updateSplit(updatedSplit as unknown as RideSplit); readAgainIfFailed(); } },
     );
 
     return () => {
+      canceled = true;
+      clearTimeout(retry);
       if (splitChannelRef.current) {
         const supabase = getSupabaseClient();
         supabase.removeChannel(splitChannelRef.current);
         splitChannelRef.current = null;
       }
     };
-  }, [activeRide?.id, activeRide?.is_split]);
+  }, [activeRide?.id, activeRide?.is_split, refreshSplits, addSplit, updateSplit]);
 
   // UBER-4.1: When rating changes, pre-select first tag of the appropriate category
   const ratingCategory = selectedRating ? (selectedRating >= 4 ? 'positive' : 'negative') : null;
@@ -213,7 +273,7 @@ export function RideCompleteView() {
   useEffect(() => {
     if (submitted) {
       // U3.1: Bigger bounce for first ride
-      if (isFirstRide) scaleAnim.setValue(0.5);
+      if (celebrate) scaleAnim.setValue(0.5);
       const anim = Animated.parallel([
         Animated.timing(fadeAnim, { toValue: 1, duration: 500, useNativeDriver: true }),
         Animated.spring(scaleAnim, { toValue: 1, friction: 4, tension: 40, useNativeDriver: true }),
@@ -221,7 +281,7 @@ export function RideCompleteView() {
       anim.start();
       return () => anim.stop();
     }
-  }, [submitted, fadeAnim, scaleAnim, isFirstRide]);
+  }, [submitted, fadeAnim, scaleAnim, celebrate]);
 
   if (!activeRide) return null;
 
@@ -232,7 +292,16 @@ export function RideCompleteView() {
   const fareTrc = riderChargedTotalTrc(activeRide);
   const fareCup = riderChargedTotal(activeRide);
   const showTrc = activeRide.payment_method === 'tricicoin';
-  const fareDisplay = showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup);
+  const splitsRead = settledRideId === activeRide.id;
+  const splitBreakdown = splitsRead ? settledSplitFare(activeRide, splits) : null;
+  // How the requester paid, for the line under the amount. A split with invitees shows it
+  // in its own card; one with no invitee left is the requester's alone (TG-111 B1).
+  const ownPayment = splitBreakdown ? null : requesterOwnPayment(activeRide, splitsRead ? splits : null);
+  const fareDisplay = activeRide.is_split
+    ? formatCUP(splitBreakdown?.requesterTrc ?? fareCup)
+    : showTrc && fareTrc != null ? formatTRC(fareTrc) : formatCUP(fareCup);
+  const splitsById = new Map(splits.map((s) => [s.id, s] as const));
+  const showSplitCard = splitBreakdown != null;
   const hasDriver = !!activeRide.driver_id && !!rideWithDriver?.driver_user_id;
 
   // Tip block: percentage chips are computed off the clean fare (no tip
@@ -257,6 +326,7 @@ export function RideCompleteView() {
     setSendingTip(true);
     try {
       await rideService.addTip(activeRide.id, userId, amount);
+      addConfirmedTip(activeRide.id, amount);
       setTipSent(true);
       setShowTipConfetti(true);
       triggerHaptic('success');
@@ -292,8 +362,15 @@ export function RideCompleteView() {
       triggerHaptic('success');
       trackEvent('ride_rated', { ride_id: activeRide.id, rating: selectedRating });
 
+      const { guestRidesEnabled, trackingRideSlots } = useRideStore.getState();
+      if (guestRidesEnabled || trackingRideSlots) useRideStore.getState().clearRideReview(activeRide.id);
+
       // F009: Clear pending review — review submitted successfully
       AsyncStorage.removeItem('@tricigo/pending_review_ride_id').catch(() => {});
+
+      // A good trip earns a store rating request, but not right after this one (TG-114):
+      // the prompter keeps it for a calm moment later and never throws.
+      void noteRatingForStoreReview({ rating: selectedRating, minRating: 4 });
 
       // Cancel rating reminder if it was scheduled
       const reminderId = useRideStore.getState().ratingReminderId;
@@ -334,14 +411,14 @@ export function RideCompleteView() {
       stage = 'render';
       // Override the raw payment_method with a translated label when corporate.
       const dataWithPaymentLabel = activeRide.payment_method === 'corporate'
-        ? { ...data, paymentMethod: t('payment.paid_corporate', { defaultValue: 'Cuenta corporativa' }) }
+        ? { ...data, paymentMethod: t('payment.corporate_account', { defaultValue: 'Cuenta corporativa' }) }
         : data;
-      const html = generateReceiptHTML(dataWithPaymentLabel);
+      const html = generateReceiptHTML({ ...dataWithPaymentLabel, pickupAddress: shownAddress(data.pickupAddress), dropoffAddress: shownAddress(data.dropoffAddress) });
       stage = 'print';
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       stage = 'share';
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Recibo TriciGo' });
+        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: t('ride.receipt_dialog_title', { defaultValue: 'Recibo de TriciGo' }) });
       } else {
         // Print succeeded but Sharing is unavailable on this device.
         // BUG-291: tell the rider the PDF was generated so they don't
@@ -374,11 +451,22 @@ export function RideCompleteView() {
     if (!activeRide || !userId) return;
     setSendingEmail(true);
     try {
-      await notificationService.sendRideReceipt(activeRide.id, userId);
+      await notificationService.sendRideReceipt(activeRide.id);
       setReceiptEmailed(true);
       Toast.show({ type: 'success', text1: t('ride.receipt_emailed', { defaultValue: 'Recibo enviado a tu email' }) });
-    } catch {
-      Toast.show({ type: 'error', text1: t('common.error'), text2: t('ride.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' }) });
+    } catch (err) {
+      // TG-3: "sent" only when the receipt went out; otherwise say why.
+      const reason = rideReceiptErrorReason(err);
+      logger.warn('Receipt e-mail not sent', { reason, code: (err as { code?: string } | null)?.code });
+      Toast.show({
+        type: 'error',
+        text1: t('ride.receipt_email_failed', { defaultValue: 'No se pudo enviar el recibo' }),
+        text2: reason === 'no_proven_email'
+          ? t('ride.receipt_email_no_proven', { defaultValue: 'Confirma tu correo para recibir el recibo.' })
+          : reason === 'rate_limited'
+            ? t('ride.receipt_email_rate_limited', { defaultValue: 'Espera un rato y vuelve a intentarlo.' })
+            : t('ride.receipt_email_try_again', { defaultValue: 'Prueba de nuevo en un momento.' }),
+      });
     } finally {
       setSendingEmail(false);
     }
@@ -387,11 +475,11 @@ export function RideCompleteView() {
   if (submitted) {
     return (
       <Animated.View style={{ flex: 1, paddingTop: 32, alignItems: 'center', justifyContent: 'center', opacity: fadeAnim, transform: [{ scale: scaleAnim }] }}>
-        <View className={`${isFirstRide ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
+        <View className={`${celebrate ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
           <Text variant="h1" color="inverse">✓</Text>
         </View>
-        <Text variant="h3">{isFirstRide ? t('ride.first_ride_title') : t('ride.review_thanks')}</Text>
-        {isFirstRide && (
+        <Text variant="h3">{t(ratedTitleKey(isDelivery, isFirstRide))}</Text>
+        {celebrate && (
           <Pressable onPress={() => router.push('/profile/referral')} className="mt-3">
             <Text variant="bodySmall" color="accent">{t('ride.invite_friends')} →</Text>
           </Pressable>
@@ -407,20 +495,103 @@ export function RideCompleteView() {
     );
   }
 
+  // TG-107: the way out sits under the list, always in view. Inside the list, the comment box
+  // that opens after the stars pushed "Listo" below the bottom edge.
+  const primaryAction = hasDriver ? (
+    <Button
+      title={selectedRating ? t('ride.submit_review') : t('ride.done', { defaultValue: 'Listo' })}
+      size="lg"
+      fullWidth
+      onPress={() => {
+        if (selectedRating) { handleSubmitReview(); return; }
+        // UX: when the user typed a comment or picked a tag without
+        // choosing stars, the previous behavior silently discarded
+        // that text via resetAll. A toast nudging them to add stars
+        // preserves the work and converts un-submitted feedback
+        // into submitted feedback.
+        const hasPartialFeedback = comment.trim().length > 0 || selectedTags.length > 0;
+        if (hasPartialFeedback) {
+          triggerHaptic('warning');
+          Toast.show({
+            type: 'info',
+            text1: t('ride.rating_required_title', { defaultValue: 'Elige una calificación' }),
+            text2: t('ride.rating_required_body', { defaultValue: 'Tu comentario necesita estrellas para enviarse.' }),
+            visibilityTime: 2800,
+          });
+          return;
+        }
+        resetAll();
+      }}
+      loading={submitting}
+      disabled={hasSubmitted || submitting}
+      accessibilityHint={
+        selectedRating
+          ? t('ride.submit_review_hint', { defaultValue: 'Enviar calificación al conductor' })
+          : undefined
+      }
+    />
+  ) : (
+    <Button
+      title={t('ride.done', { defaultValue: 'Listo' })}
+      size="lg"
+      fullWidth
+      onPress={resetAll}
+    />
+  );
+
+  // Skip rating — only once the rider chose stars. Before that "Listo" already leaves the
+  // ride, and a second exit next to it read as just as important (TG-107). After it, skipping
+  // would discard real feedback, so it asks first.
+  const skipAction = hasDriver && !!selectedRating && !hasSubmitted ? (
+    <Pressable
+      onPress={() => {
+        Toast.show({
+          type: 'info',
+          text1: t('ride.skip_confirm_title', { defaultValue: '¿Saltar calificación?' }),
+          text2: t('ride.skip_confirm_body', { defaultValue: 'Toca este aviso para descartarla.' }),
+          visibilityTime: 3000,
+          onPress: () => { resetAll(); Toast.hide(); },
+        });
+      }}
+      style={{ minHeight: 44, justifyContent: 'center' }}
+      accessibilityRole="button"
+      accessibilityLabel={t('ride.skip_rating', { defaultValue: 'Omitir' })}
+    >
+      <Text variant="caption" color="tertiary" className="text-center">{t('ride.skip_rating', { defaultValue: 'Omitir' })}</Text>
+    </Pressable>
+  ) : null;
+
   return (
-    <View className="flex-1 pt-8 items-center">
+    <View
+      style={{ flex: 1, paddingBottom: rideFlowContentEndPadding(insets.bottom) }}
+      // The screen leaves the home indicator to its content (TG-71), so the
+      // actions end with that inset plus a margin and "Listo" is never cut.
+      testID="ride-complete-content"
+    >
+    <ScrollView
+      ref={listRef}
+      style={{ flex: 1 }}
+      contentContainerStyle={{ paddingTop: 32, paddingBottom: 16 }}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      showsVerticalScrollIndicator={false}
+      testID="ride-complete-scroll"
+    >
+    <View ref={listContentRef} style={{ alignItems: 'center' }}>
       {showTipConfetti && <ConfettiOverlay />}
       {/* Success icon — U3.1: larger for first ride */}
-      <View className={`${isFirstRide ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
+      <View className={`${celebrate ? 'w-24 h-24' : 'w-20 h-20'} rounded-full bg-success items-center justify-center mb-4`}>
         <Text variant="h1" color="inverse">✓</Text>
       </View>
 
-      <Text variant="h3" className="mb-2">{isFirstRide ? t('ride.first_ride_title') : t('ride.completed')}</Text>
-      {isFirstRide && (
+      <Text variant="h3" className="mb-2">{t(completionTitleKey(isDelivery, isFirstRide))}</Text>
+      {celebrate && (
         <Pressable onPress={() => router.push('/profile/referral')} className="mb-2">
           <Text variant="bodySmall" color="accent">{t('ride.invite_friends')} →</Text>
         </Pressable>
       )}
+
+      {isDelivery && deliveryDetails && <DeliveryProofCard details={deliveryDetails} />}
 
       {/* Mini driver card */}
       {rideWithDriver?.driver_name && (
@@ -443,9 +614,19 @@ export function RideCompleteView() {
       )}
 
       {/* Fare */}
+      {activeRide.is_split && (
+        <Text variant="caption" color="secondary">
+          {splitBreakdown ? t('ride.split_your_share') : t('ride.split_ride_total')}
+        </Text>
+      )}
       <Text variant="h2" color="accent" className="mb-2" accessibilityLabel={t('a11y.fare_amount', { ns: 'common', amount: fareDisplay })}>
         {fareDisplay}
       </Text>
+      {splitBreakdown && (
+        <Text variant="caption" color="secondary">
+          {t('ride.split_ride_total')} {formatCUP(fareCup)}
+        </Text>
+      )}
       {activeRide.actual_distance_m != null && (() => {
         // BUG-291: defensive display clamp. The legacy
         // calculate_ride_distance RPC could produce 1000s of km
@@ -474,28 +655,27 @@ export function RideCompleteView() {
           </View>
         );
       })()}
-      <Text variant="caption" color="secondary" className="mb-2">
+      {ownPayment && <Text variant="caption" color="secondary" className="mb-2">
         {activeRide.payment_method === 'cash'
           ? t('ride.paid_cash', { defaultValue: 'Pagado en efectivo' })
           : activeRide.payment_method === 'corporate'
             ? t('payment.paid_corporate', { defaultValue: 'Cobrado a cuenta corporativa' })
             : activeRide.payment_method === 'mixed'
               ? t('ride.paid_mixed', {
-                  wallet: formatCUP(activeRide.wallet_amount_cup ?? 0),
-                  cash: formatCUP(activeRide.cash_amount_cup ?? 0),
-                  defaultValue: `Pagado: ${formatCUP(activeRide.wallet_amount_cup ?? 0)} con TriciCoin + ${formatCUP(activeRide.cash_amount_cup ?? 0)} en efectivo`,
+                  wallet: formatCUP(ownPayment.walletCup),
+                  cash: formatCUP(ownPayment.cashCup),
                 })
               : t('ride.paid_tricicoin', { defaultValue: 'Pagado con TriciCoin' })}
-      </Text>
+      </Text>}
       {activeRide.discount_amount_cup > 0 && (
         <Text variant="caption" className="mb-4 text-green-600">
           {t('ride.discount_applied', { defaultValue: 'Descuento aplicado' })}: -{formatCUP(activeRide.discount_amount_cup)}
         </Text>
       )}
-      {activeRide.discount_amount_cup === 0 && !activeRide.is_split && <View className="mb-4" />}
+      {activeRide.discount_amount_cup === 0 && !showSplitCard && <View className="mb-4" />}
 
       {/* Split breakdown */}
-      {activeRide.is_split && splits.length > 0 && (
+      {showSplitCard && splitBreakdown && (
         <Card variant="filled" padding="md" className="w-full mb-4">
           <View className="flex-row items-center mb-2">
             <Ionicons name="people" size={18} color={isDark ? darkColors.text.secondary : '#888888'} />
@@ -504,52 +684,66 @@ export function RideCompleteView() {
             </Text>
           </View>
 
-          {/* Your share */}
+          {/* Your share: the requester's wallet can fall short too (00637) */}
           <View className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-neutral-800">
-            <Text variant="bodySmall">
-              {t('ride.split_you', { defaultValue: 'Tú' })}
-            </Text>
-            <Text variant="bodySmall" className="font-bold">
-              {formatTRC(
-                fareTrc != null
-                  ? Math.round(fareTrc - splits.reduce((sum, s) => sum + (s.amount_trc ?? Math.round(fareTrc * s.share_pct / 100)), 0))
-                  : 0
+            <View className="flex-row items-center gap-1 flex-1 mr-2">
+              <Text variant="bodySmall">
+                {t('ride.split_you', { defaultValue: 'Tú' })}
+              </Text>
+              {splitBreakdown.requester.status !== 'paid' && (
+                <Text variant="caption" color="secondary">
+                  {splitBreakdown.requester.status === 'cash'
+                    ? t('ride.split_paid_cash', { defaultValue: 'En efectivo' })
+                    : t('ride.split_partly_cash', { defaultValue: 'Parte en efectivo' })}
+                </Text>
               )}
-            </Text>
+            </View>
+            <View className="items-end">
+              <Text variant="bodySmall" className="font-bold">
+                {splitBreakdown.requester.status === 'cash'
+                  ? formatCUP(splitBreakdown.requester.cashTrc)
+                  : formatCUP(splitBreakdown.requester.walletTrc)}
+              </Text>
+              {splitBreakdown.requester.status === 'partly_cash' && (
+                <Text variant="caption" color="secondary">
+                  {t('ride.split_cash_extra', {
+                    amount: formatCUP(splitBreakdown.requester.cashTrc),
+                    defaultValue: '+ {{amount}} en efectivo',
+                  })}
+                </Text>
+              )}
+            </View>
           </View>
 
-          {/* Each participant */}
-          {splits.map((split) => (
-            <View key={split.id} className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-neutral-800">
-              <View className="flex-row items-center gap-1">
-                <Text variant="bodySmall">
-                  {split.user_name || split.user_phone || '...'}
-                </Text>
-                <Text variant="caption" color={split.payment_status === 'paid' ? 'accent' : 'secondary'}>
-                  {split.payment_status === 'paid'
-                    ? `✓ ${t('ride.split_paid', { defaultValue: 'Pagado' })}`
-                    : split.accepted_at
-                      ? t('ride.split_accepted', { defaultValue: 'Aceptado' })
-                      : t('ride.split_pending', { defaultValue: 'Pendiente' })}
-                </Text>
+          {/* An invitee's split row only records the TriciCoin debit. */}
+          {splitBreakdown.participants.map((part) => {
+            const split = splitsById.get(part.id);
+            return (
+              <View key={part.id} className="flex-row justify-between items-center py-1 border-b border-neutral-100 dark:border-neutral-800">
+                <View className="flex-row items-center gap-1 flex-1 mr-2">
+                  <Text variant="bodySmall" numberOfLines={1}>
+                    {split?.user_name || formatPhoneForDisplay(split?.user_phone) || '...'}
+                  </Text>
+                  <Text variant="caption" color="secondary">
+                    {t('ride.split_wallet_charge')}
+                  </Text>
+                </View>
+                <View className="items-end">
+                  <Text variant="bodySmall" className="font-bold">
+                    {split?.amount_trc != null && formatCUP(split.amount_trc)}
+                  </Text>
+                </View>
               </View>
-              <Text variant="bodySmall" className="font-bold">
-                {split.amount_trc != null
-                  ? formatTRC(split.amount_trc)
-                  : fareTrc != null
-                    ? `~${formatTRC(Math.round(fareTrc * split.share_pct / 100))}`
-                    : `${split.share_pct}%`}
-              </Text>
-            </View>
-          ))}
+            );
+          })}
         </Card>
       )}
 
       {/* Route summary */}
       <Card variant="outlined" padding="md" className="w-full mb-6">
         <RouteSummary
-          pickupAddress={activeRide.pickup_address}
-          dropoffAddress={activeRide.dropoff_address}
+          pickupAddress={shownAddress(activeRide.pickup_address)}
+          dropoffAddress={shownAddress(activeRide.dropoff_address)}
           pickupLabel={t('ride.pickup')}
           dropoffLabel={t('ride.dropoff')}
           waypoints={stops}
@@ -649,35 +843,14 @@ export function RideCompleteView() {
                wrapping into the stars row); otherwise we fall back. */}
           <Text variant="caption" color="tertiary" className="mb-2">
             {rideWithDriver?.driver_name
-              ? t('ride.rate_driver_named', {
+              ? t(rideCopyKey('ride.rate_driver_named', isDelivery), {
                   name: rideWithDriver.driver_name.split(' ')[0],
-                  defaultValue: `¿Cómo fue tu experiencia con ${rideWithDriver.driver_name.split(' ')[0]}?`,
                 })
-              : t('ride.rate_driver')}
+              : t(rideCopyKey('ride.rate_driver', isDelivery))}
           </Text>
 
-          {/* Skip rating — UX: if the user already engaged (tapped a star,
-               wrote a comment, or chose a tag) skipping would discard real
-               feedback. Confirm first in that case. Un-engaged users tap
-               skip freely (usually they just want to close the sheet). */}
-          <Pressable
-            onPress={() => {
-              const hasEngaged = !!selectedRating || comment.trim().length > 0 || selectedTags.length > 0;
-              if (!hasEngaged) { resetAll(); return; }
-              Toast.show({
-                type: 'info',
-                text1: t('ride.skip_confirm_title', { defaultValue: '¿Saltar calificación?' }),
-                text2: t('ride.skip_confirm_body', { defaultValue: 'Toca otra vez para descartar tu feedback.' }),
-                visibilityTime: 3000,
-                onPress: () => { resetAll(); Toast.hide(); },
-              });
-            }}
-            className="mb-4"
-            accessibilityRole="button"
-            accessibilityLabel={t('ride.skip_rating', { defaultValue: 'Omitir por ahora' })}
-          >
-            <Text variant="bodySmall" color="tertiary" className="text-center mt-2">{t('ride.skip_rating', { defaultValue: 'Omitir por ahora' })}</Text>
-          </Pressable>
+          {/* "Omitir" moved under the main button, in the fixed actions (TG-107). */}
+          <View className="mb-4" />
 
           {/* Tip section (alongside rating). Percentage chips compute the
                TRC amount off the fare and a single primary CTA always
@@ -742,11 +915,11 @@ export function RideCompleteView() {
                   className="flex-row items-center justify-center gap-1 mt-2 py-2"
                   accessibilityRole="button"
                   accessibilityState={{ expanded: customTipOpen }}
-                  accessibilityLabel={t('ride.tip_custom', { defaultValue: 'Otro monto' })}
+                  accessibilityLabel={t('ride.tip_custom', { defaultValue: 'Otra cantidad' })}
                 >
                   <Ionicons name={customTipOpen ? 'chevron-up' : 'add'} size={14} color={isDark ? darkColors.text.secondary : '#888888'} />
                   <Text variant="bodySmall" color="secondary">
-                    {t('ride.tip_custom', { defaultValue: 'Otro monto' })}
+                    {t('ride.tip_custom', { defaultValue: 'Otra cantidad' })}
                   </Text>
                 </Pressable>
               )}
@@ -755,7 +928,7 @@ export function RideCompleteView() {
               {(customTipOpen || !showTipPctChips) && (
                 <View className={showTipPctChips ? 'mt-1' : 'mt-3'}>
                   <Input
-                    placeholder={t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TRC' })}
+                    placeholder={t('ride.tip_custom_placeholder', { defaultValue: 'Escribe un monto en TriciCoin' })}
                     value={customTipValue}
                     onChangeText={(v) => setCustomTipValue(v.replace(/[^0-9]/g, ''))}
                     keyboardType="number-pad"
@@ -856,44 +1029,14 @@ export function RideCompleteView() {
               </Text>
             </View>
           )}
-
-          <Button
-            title={selectedRating ? t('ride.submit_review') : t('ride.done', { defaultValue: 'Listo' })}
-            size="lg"
-            fullWidth
-            onPress={() => {
-              if (selectedRating) { handleSubmitReview(); return; }
-              // UX: when the user typed a comment or picked a tag without
-              // choosing stars, the previous behavior silently discarded
-              // that text via resetAll. A toast nudging them to add stars
-              // preserves the work and converts un-submitted feedback
-              // into submitted feedback.
-              const hasPartialFeedback = comment.trim().length > 0 || selectedTags.length > 0;
-              if (hasPartialFeedback) {
-                triggerHaptic('warning');
-                Toast.show({
-                  type: 'info',
-                  text1: t('ride.rating_required_title', { defaultValue: 'Elige una calificación' }),
-                  text2: t('ride.rating_required_body', { defaultValue: 'Tu comentario necesita estrellas para enviarse.' }),
-                  visibilityTime: 2800,
-                });
-                return;
-              }
-              resetAll();
-            }}
-            loading={submitting}
-            disabled={hasSubmitted || submitting}
-            accessibilityHint={selectedRating ? 'Enviar calificación al conductor' : undefined}
-          />
         </>
-      ) : (
-        <Button
-          title={t('ride.done', { defaultValue: 'Listo' })}
-          size="lg"
-          fullWidth
-          onPress={resetAll}
-        />
-      )}
+      ) : null}
+    </View>
+    </ScrollView>
+    <View style={{ paddingTop: 12 }} testID="ride-complete-actions">
+      {primaryAction}
+      {skipAction}
+    </View>
     </View>
   );
 }

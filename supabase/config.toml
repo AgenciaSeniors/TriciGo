@@ -442,6 +442,8 @@ verify_jwt = false
 verify_jwt = false
 [functions.process-netopia-webhook]
 verify_jwt = false
+[functions.check-netopia-payment]
+verify_jwt = false
 [functions.resolve-recharge-recipient]
 verify_jwt = false
 [functions.create-stripe-recharge-intent]
@@ -514,6 +516,9 @@ verify_jwt = true
 verify_jwt = true
 [functions.search-places-google]
 verify_jwt = true
+# TG-3: the "Email receipt" button. Checks the caller is a party of the ride inside.
+[functions.send-ride-receipt]
+verify_jwt = true
 # Routing proxy — not PII; gateway still requires the anon key, and the daily
 # cap + OFF-by-default flag are the budget guard. Called from geo.ts via fetch.
 [functions.directions-google]
@@ -529,6 +534,8 @@ verify_jwt = true
 [functions.sync-weather]
 verify_jwt = true
 [functions.check-sms-balance]
+verify_jwt = true
+[functions.check-digits-balance]
 verify_jwt = true
 [functions.send-sms]
 verify_jwt = true

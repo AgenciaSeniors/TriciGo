@@ -4,10 +4,11 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { authService, getSupabaseClient } from '@tricigo/api';
 import type { EmailConfirmationStatus } from '@tricigo/types';
-import { getErrorMessage, profileEmailSavePlan, realEmail } from '@tricigo/utils';
-import { useTranslation } from '@tricigo/i18n';
+import { getErrorMessage, profileEmailSavePlan, realEmail, formatPhoneForDisplay } from '@tricigo/utils';
+import { useTranslation } from '@tricigo/i18n/web';
 import { AvatarCropModal } from '@/components/AvatarCropModal';
 import { EmailConfirmNotice } from '@/components/EmailConfirmNotice';
+import { accountPhone } from '@/lib/accountPhone';
 
 export default function EditProfilePage() {
   const { t } = useTranslation();
@@ -15,7 +16,8 @@ export default function EditProfilePage() {
   const [user, setUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState<string | null>(null);
+  const [phoneLoading, setPhoneLoading] = useState(true);
   const [email, setEmail] = useState('');
   const [originalEmail, setOriginalEmail] = useState('');
   // users.email and whether it is confirmed (get_my_email_status). The session's
@@ -53,7 +55,12 @@ export default function EditProfilePage() {
       if (session?.user) {
         const meta = session.user.user_metadata;
         setFullName(meta?.full_name || meta?.name || '');
-        setPhone(session.user.phone || meta?.phone || '');
+        const sessionPhone = session.user.phone;
+        setPhone(accountPhone(null, sessionPhone));
+        authService.getUserById(session.user.id)
+          .then((profile) => setPhone(accountPhone(profile?.phone, sessionPhone)))
+          .catch(() => { /* the session's number stays */ })
+          .finally(() => setPhoneLoading(false));
         const sessionEmail = realEmail(session.user.email) ?? '';
         setEmail(sessionEmail);
         setOriginalEmail(sessionEmail);
@@ -86,7 +93,7 @@ export default function EditProfilePage() {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setToastIsSuccess(false);
-      setToast(t('profile.avatar_not_image', { defaultValue: 'El archivo debe ser una imagen.' }));
+      setToast(t('web.avatar_not_image', { defaultValue: 'El archivo debe ser una imagen.' }));
       e.target.value = '';
       return;
     }
@@ -140,7 +147,7 @@ export default function EditProfilePage() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       setToastIsSuccess(false);
-      setToast(msg || t('profile.avatar_upload_failed', {
+      setToast(msg || t('web.avatar_upload_failed', {
         defaultValue: 'No se pudo subir la foto. Intenta con una imagen más pequeña.',
       }));
     } finally {
@@ -156,13 +163,9 @@ export default function EditProfilePage() {
   }, [toast]);
 
   const handleSave = async () => {
+    if (!userId) return;
     if (!fullName.trim()) {
       alert(t('web.name_required', { defaultValue: 'El nombre no puede estar vacío' }));
-      return;
-    }
-    const phoneDigits = phone.replace(/\D/g, '');
-    if (phone.trim() && phoneDigits.length < 8) {
-      alert(t('web.phone_invalid', { defaultValue: 'El teléfono debe tener al menos 8 dígitos' }));
       return;
     }
     if (email.trim() && !email.includes('@')) {
@@ -176,23 +179,22 @@ export default function EditProfilePage() {
     setSaving(true);
     try {
       const supabase = getSupabaseClient();
-      await supabase.auth.updateUser({
-        data: { full_name: fullName.trim(), phone: phone.trim() },
+      // public.users is the name drivers and the apps read; the session's
+      // metadata is the copy this site shows. supabase-js answers a failure in
+      // `error` instead of throwing, so both are checked: before, "Guardado"
+      // showed even when nothing had been saved (TG-136).
+      await authService.updateProfile(userId, { full_name: fullName.trim() });
+      const { error: metadataError } = await supabase.auth.updateUser({
+        data: { full_name: fullName.trim() },
       });
-      // Mirror the name to public.users so driver/listing views (which read
-      // users.full_name, NOT auth user_metadata) see the change — same pattern
-      // as the avatar mirror above. Without this, a web name edit was invisible
-      // to drivers. Parity con authService.updateProfile (escribe en users).
-      try {
-        await supabase.from('users').update({ full_name: fullName.trim() }).eq('id', userId);
-      } catch { /* RLS may block; auth metadata remains the fallback source */ }
+      if (metadataError) throw metadataError;
 
       // Same path as the apps: the address is confirmed by a link to it before
       // it reaches the auth account. auth.updateUser({ email }) applied it
       // immediately and GoTrue marked it confirmed (autoconfirm is on), so an
       // account could claim someone else's address.
       let emailPending = false;
-      if (emailPlan.clear && userId) {
+      if (emailPlan.clear) {
         await authService.updateProfile(userId, { email: null });
         setOriginalEmail('');
         setEmailStatus(null);
@@ -220,7 +222,7 @@ export default function EditProfilePage() {
         code === 'email_already_taken'
           ? t('web.email_taken', { defaultValue: 'Ese correo ya pertenece a otra cuenta de TriciGo.' })
           : code === 'invalid_email'
-            ? t('web.email_invalid', { defaultValue: 'Ingresa un correo electrónico válido.' })
+            ? t('web.email_invalid', { defaultValue: 'Ingresa un correo electrónico válido' })
             : getErrorMessage(err),
       );
     } finally {
@@ -239,7 +241,7 @@ export default function EditProfilePage() {
   if (authLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--text-tertiary)' }}>{t('common.loading', { defaultValue: 'Cargando...' })}</p>
+        <p style={{ color: 'var(--text-tertiary)' }}>{t('loading', { defaultValue: 'Cargando...' })}</p>
       </div>
     );
   }
@@ -248,7 +250,7 @@ export default function EditProfilePage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('web.login_required_edit', { defaultValue: 'Inicia sesión para editar tu perfil' })}</p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -299,7 +301,7 @@ export default function EditProfilePage() {
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={uploadingAvatar}
-          aria-label={t('profile.change_photo', { defaultValue: 'Cambiar foto de perfil' })}
+          aria-label={t('a11y.change_profile_photo', { defaultValue: 'Cambiar foto de perfil' })}
           style={{
             position: 'relative',
             width: 96,
@@ -328,7 +330,7 @@ export default function EditProfilePage() {
             style={{
               position: 'absolute', bottom: 0, right: 0,
               width: 28, height: 28, borderRadius: '50%',
-              background: 'var(--primary)', color: 'white',
+              background: 'var(--primary)', color: 'var(--on-primary)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               fontSize: '0.875rem', boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
             }}
@@ -342,13 +344,13 @@ export default function EditProfilePage() {
           disabled={uploadingAvatar}
           style={{
             background: 'transparent', border: 0,
-            color: uploadingAvatar ? 'var(--text-tertiary)' : 'var(--primary)',
+            color: uploadingAvatar ? 'var(--text-tertiary)' : 'var(--primary-text)',
             fontSize: '0.85rem', fontWeight: 600,
             cursor: uploadingAvatar ? 'wait' : 'pointer',
           }}
         >
           {uploadingAvatar
-            ? t('profile.uploading_photo', { defaultValue: 'Subiendo…' })
+            ? t('web.uploading_photo', { defaultValue: 'Subiendo...' })
             : t('profile.change_photo', { defaultValue: 'Cambiar foto' })}
         </button>
         <input
@@ -382,15 +384,8 @@ export default function EditProfilePage() {
             type="text"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '0.75rem 1rem',
-              border: '1px solid var(--border)',
-              borderRadius: '0.75rem',
-              fontSize: '0.95rem',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
+            className="input-base"
+            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
           />
         </div>
 
@@ -404,15 +399,8 @@ export default function EditProfilePage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             aria-describedby={pendingEmail ? 'pe-email-notice' : undefined}
-            style={{
-              width: '100%',
-              padding: '0.75rem 1rem',
-              border: '1px solid var(--border)',
-              borderRadius: '0.75rem',
-              fontSize: '0.95rem',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
+            className="input-base"
+            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem' }}
           />
           {pendingEmail && (
             <EmailConfirmNotice
@@ -429,21 +417,23 @@ export default function EditProfilePage() {
           <label htmlFor="pe-phone" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
             {t('web.phone', { defaultValue: 'Teléfono' })}
           </label>
+          {/* Read-only, as in the app: the number is the account's login and only
+              link-phone changes it, with an SMS code (TG-136). */}
           <input
             id="pe-phone"
             type="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '0.75rem 1rem',
-              border: '1px solid var(--border)',
-              borderRadius: '0.75rem',
-              fontSize: '0.95rem',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
+            value={formatPhoneForDisplay(phone)}
+            placeholder={phoneLoading ? '' : t('web.phone_none')}
+            readOnly
+            aria-describedby="pe-phone-hint"
+            className="input-base"
+            style={{ padding: '0.75rem 1rem', borderRadius: '0.75rem', fontSize: '0.95rem', background: 'var(--bg-page)', color: 'var(--text-secondary)' }}
           />
+          <p id="pe-phone-hint" style={{ margin: '0.4rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            {phone || phoneLoading
+              ? t('web.phone_locked_hint')
+              : <Link href="/verify-phone" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>{t('web.phone_confirm_link')}</Link>}
+          </p>
         </div>
 
         <button
@@ -453,7 +443,7 @@ export default function EditProfilePage() {
             marginTop: '0.5rem',
             padding: '0.875rem',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             border: 'none',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',

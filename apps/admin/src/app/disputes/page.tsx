@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Scale } from 'lucide-react';
 import { caseOpsService, disputeService, panelReadService, type DisputeEscalation, type PanelDispute, type RefundResolution } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
@@ -14,6 +14,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
+import { otherLabel } from '@/lib/labels';
 
 type Filter = DisputeStatus | 'all';
 
@@ -91,7 +92,7 @@ export default function DisputesPage() {
       lost_item: 'Objeto perdido',
       other: 'Otro',
     };
-    return t(key, { defaultValue: fallbacks[r] ?? r });
+    return t(key, { defaultValue: fallbacks[r] ?? otherLabel(t) });
   }, [t]);
 
   const resolutionLabel = useCallback((r: string): string => {
@@ -103,7 +104,7 @@ export default function DisputesPage() {
       no_action: 'Sin acción / denegar',
       warning_issued: 'Advertencia emitida',
     };
-    return t(key, { defaultValue: fallbacks[r] ?? r });
+    return t(key, { defaultValue: fallbacks[r] ?? otherLabel(t) });
   }, [t]);
 
   // Resolution form state
@@ -114,12 +115,19 @@ export default function DisputesPage() {
   const [resolving, setResolving] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   // The refund an operator proposed for the selected dispute, waiting for an admin.
-  const [escalation, setEscalation] = useState<DisputeEscalation | null>(null);
+  // The proposal read, tagged with the dispute it belongs to (see `escalation` below).
+  const [loadedEscalation, setLoadedEscalation] = useState<{ disputeId: string; row: DisputeEscalation } | null>(null);
   const [refundingEscalation, setRefundingEscalation] = useState(false);
+
+  // Each tray read gets a number; only the newest one may change the rows, the error or the spinner.
+  // Without it, a slow read of the previous filter replaced the current tab (TG-233).
+  const trayRead = useRef(0);
+  useEffect(() => () => { trayRead.current += 1; }, []);
 
   const fetchDisputes = useCallback(async () => {
     // Wait for the role: marketing reads the panel view, which leaves out evidence, refunds and notes.
     if (!ready) return;
+    const read = ++trayRead.current;
     setLoading(true);
     setError(null);
     try {
@@ -127,39 +135,56 @@ export default function DisputesPage() {
       const data = fullData
         ? await disputeService.getAllDisputes(params)
         : await panelReadService.getDisputes(params);
+      if (read !== trayRead.current) return;
       setDisputes(data);
     } catch (err) {
+      if (read !== trayRead.current) return;
       setDisputes([]);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (read === trayRead.current) setLoading(false);
     }
-  }, [statusFilter, t, fullData, ready]);
+  }, [statusFilter, fullData, ready]);
+
+  // Actions await the server before refreshing: by then the filter may have changed, so they reload
+  // through the latest `fetchDisputes`, never the one their render captured.
+  const latestFetch = useRef(fetchDisputes);
+  latestFetch.current = fetchDisputes;
+  const refreshTray = useCallback(() => latestFetch.current(), []);
 
   useEffect(() => {
     void fetchDisputes();
   }, [fetchDisputes]);
 
   const selectedId = selected?.id ?? null;
-  const loadEscalation = useCallback(async (disputeId: string | null) => {
-    setEscalation(null);
-    if (!disputeId || !fullData) return;
-    try {
-      setEscalation(await caseOpsService.getPendingEscalation(disputeId));
-    } catch (err) {
-      showToast('error', getErrorMessage(err));
-    }
-  }, [fullData, showToast]);
-
   useEffect(() => {
-    void loadEscalation(selectedId);
-  }, [selectedId, loadEscalation]);
+    // Only this selection's read may set the proposal or show its error: a late read of an earlier
+    // selection (A then B, or A, B and back to A) is dropped (TG-235).
+    let current = true;
+    setLoadedEscalation(null);
+    if (!selectedId || !fullData) return;
+    caseOpsService.getPendingEscalation(selectedId).then(
+      (row) => {
+        if (!current) return;
+        setLoadedEscalation(row && row.dispute_id === selectedId ? { disputeId: selectedId, row } : null);
+      },
+      (err: unknown) => {
+        if (current) showToast('error', getErrorMessage(err));
+      },
+    );
+    return () => { current = false; };
+  }, [selectedId, fullData, showToast]);
+
+  // The proposal on screen and the one the refund button pays: only the selected dispute's, so a
+  // proposal of another dispute never shows, not even in the render before the effect clears it.
+  const escalation = fullData && loadedEscalation && loadedEscalation.disputeId === selectedId
+    && loadedEscalation.row.dispute_id === selectedId ? loadedEscalation.row : null;
 
   /** After a refusal saying the dispute moved: drop the stale selection and load the tray again. */
   const reloadIfStale = (err: unknown) => {
     if (!isOpsStaleError(err)) return;
     setSelected(null);
-    void fetchDisputes();
+    void refreshTray();
   };
 
   const handleSelect = (d: PanelDispute) => {
@@ -205,7 +230,7 @@ export default function DisputesPage() {
           // The operator proposes it; an admin pays it from this same page.
           await caseOpsService.escalateDispute(selected.id, resolution as RefundResolution, amount, selected.status, resolutionNotes);
           setSelected(null);
-          await fetchDisputes();
+          await refreshTray();
           showToast('success', t('disputes.toast_escalated', { defaultValue: 'Propuesta enviada. Un administrador decide el reembolso.' }));
           return;
         }
@@ -215,7 +240,7 @@ export default function DisputesPage() {
       // Refetch instead of patching in place: the server maps resolution →
       // status (warning_issued → resolved_driver, mig 00167), and a resolved
       // dispute must drop out of the active "Abiertas" tab.
-      await fetchDisputes();
+      await refreshTray();
       showToast('success', t('disputes.toast_resolved', { defaultValue: 'Disputa resuelta' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
@@ -232,7 +257,7 @@ export default function DisputesPage() {
     try {
       await caseOpsService.refundEscalation(escalation.id, escalation.suggested_trc);
       setSelected(null);
-      await fetchDisputes();
+      await refreshTray();
       showToast('success', t('disputes.toast_resolved', { defaultValue: 'Disputa resuelta' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));
@@ -255,7 +280,7 @@ export default function DisputesPage() {
       setSelected(updated);
       // Refetch so the dispute drops out of the "Abiertas" tab now that it
       // moved to under_review.
-      await fetchDisputes();
+      await refreshTray();
       showToast('success', t('disputes.toast_assigned', { defaultValue: 'Asignada a ti' }));
     } catch (err) {
       showToast('error', opsErrorMessage(err, t));

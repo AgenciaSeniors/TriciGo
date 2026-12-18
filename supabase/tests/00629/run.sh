@@ -19,11 +19,18 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB=pr629
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+run(){ local r rc; r=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r; local CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 SUSI=a0000000-0000-4000-8000-00000000005a   # super_admin
 ADA=a0000000-0000-4000-8000-0000000000ad    # admin
@@ -55,11 +62,11 @@ tx(){ local who
 block(){ printf "SELECT public.admin_set_user_active('%s', %s, %s) IS NOT NULL;" "$1" "$2" "${3:-NULL}"; }
 level(){ printf "SELECT public.admin_set_user_level('%s', '%s') IS NOT NULL;" "$1" "$2"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
-         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$SEED" >/dev/null 2>&1; }
+fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$SEED" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; }
 apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_psql_status "$?" "${CHECK_NAME:-apply_err}" || exit 2; echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 fresh $DB || { echo "scaffold or seed failed"; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
@@ -70,12 +77,12 @@ val "S1 what the panel does today: an admin's direct UPDATE of users.is_active t
   "$(tx $ADA "WITH x AS (UPDATE public.users SET is_active = false WHERE id = '$CARL' RETURNING 1) SELECT count(*) FROM x;")" "0"
 
 if [ "$MIG" != none ]; then
-  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1
+  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
   $BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1
-  r=$(apply_err ${DB}e "$MIG"); [ "$r" = applied ] && ok "M0 applies on an empty database" || ko "M0 applies on an empty database" "$r"
+  r=$(apply_err ${DB}e "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = applied ] && ok "M0 applies on an empty database" || ko "M0 applies on an empty database" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" >/dev/null 2>&1
   for i in 1 2; do
-    r=$(apply_err $DB "$MIG"); [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
+    r=$(apply_err $DB "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
   done
   echo "migration applied twice"
 fi
@@ -158,7 +165,7 @@ variant('anon_can_set_level', ("GRANT EXECUTE ON FUNCTION public.admin_set_user_
 variant('no_guard_trigger', ("CREATE TRIGGER trg_driver_profiles_inactive_stays_offline", "CREATE TRIGGER trg_unrelated_name"),
         ("DROP TRIGGER IF EXISTS trg_driver_profiles_inactive_stays_offline ON public.driver_profiles;", "DROP TRIGGER IF EXISTS trg_unrelated_name ON public.driver_profiles;"))
 PYEOF
-  refuses(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2"); echo "$r" | grep -q "$3" && ok "$1" || ko "$1" "$r"; }
+  refuses(){ local r; fresh ${DB}g; r=$(apply_err ${DB}g "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; echo "$r" | grep -q "$3" && ok "$1" || ko "$1" "$r"; }
   refuses "N1 the migration refuses to finish if PUBLIC can execute the block" "$T/public_can_block.sql" "anon or PUBLIC can execute"
   refuses "N1b the migration refuses to finish if anon can set levels" "$T/anon_can_set_level.sql" "anon or PUBLIC can execute"
   refuses "N2 the migration refuses to finish without the stay-offline trigger" "$T/no_guard_trigger.sql" "stay-offline trigger"

@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, FlatList, Pressable, RefreshControl } from 'react-native';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
@@ -20,6 +21,7 @@ import { ScrollView } from 'react-native';
 const PAGE_SIZE = 10;
 
 export default function BlogScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const lang = i18next.language === 'en' ? 'en' : 'es';
 
@@ -86,7 +88,7 @@ export default function BlogScreen() {
   );
 
   return (
-    <Screen bg="cuban" padded>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View className="pt-4 flex-1">
         <ScreenHeader
           title={t('profile.blog_title', { defaultValue: 'Blog TriciGo' })}
@@ -94,6 +96,7 @@ export default function BlogScreen() {
         />
 
         <FlatList
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
           data={posts}
           keyExtractor={(item) => item.id}
           renderItem={renderPost}

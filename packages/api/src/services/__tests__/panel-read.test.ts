@@ -10,13 +10,13 @@ const PGRST116 = { code: 'PGRST116', message: 'JSON object requested, multiple (
  * maybeSingle() gives null for no rows, single() an error; both give an error for 2+ rows.
  */
 const calls: Array<{ table: string; ops: Array<[string, unknown[]]> }> = [];
-const results: Array<{ data: unknown; error: unknown }> = [];
+const results: Array<{ data: unknown; error: unknown; count?: number | null }> = [];
 function chain(table: string) {
   const entry = { table, ops: [] as Array<[string, unknown[]]> };
   calls.push(entry);
   const queued = results.shift() ?? { data: [], error: null };
   const proxy: Record<string, unknown> = {};
-  for (const op of ['select', 'eq', 'in', 'gte', 'lt', 'lte', 'or', 'ilike', 'order', 'range', 'limit', 'maybeSingle', 'single']) {
+  for (const op of ['select', 'eq', 'in', 'gt', 'gte', 'lt', 'lte', 'or', 'ilike', 'order', 'range', 'limit', 'maybeSingle', 'single']) {
     proxy[op] = (...args: unknown[]) => {
       entry.ops.push([op, args]);
       return proxy;
@@ -43,6 +43,7 @@ vi.mock('../../client', () => ({
 }));
 
 import { panelReadService, parseProductFailures } from '../panel-read.service';
+import { driverSearch, postgrestQuote } from '../_search';
 
 beforeEach(() => {
   calls.length = 0;
@@ -69,7 +70,7 @@ describe('panelReadService.getRides', () => {
   it('searches addresses when the text is not a ride code, escaping LIKE characters', async () => {
     results.push({ data: [], error: null });
     await panelReadService.getRides({ search: 'Calle 23_%' });
-    expect(calls[0]!.ops).toContainEqual(['or', ['pickup_address.ilike.%Calle 23\\_\\%%,dropoff_address.ilike.%Calle 23\\_\\%%']]);
+    expect(calls[0]!.ops).toContainEqual(['or', [String.raw`pickup_address.ilike."%Calle 23\\_\\%%",dropoff_address.ilike."%Calle 23\\_\\%%"`]]);
   });
 
   it('finds a ride code by its id range alone, with no address filter', async () => {
@@ -104,7 +105,7 @@ describe('panelReadService.getDrivers', () => {
     const rows = await panelReadService.getDrivers(0, 20, { search: 'Die', vehicleType: 'triciclo', ratingMin: 4 });
     expect(calls[0]!.table).toBe('panel_driver_profiles');
     expect(calls[0]!.ops).toEqual(expect.arrayContaining([
-      ['ilike', ['full_name', '%Die%']],
+      ['or', ['full_name.ilike."%Die%",plate_number.ilike."%Die%"']],
       ['eq', ['vehicle_type', 'triciclo']],
       ['gte', ['rating_avg', 4]],
     ]));
@@ -118,6 +119,76 @@ describe('panelReadService.getDrivers', () => {
     await panelReadService.getDrivers(0, 20, { status: 'approved' });
     expect(calls[0]!.ops.some(([op, args]) => op === 'eq' && args[0] === 'status')).toBe(false);
     expect(calls[1]!.ops).toContainEqual(['eq', ['status', 'approved']]);
+  });
+
+  it('searches by phone when the text is a phone number, in any way it is written', async () => {
+    await panelReadService.getDrivers(0, 20, { search: '+53 5555-0100' });
+    await panelReadService.getDrivers(0, 20, { search: '5555 0100' });
+    expect(calls[0]!.ops).toContainEqual(['ilike', ['phone', '%5355550100%']]);
+    expect(calls[1]!.ops).toContainEqual(['ilike', ['phone', '%55550100%']]);
+    expect(calls[0]!.ops.some(([op]) => op === 'or')).toBe(false);
+  });
+
+  it('filters by province, connection, trips and sign-up date', async () => {
+    const now = Date.parse('2026-11-27T20:00:00.000Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    try {
+      await panelReadService.getDrivers(0, 20, { province: 'la_habana', connection: 'online', trips: 'none', registered: 'last_7d' });
+      await panelReadService.getDrivers(0, 20, { connection: 'active_7d', trips: 'some', registered: 'last_30d' });
+      await panelReadService.getDrivers(0, 20, { connection: 'inactive_7d' });
+    } finally {
+      vi.useRealTimers();
+    }
+    const sevenDaysAgo = new Date(now - 7 * 86_400_000).toISOString();
+    const thirtyDaysAgo = new Date(now - 30 * 86_400_000).toISOString();
+    expect(calls[0]!.ops).toEqual(expect.arrayContaining([
+      ['eq', ['province', 'la_habana']],
+      ['eq', ['is_online', true]],
+      ['gte', ['last_heartbeat_at', new Date(now - 3 * 60_000).toISOString()]],
+      ['eq', ['total_rides_completed', 0]],
+      ['gte', ['created_at', sevenDaysAgo]],
+    ]));
+    expect(calls[1]!.ops).toEqual(expect.arrayContaining([
+      ['gte', ['last_heartbeat_at', sevenDaysAgo]],
+      ['gt', ['total_rides_completed', 0]],
+      ['gte', ['created_at', thirtyDaysAgo]],
+    ]));
+    expect(calls[2]!.ops).toContainEqual(['lt', ['last_heartbeat_at', sevenDaysAgo]]);
+  });
+
+  it('adds no filter for an empty search or the "any" options', async () => {
+    await panelReadService.getDrivers(0, 20, { search: '   ' });
+    const ops = calls[0]!.ops.map(([op]) => op);
+    expect(ops).toEqual(['select', 'order', 'range']);
+  });
+});
+
+describe('driverSearch', () => {
+  it('reads a phone number written with spaces, dashes, dots, parentheses or a plus', () => {
+    expect(driverSearch('+53 5 555-0100')).toEqual({ kind: 'phone', pattern: '%5355550100%' });
+    expect(driverSearch('(53) 5555.0100')).toEqual({ kind: 'phone', pattern: '%5355550100%' });
+    expect(driverSearch('555')).toEqual({ kind: 'phone', pattern: '%555%' });
+  });
+
+  it('searches name and plate for anything else, and for fewer than 3 digits', () => {
+    expect(driverSearch('Ana')).toEqual({ kind: 'text', or: 'full_name.ilike."%Ana%",plate_number.ilike."%Ana%"' });
+    expect(driverSearch('P123456')).toMatchObject({ kind: 'text' });
+    expect(driverSearch('12')).toMatchObject({ kind: 'text' });
+  });
+
+  it('keeps a comma, a parenthesis, a quote or a wildcard inside the value', () => {
+    expect(driverSearch('Pérez, Ana')).toEqual({
+      kind: 'text', or: 'full_name.ilike."%Pérez, Ana%",plate_number.ilike."%Pérez, Ana%"',
+    });
+    // % and _ are escaped for LIKE (\% \_), and the backslash is escaped again for PostgREST.
+    expect(postgrestQuote('%50\\%%')).toBe('"%50\\\\%%"');
+    expect(postgrestQuote('el "Flaco"')).toBe('"el \\"Flaco\\""');
+  });
+
+  it('answers null for an empty search', () => {
+    expect(driverSearch('')).toBeNull();
+    expect(driverSearch('   ')).toBeNull();
   });
 });
 
@@ -148,7 +219,7 @@ describe('panelReadService details', () => {
     expect(calls.map((c) => c.table)).toEqual(['panel_rides', 'ride_transitions', 'ride_pricing_snapshots']);
   });
 
-  it('throws when the ride or its timeline cannot be read', async () => {
+  it('throws only when the main ride cannot be read', async () => {
     results.push({ data: null, error: new Error('ride read failed') });
     await expect(panelReadService.getRideDetail('r1')).rejects.toThrow('ride read failed');
     results.length = 0;
@@ -156,7 +227,7 @@ describe('panelReadService details', () => {
       { data: { id: 'r1', customer_id: 'c1', driver_id: null }, error: null },
       { data: null, error: new Error('timeline read failed') },
     );
-    await expect(panelReadService.getRideDetail('r1')).rejects.toThrow('timeline read failed');
+    expect(await panelReadService.getRideDetail('r1')).toMatchObject({ transitionsUnavailable: true, ride: { id: 'r1' } });
   });
 
   it('marks the price unavailable when its read fails, instead of looking like no snapshot', async () => {
@@ -228,16 +299,16 @@ describe('panelReadService details', () => {
     expect(calls.map((c) => c.table)).toEqual(['panel_driver_profiles']);
   });
 
-  it('throws when the documents or the score events cannot be read', async () => {
+  it('keeps the profile when documents or score events cannot be read', async () => {
     results.push({ data: { id: 'd1', user_id: 'u-d1' }, error: null }, { data: null, error: new Error('documents read failed') });
-    await expect(panelReadService.getDriverDetail('d1')).rejects.toThrow('documents read failed');
+    expect(await panelReadService.getDriverDetail('d1')).toMatchObject({ documentsUnavailable: true, profile: { id: 'd1' } });
     results.length = 0;
     results.push(
       { data: { id: 'd1', user_id: 'u-d1' }, error: null },
       { data: [], error: null },
       { data: null, error: new Error('score events read failed') },
     );
-    await expect(panelReadService.getDriverDetail('d1')).rejects.toThrow('score events read failed');
+    expect(await panelReadService.getDriverDetail('d1')).toMatchObject({ scoreEventsUnavailable: true, profile: { id: 'd1' } });
   });
 
   it('marks churn risk unavailable when its read fails, instead of looking like no risk row', async () => {
@@ -252,19 +323,10 @@ describe('panelReadService details', () => {
     expect(detail?.churnUnavailable).toBe(true);
   });
 
-  it('counts a user’s rides and total spent from panel_rides', async () => {
-    results.push(
-      { data: { id: 'u1', full_name: 'Carla' }, error: null },
-      { data: [
-          { status: 'completed', final_fare_cup: 1500 },
-          { status: 'completed', final_fare_cup: null },
-          { status: 'canceled', final_fare_cup: null },
-          { status: 'searching', final_fare_cup: null },
-        ], error: null },
-    );
-    const detail = await panelReadService.getUserDetail('u1');
-    expect(calls.map((c) => c.table)).toEqual(['users', 'panel_rides']);
-    expect(detail).toMatchObject({ ridesAsCustomer: 4, completedAsCustomer: 2, canceledAsCustomer: 1, totalSpentCup: 1500 });
+  it('reads exact counts without claiming a lifetime monetary total', async () => {
+    results.push({ data: { id: 'u1' }, error: null }, { data: null, error: null, count: 4 },
+      { data: null, error: null, count: 2 }, { data: null, error: null, count: 1 });
+    expect(await panelReadService.getUserDetail('u1')).toMatchObject({ ridesAsCustomer: 4, completedAsCustomer: 2, canceledAsCustomer: 1, totalSpentCup: null });
   });
 
   it('answers null for a user that does not exist or an id that is not a uuid', async () => {
@@ -273,12 +335,12 @@ describe('panelReadService details', () => {
     expect(await panelReadService.getUserDetail('abc')).toBeNull();
   });
 
-  it('throws when the user or their rides cannot be read, instead of showing 0 rides', async () => {
+  it('throws only for the main user and marks failed counts unavailable', async () => {
     results.push({ data: null, error: new Error('user read failed') });
     await expect(panelReadService.getUserDetail('u1')).rejects.toThrow('user read failed');
     results.length = 0;
     results.push({ data: { id: 'u1', full_name: 'Carla' }, error: null }, { data: null, error: new Error('rides read failed') });
-    await expect(panelReadService.getUserDetail('u1')).rejects.toThrow('rides read failed');
+    expect(await panelReadService.getUserDetail('u1')).toMatchObject({ ridesAsCustomer: null, user: { id: 'u1' } });
   });
 
   it('reads disputes and incidents from their views', async () => {

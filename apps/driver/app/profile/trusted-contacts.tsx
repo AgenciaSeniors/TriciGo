@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Pressable, Switch, Alert, ScrollView, RefreshControl, useColorScheme } from 'react-native';
+import { View, Pressable, Alert, ScrollView, RefreshControl, useColorScheme } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { EmptyState } from '@tricigo/ui/EmptyState';
@@ -14,7 +16,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { StaggeredList } from '@tricigo/ui/AnimatedCard';
 import { trustedContactService } from '@tricigo/api';
-import { getErrorMessage } from '@tricigo/utils';
+import { getErrorMessage, formatPhoneForDisplay } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { AddContactSheet } from '@/components/AddContactSheet';
 import type { TrustedContact } from '@tricigo/types';
@@ -22,6 +24,7 @@ import type { TrustedContact } from '@tricigo/types';
 const MAX_CONTACTS = 5;
 
 export default function TrustedContactsScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -88,13 +91,13 @@ export default function TrustedContactsScreen() {
     );
   };
 
-  if (error) return <ErrorState title="Error" description={error} onRetry={() => { setError(null); loadContacts(); }} />;
+  if (error) return <ErrorState title={t('errors.generic_title', { defaultValue: 'Error' })} description={error} onRetry={() => { setError(null); loadContacts(); }} />;
 
   return (
-    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
+    <Screen bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
       <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
       <ScrollView
-        contentContainerStyle={{ flexGrow: 1 }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.brand.orange} />}
       >
@@ -102,12 +105,12 @@ export default function TrustedContactsScreen() {
           <ProfileScreenHeader
             title={t('trusted_contacts.title')}
             onBack={() => router.back()}
-            backAccessibilityLabel={t('common.back', { defaultValue: 'Back' })}
+            backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
             className="mb-4"
           />
 
           <Text variant="bodySmall" color="secondary" className="mb-4">
-            {t('trusted_contacts.desc')}
+            {t('trusted_contacts.desc_driver')}
           </Text>
 
           {loading && contacts.length === 0 && (
@@ -142,7 +145,7 @@ export default function TrustedContactsScreen() {
                           </View>
                         )}
                       </View>
-                      <Text variant="caption" color="secondary">{contact.phone}</Text>
+                      <Text variant="caption" color="secondary">{formatPhoneForDisplay(contact.phone)}</Text>
                       {contact.relationship && (
                         <Text variant="caption" color="secondary">{contact.relationship}</Text>
                       )}
@@ -153,8 +156,8 @@ export default function TrustedContactsScreen() {
                         </Text>
                         <Switch
                           value={contact.auto_share}
+                          accessibilityLabel={`${t('trusted_contacts.auto_share')}, ${contact.name}`}
                           onValueChange={() => handleToggleAutoShare(contact)}
-                          trackColor={{ false: midnightEmber.screen.line.default, true: midnightEmber.accent[500] }}
                         />
                       </View>
                     </View>

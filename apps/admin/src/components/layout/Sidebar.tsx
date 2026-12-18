@@ -6,162 +6,10 @@ import { usePathname } from 'next/navigation';
 import { useTranslation } from '@tricigo/i18n';
 import { promotionService } from '@tricigo/api';
 import { canOpenPanelPath, menuRole, panelCan, panelHome } from '@tricigo/utils/adminPanelAccess';
-import {
-  LayoutDashboard,
-  Car,
-  Map,
-  Users,
-  Wallet,
-  AlertTriangle,
-  Headphones,
-  Scale,
-  ShieldAlert,
-  ShieldCheck,
-  PackageSearch,
-  Star,
-  ClipboardList,
-  BarChart3,
-  Settings,
-  Gift,
-  Bell,
-  FileText,
-  MapPin,
-  Trophy,
-  Newspaper,
-  Building2,
-  Megaphone,
-  TrendingUp,
-  Radar,
-  DollarSign,
-  Receipt,
-  Gauge,
-  X,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Sparkles,
-  Ticket,
-  Rocket,
-  UserRoundX,
-  PhoneMissed,
-  UserCog,
-  Bike,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useSidebar } from './SidebarContext';
+import { PANEL_NAV } from './panelNav';
 import { usePanelRole } from '@/lib/panelRole';
-
-type NavItem = {
-  href: string;
-  labelKey: string;
-  defaultLabel: string;
-  icon: LucideIcon;
-};
-
-type NavGroup = {
-  id: string;
-  titleKey: string;
-  defaultTitle: string;
-  /** Two-letter marker shown next to the group header (editorial accent) */
-  tag: string;
-  items: NavItem[];
-};
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    id: 'overview',
-    tag: '01',
-    titleKey: 'sidebar.group.overview',
-    defaultTitle: 'Panorama',
-    items: [
-      { href: '/', labelKey: 'sidebar.dashboard', defaultLabel: 'Pulso general', icon: LayoutDashboard },
-      { href: '/live-map', labelKey: 'sidebar.live_map', defaultLabel: 'Mapa en vivo', icon: MapPin },
-      { href: '/launch-pulse', labelKey: 'sidebar.launch_pulse', defaultLabel: 'Pulso del lanzamiento', icon: Rocket },
-    ],
-  },
-  {
-    id: 'operations',
-    tag: '02',
-    titleKey: 'sidebar.group.operations',
-    defaultTitle: 'Operación',
-    items: [
-      { href: '/rides', labelKey: 'sidebar.rides', defaultLabel: 'Viajes', icon: Map },
-      { href: '/support', labelKey: 'sidebar.support', defaultLabel: 'Soporte', icon: Headphones },
-      { href: '/incidents', labelKey: 'sidebar.incidents', defaultLabel: 'Incidentes', icon: AlertTriangle },
-      { href: '/cancellations', labelKey: 'sidebar.cancellations', defaultLabel: 'Cancelaciones', icon: ShieldAlert },
-      { href: '/disputes', labelKey: 'sidebar.disputes', defaultLabel: 'Disputas', icon: Scale },
-      { href: '/lost-found', labelKey: 'sidebar.lost_found', defaultLabel: 'Objetos perdidos', icon: PackageSearch },
-      { href: '/fraud', labelKey: 'sidebar.fraud', defaultLabel: 'Antifraude', icon: ShieldAlert },
-      { href: '/validation', labelKey: 'sidebar.validation', defaultLabel: 'Validación', icon: ShieldCheck },
-    ],
-  },
-  {
-    id: 'people',
-    tag: '03',
-    titleKey: 'sidebar.group.people',
-    defaultTitle: 'Gente',
-    items: [
-      { href: '/drivers', labelKey: 'sidebar.drivers', defaultLabel: 'Conductores', icon: Car },
-      {
-        href: '/incomplete-drivers',
-        labelKey: 'sidebar.incomplete_drivers',
-        defaultLabel: 'Choferes sin terminar',
-        icon: UserRoundX,
-      },
-      { href: '/missed-rides', labelKey: 'sidebar.missed_rides', defaultLabel: 'Sin chofer', icon: PhoneMissed },
-      { href: '/users', labelKey: 'sidebar.users', defaultLabel: 'Pasajeros', icon: Users },
-      { href: '/wallet', labelKey: 'sidebar.wallet', defaultLabel: 'Billeteras', icon: Wallet },
-      { href: '/wallet/receipts', labelKey: 'sidebar.wallet_receipts', defaultLabel: 'Comprobantes', icon: Receipt },
-      { href: '/wallet/gifts', labelKey: 'sidebar.gifts', defaultLabel: 'Regalos', icon: Gift },
-      { href: '/earnings', labelKey: 'sidebar.earnings', defaultLabel: 'Ingresos', icon: DollarSign },
-      { href: '/reviews', labelKey: 'sidebar.reviews', defaultLabel: 'Reseñas', icon: Star },
-    ],
-  },
-  {
-    id: 'growth',
-    tag: '04',
-    titleKey: 'sidebar.group.growth',
-    defaultTitle: 'Crecimiento',
-    items: [
-      { href: '/campaigns', labelKey: 'sidebar.campaigns', defaultLabel: 'Campañas', icon: Megaphone },
-      { href: '/promotions', labelKey: 'sidebar.promotions', defaultLabel: 'Promociones', icon: Ticket },
-      { href: '/segments', labelKey: 'sidebar.segments', defaultLabel: 'Segmentos', icon: Users },
-      { href: '/referrals', labelKey: 'sidebar.referrals', defaultLabel: 'Referidos', icon: Gift },
-      { href: '/code-performance', labelKey: 'sidebar.code_performance', defaultLabel: 'Rendimiento', icon: Gauge },
-      { href: '/quests', labelKey: 'sidebar.quests', defaultLabel: 'Misiones', icon: Trophy },
-      { href: '/funnel', labelKey: 'sidebar.funnel', defaultLabel: 'Embudo', icon: TrendingUp },
-      { href: '/competitors', labelKey: 'sidebar.competitors', defaultLabel: 'Competencia', icon: Radar },
-      { href: '/businesses', labelKey: 'sidebar.businesses', defaultLabel: 'Aliados', icon: Building2 },
-    ],
-  },
-  {
-    id: 'content',
-    tag: '05',
-    titleKey: 'sidebar.group.content',
-    defaultTitle: 'Contenido',
-    items: [
-      { href: '/content', labelKey: 'sidebar.content', defaultLabel: 'Contenido', icon: FileText },
-      { href: '/blog', labelKey: 'sidebar.blog', defaultLabel: 'Bitácora', icon: Newspaper },
-      { href: '/announcements', labelKey: 'sidebar.announcements', defaultLabel: 'Anuncios home', icon: Sparkles },
-      { href: '/notifications', labelKey: 'sidebar.notifications', defaultLabel: 'Avisos push', icon: Bell },
-      { href: '/pois', labelKey: 'sidebar.pois', defaultLabel: 'POIs', icon: MapPin },
-      { href: '/partners', labelKey: 'sidebar.partners', defaultLabel: 'Lugares aliados', icon: Gift },
-    ],
-  },
-  {
-    id: 'system',
-    tag: '06',
-    titleKey: 'sidebar.group.system',
-    defaultTitle: 'Sistema',
-    items: [
-      { href: '/reports', labelKey: 'sidebar.reports', defaultLabel: 'Reportes', icon: BarChart3 },
-      { href: '/audit', labelKey: 'sidebar.audit', defaultLabel: 'Auditoría', icon: ClipboardList },
-      { href: '/settings/cities', labelKey: 'sidebar.cities', defaultLabel: 'Ciudades', icon: MapPin },
-      { href: '/settings', labelKey: 'sidebar.settings', defaultLabel: 'Ajustes', icon: Settings },
-      { href: '/equipo', labelKey: 'sidebar.team', defaultLabel: 'Equipo', icon: UserCog },
-      { href: '/moto-deportiva', labelKey: 'sidebar.moto_deportiva', defaultLabel: 'Moto Deportiva', icon: Bike },
-    ],
-  },
-];
 
 function isItemActive(pathname: string, href: string) {
   if (href === '/') return pathname === '/';
@@ -176,7 +24,7 @@ export function Sidebar() {
   const panelRole = menuRole(role);
   const groups = useMemo(
     () =>
-      NAV_GROUPS.map((group) => ({
+      PANEL_NAV.map((group) => ({
         ...group,
         items: group.items.filter((item) => canOpenPanelPath(panelRole, item.href)),
       })).filter((group) => group.items.length > 0),
@@ -276,7 +124,7 @@ export function Sidebar() {
                       {group.tag}
                     </span>
                     <h3 className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
-                      {t(group.titleKey, { defaultValue: group.defaultTitle })}
+                      {t(group.titleKey)}
                     </h3>
                     <span className="flex-1 border-t border-dashed border-line" aria-hidden="true" />
                   </div>
@@ -285,7 +133,7 @@ export function Sidebar() {
                 <ul className="space-y-0.5">
                   {group.items.map((item) => {
                     const active = isItemActive(pathname, item.href);
-                    const label = t(item.labelKey, { defaultValue: item.defaultLabel });
+                    const label = t(item.labelKey);
                     return (
                       <li key={item.href}>
                         <Link

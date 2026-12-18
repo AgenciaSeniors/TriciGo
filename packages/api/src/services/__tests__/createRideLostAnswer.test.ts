@@ -1,0 +1,544 @@
+// TG-117: a delivery must never exist without its package details.
+//
+// dispatch_ride does not offer a delivery until its delivery_details row exists
+// (00512). createRide used to write the ride and the details in two requests:
+// when the answer to the first one was lost (bad network, the app closed), the
+// second was never sent, and the delivery searched forever with no offer.
+//
+// The double below plays the server: it keeps what each request commits and,
+// for the requests the test chooses, loses the answer on the way back, the way
+// postgrest-js reports a failed fetch (status 0, no data). Like the database, it
+// adds a stop's surcharge to the ride when the stop is inserted
+// (trg_recalc_fare_on_waypoint_change) and offers a delivery when its details
+// land (trg_dispatch_on_delivery_details), keeping what the offer carried. The
+// real ride.service and delivery.service run against it.
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+type Row = Record<string, unknown>;
+
+const server = {
+  rides: new Map<string, Row>(),
+  rate: null as number | null,
+  snapshots: [] as Row[],
+  details: new Map<string, Row>(),
+  stops: new Map<string, Row[]>(),
+  /** What each delivery's offer carried when it went out. */
+  offers: new Map<string, { fare: number; stops: number }>(),
+  /** create_ride_with_delivery (00733) is deployed. */
+  hasAtomicFunction: true,
+  /** create_ride_with_stops (00773) is deployed. */
+  hasStopsFunction: true,
+  hasGuestColumn: true,
+  hasRedispatchColumn: true,
+  /** Requests whose answer is lost after the server committed them. */
+  loseAnswerOf: new Set<string>(),
+  /** Requests the network refuses before the server saves anything. */
+  refuse: new Set<string>(),
+  requests: [] as string[],
+};
+
+const LOST = { data: null, error: { code: '', message: 'TypeError: Network request failed', details: '', hint: '' }, status: 0 };
+
+function answer(request: string, data: Row | Row[]) {
+  return server.loseAnswerOf.has(request) ? LOST : { data, error: null, status: 201 };
+}
+
+function insertRide(row: Row): Row {
+  const ride = { ...row, exchange_rate_usd_cup: server.rate, id: row.id ?? crypto.randomUUID(), status: 'searching', dispatch_round: 0 };
+  server.rides.set(ride.id as string, ride);
+  return ride;
+}
+
+const STOP_SURCHARGE_CUP = 500;
+
+function insertStops(rideId: string, rows: Row[]) {
+  const ride = server.rides.get(rideId);
+  if (!ride) return;
+  server.stops.set(rideId, [...(server.stops.get(rideId) ?? []), ...rows]);
+  ride.estimated_fare_cup = (ride.estimated_fare_cup as number) + STOP_SURCHARGE_CUP * rows.length;
+}
+
+function insertDetails(row: Row): Row | null {
+  const ride = server.rides.get(row.ride_id as string);
+  if (!ride) return null;
+  const details = { ...row, id: crypto.randomUUID() };
+  server.details.set(row.ride_id as string, details);
+  // The details dispatch the delivery: the offer carries the fare and stops of this moment.
+  server.offers.set(ride.id as string, {
+    fare: ride.estimated_fare_cup as number,
+    stops: (server.stops.get(ride.id as string) ?? []).length,
+  });
+  return details;
+}
+
+const fakeSupabase = {
+  auth: { getUser: async () => ({ data: { user: { id: 'user-1' } }, error: null }) },
+  from(table: string) {
+    return {
+      select(columns: string) {
+        const filters: Row = {};
+        const query = {
+          eq(field: string, value: unknown) {
+            filters[field] = value;
+            return query;
+          },
+          async maybeSingle() {
+            server.requests.push('read:' + table);
+            if (columns.includes('requester_rides_along') && !server.hasGuestColumn) {
+              return { data: null, error: { code: '42703', message: 'column rides.requester_rides_along does not exist' } };
+            }
+            if (columns.includes('driver_redispatch_at') && !server.hasRedispatchColumn) {
+              return { data: null, error: { code: '42703', message: 'column rides.driver_redispatch_at does not exist' } };
+            }
+            if (server.loseAnswerOf.has('read:' + table)) return LOST;
+            const row = server.rides.get(filters.id as string);
+            return { data: row && (!filters.customer_id || row.customer_id === filters.customer_id) ? row : null, error: null };
+          },
+        };
+        return query;
+      },
+      insert(row: Row | Row[]) {
+        if (table === 'ride_pricing_snapshots') { server.snapshots.push(row as Row); return Promise.resolve({ data: null, error: null }); }
+        if (table === 'ride_waypoints') {
+          const rows = row as Row[];
+          server.requests.push('insert:ride_waypoints');
+          const rideId = rows[0]!.ride_id as string;
+          if (rows.some((row) => row.id && server.stops.get(rideId)?.some((stop) => stop.id === row.id))) {
+            return Promise.resolve({ data: null, error: { code: '23505', message: 'violates "ride_waypoints_pkey"' } });
+          }
+          insertStops(rideId, rows);
+          return Promise.resolve(answer('insert:ride_waypoints', {}));
+        }
+        return {
+          select() {
+            return {
+              async single() {
+                const request = `insert:${table}`;
+                server.requests.push(request);
+                if (table === 'rides') {
+                  if (server.refuse.has(request)) return LOST;
+                  const candidate = row as Row;
+                  if ([...server.rides.values()].some((ride) => ride.customer_id === candidate.customer_id
+                    && ride.requester_rides_along === false && candidate.requester_rides_along === false)) {
+                    return { data: null, error: { code: '23505', message: 'violates "rides_one_active_per_customer_slot"' } };
+                  }
+                  return answer(request, insertRide(candidate));
+                }
+                if (table === 'delivery_details') {
+                  const details = insertDetails(row as Row);
+                  if (!details) return { data: null, error: { code: '23503', message: 'violates foreign key constraint' }, status: 409 };
+                  return answer(request, details);
+                }
+                throw new Error(`unexpected insert into ${table}`);
+              },
+            };
+          },
+        };
+      },
+    };
+  },
+  async rpc(name: string, args: Row) {
+    const request = `rpc:${name}`;
+    server.requests.push(request);
+    if (name === 'create_ride_with_delivery') {
+      if (!server.hasAtomicFunction) {
+        return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.create_ride_with_delivery' }, status: 404 };
+      }
+      // One transaction: the ride, its stops and its details, or nothing. The
+      // stops go in before the details, as in 00733.
+      const ride = insertRide(args.p_ride as Row);
+      const stops = (args.p_waypoints as Row[] | undefined) ?? [];
+      if (stops.length > 0) insertStops(ride.id as string, stops.map((s) => ({ ...s, ride_id: ride.id })));
+      insertDetails({ ...(args.p_delivery as Row), ride_id: ride.id });
+      return answer(request, ride);
+    }
+    if (name === 'create_ride_with_stops') {
+      if (!server.hasStopsFunction) {
+        return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.create_ride_with_stops' }, status: 404 };
+      }
+      if (server.refuse.has(request)) return LOST;
+      const candidate = args.p_ride as Row;
+      if (candidate.id && server.rides.has(candidate.id as string)) {
+        return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "rides_pkey"' } };
+      }
+      if ([...server.rides.values()].some((ride) => ride.customer_id === candidate.customer_id
+        && ride.requester_rides_along === false && candidate.requester_rides_along === false)) {
+        return { data: null, error: { code: '23505', message: 'violates "rides_one_active_per_customer_slot"' } };
+      }
+      // One transaction (00773): the ride and its stops, or nothing.
+      const ride = insertRide(candidate);
+      insertStops(ride.id as string, (args.p_waypoints as Row[]).map((s) => ({ ...s, ride_id: ride.id })));
+      return answer(request, ride);
+    }
+    if (name === 'get_ride_waypoints_with_coords') {
+      return answer(request, server.stops.get(args.p_ride_id as string) ?? []);
+    }
+    if (name === 'cancel_ride') {
+      const ride = server.rides.get(args.p_ride_id as string);
+      if (ride) ride.status = 'canceled';
+      return answer(request, { success: true });
+    }
+    throw new Error(`unexpected rpc ${name}`);
+  },
+};
+
+vi.mock('../../client', () => ({ getSupabaseClient: () => fakeSupabase }));
+vi.mock('../exchange-rate.service', () => ({ exchangeRateService: { getUsdCupRate: vi.fn().mockResolvedValue(300) } }));
+vi.mock('../corporate.service', () => ({ corporateService: { validateCorporateRide: vi.fn().mockResolvedValue({ valid: true }) } }));
+vi.mock('../notification.service', () => ({ notificationService: { notifyUser: vi.fn(), sendToMultipleUsers: vi.fn() } }));
+
+import { rideService } from '../ride.service';
+import { resetRideProjectionSchemaCache } from '../_ride-projection';
+
+const DELIVERY = {
+  service_type: 'moto_standard' as const,
+  payment_method: 'cash' as const,
+  pickup_latitude: 23.1352,
+  pickup_longitude: -82.3599,
+  pickup_address: 'Capitolio',
+  dropoff_latitude: 23.1375,
+  dropoff_longitude: -82.3964,
+  dropoff_address: 'Hotel Nacional',
+  estimated_fare_cup: 2000,
+  ride_mode: 'cargo' as const,
+  delivery_details: {
+    package_description: 'Sobre',
+    recipient_name: 'Ana',
+    recipient_phone: '+5355551234',
+    client_accompanies: false,
+  },
+};
+
+/** The deliveries the server holds that dispatch_ride would never offer. */
+function deliveriesWithoutDetails(): string[] {
+  return [...server.rides.values()]
+    .filter((r) => r.ride_mode === 'cargo' && r.status === 'searching' && !server.details.has(r.id as string))
+    .map((r) => r.id as string);
+}
+
+beforeEach(() => {
+  server.rides.clear();
+  server.rate = null;
+  server.snapshots = [];
+  server.details.clear();
+  server.stops.clear();
+  server.offers.clear();
+  server.loseAnswerOf.clear();
+  server.refuse.clear();
+  server.requests = [];
+  server.hasAtomicFunction = true;
+  server.hasStopsFunction = true;
+  server.hasRedispatchColumn = true;
+  resetRideProjectionSchemaCache();
+});
+
+describe('createRide for a delivery when an answer is lost (TG-117)', () => {
+  it('a lost answer never leaves a delivery without its package details', async () => {
+    // Every answer from the server is lost: the first request is the one that matters.
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('rpc:create_ride_with_delivery');
+
+    await expect(rideService.createRide(DELIVERY)).rejects.toThrow();
+
+    // The rider sees an error, but what the server holds is a whole delivery
+    // (the app finds it as the active ride), never a ride without details.
+    expect(deliveriesWithoutDetails()).toEqual([]);
+    expect(server.rides.size).toBe(1);
+    expect(server.details.size).toBe(1);
+  });
+
+  it('control: with the two-request path a lost first answer leaves the delivery without details', async () => {
+    // Without 00733 the old path runs. This is the bug the function removes, and
+    // it shows the double can see it: the test above is not passing by accident.
+    server.hasAtomicFunction = false;
+    server.loseAnswerOf.add('insert:rides');
+
+    await expect(rideService.createRide(DELIVERY)).rejects.toThrow();
+
+    expect(deliveriesWithoutDetails()).toHaveLength(1);
+  });
+
+  it('a delivery with a stop is offered with the stop and its surcharge (cross-review R1)', async () => {
+    // The rider saw 2500 CUP: 2000 for the trip and 500 for the stop, which the
+    // server adds when the stop is inserted (00633).
+    const ride = await rideService.createRide({
+      ...DELIVERY,
+      estimated_fare_cup: 2500,
+      stops_surcharge_cup: 500,
+      waypoints: [{ sort_order: 0, latitude: 23.136, longitude: -82.37, address: 'Parada 0' }],
+    });
+
+    expect(server.offers.get(ride.id)).toEqual({ fare: 2500, stops: 1 });
+    expect(server.requests).toEqual(['rpc:create_ride_with_delivery']);
+  });
+
+  it('a lost answer leaves a delivery with its stops, its details and its full price', async () => {
+    server.loseAnswerOf.add('rpc:create_ride_with_delivery');
+    server.loseAnswerOf.add('insert:rides');
+
+    await expect(rideService.createRide({
+      ...DELIVERY,
+      estimated_fare_cup: 2500,
+      stops_surcharge_cup: 500,
+      waypoints: [{ sort_order: 0, latitude: 23.136, longitude: -82.37, address: 'Parada 0' }],
+    })).rejects.toThrow();
+
+    const [rideId] = [...server.rides.keys()];
+    expect(server.offers.get(rideId!)).toEqual({ fare: 2500, stops: 1 });
+  });
+
+  it('with the answers delivered, one request creates the ride and its details', async () => {
+    const ride = await rideService.createRide(DELIVERY);
+
+    expect(server.requests).toEqual(['rpc:create_ride_with_delivery']);
+    expect(server.rides.has(ride.id)).toBe(true);
+    expect(server.details.get(ride.id)).toEqual(expect.objectContaining({
+      recipient_name: 'Ana',
+      recipient_phone: '+5355551234',
+      package_description: 'Sobre',
+    }));
+  });
+});
+
+describe('guest booking and narrowly scoped recovery', () => {
+  it('recovers the exact guest ride when its insert commits but the answer is lost', async () => {
+    const { delivery_details: _details, ...base } = DELIVERY;
+    server.hasGuestColumn = true;
+    server.loseAnswerOf.add('insert:rides');
+    const guest = await rideService.createRide({
+      ...base, ride_mode: 'passenger', requester_rides_along: false,
+      passenger_name: '  Mara   Prueba ', passenger_phone: '5 000 0100',
+    });
+    expect(guest.requester_rides_along).toBe(false);
+    expect(guest).not.toHaveProperty('passenger_phone');
+    expect(server.rides.get(guest.id)).toMatchObject({ passenger_name: 'Mara Prueba', passenger_phone: '+5350000100' });
+    expect(server.requests.filter((request) => request === 'insert:rides')).toHaveLength(1);
+    expect(server.requests).toContain('read:rides');
+  });
+
+  it.each([false, true])('without 00773, recovers booking stops and fare after a lost insert and read (also lose stop reply: %s)', async (loseStopReply) => {
+    server.hasStopsFunction = false;
+    const { delivery_details: _details, ...base } = DELIVERY;
+    const booking = {
+      ...base, ride_mode: 'passenger' as const, requester_rides_along: false,
+      passenger_name: 'Mara Prueba', passenger_phone: '+5350000100',
+      estimated_fare_cup: 2500, stops_surcharge_cup: 500,
+      waypoints: [{ sort_order: 0, latitude: 23.137, longitude: -82.37, address: 'Parada' }],
+    };
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(rideService.createRide(booking)).rejects.toThrow();
+    server.loseAnswerOf.clear();
+
+    // The stop also commits before a lost response. Fail the confirmation read
+    // so the next attempt must reconcile the exact same waypoint ID.
+    if (loseStopReply) {
+      server.loseAnswerOf.add('insert:ride_waypoints');
+      server.loseAnswerOf.add('rpc:get_ride_waypoints_with_coords');
+      await expect(rideService.createRide(booking)).rejects.toThrow();
+      server.loseAnswerOf.clear();
+    }
+    const recovered = await rideService.createRide(booking);
+    expect(server.rides.size).toBe(1);
+    expect(server.stops.get(recovered.id)).toHaveLength(1);
+    expect(recovered.estimated_fare_cup).toBe(2500);
+    expect(server.rides.get(recovered.id)?.estimated_fare_cup).toBe(2500);
+    await expect(rideService.createRide(booking)).rejects.toMatchObject({ code: 'CUSTOMER_HAS_ACTIVE_RIDE' });
+    expect(server.rides.size).toBe(1);
+    expect(server.stops.get(recovered.id)).toHaveLength(1);
+  });
+
+  it('reads a guest ride in a deployment without the redispatch column', async () => {
+    server.hasRedispatchColumn = false;
+    const row = insertRide({ id: 'legacy-redispatch', customer_id: 'user-1', requester_rides_along: false });
+    expect(await rideService.getRideById(row.id as string, 'user-1')).toMatchObject({
+      id: row.id, requester_rides_along: false,
+    });
+    expect(server.requests.filter((request) => request === 'read:rides')).toHaveLength(2);
+    // The apps read the ride every few seconds: the missing column is remembered, one request each.
+    await rideService.getRideById(row.id as string, 'user-1');
+    expect(server.requests.filter((request) => request === 'read:rides')).toHaveLength(3);
+  });
+
+  it('reads the old projection when 00769 has not been applied', async () => {
+    server.hasGuestColumn = false;
+    const row = insertRide({ id: 'old-ride', customer_id: 'user-1' });
+    try {
+      expect(await rideService.getRideById(row.id as string, 'user-1')).toMatchObject({ id: row.id });
+      expect(server.requests.filter((request) => request === 'read:rides')).toHaveLength(2);
+    } finally {
+      server.hasGuestColumn = true;
+    }
+  });
+});
+
+// Cross-review of PR #1502, B1: the stops lived in this process's memory between the two
+// requests, so a lost answer could leave a ride searching without its stop (2000 CUP of a
+// 2500 CUP quote), and an app that restarted followed that half booking. With 00773 the ride
+// and its stops are one call: what the server holds is whole whatever answer is lost.
+describe('a ride with stops when an answer is lost (00773, TG-10 cross-review B1)', () => {
+  const { delivery_details: _details, ...base } = DELIVERY;
+  const GUEST_WITH_STOP = {
+    ...base, ride_mode: 'passenger' as const, requester_rides_along: false,
+    passenger_name: 'Mara Prueba', passenger_phone: '+5350000100',
+    estimated_fare_cup: 2500, stops_surcharge_cup: 500,
+    waypoints: [{ sort_order: 0, latitude: 23.137, longitude: -82.37, address: 'Parada' }],
+  };
+
+  // createRide remembers an interrupted booking for this process: each test starts a new one.
+  let svc: typeof rideService;
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ rideService: svc } = await import('../ride.service'));
+  });
+
+  /** What any reader of the server sees: the app's active ride after a restart included. */
+  function heldRides() {
+    return [...server.rides.values()].map((ride) => ({
+      fare: ride.estimated_fare_cup,
+      stops: (server.stops.get(ride.id as string) ?? []).length,
+    }));
+  }
+
+  it('one request creates the ride with its stop, at the quoted price', async () => {
+    const ride = await svc.createRide(GUEST_WITH_STOP);
+
+    expect(server.requests.filter((r) => r.startsWith('insert:') || r.startsWith('rpc:create'))).toEqual(['rpc:create_ride_with_stops']);
+    expect(ride.estimated_fare_cup).toBe(2500);
+    expect(heldRides()).toEqual([{ fare: 2500, stops: 1 }]);
+  });
+
+  it('losing the answer and the next read leaves a whole booking, and the retry recovers it', async () => {
+    // The answer to whichever request creates the ride is lost, and so is the next read.
+    server.loseAnswerOf.add('rpc:create_ride_with_stops');
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(GUEST_WITH_STOP)).rejects.toThrow();
+
+    // Before any retry: the server holds the ride with its stop and its full fare.
+    expect(heldRides()).toEqual([{ fare: 2500, stops: 1 }]);
+
+    server.loseAnswerOf.clear();
+    const recovered = await svc.createRide(GUEST_WITH_STOP);
+    expect(recovered.estimated_fare_cup).toBe(2500);
+    expect(heldRides()).toEqual([{ fare: 2500, stops: 1 }]);
+    expect(server.stops.get(recovered.id)).toHaveLength(1);
+  });
+
+  it('control: on the two-request path the same losses leave the ride without its stop', async () => {
+    // Without 00773: the bug the function removes, so the tests above do not pass by accident.
+    server.hasStopsFunction = false;
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(GUEST_WITH_STOP)).rejects.toThrow();
+
+    expect(heldRides()).toEqual([{ fare: 2000, stops: 0 }]);
+  });
+
+  it('after the app restarts (no memory of the booking) the server still holds one whole booking', async () => {
+    // The answer to whichever request creates the ride is lost, and so is the next read.
+    server.loseAnswerOf.add('rpc:create_ride_with_stops');
+    server.loseAnswerOf.add('insert:rides');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide(GUEST_WITH_STOP)).rejects.toThrow();
+    server.loseAnswerOf.clear();
+
+    // A new process: createRide's memory of the interrupted booking is gone.
+    vi.resetModules();
+    const { rideService: restarted } = await import('../ride.service');
+    await expect(restarted.createRide(GUEST_WITH_STOP)).rejects.toMatchObject({ code: 'CUSTOMER_HAS_ACTIVE_RIDE' });
+
+    expect(heldRides()).toEqual([{ fare: 2500, stops: 1 }]);
+    const [rideId] = [...server.rides.keys()];
+    expect(await restarted.getRideById(rideId!, 'user-1')).toMatchObject({ estimated_fare_cup: 2500 });
+  });
+});
+
+// Cross-review of PR #1502 v4, B1: the interrupted request was found by account and slot
+// alone, so after a request refused before anything was saved, the next confirmation took the
+// earlier draft's place: the rider confirmed a new destination and the ride went to the old one.
+describe('a draft changed after an interrupted request (TG-10 review v4, B1)', () => {
+  const { delivery_details: _details, ...base } = DELIVERY;
+  const GUEST = {
+    ...base, ride_mode: 'passenger' as const, requester_rides_along: false,
+    passenger_name: 'Mara Prueba', passenger_phone: '+5350000100',
+    dropoff_address: 'Old destination', dropoff_longitude: -82.3964,
+  };
+  const NEW_DESTINATION = { dropoff_address: 'New destination', dropoff_longitude: -82.42 };
+  const STOP = {
+    estimated_fare_cup: 2500, stops_surcharge_cup: 500,
+    waypoints: [{ sort_order: 0, latitude: 23.137, longitude: -82.37, address: 'Parada' }],
+  };
+
+  let svc: typeof rideService;
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ rideService: svc } = await import('../ride.service'));
+  });
+
+  function heldDestinations() {
+    return [...server.rides.values()].map((ride) => ({ to: ride.dropoff_address, stops: (server.stops.get(ride.id as string) ?? []).length }));
+  }
+
+  it.each([
+    ['without stops', {}, 'insert:rides', 0],
+    ['with a stop', STOP, 'rpc:create_ride_with_stops', 1],
+  ] as const)('a request refused before anything is saved, then a new destination: the ride goes there (%s)', async (_case, extra, request, stops) => {
+    server.refuse.add(request);
+    await expect(svc.createRide({ ...GUEST, ...extra })).rejects.toThrow();
+    expect(server.rides.size).toBe(0);
+    server.refuse.clear();
+
+    const ride = await svc.createRide({ ...GUEST, ...extra, ...NEW_DESTINATION });
+    expect(ride.dropoff_address).toBe('New destination');
+    expect(heldDestinations()).toEqual([{ to: 'New destination', stops }]);
+  });
+
+  it('the same confirmation after a refused request books it once, as confirmed', async () => {
+    server.refuse.add('insert:rides');
+    await expect(svc.createRide(GUEST)).rejects.toThrow();
+    server.refuse.clear();
+
+    const ride = await svc.createRide(GUEST);
+    expect(ride.dropoff_address).toBe('Old destination');
+    expect(heldDestinations()).toEqual([{ to: 'Old destination', stops: 0 }]);
+  });
+
+  it('an earlier request that was saved: a new destination is told a ride is active, never booked as the old ride', async () => {
+    server.loseAnswerOf.add('rpc:create_ride_with_stops');
+    server.loseAnswerOf.add('read:rides');
+    await expect(svc.createRide({ ...GUEST, ...STOP })).rejects.toThrow();
+    server.loseAnswerOf.clear();
+
+    await expect(svc.createRide({ ...GUEST, ...STOP, ...NEW_DESTINATION })).rejects.toMatchObject({ code: 'CUSTOMER_HAS_ACTIVE_RIDE' });
+    // The earlier booking stays whole, and nothing went to the new destination behind the rider's back.
+    expect(heldDestinations()).toEqual([{ to: 'Old destination', stops: 1 }]);
+  });
+});
+
+
+describe('TG-167 recovered booking rate is immutable', () => {
+  it.each([970, null])('preserves stored %s after transport recovery and a later rate change', async (rate) => {
+    vi.resetModules();
+    const { rideService: service } = await import('../ride.service');
+    const { exchangeRateService } = await import('../exchange-rate.service');
+    vi.mocked(exchangeRateService.getUsdCupRate).mockClear();
+    server.rate = rate;
+    server.loseAnswerOf.add('rpc:create_ride_with_stops');
+    server.loseAnswerOf.add('read:rides');
+    const booking = { ...DELIVERY, ride_mode: 'passenger' as const, delivery_details: undefined,
+      estimated_fare_cup: 2500, stops_surcharge_cup: 500,
+      base_fare_cup: 1000, per_km_rate_cup: 200, per_minute_rate_cup: 10,
+      waypoints: [{ sort_order: 0, latitude: 23.137, longitude: -82.37, address: 'Parada' }] };
+    await expect(service.createRide(booking, { recoverResponse: true })).rejects.toThrow();
+    server.rate = 800;
+    server.loseAnswerOf.clear();
+    const recovered = await service.createRide(booking, { recoverResponse: true });
+    expect(server.rides.size).toBe(1);
+    expect(server.stops.get(recovered.id)).toHaveLength(1);
+    expect(recovered).toMatchObject({ exchange_rate_usd_cup: rate, estimated_fare_cup: 2500 });
+    expect(server.snapshots).toHaveLength(1);
+    expect(server.snapshots[0]).toMatchObject({ exchange_rate_usd_cup: rate });
+    expect(exchangeRateService.getUsdCupRate).not.toHaveBeenCalled();
+  });
+});

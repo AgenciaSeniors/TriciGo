@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { triggerHaptic, playSound } from '@tricigo/utils';
 import { scheduleLocalNotification } from '@/services/push.service';
 import i18next from 'i18next';
+import { rideCopyKey } from '@/lib/deliveryCopy';
 
 interface UseProximityAlertParams {
   /** Current ride ID — resets dedup refs when it changes */
@@ -12,6 +13,8 @@ interface UseProximityAlertParams {
   etaMinutes: number | null;
   /** Driver name for notification body */
   driverName: string | null;
+  /** A delivery: the dropoff notice talks about the package, not the rider (QA R9-05). */
+  isDelivery?: boolean;
 }
 
 interface ProximityAlertState {
@@ -21,13 +24,45 @@ interface ProximityAlertState {
   dismissDropoffBanner: () => void;
 }
 
-/** Shared pickup copy selection for the notification and the in-app banner. */
+/**
+ * Pickup copy for the notification. No minutes (TG-107): it fires at 2 minutes or less, and a
+ * fixed "a ~2 minutos" stayed in the tray while the screen counted down to "~1 min".
+ */
 export function getDriverApproachingMessage(driverName: string | null | undefined) {
   const name = driverName?.trim();
   return name
     ? { key: 'ride.driver_approaching_body' as const, options: { name } }
     : { key: 'ride.driver_approaching_body_no_name' as const, options: {} };
 }
+
+/**
+ * Pickup copy for the in-app banner. It has no minutes of its own: the banner's
+ * badge shows the live figure, and a fixed "~2 minutos" next to it was a second,
+ * different figure (TG-71).
+ */
+export function getDriverApproachingBannerMessage(driverName: string | null | undefined) {
+  const name = driverName?.trim();
+  return name
+    ? { key: 'ride.driver_approaching_banner_body' as const, options: { name } }
+    : { key: 'ride.driver_approaching_banner_body_no_name' as const, options: {} };
+}
+
+/**
+ * Dropoff proximity copy, shared by the notification and the in-app banner. On a delivery
+ * the sender is usually not in the car, so it talks about the package (QA R9-05).
+ */
+export function getDestinationApproachingMessage(isDelivery: boolean) {
+  return {
+    title: rideCopyKey('ride.approaching_destination_title', isDelivery),
+    body: rideCopyKey('ride.approaching_destination_body', isDelivery),
+    /** The banner's body has no minutes: its badge shows the live figure (TG-71). */
+    bannerBody: rideCopyKey('ride.approaching_destination_banner_body', isDelivery),
+  };
+}
+
+/** The statuses each banner belongs to. Once the ride moves on, the banner goes (TG-71). */
+const PICKUP_BANNER_STATUSES = new Set(['accepted', 'driver_en_route']);
+const DROPOFF_BANNER_STATUSES = new Set(['in_progress']);
 
 const PROXIMITY_ETA_THRESHOLD = 2; // minutes
 const BANNER_AUTO_DISMISS_MS = 15_000;
@@ -46,6 +81,7 @@ export function useProximityAlert({
   rideStatus,
   etaMinutes,
   driverName,
+  isDelivery = false,
 }: UseProximityAlertParams): ProximityAlertState {
   const [showPickupBanner, setShowPickupBanner] = useState(false);
   const [showDropoffBanner, setShowDropoffBanner] = useState(false);
@@ -72,6 +108,27 @@ export function useProximityAlert({
       if (dropoffTimerRef.current) clearTimeout(dropoffTimerRef.current);
     };
   }, []);
+
+  // A banner belongs to its leg. Moved on by SQL or by a fast driver, the ride
+  // used to keep "Conductor cerca" up next to "Tu conductor llegó" (TG-71).
+  const inPickupLeg = rideStatus != null && PICKUP_BANNER_STATUSES.has(rideStatus);
+  const inDropoffLeg = rideStatus != null && DROPOFF_BANNER_STATUSES.has(rideStatus);
+  useEffect(() => {
+    if (inPickupLeg) return;
+    setShowPickupBanner(false);
+    if (pickupTimerRef.current) {
+      clearTimeout(pickupTimerRef.current);
+      pickupTimerRef.current = null;
+    }
+  }, [inPickupLeg]);
+  useEffect(() => {
+    if (inDropoffLeg) return;
+    setShowDropoffBanner(false);
+    if (dropoffTimerRef.current) {
+      clearTimeout(dropoffTimerRef.current);
+      dropoffTimerRef.current = null;
+    }
+  }, [inDropoffLeg]);
 
   // Watch ETA for proximity triggers
   useEffect(() => {
@@ -107,9 +164,10 @@ export function useProximityAlert({
     ) {
       dropoffNotifiedRef.current = true;
       triggerHaptic('medium');
+      const dropoffCopy = getDestinationApproachingMessage(isDelivery);
       scheduleLocalNotification(
-        i18next.t('ride.approaching_destination_title', { ns: 'rider' }),
-        i18next.t('ride.approaching_destination_body', { ns: 'rider' }),
+        i18next.t(dropoffCopy.title, { ns: 'rider' }),
+        i18next.t(dropoffCopy.body, { ns: 'rider' }),
       );
       setShowDropoffBanner(true);
 
@@ -118,7 +176,7 @@ export function useProximityAlert({
         setShowDropoffBanner(false);
       }, BANNER_AUTO_DISMISS_MS);
     }
-  }, [etaMinutes, rideStatus, rideId, driverName]);
+  }, [etaMinutes, rideStatus, rideId, driverName, isDelivery]);
 
   const dismissPickupBanner = useCallback(() => {
     setShowPickupBanner(false);
@@ -137,8 +195,9 @@ export function useProximityAlert({
   }, []);
 
   return {
-    showPickupBanner,
-    showDropoffBanner,
+    // Gated here too, so the render where the status changes already hides it.
+    showPickupBanner: showPickupBanner && inPickupLeg,
+    showDropoffBanner: showDropoffBanner && inDropoffLeg,
     dismissPickupBanner,
     dismissDropoffBanner,
   };

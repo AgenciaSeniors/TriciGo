@@ -2,7 +2,8 @@ import React from 'react';
 import { View, Image, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { MenuRow } from '@tricigo/ui/MenuRow';
 import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
@@ -20,6 +21,7 @@ const APP_VERSION = Constants.expoConfig?.version ?? '—';
 type RoutePath = Parameters<typeof router.push>[0];
 
 export default function AboutScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -32,13 +34,13 @@ export default function AboutScreen() {
   ];
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4">
         <ProfileScreenHeader
           title={t('profile.about_title')}
           onBack={() => router.back()}
-          backAccessibilityLabel={t('common.back', { defaultValue: 'Back' })}
+          backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
         />
 
         {/* App info */}
@@ -49,9 +51,9 @@ export default function AboutScreen() {
               style={{ width: 80, height: 80, borderRadius: 16 }}
             />
           </View>
-          <Text variant="h4" color="primary">TriciGo Driver</Text>
+          <Text variant="h4" color="primary">{t('profile.driver_app_name', { defaultValue: 'TriciGo Conductor' })}</Text>
           <Text variant="bodySmall" color="secondary">
-            {t('profile.version', { version: APP_VERSION, defaultValue: `v${APP_VERSION}` })}
+            {t('profile.version', { version: APP_VERSION })}
           </Text>
         </View>
 
@@ -60,7 +62,7 @@ export default function AboutScreen() {
           style={{ backgroundColor: midnightEmber.screen.bg.surface, borderWidth: 1, borderColor: midnightEmber.screen.line.default }}
         >
           <Text variant="bodySmall" color="secondary" className="text-center">
-            {t('profile.about_description', { defaultValue: 'TriciGo es la plataforma de movilidad urbana para conductores en la Tríplice Fronteira.' })}
+            {t('profile.about_description', { defaultValue: 'TriciGo es la plataforma de transporte en triciclo para Cuba. Conectamos pasajeros con conductores de forma rápida y segura.' })}
           </Text>
         </View>
 

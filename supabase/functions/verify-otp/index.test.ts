@@ -26,6 +26,8 @@ const db = vi.hoisted(() => ({
   rpcs: [] as string[],
   // Id the account lookup answers; null keeps the lookup failing (503).
   lookupId: null as string | null,
+  // No account has the number; createUser answers this id for the new one.
+  newId: null as string | null,
   // What public.users answers for password_set_at, or a rejected read.
   mark: { data: null as unknown, error: null as unknown },
   markThrows: false,
@@ -61,10 +63,11 @@ const auth = vi.hoisted(() => {
         error: null,
       }),
     ),
-    signInWithPassword: vi.fn(async () => ({ data: { session: session(db.lookupId) }, error: null })),
+    createUser: vi.fn(async (_attrs: Record<string, unknown>) => ({ data: { user: { id: db.newId } }, error: null })),
+    signInWithPassword: vi.fn(async () => ({ data: { session: session(db.lookupId ?? db.newId) }, error: null })),
     updateUserById: vi.fn(async () => ({ data: {}, error: null })),
     generateLink: vi.fn(async () => ({ data: { properties: { hashed_token: 'h' } }, error: null })),
-    verifyOtp: vi.fn(async () => ({ data: { session: session(db.lookupId) }, error: null })),
+    verifyOtp: vi.fn(async () => ({ data: { session: session(db.lookupId ?? db.newId) }, error: null })),
   };
 });
 
@@ -73,7 +76,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
     rpc: async (fn: string) => {
       db.rpcs.push(fn);
       if (fn === 'verify_cuba_otp') return db.verify;
-      if (fn === 'lookup_auth_user_by_contact' && db.lookupId) return { data: db.lookupId, error: null };
+      if (fn === 'lookup_auth_user_by_contact' && (db.lookupId || db.newId)) return { data: db.lookupId, error: null };
       return { data: null, error: { message: 'lookup down' } };
     },
     from: (table: string) => {
@@ -101,6 +104,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => ({
       signInWithPassword: auth.signInWithPassword,
       verifyOtp: auth.verifyOtp,
       admin: {
+        createUser: auth.createUser,
         getUserById: auth.getUserById,
         updateUserById: auth.updateUserById,
         generateLink: auth.generateLink,
@@ -134,10 +138,12 @@ beforeAll(async () => {
 beforeEach(() => {
   limiter.rateLimit.mockReset();
   limiter.refundRateLimit.mockClear();
+  failSource = 'db';
   db.verify = { data: { ok: false, error: 'invalid_code', attempts_remaining: 3 }, error: null };
   db.recentlyVerified = false;
   db.rpcs = [];
   db.lookupId = null;
+  db.newId = null;
   db.mark = { data: { password_set_at: null }, error: null };
   db.markThrows = false;
   db.usersSelect = [];
@@ -147,12 +153,17 @@ beforeEach(() => {
   for (const fn of Object.values(auth)) fn.mockReset();
 });
 
+// Where the fake limiter says it counted the day token (the real one answers 'memory'
+// when check_rate_limit fails); every other bucket is counted in the database.
+let failSource: 'db' | 'memory' = 'db';
 function buckets(...full: string[]) {
   limiter.rateLimit.mockImplementation(async (key: string) => {
     const allowed = !full.some((prefix) => key.startsWith(prefix));
-    return { allowed, remaining: allowed ? 1 : 0, retryAfterMs: allowed ? 0 : 3_600_000 };
+    const source = key.startsWith('otp-fail-day:') ? failSource : 'db';
+    return { allowed, remaining: allowed ? 1 : 0, retryAfterMs: allowed ? 0 : 3_600_000, source };
   });
 }
+const failRefunds = () => limiter.refundRateLimit.mock.calls.filter((c: unknown[]) => c[0] === FAIL_KEY);
 
 const verify = (phone = PHONE, code = '123456') =>
   handler(
@@ -162,6 +173,21 @@ const verify = (phone = PHONE, code = '123456') =>
       body: JSON.stringify({ phone, code }),
     }),
   );
+
+// The account deletion page says it (account_delete.what_deletes_1): the number is
+// free after a deletion, and signing up with it again starts a new account.
+describe('verify-otp with a number that has no account', () => {
+  it('creates a new account for it and signs in to that one', async () => {
+    buckets();
+    db.verify = { data: { ok: true }, error: null };
+    db.newId = '99999999-8888-4777-8666-555555555555';
+    const res = await verify();
+    expect(res.status).toBe(200);
+    expect(auth.createUser).toHaveBeenCalledTimes(1);
+    expect(auth.createUser.mock.calls[0]![0]).toMatchObject({ phone: PHONE, phone_confirm: true });
+    expect(await res.json()).toMatchObject({ session: { user: { id: db.newId } } });
+  });
+});
 
 describe('verify-otp daily budget of failed codes per number', () => {
   it('takes a token from the shared budget of 20 before checking the code', async () => {
@@ -174,7 +200,7 @@ describe('verify-otp daily budget of failed codes per number', () => {
     buckets();
     const res = await verify();
     expect(res.status).toBe(400);
-    expect(limiter.refundRateLimit).not.toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(failRefunds()).toEqual([]);
   });
 
   it('keeps it for an expired code too: a guess against a code verified in the last 3 minutes', async () => {
@@ -182,14 +208,14 @@ describe('verify-otp daily budget of failed codes per number', () => {
     db.verify = { data: { ok: false, error: 'no_active_code' }, error: null };
     const res = await verify();
     expect(res.status).toBe(400);
-    expect(limiter.refundRateLimit).not.toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(failRefunds()).toEqual([]);
   });
 
   it('gives the token back when the code is right', async () => {
     buckets();
     db.verify = { data: { ok: true }, error: null };
     await verify();
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY, 'db');
   });
 
   it('gives it back on the 3-minute re-mint of a code that was already right', async () => {
@@ -197,7 +223,7 @@ describe('verify-otp daily budget of failed codes per number', () => {
     db.verify = { data: { ok: false, error: 'no_active_code' }, error: null };
     db.recentlyVerified = true;
     await verify();
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY, 'db');
   });
 
   it('gives it back when the check itself fails (nothing was guessed)', async () => {
@@ -205,7 +231,7 @@ describe('verify-otp daily budget of failed codes per number', () => {
     db.verify = { data: null, error: { message: 'db down' } };
     const res = await verify();
     expect(res.status).toBe(503);
-    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY);
+    expect(limiter.refundRateLimit).toHaveBeenCalledWith(FAIL_KEY, DAY, 'db');
   });
 
   it('does not check any code once the number spent its budget', async () => {
@@ -290,5 +316,26 @@ describe('verify-otp keeps a password the person chose', () => {
     expect(res.status).toBe(200);
     expect(auth.getUserById).toHaveBeenCalledTimes(2);
     expect(auth.generateLink).toHaveBeenCalledWith({ type: 'magiclink', email: 'carl@gmail.com' });
+  });
+});
+
+describe('verify-otp gives the day token back where the limiter counted it', () => {
+  // When check_rate_limit fails, the limiter counts the token in the isolate's memory.
+  // Given back through refund_rate_limit, it freed nothing and stayed counted as a
+  // failed check (cross-review sms-send-brake-v2, same class as R1).
+  it('gives it back to memory after a right code, when that is where it was counted', async () => {
+    buckets();
+    failSource = 'memory';
+    db.verify = { data: { ok: true }, error: null };
+    await verify();
+    expect(failRefunds()).toEqual([[FAIL_KEY, DAY, 'memory']]);
+  });
+
+  it('and when the check itself fails', async () => {
+    buckets();
+    failSource = 'memory';
+    db.verify = { data: null, error: { message: 'db down' } };
+    expect((await verify()).status).toBe(503);
+    expect(failRefunds()).toEqual([[FAIL_KEY, DAY, 'memory']]);
   });
 });

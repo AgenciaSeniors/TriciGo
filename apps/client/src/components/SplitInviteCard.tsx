@@ -7,8 +7,10 @@ import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from '@tricigo/i18n';
 import { rideService } from '@tricigo/api';
-import { formatTRC, splitAmountTrc } from '@tricigo/utils';
+import { formatCUP, inviteeShareTrc } from '@tricigo/utils';
+import { useAcceptedSplitInvites } from '@tricigo/api/hooks/useAcceptedSplitInvites';
 import { useAuthStore } from '@/stores/auth.store';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { colors } from '@tricigo/theme';
 import type { SplitInvite } from '@tricigo/types';
@@ -20,7 +22,9 @@ interface SplitInviteCardProps {
 
 function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
   const { t } = useTranslation('rider');
+  const { shownAddress } = useShownAddress();
   const userId = useAuthStore((s) => s.user?.id);
+  const { accepted, track } = useAcceptedSplitInvites(userId);
   const [invites, setInvites] = useState<SplitInvite[]>([]);
   const [loading, setLoading] = useState<Record<string, boolean>>({});
 
@@ -45,6 +49,7 @@ function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
     setLoading((prev) => ({ ...prev, [invite.id]: true }));
     try {
       await rideService.acceptSplitInvite(invite.id, userId);
+      track(invite);
       setInvites((prev) => prev.filter((i) => i.id !== invite.id));
       onAction?.();
     } catch (err) {
@@ -81,6 +86,7 @@ function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
       onAction?.();
     } catch (err) {
       if ((err as { code?: string } | null)?.code === 'SPLIT_ALREADY_ACCEPTED') {
+        track(invite);
         // Accepted from another device: it is no longer a pending invite.
         setInvites((prev) => prev.filter((i) => i.id !== invite.id));
         onAction?.();
@@ -104,14 +110,33 @@ function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
     }
   };
 
-  if (invites.length === 0) return null;
+  if (invites.length === 0 && accepted.length === 0) return null;
 
   return (
     <View className="mb-4">
+      {accepted.map(({ invite, sharePct, debited }) => {
+        const estimated = inviteeShareTrc(invite.rides, sharePct);
+        return (
+          <Card key={invite.id} variant="filled" padding="md" className="mb-2">
+            <Text variant="body">{t('ride.split_invite_accepted_title')}</Text>
+            {invite.rides?.pickup_address && (
+              <Text variant="caption" color="secondary">{shownAddress(invite.rides.pickup_address)}</Text>
+            )}
+            {debited != null ? (
+              <Text variant="bodySmall">{t('ride.split_wallet_charge')}: {formatCUP(debited)}</Text>
+            ) : estimated != null ? (
+              <Text variant="bodySmall">{t('ride.split_estimated_share')}: {formatCUP(estimated)}</Text>
+            ) : (
+              <Text variant="bodySmall">{sharePct}% {t('ride.split_invite_amount_at_end')}</Text>
+            )}
+          </Card>
+        );
+      })}
       {invites.map((invite) => {
         const isProcessing = loading[invite.id] ?? false;
-        const fareTrc = invite.rides?.estimated_fare_trc;
-        const estimatedShare = fareTrc ? splitAmountTrc(fareTrc, invite.share_pct) : null;
+        // Only from a net estimate (00537 splits the fare after the discount);
+        // get_my_split_invites (00616) sends the gross one, so today: null.
+        const estimatedShare = inviteeShareTrc(invite.rides, invite.share_pct);
 
         return (
           <Card key={invite.id} variant="filled" padding="md" className="mb-2 border border-primary-200 dark:border-primary-800 bg-primary-50 dark:bg-primary-900/20">
@@ -134,20 +159,27 @@ function SplitInviteCardInner({ onAction }: SplitInviteCardProps) {
             {/* Ride info */}
             {invite.rides?.pickup_address && (
               <Text variant="caption" color="secondary" className="mb-1" numberOfLines={1}>
-                📍 {invite.rides.pickup_address}
+                📍 {shownAddress(invite.rides.pickup_address)}
               </Text>
             )}
 
-            <View className="flex-row items-center justify-between mb-3">
+            {/* The share only while no net amount is known (TG-84); with one, the CUP amount says it (TG-111). */}
+            {estimatedShare == null && (
+              <Text variant="bodySmall" color="secondary" className="mb-1">{invite.share_pct}%</Text>
+            )}
+            {estimatedShare != null && <View className="flex-row items-center justify-between mb-3">
               <Text variant="bodySmall" color="secondary">
-                {t('ride.split_your_share', { defaultValue: 'Tu parte' })}: {invite.share_pct}%
+                {t('ride.split_estimated_share')}
               </Text>
-              {estimatedShare != null && (
-                <Text variant="body" color="accent" className="font-bold">
-                  ~{formatTRC(estimatedShare)}
-                </Text>
-              )}
-            </View>
+              <Text variant="body" color="accent" className="font-bold">
+                {formatCUP(estimatedShare)}
+              </Text>
+            </View>}
+            {estimatedShare == null && (
+              <Text variant="caption" color="secondary" className="mb-3">
+                {t('ride.split_invite_amount_at_end')}
+              </Text>
+            )}
 
             <View className="flex-row gap-2">
               <View className="flex-1">

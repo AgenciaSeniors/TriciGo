@@ -25,7 +25,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Pressable, Alert, ActivityIndicator, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { EmptyState } from '@tricigo/ui/EmptyState';
@@ -33,19 +34,16 @@ import { ProfileScreenHeader } from '@tricigo/ui/ProfileScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark, colors } from '@tricigo/theme';
 import { deviceService, authService } from '@tricigo/api';
+import { devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth.store';
+import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
 
-const PLATFORM_LABELS: Record<string, string> = {
-  ios: 'iOS',
-  android: 'Android',
-  web: 'Web',
-};
-
 export default function DriverDevicesScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -94,14 +92,14 @@ export default function DriverDevicesScreen() {
   };
 
   const deviceTitle = (device: KnownDevice): string => {
-    const platformLabel = device.platform ? PLATFORM_LABELS[device.platform] ?? device.platform : null;
+    const platformLabel = devicePlatformLabel(device.platform);
     const title = [device.model, platformLabel].filter(Boolean).join(' · ');
     return title || t('devices.unknown', { defaultValue: 'Dispositivo desconocido' });
   };
 
   const handleRemove = (device: KnownDevice) => {
     Alert.alert(
-      t('devices.revoke_confirm_title', { defaultValue: 'Quitar dispositivo' }),
+      t('devices.revoke_confirm_title', { defaultValue: '¿Quitar dispositivo?' }),
       t('devices.revoke_confirm_msg', {
         // `device` is required: the shared string names the device. Without
         // it i18next renders the literal "{{device}}" in the dialog.
@@ -109,7 +107,7 @@ export default function DriverDevicesScreen() {
         defaultValue: 'Se quitará "{{device}}" de tus dispositivos conocidos. El próximo inicio de sesión desde ese dispositivo se tratará como nuevo.',
       }),
       [
-        { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
           text: t('devices.revoke', { defaultValue: 'Quitar' }),
           style: 'destructive',
@@ -118,7 +116,7 @@ export default function DriverDevicesScreen() {
               await deviceService.revokeDevice(device.id);
               await load();
             } catch {
-              Alert.alert('Error', t('devices.revoke_error', { defaultValue: 'No se pudo quitar el dispositivo.' }));
+              Alert.alert(t('errors.generic_title', { defaultValue: 'Error' }), t('devices.revoke_error', { defaultValue: 'No se pudo quitar el dispositivo.' }));
             }
           },
         },
@@ -132,18 +130,15 @@ export default function DriverDevicesScreen() {
       // Global scope: this is the one action where the user explicitly
       // asked to end sessions everywhere. The plain `signOut()` is
       // local-only by design.
+      await removePushTokenBeforeLogout(useAuthStore.getState().user?.id);
       await authService.signOutAllDevices();
       reset();
       resetDriver();
       resetNotifications();
       router.replace('/(auth)/login');
     } catch {
-      // Mirror profile.tsx doLogout: clear local state even if the remote
-      // sign-out request fails, so the session never lingers on device.
-      reset();
-      resetDriver();
-      resetNotifications();
-      router.replace('/(auth)/login');
+      // Supabase kept the session: keep its UI and recover notifications too.
+      restorePushRegistrationAfterLogoutFailure(useAuthStore.getState().user?.id);
     } finally {
       setSigningOut(false);
     }
@@ -151,12 +146,12 @@ export default function DriverDevicesScreen() {
 
   const handleSignOutAll = () => {
     Alert.alert(
-      t('devices.sign_out_all_confirm_title', { defaultValue: 'Cerrar sesión en todos los dispositivos' }),
+      t('devices.sign_out_all_confirm_title', { defaultValue: '¿Cerrar sesión en todos los dispositivos?' }),
       t('devices.sign_out_all_confirm_msg', {
-        defaultValue: 'Se cerrará tu sesión en este y todos los demás dispositivos. Tendrás que iniciar sesión de nuevo.',
+        defaultValue: 'Se cerrará tu sesión en todos los dispositivos, incluido este. Tendrás que iniciar sesión de nuevo.',
       }),
       [
-        { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+        { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
         {
           text: t('devices.sign_out_all', { defaultValue: 'Cerrar sesión en todos' }),
           style: 'destructive',
@@ -167,13 +162,13 @@ export default function DriverDevicesScreen() {
   };
 
   return (
-    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded>
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+    <Screen scroll bg={isDark ? 'dark' : 'white'} statusBarStyle={isDark ? 'light-content' : 'dark-content'} padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
         <View className="pt-4 pb-12">
           <ProfileScreenHeader
             title={t('devices.title', { defaultValue: 'Tus dispositivos' })}
             onBack={() => router.back()}
-            backAccessibilityLabel={t('common.back', { defaultValue: 'Volver' })}
+            backAccessibilityLabel={t('back', { defaultValue: 'Volver' })}
           />
 
           <Text variant="bodySmall" color="secondary" className="mb-4">
@@ -237,7 +232,7 @@ export default function DriverDevicesScreen() {
                               style={{ backgroundColor: `${midnightEmber.accent[500]}20` }}
                             >
                               <Text variant="caption" color="accent">
-                                {t('devices.this_device', { defaultValue: 'Este dispositivo' })}
+                                {t('devices.this_device_active', { defaultValue: 'Este dispositivo · Activo ahora' })}
                               </Text>
                             </View>
                           )}
@@ -248,7 +243,7 @@ export default function DriverDevicesScreen() {
                           </Text>
                         )}
                         <Text variant="caption" style={{ color: midnightEmber.screen.text.tertiary }}>
-                          {t('devices.last_seen', {
+                          {!isCurrent && t('devices.last_seen', {
                             // The shared string embeds the date; concatenating
                             // it separately printed "{{when}}" next to it.
                             when: formatLastSeen(device.last_seen_at),
@@ -257,7 +252,7 @@ export default function DriverDevicesScreen() {
                         </Text>
                       </View>
 
-                      {!isCurrent && (
+                      {currentDeviceId !== null && !isCurrent && (
                         <Pressable
                           onPress={() => handleRemove(device)}
                           hitSlop={8}
@@ -266,20 +261,14 @@ export default function DriverDevicesScreen() {
                             alignItems: 'center',
                             paddingVertical: 8,
                             paddingHorizontal: 12,
-                            borderRadius: midnightEmber.radius.input,
-                            backgroundColor: `${midnightEmber.state.danger}1F`,
-                            borderWidth: 1,
-                            borderColor: `${midnightEmber.state.danger}4D`,
                             opacity: pressed ? 0.7 : 1,
                           })}
-                          android_ripple={{ color: `${midnightEmber.state.danger}26` }}
                           accessibilityRole="button"
                           accessibilityLabel={t('devices.revoke', { defaultValue: 'Quitar' })}
                         >
-                          <Ionicons name="trash-outline" size={16} color={midnightEmber.state.danger} />
                           <Text
                             variant="caption"
-                            style={{ color: midnightEmber.state.danger, marginLeft: 6, fontWeight: '600' }}
+                            style={{ color: colors.neutral[600], fontWeight: '600' }}
                           >
                             {t('devices.revoke', { defaultValue: 'Quitar' })}
                           </Text>

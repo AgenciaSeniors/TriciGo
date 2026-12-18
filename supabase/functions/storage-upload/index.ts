@@ -31,7 +31,10 @@
 //   upsert is ignored under fleet-docs/: those files are never replaced
 //   (see _shared/fleet-docs.ts), so reusing a name fails the upload and
 //   leaves that file as it was.
-// Returns: { ok: true } | { error } with 4xx/5xx.
+//   Under driver-docs/, a path a driver_documents row points at is refused
+//   with 409 document_locked, except for a platform admin (TG-25, see
+//   _shared/driver-docs.ts). A path with no row keeps upsert, for the retry.
+// Returns: { ok: true } | { error, reason? } with 4xx/5xx.
 // ============================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2';
@@ -42,7 +45,15 @@ import {
   storageUpsert,
   type FleetDocLookups,
 } from '../_shared/fleet-docs.ts';
+import {
+  checkDriverDocReplace,
+  DOCUMENT_LOCKED_REASON,
+  driverDocTakenVerdict,
+  isDriverDocKey,
+  isStorageDuplicate,
+} from '../_shared/driver-docs.ts';
 import { isAdminRole, isOpsRole } from '../_shared/panel-roles.ts';
+import { safeStoragePath } from '../_shared/storage-path.ts';
 
 const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '').split(',').filter(Boolean);
 const MAX_BYTES = 15 * 1024 * 1024; // 15 MB — generous cap for ID/vehicle/avatar photos.
@@ -94,16 +105,6 @@ function jsonResponse(req: Request, body: unknown, status: number): Response {
   });
 }
 
-// Split a storage key into NON-EMPTY segments, rejecting traversal / absolute
-// paths. Returns null if the path is unsafe or empty.
-function safeSegments(path: string): string[] | null {
-  if (!path || path.startsWith('/') || path.includes('..') || path.includes('\\')) return null;
-  if (path.includes('%') || path.includes('\0')) return null; // no percent-encoding / null bytes
-  const segs = path.split('/');
-  if (segs.some((s) => s.trim() === '')) return null; // no empty / whitespace-only segments
-  if (segs.length < 1) return null;
-  return segs;
-}
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -164,7 +165,9 @@ Deno.serve(async (req: Request) => {
     if (!bucket) {
       return jsonResponse(req, { error: 'missing_bucket' }, 400);
     }
-    const segs = safeSegments(path);
+    // Only a key the request URL cannot rewrite: everything below authorizes and looks up this
+    // exact string (_shared/storage-path.ts).
+    const segs = safeStoragePath(path);
     if (!segs) {
       return jsonResponse(req, { error: 'invalid_path' }, 400);
     }
@@ -313,12 +316,39 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(req, { error: 'unsupported_media_type' }, 415);
     }
 
+    // A reviewed driver document stays the file the admin saw (TG-25). After the
+    // authorization above, so only someone allowed in the folder learns a row exists.
+    const documentAt = async (storagePath: string) => {
+      const { data, error } = await admin
+        .from('driver_documents')
+        .select('id')
+        .eq('storage_path', storagePath)
+        .limit(1);
+      if (error) throw new UploadError(503, 'db_error', error.message);
+      return (data?.length ?? 0) > 0;
+    };
+    const documentLocked = () => {
+      // The driver profile id only: enough to tell an old app from a crafted request in the logs.
+      console.warn('[storage-upload] document_locked', segs[1]);
+      return jsonResponse(req, { error: 'document_locked', reason: DOCUMENT_LOCKED_REASON }, 409);
+    };
+    const replace = await checkDriverDocReplace(bucket, segs, path, { documentAt, isAdmin });
+    if (replace === 'document_locked') return documentLocked();
+
     // ─── 4. Upload via service-role (bypasses Storage RLS) ───
+    // Driver documents are create-only (TG-25): Storage refuses a taken key at the moment it
+    // writes, so an upload that passed the lookup above while another was still running cannot
+    // land on top of a file registered meanwhile. See driver-docs.ts.
+    const createOnly = isDriverDocKey(bucket, segs);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const { error: uploadErr } = await admin.storage.from(bucket).upload(path, bytes, {
       contentType,
-      upsert: storageUpsert(bucket, segs, requestedUpsert),
+      upsert: createOnly ? false : storageUpsert(bucket, segs, requestedUpsert),
     });
+    if (uploadErr && createOnly && isStorageDuplicate(uploadErr)) {
+      if ((await driverDocTakenVerdict(path, { documentAt })) === 'document_locked') return documentLocked();
+      return jsonResponse(req, { ok: true, existing: true }, 200);
+    }
     if (uploadErr) {
       const status = (uploadErr as { statusCode?: number | string }).statusCode;
       throw new UploadError(Number(status) || 502, 'upload_failed', uploadErr.message);

@@ -5,24 +5,38 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { JsonLd } from '@/components/JsonLd';
+import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { AIRPORT, AIRPORT_ROUTES } from '@/lib/airport-routes';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 const SITE = 'https://tricigo.com';
 
+// Hourly, like the list of published posts it reads (lib/blog-server.ts).
+export const revalidate = 3600;
+
 export const metadata: Metadata = {
-  title: 'Taxi del aeropuerto de La Habana (José Martí): precios y cómo llegar al centro',
+  title: 'Taxi del aeropuerto de La Habana: precios y rutas al centro',
   description:
-    'Cómo llegar del Aeropuerto José Martí a El Vedado, La Habana Vieja, Miramar o las Playas del Este sin que te claven. Reserva con TriciGo y mira el precio en CUP antes de subir.',
+    'Cómo llegar del Aeropuerto José Martí a El Vedado, La Habana Vieja, Miramar o las Playas del Este sin que te claven. Pide con TriciGo y mira el precio en CUP antes de subir.',
   alternates: { canonical: `${SITE}${AIRPORT.hubPath}` },
-  openGraph: {
-    title: 'Taxi del aeropuerto de La Habana — precios y rutas al centro',
+  ...pageShareMetadata({
+    title: 'Taxi del aeropuerto de La Habana: precios y rutas al centro',
     description:
       'Del Aeropuerto José Martí al Vedado, Habana Vieja, Miramar o Playas del Este. Precio en CUP antes de subir, sin sobrecobro.',
     url: `${SITE}${AIRPORT.hubPath}`,
-  },
+  }),
 };
 
-export default function AirportHubPage() {
+const GUIDES = [
+  { slug: 'transporte-cuba-turistas', label: 'transporte en Cuba para turistas' },
+  { slug: 'tarifas-transporte-cuba-2026', label: 'las tarifas de transporte 2026' },
+  { slug: 'no-te-estafen-precio-taxi-cuba', label: 'cómo evitar que te estafen' },
+];
+
+export default async function AirportHubPage() {
+  // The guides are linked only while they are published (TG-16).
+  const published = await getPublishedSlugsServer();
+  const guides = GUIDES.filter((g) => published.includes(g.slug));
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -34,18 +48,18 @@ export default function AirportHubPage() {
   };
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 820, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={breadcrumbJsonLd} />
 
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
         <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
+        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
         <Link href="/transporte" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Transporte en Cuba</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
+        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
         <span style={{ color: 'var(--text-secondary)' }}>Aeropuerto de La Habana</span>
       </nav>
 
-      <h1 style={{ fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2.25rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         Taxi del aeropuerto de La Habana
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '2rem' }}>
@@ -57,7 +71,7 @@ export default function AirportHubPage() {
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
         Rutas desde el aeropuerto
       </h2>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.75rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 13.75rem), 1fr))', gap: '0.75rem' }}>
         {AIRPORT_ROUTES.map((r) => (
           <Link
             key={r.slug}
@@ -87,9 +101,9 @@ export default function AirportHubPage() {
           href="/book"
           style={{
             display: 'inline-block',
-            padding: '0.85rem 1.75rem',
+            padding: '0.85rem min(5vw, 1.75rem)',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',
             fontWeight: 700,
@@ -100,11 +114,18 @@ export default function AirportHubPage() {
         </Link>
       </div>
 
-      <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
-        ¿Quieres más contexto antes de viajar? Lee <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)' }}>transporte en Cuba para turistas</Link>,
-        las <Link href="/blog/tarifas-transporte-cuba-2026" style={{ color: 'var(--primary)' }}>tarifas de transporte 2026</Link> o
-        cómo <Link href="/blog/no-te-estafen-precio-taxi-cuba" style={{ color: 'var(--primary)' }}>evitar que te estafen</Link>.
-      </p>
+      {guides.length > 0 && (
+        <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
+          ¿Quieres más contexto antes de viajar? Lee{' '}
+          {guides.map((g, i) => (
+            <span key={g.slug}>
+              {i === 0 ? '' : i === guides.length - 1 ? ' o ' : ', '}
+              <Link href={`/blog/${g.slug}`} style={{ color: 'var(--primary-text)' }}>{g.label}</Link>
+            </span>
+          ))}
+          .
+        </p>
+      )}
     </main>
   );
 }

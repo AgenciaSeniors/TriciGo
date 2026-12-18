@@ -33,10 +33,14 @@ export function claimFilter(now: Date): string {
 }
 
 /**
- * What to answer NETOPIA when the claim matched no row. A row another run is
- * still processing must be retried; anything else (completed, refunded, gone)
- * is settled and gets the ACK.
+ * What to answer the provider when the claim matched no row. A row another run
+ * is still processing must be retried. So must a row the read finds claimable:
+ * the claim missed it only because another run held it and gave it back
+ * between the claim and the read (its credit failed), and an ACK would close
+ * the delivery with the wallet not credited. Anything else (completed,
+ * refunded, gone) is settled and gets the ACK.
  */
 export function unclaimedReply(status: string | null | undefined): 'ack' | 'retry' {
-  return status === 'processing' ? 'retry' : 'ack';
+  if (status === 'processing') return 'retry';
+  return (CLAIMABLE_STATUSES as readonly string[]).includes(String(status)) ? 'retry' : 'ack';
 }

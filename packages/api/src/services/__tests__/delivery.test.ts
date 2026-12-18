@@ -20,6 +20,7 @@ vi.mock('../../client', () => ({
 
 // Import after mocks are set up.
 import { deliveryService } from '../delivery.service';
+import { AppError } from '../../errors';
 
 const RIDE = UUID.RIDE_1;
 const LOCAL_URI = 'file:///tmp/photo.jpg';
@@ -62,6 +63,39 @@ describe('deliveryService.uploadDeliveryPhoto', () => {
     await expect(
       deliveryService.uploadDeliveryPhoto(RIDE, LOCAL_URI, 'delivery'),
     ).rejects.toThrow('not the ride driver');
+  });
+
+  // TG-9: the EF refuses with a code (409 wrong_ride_status when the ride left the step while
+  // the sheet was open). The code has to reach the sheet, not a bare FunctionsHttpError.
+  function httpError(status: number, body: unknown) {
+    const err = new Error('Edge Function returned a non-2xx status code') as Error & { context: Response };
+    err.context = new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    return err;
+  }
+
+  it.each([
+    [409, 'wrong_ride_status'],
+    [409, 'not_a_delivery'],
+    [403, 'forbidden_not_ride_driver'],
+    [404, 'ride_not_found'],
+    [404, 'delivery_details_not_found'],
+    [413, 'file_too_large'],
+    [415, 'invalid_file_type'],
+    [503, 'temporarily_unavailable'],
+  ])('a %i %s answer arrives as an AppError with that code', async (status, code) => {
+    mockFunctionsInvoke.mockResolvedValueOnce({ data: null, error: httpError(status, { error: code }) });
+    const err = await deliveryService.uploadDeliveryPhoto(RIDE, LOCAL_URI, 'delivery').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe(code);
+    expect((err as AppError).statusCode).toBe(status);
+  });
+
+  it('a network error without a body stays the same error', async () => {
+    const netErr = new Error('Failed to send a request to the Edge Function');
+    mockFunctionsInvoke.mockResolvedValueOnce({ data: null, error: netErr });
+    const err = await deliveryService.uploadDeliveryPhoto(RIDE, LOCAL_URI, 'delivery').catch((e: unknown) => e);
+    expect(err).toBe(netErr);
+    expect(err).not.toBeInstanceOf(AppError);
   });
 
   it('throws when the EF body carries an error', async () => {
@@ -222,5 +256,58 @@ describe('deliveryService.getCargoVehicleCaps', () => {
     mockRpc.mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'permission denied for function get_cargo_vehicle_caps' } });
     await expect(deliveryService.getCargoVehicleCaps()).rejects.toThrow('permission denied');
     expect(mockFrom).not.toHaveBeenCalled();
+  });
+});
+
+describe('deliveryService.getOfferPackage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('asks get_offer_package for the ride and turns the weight into a number', async () => {
+    mockRpc.mockResolvedValue({
+      data: [{
+        package_description: 'Caja de libros',
+        package_category: 'paquete_pequeno',
+        estimated_weight_kg: '3.50',
+        package_length_cm: 40,
+        package_width_cm: 30,
+        package_height_cm: 20,
+        client_accompanies: false,
+      }],
+      error: null,
+    });
+
+    const pkg = await deliveryService.getOfferPackage(RIDE);
+
+    expect(mockRpc).toHaveBeenCalledWith('get_offer_package', { p_ride_id: RIDE });
+    expect(pkg).toEqual({
+      package_description: 'Caja de libros',
+      package_category: 'paquete_pequeno',
+      estimated_weight_kg: 3.5,
+      package_length_cm: 40,
+      package_width_cm: 30,
+      package_height_cm: 20,
+      client_accompanies: false,
+    });
+  });
+
+  it('keeps a missing weight as null, not 0', async () => {
+    mockRpc.mockResolvedValue({
+      data: [{ package_description: 'Pastel', package_category: null, estimated_weight_kg: null,
+        package_length_cm: null, package_width_cm: null, package_height_cm: null, client_accompanies: null }],
+      error: null,
+    });
+    expect((await deliveryService.getOfferPackage(RIDE))?.estimated_weight_kg).toBeNull();
+  });
+
+  it('is null when there is no row (no offer, or not a delivery)', async () => {
+    mockRpc.mockResolvedValue({ data: [], error: null });
+    expect(await deliveryService.getOfferPackage(RIDE)).toBeNull();
+  });
+
+  it('is null, without throwing, while the function is missing', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+    expect(await deliveryService.getOfferPackage(RIDE)).toBeNull();
   });
 });

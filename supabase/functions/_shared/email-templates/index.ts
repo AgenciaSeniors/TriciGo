@@ -14,6 +14,7 @@
 //      invoked with `{ template: "<key>", data: {...} }`.
 // ============================================================
 
+import { rideDriverReceiptHtml, rideDriverReceiptSubject, type RideDriverReceiptData } from './ride_driver_receipt.ts';
 import { welcomeHtml, welcomeSubject, type WelcomeData } from './welcome.ts';
 import { winBackHtml, winBackSubject, type WinBackData } from './win_back.ts';
 import {
@@ -111,12 +112,18 @@ import {
   teamInvitationCodeSubject,
   type TeamInvitationCodeData,
 } from './team_invitation_code.ts';
+import {
+  driverWelcomeHtml,
+  driverWelcomeSubject,
+  type DriverWelcomeData,
+} from './driver_welcome.ts';
 
 export type TemplateKey =
   | 'welcome'
   | 'win_back'
   | 'wallet_receipt'
   | 'ride_receipt'
+  | 'ride_driver_receipt'
   | 'driver_under_review'
   | 'password_reset'
   | 'email_verification'
@@ -133,7 +140,8 @@ export type TemplateKey =
   | 'trusted_contact_ride_started'
   | 'trusted_contact_ride_completed'
   | 'team_invitation'
-  | 'team_invitation_code';
+  | 'team_invitation_code'
+  | 'driver_welcome';
 
 export interface RenderedTemplate {
   subject: string;
@@ -172,6 +180,10 @@ export function renderTemplate(
         subject: subjectOverride ?? walletReceiptSubject(d.receiptNo, d.audience),
         html: walletReceiptHtml(d),
       };
+    }
+    case 'ride_driver_receipt': {
+      const d = data as unknown as RideDriverReceiptData;
+      return { subject: subjectOverride ?? rideDriverReceiptSubject, html: rideDriverReceiptHtml(d) };
     }
     case 'ride_receipt': {
       const d = data as RideReceiptData;
@@ -246,7 +258,7 @@ export function renderTemplate(
     case 'driver_approved': {
       const d = data as DriverApprovedData;
       return {
-        subject: subjectOverride ?? driverApprovedSubject,
+        subject: subjectOverride ?? driverApprovedSubject(d),
         html: driverApprovedHtml(d),
       };
     }
@@ -299,6 +311,13 @@ export function renderTemplate(
         html: teamInvitationCodeHtml(d),
       };
     }
+    case 'driver_welcome': {
+      const d = data as DriverWelcomeData;
+      return {
+        subject: subjectOverride ?? driverWelcomeSubject,
+        html: driverWelcomeHtml(d),
+      };
+    }
     default: {
       // Exhaustiveness check — TS will flag this if a TemplateKey
       // case is missing above.
@@ -321,6 +340,7 @@ export function isTemplateKey(key: string): key is TemplateKey {
     key === 'win_back' ||
     key === 'wallet_receipt' ||
     key === 'ride_receipt' ||
+    key === 'ride_driver_receipt' ||
     key === 'driver_under_review' ||
     key === 'password_reset' ||
     key === 'email_verification' ||
@@ -337,7 +357,8 @@ export function isTemplateKey(key: string): key is TemplateKey {
     key === 'trusted_contact_ride_started' ||
     key === 'trusted_contact_ride_completed' ||
     key === 'team_invitation' ||
-    key === 'team_invitation_code'
+    key === 'team_invitation_code' ||
+    key === 'driver_welcome'
   );
 }
 
@@ -351,11 +372,13 @@ export { welcomeHtml, welcomeSubject };
 export { winBackHtml, winBackSubject };
 export { walletReceiptHtml, walletReceiptSubject };
 export { rideReceiptHtml, rideReceiptSubject };
+export { rideDriverReceiptHtml, rideDriverReceiptSubject };
 export { driverUnderReviewHtml, driverUnderReviewSubject };
 export type {
   WelcomeData,
   WinBackData,
   WalletReceiptData,
   RideReceiptData,
+  RideDriverReceiptData,
   DriverUnderReviewData,
 };

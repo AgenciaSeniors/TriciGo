@@ -21,9 +21,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-denied(){ local r; r=$(run "${3:-$DB}" "$2")
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+denied(){ local r CHECK_NAME="$1"; r=$(run "${3:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -Eq "permission denied|42501"; then ok "$1"; else ko "$1" "not refused: [$r]"; fi; }
 
 ADMIN=a0000000-0000-4000-8000-0000000000aa
@@ -54,14 +61,15 @@ as(){ local who
 ride_vehicle(){ printf "SELECT coalesce(string_agg(plate_number, ','), '-') FROM (SELECT make, model, color, plate_number, photo_url, year
   FROM public.vehicles WHERE driver_id = '%s' AND is_active = true LIMIT 1) v;" "$1"; }
 
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "SET ROLE tricigo_owner; $SEED" >/dev/null 2>&1; }
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 BODY="SELECT md5(prosrc) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'get_cargo_vehicle_caps'"
 
-fresh $DB || { echo "scaffold or seed failed"; exit 2; }
+fresh $DB || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries prod's v_select (as deparsed in prod, PG 17)" \
   "SELECT md5(pg_get_expr(polqual, polrelid)) FROM pg_policy WHERE polrelid = 'public.vehicles'::regclass AND polname = 'v_select'" \
   "37c6d1cabde3fd9d2a518b6aaffa8d0f"
@@ -70,17 +78,18 @@ if [ "$MIG" != none ]; then
   # A fresh environment (local stack, branch) has no rows: the migration must apply there too.
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" -c "CREATE DATABASE ${DB}e" >/dev/null 2>&1
   $BIN/psql $CONN -d ${DB}e -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1
-  r=$(apply_err ${DB}e "$MIG"); [ "$r" = applied ] && ok "M0 applies on an empty database" || ko "M0 applies on an empty database" "$r"
+  r=$(apply_err ${DB}e "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] && ok "M0 applies on an empty database" || ko "M0 applies on an empty database" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}e" >/dev/null 2>&1
   for i in 1 2; do
-    r=$(apply_err $DB "$MIG"); [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
+    r=$(apply_err $DB "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; [ "$r" = applied ] || { echo "migration failed (run $i): $r"; exit 2; }
   done
   ok "M1 migration applies twice (idempotent)"
   CRLF=$(mktemp); sed 's/$/\r/' "$MIG" > "$CRLF"
-  fresh ${DB}w || { echo "scaffold failed"; exit 2; }
-  r=$(apply_err ${DB}w "$CRLF"); rm -f "$CRLF"
+  fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}w "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$CRLF"
   if [ "$r" = applied ]; then
-    val "M2 a CRLF copy applies and leaves the body of git" "$BODY" "$(run $DB "$BODY")" ${DB}w
+CHECK_RESULT_6=$(run $DB "$BODY"); check_rc "$?" "${CHECK_NAME:-query}"
+        val "M2 a CRLF copy applies and leaves the body of git" "$BODY" "${CHECK_RESULT_6}" ${DB}w
   else ko "M2 a CRLF copy applies" "$r"; fi
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}w" >/dev/null 2>&1
 fi
@@ -117,13 +126,13 @@ val "C3 old builds' direct read of cargo vehicles now returns nothing (owner's d
 
 # --- Negative proofs of the migration's guard and check -------------------------------
 if [ "$MIG" != none ]; then
-  fresh ${DB}g || { echo "scaffold failed"; exit 2; }
+  fresh ${DB}g || { echo "scaffold failed" >&2; exit 2; }
   run ${DB}g "SET ROLE tricigo_owner; ALTER POLICY v_select ON public.vehicles USING (true);" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "v_select is not the policy this migration replaces" && ok "G1 refuses to replace an unknown v_select" || ko "G1 refuses an unknown v_select" "$r"
-  fresh ${DB}g || { echo "scaffold failed"; exit 2; }
+  fresh ${DB}g || { echo "scaffold failed" >&2; exit 2; }
   run ${DB}g "SET ROLE tricigo_owner; CREATE POLICY v_public ON public.vehicles FOR SELECT USING (true);" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "another SELECT policy on vehicles" && ok "G2 aborts when another SELECT policy would keep plates readable" || ko "G2 aborts on another SELECT policy" "$r"
   $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS ${DB}g" >/dev/null 2>&1
 fi

@@ -6,6 +6,11 @@ import {
   isValidPlateNumber,
   plateKey,
   vehicleChangeNeedsReview,
+  isPlaceholderPlate,
+  vehicleCanHaveNoPlate,
+  NO_PLATE_TEXT,
+  MAX_VEHICLES_PER_DRIVER,
+  isValidVehicleYear,
   isValidCubaLatitude,
   isValidCubaLongitude,
   isLocationInCuba,
@@ -415,5 +420,95 @@ describe('vehicleChangeNeedsReview', () => {
 
   it('is false when the plate is only rewritten', () => {
     expect(vehicleChangeNeedsReview(before, { type: 'triciclo', plate: 'p 123-456' })).toBe(false);
+  });
+});
+
+describe('isValidVehicleYear', () => {
+  const now = new Date('2026-11-27T12:00:00Z');
+
+  it('accepts a 1975 Lada (reported by a driver who could not register)', () => {
+    expect(isValidVehicleYear('1975', now)).toBe(true);
+  });
+
+  it('accepts a 1950s classic car', () => {
+    expect(isValidVehicleYear('1955', now)).toBe(true);
+  });
+
+  it('accepts 1900 and rejects 1899', () => {
+    expect(isValidVehicleYear('1900', now)).toBe(true);
+    expect(isValidVehicleYear('1899', now)).toBe(false);
+  });
+
+  it('accepts the current year and rejects the next one', () => {
+    expect(isValidVehicleYear('2026', now)).toBe(true);
+    expect(isValidVehicleYear('2027', now)).toBe(false);
+  });
+
+  it('ignores surrounding spaces', () => {
+    expect(isValidVehicleYear(' 1988 ', now)).toBe(true);
+  });
+
+  it('rejects empty, partial and non-numeric input', () => {
+    expect(isValidVehicleYear('', now)).toBe(false);
+    expect(isValidVehicleYear('975', now)).toBe(false);
+    expect(isValidVehicleYear('1975a', now)).toBe(false);
+    expect(isValidVehicleYear('abcd', now)).toBe(false);
+  });
+
+  it('uses the device clock by default', () => {
+    expect(isValidVehicleYear(String(new Date().getFullYear()))).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Filler plates and vehicles without a plate (00745)
+// ---------------------------------------------------------------------------
+describe('isPlaceholderPlate', () => {
+  it('treats the examples the forms used to show as fillers', () => {
+    for (const plate of ['X12345', 'P123456', 'P12345', 'P00000', 'X123456', 'A12345', 'P000000', 'x-123 45']) {
+      expect(isPlaceholderPlate(plate)).toBe(true);
+    }
+  });
+
+  it('treats one repeated digit as a filler', () => {
+    expect(isPlaceholderPlate('M111111')).toBe(true);
+    expect(isPlaceholderPlate('B 777 777')).toBe(true);
+    expect(isPlaceholderPlate('00000')).toBe(true);
+  });
+
+  it('treats an empty plate and the "Sin chapa" text as no plate', () => {
+    expect(isPlaceholderPlate('')).toBe(true);
+    expect(isPlaceholderPlate('  - ')).toBe(true);
+    expect(isPlaceholderPlate('sin chapa')).toBe(true);
+    expect(isPlaceholderPlate('Sin placa')).toBe(true);
+  });
+
+  it('accepts real plates, also one that only contains 12345', () => {
+    for (const plate of ['P123450', 'A372819', 'C556071', 'T12345A', 'P812345', 'M481516', 'p-481 516']) {
+      expect(isPlaceholderPlate(plate)).toBe(false);
+    }
+  });
+});
+
+describe('vehicleCanHaveNoPlate', () => {
+  it('allows motos and triciclos only', () => {
+    expect(vehicleCanHaveNoPlate('moto')).toBe(true);
+    expect(vehicleCanHaveNoPlate('triciclo')).toBe(true);
+    expect(vehicleCanHaveNoPlate('auto')).toBe(false);
+    expect(vehicleCanHaveNoPlate('confort')).toBe(false);
+    // TG-4: a bicycle is always "Sin chapa".
+    expect(vehicleCanHaveNoPlate('bicicleta')).toBe(true);
+  });
+});
+
+describe('vehicle constants', () => {
+  it('matches the server: "Sin chapa" and three vehicles', () => {
+    expect(NO_PLATE_TEXT).toBe('Sin chapa');
+    expect(MAX_VEHICLES_PER_DRIVER).toBe(3);
+  });
+
+  it('a plate added to, or removed from, a vehicle is a plate change', () => {
+    expect(vehicleChangeNeedsReview({ type: 'moto', plate: NO_PLATE_TEXT }, { type: 'moto', plate: 'M481516' })).toBe(true);
+    expect(vehicleChangeNeedsReview({ type: 'moto', plate: 'M481516' }, { type: 'moto', plate: NO_PLATE_TEXT })).toBe(true);
   });
 });

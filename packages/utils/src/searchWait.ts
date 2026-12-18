@@ -108,12 +108,15 @@ export interface SearchWaitView {
   /** The "this is taking longer than usual" panel, with what dispatch is doing. */
   longNotice: boolean;
   /**
-   * Which progress bar to draw.
-   *   offer    a live offer window draining — the only REAL deadline on screen
+   * Which progress bar to draw. The bar measures the search, as the "Buscando" step above it
+   * and the "Buscando hace 1:02" under it do.
    *   typical  filling over the typical wait
    *   sweep    indeterminate, because the wait has no end to fill toward
+   * A live offer is not drawn here (TG-107): the bar used to switch to the offer window, measured
+   * it over 30 s when an offer lasts 60 (offer_ttl_seconds) and stayed full for half of it, so it
+   * read as a finished search. The offer keeps its own clock in words ("· 49 s para responder").
    */
-  progress: 'offer' | 'typical' | 'sweep';
+  progress: 'typical' | 'sweep';
 }
 
 export function searchWaitView(input: SearchWaitInput): SearchWaitView {
@@ -128,14 +131,9 @@ export function searchWaitView(input: SearchWaitInput): SearchWaitView {
     : stage === 'extended' ? 'still_searching' as const
     : null;
 
-  // `offerSecondsLeft` ticks to 0 a moment before the poll clears it; 0 is not
-  // a live window, and a 0 %-wide bar reads as a frozen screen.
-  const offerLive = input.offerSecondsLeft !== null && input.offerSecondsLeft > 0;
-  const progress = offerLive
-    ? 'offer' as const
-    : Number.isFinite(input.elapsedSeconds) && input.elapsedSeconds >= SEARCH_TYPICAL_WAIT_S
-      ? 'sweep' as const
-      : 'typical' as const;
+  const progress = Number.isFinite(input.elapsedSeconds) && input.elapsedSeconds >= SEARCH_TYPICAL_WAIT_S
+    ? 'sweep' as const
+    : 'typical' as const;
 
   return { stage, hint, longNotice: !quiet && stage === 'long', progress };
 }
@@ -143,11 +141,58 @@ export function searchWaitView(input: SearchWaitInput): SearchWaitView {
 /**
  * Whether the searching screen offers "Pedir ayuda" (support helps the rider find a driver).
  * From 45 s, the stage where the screen starts reassuring: before that most rides are still
- * being accepted, and a help button would only add work for support.
+ * being accepted, and a help button would only add work for support. Not while a driver has the
+ * offer open on screen (`reviewingDriverCount`, the ride-search presence): "Pide ayuda" next to
+ * "1 conductor revisando tu solicitud" asked the rider to call support while a driver was
+ * deciding (TG-107). It comes back when the driver closes the offer.
  */
-export function searchHelpAvailable(elapsedSeconds: number): boolean {
+export function searchHelpAvailable(elapsedSeconds: number, reviewingDriverCount = 0): boolean {
+  if (Number.isFinite(reviewingDriverCount) && reviewingDriverCount > 0) return false;
   const stage = searchWaitStage(elapsedSeconds);
   return stage === 'extended' || stage === 'long';
+}
+
+/** The ride times the searching screen counts from. */
+export interface SearchStartRide {
+  created_at?: string | null;
+  /** A scheduled ride starts searching when it activates, at this time. */
+  scheduled_at?: string | null;
+}
+
+/**
+ * Seconds the search has been running, counted from the request (the later of `created_at`
+ * and `scheduled_at`), never negative. Null when the ride carries no readable time, so the
+ * caller can fall back to when its screen mounted.
+ *
+ * Counted from the ride and not from the screen (TG-70): the rider who taps "Pide ayuda",
+ * goes to WhatsApp and comes back to an app Android had killed has been waiting 5 minutes,
+ * and the screen must say so, keep "Pide ayuda" and the long-wait notice up, and not start
+ * the messages over. The web tracking page counts the same way. `nowMs` should be the
+ * server's clock (serverNowMs), the one `created_at` was written with.
+ */
+export function searchElapsedSeconds(ride: SearchStartRide, nowMs: number): number | null {
+  const created = Date.parse(ride.created_at ?? '');
+  if (!Number.isFinite(created) || !Number.isFinite(nowMs)) return null;
+  const scheduled = Date.parse(ride.scheduled_at ?? '');
+  const startedAt = Number.isFinite(scheduled) ? Math.max(created, scheduled) : created;
+  return Math.max(0, Math.floor((nowMs - startedAt) / 1000));
+}
+
+/**
+ * Which rotating line the searching screen shows while no offer is live:
+ *   0 from the start   "Buscando el mejor conductor para ti..."
+ *   1 from 15 s         "Revisando conductores cercanos..."
+ *   2 from 45 s         "Ampliando la búsqueda, un momento..." (dispatch opens the radius from
+ *                       the first round after 45 s of ride age, dispatch_stage1_seconds)
+ *   3 from 90 s         "Ningún conductor aceptó todavía. Seguimos buscando..."
+ * None of them names a number of drivers (TG-70: one said "2 conductores evaluando" with no
+ * offer at all). A number only comes from live offers, through searchingDriverCount.
+ */
+export function searchMessagePhase(elapsedSeconds: number): 0 | 1 | 2 | 3 {
+  if (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 15) return 0;
+  if (elapsedSeconds < 45) return 1;
+  if (elapsedSeconds < 90) return 2;
+  return 3;
 }
 
 /** The two places the searching screen learns about drivers. */

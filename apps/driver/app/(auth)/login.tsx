@@ -7,15 +7,25 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Input } from '@tricigo/ui/Input';
+import { PhoneCountrySwitch } from '@tricigo/ui/PhoneCountrySwitch';
 import { Button } from '@tricigo/ui/Button';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { useTranslation } from '@tricigo/i18n';
 import { handleAuthLink, markLoginStarted } from '@/lib/authLink';
-import { authService } from '@tricigo/api';
-import { isValidCubanPhone, normalizeCubanPhone, stripUrlSecrets } from '@tricigo/utils';
+import { otpWaitText } from '@/lib/otpWaitText';
+import { authService, isRateLimitError, isSmsPausedError } from '@tricigo/api';
+import {
+  createOtpSendGate,
+  isValidContactPhone,
+  normalizeContactPhone,
+  otpResendWaitParam,
+  stripUrlSecrets,
+  withoutCubanCode,
+  type OtpCountdown,
+} from '@tricigo/utils';
 import { colors, midnightEmber } from '@tricigo/theme';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
@@ -76,11 +86,41 @@ export default function LoginScreen() {
     ]).start();
   }, [fadeAnim, slideAnim]);
 
+  // A 429 from send-sms-otp: keep the button off until the server's wait ends.
+  // Changing the number turns it back on: the per-number limits are the ones that
+  // trip in practice (measured 2026-11-26), and if it was the per-IP one the next
+  // try gets a 429 again and shows the wait again. The gate ignores a 429 that
+  // arrives after the number changed: it belongs to the number that was sent.
+  // While blocked the screen offers the code screen for that number: a code from an
+  // earlier send can still be valid (see otpResendWaitParam).
+  const [blocked, setBlocked] = useState<{ countdown: OtpCountdown; phone: string } | null>(null);
+  const [otpGate] = useState(createOtpSendGate);
+  useEffect(() => {
+    if (blocked === null) return;
+    const id = setTimeout(() => {
+      setBlocked(null);
+      setError('');
+    }, Math.max(0, blocked.countdown.untilMs - Date.now()));
+    return () => clearTimeout(id);
+  }, [blocked]);
+  // A double tap would stack two code screens. Math.abs: a clock set back must not hold the button.
+  const lastOfferTapRef = useRef(0);
+  const enterExistingCode = () => {
+    if (blocked === null) return;
+    const now = Date.now();
+    if (Math.abs(now - lastOfferTapRef.current) < 1000) return;
+    lastOfferTapRef.current = now;
+    router.push({
+      pathname: '/(auth)/verify-otp',
+      params: { phone: blocked.phone, wait: otpResendWaitParam(blocked.countdown, now) },
+    });
+  };
+
   const handleSendCode = async () => {
     setError('');
-    const isValid = isValidCubanPhone(phone);
+    const isValid = isValidContactPhone(phone);
     if (!isValid) {
-      setError(t('auth.invalid_phone'));
+      setError(t('errors.contact_phone_invalid'));
       // UX: on larger screens the inline red message can sit outside the
       // keyboard-focused viewport — user hits the disabled Send button and
       // nothing appears to happen. Toast reinforces visibility.
@@ -92,14 +132,30 @@ export default function LoginScreen() {
       return;
     }
 
+    const ticket = otpGate.send();
+    const normalized = normalizeContactPhone(phone);
     setLoading(true);
     try {
-      const normalized = normalizeCubanPhone(phone);
       await authService.sendOTP(normalized);
       router.push({ pathname: '/(auth)/verify-otp', params: { phone: normalized } });
-    } catch {
-      setError(t('errors.generic'));
-      Toast.show({ type: 'error', text1: t('errors.generic'), visibilityTime: 2500 });
+    } catch (err) {
+      if (isRateLimitError(err)) {
+        // Null when the number changed while this send was out.
+        const now = Date.now();
+        const block = otpGate.rateLimited(ticket, err.retryAfterSec, now);
+        if (!block) return;
+        const message = otpWaitText(t, err);
+        setBlocked({ countdown: { untilMs: block.untilMs, seenMs: now }, phone: normalized });
+        setError(message);
+        Toast.show({ type: 'error', text1: message, visibilityTime: 4000 });
+        return;
+      }
+      // While login-code SMS are paused (00705), point to the email login below,
+      // which opens the driver's own account (Google would make a new one).
+      const paused = isSmsPausedError(err);
+      const message = paused ? t('auth.sms_paused_email_login') : t('errors.generic');
+      setError(message);
+      Toast.show({ type: 'error', text1: message, visibilityTime: paused ? 4000 : 2500 });
     } finally {
       setLoading(false);
     }
@@ -109,18 +165,20 @@ export default function LoginScreen() {
   // red error text hangs around while they retype, even though the input
   // now looks valid.
   const handlePhoneChange = (v: string) => {
-    setPhone(v);
+    setPhone(withoutCubanCode(v));
+    otpGate.edit();
     if (error) setError('');
+    if (blocked !== null) setBlocked(null);
   };
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content" padded={false}>
+    <Screen bg="dark" statusBarStyle="light-content" padded={false} edges={SCREEN_EDGES_NO_BOTTOM}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
       >
         <ScrollView
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -196,29 +254,18 @@ export default function LoginScreen() {
               {t('auth.enter_phone_description', { defaultValue: 'Ingresa tu número para comenzar' })}
             </Text>
 
-            {/* Phone input with fixed Cuba +53 country prefix. */}
-            <View className="flex-row items-center gap-2 mb-1">
-              <View
-                className="bg-[#1a1a2e] rounded-xl px-3 py-3.5 flex-row items-center border border-white/[0.12]"
-                accessible
-                accessibilityLabel="Cuba +53"
-                accessibilityRole="text"
-              >
-                <Ionicons name="flag" size={14} color={colors.brand.orange} />
-                <Text variant="body" color="inverse" className="font-semibold ml-1.5">+53</Text>
-              </View>
-              <View className="flex-1">
-                <Input
-                  placeholder="5XXXXXXX o 6XXXXXXX"
-                  keyboardType="phone-pad"
-                  value={phone}
-                  onChangeText={handlePhoneChange}
-                  variant="dark"
-                  autoFocus
-                  accessibilityLabel={t('auth.phone_input_label', { defaultValue: 'Número de teléfono' })}
-                />
-              </View>
-            </View>
+            {/* The prefix and digits share the same field. */}
+            <Input
+              placeholder={td('common.phone_placeholder', { defaultValue: '5XXXXXXX o 6XXXXXXX' })}
+              keyboardType="phone-pad"
+              phoneCountryCode="+53"
+              value={phone}
+              onChangeText={handlePhoneChange}
+              variant="dark"
+              autoFocus
+              accessibilityLabel={t('auth.phone_input_label', { defaultValue: 'Número de teléfono' })}
+            />
+            <PhoneCountrySwitch phone={phone} onSwitch={handlePhoneChange} forceDark />
 
             {error ? (
               <Text variant="bodySmall" color="error" className="mb-2">
@@ -230,11 +277,23 @@ export default function LoginScreen() {
               title={t('auth.send_code')}
               onPress={handleSendCode}
               loading={loading}
-              disabled={phone.length < 7 || loading}
+              disabled={phone.length < 7 || loading || blocked !== null}
               fullWidth
               size="lg"
               className="mt-3"
             />
+
+            {blocked !== null ? (
+              <Button
+                title={t('auth.have_code_enter_it')}
+                variant="ghost"
+                onPress={enterExistingCode}
+                disabled={loading}
+                forceDark
+                fullWidth
+                className="mt-2"
+              />
+            ) : null}
 
             {/* Divider */}
             <View className="flex-row items-center my-6">
@@ -257,10 +316,10 @@ export default function LoginScreen() {
                   setSocialLoading(true);
                   try {
                     const redirectTo = Platform.OS === 'web' ? window.location.origin : 'tricigo-driver://auth/callback';
-                    console.log('[GoogleSignIn] redirectTo', redirectTo);
+                    if (__DEV__) console.log('[GoogleSignIn] redirectTo', redirectTo);
                     await markLoginStarted('oauth');
                     const data = await authService.signInWithGoogle(redirectTo);
-                    console.log('[GoogleSignIn] supabase data', { hasUrl: !!data?.url, urlPrefix: data?.url?.slice(0, 80) });
+                    if (__DEV__) console.log('[GoogleSignIn] supabase data', { hasUrl: !!data?.url, urlPrefix: data?.url?.slice(0, 80) });
                     if (Platform.OS !== 'web' && data?.url) {
                       // BUG-201/202 (1+2): openAuthSessionAsync auto-closes when
                       // the URL matches `redirectTo`. If the user reports the
@@ -272,7 +331,7 @@ export default function LoginScreen() {
                       const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
                       // Without the fragment: on success it holds the session (access and refresh
                       // tokens), and Sentry keeps console logs as breadcrumbs of later errors.
-                      console.log('[GoogleSignIn] WebBrowser result', { type: result.type, url: 'url' in result ? stripUrlSecrets(result.url) : null });
+                      if (__DEV__) console.log('[GoogleSignIn] WebBrowser result', { type: result.type, url: 'url' in result ? stripUrlSecrets(result.url) : null });
                       // BUG-201 fallback: if browser returned with a callback URL
                       // but the OS-level handler didn't fire the Linking event,
                       // process the URL manually so the session is set anyway.

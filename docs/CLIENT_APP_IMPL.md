@@ -143,7 +143,6 @@ apps/client/
 │   │   ├── edit.tsx
 │   │   ├── settings.tsx
 │   │   ├── saved-locations.tsx
-│   │   ├── emergency-contact.tsx
 │   │   ├── trusted-contacts.tsx
 │   │   ├── safety.tsx
 │   │   ├── referral.tsx
@@ -312,6 +311,8 @@ interface ChatState {
 // Persists to AsyncStorage: '@tricigo/theme_mode'
 // Values: 'light' | 'dark' | 'system'
 ```
+
+The theme is chosen with `setThemeMode`, which saves it: in Settings and from the home theme button (TG-93; the home button used to call `setMode`, which does not save, so the choice was lost when the app reopened). The home button switches to an explicit light or dark; "Automático" (`system`) is chosen only in Settings.
 
 ---
 
@@ -639,7 +640,6 @@ useChat(rideId)  // Load messages, subscribe to new ones, send
 | `/profile/edit` | Edit name, email, avatar |
 | `/profile/settings` | Language, notifications, theme |
 | `/profile/saved-locations` | CRUD saved addresses (with map) |
-| `/profile/emergency-contact` | Single emergency contact |
 | `/profile/trusted-contacts` | Multiple contacts for ride sharing |
 | `/profile/safety` | SOS button, safety preferences |
 | `/profile/referral` | Referral code, invite tracking |

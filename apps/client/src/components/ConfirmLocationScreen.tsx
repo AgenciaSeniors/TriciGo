@@ -13,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 const ROUTE_PIN_ASSET = require('../../assets/markers/dropoff-pin.png');
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
-import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor } from '@tricigo/utils';
+import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale } from '@tricigo/utils';
 import { PlacesLayer } from './PlacesLayer';
 import type { GeoPoint, StructuredAddress } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
@@ -59,18 +59,18 @@ interface ConfirmLocationScreenProps {
 /**
  * Split a structured reverse-geocode result into the two display lines:
  * line1 = POI name (bold, only when a POI is within a few meters), line2 = the
- * street/locality address. Null result → show the raw coordinate on line2 so
- * the bar is never blank (Bug 2b). Pure so it's trivially testable.
+ * street/locality address. Null result → line2 says there is no address
+ * ("Punto en el mapa") so the bar is never blank (Bug 2b), and `unresolved`
+ * keeps that text out of the confirmed address. TG-105: it used to show the
+ * raw coordinate. Pure so it's trivially testable.
  */
-function toDisplay(
+export function toDisplay(
   s: StructuredAddress | null,
-  lat: number,
-  lng: number,
-): { line1?: string; line2: string } {
-  const coords = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-  if (!s) return { line2: coords };
+  noAddress: string,
+): { line1?: string; line2: string; unresolved?: boolean } {
+  if (!s) return { line2: noAddress, unresolved: true };
   const line2 = [s.street, s.municipality, s.province].filter(Boolean).join(', ');
-  return { line1: s.poiName, line2: line2 || coords };
+  return line2 ? { line1: s.poiName, line2 } : { line1: s.poiName, line2: noAddress, unresolved: true };
 }
 
 export function ConfirmLocationScreen({
@@ -86,7 +86,7 @@ export function ConfirmLocationScreen({
 }: ConfirmLocationScreenProps) {
   ensureMapboxToken();
   const MapboxGL = getMapboxGL();
-  const { t } = useTranslation('rider');
+  const { t, i18n } = useTranslation('rider');
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const isDark = resolvedScheme === 'dark';
   const insets = useSafeAreaInsets();
@@ -98,7 +98,7 @@ export function ConfirmLocationScreen({
   });
   // Two-line address display: line1 = POI name (when one sits within a few
   // meters), line2 = the street/locality address. line1 omitted → single line.
-  const [display, setDisplay] = useState<{ line1?: string; line2: string } | null>(null);
+  const [display, setDisplay] = useState<{ line1?: string; line2: string; unresolved?: boolean } | null>(null);
   // Which reverse-geocode layer produced `display`. Drives the confidence
   // caption: a pin with no street within 200 m used to render
   // "Cerro, La Habana" exactly like a real address — 13 % of prod dropoffs.
@@ -208,7 +208,7 @@ export function ConfirmLocationScreen({
 
       if (mountedRef.current) {
         {
-          const d = toDisplay(result, lat, lng);
+          const d = toDisplay(result, t('common:location.no_address', { defaultValue: 'Punto en el mapa' }));
           if (visiblePoi) d.line1 = visiblePoi;
           setDisplay(d);
           setSource(result?.source ?? null);
@@ -216,7 +216,7 @@ export function ConfirmLocationScreen({
         setIsGeocoding(false);
       }
     }, 300);
-  }, []);
+  }, [t]);
 
   // Geocode initial location on mount
   useEffect(() => {
@@ -303,7 +303,9 @@ export function ConfirmLocationScreen({
       // Seed from whatever is already on screen (joined back to one string), then
       // prefer a fresh string geocode. reverseGeocode shares the structured cache,
       // so when the bar already resolved this spot it's an instant cache hit.
-      let finalAddress = display ? [display.line1, display.line2].filter(Boolean).join(', ') : null;
+      let finalAddress = display
+        ? [display.line1, display.unresolved ? undefined : display.line2].filter(Boolean).join(', ') || null
+        : null;
       try {
         const fresh = await Promise.race([
           reverseGeocode(center.latitude, center.longitude),
@@ -366,6 +368,7 @@ export function ConfirmLocationScreen({
         ref={mapRef}
         style={{ flex: 1 }}
         styleURL={styleURL}
+        localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
         onLayout={(e: { nativeEvent: { layout: { width: number; height: number } } }) => {
           mapLayoutRef.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
         }}
@@ -569,7 +572,7 @@ export function ConfirmLocationScreen({
                   ? t('ride.confirm_pickup_pin_prompt', { defaultValue: '¿Te recogemos aquí? Ajústalo si no' })
                   : t('ride.confirm_pin_prompt', { defaultValue: '¿El destino es aquí? Ajústalo si no' })
                 : isPickup
-                  ? t('ride.pickup', { defaultValue: 'Punto de recogida' })
+                  ? t('ride.pickup', { defaultValue: 'Recogida' })
                   : t('ride.dropoff', { defaultValue: 'Destino' })}
           </Text>
           {isGeocoding ? (

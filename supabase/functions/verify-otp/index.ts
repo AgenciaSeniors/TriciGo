@@ -117,7 +117,7 @@ Deno.serve(async (req) => {
 
     if (rpcError) {
       console.error('verify_cuba_otp RPC failed:', rpcError);
-      await refundRateLimit(failKey, OTP_DAY_MS); // nothing was checked
+      await refundRateLimit(failKey, OTP_DAY_MS, rlFail.source); // nothing was checked
       return new Response(
         JSON.stringify({ error: 'Verification service unavailable' }),
         { status: 503, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } },
@@ -166,7 +166,8 @@ Deno.serve(async (req) => {
       console.log('OTP recently verified — idempotent session re-mint');
     }
     // The code was right (now, or within the last 3 minutes): give the token back.
-    await refundRateLimit(failKey, OTP_DAY_MS);
+    // Back where the limiter counted it: in memory when check_rate_limit failed.
+    await refundRateLimit(failKey, OTP_DAY_MS, rlFail.source);
 
     // Do not log the phone number (PII). The user id is logged later if needed.
     console.log('OTP verified');

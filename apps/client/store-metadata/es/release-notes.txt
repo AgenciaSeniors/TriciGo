@@ -1,0 +1,7 @@
+Novedades de TriciGo:
+• Ves el precio con descuento mientras buscas conductor y durante el viaje.
+• Si cierras la app en pleno viaje, lo encuentras al volver.
+• Busca lugares en toda Cuba, también desde el exterior, con direcciones en español.
+• Pide ayuda por WhatsApp al equipo de turno: le llegan tu recogida y tu destino.
+• Si te registraste con un código, su promoción se aplica sola.
+• Mejoras en el chat, las paradas, las notificaciones y la accesibilidad.

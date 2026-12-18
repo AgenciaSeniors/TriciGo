@@ -86,3 +86,97 @@ describe('campaignService', () => {
       message: 'Solo puedes cancelar las campañas que creaste.' });
   });
 });
+
+// One row as admin_segment_users (00707) returns it.
+const row = (n: number, total: number) => ({
+  id: `u-${n}`, full_name: `Persona ${n}`, phone: '+5355550100', email: null, rides_count: 0,
+  last_ride_at: null, city_name: 'La Habana', marketing_opt_in: true, total_count: total,
+});
+
+describe('campaignService segments (00707)', () => {
+  beforeEach(() => {
+    mockRpc.mockReset();
+  });
+
+  it('segmentCounts returns the counts of the passenger segments', async () => {
+    const counts = { new_users: 1, power_users: 2, inactive: 1902, never_rode: 1836, missed_ride: 97, lapsed: 8 };
+    mockRpc.mockResolvedValueOnce({ data: counts, error: null });
+    await expect(campaignService.segmentCounts()).resolves.toEqual(counts);
+    expect(mockRpc).toHaveBeenCalledWith('admin_segment_counts');
+  });
+
+  it('audienceCount asks the server for the size of the list send-campaign uses (00735)', async () => {
+    mockRpc.mockResolvedValueOnce({ data: 57, error: null });
+    await expect(campaignService.audienceCount('by_city', 'driver', 'city-1')).resolves.toBe(57);
+    expect(mockRpc).toHaveBeenCalledWith('admin_campaign_audience_count', {
+      p_segment: 'by_city', p_audience: 'driver', p_city_id: 'city-1',
+    });
+  });
+
+  it('audienceCount falls back only when the function is missing: a refusal is an error', async () => {
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'No', details: 'segments_forbidden' } });
+    await expect(campaignService.audienceCount('all', 'customer')).rejects.toMatchObject({ code: 'SEGMENTS_FORBIDDEN' });
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('segmentUsers asks for one page and returns its rows and the segment total', async () => {
+    mockRpc.mockResolvedValueOnce({ data: [row(1, 40), row(2, 40)], error: null });
+    const page = await campaignService.segmentUsers('never_rode', { limit: 20, offset: 20 });
+    expect(mockRpc).toHaveBeenCalledWith('admin_segment_users', {
+      p_segment: 'never_rode', p_city_id: null, p_limit: 20, p_offset: 20,
+    });
+    expect(page.total).toBe(40);
+    expect(page.users.map((u) => u.id)).toEqual(['u-1', 'u-2']);
+    expect(page.users[0]).not.toHaveProperty('total_count');
+  });
+
+  it('segmentUsers passes the city for by_city, and an empty page has total 0', async () => {
+    mockRpc.mockResolvedValueOnce({ data: [], error: null });
+    await expect(campaignService.segmentUsers('by_city', { cityId: 'city-1' })).resolves.toEqual({ users: [], total: 0 });
+    expect(mockRpc).toHaveBeenCalledWith('admin_segment_users', {
+      p_segment: 'by_city', p_city_id: 'city-1', p_limit: 20, p_offset: 0,
+    });
+  });
+
+  it('exportSegment reads pages of 1000 until a short one, and keeps each person once', async () => {
+    const page1 = Array.from({ length: 1000 }, (_, i) => row(i, 1836));
+    const page2 = [...Array.from({ length: 836 }, (_, i) => row(1000 + i, 1836)), row(999, 1836)];
+    mockRpc
+      .mockResolvedValueOnce({ data: page1, error: null })
+      .mockResolvedValueOnce({ data: page2, error: null });
+    const all = await campaignService.exportSegment('never_rode');
+    expect(all).toHaveLength(1836);
+    expect(new Set(all.map((u) => u.id)).size).toBe(1836);
+    expect(mockRpc).toHaveBeenNthCalledWith(1, 'admin_segment_users',
+      { p_segment: 'never_rode', p_city_id: null, p_limit: 1000, p_offset: 0 });
+    expect(mockRpc).toHaveBeenNthCalledWith(2, 'admin_segment_users',
+      { p_segment: 'never_rode', p_city_id: null, p_limit: 1000, p_offset: 1000 });
+    expect(mockRpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('exportSegment stops after one call when the segment fits in a page', async () => {
+    mockRpc.mockResolvedValueOnce({ data: [row(1, 1)], error: null });
+    await expect(campaignService.exportSegment('lapsed')).resolves.toHaveLength(1);
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('a segment error from the server becomes an AppError with its message (400, not 403)', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: '42501', message: 'Solo un admin o el equipo de marketing puede ver los segmentos.', details: 'segments_forbidden' },
+    });
+    const err = await campaignService.segmentCounts().catch((e) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err).toMatchObject({ code: 'SEGMENTS_FORBIDDEN', statusCode: 400,
+      message: 'Solo un admin o el equipo de marketing puede ver los segmentos.' });
+  });
+
+  it('a missing RPC (00707 not applied) becomes SEGMENTS_UNAVAILABLE', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: 'PGRST202', message: 'Could not find the function public.admin_segment_users', details: null },
+    });
+    const err = await campaignService.segmentUsers('never_rode').catch((e) => e);
+    expect(err).toMatchObject({ code: 'SEGMENTS_UNAVAILABLE' });
+  });
+});

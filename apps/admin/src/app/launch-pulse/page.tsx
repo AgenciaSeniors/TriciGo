@@ -11,6 +11,9 @@ import { KpiCard } from '@/components/dashboard/KpiCard';
 import { exportToCsv } from '@/lib/exportCsv';
 import { formatAdminDate } from '@/lib/formatDate';
 import { usePanelRole } from '@/lib/panelRole';
+import { getDashboardMetricsShared } from '@/lib/dashboardMetrics';
+import { usePanelMetadata } from '@/hooks/usePanelList';
+import { PushReach } from '@/components/panel/PushReach';
 
 // The founder's Monday screen: what limited the service last week (requests
 // nobody took, drivers online per hour) next to what fed it (signups,
@@ -18,6 +21,7 @@ import { usePanelRole } from '@/lib/panelRole';
 
 const WEEK_OPTIONS = [4, 8, 12] as const;
 type WeekOption = (typeof WEEK_OPTIONS)[number];
+const loadOperational = () => getDashboardMetricsShared(0);
 
 /**
  * PostgREST / Postgres codes for "this function or table does not exist":
@@ -123,8 +127,11 @@ export default function LaunchPulsePage() {
   const { t } = useTranslation('admin');
   // Show the link only to roles that may open /incomplete-drivers (marketing may since 00663).
   // No link while the role is loading or unknown.
-  const { role } = usePanelRole();
+  const { role, loading: roleLoading } = usePanelRole();
   const canOpenIncompleteDrivers = role !== null && canOpenPanelPath(role, '/incomplete-drivers');
+  const canReadPulse = !roleLoading && role !== null && canOpenPanelPath(role, '/launch-pulse');
+  const [revision, setRevision] = useState(0);
+  const operational = usePanelMetadata(loadOperational, revision, canReadPulse);
 
   const [weeks, setWeeks] = useState<WeekOption>(8);
   const [pulse, setPulse] = useState<LaunchPulse | null>(null);
@@ -135,6 +142,8 @@ export default function LaunchPulsePage() {
   const load = useCallback(async (n: WeekOption) => {
     const id = ++request.current;
     setLoading(true);
+    setError(null);
+    setPulse(null);
     try {
       const data = await launchPulseService.getPulse(n);
       if (id === request.current) {
@@ -157,8 +166,9 @@ export default function LaunchPulsePage() {
   }, []);
 
   useEffect(() => {
-    void load(weeks);
-  }, [load, weeks]);
+    if (canReadPulse) void load(weeks);
+    return () => { request.current++; };
+  }, [load, weeks, revision, canReadPulse, role]);
 
   const rows = useMemo(() => pulse?.weeks ?? [], [pulse]);
   const latestIndex = rows.findIndex((w) => !w.is_current);
@@ -170,7 +180,7 @@ export default function LaunchPulsePage() {
     () => ({
       no_offer: t('launch_pulse.seg_no_offer', { defaultValue: 'Sin oferta' }),
       offered_not_accepted: t('launch_pulse.seg_not_accepted', { defaultValue: 'Ofertas sin aceptar' }),
-      accepted_canceled: t('launch_pulse.seg_accepted_canceled', { defaultValue: 'Aceptado y cancelado' }),
+      accepted_canceled: t('launch_pulse.seg_assigned_canceled'),
       completed: t('launch_pulse.seg_completed', { defaultValue: 'Completados' }),
       open: t('launch_pulse.seg_open', { defaultValue: 'Sin cerrar' }),
     }),
@@ -208,10 +218,8 @@ export default function LaunchPulsePage() {
       },
       {
         id: 'accepted_canceled',
-        label: t('launch_pulse.col_accepted_canceled', { defaultValue: 'Aceptado y cancelado' }),
-        title: t('launch_pulse.col_accepted_canceled_title', {
-          defaultValue: 'Un conductor lo aceptó y después se canceló',
-        }),
+        label: t('launch_pulse.seg_assigned_canceled'),
+        title: t('launch_pulse.assigned_canceled_basis'),
         get: (w) => w.accepted_canceled,
         format: 'int',
       },
@@ -360,6 +368,7 @@ export default function LaunchPulsePage() {
       online_avg_night: online(w, 'online_avg_night') ?? '',
       hours_nobody_pct: online(w, 'hours_nobody_pct') ?? '',
       drivers_seen_online: w.hours_measured > 0 ? w.drivers_seen_online : '',
+      acceptance_comparison: t('launch_pulse.acceptance_unavailable'),
     }));
     exportToCsv(
       csvRows as unknown as Record<string, unknown>[],
@@ -375,7 +384,7 @@ export default function LaunchPulsePage() {
         { key: 'offered_not_accepted', label: t('launch_pulse.seg_not_accepted', { defaultValue: 'Ofertas sin aceptar' }) },
         {
           key: 'accepted_canceled',
-          label: t('launch_pulse.seg_accepted_canceled', { defaultValue: 'Aceptado y cancelado' }),
+          label: t('launch_pulse.seg_assigned_canceled'),
         },
         { key: 'completed', label: t('launch_pulse.seg_completed', { defaultValue: 'Completados' }) },
         {
@@ -397,6 +406,7 @@ export default function LaunchPulsePage() {
           label: t('launch_pulse.csv_drivers_seen', { defaultValue: 'Choferes distintos en línea' }),
         },
         { key: 'signups', label: t('launch_pulse.csv_signups', { defaultValue: 'Registros (total)' }) },
+        { key: 'acceptance_comparison', label: t('launch_pulse.acceptance_comparison') },
         { key: 'rider_signups', label: t('launch_pulse.col_rider_signups', { defaultValue: 'Registros pasajeros' }) },
         { key: 'driver_signups', label: t('launch_pulse.col_driver_signups', { defaultValue: 'Registros choferes' }) },
         { key: 'drivers_approved', label: t('launch_pulse.col_drivers_approved', { defaultValue: 'Aprobados' }) },
@@ -443,7 +453,9 @@ export default function LaunchPulsePage() {
     };
   }, [latest, previous]);
 
-  const dash = '—';
+  const dash = t('metrics.unavailable');
+
+  if (!canReadPulse) return <p className="text-sm text-ink-muted">{t('metrics.unavailable')}</p>;
 
   return (
     <div className="flex flex-col gap-5">
@@ -466,14 +478,14 @@ export default function LaunchPulsePage() {
           <div
             role="group"
             aria-label={t('launch_pulse.weeks_aria', { defaultValue: 'Cantidad de semanas' })}
-            className="inline-flex items-center gap-0.5 rounded-full border border-line bg-surface p-0.5"
+            className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-line bg-surface p-0.5"
           >
             {WEEK_OPTIONS.map((n) => (
               <button
                 key={n}
                 type="button"
                 aria-pressed={weeks === n}
-                onClick={() => setWeeks(n)}
+                onClick={() => { setWeeks(n); setRevision(value => value + 1); }}
                 className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
                   weeks === n ? 'bg-ink text-surface' : 'text-ink-muted hover:bg-surface-sunken hover:text-ink'
                 }`}
@@ -519,7 +531,7 @@ export default function LaunchPulsePage() {
           </div>
           <button
             type="button"
-            onClick={() => void load(weeks)}
+            onClick={() => setRevision(value => value + 1)}
             className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-[12px] font-medium text-surface transition-opacity hover:opacity-90"
           >
             <RefreshCw className="h-3.5 w-3.5" />
@@ -612,8 +624,8 @@ export default function LaunchPulsePage() {
                 hint={
                   latest && kpi?.avg != null
                     ? t('launch_pulse.kpi_online_avg_hint', {
-                        day: dec(online(latest, 'online_avg_day') ?? 0),
-                        night: dec(online(latest, 'online_avg_night') ?? 0),
+                        day: online(latest, 'online_avg_day') == null ? dash : dec(online(latest, 'online_avg_day')!),
+                        night: online(latest, 'online_avg_night') == null ? dash : dec(online(latest, 'online_avg_night')!),
                         defaultValue: 'Conductores en promedio · día {{day}} · noche {{night}}',
                       })
                     : latest
@@ -643,18 +655,16 @@ export default function LaunchPulsePage() {
                 loading={kpiLoading}
               />
               <KpiCard
+                label={t('launch_pulse.kpi_total_signups')}
+                value={latest ? num(latest.signups) : dash}
+                tone="info"
+                loading={kpiLoading}
+              />
+              <KpiCard
                 label={t('launch_pulse.kpi_rider_signups', { defaultValue: 'Pasajeros nuevos' })}
                 value={latest ? num(latest.rider_signups) : dash}
                 delta={kpi?.deltas.riderSignups ?? null}
                 tone="info"
-                hint={
-                  latest
-                    ? t('launch_pulse.kpi_rider_signups_hint', {
-                        n: num(latest.signups),
-                        defaultValue: '{{n}} registros en total',
-                      })
-                    : undefined
-                }
                 loading={kpiLoading}
               />
               <KpiCard
@@ -689,6 +699,7 @@ export default function LaunchPulsePage() {
                 </span>
               )}
             </div>
+            <p className="mb-3 text-[12px] text-ink-muted">{t('launch_pulse.current_growth_scope')}</p>
             {kpiLoading || !now ? (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
                 {Array.from({ length: 8 }).map((_, i) => (
@@ -698,18 +709,6 @@ export default function LaunchPulsePage() {
             ) : (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
                 <NowStat label={t('launch_pulse.now_users', { defaultValue: 'Usuarios' })} value={num(now.users)} />
-                <NowStat
-                  label={t('launch_pulse.now_users_push', { defaultValue: 'Con push' })}
-                  value={num(now.users_with_push)}
-                  sub={
-                    now.users > 0
-                      ? t('launch_pulse.now_pct_of_users', {
-                          pct: dec(share(now.users_with_push, now.users) ?? 0),
-                          defaultValue: '{{pct}} % de los usuarios',
-                        })
-                      : undefined
-                  }
-                />
                 <NowStat
                   label={t('launch_pulse.now_opted_in', { defaultValue: 'Aceptan novedades' })}
                   value={num(now.users_opted_in)}
@@ -725,18 +724,6 @@ export default function LaunchPulsePage() {
                 <NowStat
                   label={t('launch_pulse.now_drivers_approved', { defaultValue: 'Choferes aprobados' })}
                   value={num(now.drivers_approved)}
-                />
-                <NowStat
-                  label={t('launch_pulse.now_drivers_push', { defaultValue: 'Aprobados con push' })}
-                  value={num(now.drivers_approved_with_push)}
-                  sub={
-                    now.drivers_approved > 0
-                      ? t('launch_pulse.now_pct_of_approved', {
-                          pct: dec(share(now.drivers_approved_with_push, now.drivers_approved) ?? 0),
-                          defaultValue: '{{pct}} % de los aprobados',
-                        })
-                      : undefined
-                  }
                 />
                 <NowStat
                   label={t('launch_pulse.now_drivers_pending', { defaultValue: 'Sin terminar el registro' })}
@@ -758,12 +745,14 @@ export default function LaunchPulsePage() {
                   value={num(now.drivers_under_review)}
                 />
                 <NowStat
-                  label={t('launch_pulse.now_drivers_online', { defaultValue: 'En línea ahora' })}
-                  value={num(now.drivers_online_now)}
+                  label={t('launch_pulse.now_drivers_online_all')}
+                  value={operational?.online_with_signal == null ? t('metrics.unavailable') : num(operational.online_with_signal)}
                 />
               </div>
             )}
           </section>
+
+          <PushReach now={pulse?.now ?? null} loading={loading} />
 
           {/* ── What happened to each request ─────────────────────────── */}
           {rows.length > 0 && (
@@ -777,6 +766,8 @@ export default function LaunchPulsePage() {
                     'Cada barra es una semana; su largo, la cantidad de pedidos. A la izquierda, los que se quedaron sin conductor.',
                 })}
               </p>
+              <p className="mt-1 text-[12px] text-ink-muted">{t('launch_pulse.growth_scope')}</p>
+              <p className="mt-1 text-[12px] text-ink-muted">{t('launch_pulse.acceptance_unavailable')}</p>
               <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5" aria-label={t('launch_pulse.legend_aria', { defaultValue: 'Leyenda' })}>
                 {FUNNEL_SEGMENTS.map((s) => (
                   <li key={s.key} className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-muted">
@@ -835,7 +826,7 @@ export default function LaunchPulsePage() {
           )}
 
           {/* ── Week by week ──────────────────────────────────────────── */}
-          <section className="admin-card overflow-hidden">
+          <section className="admin-card min-w-0 overflow-hidden">
             <div className="px-5 pb-3 pt-5">
               <h2 className="font-display text-[17px] font-semibold tracking-tight text-ink">
                 {t('launch_pulse.table_title', { defaultValue: 'Semana a semana' })}
@@ -853,8 +844,8 @@ export default function LaunchPulsePage() {
                 ))}
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-max border-separate border-spacing-0 text-[12.5px]">
+              <div className="w-full overflow-x-auto">
+                <table className="w-full border-separate border-spacing-0 text-[12.5px]">
                   <thead>
                     <tr>
                       <th
@@ -881,7 +872,7 @@ export default function LaunchPulsePage() {
                           key={c.id}
                           scope="col"
                           title={c.title}
-                          className={`whitespace-nowrap border-b border-line px-3 py-2 text-right font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-subtle ${
+                          className={`border-b border-line px-3 py-2 text-right font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-subtle ${
                             c.groupStart ? 'border-l' : ''
                           } ${c.title ? 'cursor-help' : ''}`}
                         >

@@ -25,11 +25,12 @@ export interface KeepaliveDeps {
   readShiftDriverId(): Promise<string | null>;
   /** A recent position, or null when the app may not read one in the background. */
   readPosition(): Promise<KeepalivePosition | null>;
-  /** driverService.answerKeepalive. */
-  answer(driverId: string, position: KeepalivePosition | null): Promise<void>;
+  /** driverService.answerKeepalive: 'no_session' when it was skipped for lack of a session. */
+  answer(driverId: string, position: KeepalivePosition | null): Promise<'sent' | 'no_session' | void>;
 }
 
-export type KeepaliveResult = 'answered_with_position' | 'answered' | 'no_shift';
+/** 'no_session': nothing reached the server, the answer was skipped for lack of a session. */
+export type KeepaliveResult = 'answered_with_position' | 'answered' | 'no_shift' | 'no_session';
 
 /** How long the answer waits for a position before going without one. */
 export const KEEPALIVE_POSITION_TIMEOUT_MS = 8_000;
@@ -65,6 +66,7 @@ export async function answerKeepaliveNudge(
   const driverId = await deps.readShiftDriverId();
   if (!driverId) return 'no_shift';
   const position = await positionWithin(deps, opts.positionTimeoutMs ?? KEEPALIVE_POSITION_TIMEOUT_MS);
-  await deps.answer(driverId, position);
+  const outcome = await deps.answer(driverId, position);
+  if (outcome === 'no_session') return 'no_session';
   return position ? 'answered_with_position' : 'answered';
 }

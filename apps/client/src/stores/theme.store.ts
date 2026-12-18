@@ -2,7 +2,6 @@
 // TriciGo Client — Theme Store (persisted with AsyncStorage)
 // ============================================================
 
-import { useEffect } from 'react';
 import { Appearance } from 'react-native';
 import { useStore } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -10,19 +9,17 @@ import { createThemeStore, type ThemeMode } from '@tricigo/theme';
 
 const THEME_STORAGE_KEY = '@tricigo/theme_mode';
 
-// Singleton store instance
-const themeStore = createThemeStore('light');
+// Singleton store instance. Whoever never chose follows the phone (TG-93): it
+// starts with the phone's scheme, and useThemeSync (themeSync.ts) keeps it.
+const themeStore = createThemeStore('system');
+themeStore.getState().setSystemScheme(Appearance.getColorScheme() === 'dark' ? 'dark' : 'light');
 
-// Load persisted theme on startup
+// A choice made while the single startup read is pending takes precedence,
+// even when the rider switches back to the initial 'system' mode.
+let hasChosenMode = false;
 AsyncStorage.getItem(THEME_STORAGE_KEY).then((stored) => {
+  if (hasChosenMode) return;
   if (stored === 'light' || stored === 'dark' || stored === 'system') {
-    // Appearance.getColorScheme() is typed ColorSchemeName which in
-    // some RN .d.ts versions widens to include 'no-preference' or
-    // similar string literals. Normalize explicitly to the 'light' |
-    // 'dark' accepted by setSystemScheme.
-    const raw = Appearance.getColorScheme();
-    const systemScheme: 'light' | 'dark' = raw === 'dark' ? 'dark' : 'light';
-    themeStore.getState().setSystemScheme(systemScheme);
     themeStore.getState().setMode(stored);
   }
 }).catch(() => {});
@@ -38,23 +35,9 @@ export function useThemeStore<T>(selector: (state: ReturnType<typeof themeStore.
  * Set theme mode and persist to AsyncStorage.
  */
 export function setThemeMode(mode: ThemeMode) {
+  hasChosenMode = true;
   themeStore.getState().setMode(mode);
   AsyncStorage.setItem(THEME_STORAGE_KEY, mode).catch(() => {});
-}
-
-/**
- * Hook that syncs system appearance changes with the theme store.
- * Call this once in the root layout.
- */
-export function useSystemThemeSync() {
-  useEffect(() => {
-    const subscription = Appearance.addChangeListener(({ colorScheme }) => {
-      // Normalize like the boot-time block above.
-      const systemScheme: 'light' | 'dark' = colorScheme === 'dark' ? 'dark' : 'light';
-      themeStore.getState().setSystemScheme(systemScheme);
-    });
-    return () => subscription.remove();
-  }, []);
 }
 
 /**

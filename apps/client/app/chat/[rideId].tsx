@@ -21,7 +21,7 @@ import { useRideStore } from '@/stores/ride.store';
 import { useChatInit, useChatActions } from '@/hooks/useChat';
 import { useRideChatStatus } from '@/hooks/useRideChatStatus';
 import { chatSenderName } from '@/lib/chatSender';
-import { KeyboardAwareView } from '@/components/KeyboardAwareView';
+import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
 import type { ChatMessage } from '@tricigo/types';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { IconButton } from '@tricigo/ui/IconButton';
@@ -31,6 +31,7 @@ import { colors } from '@tricigo/theme';
 import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
 import { blockService, incidentService, chatService } from '@tricigo/api';
+import { ownMessageStatus } from '@/lib/chatMessageStatus';
 
 export default function ChatScreen() {
   const { rideId } = useLocalSearchParams<{ rideId: string }>();
@@ -99,8 +100,13 @@ export default function ChatScreen() {
   const quickReplies = getQuickRepliesForRole('rider', rideStatus).map((qr) => ({
     key: qr.key,
     icon: qr.icon,
-    label: t(`chat.quick_${qr.key}` as any, { defaultValue: qr.key }),
+    message: qr.message,
+    label: t(`chat.quick_${qr.key}` as any, { defaultValue: qr.message }),
   }));
+  // The chip is translated, but the message goes out in Spanish: the driver
+  // reads Spanish whatever language the rider uses (TG-158).
+  const quickReplyMessage = (key: string) =>
+    quickReplies.find((qr) => qr.key === key)?.message ?? key;
 
   const handleSend = async () => {
     if (!text.trim()) return;
@@ -115,13 +121,25 @@ export default function ChatScreen() {
 
   const renderMessage = ({ item }: { item: ChatMessage }) => {
     const isOwn = item.sender_id === user?.id;
+    // Delivery state, own messages only — the rider has no use for a mark on
+    // a line the driver wrote. A message still on the phone (sending, or in
+    // the offline queue) showed the "sent" check (TG-113).
+    const delivery = isOwn ? ownMessageStatus(item as { read_at?: string | null; _pending?: boolean }) : null;
+    const deliveryLabel =
+      delivery === 'queued'
+        ? t('chat.message_queued', { defaultValue: 'En cola' })
+        : delivery === 'read'
+          ? t('chat.message_read', { defaultValue: 'Leído' })
+          : t('chat.message_sent', { defaultValue: 'Enviado' });
     return (
       <View
         className={`mb-2 max-w-[80%] ${isOwn ? 'self-end' : 'self-start'}`}
         accessible={true}
+        // The row is one accessible element, so a screen reader reads this
+        // label and none of the children: the state goes here, not on the icon.
         accessibilityLabel={
           isOwn
-            ? t('a11y.message_from_you', { ns: 'common', message: item.body })
+            ? `${t('a11y.message_from_you', { ns: 'common', message: item.body })}. ${deliveryLabel}`
             : t('a11y.message_from_other', {
                 ns: 'common',
                 sender: chatSenderName(rideWithDriver?.driver_name, t('chat.sender_driver', { defaultValue: 'El conductor' })),
@@ -149,21 +167,15 @@ export default function ChatScreen() {
               timeZone: cubaTimeZone(item.created_at),
             })}
           </Text>
-          {/* Delivery/read state, own messages only — the rider has no use for
-              a check mark on a line the driver wrote. Single = sent, double =
-              the driver opened the chat (read_at, 00516). Parity with the
+          {/* Clock = still on the phone, single check = on the server, double
+              = the driver opened the chat (read_at, 00516). Parity with the
               driver's ChatBubble. */}
-          {isOwn && (
+          {delivery && (
             <Ionicons
-              name={item.read_at ? 'checkmark-done' : 'checkmark'}
+              name={delivery === 'queued' ? 'time-outline' : delivery === 'read' ? 'checkmark-done' : 'checkmark'}
               size={13}
-              color={item.read_at ? colors.primary[500] : colors.neutral[400]}
+              color={delivery === 'read' ? colors.primary[500] : colors.neutral[400]}
               style={{ marginLeft: 4 }}
-              accessibilityLabel={
-                item.read_at
-                  ? t('chat.message_read', { defaultValue: 'Leído' })
-                  : t('chat.message_sent', { defaultValue: 'Enviado' })
-              }
             />
           )}
         </View>
@@ -211,12 +223,12 @@ export default function ChatScreen() {
           onPress: async () => {
             try {
               if (user?.id && rideId) {
-                await incidentService.createSafetyReport({
-                  ride_id: rideId,
-                  reported_by: user.id,
-                  against_user_id: targetId,
-                  type: 'driver_behavior',
-                  description: 'Reportado por el pasajero desde el chat del viaje.',
+                // Shared with the web's chat and ride detail (TG-18).
+                await incidentService.reportRideDriver({
+                  rideId,
+                  reporterId: user.id,
+                  driverUserId: targetId,
+                  origin: 'chat',
                 });
               }
               triggerHaptic('success');
@@ -396,7 +408,7 @@ export default function ChatScreen() {
         {/* Quick replies */}
         <QuickReplyBar
           replies={quickReplies}
-          onPress={(label) => sendMessage(label)}
+          onPress={(_label, key) => sendMessage(quickReplyMessage(key))}
           variant="light"
         />
 
@@ -420,7 +432,7 @@ export default function ChatScreen() {
               onPress={handleSend}
               disabled={!text.trim()}
               className="ml-2"
-              label={t('chat.send', { defaultValue: 'Send' })}
+              label={t('chat.send', { defaultValue: 'Enviar' })}
             />
           </View>
           {/* UX: no counter by default avoids noise, but drivers writing

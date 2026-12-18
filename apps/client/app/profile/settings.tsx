@@ -1,19 +1,22 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Switch, Alert, Pressable } from 'react-native';
+import { View, Alert, Pressable, Linking } from 'react-native';
+import { Switch } from '@tricigo/ui/Switch';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
 import { Text } from '@tricigo/ui/Text';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { ProfileRow } from '@/components/profile/ProfileRow';
 import { useTokens } from '@/hooks/useTokens';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useNotificationPermission } from '@/hooks/useNotificationPermission';
 import { useMapDetail } from '@/hooks/useMapDetail';
 import {
   registerPushTokenForUser,
-  resolveExpoPushToken,
+  unregisterPushTokenForUser,
   syncNotifPrefsToDevice,
   readDeviceNotifPrefs,
   type ServerNotifPref,
@@ -56,7 +59,10 @@ export default function SettingsScreen() {
   const userId = user?.id;
   const reset = useAuthStore((s) => s.reset);
   const setUser = useAuthStore((s) => s.setUser);
+  // What the rider chose. The phone can still block them: the switch shows both.
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const phonePermission = useNotificationPermission();
+  const notificationsOn = notificationsEnabled && !phonePermission.blocked;
   // Keyed by `notification_preferences` column, so a typo in a category
   // key fails to compile instead of silently never matching.
   const [categoryPrefs, setCategoryPrefs] = useState<Partial<Record<ServerNotifPref, boolean>>>({});
@@ -202,6 +208,10 @@ export default function SettingsScreen() {
 
   const paymentLabel = paymentOptionLabel(paymentMethod);
 
+  const openPhoneSettings = () => {
+    Linking.openSettings().catch(() => { /* no Settings intent */ });
+  };
+
   const handleNotificationToggle = async (enabled: boolean) => {
     setNotificationsEnabled(enabled);
     await AsyncStorage.setItem(NOTIF_PREF_KEY, String(enabled)).catch(() => {});
@@ -210,11 +220,9 @@ export default function SettingsScreen() {
 
     if (!enabled) {
       try {
-        // Through the proxy when Expo will not answer this phone: otherwise the
-        // token cannot be resolved, the row is never deleted, and the person
-        // keeps receiving pushes after switching them off.
-        const token = await resolveExpoPushToken();
-        if (token) await notificationService.removePushToken(userId, token);
+        // Also tells useNotificationSetup that the token is gone, so switching
+        // back on and allowing them in system Settings registers it again.
+        await unregisterPushTokenForUser(userId);
       } catch {
         /* best-effort */
       }
@@ -231,17 +239,27 @@ export default function SettingsScreen() {
     // the one-shot OS prompt.
     const result = await registerPushTokenForUser(userId, { promptIfNeeded: true });
 
+    // The system question may have changed it.
+    await phonePermission.recheck();
+
     if (result === 'denied') {
-      // The OS permission is off, so nothing we do in-app can deliver a
-      // notification. Don't leave the switch claiming otherwise.
-      setNotificationsEnabled(false);
-      await AsyncStorage.setItem(NOTIF_PREF_KEY, 'false').catch(() => {});
+      // The phone blocks them, and the switch shows it. The choice stays saved:
+      // coming back from system Settings with the permission is then enough.
       Alert.alert(
         t('profile.notif_permission_title', { defaultValue: 'Notificaciones bloqueadas' }),
-        t('profile.notif_permission_msg', {
+        // Not profile.notif_permission_msg: the driver app shows that key with
+        // its own text, about ride offers (TG-92).
+        t('profile.notif_permission_msg_rider', {
           defaultValue:
             'Tu teléfono tiene las notificaciones de TriciGo desactivadas. Actívalas desde los ajustes del sistema para volver a recibirlas.',
         }),
+        [
+          { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+          {
+            text: t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' }),
+            onPress: openPhoneSettings,
+          },
+        ],
       );
     }
     // 'error' is transient (network, Expo token service). Leave the
@@ -301,6 +319,7 @@ export default function SettingsScreen() {
             icon="language-outline"
             tint="#3B82F6"
             label={t('profile.preferred_language')}
+            subtitle={t('profile.preferred_language_desc')}
             value={languageLabel}
             onPress={() => setLanguageSheetVisible(true)}
           />
@@ -320,19 +339,36 @@ export default function SettingsScreen() {
             icon="notifications-outline"
             tint="#F59E0B"
             label={t('profile.notifications_toggle')}
-            isLast={!notificationsEnabled}
+            subtitle={phonePermission.blocked ? t('profile.notif_phone_off') : undefined}
+            isLast={!notificationsOn}
             right={
               <Switch
-                value={notificationsEnabled}
+                value={notificationsOn}
                 onValueChange={handleNotificationToggle}
                 accessibilityLabel={t('profile.notifications_toggle')}
-                trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                thumbColor="#FFFFFF"
-                ios_backgroundColor={tokens.line}
               />
             }
           />
-          {notificationsEnabled &&
+          {phonePermission.blocked && (
+            <View style={{ paddingHorizontal: 14, paddingBottom: 14 }}>
+              <Button
+                title={
+                  phonePermission.canAsk
+                    ? t('notifications.enable_button', { defaultValue: 'Activar notificaciones' })
+                    : t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' })
+                }
+                variant="outline"
+                size="sm"
+                onPress={phonePermission.canAsk ? () => void handleNotificationToggle(true) : openPhoneSettings}
+              />
+            </View>
+          )}
+          {notificationsOn && (
+            <Text variant="caption" style={{ color: tokens.ink.secondary, paddingHorizontal: 16, paddingVertical: 8 }}>
+              {t('profile.notif_account_hint')}
+            </Text>
+          )}
+          {notificationsOn &&
             NOTIF_CATEGORIES.map((cat, idx) => (
               <ProfileRow
                 key={cat.key}
@@ -345,10 +381,6 @@ export default function SettingsScreen() {
                     value={categoryPrefs[cat.key] !== false}
                     onValueChange={(v) => handleCategoryToggle(cat.key, v)}
                     accessibilityLabel={t(cat.labelKey)}
-                    trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                    thumbColor="#FFFFFF"
-                    ios_backgroundColor={tokens.line}
-                    style={{ transform: [{ scale: 0.85 }] }}
                   />
                 }
               />
@@ -392,31 +424,25 @@ export default function SettingsScreen() {
                     setSmsLoading(false);
                   }
                 }}
-                trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                thumbColor="#FFFFFF"
-                ios_backgroundColor={tokens.line}
               />
             }
           />
-          {/* Marketing consent (WhatsApp, SMS, email) */}
+          {/* Marketing consent: only the campaign emails read it (TG-93) */}
           {showMarketingRow && (
             <ProfileRow
               icon="megaphone-outline"
               tint="#FF4D00"
-              label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}
+              label={t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}
               subtitle={t('profile.marketing_settings_subtitle', {
-                defaultValue: 'Promociones y avisos de TriciGo fuera de la app',
+                defaultValue: 'Las campañas de TriciGo con promociones y novedades',
               })}
               isLast
               right={
                 <Switch
                   value={marketingEnabled}
                   disabled={marketingPending !== null}
-                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por WhatsApp, SMS y correo' })}
+                  accessibilityLabel={t('profile.marketing_settings_title', { defaultValue: 'Novedades por correo' })}
                   onValueChange={handleMarketingToggle}
-                  trackColor={{ false: tokens.line, true: tokens.accent.orange }}
-                  thumbColor="#FFFFFF"
-                  ios_backgroundColor={tokens.line}
                 />
               }
             />
@@ -453,7 +479,7 @@ export default function SettingsScreen() {
                     'Esta acción no se puede deshacer. Se eliminarán inmediatamente tu cuenta, perfil y saldo. El historial de viajes se anonimiza (no se borra) para cumplir con la normativa de auditoría financiera.',
                 }),
                 [
-                  { text: t('common.cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
+                  { text: t('cancel', { defaultValue: 'Cancelar' }), style: 'cancel' },
                   {
                     text: t('profile.delete_account', { defaultValue: 'Eliminar cuenta' }),
                     style: 'destructive',

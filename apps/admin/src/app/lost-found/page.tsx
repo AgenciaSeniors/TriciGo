@@ -26,6 +26,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { DataEmptyState } from '@/components/data/DataEmptyState';
+import { otherLabel } from '@/lib/labels';
 
 type Filter = LostItemStatus | 'all';
 
@@ -54,7 +55,7 @@ const CATEGORY_FALLBACK_ES: Record<string, string> = {
 type TFunction = (key: string, options?: { defaultValue?: string }) => string;
 
 function categoryLabel(raw: string, t: TFunction): string {
-  return t(`lost_found.category_${raw}`, { defaultValue: CATEGORY_FALLBACK_ES[raw] ?? raw });
+  return t(`lost_found.category_${raw}`, { defaultValue: CATEGORY_FALLBACK_ES[raw] ?? otherLabel(t) });
 }
 
 export default function LostFoundPage() {
@@ -298,6 +299,21 @@ export default function LostFoundPage() {
   );
 }
 
+// Reporters supply this field. Only link to objects on this project's Storage.
+function photoHref(value: string): string | null {
+  const project = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!project) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    if (url.origin !== new URL(project).origin || url.username || url.password) return null;
+    if (!/^\/storage\/v1\/object\/(public|sign|authenticated)\/[^/]+\/[^/]+/.test(url.pathname)) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 function ItemDetail({
   item,
   adminNotes,
@@ -321,6 +337,9 @@ function ItemDetail({
 }) {
   const { t } = useTranslation('admin');
   const Icon = CATEGORY_ICON[item.category] ?? Package;
+  const photos = (item.photo_urls ?? []).filter((entry): entry is string =>
+    typeof entry === 'string' && entry.trim() !== '',
+  );
   const showClose = item.status !== 'returned' && item.status !== 'closed';
   // Marketing's view has no place or notes: show the card only when there is something in it.
   const showReturn = (item.status === 'return_arranged' || item.status === 'returned')
@@ -364,19 +383,24 @@ function ItemDetail({
         </h3>
         <div className="rounded-xl border border-line bg-surface-sunken p-4">
           <p className="text-[13px] text-ink">{item.description}</p>
-          {item.photo_urls.length > 0 && (
+          {photos.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
-              {item.photo_urls.map((url, i) => (
-                <a
-                  key={i}
-                  href={url}
-                  target="_blank"
-                  rel="noopener"
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
-                >
-                  {t('lost_found.photo_label', { defaultValue: 'Foto' })} {i + 1}
-                </a>
-              ))}
+              {photos.map((value, i) => {
+                const href = photoHref(value);
+                const label = `${t('lost_found.photo_label', { defaultValue: 'Foto' })} ${i + 1}`;
+                if (!href) return <span key={i} className="text-[11px] text-ink-muted">{label}</span>;
+                return (
+                  <a
+                    key={i}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
+                  >
+                    {label}
+                  </a>
+                );
+              })}
             </div>
           )}
         </div>

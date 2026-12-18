@@ -5,7 +5,7 @@
 //
 // Single map with two toggleable layers:
 //  - Conductores (drivers): every driver online + approved + located,
-//    color-coded by state (idle / en route / in progress / on break).
+//    color-coded by state (idle / en route / in progress / on break / no signal).
 //    Source: admin_get_online_fleet() RPC (enriched with vehicles.type).
 //    Realtime on driver_profiles UPDATE + 30s polling. Rendered as the
 //    top-down VEHICLE on a white badge whose ring carries the state
@@ -24,10 +24,12 @@
 
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n';
-import { adminService, getSupabaseClient } from '@tricigo/api';
+import { adminService, getSupabaseClient, parsePostgisPoint } from '@tricigo/api';
 import type { Ride, OnlineFleetDriver, VehicleType } from '@tricigo/types';
 import dynamic from 'next/dynamic';
+import { hasRecentSignal } from '@tricigo/utils';
 import { markerSizeForZoom } from './markerSize';
+import { SERVICE_TYPE_LABEL, labelFor, otherLabel } from '@/lib/labels';
 
 // Dynamically import Leaflet components (no SSR)
 const MapContainer = dynamic(
@@ -58,6 +60,8 @@ const MapZoomWatcherDynamic = dynamic(
   { ssr: false },
 );
 
+const MapFitBoundsDynamic = dynamic(() => import('@/components/maps/MapFitBounds'), { ssr: false });
+
 // ---- Rides layer ----
 const STATUS_COLORS: Record<string, string> = {
   searching: '#EAB308',     // yellow
@@ -80,23 +84,8 @@ const ACTIVE_STATUSES = ['searching', 'accepted', 'driver_en_route', 'arrived_at
 const INITIAL_CENTER: [number, number] = [21.5, -79.5];
 const INITIAL_ZOOM = 7;
 
-function parseLocation(loc: unknown): { lat: number; lng: number } | null {
-  if (!loc) return null;
-  if (typeof loc === 'object' && loc !== null) {
-    const obj = loc as Record<string, unknown>;
-    if (typeof obj.coordinates === 'object' && obj.coordinates !== null) {
-      const coords = obj.coordinates as number[];
-      return { lat: coords[1] ?? 0, lng: coords[0] ?? 0 };
-    }
-    if (typeof obj.latitude === 'number' && typeof obj.longitude === 'number') {
-      return { lat: obj.latitude, lng: obj.longitude };
-    }
-  }
-  return null;
-}
-
 // ---- Drivers layer ----
-const DRIVER_STATES = ['idle', 'en_route', 'in_progress', 'on_break'] as const;
+const DRIVER_STATES = ['idle', 'en_route', 'in_progress', 'on_break', 'no_signal'] as const;
 type DriverState = (typeof DRIVER_STATES)[number];
 
 // Record<DriverState, …> (not Record<string, …>) so a future state can't
@@ -106,9 +95,13 @@ const STATE_COLORS: Record<DriverState, string> = {
   en_route: '#EAB308',      // yellow — yendo al pickup o aceptado
   on_break: '#9CA3AF',      // gray — pausa
   idle: '#22C55E',          // green — online sin ride
+  no_signal: '#64748B',     // slate — la app no da señal hace más de 3 min
 };
 
 function getDriverState(d: OnlineFleetDriver): DriverState {
+  // First: without a signal nobody knows what the driver is doing, and support cannot assign them
+  // a ride. The popup still links the ride they had.
+  if (!hasRecentSignal(d.last_heartbeat_at)) return 'no_signal';
   if (d.current_ride_status && (
     d.current_ride_status === 'arrived_at_pickup' ||
     d.current_ride_status === 'in_progress' ||
@@ -146,10 +139,14 @@ export default function LiveMapPage() {
   const [drivers, setDrivers] = useState<OnlineFleetDriver[]>([]);
   const [driverFilter, setDriverFilter] = useState<'all' | DriverState>('all');
   const [fleetUnavailable, setFleetUnavailable] = useState(false);
+  // Flips once, after the first fleet read settles (data or error), so the
+  // initial framing also covers a fleet answer that arrives after the rides.
+  const [fleetSettled, setFleetSettled] = useState(false);
 
   // Layer toggles (both on by default)
   const [showDrivers, setShowDrivers] = useState(true);
   const [showRides, setShowRides] = useState(true);
+  const [fitAttempt, setFitAttempt] = useState(0);
 
   // Marker size follows the zoom: divIcons are fixed px, so a street-level
   // badge is kilometres wide at country zoom. Seeded with the map's initial
@@ -189,6 +186,8 @@ export default function LiveMapPage() {
     } catch {
       setDrivers([]);
       setFleetUnavailable(true);
+    } finally {
+      setFleetSettled(true);
     }
   };
 
@@ -254,22 +253,39 @@ export default function LiveMapPage() {
     () => (driverFilter === 'all' ? drivers : drivers.filter((d) => getDriverState(d) === driverFilter)),
     [drivers, driverFilter],
   );
+  const visibleDrivers = filteredDrivers.filter(d => parsePostgisPoint({ latitude: d.lat, longitude: d.lng }));
+  const visibleRidePoints = filteredRides.flatMap(ride => {
+    const point = parsePostgisPoint(ride.pickup_location);
+    return point ? [{ ride, point }] : [];
+  });
+  const visiblePoints = [
+    ...(showDrivers ? visibleDrivers.map(d => ({ latitude: d.lat, longitude: d.lng })) : []),
+    ...(showRides ? visibleRidePoints.map(row => row.point) : []),
+  ];
+  // `loading` and `fleetSettled` each change once, when that layer's first read
+  // settles: the initial framing covers whichever layer answers last, and the
+  // 30 s polls after that keep the key (and any manual pan) unchanged.
+  const fitKey = `${showDrivers}:${showRides}:${driverFilter}:${rideFilter}:${fitAttempt}:${loading}:${fleetSettled}`;
   const driverStateCounts = useMemo(() => {
-    const c: Record<DriverState, number> = { idle: 0, en_route: 0, in_progress: 0, on_break: 0 };
+    const c: Record<DriverState, number> = { idle: 0, en_route: 0, in_progress: 0, on_break: 0, no_signal: 0 };
     for (const d of drivers) c[getDriverState(d)]++;
     return c;
   }, [drivers]);
+  // Online means with a signal, as on the home (00737); the others have their own chip.
+  const onlineCount = drivers.length - driverStateCounts.no_signal;
   const driverStateLabels: Record<DriverState, string> = {
     idle: t('live_map.driver_idle', { defaultValue: 'Disponible' }),
     en_route: t('live_map.driver_en_route', { defaultValue: 'En camino' }),
     in_progress: t('live_map.driver_in_progress', { defaultValue: 'En viaje' }),
     on_break: t('live_map.driver_on_break', { defaultValue: 'En pausa' }),
+    no_signal: t('live_map.driver_no_signal', { defaultValue: 'Sin señal' }),
   };
   const vehicleTypeLabels: Record<VehicleType, string> = {
     triciclo: t('drivers.type_triciclo', { defaultValue: 'Triciclo' }),
     moto: t('drivers.type_moto', { defaultValue: 'Moto' }),
     auto: t('drivers.type_auto', { defaultValue: 'Auto' }),
     confort: t('drivers.type_confort', { defaultValue: 'Confort' }),
+    bicicleta: t('drivers.type_bicicleta'),
   };
 
   // Shared popup for both driver marker kinds (vehicle badge / fallback dot).
@@ -298,6 +314,7 @@ export default function LiveMapPage() {
             {d.vehicle_plate ? ` · ${d.vehicle_plate}` : ''}
           </div>
         )}
+        {d.cargo_only && <div style={{ marginTop: 4, fontWeight: 600, color: '#0369a1' }}>{t('drivers.cargo_only')}</div>}
         {d.current_ride_id && (
           <div style={{ marginTop: 6 }}>
             Ride: <code style={{ fontSize: '0.75rem' }}>{d.current_ride_id.slice(0, 8)}…</code>
@@ -308,7 +325,7 @@ export default function LiveMapPage() {
           </div>
         )}
         <div style={{ marginTop: 6, fontSize: '0.75rem', color: '#888' }}>
-          Heartbeat {formatRelative(d.last_heartbeat_at)}
+          {t('live_map.last_signal', { defaultValue: 'Última señal' })} {formatRelative(d.last_heartbeat_at)}
         </div>
         <div style={{ marginTop: 6 }}>
           <a href={`/drivers/${d.driver_id}`} style={{ color: 'var(--primary, #FF4D00)', fontSize: '0.8rem' }}>
@@ -337,7 +354,7 @@ export default function LiveMapPage() {
               }`}
             >
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white shadow-sm" />
-              {t('live_map.layer_drivers', { defaultValue: 'Conductores' })} ({drivers.length})
+              {t('live_map.layer_online', { defaultValue: 'Conductores en línea' })} ({onlineCount})
             </button>
             {/* Rides layer toggle — hollow ring icon doubles as legend */}
             <button
@@ -409,6 +426,8 @@ export default function LiveMapPage() {
             <p className="text-ink-subtle">{t('common.loading')}</p>
           </div>
         ) : (
+          <>
+          <button type="button" onClick={() => setFitAttempt(value => value + 1)} className="absolute right-3 top-3 z-[1000] rounded border border-line bg-surface-elevated px-3 py-2 text-sm text-ink">{t('records.fit_points')}</button>
           <MapContainer
             center={INITIAL_CENTER}
             zoom={INITIAL_ZOOM}
@@ -419,12 +438,13 @@ export default function LiveMapPage() {
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             />
+            <MapFitBoundsDynamic points={visiblePoints} fitKey={fitKey} />
             <MapZoomWatcherDynamic onZoomChange={handleZoomChange} />
 
             {/* Drivers — vehicle badge (ring = state color), or a plain
                 solid dot when the vehicle type is unknown (no active
                 vehicle row / enrichment failed). Both scale with zoom. */}
-            {showDrivers && filteredDrivers.map((d) => {
+            {showDrivers && visibleDrivers.map((d) => {
               const state = getDriverState(d);
               const color = STATE_COLORS[state];
               return d.vehicle_type ? (
@@ -452,29 +472,28 @@ export default function LiveMapPage() {
             })}
 
             {/* Rides — hollow rings */}
-            {showRides && filteredRides.map((ride) => {
-              const pickup = parseLocation(ride.pickup_location);
-              if (!pickup) return null;
+            {showRides && visibleRidePoints.map(({ ride, point: pickup }) => {
               const color = STATUS_COLORS[ride.status] ?? '#999';
               return (
                 <CircleMarkerDynamic
                   key={`ride-${ride.id}`}
-                  center={[pickup.lat, pickup.lng]}
+                  center={[pickup.latitude, pickup.longitude]}
                   radius={7}
                   pathOptions={{ fillColor: color, color, weight: 3, fillOpacity: 0.15 }}
                 >
                   <PopupDynamic>
                     <div className="text-xs">
-                      <p className="font-bold">{statusLabels[ride.status] ?? ride.status}</p>
+                      <p className="font-bold">{statusLabels[ride.status] ?? otherLabel(t)}</p>
                       <p className="text-ink-muted mt-1">{ride.pickup_address ?? 'Pickup'}</p>
                       <p className="text-ink-muted">{ride.dropoff_address ?? 'Dropoff'}</p>
-                      <p className="text-ink-subtle mt-1">{ride.service_type}</p>
+                      <p className="text-ink-subtle mt-1">{labelFor(t, SERVICE_TYPE_LABEL, ride.service_type)}</p>
                     </div>
                   </PopupDynamic>
                 </CircleMarkerDynamic>
               );
             })}
           </MapContainer>
+          </>
         )}
       </div>
 
@@ -512,7 +531,7 @@ export default function LiveMapPage() {
                           color: STATUS_COLORS[ride.status] ?? '#999',
                         }}
                       >
-                        {statusLabels[ride.status] ?? ride.status}
+                        {statusLabels[ride.status] ?? otherLabel(t)}
                       </span>
                     </td>
                     <td className="px-4 py-2 text-ink-muted max-w-xs truncate">

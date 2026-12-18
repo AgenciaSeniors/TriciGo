@@ -5,6 +5,8 @@
 
 import { localizeMapboxAddress } from './mapboxAddress';
 import { joinAddressParts } from './addressParts';
+import { cleanPlaceName, houseBehindStreet, isCoordinateText, isNearText, isSameText, nearText, withoutNearText } from './addressText';
+import { addressLostItsStreet, cleanAddress, isCubanPlaceName } from './addressPlaces';
 import type { ServiceTypeSlug } from '@tricigo/types';
 // PR G — categorised debug logger; see packages/utils/src/mapLogger.ts.
 import { mapLogger, formatBbox } from './mapLogger';
@@ -102,6 +104,22 @@ export function jitterLocation(
 }
 
 /**
+ * A position that can be measured, shown or sent, or null. 0,0 is not a place of any
+ * ride: it is where a missing position falls when code writes `?? 0` (a stop at 0,0
+ * read «23992 km», an SOS without a GPS fix sent a map link to the Gulf of Guinea).
+ * Write `usablePosition(p?.latitude, p?.longitude)`, never `p?.latitude ?? 0`.
+ * Same rule as `validCoordinates` in supabase/functions/_shared/sos-message.ts (the SOS
+ * Edge Function, which cannot import this package): keep them in sync.
+ */
+export function usablePosition(latitude: unknown, longitude: unknown): GeoPoint | null {
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  if (latitude === 0 && longitude === 0) return null;
+  return { latitude, longitude };
+}
+
+/**
  * Haversine distance between two points in meters.
  */
 export function haversineDistance(from: GeoPoint, to: GeoPoint): number {
@@ -132,6 +150,39 @@ export function haversineDistance(from: GeoPoint, to: GeoPoint): number {
  */
 export function estimateRoadDistance(straightLineM: number): number {
   return straightLineM * 1.3;
+}
+
+/** TG-106: how much shorter than the straight line a road route may be
+ *  before it is taken for a bad answer (pins off the road, inside a block). */
+export const ROUTE_SNAP_TOLERANCE_M = 100;
+
+/**
+ * TG-106: a road route shorter than the straight line through its points is
+ * not a route. The router can snap both points onto the same street segment
+ * (a one-way street, swapped points) and answer ~0 m: "0.0 km · ~1 min" for a
+ * trip that read "0.5 km" the other way round.
+ *
+ * Such an answer is lifted, never dropped: its distance becomes the straight
+ * line through the same points (stops included), and its duration the larger
+ * of the router's and the estimate for that distance. Both only grow, so a
+ * fare computed from the result is never lower than from the router's answer.
+ * The lift goes to the straight line itself and not to the 1.3x road estimate,
+ * so crossing the tolerance moves the distance by at most the tolerance: a
+ * real route 101 m short of the line is not quoted 30 % longer (zone review of
+ * #1462). A plausible route, or one through a point that is not a usable
+ * position (0,0, out of range, NaN), comes back unchanged.
+ */
+export function plausibleRoute<R extends { distance_m: number; duration_s: number }>(
+  route: R,
+  points: { latitude: number; longitude: number }[],
+): R & { lifted: boolean } {
+  if (points.some((p) => !usablePosition(p.latitude, p.longitude))) return { ...route, lifted: false };
+  let lineM = 0;
+  for (let i = 0; i < points.length - 1; i++) lineM += haversineDistance(points[i]!, points[i + 1]!);
+  if (route.distance_m + ROUTE_SNAP_TOLERANCE_M >= lineM) return { ...route, lifted: false };
+  const distance_m = Math.max(route.distance_m, lineM);
+  const duration_s = Math.max(route.duration_s, estimateDuration(distance_m, 'auto_standard'));
+  return { ...route, distance_m, duration_s, lifted: true };
 }
 
 /**
@@ -232,6 +283,140 @@ export function projectPointOnPolyline(
     segmentIndex: bestSegment,
     projectedPoint: bestProjected,
     distanceAlongRouteM: cumulativeM,
+  };
+}
+
+/**
+ * Where on a route to look for a point, in metres along it.
+ *
+ * A route that passes a place twice (out to a stop and back the same way, a loop that
+ * crosses itself) has two points at the same distance from the driver, and the projection
+ * over the whole line takes the first. On the way back it put the driver, and the arrival
+ * maneuver, on the way out: what was left jumped back to the whole route, and the
+ * navigation stopped at the turnaround as if it had arrived (TG-78 cross-review). The
+ * navigation knows where the driver can be (from the current step on, not far past the
+ * next one) and looks only there.
+ */
+export interface RouteWindow {
+  /** Default: the start of the line. Nothing before it is looked at. */
+  fromM?: number;
+  /** Default: the end of the line. */
+  toM?: number;
+  /**
+   * If the point is further than this from the window, the rest of the line after it is
+   * looked at too: a GPS fix that skipped past the window (the app was in the background)
+   * is followed on the route instead of read as a detour. Default: never.
+   */
+  nearM?: number;
+  /**
+   * Where the vehicle had got to along the line. The stretch from `fromM` to a little past
+   * it is looked at first, and a point on that stretch is there, even if a later pass over
+   * the same street is nearer: with a fix every few metres, the two passes of a street
+   * differ by less than the GPS error (TG-78 dispatch review). A point on the stretch just
+   * before `fromM` went back (a GPS jump ahead that ended, a driver who reverses) if that is
+   * clearly less far along the line than a later pass: it stays at the window's start, as
+   * far from it as it is. At a turnaround both are as far, and it went on. Default: nothing
+   * first.
+   */
+  lastM?: number;
+}
+
+/** How far past `lastM` a vehicle can be one GPS fix later. */
+const ROUTE_NEXT_FIX_M = 60;
+/** A point this near to the stretch around `lastM` is on it: GPS error plus a carriageway. */
+const ROUTE_SAME_PASS_M = 15;
+/** How far behind `lastM` a vehicle that went back is recognised. */
+const ROUTE_WENT_BACK_M = 300;
+/** How much less far than the later pass going back has to be. */
+const ROUTE_WENT_BACK_MARGIN_M = 30;
+
+/**
+ * projectPointOnPolyline, only over the window (see RouteWindow). A point outside it
+ * projects onto its nearest end, unless `nearM` lets the rest of the line ahead count.
+ */
+export function projectPointOnPolylineWithin(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  window: RouteWindow = {},
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  const { fromM = 0, lastM } = window;
+  if (lastM == null || !Number.isFinite(lastM)) return projectInWindow(point, polyline, window);
+
+  const next = projectOnPart(point, polyline, fromM, lastM + ROUTE_NEXT_FIX_M);
+  if (haversineDistance(point, next.projectedPoint) <= ROUTE_SAME_PASS_M) return next;
+
+  const onward = projectInWindow(point, polyline, window);
+  const behind = projectOnPart(point, polyline, lastM - ROUTE_WENT_BACK_M, fromM);
+  const wentBack =
+    haversineDistance(point, behind.projectedPoint) <= (window.nearM ?? ROUTE_SAME_PASS_M) &&
+    lastM - behind.distanceAlongRouteM + ROUTE_WENT_BACK_MARGIN_M < onward.distanceAlongRouteM - lastM;
+  return wentBack ? projectOnPart(point, polyline, fromM, fromM) : onward;
+}
+
+/** The window, then the rest of the line ahead if the point is further than `nearM` from it. */
+function projectInWindow(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  window: RouteWindow,
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  const fromM = window.fromM ?? 0;
+  const inWindow = projectOnPart(point, polyline, fromM, window.toM ?? Number.POSITIVE_INFINITY);
+  const nearM = window.nearM;
+  if (nearM == null || !(haversineDistance(point, inWindow.projectedPoint) > nearM)) return inWindow;
+  const ahead = projectOnPart(point, polyline, fromM, Number.POSITIVE_INFINITY);
+  return haversineDistance(point, ahead.projectedPoint) < haversineDistance(point, inWindow.projectedPoint)
+    ? ahead
+    : inWindow;
+}
+
+/** projectPointOnPolyline over the part of the line between `fromAlongM` and `toAlongM`. */
+function projectOnPart(
+  point: GeoPoint,
+  polyline: GeoPoint[],
+  fromAlongM: number,
+  toAlongM: number,
+): { segmentIndex: number; projectedPoint: GeoPoint; distanceAlongRouteM: number } {
+  if (polyline.length < 2) return projectPointOnPolyline(point, polyline);
+  // Length along the line at each vertex.
+  const at: number[] = [0];
+  for (let i = 0; i < polyline.length - 1; i++) {
+    at.push(at[i]! + haversineDistance(polyline[i]!, polyline[i + 1]!));
+  }
+  const total = at[at.length - 1]!;
+  const from = Math.min(total, Math.max(0, Number.isFinite(fromAlongM) ? fromAlongM : 0));
+  const to = Math.max(from, Math.min(total, Number.isNaN(toAlongM) ? total : toAlongM));
+  if (from === 0 && to === total) return projectPointOnPolyline(point, polyline);
+
+  // The point at `m` metres along the line, and the segment it is on.
+  const pointAt = (m: number): { index: number; point: GeoPoint } => {
+    if (m <= 0) return { index: 0, point: polyline[0]! };
+    if (m >= total) return { index: polyline.length - 2, point: polyline[polyline.length - 1]! };
+    let i = 0;
+    while (i < polyline.length - 2 && at[i + 1]! <= m) i++;
+    const a = polyline[i]!;
+    const b = polyline[i + 1]!;
+    const length = at[i + 1]! - at[i]!;
+    const f = length > 0 ? (m - at[i]!) / length : 0;
+    return {
+      index: i,
+      point: {
+        latitude: a.latitude + (b.latitude - a.latitude) * f,
+        longitude: a.longitude + (b.longitude - a.longitude) * f,
+      },
+    };
+  };
+
+  const start = pointAt(from);
+  if (to - from < 1e-6) {
+    return { segmentIndex: start.index, projectedPoint: start.point, distanceAlongRouteM: from };
+  }
+  const end = pointAt(to);
+  const part = [start.point, ...polyline.slice(start.index + 1, end.index + 1), end.point];
+  const projection = projectPointOnPolyline(point, part);
+  return {
+    segmentIndex: start.index + projection.segmentIndex,
+    projectedPoint: projection.projectedPoint,
+    distanceAlongRouteM: from + projection.distanceAlongRouteM,
   };
 }
 
@@ -375,6 +560,7 @@ export const AVG_SPEEDS: Record<ServiceTypeSlug, number> = {
   moto_deportiva: 22,
   auto_standard: 18,
   auto_confort: 20,
+  bicicleta_envio: 12,
   mensajeria: 15,
 };
 
@@ -401,15 +587,26 @@ export function estimateDuration(
  * - suburban: wider avenues, fewer stops, less congestion
  * - intercity: highways and main roads between cities
  * - null means vehicle type is not available for that tier (falls back to suburban)
+ *
+ * TG-107: the urban speeds of triciclo, moto and auto come from 35 completed rides
+ * (2026-08-16 to 2026-12-14, test accounts left out, road distance over the duration the
+ * server measured): median 16.3 km/h triciclo (12 rides), 19.0 moto (17), 23.3 auto (6).
+ * Each urban figure is that median times TRAFFIC_DELAY_FACTOR, so a city trip comes out
+ * at the measured speed. They were 10, 25 and 20: the triciclo took about half the time
+ * promised and the moto a quarter more. Confort and Moto Deportiva follow their vehicle;
+ * cargo and mensajeria had no rides to measure and keep their figures. The rider sees these
+ * minutes when booking and, from the same function, during the trip (`vehicleTripMinutes`).
+ * They never set the fare: that uses the router's neutral duration.
  */
 export const SPEED_PROFILES: Record<ServiceTypeSlug, { urban: number; suburban: number; intercity: number | null }> = {
-  triciclo_basico:  { urban: 10, suburban: 12, intercity: null },
-  triciclo_premium: { urban: 10, suburban: 12, intercity: null },
+  triciclo_basico:  { urban: 18, suburban: 20, intercity: null },
+  triciclo_premium: { urban: 18, suburban: 20, intercity: null },
   triciclo_cargo:   { urban: 8,  suburban: 10, intercity: null },
-  moto_standard:    { urban: 25, suburban: 40, intercity: 55 },
-  moto_deportiva:   { urban: 25, suburban: 40, intercity: 55 },
-  auto_standard:    { urban: 20, suburban: 35, intercity: 50 },
-  auto_confort:     { urban: 22, suburban: 38, intercity: 55 },
+  moto_standard:    { urban: 21, suburban: 40, intercity: 55 },
+  moto_deportiva:   { urban: 21, suburban: 40, intercity: 55 },
+  auto_standard:    { urban: 26, suburban: 35, intercity: 50 },
+  auto_confort:     { urban: 26, suburban: 38, intercity: 55 },
+  bicicleta_envio:  { urban: 12, suburban: 14, intercity: null },
   mensajeria:       { urban: 15, suburban: 25, intercity: 40 },
 };
 
@@ -462,6 +659,24 @@ export function calculateTripDuration(
   }
 
   return Math.round(totalSeconds * TRAFFIC_DELAY_FACTOR);
+}
+
+/**
+ * Whole minutes a vehicle takes to cover a road distance, with the booking's speed model
+ * (`calculateTripDuration`), rounded up like the booking card. Under a minute is 0, shown as
+ * "less than a minute". Null without a usable distance.
+ *
+ * TG-107: the rider's trip shows these minutes in every state, so booking and the trip in
+ * progress give the same figure for the same distance. A router's own driving time is a
+ * car's; a triciclo or a moto does not go at that speed.
+ */
+export function vehicleTripMinutes(
+  distanceM: number | null | undefined,
+  serviceType: ServiceTypeSlug,
+): number | null {
+  if (distanceM == null || !Number.isFinite(distanceM) || distanceM < 0) return null;
+  const seconds = calculateTripDuration(distanceM, serviceType);
+  return seconds < 60 ? 0 : Math.ceil(seconds / 60);
 }
 
 /** Assumed average speed (km/h) of Mapbox/OSRM driving profile in urban Havana */
@@ -570,6 +785,33 @@ export function findNearestPreset(
   return minDist <= thresholdM ? nearest : null;
 }
 
+/** How near a preset has to be to name a point without a street after it. */
+const NEAR_PRESET_RADIUS_M = 5000;
+
+/**
+ * The text for a point whose address names no street (TG-105): cleaning took
+ * out a Plus code or a coordinate, and at best a town is left. Every form is
+ * one the server's ride backstop (`_ride_address_is_placeholder`, 00546)
+ * replaces with the real corner or place of the coordinates, anywhere in Cuba:
+ *  1. "Cerca de <preset>", the nearest preset within 5 km, when only known
+ *     places are left (a town says less than the preset);
+ *  2. "Cerca de <what is left>" ("Cerca de Baracoa", "Cerca de El Jamal");
+ *  3. the coordinate, when nothing is left. The search lists show it as
+ *     "Punto en el mapa".
+ * The town alone ("Baracoa") must never be sent: it is a valid address for the
+ * backstop, so the ride would keep it and the driver would have no street.
+ */
+export function pointAddressText(left: string, point: GeoPoint): string {
+  const finite = Number.isFinite(point.latitude) && Number.isFinite(point.longitude);
+  const text = withoutNearText(left).trim();
+  const place = isCoordinateText(text) ? '' : text;
+  const onlyPlaces = !place || place.split(',').every((s) => isCubanPlaceName(s));
+  const preset = finite && onlyPlaces ? findNearestPreset(point, NEAR_PRESET_RADIUS_M) : null;
+  if (preset) return nearText(preset.label);
+  if (place) return nearText(place);
+  return finite ? `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}` : left;
+}
+
 // ============================================================
 // OSRM Routing + Nominatim Geocoding (shared across all apps)
 // ============================================================
@@ -610,7 +852,8 @@ export interface NavigationStep {
   /**
    * 0-based index of the passenger waypoint this step ARRIVES at — the
    * "arrive" maneuver ending a non-final leg in a multi-stop route. Used to
-   * announce "Llegaste a la Parada N" instead of "Llegaste a tu destino".
+   * name the stop ("Estás llegando a la Parada N", "Llegada a la parada N")
+   * instead of the destination.
    * Undefined for normal turn steps and for the final dropoff arrival.
    */
   waypoint_index?: number;
@@ -669,6 +912,17 @@ export interface AddressSearchResult {
    * row must go through pin confirmation before it can become a destination.
    */
   zoneLike?: boolean;
+  /**
+   * TG-105: the provider's address was a Plus code or a coordinate, so the
+   * row has no street line of its own. The dropdown builds one from the row's
+   * coordinates (the Cuban "X e/ Y y Z" form) instead of showing the code.
+   */
+  addressNeedsStreet?: boolean;
+  /**
+   * TG-105: the row as it was before its text was cleaned. The dropdown tells
+   * repeated rows apart by it (see `asReceived`); it is never shown.
+   */
+  received?: { address: string; displayName?: string };
 }
 
 /* ─── Nominatim throttle ─── */
@@ -1377,7 +1631,7 @@ async function fetchETAsOSRM(
  * Parse a Directions route (Mapbox or OSRM — identical shape with
  * `geometries=geojson&steps=true`) into a NavigationRouteResult. The last step
  * of each NON-final leg is the "arrive" at passenger waypoint `legIndex`, so
- * it's tagged with `waypoint_index` for the "Llegaste a la Parada N" voice cue.
+ * it's tagged with `waypoint_index` for the "Estás llegando a la Parada N" voice cue.
  */
 export function parseNavigationRoute(route: {
   geometry?: { coordinates?: [number, number][] };
@@ -1427,6 +1681,37 @@ export function parseNavigationRoute(route: {
   };
 }
 
+/** Per server. A request that never ends kept the navigation waiting for it. */
+const NAVIGATION_ROUTE_TIMEOUT_MS = 8000;
+
+/**
+ * GET `url` and read its JSON within NAVIGATION_ROUTE_TIMEOUT_MS, the body included: a server
+ * that sends the headers and stalls in the body kept a reroute waiting for good (TG-78
+ * cross-review). The request is aborted at the limit, and the wait ends there even if the
+ * body ignores the abort. Null when the answer is not OK.
+ */
+async function fetchJsonWithinLimit(url: string): Promise<unknown | null> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('route request timed out'));
+    }, NAVIGATION_ROUTE_TIMEOUT_MS);
+  });
+  const read = (async () => {
+    const res = await fetch(url, { signal: controller.signal });
+    return res.ok ? ((await res.json()) as unknown) : null;
+  })();
+  // A late failure of the abandoned read is not an unhandled rejection.
+  read.catch(() => {});
+  try {
+    return await Promise.race([read, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Fetch a turn-by-turn navigation route (with steps) from `from` to `to`,
  * optionally through intermediate `waypoints` (in visit order). Tries Mapbox
@@ -1452,13 +1737,9 @@ export async function fetchNavigationRoute(
       const url =
         `https://api.mapbox.com/directions/v5/mapbox/driving/${coordStr}` +
         `?overview=full&geometries=geojson&steps=true&access_token=${token}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const data = await res.json();
-        const parsed = parseNavigationRoute(data?.routes?.[0]);
+      const data = (await fetchJsonWithinLimit(url)) as { routes?: unknown[] } | null;
+      if (data) {
+        const parsed = parseNavigationRoute(data.routes?.[0] as Parameters<typeof parseNavigationRoute>[0]);
         if (parsed && parsed.steps.length > 0) return parsed;
       }
     } catch {
@@ -1471,10 +1752,9 @@ export async function fetchNavigationRoute(
     const url =
       `https://router.project-osrm.org/route/v1/driving/${coordStr}` +
       `?overview=full&geometries=geojson&steps=true`;
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return parseNavigationRoute(data?.routes?.[0]);
+    const data = (await fetchJsonWithinLimit(url)) as { routes?: unknown[] } | null;
+    if (!data) return null;
+    return parseNavigationRoute(data.routes?.[0] as Parameters<typeof parseNavigationRoute>[0]);
   } catch {
     return null;
   }
@@ -1992,14 +2272,18 @@ function stripAccentsLower(s: string): string {
  * "e/" / "entre" form or the "X y Y" / "X esq. Y" form — because there is
  * nothing left to ask. The corner check runs on the head segment: an address
  * like "Calle 23 y 12, Vedado" carries a comma, which parseCornerQuery
- * deliberately rejects on a raw query.
+ * deliberately rejects on a raw query. A house number ("Calle Cuba #402") is
+ * an answer too, and "Cerca de …" or a coordinate names no street at all
+ * (TG-105).
  */
 export function bareStreetName(address: string): string | null {
   if (!address) return null;
+  if (isNearText(address) || isCoordinateText(address)) return null;
   if (parseCubanAddress(address)) return null;
   const head = address.split(',')[0]?.trim() ?? '';
   if (!head) return null;
   if (parseCornerQuery(head)) return null;
+  if (/#\s*\d/.test(address)) return null;
   return head;
 }
 
@@ -2130,6 +2414,14 @@ export function isGenericStreetAddress(address: string): boolean {
   return false;
 }
 
+/** The street line of a point, in parts: what `completeAddress` adds to a picked address. */
+export interface StreetLine {
+  /** "Obispo e/ Cuba y San Ignacio", "Línea y Calle G", "Calle Martí" or "". */
+  street: string;
+  municipality?: string;
+  province?: string;
+}
+
 /**
  * Fast enrichment: lookup cross-streets from Supabase (~5-10ms) and format as Cuban address.
  * Returns ONLY a label. Returns null if no cross-streets found (outside coverage, rural, etc.).
@@ -2154,21 +2446,16 @@ export function isGenericStreetAddress(address: string): boolean {
 export async function enrichWithCrossStreets(
   lat: number,
   lng: number,
-): Promise<{ address: string } | null> {
+): Promise<(StreetLine & { address: string }) | null> {
   const result = await lookupCrossStreetsSupabase(lat, lng);
   if (!result || result.crossStreets.length === 0) return null;
   const { mainStreet, crossStreets, municipality, province } = result;
-  let streetPart = mainStreet;
-  if (crossStreets.length >= 2) {
-    streetPart = `${mainStreet} e/ ${crossStreets[0]} y ${crossStreets[1]}`;
-  } else if (crossStreets.length === 1) {
-    streetPart = `${mainStreet} y ${crossStreets[0]}`;
-  }
+  const streetPart = buildStreetPart(mainStreet, distinctCrossStreets(mainStreet, crossStreets));
   const parts = [streetPart];
   if (municipality) parts.push(municipality);
   if (province && province !== municipality) parts.push(province);
 
-  return { address: parts.join(', ') };
+  return { address: parts.join(', '), street: streetPart, municipality, province };
 }
 
 /**
@@ -2340,15 +2627,32 @@ async function findCrossStreets(
  * while `joinStructured` still produces the legacy single comma string for the
  * many `reverseGeocode` callers that expect `Promise<string>`.
  */
-export interface StructuredAddress {
+export interface StructuredAddress extends StreetLine {
   /** Recognizable POI name — only set when one sits within POI_INCLUSION_THRESHOLD_M. */
   poiName?: string;
-  /** "Belascoaín e/ San Lázaro y San Rafael" | "Calle Martí" | "" (locality / POI-only). */
-  street: string;
-  municipality?: string;
-  province?: string;
   /** Which fallback layer produced this — for tests/telemetry, never rendered. */
   source: 'cross_streets' | 'overpass' | 'road' | 'nearest_street' | 'locality' | 'poi_only';
+}
+
+/** Ignore segments of the same street, including parenthesized aliases (TG-88). */
+function distinctCrossStreets(main: string, crosses: string[]): string[] {
+  const seen = sameStreetNames(main, true);
+  const distinct: string[] = [];
+  for (const cross of crosses) {
+    const names = sameStreetNames(cross, true);
+    if (!names.size || [...names].some((name) => [...seen].some((previous) => {
+      const type = name.match(SAME_STREET_PREFIX)?.[1];
+      const previousType = previous.match(SAME_STREET_PREFIX)?.[1];
+      // An omitted type is compatible with either spelling. Two explicit
+      // types must agree, including the common avenue/boulevard abbreviations.
+      const canonicalType = (value: string) => value.replace(/^ave?\.?$/, 'avenida').replace(/^blvd$/, 'boulevard');
+      if (type && previousType && canonicalType(type) !== canonicalType(previousType)) return false;
+      return name.replace(SAME_STREET_PREFIX, '').trim() === previous.replace(SAME_STREET_PREFIX, '').trim();
+    }))) continue;
+    distinct.push(cross);
+    for (const name of names) seen.add(name);
+  }
+  return distinct;
 }
 
 /** Format the Cuban "X e/ Y y Z" / "X y Y" / "X" street line from a main + crosses. */
@@ -2387,22 +2691,25 @@ export function composeStructuredAddress(p: ReverseGeocodeParts): StructuredAddr
 
   // Layer 1 — Supabase pre-computed cross-streets
   if (p.cross && p.cross.crossStreets.length > 0) {
+    const crosses = distinctCrossStreets(p.cross.mainStreet, p.cross.crossStreets);
     return {
       poiName: poi,
-      street: buildStreetPart(p.cross.mainStreet, p.cross.crossStreets),
+      street: buildStreetPart(p.cross.mainStreet, crosses),
       municipality: metaMuni || p.cross.municipality || undefined,
       province: metaProv || p.cross.province || undefined,
-      source: 'cross_streets',
+      // A duplicated segment is not evidence of an exact intersection.
+      source: crosses.length === p.cross.crossStreets.length ? 'cross_streets' : 'nearest_street',
     };
   }
   // Layer 2 — Overpass-derived cross-streets
   if (p.overpass && p.overpass.mainStreet) {
+    const crosses = distinctCrossStreets(p.overpass.mainStreet, p.overpass.crossStreets);
     return {
       poiName: poi,
-      street: buildStreetPart(p.overpass.mainStreet, p.overpass.crossStreets),
+      street: buildStreetPart(p.overpass.mainStreet, crosses),
       municipality: metaMuni || undefined,
       province: metaProv || undefined,
-      source: 'overpass',
+      source: crosses.length === p.overpass.crossStreets.length ? 'overpass' : 'nearest_street',
     };
   }
   // Layer 3 — Mapbox/Nominatim road name
@@ -2981,6 +3288,23 @@ export async function searchAddressMapbox(
 /* ─── Forward Geocoding (Mapbox primary → Nominatim fallback) ─── */
 
 /**
+ * TG-105: what `cleanProviderResult` does, for a row of `searchAddress`. Its
+ * name is an address too. The text to send is one the server resolves, and the
+ * text as it came stays in `received`, so the list merges what it merged.
+ */
+function cleanFallbackRow(row: AddressSearchResult): AddressSearchResult {
+  const cleaned = cleanAddress(row.address);
+  const address = addressLostItsStreet(row.address) ? pointAddressText(cleaned, row) : cleaned || row.address;
+  const named = !!row.displayName && row.displayName !== row.address;
+  return {
+    ...row,
+    address,
+    displayName: named ? cleanAddress(row.displayName) || address : address,
+    received: { address: row.address, displayName: row.displayName },
+  };
+}
+
+/**
  * Search for addresses in Cuba. Tries Mapbox Geocoding v6 first (faster, better POI),
  * falls back to Nominatim if Mapbox fails or returns no results.
  */
@@ -2993,7 +3317,7 @@ export async function searchAddress(
 
   // Try Mapbox first (faster, no rate limit)
   const mapboxResults = await searchAddressMapbox(query, proximity, limit);
-  if (mapboxResults.length > 0) return mapboxResults;
+  if (mapboxResults.length > 0) return mapboxResults.map(cleanFallbackRow);
 
   // Fallback to Nominatim
   try {
@@ -3026,7 +3350,8 @@ export async function searchAddress(
         longitude: parseFloat(item.lon as string),
         displayName,
       };
-    }).filter(r => isFinite(r.latitude) && isFinite(r.longitude));
+    }).filter(r => isFinite(r.latitude) && isFinite(r.longitude))
+      .map(cleanFallbackRow);
   } catch {
     return [];
   }
@@ -3054,6 +3379,66 @@ export interface SearchBoxResult {
   matchedCategory?: string | null;       // tricigo_category detected from query
   matchReason?: 'name_exact' | 'name_prefix' | 'name_substring' | 'category_only';
   tricigoCategory?: string | null;       // category of the actual row
+  /** TG-105: the provider address was a Plus code or a coordinate (see `cleanProviderResult`). */
+  addressNeedsStreet?: boolean;
+  /** The text before TG-105 cleaned it (see `asReceived`). Never shown, never sent. */
+  received?: ReceivedText;
+}
+
+/** The name and the address of a row as the provider sent them. */
+export interface ReceivedText {
+  place_name: string;
+  address: string;
+}
+
+/**
+ * The row with the provider's own text, the one that decides what is a street,
+ * a zone or a repeated place, and the order of the list (TG-105). Cleaning
+ * only changes what the rider reads: "402 Santa Catalina" shares 2 of 3 words
+ * with "Calle Santa Catalina" and stays; compared as "Calle Santa Catalina
+ * #402" it would share 3 of 4 and be taken for the same place.
+ */
+export function asReceived<T extends { received?: ReceivedText }>(row: T): T {
+  return row.received ? { ...row, ...row.received } : row;
+}
+
+/**
+ * TG-105: clean the text of a Google or Mapbox row before anything shows it.
+ * The name and the address are two fields and stay two: the address loses Plus
+ * codes, the country and postal codes (`cleanAddress`), the name is kept as it
+ * came (`cleanPlaceName`). The house number was already moved behind its street
+ * by whoever had the geocoder's own street name (the Edge Function for Google,
+ * `searchAddressSearchBox` for Mapbox); no text is read here to guess it. A row
+ * whose address was only a Plus code or a coordinate is flagged so the dropdown
+ * can build its street line from the coordinates, and until then its address is
+ * `pointAddressText`, never the bare town: whoever commits the row before (or
+ * without) that line still sends something the server turns into the real
+ * corner. The text as it came stays in `received`, for `asReceived`. Returns null
+ * for a row with no text at all.
+ */
+export function cleanProviderResult<T extends SearchBoxResult>(row: T): T | null {
+  const needsStreet = !!row.addressNeedsStreet || addressLostItsStreet(row.address) || addressLostItsStreet(row.full_address);
+  const address = cleanAddress(row.address);
+  const fullAddress = cleanAddress(row.full_address);
+  // A row that brings `received` was already cleaned by who knew its type.
+  const name = cleanPlaceName(row.place_name, row.address, row.received ? null : row.category);
+  if (!address && !name && !needsStreet) return null;
+  // A venue with nothing but a Plus code for an address is still found by its
+  // name, unless that is a town too ("Reparto Barbosa").
+  const left = name && isSameText(address, name) ? '' : address;
+  const onlyPoint = needsStreet && (!!left || !name || name.split(',').every((s) => isCubanPlaceName(s)));
+  const shown = onlyPoint ? pointAddressText(left || name, row) : address || name;
+  const cleaned: T = {
+    ...row,
+    address: shown,
+    // Stays empty when the provider gave none (searchOutsideCuba: an empty
+    // localized address keeps full_address "").
+    full_address: needsStreet && row.full_address ? shown : fullAddress,
+    place_name: name && !isNearText(name) ? name : shown,
+    received: row.received ?? { place_name: row.place_name, address: row.address },
+  };
+  if (needsStreet) cleaned.addressNeedsStreet = true;
+  return cleaned;
 }
 
 /** Known generic category words — results matching ONLY these get low specificity */
@@ -3363,11 +3748,18 @@ export async function searchAddressSearchBox(
     const features = data?.features;
     if (!Array.isArray(features)) return [];
 
-    return features.map((f: Record<string, unknown>) => {
+    return features.map((f: Record<string, unknown>): SearchBoxResult => {
       const props = f.properties as Record<string, unknown> | undefined;
       const geom = f.geometry as { coordinates: [number, number] } | undefined;
-      const name = (props?.name as string) || '';
-      const fullAddr = localizeMapboxAddress((props?.full_address as string) || (props?.place_formatted as string) || '');
+      // TG-105: Mapbox gives the street apart from the house number, so "402
+      // Cuba" is written "Calle Cuba #402" without guessing. A venue keeps its name.
+      const context = props?.context as { address?: { street_name?: string }; street?: { name?: string } } | undefined;
+      const streets = [context?.address?.street_name, context?.street?.name];
+      const isAddress = props?.feature_type === 'address' || props?.feature_type === 'secondary_address';
+      const rawName = (props?.name as string) || '';
+      const rawAddr = localizeMapboxAddress((props?.full_address as string) || (props?.place_formatted as string) || '');
+      const name = isAddress ? houseBehindStreet(cleanPlaceName(rawName, rawAddr, 'address'), streets) : rawName;
+      const fullAddr = rawAddr.split(', ').map((s) => houseBehindStreet(s, streets)).join(', ');
       const poiCategory = (props?.poi_category as string[])
         ?? ((props?.poi_category_ids as string[]) || []);
       const category = Array.isArray(poiCategory) && poiCategory.length > 0
@@ -3382,7 +3774,8 @@ export async function searchAddressSearchBox(
         full_address: fullAddr,
         category: typeof category === 'string' ? category : '',
         source: 'searchbox' as const,
-        specificity: computeSpecificity(name),
+        received: { place_name: rawName, address: rawAddr || rawName },
+        specificity: computeSpecificity(rawName),
         // PR J (2026-05-25): translate Mapbox poi_category (e.g. "fuel",
         // "lodging", "food") into our tricigo vocabulary so the search
         // dropdown can render the right emoji via tricigoCategoryEmoji.
@@ -3391,7 +3784,7 @@ export async function searchAddressSearchBox(
         // array (line above), so we forward it as-is.
         tricigoCategory: mapExternalCategoryToTricigo('mapbox', category),
       };
-    });
+    }).map(cleanProviderResult).filter((r: SearchBoxResult | null): r is SearchBoxResult => r !== null);
   } catch {
     return [];
   }
@@ -3501,7 +3894,7 @@ export async function searchAddressGoogle(
 
     return payload.data
       .filter((r) => typeof r.latitude === 'number' && typeof r.longitude === 'number')
-      .map((r) => ({
+      .map((r): SearchBoxResult => ({
         address: r.address ?? '',
         latitude: r.latitude as number,
         longitude: r.longitude as number,
@@ -3517,7 +3910,15 @@ export async function searchAddressGoogle(
         // tricigoCategoryEmoji. Without this, Google rows show the 📍
         // default for everything that's not literally named "restaurant".
         tricigoCategory: mapExternalCategoryToTricigo('google', r.matchedCategory),
-      }));
+        // TG-105: the EF (from v3 of its cache) flags a row whose Google
+        // address was a Plus code it could not turn into a street line.
+        ...(r.addressNeedsStreet === true ? { addressNeedsStreet: true } : {}),
+        ...(r.received ? { received: r.received } : {}),
+      }))
+      // TG-105: the EF cleans too, but its 30-day cache and older deploys keep
+      // serving the raw text, so every row is cleaned again here.
+      .map(cleanProviderResult)
+      .filter((r): r is SearchBoxResult => r !== null);
   } catch {
     return [];
   }
@@ -3650,6 +4051,7 @@ interface SearchPlaceLike {
   longitude: number;
   place_name?: string;
   address?: string;
+  received?: ReceivedText;
 }
 
 /**
@@ -3660,7 +4062,9 @@ interface SearchPlaceLike {
  * in Santiago stay apart). Exported so `capSearchResults` can find the row
  * that stands for one of ours after the dedupe (QA R6-01, round 7).
  */
-export function isSameSearchPlace(a: SearchPlaceLike, b: SearchPlaceLike): boolean {
+export function isSameSearchPlace(rowA: SearchPlaceLike, rowB: SearchPlaceLike): boolean {
+  const a = asReceived(rowA);
+  const b = asReceived(rowB);
   const meters = haversineDistance(
     { latitude: a.latitude, longitude: a.longitude },
     { latitude: b.latitude, longitude: b.longitude },
@@ -3953,12 +4357,17 @@ export async function searchPoisSupabase(
         // Real category match with a proper name — high signal.
         specificity = Math.max(specificity, 0.8);
       }
+      // TG-105: some of our own places carry a Plus code or the country too.
+      const point = { latitude: r.latitude as number, longitude: r.longitude as number };
+      const joined = joinAddressParts(cleanAddress(r.address as string | null), r.municipality as string | null, r.province as string | null);
+      const needsStreet = addressLostItsStreet(r.address as string | null);
+      const address = needsStreet ? pointAddressText(joined, point) : joined;
       return {
-        address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null) || name,
-        latitude: r.latitude as number,
-        longitude: r.longitude as number,
+        address: address || name,
+        ...point,
+        ...(needsStreet ? { addressNeedsStreet: true } : {}),
         place_name: name,
-        full_address: joinAddressParts(r.address as string | null, r.municipality as string | null, r.province as string | null),
+        full_address: address,
         category: (r.subcategory as string) || (r.category as string) || '',
         source: 'supabase' as const,
         specificity,
@@ -3986,11 +4395,12 @@ export async function searchPoisSupabase(
 const SAME_STREET_PREFIX = /^(calle|avenida|ave?\.?|calzada|callejon|paseo|carretera|autopista|boulevard|blvd|camino|sendero|pasaje)\s+/;
 
 /** Every name a street side goes by: "Padre Varela (Belascoaín)" → padre varela, belascoain. */
-function sameStreetNames(side: string): Set<string> {
+function sameStreetNames(side: string, preserveType = false): Set<string> {
   const names = new Set<string>();
   const alias = side.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
   for (const part of alias ? [alias[1], alias[2]] : [side]) {
-    const n = stripAccentsLower(part ?? '').trim().replace(SAME_STREET_PREFIX, '').trim();
+    const normalized = stripAccentsLower(part ?? '').trim();
+    const n = preserveType ? normalized : normalized.replace(SAME_STREET_PREFIX, '').trim();
     if (n) names.add(n);
   }
   return names;

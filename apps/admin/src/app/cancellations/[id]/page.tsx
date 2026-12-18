@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
+import { PersonCell } from '@/components/data/PersonCell';
 import { useTranslation } from '@tricigo/i18n';
 import { getErrorMessage } from '@tricigo/utils';
 import { useAdminUser } from '@/lib/useAdminUser';
@@ -12,6 +13,7 @@ import { useToast } from '@/components/ui/AdminToast';
 import { AdminBreadcrumb } from '@/components/ui/AdminBreadcrumb';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { formatAdminDate } from '@/lib/formatDate';
+import { COLLUSION_SANCTION_LABEL, COLLUSION_STATUS_LABEL, GPS_STATUS_LABEL, labelFor } from '@/lib/labels';
 
 type Detail = {
   review: {
@@ -111,8 +113,6 @@ export default function CancellationReviewDetailPage() {
 
   const { review, driver, customer, rides } = detail;
   const open = review.status === 'pending' || review.status === 'reviewed';
-  const person = (info: { name: string; phone: string } | null, fallback: string) =>
-    info ? `${info.name || '—'}${info.phone ? ` (${info.phone})` : ''}` : `${fallback.slice(0, 8)}…`;
 
   const modalLabel: Record<Level | 'reverse', string> = {
     dismiss: t('cancellations.confirm_dismiss', { defaultValue: 'Descartar (no es colusión)' }),
@@ -138,7 +138,7 @@ export default function CancellationReviewDetailPage() {
               {t('cancellations.col_risk', { defaultValue: 'Riesgo' })} {Math.round(review.risk_score)}
             </span>
             <span className="inline-flex items-center rounded-full bg-surface-sunken px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
-              {t(`cancellations.status_${review.status}`, { defaultValue: review.status })}
+              {labelFor(t, COLLUSION_STATUS_LABEL, review.status)}
             </span>
           </div>
         </div>
@@ -204,11 +204,24 @@ export default function CancellationReviewDetailPage() {
         <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div>
             <dt className="text-sm text-ink-muted">{t('cancellations.label_driver', { defaultValue: 'Conductor (sujeto)' })}</dt>
-            <dd className="text-sm font-medium text-ink">{person(driver, review.driver_id)}</dd>
+            <dd>
+              <PersonCell
+                driver
+                id={review.driver_id}
+                person={{ full_name: driver?.name, phone: driver?.phone }}
+                showPhone
+              />
+            </dd>
           </div>
           <div>
             <dt className="text-sm text-ink-muted">{t('cancellations.label_customer', { defaultValue: 'Pasajero' })}</dt>
-            <dd className="text-sm font-medium text-ink">{person(customer, review.customer_id)}</dd>
+            <dd>
+              <PersonCell
+                id={review.customer_id}
+                person={{ full_name: customer?.name, phone: customer?.phone }}
+                showPhone
+              />
+            </dd>
           </div>
         </dl>
       </div>
@@ -229,8 +242,8 @@ export default function CancellationReviewDetailPage() {
                       ? t(`cancellations.reason_${r.cancellation_reason_code}`, { defaultValue: r.cancellation_reason_code })
                       : t('cancellations.reason_none', { defaultValue: 'sin motivo' })}
                   </span>
-                  {r.driver_gps_status && r.driver_gps_status !== 'active' && (
-                    <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-800 dark:text-amber-400">GPS: {r.driver_gps_status}</span>
+                  {r.driver_gps_status && r.driver_gps_status !== 'healthy' && (
+                    <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-800 dark:text-amber-400">{t('cancellations.gps_badge', { status: labelFor(t, GPS_STATUS_LABEL, r.driver_gps_status), defaultValue: 'GPS: {{status}}' })}</span>
                   )}
                 </div>
                 <span className="text-xs text-ink-subtle">{formatAdminDate(r.canceled_at)}</span>
@@ -249,7 +262,7 @@ export default function CancellationReviewDetailPage() {
               <dt className="text-sm text-ink-muted">{t('cancellations.label_verdict', { defaultValue: 'Veredicto' })}</dt>
               <dd className="text-sm font-medium text-ink">
                 {review.sanction_type
-                  ? t(`cancellations.sanction_${review.sanction_type}`, { defaultValue: review.sanction_type })
+                  ? labelFor(t, COLLUSION_SANCTION_LABEL, review.sanction_type)
                   : t('cancellations.verdict_just', { defaultValue: 'Sin sanción (legítimo)' })}
               </dd>
             </div>

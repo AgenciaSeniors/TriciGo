@@ -23,7 +23,8 @@ import {
 } from '@tricigo/utils/fleet/fleetEditForm';
 import { fleetActionFailure } from '@tricigo/utils/fleet/fleetMemberActions';
 import { FLEET_VEHICLE_TYPES } from '@tricigo/utils/fleet/fleetRequestForm';
-import { Screen, type ScreenProps } from '../Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM, type ScreenProps } from '../Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../Button';
 import { Input } from '../Input';
 import { Text } from '../Text';
@@ -61,7 +62,7 @@ function Chip({ selected, onPress, label }: { selected: boolean; onPress: () => 
         className={`px-3 rounded-lg border ${
           selected
             ? 'bg-primary-500 border-primary-500'
-            : 'bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+            : 'bg-white dark:bg-cuban-dark-elev1 border-neutral-200 dark:border-cuban-dark-border'
         }`}
         style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}
       >
@@ -83,6 +84,7 @@ function FleetEditFields({
   screenBg?: ScreenProps['bg'];
 }) {
   const { t } = useTranslation('driver');
+  const insets = useSafeAreaInsets();
   const isDark = useColorScheme() === 'dark';
   const palette = isDark ? cubanDark : cubanLight;
 
@@ -146,12 +148,17 @@ function FleetEditFields({
       bg={screenBg ?? (isDark ? 'dark' : 'white')}
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
       padded={false}
+      edges={SCREEN_EDGES_NO_BOTTOM}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1, backgroundColor: palette.bg.paper }}
       >
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: insets.bottom }}
+        >
           <View className="px-4 pt-4 pb-8">
             <ProfileScreenHeader
               title={t('fleet.edit_fleet', { defaultValue: 'Editar datos de la flota' })}
@@ -295,8 +302,16 @@ export function FleetEditForm({ screen, onBack, onSaved, screenBg }: FleetEditFo
         />
         {view.kind === 'loading' ? (
           <SkeletonCard />
+        ) : view.kind === 'ready' ? (
+          // Both reads worked and there is no fleet to edit: none, or a rejected request.
+          <ErrorState
+            icon="information-circle-outline"
+            title={t('fleet.edit_no_fleet_title', { defaultValue: 'No tienes una flota para editar' })}
+            description={t('fleet.edit_no_fleet_body', {
+              defaultValue: 'Para registrar una flota o volver a enviar una solicitud rechazada, entra a Corporativo.',
+            })}
+          />
         ) : (
-          // An error, or no fleet of the owner: nothing to edit.
           <ErrorState
             title={t('fleet.load_error_title', { defaultValue: 'No pudimos cargar tu información corporativa' })}
             description={t('fleet.load_error_body', { defaultValue: 'Revisa tu conexión a internet e inténtalo de nuevo.' })}

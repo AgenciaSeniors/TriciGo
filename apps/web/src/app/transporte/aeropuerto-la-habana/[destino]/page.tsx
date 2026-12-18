@@ -1,14 +1,23 @@
 // Per-destination airport transfer page (e.g. /transporte/aeropuerto-la-habana/vedado).
 // Targets "taxi del aeropuerto de La Habana al <destino>" — high transactional
-// intent. Honest pricing (orientative only). Service + BreadcrumbList + FAQPage JSON-LD.
+// intent. Honest pricing (orientative only). Service + BreadcrumbList JSON-LD.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/JsonLd';
+import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { AIRPORT, getAllRouteSlugs, getRouteBySlug } from '@/lib/airport-routes';
+import { pageShareMetadata } from '@/lib/siteMetadata';
+import { organizationRef } from '@/lib/siteJsonLd';
 
 const SITE = 'https://tricigo.com';
+
+// Hourly, like the list of published posts it reads (lib/blog-server.ts).
+export const revalidate = 3600;
+// The list is complete: Next answers any other address with the whole 404 page.
+// notFound() alone would send its HTML empty (src/middleware.ts).
+export const dynamicParams = false;
 
 export function generateStaticParams() {
   return getAllRouteSlugs().map((destino) => ({ destino }));
@@ -28,7 +37,7 @@ export async function generateMetadata({
     title,
     description: r.metaDescription,
     alternates: { canonical: url },
-    openGraph: { title, description: r.metaDescription, url, siteName: 'TriciGo' },
+    ...pageShareMetadata({ title, description: r.metaDescription, url }),
   };
 }
 
@@ -40,6 +49,8 @@ export default async function AirportRoutePage({
   const { destino } = await params;
   const r = getRouteBySlug(destino);
   if (!r) notFound();
+  // The guide is linked only while it is published (TG-16).
+  const published = await getPublishedSlugsServer();
 
   const url = `${SITE}${AIRPORT.hubPath}/${r.slug}`;
 
@@ -49,7 +60,7 @@ export default async function AirportRoutePage({
     serviceType: 'Traslado de aeropuerto',
     name: `Taxi del ${AIRPORT.name} a ${r.destino}`,
     description: r.intro,
-    provider: { '@type': 'Organization', name: 'TriciGo', url: SITE },
+    provider: organizationRef,
     areaServed: { '@type': 'AdministrativeArea', name: 'La Habana, Cuba' },
     offers: { '@type': 'Offer', availability: 'https://schema.org/InStock', priceCurrency: 'CUP' },
   };
@@ -65,33 +76,22 @@ export default async function AirportRoutePage({
     ],
   };
 
-  const faqJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: r.faqs.map((f) => ({
-      '@type': 'Question',
-      name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
-    })),
-  };
-
   return (
-    <main style={{ maxWidth: 760, margin: '0 auto', padding: '3rem 1.5rem' }}>
+    <main style={{ maxWidth: 760, margin: '0 auto', padding: '3rem min(5vw, 1.5rem)', overflowWrap: 'anywhere' }}>
       <JsonLd data={serviceJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      <JsonLd data={faqJsonLd} />
 
       <nav aria-label="Migas" style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginBottom: '1.25rem' }}>
         <Link href="/" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Inicio</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
+        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
         <Link href="/transporte" style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Transporte</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
+        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
         <Link href={AIRPORT.hubPath} style={{ color: 'var(--text-tertiary)', textDecoration: 'none' }}>Aeropuerto de La Habana</Link>
-        <span style={{ margin: '0 0.4rem' }}>/</span>
+        <span style={{ margin: '0 0.4rem' }}>/</span><wbr />
         <span style={{ color: 'var(--text-secondary)' }}>{r.destino}</span>
       </nav>
 
-      <h1 style={{ fontSize: '2rem', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
+      <h1 style={{ fontSize: 'clamp(1.5rem, 15vw, 2rem)', fontWeight: 800, lineHeight: 1.2, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
         Del aeropuerto de La Habana a {r.destino}
       </h1>
       <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem', marginBottom: '1.25rem' }}>{r.distancia}</p>
@@ -104,9 +104,9 @@ export default async function AirportRoutePage({
         href="/book"
         style={{
           display: 'inline-block',
-          padding: '0.85rem 1.75rem',
+          padding: '0.85rem min(5vw, 1.75rem)',
           background: 'var(--primary)',
-          color: '#fff',
+          color: 'var(--on-primary)',
           borderRadius: '0.75rem',
           fontSize: '0.95rem',
           fontWeight: 700,
@@ -135,25 +135,34 @@ export default async function AirportRoutePage({
         </div>
       ))}
 
-      <div style={{ marginTop: '2.5rem', padding: '2rem', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
+      <div style={{ marginTop: '2.5rem', padding: '2rem min(5vw, 2rem)', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', textAlign: 'center' }}>
         <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
-          Reserva tu traslado a {r.destino}
+          Pide tu viaje a {r.destino}
         </h2>
         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem', fontSize: '0.95rem' }}>
           Mira el precio en CUP antes de confirmar y paga sin tarjeta extranjera.
         </p>
         <Link
           href="/book"
-          style={{ display: 'inline-block', padding: '0.85rem 1.75rem', background: 'var(--primary)', color: '#fff', borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 700, textDecoration: 'none' }}
+          style={{ display: 'inline-block', padding: '0.85rem min(5vw, 1.75rem)', background: 'var(--primary)', color: 'var(--on-primary)', borderRadius: '0.75rem', fontSize: '0.95rem', fontWeight: 700, textDecoration: 'none' }}
         >
           Pedir mi viaje
         </Link>
       </div>
 
       <p style={{ marginTop: '2rem', color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
-        Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary)' }}>taxi del aeropuerto de La Habana</Link>,
-        <Link href="/transporte/la-habana" style={{ color: 'var(--primary)' }}> transporte en La Habana</Link> y
-        <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary)' }}> transporte en Cuba para turistas</Link>.
+        Más rutas y consejos: <Link href={AIRPORT.hubPath} style={{ color: 'var(--primary-text)' }}>taxi del aeropuerto de La Habana</Link>
+        {published.includes('transporte-cuba-turistas') ? (
+          <>
+            ,{' '}<Link href="/transporte/la-habana" style={{ color: 'var(--primary-text)' }}>transporte en La Habana</Link> y{' '}
+            <Link href="/blog/transporte-cuba-turistas" style={{ color: 'var(--primary-text)' }}>transporte en Cuba para turistas</Link>
+          </>
+        ) : (
+          <>
+            {' '}y <Link href="/transporte/la-habana" style={{ color: 'var(--primary-text)' }}>transporte en La Habana</Link>
+          </>
+        )}
+        .
       </p>
     </main>
   );

@@ -1,8 +1,10 @@
+import Constants from 'expo-constants';
 import React, { useState } from 'react';
 import { View, Pressable, Linking, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
@@ -10,17 +12,18 @@ import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { useSupportPhones } from '@tricigo/api';
-import { formatSupportPhone, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
+import { formatPhoneForDisplay, orderSupportPhones, supportWhatsAppUrl } from '@tricigo/utils';
 import { useSupportPhone } from '@/hooks/useSupportPhone';
 
 const FAQ_ITEMS = [
   { qKey: 'support.faq_q1', aKey: 'support.faq_a1', defaultQ: '¿Cómo solicito un viaje?', defaultA: 'Abre la app, selecciona tu destino en el mapa o escríbelo en la barra de búsqueda, elige el tipo de vehículo y confirma tu solicitud.' },
-  { qKey: 'support.faq_q2', aKey: 'support.faq_a2', defaultQ: '¿Cómo compro créditos de viaje?', defaultA: 'Ve a la sección Créditos, selecciona "Comprar créditos" e ingresa el monto deseado.' },
+  { qKey: 'support.faq_q2', aKey: 'support.faq_a2', defaultQ: '¿Cómo compro TriciCoin?', defaultA: 'Ve a la pestaña TriciCoin, toca "Recargar" e ingresa el monto que quieres.' },
   { qKey: 'support.faq_q3', aKey: 'support.faq_a3', defaultQ: '¿Cómo reporto un problema con un viaje?', defaultA: 'Ve a Perfil → Ayuda y crea un nuevo ticket seleccionando la categoría "Problema con viaje".' },
   { qKey: 'support.faq_q5', aKey: 'support.faq_a5', defaultQ: '¿Cómo contacto al conductor?', defaultA: 'Durante un viaje activo, puedes chatear con tu conductor desde la pantalla del viaje o llamarlo directamente.' },
 ];
 
 export default function SupportScreen() {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('common');
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
   const { phone: contactPhone } = useSupportPhone();
@@ -33,7 +36,7 @@ export default function SupportScreen() {
     ...supportPhones.map((phone) => ({
       icon: 'logo-whatsapp' as const,
       label: 'WhatsApp',
-      description: `${t('support.whatsapp_desc', { defaultValue: 'Chatea con nuestro equipo' })} · ${formatSupportPhone(phone)}`,
+      description: `${t('support.whatsapp_desc', { defaultValue: 'Chatea con nuestro equipo' })} · ${formatPhoneForDisplay(phone)}`,
       color: '#25D366',
       onPress: () => Linking.openURL(supportWhatsAppUrl(phone)),
     })),
@@ -47,8 +50,8 @@ export default function SupportScreen() {
   ];
 
   return (
-    <Screen bg="cuban" padded>
-      <ScrollView showsVerticalScrollIndicator={false}>
+    <Screen bg="cuban" padded edges={SCREEN_EDGES_NO_BOTTOM}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom }}>
         <View className="pt-4 pb-8">
           <ScreenHeader
             title={t('support.title', { defaultValue: 'Soporte' })}
@@ -142,7 +145,7 @@ export default function SupportScreen() {
           {/* App info */}
           <View className="mt-8 items-center">
             <Text variant="caption" color="tertiary">
-              TriciGo v1.0.0
+              {t('profile.version', { version: Constants.expoConfig?.version ?? '—' })}
             </Text>
             <Text variant="caption" color="tertiary" className="mt-1">
               {t('support.available', { defaultValue: 'Disponible 24/7' })}

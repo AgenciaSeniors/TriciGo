@@ -7,8 +7,8 @@ import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
-import { deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from '@tricigo/api';
-import { triggerHaptic, logger } from '@tricigo/utils';
+import { AppError, deliveryService, DELIVERY_OTP_LOCKOUT_SECONDS } from '@tricigo/api';
+import { triggerHaptic, logger, formatPhoneForDisplay } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { compressDocument } from '@/lib/compressDocument';
@@ -22,6 +22,44 @@ interface DeliveryPhotoSheetProps {
   recipientName?: string;
   recipientPhone?: string;
   specialInstructions?: string | null;
+  /**
+   * When the server already recorded the recipient's code as validated
+   * (delivery_details.delivery_otp_validated_at). The sheet then starts at the
+   * photo: after an app restart the code was asked for again, and every try
+   * counts towards the 5-per-10-minutes lock (TG-9, point 8).
+   */
+  otpValidatedAt?: string | null;
+  /**
+   * The upload was refused because the ride is no longer at this step, or no longer this
+   * driver's: the screen asks the server about the trip now, to show where it really is.
+   */
+  onRideChanged?: () => void;
+}
+
+/** What a refused upload means for the driver (TG-9). */
+export type DeliveryPhotoFailure = 'step_changed' | 'not_yours' | 'retake' | 'try_later' | 'other';
+
+/** Reads the code upload-delivery-photo answered with (deliveryService turns it into an AppError). */
+export function deliveryPhotoFailure(err: unknown): DeliveryPhotoFailure {
+  const code = err instanceof AppError ? err.code : null;
+  switch (code) {
+    // The ride moved on while the sheet was open (support advanced it, the passenger or
+    // support canceled it, it was completed elsewhere): no retry will ever be accepted.
+    case 'wrong_ride_status':
+    case 'not_a_delivery':
+    case 'ride_not_found':
+      return 'step_changed';
+    case 'forbidden_not_ride_driver':
+      return 'not_yours';
+    case 'file_too_large':
+    case 'invalid_file_type':
+      return 'retake';
+    // The server could not record the photo right now (00720 missing, #1448).
+    case 'temporarily_unavailable':
+      return 'try_later';
+    default:
+      return 'other';
+  }
 }
 
 /**
@@ -31,9 +69,11 @@ interface DeliveryPhotoSheetProps {
  *
  * Delivery phase: 4-digit OTP from the recipient validated via
  * `validate_delivery_otp` RPC THEN photo upload. The OTP unlocks the +5%
- * cargo bonus trigger (`trg_apply_cargo_completion_bonus`). If the RPC
- * is absent (legacy DB without the OTP feature), the UI surfaces a
- * "continue without OTP" path so completions never get stuck.
+ * cargo bonus trigger (`trg_apply_cargo_completion_bonus`), and
+ * tg_rides_require_delivery_proof refuses to complete a cargo ride without it.
+ * There is no way around the code here: a "continue without code" path for
+ * `no_otp_set` let the driver upload the photo of a ride the server would never
+ * complete (TG-9, point 7). That answer now says to contact support.
  */
 export function DeliveryPhotoSheet({
   rideId,
@@ -42,17 +82,27 @@ export function DeliveryPhotoSheet({
   recipientName,
   recipientPhone,
   specialInstructions,
+  otpValidatedAt,
+  onRideChanged,
 }: DeliveryPhotoSheetProps) {
   const { t } = useTranslation('driver');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Set when the server said this photo can no longer be taken here: the sheet stops
+  // offering the photo, since no retry would be accepted.
+  const [refusal, setRefusal] = useState<'step_changed' | 'not_yours' | null>(null);
 
   // OTP state — only relevant in `delivery` phase.
   const [otp, setOtp] = useState('');
-  const [otpValidated, setOtpValidated] = useState(false);
+  const [otpValidated, setOtpValidated] = useState(!!otpValidatedAt);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [validatingOtp, setValidatingOtp] = useState(false);
-  const [otpUnavailable, setOtpUnavailable] = useState(false);
+
+  // The delivery details load after the sheet can appear: take the server's
+  // validation when it arrives. It never un-validates a code this sheet checked.
+  useEffect(() => {
+    if (otpValidatedAt) setOtpValidated(true);
+  }, [otpValidatedAt]);
   // validate_delivery_otp rate-limits to 5 tries per 600s per ride (00427).
   // Mirrored locally only so the countdown can be shown — the server is the
   // authority, so killing the app does not buy extra attempts.
@@ -70,7 +120,7 @@ export function DeliveryPhotoSheet({
   const lockLabel = `${Math.floor(lockRemainingS / 60)}:${String(lockRemainingS % 60).padStart(2, '0')}`;
 
   const isDelivery = phase === 'delivery';
-  const requiresOtp = isDelivery && !otpUnavailable;
+  const requiresOtp = isDelivery;
 
   const takePhoto = useCallback(async () => {
     try {
@@ -100,7 +150,7 @@ export function DeliveryPhotoSheet({
       triggerHaptic('light');
     } catch (err) {
       logger.error('[DeliveryPhoto] Camera error', { error: err instanceof Error ? err.message : 'unknown' });
-      Toast.show({ type: 'error', text1: t('trip.camera_error', { defaultValue: 'Error al abrir cámara' }) });
+      Toast.show({ type: 'error', text1: t('trip.camera_error', { defaultValue: 'Error al abrir la cámara' }) });
     }
   }, [t]);
 
@@ -124,14 +174,16 @@ export function DeliveryPhotoSheet({
           text1: t('trip.otp_validated', { defaultValue: 'Código verificado' }),
         });
       } else if (result.error === 'no_otp_set') {
-        // Legacy ride (created before OTP feature). Allow completion
-        // without OTP — surface message + auto-mark validated.
-        setOtpUnavailable(true);
-        setOtpValidated(true);
-        Toast.show({
-          type: 'info',
-          text1: t('trip.otp_not_required', { defaultValue: 'Código no requerido para este envío' }),
-        });
+        // The delivery has no code (no delivery_details row, or a row without a
+        // code; since 00655 the server sets one on every row). The server will
+        // not complete it without a validated code, so do not open the photo
+        // step: the driver would upload a photo and still be stuck at the door.
+        triggerHaptic('error');
+        setOtpError(
+          t('trip.otp_missing', {
+            defaultValue: 'Este envío no tiene código de entrega, así que no se puede terminar desde la app. Escribe a soporte.',
+          }),
+        );
       } else if (result.error === 'invalid_otp') {
         triggerHaptic('error');
         setOtpError(t('trip.otp_invalid', { defaultValue: 'Código incorrecto. Pídeselo al destinatario.' }));
@@ -158,7 +210,7 @@ export function DeliveryPhotoSheet({
     } finally {
       setValidatingOtp(false);
     }
-  }, [otp, rideId, t]);
+  }, [otp, otpLocked, rideId, t]);
 
   const uploadAndConfirm = useCallback(async () => {
     if (!photoUri) return;
@@ -175,21 +227,48 @@ export function DeliveryPhotoSheet({
       });
       onPhotoUploaded();
     } catch (err) {
-      logger.error('[DeliveryPhoto] Upload error', { error: err instanceof Error ? err.message : 'unknown' });
-      setPhotoUri(null);
-      Toast.show({
-        type: 'error',
-        text1: t('trip.delivery_photo_upload_failed', { defaultValue: 'Error al subir la foto. Intenta de nuevo.' }),
+      const failure = deliveryPhotoFailure(err);
+      logger.error('[DeliveryPhoto] Upload error', {
+        error: err instanceof Error ? err.message : 'unknown',
+        failure,
+        ride_id: rideId,
+        phase,
       });
+      if (failure === 'step_changed' || failure === 'not_yours') {
+        triggerHaptic('error');
+        setPhotoUri(null);
+        setRefusal(failure);
+        onRideChanged?.();
+      } else if (failure === 'try_later') {
+        // The photo is fine: keep it, so trying again is one tap.
+        Toast.show({
+          type: 'error',
+          text1: t('trip.delivery_photo_try_later', {
+            defaultValue: 'No se pudo guardar la foto. Intenta de nuevo en un rato.',
+          }),
+        });
+      } else if (failure === 'retake') {
+        setPhotoUri(null);
+        Toast.show({
+          type: 'error',
+          text1: t('trip.delivery_photo_retake', { defaultValue: 'No pudimos usar esa foto. Toma otra.' }),
+        });
+      } else {
+        setPhotoUri(null);
+        Toast.show({
+          type: 'error',
+          text1: t('trip.delivery_photo_upload_failed', { defaultValue: 'Error al subir la foto. Intenta de nuevo.' }),
+        });
+      }
     } finally {
       setUploading(false);
     }
-  }, [photoUri, rideId, phase, onPhotoUploaded, t]);
+  }, [photoUri, rideId, phase, onPhotoUploaded, onRideChanged, t]);
 
   // For delivery phase, the OTP card is the FIRST artifact the driver
-  // must clear. Once validated (or marked unavailable), the photo flow
-  // becomes available. For pickup phase, photo only — original UX.
-  const canShowPhotoControls = !requiresOtp || otpValidated;
+  // must clear. Once validated, the photo flow becomes available. For pickup
+  // phase, photo only — original UX.
+  const canShowPhotoControls = !refusal && (!requiresOtp || otpValidated);
   const canConfirm = !!photoUri && (!requiresOtp || otpValidated);
 
   return (
@@ -205,7 +284,7 @@ export function DeliveryPhotoSheet({
               </Text>
               {recipientPhone && (
                 <Text variant="caption" color="secondary" className="ml-auto" style={{ color: midnightEmber.map.text.secondary }}>
-                  {recipientPhone}
+                  {formatPhoneForDisplay(recipientPhone)}
                 </Text>
               )}
             </View>
@@ -232,8 +311,22 @@ export function DeliveryPhotoSheet({
           : t('trip.delivery_photo_desc', { defaultValue: 'Toma una foto del paquete entregado como comprobante' })}
       </Text>
 
+      {/* The server refused the photo for good: say why, without offering to try again */}
+      {refusal && (
+        <View className="mb-2 bg-orange-900/15 rounded-lg p-3 flex-row items-start">
+          <Ionicons name="information-circle" size={16} color="#F97316" style={{ marginTop: 1 }} />
+          <Text variant="bodySmall" color="inverse" className="ml-2 flex-1">
+            {refusal === 'step_changed'
+              ? t('trip.delivery_photo_step_changed', {
+                  defaultValue: 'El viaje cambió de paso y esta foto ya no hace falta.',
+                })
+              : t('trip.delivery_photo_not_yours', { defaultValue: 'Este viaje ya no está asignado a ti.' })}
+          </Text>
+        </View>
+      )}
+
       {/* OTP step (delivery only) */}
-      {requiresOtp && !otpValidated && (
+      {requiresOtp && !otpValidated && !refusal && (
         <View className="mb-4 bg-orange-900/15 rounded-lg p-3">
           <View className="flex-row items-center mb-2">
             <Ionicons name="keypad" size={16} color="#F97316" />
@@ -257,7 +350,7 @@ export function DeliveryPhotoSheet({
             maxLength={4}
             error={otpError ?? undefined}
             className="mb-2"
-            accessibilityLabel="OTP de 4 dígitos"
+            accessibilityLabel={t('trip.otp_input_a11y', { defaultValue: 'OTP de 4 dígitos' })}
           />
           <Button
             title={
@@ -271,7 +364,11 @@ export function DeliveryPhotoSheet({
             fullWidth
             onPress={validateOtp}
             loading={validatingOtp}
+            forceDark
             disabled={validatingOtp || otpLocked || otp.length !== 4}
+            disabledReason={otpLocked
+              ? t('trip.otp_wait_to_retry')
+              : otp.length !== 4 ? t('trip.otp_must_be_4_digits') : ''}
           />
         </View>
       )}
@@ -279,15 +376,7 @@ export function DeliveryPhotoSheet({
       {/* Photo controls — gated on OTP for delivery phase */}
       {canShowPhotoControls && (
         <>
-          {otpValidated && otpUnavailable && (
-            <View className="flex-row items-center justify-center mb-2 bg-blue-900/15 rounded-lg p-2">
-              <Ionicons name="information-circle" size={14} color="#60A5FA" />
-              <Text variant="caption" color="inverse" className="ml-2 opacity-80">
-                {t('trip.otp_not_required', { defaultValue: 'Código no requerido para este envío' })}
-              </Text>
-            </View>
-          )}
-          {otpValidated && !otpUnavailable && isDelivery && (
+          {otpValidated && isDelivery && (
             <View className="flex-row items-center justify-center mb-2 bg-green-900/15 rounded-lg p-2">
               <Ionicons name="checkmark-circle" size={14} color="#22C55E" />
               <Text variant="caption" color="inverse" className="ml-2 opacity-90">
@@ -302,10 +391,14 @@ export function DeliveryPhotoSheet({
                 source={{ uri: photoUri }}
                 style={{ width: 240, height: 240, borderRadius: 12 }}
                 resizeMode="cover"
-                accessibilityLabel={phase === 'pickup' ? 'Pickup photo preview' : 'Delivery photo preview'}
+                accessibilityLabel={
+                  phase === 'pickup'
+                    ? t('trip.pickup_photo_preview', { defaultValue: 'Vista previa de la foto de recogida' })
+                    : t('trip.delivery_photo_preview', { defaultValue: 'Vista previa de la foto de entrega' })
+                }
               />
               <Button
-                title={t('trip.retake_photo', { defaultValue: 'Tomar otra foto' })}
+                title={t('trip.retake_photo', { defaultValue: 'Repetir foto' })}
                 variant="outline"
                 size="sm"
                 forceDark
@@ -329,8 +422,8 @@ export function DeliveryPhotoSheet({
                 uploading
                   ? t('trip.uploading', { defaultValue: 'Subiendo...' })
                   : phase === 'pickup'
-                    ? t('trip.confirm_pickup_photo', { defaultValue: 'Confirmar recogida' })
-                    : t('trip.confirm_delivery', { defaultValue: 'Confirmar entrega y completar' })
+                    ? t('trip.confirm_pickup_photo', { defaultValue: 'Confirmar foto' })
+                    : t('trip.confirm_delivery', { defaultValue: 'Confirmar entrega' })
               }
               size="lg"
               fullWidth

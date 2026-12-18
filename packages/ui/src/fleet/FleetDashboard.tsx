@@ -18,6 +18,7 @@
 // result of useFleetScreen, and where the buttons lead.
 // ============================================================
 
+import { formatPhoneForDisplay } from '@tricigo/utils';
 import React, { useRef, useState } from 'react';
 import { Alert, Pressable, View, RefreshControl, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -31,7 +32,8 @@ import {
   membershipCard,
   rejectionReason,
 } from '@tricigo/utils/fleet/corporateScreen';
-import { Screen, type ScreenProps } from '../Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM, type ScreenProps } from '../Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../Text';
 import { Button } from '../Button';
 import { Card } from '../Card';
@@ -68,9 +70,6 @@ export interface FleetDashboardProps {
   screenBg?: ScreenProps['bg'];
 }
 
-const ownFormIntroDefault =
-  'Registra tu flota para que tus conductores se vinculen automáticamente cuando descarguen TriciGo Driver con su número de teléfono.';
-
 // What corporate_accounts.commission_percent is compared with on screen.
 const STANDARD_COMMISSION_PERCENT = 15;
 
@@ -85,6 +84,7 @@ export function FleetDashboard({
   onNotify,
   screenBg,
 }: FleetDashboardProps) {
+  const insets = useSafeAreaInsets();
   const { t } = useTranslation('driver');
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -111,7 +111,12 @@ export function FleetDashboard({
 
   const openOwnForm = () => {
     setOwnFormOpen(true);
-    announce(t('fleet.request_intro', { defaultValue: ownFormIntroDefault }));
+    announce(
+      t('fleet.request_intro', {
+        defaultValue:
+          'Registra tu flota para que tus conductores se vinculen automáticamente cuando descarguen TriciGo Conductor con su número de teléfono.',
+      }),
+    );
   };
 
   const leave = async (m: FleetMembership) => {
@@ -168,11 +173,12 @@ export function FleetDashboard({
       bg={screenBg ?? (isDark ? 'dark' : 'white')}
       statusBarStyle={isDark ? 'light-content' : 'dark-content'}
       padded
+      edges={SCREEN_EDGES_NO_BOTTOM}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} tintColor={colors.brand.orange} />
       }
     >
-      <View style={{ flex: 1, backgroundColor: palette.bg.paper }}>
+      <View style={{ flex: 1, backgroundColor: palette.bg.paper, paddingBottom: insets.bottom }}>
       <View className="pt-4 pb-8">
         <ProfileScreenHeader
           title={t('fleet.screen_title', { defaultValue: 'Corporativo' })}
@@ -238,7 +244,7 @@ export function FleetDashboard({
                           {t('fleet.registered_as', { defaultValue: 'Registrado como' })}
                         </Text>
                         <Text variant="body">{m.driver_name}</Text>
-                        <Text variant="bodySmall" color="secondary">{m.driver_phone}</Text>
+                        <Text variant="bodySmall" color="secondary">{formatPhoneForDisplay(m.driver_phone)}</Text>
                       </View>
                       <StatusBadge
                         label={

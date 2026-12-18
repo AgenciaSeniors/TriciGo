@@ -18,11 +18,18 @@ P="$BIN/psql $CONN -d $DB -qAt -v ON_ERROR_STOP=1"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-has(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r'); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $(echo "$r" | paste -sd' ' -)"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+val(){ local r CHECK_NAME="$1"; r=$($P -c "$2" 2>&1); check_rc "$?" "$1"; r=$(printf '%s\n' "$r" | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+has(){ local r CHECK_NAME="$1"; r=$($P -c "$2" 2>&1); check_rc "$?" "$1"; r=$(printf '%s\n' "$r" | tr -d '\r'); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $(echo "$r" | paste -sd' ' -)"; fi; }
 # hasv: like has, with VERBOSITY verbose (an error prints "ERROR:  <SQLSTATE>: ..." and its DETAIL)
 # and the whole output on one line, so one regex can check SQLSTATE, message and DETAIL together.
-hasv(){ local r; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
+hasv(){ local r CHECK_NAME="$1"; r=$($P -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | paste -sd' ' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
 # as UID -> become an authenticated user with that JWT subject, for the rest of the transaction
 # (SET LOCAL prints nothing; a SELECT set_config would add a row to every output)
 as(){ printf "SET LOCAL request.jwt.claim.sub = '%s'; SET LOCAL ROLE authenticated;" "$1"; }
@@ -37,9 +44,9 @@ mk(){ echo "INSERT INTO public.campaigns (id, name, segment_type, audience_role,
             VALUES ('$1', '$2', 'all', 'customer', 't', 'b', '$3', $4, $5, $6);"; }
 
 echo "== reset database =="
-$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1
-$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed"; exit 1; }
-$P -f "$DIR/seed.sql" >/dev/null 2>&1 || { echo "seed failed"; exit 1; }
+$BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
+$P -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+$P -f "$DIR/seed.sql" >/dev/null 2>&1 || { echo "seed failed" >&2; exit 2; }
 $P -c "GRANT UPDATE (name) ON public.campaigns TO authenticated" >/dev/null || { echo "column grant failed"; exit 1; }
 
 if [ "$MIG" != "none" ]; then
@@ -322,7 +329,7 @@ else
   BODIES="SELECT string_agg(proname || ':' || md5(prosrc), ',' ORDER BY proname) FROM pg_proc
           WHERE proname IN ('tg_campaigns_client_insert', 'campaign_recipient_ids', 'claim_campaigns',
                             'cancel_campaign', 'dispatch_due_campaigns', 'check_overdue_campaigns')"
-  LF_BODIES=$($P -c "$BODIES")
+  LF_BODIES=$($P -c "$BODIES"; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   CRLF=$(mktemp); sed 's/$/\r/' "$MIG" > "$CRLF"
   if ! grep -q $'\r' "$CRLF"; then ko "A2 a copy pasted from Windows (CRLF) leaves the same function bodies" "the copy has no CR"
   elif ! $P -1 -c "SET ROLE postgres" -f "$CRLF" >/dev/null 2>&1; then ko "A2 a copy pasted from Windows (CRLF) leaves the same function bodies" "CRLF apply failed"
@@ -340,10 +347,10 @@ else
     local copy out
     copy=$(mktemp); sed "$2" "$MIG" > "$copy"
     if cmp -s "$copy" "$MIG"; then ko "$1" "the mutation changed nothing"; rm -f "$copy"; return; fi
-    $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $NEGDB" -c "CREATE DATABASE $NEGDB" >/dev/null 2>&1
-    $BIN/psql $CONN -d $NEGDB -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { ko "$1" "scaffold failed"; rm -f "$copy"; return; }
-    $BIN/psql $CONN -d $NEGDB -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || { ko "$1" "seed failed"; rm -f "$copy"; return; }
-    out=$($BIN/psql $CONN -d $NEGDB -qAt -v ON_ERROR_STOP=1 -1 -c "SET ROLE postgres" -f "$copy" 2>&1 | tr -d '\r' | paste -sd' ' -)
+    $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $NEGDB" -c "CREATE DATABASE $NEGDB" >/dev/null 2>&1 || { echo "could not create rehearsal database" >&2; exit 2; }
+    $BIN/psql $CONN -d $NEGDB -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; rm -f "$copy"; exit 2; }
+    $BIN/psql $CONN -d $NEGDB -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || { echo "seed failed" >&2; rm -f "$copy"; exit 2; }
+    out=$($BIN/psql $CONN -d $NEGDB -qAt -v ON_ERROR_STOP=1 -1 -c "SET ROLE postgres" -f "$copy" 2>&1 | tr -d '\r' | paste -sd' ' -; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
     if echo "$out" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $out"; fi
     rm -f "$copy"
   }

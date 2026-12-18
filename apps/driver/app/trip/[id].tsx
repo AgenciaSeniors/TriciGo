@@ -1,24 +1,28 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Pressable, ActivityIndicator, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
+import { Button } from '@tricigo/ui/Button';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { rideService } from '@tricigo/api/services/ride';
-import { disputeService, lostItemService, blockService } from '@tricigo/api';
+import { disputeService, lostItemService, blockService, notificationService, rideReceiptErrorReason } from '@tricigo/api';
 import { locationService } from '@tricigo/api/services/location';
-import { formatCUP, getErrorMessage, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, getErrorMessage, formatTimestamp } from '@tricigo/utils';
 import type { RideWithDriver, RidePricingSnapshot, RideLocationEvent, RideDispute, LostItem } from '@tricigo/types';
 import { RideMapView } from '@/components/RideMapView';
 import { TintedCard } from '@tricigo/ui/TintedCard';
+import { tripHistoryStatus, isPaidTrip } from '@/utils/tripHistoryStatus';
 
 export default function TripDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation('driver');
+  const [sendingReceipt, setSendingReceipt] = useState(false);
+  const receiptInFlight = useRef(false);
 
   const [ride, setRide] = useState<RideWithDriver | null>(null);
   const [pricing, setPricing] = useState<RidePricingSnapshot | null>(null);
@@ -49,8 +53,8 @@ export default function TripDetailScreen() {
             } catch { /* no dispute */ }
           }
 
-          // Fetch lost item if ride completed
-          if (rideData && rideData.status === 'completed') {
+          // Fetch lost item if the ride completed (a disputed ride did too)
+          if (rideData && isPaidTrip(rideData)) {
             try {
               const li = await lostItemService.getLostItemByRide(id);
               if (!cancelled) setLostItem(li);
@@ -85,6 +89,27 @@ export default function TripDetailScreen() {
     return () => { cancelled = true; };
   }, [id]);
 
+  async function handleEmailReceipt() {
+    if (!ride || receiptInFlight.current) return;
+    receiptInFlight.current = true;
+    setSendingReceipt(true);
+    try {
+      await notificationService.sendRideReceipt(ride.id, 'driver');
+      Toast.show({ type: 'success', text1: t('trip.email_receipt_sent') });
+    } catch (err) {
+      const reason = rideReceiptErrorReason(err);
+      const message = reason === 'no_proven_email'
+        ? t('trip.email_receipt_no_proven_email')
+        : reason === 'rate_limited'
+          ? t('trip.email_receipt_rate_limited')
+          : t('trip.email_receipt_failed');
+      Toast.show({ type: 'error', text1: message });
+    } finally {
+      receiptInFlight.current = false;
+      setSendingReceipt(false);
+    }
+  }
+
   if (loading) {
     return (
       <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
@@ -100,7 +125,7 @@ export default function TripDetailScreen() {
       <Screen bg="lightPrimary" statusBarStyle="dark-content" padded>
         <View className="pt-4">
           <Pressable onPress={() => router.back()} className="mb-4" accessibilityRole="button" accessibilityLabel={t('common:back')}>
-            <Text variant="body" color="accent">← {t('trip.back_to_home', { defaultValue: 'Volver' })}</Text>
+            <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
           </Pressable>
           <Text variant="body" color="primary" className="opacity-50">{t('trip.not_found')}</Text>
         </View>
@@ -109,7 +134,14 @@ export default function TripDetailScreen() {
   }
 
   const fare = ride.final_fare_cup ?? ride.estimated_fare_cup;
-  const isCompleted = ride.status === 'completed';
+  // A disputed ride was completed and paid, and is under review: its own pill,
+  // not the red "Cancelado" one.
+  const rowStatus = tripHistoryStatus(ride.status);
+  const statusPill = {
+    completed: { bg: 'bg-green-100', text: 'text-green-700', label: t('trips_history.completed') },
+    disputed: { bg: 'bg-amber-100', text: 'text-amber-800', label: t('trips_history.disputed', { defaultValue: 'En disputa' }) },
+    canceled: { bg: 'bg-red-100', text: 'text-red-700', label: t('trips_history.canceled') },
+  }[rowStatus];
   // BUG-fare-display-parity: prefer snapshot `commission_amount` directo,
   // fallback a recalc con rate snapshoteada o live. Antes recalculaba
   // siempre `fare * rate`, causando drift de centavos cuando el snapshot
@@ -121,20 +153,23 @@ export default function TripDetailScreen() {
   const tipAmount = ride.tip_amount ?? 0;
   const netEarnings = fare - commissionAmount + tipAmount;
   const isCash = ride.payment_method === 'cash' || ride.payment_method === 'mixed';
+  const paymentLabel = ride.payment_method === 'mixed'
+    ? t('rider:payment.mixed', { defaultValue: 'Mixto' })
+    : ride.payment_method === 'cash' ? t('trip.cash') : t('trip.tricicoin');
 
   return (
     <Screen scroll bg="lightPrimary" statusBarStyle="dark-content" padded>
       <View className="pt-4 pb-8">
         {/* Header */}
         <Pressable onPress={() => router.back()} className="mb-4" accessibilityRole="button" accessibilityLabel={t('common:back')}>
-          <Text variant="body" color="accent">← {t('trip.back_to_home', { defaultValue: 'Volver' })}</Text>
+          <Text variant="body" color="accent">← {t('common:back', { defaultValue: 'Volver' })}</Text>
         </Pressable>
 
         <View className="flex-row items-center justify-between mb-4">
           <Text variant="h3" color="primary">{t('trip.trip_detail', { defaultValue: 'Detalle del viaje' })}</Text>
-          <View className={`px-3 py-1 rounded-full ${isCompleted ? 'bg-green-100' : 'bg-red-100'}`}>
-            <Text variant="caption" className={isCompleted ? 'text-green-700' : 'text-red-700'}>
-              {isCompleted ? t('trips_history.completed') : t('trips_history.canceled')}
+          <View className={`px-3 py-1 rounded-full ${statusPill.bg}`}>
+            <Text variant="caption" className={statusPill.text}>
+              {statusPill.label}
             </Text>
           </View>
         </View>
@@ -227,7 +262,7 @@ export default function TripDetailScreen() {
             </Text>
             <Text variant="bodySmall" className="text-red-400">
               {/* BUG-fare-driver-hero-gross: consistencia con TripCompleteView. */}
-              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TC)' })}
+              -{formatCUP(commissionAmount)} {t('trip.tc_equivalent', { tc: commissionAmount, defaultValue: '(= {{tc}} TriciCoin)' })}
             </Text>
           </View>
           {/* BUG-fare-driver-hero-gross: removido el bloque "Te llevas / Cobras
@@ -235,9 +270,22 @@ export default function TripDetailScreen() {
              el breakdown muestra la comisión; el net se entiende del cálculo. */}
           <Text variant="caption" color="primary" className="opacity-40 mt-1">
             {/* Caption siempre visible: la comisión SIEMPRE se descuenta del TC del driver. */}
-            {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TC)' })}
+            {t('trip.commission_deducted', { defaultValue: 'Se descuenta de tu saldo TriciCoin (1 CUP = 1 TriciCoin)' })}
           </Text>
         </Card>
+
+        {isPaidTrip(ride) && (
+          <Button
+            title={sendingReceipt ? t('trip.email_receipt_sending') : t('trip.email_receipt')}
+            variant="outline"
+            size="lg"
+            fullWidth
+            onPress={handleEmailReceipt}
+            loading={sendingReceipt}
+            disabled={sendingReceipt}
+            className="mb-3"
+          />
+        )}
 
         {/* Trip stats */}
         {(ride.actual_distance_m != null || ride.estimated_distance_m > 0) && (
@@ -255,10 +303,10 @@ export default function TripDetailScreen() {
                   {Math.round((ride.actual_duration_s ?? ride.estimated_duration_s) / 60)} min
                 </Text>
               </View>
-              <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: ride.payment_method === 'cash' ? t('trip.cash') : t('trip.tricicoin') })}>
+              <View accessible={true} accessibilityLabel={t('a11y.stat_payment', { ns: 'common', value: paymentLabel })}>
                 <Text variant="caption" color="primary" className="opacity-50">{t('trip.payment')}</Text>
                 <Text variant="body" color="primary" className="font-semibold">
-                  {ride.payment_method === 'cash' ? t('trip.cash') : t('trip.tricicoin')}
+                  {paymentLabel}
                 </Text>
               </View>
             </View>
@@ -380,24 +428,24 @@ export default function TripDetailScreen() {
         <Card theme="light" variant="filled" padding="md" className="bg-white">
           <View className="flex-row justify-between mb-1">
             <Text variant="caption" color="primary" className="opacity-50">{t('trip.created')}</Text>
-            <Text variant="caption" color="primary">{new Date(ride.created_at).toLocaleString('es-CU', { timeZone: cubaTimeZone(ride.created_at) })}</Text>
+            <Text variant="caption" color="primary">{formatTimestamp(ride.created_at, 'absolute')}</Text>
           </View>
           {ride.accepted_at && (
             <View className="flex-row justify-between mb-1">
               <Text variant="caption" color="primary" className="opacity-50">{t('trip.accepted')}</Text>
-              <Text variant="caption" color="primary">{new Date(ride.accepted_at).toLocaleString('es-CU', { timeZone: cubaTimeZone(ride.accepted_at) })}</Text>
+              <Text variant="caption" color="primary">{formatTimestamp(ride.accepted_at, 'absolute')}</Text>
             </View>
           )}
           {ride.completed_at && (
             <View className="flex-row justify-between mb-1">
               <Text variant="caption" color="primary" className="opacity-50">{t('trip.completed_at')}</Text>
-              <Text variant="caption" color="primary">{new Date(ride.completed_at).toLocaleString('es-CU', { timeZone: cubaTimeZone(ride.completed_at) })}</Text>
+              <Text variant="caption" color="primary">{formatTimestamp(ride.completed_at, 'absolute')}</Text>
             </View>
           )}
           {ride.canceled_at && (
             <View className="flex-row justify-between mb-1">
               <Text variant="caption" color="primary" className="opacity-50">{t('trip.canceled_at')}</Text>
-              <Text variant="caption" color="primary">{new Date(ride.canceled_at).toLocaleString('es-CU', { timeZone: cubaTimeZone(ride.canceled_at) })}</Text>
+              <Text variant="caption" color="primary">{formatTimestamp(ride.canceled_at, 'absolute')}</Text>
             </View>
           )}
         </Card>

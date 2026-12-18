@@ -3,6 +3,7 @@
 // Driver-specific operations: onboarding, status, trips.
 // ============================================================
 
+import { RIDE_COLUMNS, readRideWithGuest, type ProjectedRide } from './_ride-projection';
 import type {
   DriverProfile,
   DriverMatchPreferences,
@@ -21,13 +22,15 @@ import type {
   PaymentMethod,
   SelfieCheck,
 } from '@tricigo/types';
-import type { DriverStatus, RideStatus } from '@tricigo/types';
+import type { DriverOfferPause, DriverStatus, RideStatus } from '@tricigo/types';
 import { logger } from '@tricigo/utils';
 import { AppError } from '../errors';
 import { getSupabaseClient } from '../client';
-import { uploadFileFromUri } from './_storage-upload';
+import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
+import { isMissingRpc } from './_ops-rpc';
+import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
+import { callOpsRpc } from './_ops-rpc';
 import { notificationService } from './notification.service';
-import { exchangeRateService } from './exchange-rate.service';
 
 /** 00697: driver_finish_ride closed and charged the ride. */
 export interface FinishRideCompleted {
@@ -45,7 +48,53 @@ export interface FinishRideAwaitingRider {
   requested_at: string;
 }
 
-export type FinishRideResult = FinishRideCompleted | FinishRideAwaitingRider;
+/**
+ * 00731: what the versioned trip actions add to the answer, read in the same transaction as the
+ * action. The driver app applies a ride snapshot only when its version is newer than the last one
+ * it applied (TG-96). Absent when the server does not have 00731 yet, and null when the caller
+ * cannot read the ride.
+ */
+export interface RideVersionFields {
+  ride_version?: number | null;
+  ride_status?: RideStatus | null;
+}
+
+export type FinishRideResult = (FinishRideCompleted | FinishRideAwaitingRider) & RideVersionFields;
+
+/** Versioned trip actions the server answered PGRST202 for (00731 not applied): not asked again. */
+const missingVersionedRpcs = new Set<string>();
+
+/**
+ * Calls the versioned trip action of 00731, or the plain one while the server does not have it.
+ * The plain one answers the same, without ride_version and ride_status.
+ */
+async function rpcWithVersion(
+  supabase: ReturnType<typeof getSupabaseClient>,
+  versioned: string,
+  plain: string,
+  args: Record<string, unknown>,
+): Promise<{ data: unknown; error: { message?: string; code?: string; details?: string } | null; status?: number }> {
+  if (!missingVersionedRpcs.has(versioned)) {
+    const res = await supabase.rpc(versioned, args);
+    if ((res.error as { code?: string } | null)?.code !== 'PGRST202') return res;
+    missingVersionedRpcs.add(versioned);
+  }
+  return supabase.rpc(plain, args);
+}
+
+/**
+ * The API could not run the call: PostgREST without its database (PGRST000 to PGRST003) or a gateway
+ * with no answer from it (502 to 504, Cloudflare's 520 to 527). Not a refusal of the action.
+ */
+function isServerUnavailable(error: { code?: string }, status: number | undefined): boolean {
+  if (/^PGRST00[0-3]$/.test(error.code ?? '')) return true;
+  return status !== undefined && ((status >= 502 && status <= 504) || (status >= 520 && status <= 527));
+}
+
+/** Test seam: forget which versioned actions the server lacked. */
+export function __resetVersionedRpcs(): void {
+  missingVersionedRpcs.clear();
+}
 
 /**
  * Whether GoTrue currently holds a session. Session-only calls check this FIRST:
@@ -70,6 +119,13 @@ function isPermissionDenied(error: { code?: string; message?: string } | null | 
   return error?.code === '42501' || /permission denied/i.test(error?.message ?? '');
 }
 
+/**
+ * What a periodic push reports (TG-77): 'sent' once the RPC went through, 'no_session' when it was
+ * skipped for lack of a session. A skip is not a success: the driver app keeps retrying the
+ * position until the server took one.
+ */
+export type DriverPushResult = 'sent' | 'no_session';
+
 let warnedNoSession = false;
 /** Periodic pushes (heartbeat, position) simply skip without a session: the
  *  background task fires every ~55 s and each anonymous attempt is a wasted
@@ -85,8 +141,32 @@ async function skipWithoutSession(supabase: ReturnType<typeof getSupabaseClient>
 
 import { transformRideCoordinates } from './_ride-coordinates';
 
-// 00650: the vehicle and document guards refuse with a Spanish MESSAGE and a
-// code in DETAIL. Surface that reason instead of the generic error toast.
+/**
+ * 00745: why a reviewer rejected a vehicle is in vehicle_review_notes, which
+ * only its driver reads (a passenger reads the vehicle row of his rides, so the
+ * note is not on it). Fills `review_reason` of the rejected ones. Without the
+ * note (an error, the table not there yet) the card says "Rechazado" alone.
+ */
+async function withReviewNotes(vehicles: Vehicle[]): Promise<Vehicle[]> {
+  const rejected = vehicles.filter((v) => v.review_status === 'rejected').map((v) => v.id);
+  if (rejected.length === 0) return vehicles;
+  const { data, error } = await getSupabaseClient()
+    .from('vehicle_review_notes')
+    .select('vehicle_id, review_reason')
+    .in('vehicle_id', rejected);
+  if (error || !data) {
+    if (error) logger.warn('[driverService] vehicle review notes not read', { code: error.code });
+    return vehicles;
+  }
+  const notes = new Map(
+    (data as { vehicle_id: string; review_reason: string }[]).map((n) => [n.vehicle_id, n.review_reason]),
+  );
+  return vehicles.map((v) => (notes.has(v.id) ? { ...v, review_reason: notes.get(v.id) ?? null } : v));
+}
+
+// 00650 and 00745: the vehicle and document guards, and the vehicle choice,
+// refuse with a Spanish MESSAGE and a code in DETAIL. Surface that reason
+// instead of the generic error toast.
 const DRIVER_GUARD_CODES = new Set([
   'vehicle_add_after_approval',
   'vehicle_active_locked',
@@ -94,7 +174,111 @@ const DRIVER_GUARD_CODES = new Set([
   'vehicle_change_during_ride',
   'vehicle_change_while_suspended',
   'document_path_not_own',
+  // 00745
+  'vehicle_limit',
+  'vehicle_removed',
+  'vehicle_plate_placeholder',
+  'vehicle_plate_required',
+  'vehicle_add_while_suspended',
+  'vehicle_change_while_online',
+  'vehicle_not_approved',
+  'vehicle_in_use_elsewhere',
+  'document_vehicle_not_own',
+  'vehicle_not_found',
+  'driver_online',
+  'driver_on_ride',
+  'pilot_needs_moto',
+  // 00781: a bicycle only does deliveries and carries up to 15 kg.
+  'bicycle_cargo_required',
+  'bicycle_weight_limit',
 ]);
+
+/** PostgREST does not know this column yet (its migration is not applied). */
+function isMissingColumn(error: { code?: string; message?: string } | null | undefined, column: string): boolean {
+  return !!error && error.code === 'PGRST204' && (error.message ?? '').includes(`'${column}'`);
+}
+
+/**
+ * The row an insert left, when the app chose its id. An insert can land and its answer get lost
+ * (Cuban connections): the retry, with the same id, then fails on the taken id or on a limit the
+ * first one filled. Whatever the error was, a row with that id means it is saved. RLS shows a
+ * driver only his own rows, so an id taken by someone else finds nothing.
+ */
+async function savedRow<T>(table: 'vehicles' | 'driver_documents', id: string | undefined): Promise<T | null> {
+  if (!id) return null;
+  const { data } = await getSupabaseClient().from(table).select('*').eq('id', id).maybeSingle();
+  return (data as T | null) ?? null;
+}
+
+/** uploadDocument's one attempt: the file, then its row. */
+async function saveDocument(
+  driverId: string,
+  documentType: string,
+  filePath: string,
+  fileName: string,
+  mimeType: string,
+  vehicleId: string | undefined,
+  documentId: string | undefined,
+): Promise<DriverDocument> {
+  const supabase = getSupabaseClient();
+
+  // Upload file to Supabase Storage (RN-safe via FormData — see _storage-upload.ts).
+  // Every upload gets its own object: keyed by the bare file name, a re-upload
+  // of the same photo replaced the object behind a row the admin had already
+  // approved. storage-upload ignores upsert under driver-docs/ (create-only,
+  // TG-25) and answers a retry of this same call that finds its own object
+  // with success; older functions still need the flag for that retry.
+  // The key's file part is cleaned (storageSafeFileName); the row keeps the original name.
+  const storagePath = `driver-docs/${driverId}/${documentType}/${documentId ?? Date.now()}-${storageSafeFileName(fileName)}`;
+  await uploadFileFromUri('driver-documents', storagePath, filePath, {
+    fileName,
+    mimeType,
+    upsert: true,
+  });
+
+  // Create document record
+  const row = {
+    ...(documentId ? { id: documentId } : {}),
+    driver_id: driverId,
+    document_type: documentType,
+    storage_path: storagePath,
+    file_name: fileName,
+    mime_type: mimeType,
+  };
+  let { data, error } = await supabase
+    .from('driver_documents')
+    .insert(vehicleId ? { ...row, vehicle_id: vehicleId } : row)
+    .select()
+    .single();
+  if (error && vehicleId && isMissingColumn(error, 'vehicle_id')) {
+    // 00745 not applied yet: the server ties the document to the vehicle once it is.
+    ({ data, error } = await supabase.from('driver_documents').insert(row).select().single());
+  }
+  if (error) throw driverGuardError(error) ?? error;
+  return data as DriverDocument;
+}
+
+/** The vehicle choice and removal (00745): the server's reason, or "not deployed yet". */
+function vehicleRpcError(error: { code?: string; message?: string; details?: string | null }): Error {
+  if (isMissingRpc(error)) {
+    return new AppError('Choosing and removing vehicles is not deployed yet', 'VEHICLES_UNAVAILABLE', 503);
+  }
+  return driverGuardError(error) ?? (error as Error);
+}
+
+/** What set_current_vehicle answers. */
+export interface CurrentVehicleChange {
+  vehicle_id: string;
+  changed: boolean;
+  expired_offers: number;
+}
+
+/** What remove_my_vehicle answers. */
+export interface VehicleRemoval {
+  vehicle_id: string;
+  removed: boolean;
+  was_chosen?: boolean;
+}
 
 function driverGuardError(error: { message?: string; details?: string | null }): AppError | null {
   if (error.details && DRIVER_GUARD_CODES.has(error.details) && error.message) {
@@ -217,35 +401,21 @@ export const driverService = {
     filePath: string,
     fileName: string,
     mimeType: string = 'image/jpeg',
+    /** 00745: the vehicle of a registration, a vehicle photo or an operating license. */
+    vehicleId?: string,
+    /**
+     * The id of the new document, chosen by the caller: the same in every retry of one photo, which
+     * then has one object and one row even if an answer got lost. Without it, every call is new.
+     */
+    documentId?: string,
   ): Promise<DriverDocument> {
-    const supabase = getSupabaseClient();
-
-    // Upload file to Supabase Storage (RN-safe via FormData — see _storage-upload.ts).
-    // Every upload gets its own object: keyed by the bare file name, a re-upload
-    // of the same photo replaced the object behind a row the admin had already
-    // approved. upsert stays on so a retry of this same call rewrites its own
-    // object instead of failing with 409.
-    const storagePath = `driver-docs/${driverId}/${documentType}/${Date.now()}-${fileName}`;
-    await uploadFileFromUri('driver-documents', storagePath, filePath, {
-      fileName,
-      mimeType,
-      upsert: true,
-    });
-
-    // Create document record
-    const { data, error } = await supabase
-      .from('driver_documents')
-      .insert({
-        driver_id: driverId,
-        document_type: documentType,
-        storage_path: storagePath,
-        file_name: fileName,
-        mime_type: mimeType,
-      })
-      .select()
-      .single();
-    if (error) throw driverGuardError(error) ?? error;
-    return data as DriverDocument;
+    try {
+      return await saveDocument(driverId, documentType, filePath, fileName, mimeType, vehicleId, documentId);
+    } catch (err) {
+      const saved = await savedRow<DriverDocument>('driver_documents', documentId);
+      if (saved) return saved;
+      throw err;
+    }
   },
 
   /**
@@ -263,7 +433,7 @@ export const driverService = {
   },
 
   /**
-   * Get the active vehicle for a driver.
+   * The vehicle the driver works with (his chosen vehicle, `is_active`).
    */
   async getVehicle(driverId: string): Promise<Vehicle | null> {
     const supabase = getSupabaseClient();
@@ -279,17 +449,114 @@ export const driverService = {
   },
 
   /**
-   * Register a vehicle for the driver.
+   * 00745: the driver's vehicles that are not deleted, the chosen one first,
+   * then the oldest first. Before 00745 is applied (no `removed_at`), the
+   * chosen vehicle alone.
    */
-  async registerVehicle(vehicle: Omit<Vehicle, 'id' | 'created_at' | 'updated_at'>): Promise<Vehicle> {
+  async getVehicles(driverId: string): Promise<Vehicle[]> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
+      .from('vehicles')
+      .select('*')
+      .eq('driver_id', driverId)
+      .is('removed_at', null)
+      .order('is_active', { ascending: false })
+      .order('created_at', { ascending: true });
+    if (error) {
+      if (error.code === '42703') {
+        const chosen = await driverService.getVehicle(driverId);
+        return chosen ? [chosen] : [];
+      }
+      throw error;
+    }
+    return withReviewNotes((data ?? []) as Vehicle[]);
+  },
+
+  /**
+   * 00745: work with this vehicle (his, approved, not deleted), only offline
+   * and without a ride in progress. The pending offers expire.
+   */
+  async setCurrentVehicle(vehicleId: string): Promise<CurrentVehicleChange> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('set_current_vehicle', { p_vehicle_id: vehicleId });
+    if (error) throw vehicleRpcError(error);
+    return data as CurrentVehicleChange;
+  },
+
+  /**
+   * 00745: delete a vehicle. The row stays for the rides that used it. The
+   * chosen one only offline and without a ride in progress.
+   */
+  async removeVehicle(vehicleId: string): Promise<VehicleRemoval> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('remove_my_vehicle', { p_vehicle_id: vehicleId });
+    if (error) throw vehicleRpcError(error);
+    return data as VehicleRemoval;
+  },
+
+  /**
+   * Register a vehicle for the driver. After approval it waits for its own
+   * review and is not chosen (00745). With an `id` chosen by the caller, a retry
+   * after an answer that got lost returns the vehicle already registered, with
+   * the fields it was registered with.
+   */
+  async registerVehicle(
+    vehicle: Omit<Vehicle, 'id' | 'created_at' | 'updated_at'> & { id?: string },
+  ): Promise<Vehicle> {
+    const supabase = getSupabaseClient();
+    let { data, error } = await supabase
       .from('vehicles')
       .insert(vehicle)
       .select()
       .single();
-    if (error) throw driverGuardError(error) ?? error;
+    if (error && 'has_plate' in vehicle && isMissingColumn(error, 'has_plate')) {
+      // 00745 not applied yet: there is no "Sin chapa" without the column.
+      const { has_plate: _hasPlate, ...withoutHasPlate } = vehicle;
+      ({ data, error } = await supabase.from('vehicles').insert(withoutHasPlate).select().single());
+    }
+    if (error) {
+      const saved = await savedRow<Vehicle>('vehicles', vehicle.id);
+      if (saved) return saved;
+      throw driverGuardError(error) ?? error;
+    }
     return data as Vehicle;
+  },
+
+  /**
+   * "Solo mensajería" (00781): only deliveries, or rides and deliveries. Throws an AppError whose
+   * code is the server's reason: cargo_only_requires_cargo, bicycle_cargo_only, busy, not_a_driver.
+   */
+  async setCargoOnly(on: boolean): Promise<void> {
+    await callOpsRpc('set_my_cargo_only', { p_on: on }, 'CARGO_ONLY_UNAVAILABLE');
+  },
+
+  /**
+   * Whether the server takes bicycles: 00782, the last of the TG-4 migrations (it lets a bicycle go
+   * without a plate in the multi-vehicle model), adds bicycles_supported(). Before it, a bicycle
+   * chosen in the app fails when the vehicle is saved, after the driver uploaded his documents. Any
+   * error answers false: the option stays off.
+   */
+  async isBicycleSupported(): Promise<boolean> {
+    try {
+      const { error } = await getSupabaseClient().rpc('bicycles_supported');
+      if (error) logger.info(`[driver.service] bicycles not available yet: ${error.code ?? ''} ${error.message}`);
+      return !error;
+    } catch (err) {
+      logger.info(`[driver.service] bicycle support check failed: ${String(err)}`);
+      return false;
+    }
+  },
+
+  /**
+   * The vehicle chosen during sign-up, before the vehicle row exists: the follow-up of an unfinished
+   * sign-up must not ask a cyclist for a license (00781). Best effort, it never blocks the form.
+   */
+  async saveSignupVehicleType(driverId: string, type: VehicleType): Promise<void> {
+    const { error } = await getSupabaseClient()
+      .from('driver_profiles')
+      .update({ signup_vehicle_type: type })
+      .eq('id', driverId);
+    if (error) logger.warn(`[driver.service] signup vehicle type not saved: ${error.message}`);
   },
 
   /**
@@ -310,7 +577,8 @@ export const driverService = {
       .eq('id', vehicleId)
       .select()
       .single();
-    if (error) throw error;
+    // 00745: a vehicle deleted meanwhile answers vehicle_removed.
+    if (error) throw driverGuardError(error) ?? error;
     return data as Vehicle;
   },
 
@@ -326,14 +594,21 @@ export const driverService = {
     plate_number?: string;
     capacity?: number;
     photo_url?: string | null;
+    /** 00745: false for a moto or triciclo without a plate. */
+    has_plate?: boolean;
   }): Promise<Vehicle> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('vehicles')
       .update(updates)
       .eq('id', vehicleId)
       .select()
       .single();
+    if (error && 'has_plate' in updates && isMissingColumn(error, 'has_plate')) {
+      // 00745 not applied yet: save the rest.
+      const { has_plate: _hasPlate, ...withoutHasPlate } = updates;
+      ({ data, error } = await supabase.from('vehicles').update(withoutHasPlate).eq('id', vehicleId).select().single());
+    }
     if (error) throw driverGuardError(error) ?? error;
     return data as Vehicle;
   },
@@ -347,23 +622,31 @@ export const driverService = {
    * acceptance tracking must never block onboarding, so on a
    * column-missing error we retry with the status change alone.
    */
-  async submitForVerification(driverId: string, opts?: { termsAccepted?: boolean }): Promise<void> {
+  async submitForVerification(driverId: string, opts?: { termsAccepted?: boolean }): Promise<DriverProfile> {
     const supabase = getSupabaseClient();
     const update: Record<string, unknown> = { status: 'under_review' as DriverStatus };
     if (opts?.termsAccepted) update.terms_accepted_at = new Date().toISOString();
-    const { error } = await supabase
+    // The row comes back with the write: it is the proof that the application
+    // was sent, without a second read that can fail (TG-72). A write that
+    // reached no row is an error here, not a sent application.
+    const { data, error } = await supabase
       .from('driver_profiles')
       .update(update)
-      .eq('id', driverId);
+      .eq('id', driverId)
+      .select()
+      .single();
     if (error && opts?.termsAccepted && /column|schema cache/i.test(error.message)) {
-      const { error: retryErr } = await supabase
+      const { data: retried, error: retryErr } = await supabase
         .from('driver_profiles')
         .update({ status: 'under_review' as DriverStatus })
-        .eq('id', driverId);
+        .eq('id', driverId)
+        .select()
+        .single();
       if (retryErr) throw retryErr;
-      return;
+      return retried as DriverProfile;
     }
     if (error) throw error;
+    return data as DriverProfile;
   },
 
   /**
@@ -490,7 +773,9 @@ export const driverService = {
         logger.warn('[setOnlineStatus] write rejected as anon', { driverId, isOnline, code: error.code });
         throw new Error('session_expired');
       }
-      throw error;
+      // 00745: the chosen vehicle is not approved, or its plate is online in
+      // another account: the server's Spanish reason.
+      throw driverGuardError(error) ?? error;
     }
     if (!updated || updated.length === 0) {
       logger.warn('[setOnlineStatus] update affected zero rows', { driverId, isOnline });
@@ -538,9 +823,9 @@ export const driverService = {
     heading?: number;
     speed?: number;
     rideId?: string;
-  }): Promise<void> {
+  }): Promise<DriverPushResult> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'update_driver_position')) return;
+    if (await skipWithoutSession(supabase, 'update_driver_position')) return 'no_session';
     const { error } = await supabase.rpc('update_driver_position', {
       p_driver_id: params.driverId,
       p_latitude: params.latitude,
@@ -550,6 +835,24 @@ export const driverService = {
       p_ride_id: params.rideId ?? null,
     });
     if (error) throw new Error(error.message || JSON.stringify(error));
+    return 'sent';
+  },
+
+  /**
+   * The driver's active pause of offers after cancelling a ride (00726, TG-64): null when there is
+   * none, undefined when it could not be read (keep what the app knows). The banner is a hint: the
+   * server enforces the pause.
+   */
+  async getMyOfferPause(): Promise<DriverOfferPause | null | undefined> {
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_my_offer_pause');
+      if (error) return undefined;
+      const r = data as Record<string, unknown> | null;
+      if (!r || typeof r.paused_until !== 'string') return null;
+      return { paused_until: r.paused_until, strike: r.strike == null ? null : Number(r.strike) };
+    } catch {
+      return undefined;
+    }
   },
 
   /**
@@ -572,18 +875,18 @@ export const driverService = {
   async answerKeepalive(
     driverId: string,
     position: { latitude: number; longitude: number } | null,
-  ): Promise<void> {
+  ): Promise<DriverPushResult> {
     const supabase = getSupabaseClient();
-    if (await skipWithoutSession(supabase, 'driver_keepalive')) return;
+    if (await skipWithoutSession(supabase, 'driver_keepalive')) return 'no_session';
     const { error } = await supabase.rpc('driver_keepalive', {
       p_driver_id: driverId,
       p_latitude: position?.latitude ?? null,
       p_longitude: position?.longitude ?? null,
     });
-    if (!error) return;
+    if (!error) return 'sent';
     if (error.code === 'PGRST202') {
       await supabase.rpc('driver_heartbeat', { p_driver_id: driverId });
-      return;
+      return 'sent';
     }
     throw new Error(error.message || JSON.stringify(error));
   },
@@ -629,11 +932,11 @@ export const driverService = {
     }
 
     // Fetch the updated ride to return (RLS now passes because driver_id = self)
-    const { data: updatedRide, error: fetchErr } = await supabase
+    const { data: updatedRide, error: fetchErr } = await readRideWithGuest((columns) => supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(columns)
       .eq('id', rideId)
-      .single();
+      .single());
     if (fetchErr) throw fetchErr;
 
     // Convert PostGIS geography (WKB hex) to { latitude, longitude } GeoPoint
@@ -676,7 +979,7 @@ export const driverService = {
     offline_trail_used?: boolean;
     trail_arrived_at?: string;
     far_from_pin_override?: boolean;
-  }> {
+  } & RideVersionFields> {
     if (status === 'completed') {
       throw new Error('Use completeRide() for ride completion');
     }
@@ -693,13 +996,16 @@ export const driverService = {
     // -> driver_gps_status='rider_consented', which update_ride_status_v2 honours.
     // p_confirm_far (00537) is only included when true so builds talking to a
     // backend without the param keep resolving the 5-arg signature.
-    const { data, error } = await supabase.rpc('update_ride_status_v2', {
+    const { data, error, status: httpStatus } = await rpcWithVersion(supabase, 'update_ride_status_versioned', 'update_ride_status_v2', {
       p_ride_id: rideId,
       p_new_status: status,
       p_driver_lat: opts?.driverLat ?? null,
       p_driver_lng: opts?.driverLng ?? null,
       ...(opts?.confirmFar ? { p_confirm_far: true } : {}),
     });
+    if (error && isServerUnavailable(error, httpStatus)) {
+      throw new AppError(error.message || 'server unavailable', 'SERVER_UNAVAILABLE', 503);
+    }
     if (error) {
       // 00537: the RPC signals machine-readable outcomes in DETAIL (PostgREST
       // exposes it as error.details): 'too_far_for_bypass' | 'gps_required'.
@@ -729,32 +1035,36 @@ export const driverService = {
       trail_arrived_at?: string;
       far_from_pin_override?: boolean;
       new_status?: string;
-    };
+    } & RideVersionFields;
     // If gated, the caller decides what to do (show "rider confirm?" prompt)
     if (result?.gated) {
       return result;
     }
 
-    // Delivery-specific notifications
-    const { data: rideData } = await supabase
-      .from('rides')
-      .select('customer_id, ride_mode')
-      .eq('id', rideId)
-      .single();
-    if (rideData?.ride_mode === 'cargo') {
-      const msgs: Record<string, { title: string; body: string }> = {
-        arrived_at_pickup: { title: 'Conductor en punto de recogida', body: 'El conductor llegó al punto de recogida de tu paquete' },
-        in_progress: { title: 'Tu paquete está en camino', body: 'El conductor recogió tu paquete y va en camino al destino' },
-      };
-      const msg = msgs[status];
-      if (msg) {
-        notificationService.notifyUser(
+    // Delivery-specific notifications. Not awaited: the step is done once the RPC answered, and
+    // on a slow line a second request here doubled the driver's wait (TG-76: "Llegué" spun for a
+    // minute with the arrival already saved).
+    const msgs: Record<string, { title: string; body: string }> = {
+      arrived_at_pickup: { title: 'Conductor en punto de recogida', body: 'El conductor llegó al punto de recogida de tu paquete' },
+      in_progress: { title: 'Tu paquete está en camino', body: 'El conductor recogió tu paquete y va en camino al destino' },
+    };
+    const msg = msgs[status];
+    if (msg) {
+      void Promise.resolve(
+        supabase
+          .from('rides')
+          .select('customer_id, ride_mode')
+          .eq('id', rideId)
+          .single(),
+      ).then(({ data: rideData }) => {
+        if (rideData?.ride_mode !== 'cargo') return;
+        return notificationService.notifyUser(
           rideData.customer_id,
           msg.title,
           msg.body,
           { ride_id: rideId, type: `delivery_${status}` },
-        ).catch(() => { /* non-blocking */ });
-      }
+        );
+      }).catch(() => { /* non-blocking */ });
     }
     return result;
   },
@@ -774,7 +1084,7 @@ export const driverService = {
     opts?: { cashFallback?: boolean },
   ): Promise<FinishRideResult> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('driver_finish_ride', {
+    const { data, error } = await rpcWithVersion(supabase, 'driver_finish_ride_versioned', 'driver_finish_ride', {
       p_ride_id: rideId,
       p_expected_status: expectedStatus,
       p_cash_fallback: opts?.cashFallback ?? false,
@@ -839,16 +1149,16 @@ export const driverService = {
     driverId: string;
     actualDistanceM: number;
     actualDurationS: number;
-  }): Promise<CompleteRideResult> {
+  }): Promise<CompleteRideResult & RideVersionFields> {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase.rpc('complete_ride_and_pay', {
+    const { data, error } = await rpcWithVersion(supabase, 'complete_ride_and_pay_versioned', 'complete_ride_and_pay', {
       p_ride_id: params.rideId,
       p_driver_id: params.driverId,
       p_actual_distance_m: params.actualDistanceM,
       p_actual_duration_s: params.actualDurationS,
     });
     if (error) throw new Error(error.message || JSON.stringify(error));
-    return data as CompleteRideResult;
+    return data as CompleteRideResult & RideVersionFields;
   },
 
   /**
@@ -873,14 +1183,31 @@ export const driverService = {
       'accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination',
     ];
 
-    const { data, error } = await supabase
+    const { data, error } = await readRideWithGuest((columns) => supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(columns)
       .eq('driver_id', driverId)
       .in('status', activeStatuses)
       .order('created_at', { ascending: false })
       .limit(1)
-      .maybeSingle();
+      .maybeSingle());
+    if (error) throw error;
+    if (!data) return null;
+    return transformRideCoordinates(data as Record<string, unknown>);
+  },
+
+  /**
+   * One ride, in any status, in a single request (rideService.getRideWithDriver makes up to four,
+   * one after the other: too many for a read-back with a time limit on a slow line). Null when the
+   * driver cannot read it; a failed read throws.
+   */
+  async getTripById(rideId: string): Promise<Ride | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await readRideWithGuest((columns) => supabase
+      .from('rides')
+      .select<string, ProjectedRide>(columns)
+      .eq('id', rideId)
+      .maybeSingle());
     if (error) throw error;
     if (!data) return null;
     return transformRideCoordinates(data as Record<string, unknown>);
@@ -900,9 +1227,11 @@ export const driverService = {
 
     const { data, error } = await supabase
       .from('rides')
-      .select('*')
+      .select<string, ProjectedRide>(RIDE_COLUMNS)
       .eq('driver_id', driverId)
-      .in('status', ['completed', 'canceled'])
+      // Disputed: a completed trip under review (createDispute sets it,
+      // resolving the dispute sets it back to completed).
+      .in('status', ['completed', 'canceled', 'disputed'])
       .order('created_at', { ascending: false })
       .range(from, to);
     if (error) throw error;
@@ -925,11 +1254,17 @@ export const driverService = {
     // changed between the ride's completion and the query — old rides
     // showed rates they weren't actually billed at. Reading the
     // snapshot is the source of truth.
+    // tip_amount: add_tip credits the whole tip to the driver's tricicoin and
+    // never rewrites final_fare_cup, so tripNetEarnings adds it on top.
     const { data, error } = await supabase
       .from('rides')
-      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
+      .select('id, status, created_at, completed_at, final_fare_cup, estimated_fare_cup, final_fare_trc, tip_amount, actual_distance_m, actual_duration_s, service_type, payment_method, pickup_address, dropoff_address, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', driverId)
-      .eq('status', 'completed')
+      // A disputed trip was paid when it completed, and a dispute refund comes
+      // out of platform_revenue (process_dispute_refund), never out of the
+      // driver's wallet: its earnings stay in the period while the dispute is
+      // open. completed_at and the final snapshot do not change.
+      .in('status', ['completed', 'disputed'])
       .gte('completed_at', startDate)
       .lte('completed_at', endDate)
       .order('completed_at', { ascending: false })
@@ -960,7 +1295,7 @@ export const driverService = {
     driverId: string;
     page?: number;
     pageSize?: number;
-    status?: ('completed' | 'canceled')[];
+    status?: ('completed' | 'canceled' | 'disputed')[];
     serviceType?: ServiceTypeSlug;
     paymentMethod?: PaymentMethod;
     dateFrom?: string;
@@ -980,11 +1315,12 @@ export const driverService = {
     // (line 640) which already does this for the home earnings counter.
     let query = supabase
       .from('rides')
-      .select('*, ride_pricing_snapshots(snapshot_type, commission_amount)')
+      .select<string, ProjectedRide>(RIDE_COLUMNS + ', ride_pricing_snapshots(snapshot_type, commission_amount)')
       .eq('driver_id', params.driverId);
 
-    // Status filter
-    const statuses = params.status ?? ['completed', 'canceled'];
+    // Status filter. A disputed trip is a completed one under review: without
+    // it a trip left the driver's history as soon as the rider opened a dispute.
+    const statuses = params.status ?? ['completed', 'canceled', 'disputed'];
     query = query.in('status', statuses);
 
     // Service type filter
@@ -1175,83 +1511,6 @@ export const driverService = {
     return this.acceptRide(rideId, driverId);
   },
 
-  // ==================== CUSTOM PRICING ====================
-
-  /**
-   * Get the driver's custom rate configuration.
-   * Returns current rate in CUP, default rate, max multiplier, and exchange rate.
-   */
-  async getCustomRateConfig(driverId: string): Promise<{
-    currentRate: number | null;
-    defaultRate: number;
-    maxMultiplier: number;
-    exchangeRate: number;
-  }> {
-    const supabase = getSupabaseClient();
-
-    // Fetch driver's custom rate
-    const { data: profile, error: profileErr } = await supabase
-      .from('driver_profiles')
-      .select('custom_per_km_rate_cup')
-      .eq('id', driverId)
-      .single();
-    if (profileErr) throw profileErr;
-
-    // Fetch platform config for defaults
-    const { data: configs, error: configErr } = await supabase
-      .from('platform_config')
-      .select('key, value')
-      .in('key', ['default_per_km_rate_cup', 'max_driver_rate_multiplier']);
-    if (configErr) throw configErr;
-
-    const configMap = Object.fromEntries(
-      (configs ?? []).map((c: { key: string; value: string }) => [c.key, c.value]),
-    );
-
-    // Fetch the current exchange rate via the shared service, which reads the
-    // live `is_current` row and has its own fallback chain (platform_config →
-    // DEFAULT_EXCHANGE_RATE). Avoids the old hardcoded 510 that drifted ~24%
-    // below the real rate (~670) and was shown to the driver as the USD hint.
-    const exchangeRate = await exchangeRateService.getUsdCupRate();
-
-    return {
-      currentRate: profile?.custom_per_km_rate_cup ?? null,
-      defaultRate: Number(configMap.default_per_km_rate_cup ?? '150'),
-      maxMultiplier: Number(configMap.max_driver_rate_multiplier ?? '2.0'),
-      exchangeRate,
-    };
-  },
-
-  /**
-   * Update the driver's custom per-km rate (in CUP whole pesos).
-   * Validates against platform limits before saving.
-   */
-  async updateCustomRate(
-    driverId: string,
-    customPerKmRate: number | null,
-  ): Promise<void> {
-    const supabase = getSupabaseClient();
-
-    // If setting a custom rate, validate against platform limits
-    if (customPerKmRate !== null) {
-      const config = await this.getCustomRateConfig(driverId);
-      const maxRate = Math.round(config.defaultRate * config.maxMultiplier);
-
-      if (customPerKmRate < config.defaultRate) {
-        throw new Error('Rate cannot be below the minimum default rate');
-      }
-      if (customPerKmRate > maxRate) {
-        throw new Error(`Rate cannot exceed ${maxRate} (${config.maxMultiplier}x default)`);
-      }
-    }
-
-    const { error } = await supabase
-      .from('driver_profiles')
-      .update({ custom_per_km_rate_cup: customPerKmRate })
-      .eq('id', driverId);
-    if (error) throw error;
-  },
-
   /**
    * Update the driver's matching preferences in
    * `driver_profiles.preferences`.
@@ -1340,17 +1599,38 @@ export const driverService = {
     // 1. Driver profile basic stats
     const { data: profile, error: profileErr } = await supabase
       .from('driver_profiles')
-      .select('acceptance_rate, total_rides_offered, total_rides, total_rides_completed, rating_avg, match_score')
+      .select('user_id, acceptance_rate, total_rides_offered, total_rides, total_rides_completed, rating_avg, match_score')
       .eq('id', driverId)
       .single();
     if (profileErr) throw profileErr;
 
-    // 2. Rides canceled by this driver
-    const { count: canceledCount } = await supabase
+    // 2. The trips that ended with him at the wheel and were his to finish (TG-97): the ones he
+    // completed (a disputed one too) and the ones he canceled himself. rides.canceled_by is the
+    // users.id of whoever canceled (cancel_ride 00373, admin_cancel_ride 00485; NULL for the
+    // system): a trip the rider or an admin canceled is not his. A cancellation cancel_ride exempts
+    // (no-show, breakdown, safety, emergency: 00486) is not held against him either. Both counts
+    // are needed for a true rate, so a failed read throws instead of showing a made-up one.
+    const { count: completedCount, error: completedErr } = await supabase
       .from('rides')
       .select('id', { count: 'exact', head: true })
       .eq('driver_id', driverId)
-      .eq('status', 'canceled');
+      .in('status', ['completed', 'disputed'])
+      .not('completed_at', 'is', null);
+    if (completedErr) throw completedErr;
+    // Counted by the server: a select returns at most max_rows rows (1000), so counting the rows
+    // it returned undercounted a driver with more cancellations (cross-review R1). His
+    // cancellations minus the exempt ones.
+    const canceledByHim = () => supabase
+      .from('rides')
+      .select('id', { count: 'exact', head: true })
+      .eq('driver_id', driverId)
+      .eq('status', 'canceled')
+      .eq('canceled_by', profile.user_id);
+    const { count: canceledAll, error: canceledErr } = await canceledByHim();
+    if (canceledErr) throw canceledErr;
+    const { count: canceledExempt, error: exemptErr } = await canceledByHim().or(exemptCancellationOrFilter());
+    if (exemptErr) throw exemptErr;
+    const canceledCount = Math.max(0, (canceledAll ?? 0) - (canceledExempt ?? 0));
 
     // 3. Rides completed this week (Monday-based)
     const now = new Date();
@@ -1359,11 +1639,14 @@ export const driverService = {
     monday.setDate(now.getDate() - ((dayOfWeek + 6) % 7));
     monday.setHours(0, 0, 0, 0);
 
+    // A disputed trip is a completed one under review: it counts in the
+    // completed trips of its week and month. completed_at keeps out one that
+    // never completed.
     const { count: weekCount } = await supabase
       .from('rides')
       .select('id', { count: 'exact', head: true })
       .eq('driver_id', driverId)
-      .eq('status', 'completed')
+      .in('status', ['completed', 'disputed'])
       .gte('completed_at', monday.toISOString());
 
     // 4. Rides completed this month
@@ -1372,32 +1655,39 @@ export const driverService = {
       .from('rides')
       .select('id', { count: 'exact', head: true })
       .eq('driver_id', driverId)
-      .eq('status', 'completed')
+      .in('status', ['completed', 'disputed'])
       .gte('completed_at', monthStart.toISOString());
 
-    // 5. Average response time (time from ride creation to acceptance)
+    // 5. Average response time: from the moment an offer reached him to his acceptance (TG-97).
+    // It used to count from the ride's creation, so it included the time the ride spent looking
+    // for other drivers. Re-armed offers cannot be measured and are skipped (see the helper).
     let avgResponseTimeS: number | null = null;
     try {
-      const { data: recentRides } = await supabase
-        .from('rides')
-        .select('created_at, accepted_at')
-        .eq('driver_id', driverId)
-        .not('accepted_at', 'is', null)
-        .order('accepted_at', { ascending: false })
+      const { data: ttlRow } = await supabase
+        .from('platform_config')
+        .select('value')
+        .eq('key', 'offer_ttl_seconds')
+        .maybeSingle();
+      const ttl = Number(String((ttlRow as { value?: unknown } | null)?.value ?? '').replace(/"/g, ''));
+      const { data: offers } = await supabase
+        .from('ride_offers')
+        .select('offered_at, expires_at, responded_at')
+        .eq('driver_profile_id', driverId)
+        .eq('status', 'accepted')
+        .not('responded_at', 'is', null)
+        .order('responded_at', { ascending: false })
         .limit(50);
-
-      if (recentRides && recentRides.length > 0) {
-        const totalSeconds = recentRides.reduce((sum: number, r: { created_at: string; accepted_at: string }) => {
-          const diff = (new Date(r.accepted_at).getTime() - new Date(r.created_at).getTime()) / 1000;
-          return sum + Math.max(diff, 0);
-        }, 0);
-        avgResponseTimeS = Math.round(totalSeconds / recentRides.length);
-      }
+      avgResponseTimeS = averageOfferResponseSeconds(
+        (offers as AcceptedOfferTimes[] | null) ?? [],
+        Number.isFinite(ttl) && ttl > 0 ? ttl : DEFAULT_OFFER_TTL_S,
+      );
     } catch { /* non-critical */ }
 
-    const totalOffered = profile.total_rides_offered || 1;
-    const totalCanceled = canceledCount ?? 0;
-    const totalCompleted = profile.total_rides_completed ?? 0;
+    const totalCanceled = canceledCount;
+    const { completionRate, cancellationRate } = tripRates({
+      completed: completedCount ?? 0,
+      canceledByDriver: totalCanceled,
+    });
 
     return {
       // BUG-084 fix: driver_profiles.acceptance_rate is stored as a
@@ -1405,10 +1695,10 @@ export const driverService = {
       // computed as decimals (0-1). Normalize everything to decimal here
       // so the UI can uniformly multiply by 100 once for display.
       acceptanceRate: (profile.acceptance_rate ?? 0) / 100,
-      cancellationRate: totalOffered > 0 ? totalCanceled / totalOffered : 0,
-      completionRate: totalOffered > 0 ? totalCompleted / totalOffered : 0,
+      cancellationRate,
+      completionRate,
       totalRidesOffered: profile.total_rides_offered ?? 0,
-      totalRidesCompleted: totalCompleted,
+      totalRidesCompleted: profile.total_rides_completed ?? 0,
       totalRidesCanceled: totalCanceled,
       ridesThisWeek: weekCount ?? 0,
       ridesThisMonth: monthCount ?? 0,
@@ -1600,7 +1890,7 @@ export const driverService = {
 
     // Upload to storage (RN-safe via FormData — see _storage-upload.ts).
     // fetch(uri).blob() throws "Network request failed" on native.
-    const storagePath = `selfie-checks/${driverId}/${checkId}/${fileName}`;
+    const storagePath = `selfie-checks/${driverId}/${checkId}/${storageSafeFileName(fileName)}`;
     await uploadFileFromUri('driver-documents', storagePath, filePath, {
       fileName,
       upsert: true,

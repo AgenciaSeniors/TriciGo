@@ -4,13 +4,15 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { useTranslation } from '@tricigo/i18n';
 import {
   formatCUP,
+  formatTRC,
+  formatUSDWithCode,
   getErrorMessage,
   logger,
   computeRechargeFeeUsd,
@@ -24,6 +26,9 @@ import { walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNetopiaCheckout, PaymentLoadingOverlay } from '@/components/NetopiaCheckout';
 import { savePendingRecharge, loadPendingRecharge, clearPendingRecharge } from '@/lib/pendingRecharge';
+import { rechargeCreditCup } from '@/lib/rechargeCredit';
+import { useRechargeRate } from '@/hooks/useRechargeRate';
+import { coveredTrips, useRecentCommission } from '@/hooks/useRecentCommission';
 
 // RECARGA V2: presets in USD. Driver-quota uses the same customer
 // defaults (rounds 1-4). User picks NET amount; fee is additive 3%
@@ -41,6 +46,10 @@ const MAX_RECHARGE_USD = RECHARGE_LIMITS.customer.max;
 // If iOS/Android stop honoring the universal link, swap to the custom scheme
 // 'tricigo-driver://wallet'. See PROGRESS.md (2026-05-20 cutover).
 const RETURN_URL_BASE = 'https://tricigo.com/app/driver/wallet';
+// The page is always dark but NativeWind follows the phone, so <Text color="tertiary">
+// takes the light grey (#666666, 3.4:1 here). This keeps the grey it had before TG-100:
+// 7.6:1 on the page.
+const DARK_PAGE_TERTIARY = colors.neutral[400];
 
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
@@ -49,7 +58,7 @@ export default function RechargeScreen() {
   // NETOPIA card checkout: in-app WebView routed through the VPS CONNECT proxy
   // when enabled, else falls back to the system browser. See NetopiaCheckout.
   const { present: presentNetopiaCheckout, prewarm: prewarmNetopiaProxy, checkoutElement: netopiaCheckoutElement } =
-    useNetopiaCheckout();
+    useNetopiaCheckout(formatUSDWithCode);
 
   // Single source of truth: preset chips AND the input write the same state,
   // so tapping a preset fills the amount field (was two states — the preset
@@ -91,6 +100,19 @@ export default function RechargeScreen() {
   // stricter of the two ("20abc" is NaN here, but 20 under parseFloat).
   const parsedAmount = Number(amount);
   const selectedAmount = Number.isFinite(parsedAmount) ? parsedAmount : 0;
+
+  // TG-111: the CUP of TriciCoin each amount gives, with the rate and rounding
+  // the server uses (src/lib/rechargeCredit.ts). An estimate: the server reads
+  // the rate again when the payment starts. No usable rate (loading, missing,
+  // stale or failed) shows no number, never a default rate.
+  const rechargeRate = useRechargeRate();
+  const averageCommission = useRecentCommission();
+  const creditRate = rechargeRate.status === 'ready' ? rechargeRate.rate : null;
+  const selectedInRange = selectedAmount >= MIN_RECHARGE_USD && selectedAmount <= MAX_RECHARGE_USD;
+  const selectedCreditCup = selectedInRange ? rechargeCreditCup(selectedAmount, creditRate) : null;
+  const customTripsCovered = PRESET_AMOUNTS_USD.some((preset) => amount === String(preset))
+    ? null
+    : coveredTrips(selectedCreditCup, averageCommission);
 
   // RECARGA V2 PARITY: open the just-generated PDF via signed URL.
   const openSuccessReceipt = useCallback(async () => {
@@ -200,7 +222,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `$${selectedAmount.toFixed(2)} USD → +${result.amountCupCredited.toLocaleString('es-CU')} TC`,
+          text2: `${formatUSDWithCode(selectedAmount)} → +${result.amountCupCredited.toLocaleString('es-CU')} TriciCoin`,
         });
 
         // Fire-and-forget receipt poll. Stops as soon as the PDF row appears.
@@ -273,7 +295,7 @@ export default function RechargeScreen() {
         Toast.show({
           type: 'success',
           text1: t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' }),
-          text2: `+${(intent.amount_cup ?? 0).toLocaleString('es-CU')} TC`,
+          text2: `+${(intent.amount_cup ?? 0).toLocaleString('es-CU')} TriciCoin`,
         });
       } else if (intent?.status === 'failed') {
         await clearPendingRecharge();
@@ -305,7 +327,7 @@ export default function RechargeScreen() {
   // again or navigates back to the wallet list.
   if (successView) {
     return (
-      <Screen bg="dark" statusBarStyle="light-content">
+      <Screen bg="dark" statusBarStyle="light-content" edges={SCREEN_EDGES_NO_BOTTOM}>
         <ScrollView
           contentContainerStyle={{
             paddingTop: insets.top + 8,
@@ -356,17 +378,17 @@ export default function RechargeScreen() {
               {t('wallet.recharge_success', { defaultValue: '¡Recarga exitosa!' })}
             </Text>
             <Text variant="body" color="secondary" style={{ color: midnightEmber.map.text.secondary, textAlign: 'center', marginBottom: 4 }}>
-              ${successView.chargeUsd.toFixed(2)} USD
+              {formatUSDWithCode(successView.chargeUsd)}
             </Text>
             <Text
               variant="metric"
               style={{ color: colors.brand.orange, marginBottom: 4 }}
             >
-              +{successView.tcCredited.toLocaleString('es-CU')} TC
+              +{formatTRC(successView.tcCredited)}
             </Text>
-            <Text variant="caption" color="tertiary" style={{ textAlign: 'center' }}>
+            <Text variant="caption" color="tertiary" style={{ color: DARK_PAGE_TERTIARY, textAlign: 'center' }}>
               {t('wallet.recharge_success_hint', {
-                defaultValue: 'Tu crédito de comisión se actualizó.',
+                defaultValue: 'Tu saldo TriciCoin se actualizó.',
               })}
             </Text>
           </View>
@@ -417,7 +439,7 @@ export default function RechargeScreen() {
                 marginTop: 16,
               }}
             >
-              <Text variant="caption" color="tertiary">
+              <Text variant="caption" color="tertiary" style={{ color: DARK_PAGE_TERTIARY }}>
                 {t('wallet.receipt_generating', {
                   defaultValue: 'Generando comprobante PDF…',
                 })}
@@ -447,7 +469,7 @@ export default function RechargeScreen() {
   }
 
   return (
-    <Screen bg="dark" statusBarStyle="light-content">
+    <Screen bg="dark" statusBarStyle="light-content" edges={SCREEN_EDGES_NO_BOTTOM}>
       {netopiaCheckoutElement}
       <PaymentLoadingOverlay
         visible={preparingPayment}
@@ -459,6 +481,7 @@ export default function RechargeScreen() {
       <ScrollView
         contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16, paddingHorizontal: 16 }}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         {/* Header */}
         <View className="flex-row items-center mb-6">
@@ -484,34 +507,69 @@ export default function RechargeScreen() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
           {PRESET_AMOUNTS_USD.map((preset) => {
             const isSelected = amount === String(preset);
+            const presetLabel = formatUSDWithCode(preset, { omitWholeDecimals: true });
+            const presetCreditCup = rechargeCreditCup(preset, creditRate);
+            const tripsCovered = coveredTrips(presetCreditCup, averageCommission);
+            const coverageLabel = tripsCovered == null ? undefined : t('wallet.recharge_coverage_trips', { count: tripsCovered });
             return (
               <Pressable
                 key={preset}
                 onPress={() => setAmount(String(preset))}
-                style={({ pressed }) => [
-                  {
-                    flex: 1,
-                    minWidth: '45%',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    paddingVertical: 16,
-                    backgroundColor: isSelected ? 'rgba(249,115,22,0.15)' : '#1a1a2e',
-                    borderWidth: isSelected ? 2 : 1.5,
-                    borderColor: isSelected ? colors.brand.orange : 'rgba(255,255,255,0.15)',
-                    borderRadius: 16,
-                    minHeight: 60,
-                  },
-                  pressed && { transform: [{ scale: 0.97 }] },
-                ]}
+                // A plain object: from a style function iOS dropped it and the
+                // amounts lost their boxes (TG-150).
+                style={{ flex: 1, minWidth: '45%' }}
                 accessibilityRole="button"
-                accessibilityLabel={`$${preset} USD`}
+                accessibilityState={{ selected: isSelected }}
+                accessibilityHint={coverageLabel}
+                accessibilityLabel={
+                  presetCreditCup != null
+                    ? t('wallet.recharge_preset_a11y', {
+                        defaultValue: '{{usd}}, recibes aprox. {{cup}}',
+                        usd: presetLabel,
+                        cup: formatCUP(presetCreditCup),
+                      })
+                    : presetLabel
+                }
               >
-                <Text
-                  variant="metric"
-                  style={{ color: isSelected ? colors.brand.orange : '#fff' }}
-                >
-                  ${preset}
-                </Text>
+                {({ pressed }) => (
+                  <View
+                    style={{
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingVertical: 16,
+                      backgroundColor: isSelected ? 'rgba(249,115,22,0.15)' : '#1a1a2e',
+                      borderWidth: isSelected ? 2 : 1.5,
+                      borderColor: isSelected ? colors.brand.orange : 'rgba(255,255,255,0.15)',
+                      borderRadius: 16,
+                      minHeight: 60,
+                      transform: [{ scale: pressed ? 0.97 : 1 }],
+                    }}
+                  >
+                    <Text
+                      variant="metric"
+                      style={{ color: isSelected ? colors.brand.orange : '#fff' }}
+                    >
+                      {presetLabel}
+                    </Text>
+                    {presetCreditCup != null && (
+                      <Text
+                        variant="caption"
+                        style={{
+                          color: isSelected ? colors.brand.orange : midnightEmber.map.text.secondary,
+                          marginTop: 2,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        ≈ {formatCUP(presetCreditCup)}
+                      </Text>
+                    )}
+                    {coverageLabel && (
+                      <Text variant="caption" style={{ color: isSelected ? colors.brand.orange : midnightEmber.map.text.secondary, marginTop: 2 }}>
+                        {coverageLabel}
+                      </Text>
+                    )}
+                  </View>
+                )}
               </Pressable>
             );
           })}
@@ -533,12 +591,38 @@ export default function RechargeScreen() {
         {/* Charge breakdown (additive fee) */}
         {selectedAmount > 0 && (() => {
           const fee = computeRechargeFeeUsd(selectedAmount);
-          const charge = computeRechargeChargeUsd(selectedAmount).toFixed(2);
+          const charge = computeRechargeChargeUsd(selectedAmount);
           return (
             <View style={{ backgroundColor: '#1a1a2e', borderRadius: 12, padding: 12, marginTop: 12 }}>
               <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary }}>
-                Pagarás ${charge} USD (incluye ${fee.toFixed(2)} de comisión de servicio)
+                {t('wallet.recharge_charge_note', {
+                  defaultValue: 'Pagarás {{charge}} (incluye {{fee}} de comisión de servicio)',
+                  charge: formatUSDWithCode(charge),
+                  fee: formatUSDWithCode(fee),
+                })}
               </Text>
+              {selectedCreditCup != null && creditRate != null && (
+                <>
+                  <Text variant="bodySmall" style={{ color: colors.brand.orange, fontWeight: '600', marginTop: 6 }}>
+                    {t('wallet.recharge_credit_estimate', {
+                      defaultValue: 'Recibes aprox. {{cup}} en TriciCoin',
+                      cup: formatCUP(selectedCreditCup),
+                    })}
+                  </Text>
+                  {customTripsCovered != null && (
+                    <Text variant="caption" style={{ color: DARK_PAGE_TERTIARY, marginTop: 2 }}>
+                      {t('wallet.recharge_coverage_trips', { count: customTripsCovered })}
+                    </Text>
+                  )}
+                  <Text variant="caption" color="tertiary" style={{ marginTop: 2, color: DARK_PAGE_TERTIARY }}>
+                    {t('wallet.recharge_credit_rate_note', {
+                      defaultValue:
+                        'Aproximado, con la tasa de ahora: 1 USD = {{rate}} CUP. El monto exacto se fija al iniciar el pago.',
+                      rate: creditRate.toLocaleString('es-CU', { maximumFractionDigits: 2 }),
+                    })}
+                  </Text>
+                </>
+              )}
             </View>
           );
         })()}
@@ -560,7 +644,7 @@ export default function RechargeScreen() {
           <Ionicons name="information-circle-outline" size={18} color={colors.brand.orange} />
           <Text variant="caption" color="secondary" style={{ color: midnightEmber.map.text.secondary, flex: 1 }}>
             {t('wallet.recharge_non_refundable', {
-              defaultValue: 'Estos créditos son no reembolsables y solo sirven para pagar comisiones de plataforma.',
+              defaultValue: 'Estos TriciCoin no son reembolsables y solo sirven para pagar comisiones de la plataforma.',
             })}
           </Text>
         </View>
@@ -572,10 +656,11 @@ export default function RechargeScreen() {
           loading={submitting}
           size="lg"
           fullWidth
+          forceDark
           className="mt-6"
         />
 
-        <Text variant="caption" color="tertiary" className="mt-3 text-center">
+        <Text variant="caption" color="tertiary" className="mt-3 text-center" style={{ color: DARK_PAGE_TERTIARY }}>
           {t('wallet.recharge_inapp_hint', {
             defaultValue: 'Pagas de forma segura sin salir de la app.',
           })}

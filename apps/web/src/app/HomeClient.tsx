@@ -2,8 +2,9 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import { HOME_FAQS } from '@/lib/home-faq';
+import { PLAY_STORE_CLIENT, APP_STORE_CLIENT, PLAY_STORE_DRIVER, APP_STORE_DRIVER } from '@/lib/storeLinks';
 
 /* ── SVG Icons for Features ── */
 
@@ -60,12 +61,12 @@ function AppStoreIcon() {
 
 /* ── Store Buttons (reusable) ── */
 
-function StoreButtons({ variant = 'dark' }: { variant?: 'dark' | 'white' }) {
+function HomeStoreButtons({ variant = 'dark' }: { variant?: 'dark' | 'white' }) {
   const cls = variant === 'white' ? 'btn-store btn-store--white' : 'btn-store';
   return (
     <>
       <a
-        href="https://play.google.com/store/apps/details?id=app.tricigo.client"
+        href={PLAY_STORE_CLIENT}
         target="_blank"
         rel="noopener noreferrer"
         className={cls}
@@ -73,7 +74,7 @@ function StoreButtons({ variant = 'dark' }: { variant?: 'dark' | 'white' }) {
         <GooglePlayIcon /> Google Play
       </a>
       <a
-        href="https://apps.apple.com/app/id6785157005"
+        href={APP_STORE_CLIENT}
         target="_blank"
         rel="noopener noreferrer"
         className={cls}
@@ -118,7 +119,7 @@ export default function HomeClient() {
             <div>
               <h1>
                 {t('home.hero_title_1')}<br />
-                <span style={{ color: 'var(--primary)' }}>{t('home.hero_title_2')}</span>
+                <span style={{ color: 'var(--primary-display)' }}>{t('home.hero_title_2')}</span>
               </h1>
               <p>{t('home.hero_subtitle')}</p>
               <div className="hero__buttons">
@@ -127,7 +128,7 @@ export default function HomeClient() {
                 </Link>
               </div>
               <div className="hero__store-buttons">
-                <StoreButtons />
+                <HomeStoreButtons />
               </div>
             </div>
             <div className="hero__visual">
@@ -214,20 +215,20 @@ export default function HomeClient() {
             <span className="bento-eyebrow">La app</span>
             <h2 className="section-title">Todo lo que puedes hacer</h2>
             <p className="section-subtitle">
-              TriciGo es más que pedir un viaje: programa, comparte, suma paradas y viaja a tu manera.
+              TriciGo es más que pedir un viaje: mira el precio antes, comparte, suma paradas y viaja a tu manera.
             </p>
           </div>
 
           <div className="bento">
-            {/* Programa — primary, tall */}
+            {/* Precio antes de pedir — primary, tall */}
             <div className="bento-tile bento-tile--primary bento-2 bento-tall">
               <div className="bento-icon">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" />
+                  <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" />
                 </svg>
               </div>
-              <h3 style={{ fontSize: '1.35rem' }}>Programa tus viajes</h3>
-              <p>Reserva un viaje para más tarde, o deja programados tus viajes de siempre —al trabajo, a la escuela— para que se repitan solos.</p>
+              <h3 style={{ fontSize: '1.35rem' }}>Mira el precio antes de pedir</h3>
+              <p>Elige tu destino y el vehículo, mira el precio estimado y confirma. Pagas en efectivo, con saldo TriciCoin o una parte con cada uno.</p>
             </div>
 
             {/* Agrega paradas */}
@@ -436,7 +437,7 @@ export default function HomeClient() {
                 </p>
                 <div style={{ marginTop: '1.1rem' }}>
                   <div className="hero__store-buttons">
-                    <StoreButtons variant="white" />
+                    <HomeStoreButtons variant="white" />
                   </div>
                 </div>
               </div>
@@ -468,8 +469,8 @@ export default function HomeClient() {
               <p>Pagas solo los viajes que tu empresa consume. Una factura mensual, todo el equipo en una sola cuenta.</p>
               <div className="bento-spacer" />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
-                <Link href="/empresas" className="bento-btn bento-btn--white">Conocer TriciGo Empresas</Link>
-                <Link href="/empresas/registro" className="bento-btn bento-btn--ghost">Solicitar cuenta</Link>
+                <Link href="/empresas" className="bento-btn bento-btn--white" style={{ flex: '1 1 14rem' }}>Conocer TriciGo Empresas</Link>
+                <Link href="/empresas/registro" className="bento-btn bento-btn--ghost" style={{ flex: '1 1 14rem' }}>Solicitar cuenta</Link>
               </div>
             </div>
 
@@ -545,7 +546,7 @@ export default function HomeClient() {
               <div className="bento-spacer" />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '1.25rem' }}>
                 <a
-                  href="https://play.google.com/store/apps/details?id=app.tricigo.driver"
+                  href={PLAY_STORE_DRIVER}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bento-btn bento-btn--white"
@@ -554,7 +555,7 @@ export default function HomeClient() {
                   <GooglePlayIcon /> Google Play
                 </a>
                 <a
-                  href="https://apps.apple.com/app/id6785157051"
+                  href={APP_STORE_DRIVER}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bento-btn bento-btn--white"
@@ -637,7 +638,7 @@ export default function HomeClient() {
               <p>{t('home.download_cta_subtitle')}</p>
             </div>
             <div className="download-cta__buttons">
-              <StoreButtons variant="white" />
+              <HomeStoreButtons variant="white" />
             </div>
           </div>
         </div>

@@ -1,25 +1,298 @@
 import { getSupabaseClient } from '../client';
-import type { AppNotification, NotificationType } from '@tricigo/types';
+import { AppError } from '../errors';
+import type { AppNotification, NotificationLog, NotificationType, PanelPerson } from '@tricigo/types';
+import { exactHead, exactTotal, readPage, type PanelPageOptions, type PanelPageResult } from '../pagination';
 import { realtimeStatusLogger } from './_realtime-status';
 import { realEmail, PUSH_DETAIL_MAX_LEN } from '@tricigo/utils';
 import type { PushRegistrationOutcome } from '@tricigo/utils';
 
+export type AdminPushGroup = 'all' | 'customers' | 'drivers';
+
+/** Saved inbox rows deliberately omit data payloads and private device information. */
+export type PanelInboxNotification = Pick<AppNotification, 'id' | 'user_id' | 'type' | 'title' | 'body' | 'read' | 'created_at'> & {
+  recipient?: PanelPerson | null;
+};
+
+export interface PanelInboxStats {
+  totalToday: number;
+  totalUnread: number;
+  byType: Record<string, number>;
+}
+
+const INBOX_COLUMNS = 'id,user_id,type,title,body,read,created_at';
+
+function requiredCount(count: number | null): number {
+  if (count == null || !Number.isSafeInteger(count) || count < 0) throw new Error('Inbox count unavailable');
+  return count;
+}
+
+/** Who "Notificar ahora" writes to: a push token and a sign-in in the last 30 days (admin or marketing). */
+async function activePushUserIds(): Promise<string[]> {
+  const { data, error } = await getSupabaseClient().rpc('get_active_push_user_ids', { p_active_days: 30 });
+  if (error) throw error;
+  return (data ?? []) as string[];
+}
+
+/** Who a manual notice to a group writes to: every account of the group with a push token. */
+async function adminPushUserIds(group: AdminPushGroup): Promise<string[]> {
+  const supabase = getSupabaseClient();
+  const ids = new Set<string>();
+  const pageSize = 1000;
+  let cursor: string | undefined;
+  for (;;) {
+    let query = supabase
+      .from('user_devices')
+      .select('id, user_id, users!inner(role)')
+      .not('push_token', 'is', null);
+    if (group === 'customers') {
+      query = query.eq('users.role', 'customer');
+    } else if (group === 'drivers') {
+      query = query.eq('users.role', 'driver');
+    }
+    if (cursor !== undefined) query = query.gt('id', cursor);
+    const { data, error } = await query.order('id').limit(pageSize);
+    if (error) throw error;
+    const page = data ?? [];
+    for (const row of page) ids.add(row.user_id as string);
+    if (page.length < pageSize) break;
+    cursor = page[page.length - 1]!.id;
+  }
+  return [...ids];
+}
+
+/** A stopped send with results from earlier batches; repeating it can duplicate delivery. */
+export class PushBatchError extends Error {
+  constructor(
+    readonly sent: number,
+    readonly targeted: number,
+    readonly cause: unknown,
+  ) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(`Push send stopped after ${sent} confirmed deliveries to ${targeted} targets: ${reason}`);
+    this.name = 'PushBatchError';
+  }
+}
+
+/** Keep PostgREST's user_id IN filter below the URL limit, as send-campaign does. */
+async function sendPushInBatches(
+  userIds: string[],
+  payload: { title: string; body: string; category: string; data?: Record<string, unknown> },
+): Promise<{ sent: number; failed: number; logged: boolean }> {
+  const supabase = getSupabaseClient();
+  const batchSize = 300;
+  let sent = 0;
+  let failed = 0;
+  let logged = false;
+  for (let offset = 0; offset < userIds.length; offset += batchSize) {
+    try {
+      const { data, error } = await supabase.functions.invoke('send-push', {
+        body: { ...payload, user_ids: userIds.slice(offset, offset + batchSize) },
+      });
+      if (error) throw error;
+      const res = (data ?? {}) as { sent?: number; failed?: number; logged?: boolean };
+      sent += res.sent ?? 0;
+      failed += res.failed ?? 0;
+      logged ||= res.logged === true;
+    } catch (error) {
+      // Never retry: even the failed request may have delivered before losing its response.
+      if (offset === 0) throw error;
+      throw new PushBatchError(sent, userIds.length, error);
+    }
+  }
+  return { sent, failed, logged };
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// A process only sees tokens minted by this installation. Never fetch all of a
+// user's devices for logout: that would unsubscribe their other phones too.
+interface PushSession {
+  generation: number;
+  paused: boolean;
+  tokens: Set<string>;
+  pending: Map<Promise<void>, AbortController>;
+  logoutController?: AbortController;
+  logoutOperation?: Promise<void>;
+}
+const pushSessions = new Map<string, PushSession>();
+function pushSession(userId: string): PushSession {
+  let session = pushSessions.get(userId);
+  if (!session) {
+    session = { generation: 0, paused: false, tokens: new Set(), pending: new Map() };
+    pushSessions.set(userId, session);
+  }
+  return session;
+}
+
+/** The unread total and how to tell which notifications it already has; see `getUnreadSnapshot`. */
+export interface UnreadSnapshot {
+  count: number;
+  /** The newest unread notifications, up to the limit asked. */
+  ids: string[];
+  /** With more unread than `ids`: the `created_at` of the oldest of them; otherwise null. */
+  countedBefore: string | null;
+}
+
 export const notificationService = {
+  /** Server paging shared with the other panel lists; a saved row is one recipient's item. */
+  async getInboxPage(options: PanelPageOptions<Record<string, never>>): Promise<PanelPageResult<PanelInboxNotification>> {
+    const supabase = getSupabaseClient();
+    const result = await readPage<PanelInboxNotification>(
+      supabase.from('notifications').select(INBOX_COLUMNS), options, ['created_at'],
+    );
+    const ids = [...new Set(result.rows.map(row => row.user_id))];
+    if (!ids.length) return result;
+    // notifications.user_id references auth.users. A public users embed is not a valid FK join.
+    // A missing or unreadable public profile keeps PersonCell's id fallback.
+    try {
+      const { data, error } = await supabase.from('users').select('id,full_name,phone,email').in('id', ids);
+      if (!error) {
+        const people = new Map((data ?? []).map((row: { id: string } & PanelPerson) => [row.id, row]));
+        result.rows = result.rows.map(row => ({ ...row, recipient: people.get(row.user_id) ?? null }));
+      }
+    } catch {
+      // Names are optional metadata, independent of the saved inbox rows.
+    }
+    return result;
+  },
+
+  getInboxCount(_filters: Record<string, never>, signal?: AbortSignal): Promise<number | null> {
+    return exactTotal(() => getSupabaseClient().from('notifications').select('id', exactHead), signal);
+  },
+
+  /** Exact type distribution over the same day as the total; reject truncated or drifting pages. */
+  async getInboxStats(bounds: { start: string; end: string }, signal?: AbortSignal): Promise<PanelInboxStats> {
+    const supabase = getSupabaseClient();
+    const inboxSignal = signal ?? new AbortController().signal;
+    if (inboxSignal.aborted) throw new Error('Inbox read canceled');
+    const [today, unread] = await Promise.all([
+      supabase.from('notifications').select('id', exactHead).gte('created_at', bounds.start).lt('created_at', bounds.end).abortSignal(inboxSignal),
+      supabase.from('notifications').select('id', exactHead).eq('read', false).abortSignal(inboxSignal),
+    ]);
+    if (today.error) throw today.error;
+    if (unread.error) throw unread.error;
+    const totalToday = requiredCount(today.count);
+    const totalUnread = requiredCount(unread.count);
+    const byType: Record<string, number> = {};
+    const seen = new Set<string>();
+    for (let offset = 0; offset < totalToday; offset += 1000) {
+      if (inboxSignal.aborted) throw new Error('Inbox read canceled');
+      const expected = Math.min(1000, totalToday - offset);
+      const { data, error, count } = await supabase.from('notifications')
+        .select('id,type,created_at', { count: 'exact' })
+        .gte('created_at', bounds.start).lt('created_at', bounds.end)
+        .order('created_at', { ascending: false }).order('id', { ascending: true })
+        .range(offset, offset + expected - 1).abortSignal(inboxSignal);
+      if (error) throw error;
+      if (requiredCount(count) !== totalToday || !data || data.length !== expected) throw new Error('Incomplete inbox type distribution');
+      for (const row of data as { id: string; type: string }[]) {
+        if (seen.has(row.id)) throw new Error('Incomplete inbox type distribution');
+        seen.add(row.id);
+        byType[row.type] = (byType[row.type] ?? 0) + 1;
+      }
+    }
+    return { totalToday, totalUnread, byType };
+  },
+
+  /** Capture before resolving Expo's token, then check again before writing. */
+  pushRegistrationGeneration(userId: string): number | null {
+    const session = pushSession(userId);
+    return session.paused ? null : session.generation;
+  },
+
+  /** Only the notification setup effect for a newly signed-in user resumes it. */
+  resumePushRegistration(userId: string): void {
+    const session = pushSession(userId);
+    session.paused = false;
+  },
+
   async registerPushToken(
     userId: string,
     token: string,
     platform: string,
   ): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from('user_devices')
-      .upsert(
-        { user_id: userId, push_token: token, platform },
-        { onConflict: 'user_id,push_token' },
-      );
-    if (error) throw error;
+    const session = pushSession(userId);
+    if (session.paused) return;
+    const generation = session.generation;
+    // Serialize against an older session's write and compensating delete. A late
+    // old write must not delete the token just registered after a fresh login.
+    const previous = [...session.pending.keys()];
+    const controller = new AbortController();
+    session.tokens.add(token);
+    const write = (async () => {
+      await Promise.allSettled(previous);
+      if (session.paused || session.generation !== generation) return;
+      const { error } = await getSupabaseClient()
+        .from('user_devices')
+        .upsert(
+          { user_id: userId, push_token: token, platform },
+          { onConflict: 'user_id,push_token' },
+        )
+        .abortSignal(controller.signal);
+      if (error) throw error;
+      if (session.paused || session.generation !== generation) {
+        await notificationService.removePushToken(userId, token);
+      }
+    })();
+    session.pending.set(write, controller);
+    try {
+      await write;
+    } finally {
+      session.pending.delete(write);
+    }
+  },
+
+  /**
+   * Stop all registration paths synchronously, drain writes, and delete this
+   * installation's tokens while the caller still has its session for RLS.
+   * The entire operation has one 3-second budget, including Expo resolution.
+   */
+  async removeDevicePushTokenForLogout(
+    userId: string,
+    resolveToken: () => Promise<string | undefined>,
+  ): Promise<void> {
+    const session = pushSession(userId);
+    if (session.logoutOperation) return session.logoutOperation;
+    session.paused = true;
+    const generation = ++session.generation;
+    const controller = new AbortController();
+    session.logoutController = controller;
+    const pending = [...session.pending];
+    const tokens = new Set(session.tokens);
+    session.tokens.clear();
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = async () => {
+      // A known token avoids a network round-trip to Expo on the logout path.
+      if (tokens.size === 0) {
+        const token = await resolveToken();
+        if (token) tokens.add(token);
+      }
+      await Promise.allSettled(pending.map(([write]) => write));
+      if (expired || session.generation !== generation || !session.paused) return;
+      await Promise.allSettled([...tokens].map((token) => notificationService.removePushToken(userId, token)));
+    };
+    const operation = (async () => {
+      try {
+        await Promise.race([
+          cleanup().catch(() => {}),
+          new Promise<void>((resolve) => { timer = setTimeout(resolve, 3000); }),
+        ]);
+      } finally {
+        expired = true;
+        clearTimeout(timer);
+        // Cancel the transport too: racing a timer alone leaves an old DELETE
+        // alive to erase a fresh login, or an old upsert alive to restore the row.
+        controller.abort();
+        for (const [, operationController] of pending) operationController.abort();
+      }
+    })();
+    session.logoutOperation = operation;
+    try {
+      await operation;
+    } finally {
+      if (session.logoutOperation === operation) session.logoutOperation = undefined;
+    }
   },
 
   /**
@@ -76,13 +349,27 @@ export const notificationService = {
   },
 
   async removePushToken(userId: string, token: string): Promise<void> {
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from('user_devices')
-      .delete()
-      .eq('user_id', userId)
-      .eq('push_token', token);
-    if (error) throw error;
+    const session = pushSession(userId);
+    const controller = session.paused && session.logoutController
+      ? session.logoutController
+      : new AbortController();
+    const deletion = (async () => {
+      const { error } = await getSupabaseClient()
+        .from('user_devices')
+        .delete()
+        .eq('user_id', userId)
+        .eq('push_token', token)
+        .abortSignal(controller.signal);
+      if (error) throw error;
+    })();
+    // Includes settings/settle deletes that started before logout. A fresh
+    // login's upsert waits for their completion or transport cancellation too.
+    session.pending.set(deletion, controller);
+    try {
+      await deletion;
+    } finally {
+      session.pending.delete(deletion);
+    }
   },
 
   async getDeviceTokens(userId: string): Promise<string[]> {
@@ -310,36 +597,18 @@ export const notificationService = {
   async getNotificationHistory(
     page = 0,
     pageSize = 20,
-  ): Promise<Array<{
-    id: string;
-    title: string;
-    body: string;
-    target_type: string;
-    target_user_id: string | null;
-    sent_by: string;
-    sent_count: number;
-    created_at: string;
-  }>> {
+  ): Promise<NotificationLog[]> {
     const supabase = getSupabaseClient();
     const from = page * pageSize;
     const to = from + pageSize - 1;
 
     const { data, error } = await supabase
       .from('notification_log')
-      .select('*')
+      .select('*, recipient:users!notification_log_target_user_id_fkey(full_name, phone, email)')
       .order('created_at', { ascending: false })
       .range(from, to);
     if (error) throw error;
-    return (data ?? []) as Array<{
-      id: string;
-      title: string;
-      body: string;
-      target_type: string;
-      target_user_id: string | null;
-      sent_by: string;
-      sent_count: number;
-      created_at: string;
-    }>;
+    return (data ?? []) as NotificationLog[];
   },
 
   /**
@@ -374,42 +643,6 @@ export const notificationService = {
         recipient_email: params.recipientEmail,
         subject: params.subject,
         locale: params.locale ?? 'es',
-      },
-    });
-    if (error) throw error;
-    return (data as { success: boolean }) ?? { success: false };
-  },
-
-  /**
-   * Send an SMS via the send-sms Edge Function.
-   * Only sends if user has sms_notifications_enabled = true.
-   */
-  async sendSMS(params: {
-    userId: string;
-    body: string;
-    rideId?: string;
-    eventType?: string;
-  }): Promise<{ success: boolean }> {
-    const supabase = getSupabaseClient();
-
-    // Check user phone and SMS preference
-    const { data: user } = await supabase
-      .from('users')
-      .select('phone, sms_notifications_enabled')
-      .eq('id', params.userId)
-      .single();
-
-    if (!user?.phone || !user.sms_notifications_enabled) {
-      return { success: false };
-    }
-
-    const { data, error } = await supabase.functions.invoke('send-sms', {
-      body: {
-        user_id: params.userId,
-        phone: user.phone,
-        body: params.body,
-        ride_id: params.rideId,
-        event_type: params.eventType,
       },
     });
     if (error) throw error;
@@ -491,30 +724,46 @@ export const notificationService = {
   },
 
   /**
-   * Send ride receipt email to customer (non-critical, fails silently).
+   * The "Email receipt" button (TG-3): asks the send-ride-receipt Edge Function to
+   * mail this ride's receipt to the signed-in user's proven address. An optional
+   * role selects the rider receipt or driver income statement; the server checks it. The function
+   * checks that the caller is the rider or the driver of a completed ride.
+   *
+   * Resolves only when the receipt went out. Otherwise throws an AppError whose
+   * code is the function's error code (`no_proven_email`, `rate_limited`,
+   * `ride_not_found`, `ride_not_finished`, `send_failed`, `unauthorized`,
+   * `internal`), or `network` when the function could not be reached.
+   * Use rideReceiptErrorReason() to pick the message.
    */
-  async sendRideReceipt(rideId: string, customerId: string): Promise<void> {
+  async sendRideReceipt(rideId: string, role?: 'driver' | 'rider'): Promise<void> {
+    const supabase = getSupabaseClient();
+    let result: Awaited<ReturnType<typeof supabase.functions.invoke>>;
     try {
-      const email = await this.getUserEmail(customerId);
-      if (!email) return;
-
-      const supabase = getSupabaseClient();
-      const { data: ride } = await supabase
-        .from('rides')
-        .select('*')
-        .eq('id', rideId)
-        .single();
-      if (!ride) return;
-
-      await this.sendEmail({
-        template: 'ride_receipt',
-        data: ride as Record<string, unknown>,
-        recipientEmail: email,
-        subject: 'Tu recibo de viaje TriciGo',
-        locale: 'es',
+      result = await supabase.functions.invoke('send-ride-receipt', {
+        body: { ride_id: rideId, ...(role !== undefined ? { role } : {}) },
       });
     } catch {
-      // Email is non-critical, fail silently
+      // supabase-js can reject with the fetch error itself when nothing answered.
+      throw new AppError('Ride receipt: the function could not be reached', 'network', 0);
+    }
+    const { data, error } = result;
+    if (error) {
+      const ctx = (error as { context?: Response } | null)?.context;
+      if (!ctx || typeof (ctx as Response).clone !== 'function') {
+        // FunctionsFetchError / FunctionsRelayError: no answer from the function.
+        throw new AppError('Ride receipt: the function could not be reached', 'network', 0);
+      }
+      let code = 'unknown';
+      try {
+        const body = (await ctx.clone().json()) as { error?: unknown } | null;
+        if (typeof body?.error === 'string') code = body.error;
+      } catch {
+        // not JSON
+      }
+      throw new AppError(`Ride receipt not sent: ${code}`, code, ctx.status || 500);
+    }
+    if ((data as { sent?: unknown } | null)?.sent !== true) {
+      throw new AppError('Ride receipt not sent', 'unknown', 500);
     }
   },
 
@@ -562,6 +811,32 @@ export const notificationService = {
       .eq('read', false);
     if (error) throw error;
     return count ?? 0;
+  },
+
+  /**
+   * The unread total and, from the same request, the ids of the newest unread ones (up to
+   * `limit`). The driver's bell uses them to tell a late delivery of a notification this total
+   * already counted from a new one. When there are more unread than ids, `countedBefore` is the
+   * `created_at` of the oldest id brought: every unread one created up to then is in the total too.
+   */
+  async getUnreadSnapshot(userId: string, limit = 50): Promise<UnreadSnapshot> {
+    const supabase = getSupabaseClient();
+    const { data, count, error } = await supabase
+      .from('notifications')
+      .select('id,created_at', { count: 'exact' })
+      .eq('user_id', userId)
+      .eq('read', false)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (error) throw error;
+    const rows = (data ?? []) as { id: string; created_at: string }[];
+    const total = count ?? 0;
+    const oldest = rows[rows.length - 1];
+    return {
+      count: total,
+      ids: rows.map((row) => row.id),
+      countedBefore: total > rows.length && oldest ? oldest.created_at : null,
+    };
   },
 
   /**
@@ -644,38 +919,35 @@ export const notificationService = {
     contentId?: string;
     deepLink?: string;
   }): Promise<{ targeted: number }> {
-    const supabase = getSupabaseClient();
-
     // 1. Resolve eligible user_ids (admin-only RPC)
-    const { data: userIds, error: rpcError } = await supabase.rpc(
-      'get_active_push_user_ids',
-      { p_active_days: 30 },
-    );
-    if (rpcError) throw rpcError;
-
-    const ids = (userIds ?? []) as string[];
+    const ids = await activePushUserIds();
     if (ids.length === 0) {
       return { targeted: 0 };
     }
 
-    // 2. Forward to the existing send-push edge function. It already
-    //    handles Expo formatting, retries, and notification_log inserts.
-    const { error: pushError } = await supabase.functions.invoke('send-push', {
-      body: {
-        user_ids: ids,
-        title: opts.title,
-        body: opts.body,
-        category: opts.contentType,
-        data: {
-          deep_link: opts.deepLink ?? 'tricigo://home',
-          content_type: opts.contentType,
-          ...(opts.contentId ? { content_id: opts.contentId } : {}),
-        },
+    // 2. Deliver sequentially through send-push, which also persists the inbox.
+    await sendPushInBatches(ids, {
+      title: opts.title,
+      body: opts.body,
+      category: opts.contentType,
+      data: {
+        deep_link: opts.deepLink ?? 'tricigo://home',
+        content_type: opts.contentType,
+        ...(opts.contentId ? { content_id: opts.contentId } : {}),
       },
     });
-    if (pushError) throw pushError;
 
     return { targeted: ids.length };
+  },
+
+  /** How many people broadcastToActiveUsers would write to now: the same list it sends to. */
+  async countActiveUsers(): Promise<number> {
+    return (await activePushUserIds()).length;
+  },
+
+  /** How many people sendAdminPush would write to now for a group: the same list it sends to. */
+  async countAdminPush(group: AdminPushGroup): Promise<number> {
+    return (await adminPushUserIds(group)).length;
   },
 
   /**
@@ -697,24 +969,17 @@ export const notificationService = {
   ): Promise<{ sent: number; failed: number; targeted: number }> {
     if (userIds.length === 0) return { sent: 0, failed: 0, targeted: 0 };
 
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase.functions.invoke('send-push', {
-      body: {
-        user_ids: userIds,
-        title: opts.title,
-        body: opts.body,
-        category: 'campaign',
-        data: {
-          deep_link: opts.deepLink ?? 'tricigo://home',
-          content_type: 'campaign',
-          ...(opts.contentId ? { content_id: opts.contentId } : {}),
-        },
+    const { sent, failed } = await sendPushInBatches(userIds, {
+      title: opts.title,
+      body: opts.body,
+      category: 'campaign',
+      data: {
+        deep_link: opts.deepLink ?? 'tricigo://home',
+        content_type: 'campaign',
+        ...(opts.contentId ? { content_id: opts.contentId } : {}),
       },
     });
-    if (error) throw error;
-
-    const res = (data ?? {}) as { sent?: number; failed?: number };
-    return { sent: res.sent ?? 0, failed: res.failed ?? 0, targeted: userIds.length };
+    return { sent, failed, targeted: userIds.length };
   },
 
   /**
@@ -731,7 +996,7 @@ export const notificationService = {
    * (notification_log.sent_by is a uuid; the panel used to pass 'admin').
    */
   async sendAdminPush(
-    target: 'all' | 'customers' | 'drivers' | { userId: string },
+    target: AdminPushGroup | { userId: string },
     opts: { title: string; body: string },
   ): Promise<{ successCount: number; errorCount: number }> {
     const supabase = getSupabaseClient();
@@ -748,54 +1013,40 @@ export const notificationService = {
       targetUserId = target.userId;
     } else {
       targetType = target;
-      let query = supabase
-        .from('user_devices')
-        .select('user_id, users!inner(role)')
-        .not('push_token', 'is', null);
-      if (target === 'customers') {
-        query = query.eq('users.role', 'customer');
-      } else if (target === 'drivers') {
-        query = query.eq('users.role', 'driver');
-      }
-      const { data: devices, error } = await query;
-      if (error) throw error;
-      userIds = [...new Set((devices ?? []).map((d: Record<string, unknown>) => d.user_id as string))];
+      userIds = await adminPushUserIds(target);
     }
 
-    let sent = 0;
-    let failed = 0;
-    if (userIds.length > 0) {
-      const { data, error } = await supabase.functions.invoke('send-push', {
-        body: {
-          user_ids: userIds,
+    const logSend = async (sent: number) => {
+      try {
+        const { error } = await supabase.from('notification_log').insert({
           title: opts.title,
           body: opts.body,
-          category: 'announcement',
-        },
+          target_type: targetType,
+          target_user_id: targetUserId,
+          sent_by: admin.id,
+          sent_count: sent,
+        });
+        if (error) throw error;
+      } catch (logError) {
+        // Delivery already happened; keep the send result even if history fails.
+        console.warn('[notification] sendAdminPush: failed to write notification_log:',
+          logError instanceof Error ? logError.message : (logError as { message?: string })?.message);
+      }
+    };
+
+    try {
+      const { sent, failed, logged } = await sendPushInBatches(userIds, {
+        title: opts.title,
+        body: opts.body,
+        category: 'announcement',
       });
-      if (error) throw error;
-      const res = (data ?? {}) as { sent?: number; failed?: number; logged?: boolean };
-      sent = res.sent ?? 0;
-      failed = res.failed ?? 0;
-      // 00673: for an operator send-push writes the history row itself (notification_log is
-      // admin-only to write).
-      if (res.logged) return { successCount: sent, errorCount: failed };
+      // 00673: for an operator send-push writes the history row itself.
+      if (!logged) await logSend(sent);
+      return { successCount: sent, errorCount: failed };
+    } catch (err) {
+      if (err instanceof PushBatchError) await logSend(err.sent);
+      throw err;
     }
-
-    const { error: logError } = await supabase.from('notification_log').insert({
-      title: opts.title,
-      body: opts.body,
-      target_type: targetType,
-      target_user_id: targetUserId,
-      sent_by: admin.id,
-      sent_count: sent,
-    });
-    if (logError) {
-      // Delivery already happened; a history-log failure shouldn't fail the send.
-      console.warn('[notification] sendAdminPush: failed to write notification_log:', logError.message);
-    }
-
-    return { successCount: sent, errorCount: failed };
   },
 
   /**
@@ -824,3 +1075,14 @@ export const notificationService = {
       .subscribe(realtimeStatusLogger('inbox'));
   },
 };
+
+/** Which message a failed receipt request deserves. */
+export type RideReceiptErrorReason = 'no_proven_email' | 'rate_limited' | 'failed';
+
+/** Maps an error thrown by notificationService.sendRideReceipt to the message to show. */
+export function rideReceiptErrorReason(err: unknown): RideReceiptErrorReason {
+  const code = err instanceof AppError ? err.code : null;
+  if (code === 'no_proven_email') return 'no_proven_email';
+  if (code === 'rate_limited') return 'rate_limited';
+  return 'failed';
+}

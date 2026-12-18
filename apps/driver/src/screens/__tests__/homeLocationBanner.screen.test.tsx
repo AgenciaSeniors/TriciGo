@@ -1,0 +1,181 @@
+// ============================================================
+// Driver home (app/(tabs)/index.tsx → HomeBottomSheet): online without a
+// position on the server (TG-77).
+//
+// Dispatch cannot offer a ride to a driver whose position never reached the
+// server. The home sheet says so while the driver is online, with
+// "Reintentar", and shows the retry running. Off shift, or once the position
+// arrived, nothing is shown.
+// ============================================================
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { Animated, AppState, Platform, type AppStateStatus } from 'react-native';
+import { router } from 'expo-router';
+import * as Location from 'expo-location';
+import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { refocusScreens } from '@tricigo/screen-test/expo-router';
+import { tr } from '@tricigo/screen-test/i18n';
+import { HomeBottomSheet, type HomeBottomSheetProps } from '@/components/HomeBottomSheet';
+
+function sheetProps(overrides: Partial<HomeBottomSheetProps>): HomeBottomSheetProps {
+  return {
+    isOnline: true,
+    isOnBreak: false,
+    isIneligible: false,
+    toggling: false,
+    togglingBreak: false,
+    needsSelfieCheck: false,
+    isSelfieProcessing: false,
+    selfieLoading: false,
+    notificationsBlocked: false,
+    todayEarnings: { amount: 0, trips: 0 },
+    yesterdayEarnings: null,
+    userName: 'Triciclo',
+    navCountdown: null,
+    nearestHotZone: null,
+    nearestHotspot: null,
+    fatigueLevel: 'none',
+    sessionHours: 0,
+    onToggleOnline: vi.fn(),
+    onToggleBreak: vi.fn(),
+    onSubmitSelfie: vi.fn(),
+    onCancelAutoNav: vi.fn(),
+    onGoToSuggestion: vi.fn(),
+    onOpenNotificationSettings: vi.fn(),
+    ctaScaleAnim: new Animated.Value(1),
+    onCtaPressIn: vi.fn(),
+    onCtaPressOut: vi.fn(),
+    ...overrides,
+  };
+}
+
+const Sheet = (props: HomeBottomSheetProps) => <HomeBottomSheet {...props} />;
+
+describe('driver home: online without a position (TG-77)', () => {
+  it('warns that no ride will arrive and retries on "Reintentar"', async () => {
+    const onRetryLocation = vi.fn();
+    await renderScreen(Sheet, sheetProps({ locationMissing: 'missing', onRetryLocation }));
+
+    expect(screenText()).toContain(tr('home.location_unavailable_title', { ns: 'driver' }));
+    expect(screenText()).toContain(tr('home.location_unavailable_subtitle', { ns: 'driver' }));
+
+    await press(getButton(tr('home.location_unavailable_action', { ns: 'driver' })));
+    expect(onRetryLocation).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the retry running, with the button off', async () => {
+    const onRetryLocation = vi.fn();
+    await renderScreen(Sheet, sheetProps({ locationMissing: 'retrying', onRetryLocation }));
+
+    expect(screenText()).toContain(tr('home.location_unavailable_title', { ns: 'driver' }));
+    const retrying = getButton(tr('home.location_retrying', { ns: 'driver' }));
+    expect(isDisabled(retrying)).toBe(true);
+    expect(queryAllButtons(tr('home.location_unavailable_action', { ns: 'driver' }))).toHaveLength(0);
+  });
+
+  it('shows nothing once the position reached the server', async () => {
+    await renderScreen(Sheet, sheetProps({ locationMissing: null }));
+    expect(screenText()).not.toContain(tr('home.location_unavailable_title', { ns: 'driver' }));
+  });
+
+  it('shows nothing while off shift', async () => {
+    await renderScreen(Sheet, sheetProps({ isOnline: false, locationMissing: 'missing' }));
+    expect(screenText()).not.toContain(tr('home.location_unavailable_title', { ns: 'driver' }));
+  });
+});
+
+describe('driver home: manual location accuracy (TG-161)', { timeout: 30_000 }, () => {
+  const accuracyAction = 'Activar precisión';
+  const providerStatus = vi.mocked(Location.getProviderStatusAsync);
+  const enableNetworkProvider = vi.mocked(Location.enableNetworkProviderAsync);
+  const networkOff = { locationServicesEnabled: true, backgroundModeEnabled: true, networkAvailable: false };
+
+  afterEach(() => {
+    Platform.OS = 'android';
+    providerStatus.mockReset();
+    enableNetworkProvider.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  it('offers to turn on accuracy and retries location once after acceptance', async () => {
+    providerStatus.mockResolvedValueOnce(networkOff);
+    const onRetryLocation = vi.fn();
+    await renderScreen(Sheet, sheetProps({ locationMissing: 'missing', onRetryLocation }));
+
+    expect(enableNetworkProvider).not.toHaveBeenCalled();
+    await press(getButton(accuracyAction));
+
+    expect(enableNetworkProvider).toHaveBeenCalledTimes(1);
+    expect(onRetryLocation).toHaveBeenCalledTimes(1);
+    expect(providerStatus).toHaveBeenCalledTimes(2);
+    expect(queryAllButtons(accuracyAction)).toHaveLength(0);
+  });
+
+  it('leaves the action available without retrying location when the dialog is refused', async () => {
+    providerStatus.mockResolvedValueOnce(networkOff);
+    enableNetworkProvider.mockRejectedValueOnce(new Error('Refused'));
+    const onRetryLocation = vi.fn();
+    await renderScreen(Sheet, sheetProps({ locationMissing: 'missing', onRetryLocation }));
+
+    await press(getButton(accuracyAction));
+
+    expect(enableNetworkProvider).toHaveBeenCalledTimes(1);
+    expect(onRetryLocation).not.toHaveBeenCalled();
+    expect(isDisabled(getButton(accuracyAction))).toBe(false);
+  });
+
+  it('only checks and offers network accuracy on Android', async () => {
+    providerStatus.mockResolvedValue(networkOff);
+    const android = await renderScreen(Sheet, sheetProps({ locationMissing: 'missing' }));
+    expect(getButton(accuracyAction)).toBeDefined();
+    await android.unmount();
+    providerStatus.mockClear();
+
+    Platform.OS = 'ios';
+    await renderScreen(Sheet, sheetProps({ locationMissing: 'missing', onRetryLocation: vi.fn() }));
+
+    expect(getButton('Reintentar')).toBeDefined();
+    expect(queryAllButtons(accuracyAction)).toHaveLength(0);
+    expect(providerStatus).not.toHaveBeenCalled();
+  });
+
+  it.each(['focus', 'foreground'] as const)('shows and hides the action on %s after a provider change', async (returnPath) => {
+    let onAppStateChange: ((state: AppStateStatus) => void) | undefined;
+    if (returnPath === 'foreground') {
+      vi.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+        onAppStateChange = listener;
+        return { remove: vi.fn() };
+      });
+    }
+    await renderScreen(Sheet, sheetProps({ locationMissing: 'missing' }));
+    expect(providerStatus).toHaveBeenCalledTimes(1);
+    expect(queryAllButtons(accuracyAction)).toHaveLength(0);
+
+    async function returnToScreen() {
+      await act(async () => {
+        if (returnPath === 'focus') refocusScreens();
+        else {
+          onAppStateChange?.('background');
+          onAppStateChange?.('active');
+        }
+      });
+    }
+
+    providerStatus.mockResolvedValueOnce(networkOff);
+    await returnToScreen();
+    expect(getButton(accuracyAction)).toBeDefined();
+
+    await returnToScreen();
+    expect(queryAllButtons(accuracyAction)).toHaveLength(0);
+  });
+});
+
+// TG-4: a driver whose vehicle takes no cargo is pointed at the screen that turns deliveries on.
+describe('driver home: rides only', () => {
+  it('opens the cargo settings, where deliveries are turned on', async () => {
+    await renderScreen(Sheet, sheetProps({ isOnline: false, deliveryMode: 'rides' }));
+    await press(getByText(tr('home.delivery_mode_rides_only', { ns: 'driver' })));
+    expect(router.push).toHaveBeenCalledWith('/profile/cargo-settings');
+  });
+});

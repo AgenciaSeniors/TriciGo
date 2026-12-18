@@ -6,6 +6,8 @@ import {
   searchWaitView,
   searchHelpAvailable,
   searchingDriverCount,
+  searchElapsedSeconds,
+  searchMessagePhase,
   rideShortCode,
   supportHelpWhatsAppText,
 } from '../searchWait';
@@ -81,11 +83,13 @@ describe('searchWaitView — everything the waiting screen decides', () => {
     expect(view(300, 1, 20)).toMatchObject({ hint: null, longNotice: false });
   });
 
-  it('gives the offer countdown the progress bar whenever one is live', () => {
-    // The offer window is a REAL deadline (offer_ttl_seconds) — unlike the
-    // wait itself. It outranks both other bar modes.
-    expect(view(5, 1, 30).progress).toBe('offer');
-    expect(view(600, 1, 12).progress).toBe('offer');
+  it('keeps the bar on the search while an offer is live (TG-107)', () => {
+    // The bar sits over "Buscando hace 1:02" under the "Buscando" step. When it
+    // switched to the offer window it measured 30 s against a 60 s offer and
+    // stayed full for half of it, so it read as a finished search. The offer
+    // keeps its own clock in words ("· 49 s para responder").
+    expect(view(5, 1, 49).progress).toBe('typical');
+    expect(view(600, 1, 12).progress).toBe('sweep');
   });
 
   it('hands the bar off to an indeterminate sweep past the typical wait', () => {
@@ -109,7 +113,7 @@ describe('searchWaitView — everything the waiting screen decides', () => {
     // time at which the app may claim the search is over.
     for (const t of [0, 1, 119, 120, 121, 179, 180, 600, 601, 3600, 86400]) {
       const v = view(t);
-      expect(['typical', 'sweep', 'offer']).toContain(v.progress);
+      expect(['typical', 'sweep']).toContain(v.progress);
       expect(v).not.toHaveProperty('failed');
     }
   });
@@ -129,6 +133,14 @@ describe('searchHelpAvailable — when the searching screen offers "Pedir ayuda"
   it('appears from 45 s, the stage where the screen starts reassuring', () => {
     expect(searchHelpAvailable(45)).toBe(true);
     expect(searchHelpAvailable(600)).toBe(true);
+  });
+
+  it('stays hidden while a driver has the offer open (TG-107)', () => {
+    // "Pide ayuda" next to "1 conductor revisando tu solicitud" asked the rider
+    // to call support while a driver was deciding.
+    expect(searchHelpAvailable(600, 1)).toBe(false);
+    expect(searchHelpAvailable(600, 0)).toBe(true);
+    expect(searchHelpAvailable(600, Number.NaN)).toBe(true);
   });
 
   it('stays hidden on a nonsense clock', () => {
@@ -199,5 +211,42 @@ describe('supportHelpWhatsAppText — what "Pide ayuda" types into WhatsApp', ()
     expect(supportHelpWhatsAppText(translate, { id, pickup_address: broken, dropoff_address: 'Coppelia' })).toBe(
       ['Viaje: F1A2B3C4', 'pickup=Calle 23 e/ L y M', 'dropoff=Coppelia'].join('\n'),
     );
+  });
+});
+
+describe('searchElapsedSeconds — how long the search has run (TG-70)', () => {
+  const at = (iso: string) => Date.parse(iso);
+
+  it('counts from the request, not from when a screen mounted', () => {
+    expect(searchElapsedSeconds({ created_at: '2026-12-09T10:00:00Z' }, at('2026-12-09T10:05:03Z'))).toBe(303);
+  });
+
+  it('counts a scheduled ride from its activation time, the later of the two', () => {
+    const ride = { created_at: '2026-12-09T08:00:00Z', scheduled_at: '2026-12-09T10:00:00Z' };
+    expect(searchElapsedSeconds(ride, at('2026-12-09T10:01:02Z'))).toBe(62);
+    // A scheduled time earlier than the request (a ride activated late) does not add time.
+    expect(searchElapsedSeconds({ created_at: '2026-12-09T10:00:00Z', scheduled_at: '2026-12-09T09:00:00Z' }, at('2026-12-09T10:00:30Z'))).toBe(30);
+  });
+
+  it('never goes negative when the clock is a little behind the server', () => {
+    expect(searchElapsedSeconds({ created_at: '2026-12-09T10:00:10Z' }, at('2026-12-09T10:00:00Z'))).toBe(0);
+  });
+
+  it('gives null without a readable request time, so the screen falls back to its mount time', () => {
+    expect(searchElapsedSeconds({}, at('2026-12-09T10:00:00Z'))).toBeNull();
+    expect(searchElapsedSeconds({ created_at: null }, at('2026-12-09T10:00:00Z'))).toBeNull();
+    expect(searchElapsedSeconds({ created_at: 'not a date' }, at('2026-12-09T10:00:00Z'))).toBeNull();
+    expect(searchElapsedSeconds({ created_at: '2026-12-09T10:00:00Z' }, Number.NaN)).toBeNull();
+  });
+});
+
+describe('searchMessagePhase — the rotating line while no offer is live (TG-70)', () => {
+  it('moves at 15, 45 and 90 s', () => {
+    expect([0, 14, 15, 44, 45, 89, 90, 600].map(searchMessagePhase)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
+  });
+
+  it('falls back to the first line on a nonsense clock', () => {
+    expect(searchMessagePhase(Number.NaN)).toBe(0);
+    expect(searchMessagePhase(-5)).toBe(0);
   });
 });

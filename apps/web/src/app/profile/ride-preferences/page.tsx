@@ -4,10 +4,12 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { customerService, getSupabaseClient, useFeatureFlag } from '@tricigo/api';
-import { useTranslation } from '@tricigo/i18n';
+import { useTranslation } from '@tricigo/i18n/web';
 import type { RidePreferences, AccessibilityNeed } from '@tricigo/types';
 import { WebSkeletonList } from '@/components/WebSkeleton';
 import { WebEmptyState } from '@/components/WebEmptyState';
+import { redirectToLogin } from '@/lib/loginReturn';
+import { coherentRidePreferences } from '@/lib/ridePreferences';
 
 // Mirror of the mobile screen (apps/client/app/profile/ride-preferences.tsx):
 // same fields, same persistence (customer_profiles.ride_preferences via
@@ -17,18 +19,18 @@ import { WebEmptyState } from '@/components/WebEmptyState';
 
 type TemperaturePref = 'cool' | 'warm' | 'no_preference';
 
-const ACCESSIBILITY_OPTIONS: { value: AccessibilityNeed; labelKey: string; labelDefault: string; descKey: string; descDefault: string; icon: string }[] = [
-  { value: 'wheelchair', labelKey: 'preferences.a11y_wheelchair', labelDefault: 'Silla de ruedas', descKey: 'preferences.a11y_wheelchair_desc', descDefault: 'Necesito asistencia con silla de ruedas', icon: '♿' },
-  { value: 'hearing_impaired', labelKey: 'preferences.a11y_hearing', labelDefault: 'Discapacidad auditiva', descKey: 'preferences.a11y_hearing_desc', descDefault: 'Tengo dificultad auditiva', icon: '🦻' },
-  { value: 'visual_impaired', labelKey: 'preferences.a11y_visual', labelDefault: 'Discapacidad visual', descKey: 'preferences.a11y_visual_desc', descDefault: 'Tengo dificultad visual', icon: '🦯' },
-  { value: 'service_animal', labelKey: 'preferences.a11y_service_animal', labelDefault: 'Animal de servicio', descKey: 'preferences.a11y_service_animal_desc', descDefault: 'Viajo con un animal de servicio', icon: '🐕' },
-  { value: 'extra_space', labelKey: 'preferences.a11y_extra_space', labelDefault: 'Espacio extra', descKey: 'preferences.a11y_extra_space_desc', descDefault: 'Necesito espacio adicional', icon: '↔️' },
+const ACCESSIBILITY_OPTIONS: { value: AccessibilityNeed; labelKey: string; defaultLabel: string; descKey: string; defaultDesc: string; icon: string }[] = [
+  { value: 'wheelchair', labelKey: 'preferences.a11y_wheelchair', defaultLabel: 'Silla de ruedas', descKey: 'preferences.a11y_wheelchair_desc', defaultDesc: 'Necesito asistencia con silla de ruedas', icon: '♿' },
+  { value: 'hearing_impaired', labelKey: 'preferences.a11y_hearing', defaultLabel: 'Discapacidad auditiva', descKey: 'preferences.a11y_hearing_desc', defaultDesc: 'Tengo dificultad auditiva', icon: '🦻' },
+  { value: 'visual_impaired', labelKey: 'preferences.a11y_visual', defaultLabel: 'Discapacidad visual', descKey: 'preferences.a11y_visual_desc', defaultDesc: 'Tengo dificultad visual', icon: '🦯' },
+  { value: 'service_animal', labelKey: 'preferences.a11y_service_animal', defaultLabel: 'Animal de servicio', descKey: 'preferences.a11y_service_animal_desc', defaultDesc: 'Viajo con un animal de servicio', icon: '🐕' },
+  { value: 'extra_space', labelKey: 'preferences.a11y_extra_space', defaultLabel: 'Espacio extra', descKey: 'preferences.a11y_extra_space_desc', defaultDesc: 'Necesito espacio adicional', icon: '↔️' },
 ];
 
-const TEMP_OPTIONS: { value: TemperaturePref; labelKey: string; labelDefault: string; icon: string }[] = [
-  { value: 'cool', labelKey: 'preferences.temp_cool', labelDefault: 'Fresco', icon: '❄️' },
-  { value: 'warm', labelKey: 'preferences.temp_warm', labelDefault: 'Cálido', icon: '☀️' },
-  { value: 'no_preference', labelKey: 'preferences.temp_no_preference', labelDefault: 'Sin pref.', icon: '—' },
+const TEMP_OPTIONS: { value: TemperaturePref; labelKey: string; defaultLabel: string; icon: string }[] = [
+  { value: 'cool', labelKey: 'preferences.temp_cool', defaultLabel: 'Fresco', icon: '❄️' },
+  { value: 'warm', labelKey: 'preferences.temp_warm', defaultLabel: 'Cálido', icon: '☀️' },
+  { value: 'no_preference', labelKey: 'preferences.temp_no_preference', defaultLabel: 'Sin pref.', icon: '—' },
 ];
 
 const cardStyle: React.CSSProperties = {
@@ -38,7 +40,7 @@ const cardStyle: React.CSSProperties = {
 
 function Toggle({ on }: { on: boolean }) {
   return (
-    <div aria-hidden="true" style={{ width: 40, height: 22, borderRadius: 11, position: 'relative', flexShrink: 0, background: on ? 'var(--primary)' : 'var(--border)', transition: 'background 0.2s' }}>
+    <div aria-hidden="true" style={{ width: 40, height: 22, borderRadius: 11, position: 'relative', flexShrink: 0, background: on ? 'var(--primary)' : 'var(--switch-off)', transition: 'background 0.2s' }}>
       <div style={{ width: 18, height: 18, borderRadius: '50%', background: '#fff', position: 'absolute', top: 2, left: on ? 20 : 2, transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
     </div>
   );
@@ -70,7 +72,7 @@ export default function RidePreferencesPage() {
     if (!userId) { return; }
     customerService.ensureProfile(userId).then((profile) => {
       setProfileId(profile.id);
-      setPrefs(profile.ride_preferences ?? {});
+      setPrefs(coherentRidePreferences(profile.ride_preferences));
       setLoading(false);
     }).catch(() => setLoading(false));
   }, [userId]);
@@ -103,11 +105,15 @@ export default function RidePreferencesPage() {
   }, [profileId]);
 
   const toggleQuietMode = useCallback(() => {
-    savePrefs({ ...prefs, quiet_mode: !prefs.quiet_mode });
+    // Quiet and "conversation welcome" contradict each other: the driver would
+    // see both chips. Turning one on turns the other off (TG-136).
+    const on = !prefs.quiet_mode;
+    savePrefs({ ...prefs, quiet_mode: on, ...(on ? { conversation_ok: false } : {}) });
   }, [prefs, savePrefs]);
 
   const toggleConversation = useCallback(() => {
-    savePrefs({ ...prefs, conversation_ok: !prefs.conversation_ok });
+    const on = !prefs.conversation_ok;
+    savePrefs({ ...prefs, conversation_ok: on, ...(on ? { quiet_mode: false } : {}) });
   }, [prefs, savePrefs]);
 
   const toggleLuggage = useCallback(() => {
@@ -135,7 +141,7 @@ export default function RidePreferencesPage() {
   }
 
   if (!userId) {
-    router.replace('/login');
+    redirectToLogin(router);
     return null;
   }
 
@@ -178,7 +184,7 @@ export default function RidePreferencesPage() {
       </div>
 
       <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', lineHeight: 1.5 }}>
-        {t('web.ride_preferences_desc', { defaultValue: 'El conductor verá tus preferencias al aceptar tu viaje.' })}
+        {t('preferences.desc')}
       </p>
 
       {!enabled ? (
@@ -222,10 +228,10 @@ export default function RidePreferencesPage() {
                       fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer',
                       border: selected ? '1.5px solid var(--primary)' : '1px solid var(--border)',
                       background: selected ? 'rgba(255,77,0,0.08)' : 'transparent',
-                      color: selected ? 'var(--primary)' : 'var(--text-secondary)',
+                      color: selected ? 'var(--primary-text)' : 'var(--text-secondary)',
                     }}
                   >
-                    {opt.icon} {t(opt.labelKey, { defaultValue: opt.labelDefault })}
+                    {opt.icon} {t(opt.labelKey, { defaultValue: opt.defaultLabel })}
                   </button>
                 );
               })}
@@ -281,14 +287,14 @@ export default function RidePreferencesPage() {
                   >
                     <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>{opt.icon}</span>
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: '0.88rem', fontWeight: 600, color: selected ? 'var(--primary)' : 'var(--text-primary)' }}>
-                        {t(opt.labelKey, { defaultValue: opt.labelDefault })}
+                      <div style={{ fontSize: '0.88rem', fontWeight: 600, color: selected ? 'var(--primary-text)' : 'var(--text-primary)' }}>
+                        {t(opt.labelKey, { defaultValue: opt.defaultLabel })}
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: 1 }}>
-                        {t(opt.descKey, { defaultValue: opt.descDefault })}
+                        {t(opt.descKey, { defaultValue: opt.defaultDesc })}
                       </div>
                     </div>
-                    <span aria-hidden="true" style={{ fontSize: '1rem', color: selected ? 'var(--primary)' : 'var(--border)' }}>
+                    <span aria-hidden="true" style={{ fontSize: '1rem', color: selected ? 'var(--primary-text)' : 'var(--border)' }}>
                       {selected ? '✓' : '○'}
                     </span>
                   </button>

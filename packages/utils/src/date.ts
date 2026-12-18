@@ -222,6 +222,12 @@ export function formatTimestamp(
  * time in the app. It used the phone's clock and a hand-written "AM"/"PM", so a
  * phone set to another time zone read "Llegas ~1:24 AM" while the chat of the
  * same ride said "12:27 a.m." (QA R6-05).
+ *
+ * "Now" is the device's clock. On a phone whose clock was set by hand an hour
+ * forward it reads "Llegas ~2:28 a. m." at 1:27 (QA R9-04). Correcting it by the
+ * offset guessed from the Date header of the answers was left out on 2026-12-10:
+ * after a late answer, a sleep or a change of the hour the guess moved the time
+ * until the next quick answer.
  */
 export function formatArrivalTime(etaMinutes: number, now: Date = new Date()): string {
   const arrival = new Date(now.getTime() + etaMinutes * 60_000);
@@ -243,13 +249,6 @@ export function formatArrivalTime(etaMinutes: number, now: Date = new Date()): s
  *
  * Robust to DST transitions because we query the OS/Intl tz database for
  * the actual instant rather than hardcoding the offset.
- *
- * Caveat: on the SPRING-FORWARD day itself (2nd Sunday of March in Cuba),
- * the result may be off by 1h from the pure-CST interpretation because
- * the offset probe at UTC noon already returns the CDT offset. The
- * missing wall-clock hour (00:00-01:00 local) doesn't exist that day
- * due to the spring-forward, so the gap is harmless for typical
- * "since-midnight" timestamptz comparisons.
  *
  * Examples:
  *   // CST (UTC-5, Nov–Mar)
@@ -280,25 +279,21 @@ export function havanaMidnightUtc(now: Date = new Date()): Date {
   );
 }
 
-/** Havana 00:00 of a specific calendar date (1-based month), as a UTC Date. */
+/** First real instant of a Havana calendar date, including skipped or repeated midnight. */
 function havanaMidnightOf(year: number, month: number, day: number): Date {
-  // Determine Havana's UTC offset for that calendar date by asking what
-  // Havana clock-hour corresponds to 12:00 UTC. CST → 7 (offset 5h),
-  // CDT → 8 (offset 4h). Robust to DST transitions because we query the
-  // OS/Intl tz database for the actual instant.
-  const utcNoon = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  const havanaHourAtUtcNoon = parseInt(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: cubaTimeZone(utcNoon),
-      hour: 'numeric',
-      hourCycle: 'h23',
-    }).format(utcNoon),
-    10,
-  );
-  const offsetHours = 12 - havanaHourAtUtcNoon;
-
-  // Havana 00:00 wall-clock = UTC `offsetHours`:00 of the same date.
-  return new Date(Date.UTC(year, month - 1, day, offsetHours, 0, 0));
+  const calendar = Date.UTC(year, month - 1, day);
+  // Search calendar dates rather than assuming that midnight exists or has the noon offset.
+  // Each probe chooses Cuba's effective zone at that instant, including the 2026 extension.
+  let low = calendar - 24 * 3600_000;
+  let high = calendar + 48 * 3600_000;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const p = havanaWallClock(new Date(middle));
+    const observed = Date.UTC(p.y, p.mo - 1, p.d);
+    if (observed < calendar) low = middle + 1;
+    else high = middle;
+  }
+  return new Date(low);
 }
 
 /**
@@ -385,4 +380,16 @@ export function utcIsoToHavanaLocal(iso: string): string {
   const p = havanaWallClock(new Date(iso));
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${p.y}-${pad(p.mo)}-${pad(p.d)}T${pad(p.h)}:${pad(p.mi)}`;
+}
+
+/**
+ * The hour (0–23) on Cuba's clock at an instant, whatever the phone's time zone; null for an
+ * unreadable instant. `new Date(x).getHours()` reads the phone's zone, which is often not Cuba's
+ * (a phone set to another country, or Havana's tzdata during the 2026–27 summer-time extension):
+ * "Actividad por hora" put QA Triciclo's 2pm trips at 3pm (TG-97).
+ */
+export function havanaHourOf(at: Date | number | string): number | null {
+  const instant = at instanceof Date ? at : new Date(at);
+  if (!Number.isFinite(instant.getTime())) return null;
+  return havanaWallClock(instant).h;
 }

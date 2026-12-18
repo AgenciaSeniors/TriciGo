@@ -276,7 +276,11 @@ let signedUrlResult: { data: { signedUrl: string } | null; error: { message: str
 };
 const { uploadFileFromUri } = vi.hoisted(() => ({ uploadFileFromUri: vi.fn() }));
 
-vi.mock('../_storage-upload', () => ({ uploadFileFromUri }));
+vi.mock('../_storage-upload', async (importOriginal) => ({
+  // The real name cleaning, so the paths asserted below are the ones the service builds.
+  storageSafeFileName: (await importOriginal<typeof import('../_storage-upload')>()).storageSafeFileName,
+  uploadFileFromUri,
+}));
 
 vi.mock('../../client', () => ({
   getSupabaseClient: () => ({
@@ -1233,6 +1237,16 @@ describe('fleetService.uploadMemberLicenseFromUri', () => {
       upsert: false,
     });
     expect(db.fleet_members[0]).toMatchObject({ license_doc_path: PATH });
+  });
+
+  it("cleans the picker's name in the key and keeps it whole for the upload (TG-25)", async () => {
+    uploadFileFromUri.mockResolvedValue(undefined);
+    const dirty = `fleet-docs/${ACCOUNT_A}/m1/1700000000000-Licencia_2.jpg`;
+
+    expect(await fleetService.uploadMemberLicenseFromUri({ ...params, file_name: 'Licencia #2.jpg' }))
+      .toEqual({ storage_path: dirty });
+    expect(uploadFileFromUri).toHaveBeenCalledWith('driver-documents', dirty, params.uri,
+      expect.objectContaining({ fileName: 'Licencia #2.jpg' }));
   });
 
   it('counts the 409 of a retry whose first attempt landed as success', async () => {

@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "TriciGo usa tu ubicación para mostrarte conductores cercanos, calcular tu viaje y compartirla con tu conductor durante el viaje.",
+    "NSCameraUsageDescription": "TriciGo usa la cámara para tu foto de perfil y para escanear el código QR de un amigo cuando le envías un regalo.",
+    "NSPhotoLibraryUsageDescription": "TriciGo usa tus fotos para que elijas tu foto de perfil, adjuntes fotos a un reclamo sobre un viaje y subas la licencia de los conductores de tu flota."
+  }
+}

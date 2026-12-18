@@ -11,53 +11,25 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { JsonLd } from '@/components/JsonLd';
+import { corporateServiceJsonLd } from '@/lib/siteJsonLd';
+import { Section } from '@/components/ui/Section';
+import { pageShareMetadata } from '@/lib/siteMetadata';
 
 export const metadata: Metadata = {
-  title: 'TriciGo Empresas — Movilidad corporativa',
+  title: { absolute: 'TriciGo Empresas: movilidad corporativa' },
   description:
     'Solución de movilidad para empresas: recarga vía NETOPIA, control de presupuesto, flotas exclusivas, reportes por empleado y facturas mensuales. Solicita tu cuenta corporativa.',
   alternates: {
     canonical: 'https://tricigo.com/empresas',
   },
-  openGraph: {
-    title: 'TriciGo Empresas — Movilidad corporativa',
+  ...pageShareMetadata({
+    title: 'TriciGo Empresas: movilidad corporativa',
     description:
       'Cuenta corporativa B2B con flotas, control de presupuesto y reportes mensuales.',
     url: 'https://tricigo.com/empresas',
-  },
+  }),
 };
-
-function Section({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section style={{ marginBottom: '2.5rem' }}>
-      <h2
-        style={{
-          fontSize: '1.35rem',
-          fontWeight: 700,
-          marginBottom: '0.75rem',
-          color: 'var(--text-primary)',
-        }}
-      >
-        {title}
-      </h2>
-      <div
-        style={{
-          color: 'var(--text-secondary)',
-          lineHeight: 1.7,
-          fontSize: '0.95rem',
-        }}
-      >
-        {children}
-      </div>
-    </section>
-  );
-}
 
 function FeatureCard({
   emoji,
@@ -105,6 +77,7 @@ function FeatureCard({
 export default function EmpresasPage() {
   return (
     <main style={{ maxWidth: 800, margin: '0 auto', padding: '3rem 1.5rem' }}>
+      <JsonLd data={corporateServiceJsonLd} />
       {/* Hero */}
       <h1
         style={{
@@ -137,7 +110,7 @@ export default function EmpresasPage() {
           display: 'inline-block',
           padding: '0.85rem 1.75rem',
           background: 'var(--primary)',
-          color: '#fff',
+          color: 'var(--on-primary)',
           borderRadius: '0.75rem',
           fontSize: '0.95rem',
           fontWeight: 700,
@@ -149,7 +122,7 @@ export default function EmpresasPage() {
       </Link>
 
       {/* Features grid */}
-      <Section title="Por qué TriciGo Empresas">
+      <Section size="large" title="Por qué TriciGo Empresas">
         <div
           style={{
             display: 'grid',
@@ -191,23 +164,23 @@ export default function EmpresasPage() {
         </div>
       </Section>
 
-      <Section title="Para qué tipo de empresa">
+      <Section size="large" title="Para qué tipo de empresa">
         <p>
           TriciGo Empresas funciona para hoteles que mueven personal, agencias
           de turismo que llevan clientes a excursiones, restaurantes y bares
           que necesitan traslado de equipo nocturno, hospitales y clínicas que
           coordinan visitas médicas, oficinas que ofrecen movilidad a su
-          plantilla, y operadores logísticos que necesitan envíos programados.
+          plantilla, y operadores logísticos que necesitan envíos frecuentes.
         </p>
       </Section>
 
-      <Section title="Cómo funciona">
+      <Section size="large" title="Cómo funciona">
         <ol style={{ paddingLeft: '1.25rem', margin: 0 }}>
           <li style={{ marginBottom: '0.5rem' }}>
             <strong>Solicitas tu cuenta</strong> llenando el{' '}
             <Link
               href="/empresas/registro"
-              style={{ color: 'var(--primary)' }}
+              style={{ color: 'var(--primary-text)' }}
             >
               formulario de registro
             </Link>
@@ -233,7 +206,7 @@ export default function EmpresasPage() {
         </ol>
       </Section>
 
-      <Section title="Preguntas frecuentes">
+      <Section size="large" title="Preguntas frecuentes">
         <h3
           style={{
             fontSize: '0.95rem',
@@ -295,7 +268,7 @@ export default function EmpresasPage() {
         </h3>
         <p>
           Si tu empresa quiere convertirse en operador de flota, contáctanos a{' '}
-          <Link href="/contact" style={{ color: 'var(--primary)' }}>
+          <Link href="/contact" style={{ color: 'var(--primary-text)' }}>
             soporte
           </Link>{' '}
           y evaluamos el caso. Una vez aprobada como{' '}
@@ -340,7 +313,7 @@ export default function EmpresasPage() {
             display: 'inline-block',
             padding: '0.85rem 1.75rem',
             background: 'var(--primary)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '0.75rem',
             fontSize: '0.95rem',
             fontWeight: 700,

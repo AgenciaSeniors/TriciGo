@@ -12,10 +12,10 @@
  * - 'replace': the copy on screen is still live; refresh it in place (expiry, type, price).
  * - 'ignore': the same offer heard again, or a ride the driver refused.
  *
- * A refusal ("No me sirve") holds for the session, whatever the expiry: the normal re-offer
- * re-arms a refused offer every few minutes with a later expiry too, and that must not bring the
- * card back. For a driver who refused it, support assigns the ride directly. A missing or
- * unreadable expiry never counts as later, so the cached copy holds.
+ * A refusal ("No me sirve") holds for the session at the fare the driver refused: a normal
+ * re-offer with a later expiry must not bring the card back. It comes back only when the rider
+ * raised the fare above that (00708). For a driver who refused it, support can also assign the
+ * ride directly. A missing or unreadable expiry never counts as later, so the cached copy holds.
  */
 export type IncomingOfferAction = 'add' | 'replace' | 'ignore';
 
@@ -23,6 +23,11 @@ export type IncomingOfferAction = 'add' | 'replace' | 'ignore';
 export interface CachedOffer {
   /** Its offer_expires_at (ride_offers.expires_at). */
   expiresAt: string | null | undefined;
+}
+
+/** The fare a driver refused the offer at; null when the app did not know it. */
+export interface DismissedOffer {
+  fareCup: number | null;
 }
 
 function expiryMs(value: string | null | undefined): number | null {
@@ -40,10 +45,14 @@ function isLater(candidate: string | null | undefined, reference: string | null 
 export function decideIncomingOffer(
   incomingExpiresAt: string | null | undefined,
   cached: CachedOffer | null,
-  dismissed: boolean,
+  dismissed: DismissedOffer | null,
   now: number,
+  incomingFareCup: number | null,
 ): IncomingOfferAction {
-  if (dismissed) return 'ignore';
+  if (dismissed) {
+    const raised = incomingFareCup !== null && dismissed.fareCup !== null && incomingFareCup > dismissed.fareCup;
+    if (!raised) return 'ignore';
+  }
   if (!cached) return 'add';
   if (!isLater(incomingExpiresAt, cached.expiresAt)) return 'ignore';
   const cachedMs = expiryMs(cached.expiresAt);

@@ -14,7 +14,8 @@ import { View, ActivityIndicator, ScrollView, Pressable, Platform } from 'react-
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
-import { Screen } from '@tricigo/ui/Screen';
+import { Screen, SCREEN_EDGES_NO_BOTTOM } from '@tricigo/ui/Screen';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { Text } from '@tricigo/ui/Text';
 import { useTranslation } from '@tricigo/i18n';
@@ -25,6 +26,7 @@ import { useTokens } from '@/hooks/useTokens';
 const FALLBACK_URL = 'https://tricigo.com/terms';
 
 export default function TermsScreen() {
+  const insets = useSafeAreaInsets();
   const { t, i18n } = useTranslation('common');
   const tokens = useTokens();
   const [loading, setLoading] = useState(true);
@@ -68,7 +70,7 @@ export default function TermsScreen() {
       return (
         <ScrollView
           className="flex-1 px-5"
-          contentContainerStyle={{ paddingBottom: 48 }}
+          contentContainerStyle={{ paddingBottom: 48 + insets.bottom }}
           showsVerticalScrollIndicator={false}
         >
           {cmsBody.split(/\n\s*\n/).map((paragraph, idx) => (
@@ -100,7 +102,7 @@ export default function TermsScreen() {
       <View className="flex-1 items-center justify-center px-6">
         <Ionicons name="cloud-offline-outline" size={48} color={colors.neutral[500]} />
         <Text variant="body" color="tertiary" className="mt-4 mb-4 text-center">
-          {t('common.load_error', { defaultValue: 'No se pudo cargar el contenido. Verifica tu conexión.' })}
+          {t('load_error', { defaultValue: 'No se pudo cargar el contenido. Verifica tu conexión.' })}
         </Text>
         <Pressable
           onPress={() => void loadCms()}
@@ -108,7 +110,7 @@ export default function TermsScreen() {
           style={{ backgroundColor: colors.brand.orange }}
         >
           <Text variant="body" color="primary" className="font-semibold">
-            {t('common.retry', { defaultValue: 'Reintentar' })}
+            {t('retry', { defaultValue: 'Reintentar' })}
           </Text>
         </Pressable>
       </View>
@@ -117,7 +119,7 @@ export default function TermsScreen() {
 
   if (Platform.OS === 'web') {
     return (
-      <Screen bg="cuban" padded>
+      <Screen bg="cuban" padded edges={cmsBody ? SCREEN_EDGES_NO_BOTTOM : undefined}>
         <View className="pt-4 flex-1">
           <ScreenHeader title={headerTitle} onBack={() => router.back()} />
           {body}
@@ -127,7 +129,7 @@ export default function TermsScreen() {
   }
 
   return (
-    <Screen bg="cuban" padded={false}>
+    <Screen bg="cuban" padded={false} edges={cmsBody ? SCREEN_EDGES_NO_BOTTOM : undefined}>
       <View className="pt-4 px-4">
         <ScreenHeader title={headerTitle} onBack={() => router.back()} />
       </View>

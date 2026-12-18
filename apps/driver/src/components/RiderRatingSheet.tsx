@@ -6,9 +6,16 @@ import { Button } from '@tricigo/ui/Button';
 import { Input } from '@tricigo/ui/Input';
 import { Avatar } from '@tricigo/ui/Avatar';
 import { Card } from '@tricigo/ui/Card';
+import { Ionicons } from '@expo/vector-icons';
 import { triggerSelection, trackEvent } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
+import { midnightEmber } from '@tricigo/theme';
 import { reviewService, useFeatureFlag, blockService } from '@tricigo/api';
+import { useDriverStore } from '@/stores/driver.store';
+import { noteRatingForStoreReview } from '@/lib/storeReview';
+
+/** A driver is asked for a store rating once the account has this many completed trips. */
+const STORE_REVIEW_MIN_TRIPS = 5;
 
 // Fallback tags in case DB fetch fails
 const FALLBACK_POSITIVE_TAGS = [
@@ -82,6 +89,18 @@ export function RiderRatingSheet({
       setSubmitted(true);
       trackEvent('rider_rated', { ride_id: rideId, rating: selectedRating });
       setTimeout(() => onComplete(), 1200);
+
+      // A good trip from a driver who already works with the app earns a store rating request,
+      // but not right after this rating (TG-114): the prompter keeps it for a calm moment later
+      // (off shift, no offer waiting) and checks the limits (4+ stars, 5+ trips, once every 120
+      // days). It never throws.
+      const profile = useDriverStore.getState().profile;
+      void noteRatingForStoreReview({
+        rating: selectedRating,
+        minRating: 4,
+        completedTrips: profile?.total_rides_completed ?? profile?.total_rides,
+        minTrips: STORE_REVIEW_MIN_TRIPS,
+      });
     } catch (err) {
       console.error('Error submitting rider review:', err);
       setSubmitting(false);
@@ -102,7 +121,7 @@ export function RiderRatingSheet({
               await blockService.blockUser(riderId);
               Toast.show({ type: 'success', text1: t('block.blocked_ok_rider', { defaultValue: 'Pasajero bloqueado' }) });
             } catch {
-              Toast.show({ type: 'error', text1: t('errors.generic', { defaultValue: 'Algo salió mal' }) });
+              Toast.show({ type: 'error', text1: t('errors.generic', { defaultValue: 'Ocurrió un error. Inténtalo de nuevo.' }) });
             }
           },
         },
@@ -125,6 +144,23 @@ export function RiderRatingSheet({
 
   return (
     <Card forceDark variant="filled" padding="md" className="w-full">
+      {/* Blocking is about this rider, so it sits by their name, away from
+          "Omitir" at the bottom, where a hurried tap could land (TG-114). */}
+      <View className="flex-row justify-end">
+        <Pressable
+          onPress={handleBlockRider}
+          hitSlop={8}
+          className="flex-row items-center"
+          accessibilityRole="button"
+          accessibilityLabel={t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
+        >
+          <Ionicons name="ban-outline" size={14} color="#F87171" />
+          <Text variant="caption" style={{ color: '#F87171', marginLeft: 4 }}>
+            {t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
+          </Text>
+        </Pressable>
+      </View>
+
       {/* Rider avatar + name */}
       <View className="items-center mb-4">
         <Avatar uri={riderAvatarUrl} size={64} name={riderName} />
@@ -151,13 +187,11 @@ export function RiderRatingSheet({
             accessibilityState={{ selected: selectedRating === star }}
             style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
           >
+            {/* Brand orange, not yellow (TG-114). */}
             <Text
               variant="h3"
-              className={
-                selectedRating && star <= selectedRating
-                  ? 'text-yellow-500'
-                  : 'text-neutral-500'
-              }
+              className={selectedRating && star <= selectedRating ? undefined : 'text-neutral-500'}
+              style={selectedRating && star <= selectedRating ? { color: midnightEmber.accent[500] } : undefined}
             >
               ★
             </Text>
@@ -233,23 +267,12 @@ export function RiderRatingSheet({
         )}
         <Button
           title={t('ride.skip_rating', { defaultValue: 'Omitir' })}
-          variant="outline"
+          variant="ghost"
           size="md"
           fullWidth
           forceDark
           onPress={onSkip}
         />
-        <Pressable
-          onPress={handleBlockRider}
-          hitSlop={8}
-          className="items-center pt-1"
-          accessibilityRole="button"
-          accessibilityLabel={t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
-        >
-          <Text variant="bodySmall" style={{ color: '#F87171' }}>
-            {t('block.block_rider', { defaultValue: 'Bloquear pasajero' })}
-          </Text>
-        </Pressable>
       </View>
     </Card>
   );

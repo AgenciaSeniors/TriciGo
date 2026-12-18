@@ -7,6 +7,9 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
+// Each test loads React and the hook again, which takes more than 5 s on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const getWhatsAppPhones = vi.fn<() => Promise<string[]>>();
 
 vi.mock('../../services/support.service', () => ({

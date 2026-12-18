@@ -5,14 +5,16 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
+import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
-import { searchAddress, searchOriginInCuba, reverseGeocode, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
 import type { SavedLocation } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n';
 import { useTokens } from '@/hooks/useTokens';
+import { useShownAddress } from '@/lib/useShownAddress';
 import { PartnerPlacesCarousel } from './PartnerPlacesCarousel';
 import { colors, darkColors } from '@tricigo/theme';
 import { useThemeStore } from '@/stores/theme.store';
@@ -60,16 +62,16 @@ function SkeletonRows() {
  * matter the UI language: `search_pois_smart`'s category detection speaks
  * Cuban Spanish, and the term is a query, not copy. Labels translate.
  */
-const SEARCH_CATEGORIES = [
-  { key: 'hospitals', term: 'hospital', icon: 'medkit-outline', tint: '#EF4444' },
-  { key: 'pharmacies', term: 'farmacia', icon: 'bandage-outline', tint: '#10B981' },
-  { key: 'restaurants', term: 'restaurante', icon: 'restaurant-outline', tint: '#FF4D00' },
-  { key: 'hotels', term: 'hotel', icon: 'bed-outline', tint: '#3B82F6' },
-  { key: 'parks', term: 'parque', icon: 'leaf-outline', tint: '#22C55E' },
-  { key: 'terminals', term: 'terminal de ómnibus', icon: 'bus-outline', tint: '#F59E0B' },
-  { key: 'banks', term: 'banco', icon: 'card-outline', tint: '#8B5CF6' },
-  { key: 'cafes', term: 'cafetería', icon: 'cafe-outline', tint: '#A16207' },
-] as const;
+const CATEGORY_ICONS = {
+  hospitals: 'medkit-outline',
+  pharmacies: 'bandage-outline',
+  restaurants: 'restaurant-outline',
+  hotels: 'bed-outline',
+  parks: 'leaf-outline',
+  terminals: 'bus-outline',
+  banks: 'card-outline',
+  cafes: 'cafe-outline',
+} as const;
 
 interface AddressSearchInputProps {
   placeholder?: string;
@@ -129,6 +131,20 @@ function AddressSearchInputInner({
 }: AddressSearchInputProps) {
   const near = useMemo(() => searchOriginInCuba(rawNear), [rawNear]);
   const { t } = useTranslation('rider');
+  // TG-105: stored addresses (recents, saved places, predictions) may predate
+  // the cleaning of provider text. Shown cleaned; never a Plus code or a raw
+  // coordinate.
+  const { shownAddress, shownName } = useShownAddress();
+  // TG-105: a suggestion that is the same place as a row of Recientes (the
+  // same clean text, a few metres apart) is not listed twice.
+  const idlePredictions = useMemo(
+    () => withoutPlacesShown(predictions, recentAddresses.slice(0, 5)),
+    [predictions, recentAddresses],
+  );
+  const placeNames = {
+    home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
+    work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),
+  };
   const inputRef = useRef<TextInput>(null);
   // focus() after mount, not the TextInput autoFocus prop: when the field
   // mounts in the same frame as the sheet that holds it, Android often skips
@@ -275,8 +291,16 @@ function AddressSearchInputInner({
     debounceRef.current = setTimeout(async () => {
       if (lastQueryRef.current !== text) return;
       try {
+        // TG-105: a search that is only a category word ("banco", the
+        // "Bancos" quick search) asks for that kind of place, and every
+        // source also answers it by name ("Banco de Sangre", the street
+        // "Blanco"). Each source keeps its rows of the category before the
+        // dedupe below, and nothing that answers by name only is added after
+        // it. A category word is not an address either.
+        const categorySearch = categoryQueryCategories(text) !== null;
+
         // ── Cuban address parsing (e.g. "Castillo e/ Fernandina y Pila") ──
-        const cubanParsed = parseCubanAddress(text);
+        const cubanParsed = categorySearch ? null : parseCubanAddress(text);
 
         // Partial → suggest cross-streets in real-time.
         //
@@ -361,6 +385,13 @@ function AddressSearchInputInner({
           // A neighbourhood/municipality row must not be committed at its
           // centroid — it goes through pin confirmation (see onSelect meta).
           zoneLike: isZoneLevelResult(r) || undefined,
+          // TG-105: the provider address was a Plus code; the enrichment pass
+          // below builds the Cuban street line from the row's coordinates.
+          addressNeedsStreet: r.addressNeedsStreet || undefined,
+          received: r.received && {
+            address: r.received.address,
+            displayName: r.received.place_name && r.received.place_name !== r.received.address ? r.received.place_name : undefined,
+          },
         });
 
         // Fire Google + cuba_pois + streets in parallel. Streets are always
@@ -383,12 +414,12 @@ function AddressSearchInputInner({
         // streets. Runs IN PARALLEL with the normal search and is only
         // PREPENDED on a hit — a venue literally named "Pan y Canela" keeps
         // its row, and a miss costs one ~5 ms RPC.
-        const corner = cubanParsed ? null : parseCornerQuery(text);
+        const corner = cubanParsed || categorySearch ? null : parseCornerQuery(text);
         const cornerProximity = userLocation
           ? { latitude: userLocation.latitude, longitude: userLocation.longitude }
           : undefined;
 
-        const [unifiedResults, poiResults, streetResults, cornerHit] = await Promise.all([
+        const [unifiedAnswered, poisAnswered, streetsAnswered, cornerHit] = await Promise.all([
           gridOnly
             ? Promise.resolve<SearchBoxResult[]>([])
             : searchAddressUnified(text, getSupabaseClient(), userLocation, controller.signal, 10, sessionTokenRef.current ?? undefined),
@@ -398,6 +429,16 @@ function AddressSearchInputInner({
             ? lookupIntersectionPoint(corner.main, corner.cross1, undefined, cornerProximity).catch(() => null)
             : Promise.resolve(null),
         ]);
+
+        // The category is chosen here, before any dedupe (Codex R1 on #1467):
+        // Google listed "Banco Metropolitano" with a type we do not know and
+        // search_pois_smart listed it as a bank 11 m away. The dedupe kept the
+        // Google copy, a filter run after it dropped that copy, and the bank
+        // was gone. A copy without the category must not hide a place that a
+        // source knows is of it. Streets have no category and go too.
+        const unifiedResults = filterCategoryQueryResults(unifiedAnswered, text);
+        const poiResults = filterCategoryQueryResults(poisAnswered, text);
+        const streetResults = filterCategoryQueryResults(streetsAnswered, text);
 
         const externalAttribution = inferAttributionSource(unifiedResults);
 
@@ -474,7 +515,9 @@ function AddressSearchInputInner({
 
         // Last-resort: nothing came back from anywhere → ultimate Mapbox/
         // Nominatim fallback (free, slower) so the user gets *something*.
-        const finalResults: AddressSearchResult[] = searchResults.length > 0
+        // Not for a category search: that geocoder answers by name and its
+        // rows carry no category, so an empty list stays empty (TG-105).
+        const finalResults: AddressSearchResult[] = searchResults.length > 0 || categorySearch
           ? searchResults
           : await searchAddress(text, 5, userLocation);
         setResults(finalResults);
@@ -495,11 +538,22 @@ function AddressSearchInputInner({
             if (!shouldEnrichResult(r)) return null;
             const enriched = await enrichWithCrossStreets(r.latitude, r.longitude);
             if (enriched && lastQueryRef.current === currentQuery) {
-              if (enriched.address.includes(' e/ ') || enriched.address.includes(' entre ')) {
+              const hasBlock = enriched.address.includes(' e/ ') || enriched.address.includes(' entre ');
+              // A row that lost a Plus code takes any Cuban street line, a
+              // corner ("X y Y") included: anything beats the bare town name.
+              if (r.addressNeedsStreet || hasBlock) {
                 // Match back by identity, not array position: `results` can be
                 // replaced while these promises are in flight, and an index
                 // would then land the enrichment on a different row.
-                return { lat: r.latitude, lng: r.longitude, address: enriched.address };
+                // The text too: two rows can share one point.
+                return {
+                  lat: r.latitude,
+                  lng: r.longitude,
+                  from: r.address,
+                  address: completeAddress(r.address, enriched),
+                  // The text this row had here before TG-105: the block alone.
+                  received: hasBlock && shouldEnrichResult(r.received ?? r) ? { address: enriched.address, displayName: enriched.address } : r.received,
+                };
               }
             }
             return null;
@@ -511,9 +565,13 @@ function AddressSearchInputInner({
             const updated = prev.map((row) => {
               for (const s of settled) {
                 if (s.status === 'fulfilled' && s.value
-                    && s.value.lat === row.latitude && s.value.lng === row.longitude) {
+                    && s.value.lat === row.latitude && s.value.lng === row.longitude
+                    && s.value.from === row.address) {
                   changed = true;
-                  return { ...row, address: s.value.address, displayName: s.value.address };
+                  // A named venue keeps its name; a street row is named by its
+                  // address, now with its corner.
+                  const named = !!row.displayName && row.displayName !== row.address;
+                  return { ...row, address: s.value.address, displayName: named ? row.displayName : s.value.address, addressNeedsStreet: undefined, received: s.value.received };
                 }
               }
               return row;
@@ -524,8 +582,10 @@ function AddressSearchInputInner({
       } catch {
         // Network error — try cache fallback
         try {
-          const cached = await getCachedResults(text);
-          if (cached && cached.length > 0) {
+          // Rows an older version cached for a category word were not chosen
+          // by category (TG-105).
+          const cached = filterCategoryQueryResults((await getCachedResults(text)) ?? [], text);
+          if (cached.length > 0) {
             setResults(cached);
             setIsOffline(true);
           } else {
@@ -624,7 +684,8 @@ function AddressSearchInputInner({
     setResults([]);
     setIsExpanded(false);
     sessionTokenRef.current = null;
-    onSelect(preset.address, { latitude: preset.latitude, longitude: preset.longitude });
+    // TG-87: with its name, not only its street.
+    onSelect(presetAddress(preset), { latitude: preset.latitude, longitude: preset.longitude });
   };
 
   const handleUseMyLocation = async () => {
@@ -712,15 +773,9 @@ function AddressSearchInputInner({
     setResults([]);
     setIsExpanded(false);
     sessionTokenRef.current = null;
-    // Immediate select: if the item is a POI with a known street address,
-    // combine "POI name, street" so the user sees the full label right
-    // away (no flicker waiting for reverseGeocode background enrich). Skip
-    // the prefix when the address already starts with the name — a zone row
-    // ("Vedado" / "Vedado, La Habana") would otherwise read "Vedado, Vedado".
-    const initial = item.displayName && item.address && item.displayName !== item.address
-      && !item.address.toLowerCase().startsWith(item.displayName.toLowerCase())
-      ? `${item.displayName}, ${item.address}`
-      : item.address;
+    // Immediate select: "POI name, street" for a POI with a known address, so
+    // the user sees the full label right away.
+    const initial = pickedLabel(item);
     // 00537 (incident b428022b): every street-address search result asks for
     // pin confirmation — geocoders mis-pin Cuban addresses and the local
     // street DB is OSM-derived (see matchedApi mapping). Named POIs and
@@ -734,29 +789,18 @@ function AddressSearchInputInner({
     // Overpass) can't land after the user already moved on.
     const selectGen = ++selectGenRef.current;
     onSelect(initial, { latitude: item.latitude, longitude: item.longitude }, { confirmPin, zoneLike, notes: item.notes ?? undefined });
-    // Background: enrich with Cuban cross-street format via reverseGeocode.
-    // reverseGeocode already prepends the nearest POI when it finds one,
-    // so this naturally upgrades a "Calle 23" pick to "Hotel Bruzón, Calle 23
-    // e/ X y Y, Vedado, La Habana" once the network returns.
+    // Background: the street line of the point adds its corner to what the
+    // rider picked, and the municipality if it is missing (TG-105). It never
+    // replaces a word of it: see completeAddress.
     if (item.latitude && item.longitude) {
-      reverseGeocode(item.latitude, item.longitude).then((enriched) => {
-        if (!enriched || enriched === initial) return;
+      reverseGeocodeStructured(item.latitude, item.longitude).then((line) => {
         // 00544: this second onSelect carries NO meta, so it used to overwrite
         // whatever the pin-confirmation screen had just written — reverting a
         // pin the rider had corrected by hand back to the original search
         // coordinates. Drop it if anything happened since.
         if (selectGen !== selectGenRef.current) return;
-        // If the original was a POI name (not a street) and the enriched
-        // address doesn't already include it, keep prepending it so the
-        // user-visible label always carries the POI name.
-        const poiHint = item.displayName ?? item.address;
-        const looksLikeStreet =
-          poiHint.includes(' e/ ') || poiHint.includes(' entre ') ||
-          /^(Calle|Avenida|Calzada|Carretera|Av\.)\s/i.test(poiHint);
-        const finalAddress = !looksLikeStreet && !zoneLike && !enriched.includes(poiHint)
-          ? `${poiHint}, ${enriched}`
-          : enriched;
-        onSelect(finalAddress, { latitude: item.latitude, longitude: item.longitude });
+        const completed = pickedLabel(item, line);
+        if (completed !== initial) onSelect(completed, { latitude: item.latitude, longitude: item.longitude });
       }).catch(() => {});
     }
   };
@@ -864,6 +908,12 @@ function AddressSearchInputInner({
       return;
     }
 
+    // TG-105: a recent, saved or predicted place may carry text written before
+    // addresses were cleaned (a Plus code, a coordinate). Commit the cleaned form.
+    if (item.source === 'saved' || item.source === 'recent' || item.source === 'prediction') {
+      commitSelection({ ...item, address: usableStoredAddress(item.address, item) });
+      return;
+    }
     commitSelection(item);
   };
 
@@ -893,6 +943,15 @@ function AddressSearchInputInner({
   const mergedResults: MergedResult[] = (() => {
     if (!hasActiveQuery) return [];
 
+    // TG-105 (Codex R2 on #1467): a category search ("banco", the "Bancos"
+    // quick search) lists no history. A history row carries no category, so
+    // it can only match by its name, and "Bancos" listed a blood bank from
+    // the history above the banks. The places of the category come from the
+    // search; a bank of the history that the search found is listed there.
+    // Any other query ("banco de sangre") reaches the history as before.
+    const categorySearch = categoryQueryCategories(queryLower) !== null;
+    const inHistory = (target: string | undefined) => !categorySearch && !!target && historyMatchesQuery(queryLower, target);
+
     // historyMatchesQuery, not fuzzyMatch: these rows sort ABOVE every search
     // result and then the list gets cut short, so a loose match here evicts
     // the row the rider is looking for. fuzzyMatch's fast path is
@@ -900,18 +959,20 @@ function AddressSearchInputInner({
     // address contains "Calle" — measured, "cal" matched 4 of 5 realistic
     // recents and took 4 of the 5 visible slots.
     const matchedPreds = predictions
-      .filter((p) => historyMatchesQuery(queryLower, p.address))
+      .filter((p) => inHistory(p.address))
       .map((p) => ({ address: p.address, latitude: p.latitude, longitude: p.longitude, priority: 1, source: 'prediction', icon: 'navigate-outline' as const }));
 
     const matchedSvd = savedLocations
-      .filter((s) => historyMatchesQuery(queryLower, s.address) || historyMatchesQuery(queryLower, s.label))
+      .filter((s) => inHistory(s.address) || inHistory(s.label))
       .map((s) => ({ address: s.address, latitude: s.latitude, longitude: s.longitude, priority: 2, source: 'saved', icon: 'star' as const }));
 
     const matchedRec = recentAddresses
-      .filter((r) => historyMatchesQuery(queryLower, r.address))
+      .filter((r) => inHistory(r.address))
       .map((r) => ({ address: r.address, latitude: r.latitude, longitude: r.longitude, priority: 3, source: 'recent', icon: 'time-outline' as const }));
 
-    const matchedApi = results
+    // The search already chose its rows by category; `results` can still hold
+    // the rows of an earlier query or of the offline cache while this one runs.
+    const matchedApi = filterCategoryQueryResults(results, queryLower)
       .map((r) => ({
         address: r.address,
         displayName: r.displayName,                             // ← POI name passes through
@@ -934,6 +995,7 @@ function AddressSearchInputInner({
         // handleSelectMerged, which completes the query instead of selecting.
         needsResolution: r.needsResolution,
         zoneLike: r.zoneLike,
+        received: r.received,
       }));
 
     const all = [...matchedPreds, ...matchedSvd, ...matchedRec, ...matchedApi];
@@ -988,7 +1050,7 @@ function AddressSearchInputInner({
       >
         <Ionicons name="location-outline" size={18} color={colors.brand.orange} />
         <Text variant="body" color="primary" className="flex-1 ml-2" numberOfLines={1}>
-          {selectedAddress}
+          {shownAddress(selectedAddress)}
         </Text>
         <Ionicons name="pencil-outline" size={16} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
       </Pressable>
@@ -1053,7 +1115,7 @@ function AddressSearchInputInner({
                 key={`merged-${item.source}-${item.latitude}-${item.longitude}`}
                 className={`px-4 flex-row items-center border-b border-neutral-100 dark:border-neutral-800 ${index === 0 ? 'py-4' : 'py-3'}`}
                 onPress={() => handleSelectMerged(item)}
-                accessibilityLabel={searchResultA11yLabel(item.displayName, item.address)}
+                accessibilityLabel={searchResultA11yLabel(shownName(item.displayName) || undefined, shownAddress(item.address))}
               >
                 {item.emoji ? (
                   <Text style={{ fontSize: index === 0 ? 20 : 18, width: 22, textAlign: 'center' }}>
@@ -1077,11 +1139,11 @@ function AddressSearchInputInner({
                         className="font-semibold"
                         numberOfLines={1}
                       >
-                        {item.displayName}
+                        {shownName(item.displayName)}
                       </Text>
                       {item.address && item.address !== item.displayName && (
                         <Text variant="caption" color="tertiary" numberOfLines={1} className="mt-0.5">
-                          {item.address}
+                          {shownAddress(item.address)}
                         </Text>
                       )}
                       {item.zoneLike && (
@@ -1099,7 +1161,7 @@ function AddressSearchInputInner({
                       className={index === 0 ? 'font-semibold' : ''}
                       numberOfLines={2}
                     >
-                      {item.address}
+                      {shownAddress(item.address)}
                     </Text>
                   )}
                 </View>
@@ -1160,7 +1222,7 @@ function AddressSearchInputInner({
                     onPress={() => { setIsExpanded(false); onPickOnMap(); }}
                   >
                     <Ionicons name="map-outline" size={16} color={colors.brand.orange} />
-                    <Text variant="bodySmall" color="accent" className="ml-2 font-medium">
+                    <Text variant="bodySmall" style={{ color: isDark ? colors.brand.orange : colors.link.onLight }} className="ml-2 font-medium">
                       {t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
                     </Text>
                   </Pressable>
@@ -1181,7 +1243,7 @@ function AddressSearchInputInner({
               onPress={() => { setIsExpanded(false); onPickOnMap(); }}
             >
               <Ionicons name="map-outline" size={18} color={colors.brand.orange} />
-              <Text variant="body" color="accent" className="flex-1 ml-3">
+              <Text variant="body" style={{ color: isDark ? colors.brand.orange : colors.link.onLight }} className="flex-1 ml-3">
                 {t('ride.pick_on_map', { defaultValue: 'Elegir en el mapa' })}
               </Text>
               <Ionicons name="chevron-forward" size={16} color={isDark ? darkColors.text.secondary : colors.neutral[400]} />
@@ -1226,8 +1288,8 @@ function AddressSearchInputInner({
                     >
                       <Ionicons name={iconName} size={18} color={colors.brand.orange} />
                       <View className="flex-1 ml-3">
-                        <Text variant="body" className="font-semibold" numberOfLines={1}>{place.label}</Text>
-                        <Text variant="caption" color="tertiary" numberOfLines={1}>{place.address}</Text>
+                        <Text variant="body" className="font-semibold" numberOfLines={1}>{savedPlaceLabel(place, placeNames)}</Text>
+                        <Text variant="caption" color="tertiary" numberOfLines={1}>{shownAddress(place.address)}</Text>
                       </View>
                     </Pressable>
                   );
@@ -1267,8 +1329,8 @@ function AddressSearchInputInner({
                 >
                   <Ionicons name="star" size={18} color={colors.brand.orange} />
                   <View className="flex-1 ml-3">
-                    <Text variant="body" className="font-semibold" numberOfLines={1}>{loc.label || loc.address}</Text>
-                    <Text variant="caption" color="tertiary" numberOfLines={1}>{loc.address}</Text>
+                    <Text variant="body" className="font-semibold" numberOfLines={1}>{savedPlaceLabel(loc, placeNames) || shownAddress(loc.address)}</Text>
+                    <Text variant="caption" color="tertiary" numberOfLines={1}>{shownAddress(loc.address)}</Text>
                   </View>
                 </Pressable>
               ))}
@@ -1290,7 +1352,7 @@ function AddressSearchInputInner({
                   onPress={() => handleSelectMerged({ address: r.address, latitude: r.latitude, longitude: r.longitude, priority: 0, source: 'recent', icon: 'time-outline', distanceKm: null, notes: r.notes ?? null })}
                 >
                   <Ionicons name="time-outline" size={16} color={colors.brand.orange} />
-                  <Text variant="bodySmall" color="primary" className="flex-1 ml-3 font-medium" numberOfLines={1}>{r.address}</Text>
+                  <Text variant="bodySmall" color="primary" className="flex-1 ml-3 font-medium" numberOfLines={1}>{shownAddress(r.address)}</Text>
                 </Pressable>
               ))}
             </View>
@@ -1298,12 +1360,12 @@ function AddressSearchInputInner({
 
           {/* Predicted destinations ("Sugeridos"). Same contrast fix as
               Recientes — icon orange, text primary in dark mode. */}
-          {predictions.length > 0 && (
+          {idlePredictions.length > 0 && (
             <View className="mb-2">
               <Text variant="caption" color="tertiary" className="px-1 mb-1" style={{ fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, fontSize: 11 }}>
                 {t('ride.suggestions', { defaultValue: 'Sugeridos' })}
               </Text>
-              {predictions.slice(0, 3).map((p, i) => {
+              {idlePredictions.slice(0, 3).map((p, i) => {
                 // Exhaustive on purpose (repo rule for enum maps): a new
                 // reason from the server must fail tsc here, not silently
                 // render as something it is not.
@@ -1314,7 +1376,7 @@ function AddressSearchInputInner({
                   popular: { icon: 'trending-up-outline', chip: t('ride.reason_popular') },
                 };
                 const meta = REASON_META[p.reason] ?? REASON_META.recent;
-                const [head, ...rest] = p.address.split(', ');
+                const [head, ...rest] = shownAddress(p.address).split(', ');
                 return (
                   <Pressable
                     key={`pred-${i}`}
@@ -1329,7 +1391,7 @@ function AddressSearchInputInner({
                       )}
                     </View>
                     <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: 'rgba(255,77,0,0.10)' }}>
-                      <Text variant="caption" style={{ fontSize: 10, color: colors.brand.orange, fontWeight: '600' }}>{meta.chip}</Text>
+                      <Text variant="caption" style={{ fontSize: 10, color: isDark ? colors.brand.orange : colors.link.onLight, fontWeight: '600' }}>{meta.chip}</Text>
                     </View>
                   </Pressable>
                 );
@@ -1358,8 +1420,8 @@ function AddressSearchInputInner({
                 >
                   {({ pressed }) => (
                     <View style={{ alignItems: 'center', opacity: pressed ? 0.6 : 1 }}>
-                      <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: `${c.tint}1A`, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
-                        <Ionicons name={c.icon as never} size={22} color={c.tint} />
+                      <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: `${colors.brand.orange}1A`, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
+                        <Ionicons name={CATEGORY_ICONS[c.key]} size={22} color={colors.brand.orange} />
                       </View>
                       <Text variant="caption" color="secondary" style={{ fontSize: 11 }} numberOfLines={1}>
                         {t(`ride.cat_${c.key}`)}
@@ -1401,7 +1463,7 @@ function AddressSearchInputInner({
                   <Pressable
                     key={p.label}
                     className={`px-3 py-1.5 rounded-full ${
-                      selectedAddress === p.address
+                      selectedAddress === presetAddress(p)
                         ? 'bg-primary-500'
                         : 'bg-neutral-100 dark:bg-neutral-800'
                     }`}
@@ -1409,7 +1471,7 @@ function AddressSearchInputInner({
                   >
                     <Text
                       variant="caption"
-                      color={selectedAddress === p.address ? 'inverse' : 'secondary'}
+                      color={selectedAddress === presetAddress(p) ? 'inverse' : 'secondary'}
                     >
                       {p.label}
                     </Text>

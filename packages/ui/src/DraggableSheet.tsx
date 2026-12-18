@@ -1,11 +1,18 @@
-import React, { useCallback, useMemo, useRef } from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { View, StyleSheet, Platform, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheetLib, {
   BottomSheetScrollView,
   BottomSheetBackdrop,
+  BottomSheetFooter,
   type BottomSheetBackdropProps,
+  type BottomSheetFooterProps,
 } from '@gorhom/bottom-sheet';
+import { cubanDark } from '@tricigo/theme';
+import { onKeyboardShown, revealFocusedField, withFocusedField, type ShownKeyboard } from './useRevealFocusedField';
+
+/** Left free under a field of the sheet: the button that sends it (the delivery code's "Validar código"). */
+const BUTTON_UNDER_FIELD = 92;
 
 export interface DraggableSheetProps {
   /** Snap points as percentages or pixel values, e.g. ['25%', '50%', '90%'] */
@@ -36,6 +43,52 @@ export interface DraggableSheetProps {
    * that rest on a visible tab bar (it already absorbs the inset).
    */
   bottomSafeArea?: boolean;
+  /**
+   * Pinned to the bottom of the visible sheet at every snap point, above the
+   * content, which scrolls clear of it. For an action that must stay in view
+   * however far the sheet is dragged (the step's action of the driver's trip,
+   * TG-78). Nothing changes for a sheet that leaves it undefined.
+   */
+  footer?: React.ReactNode;
+  /**
+   * Room left free above the sheet when it is pulled all the way up, in pixels
+   * (gorhom's topInset; percentage snap points are of the height below it). For a
+   * screen with a floating header over the map: the driver's trip sheet went up
+   * behind the logo, the language and the bell (TG-96 point 12). Default 0.
+   */
+  topInset?: number;
+}
+
+interface FooterState {
+  node: React.ReactNode;
+  background: string;
+  bottomPad: number;
+  onHeight: (height: number) => void;
+}
+
+// The footer's content reaches gorhom's footer through a context, so the component
+// handed to the library is the same on every render: an inline one would be a new
+// component type each time, remounting the footer (and its buttons) on every render.
+const FooterContext = createContext<FooterState | null>(null);
+
+function hasContent(node: React.ReactNode): boolean {
+  return node !== null && node !== undefined && node !== false;
+}
+
+function SheetFooter(props: BottomSheetFooterProps) {
+  const state = useContext(FooterContext);
+  if (!state || !hasContent(state.node)) return null;
+  return (
+    <BottomSheetFooter {...props}>
+      <View
+        testID="sheet-footer"
+        onLayout={(e) => state.onHeight(e.nativeEvent.layout.height)}
+        style={[styles.footer, { paddingBottom: 8 + state.bottomPad, backgroundColor: state.background }]}
+      >
+        {state.node}
+      </View>
+    </BottomSheetFooter>
+  );
 }
 
 /**
@@ -54,6 +107,8 @@ export function DraggableSheet({
   sheetRef,
   onChange,
   bottomSafeArea = false,
+  footer,
+  topInset = 0,
 }: DraggableSheetProps) {
   const internalRef = useRef<BottomSheetLib>(null);
   const ref = sheetRef ?? internalRef;
@@ -61,17 +116,32 @@ export function DraggableSheet({
   const bottomPad = bottomSafeArea ? insets.bottom : 0;
 
   const isDark = theme === 'dark';
+  // Dark: the brand's navy page color (cubanDark, TG-101), also under the footer.
+  const sheetColor = isDark ? cubanDark.bg.paper : '#FFFFFF';
+  const withFooter = hasContent(footer);
+  const [footerHeight, setFooterHeight] = useState(0);
+  // The footer covers the bottom of the sheet (safe area included): the content
+  // needs room to scroll its last row above it.
+  const contentBottomPad = withFooter ? footerHeight + 16 : 24 + bottomPad;
+  const footerState = useMemo<FooterState>(
+    () => ({ node: footer, background: sheetColor, bottomPad, onHeight: setFooterHeight }),
+    [footer, sheetColor, bottomPad],
+  );
 
+  // Dark: the brand's navy page color and its opaque border (cubanDark, TG-101).
+  // Paper, not elev1: it is darker than the #141418 it replaces, so the trip
+  // texts on it gain contrast (the map tertiary text #6B7F8F goes from 4.42 to
+  // 4.64:1; on elev1 it would drop to 4.29:1), and the cards on it stand out.
   const backgroundStyle = useMemo(
     () => ({
-      backgroundColor: isDark ? '#141418' : '#FFFFFF',
+      backgroundColor: sheetColor,
       borderTopLeftRadius: 20,
       borderTopRightRadius: 20,
       ...(isDark
-        ? { borderColor: 'rgba(255,255,255,0.08)', borderWidth: StyleSheet.hairlineWidth }
+        ? { borderColor: cubanDark.border, borderWidth: StyleSheet.hairlineWidth }
         : { shadowColor: '#000', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.08, shadowRadius: 12, elevation: 8 }),
     }),
-    [isDark],
+    [isDark, sheetColor],
   );
 
   const handleIndicatorStyle = useMemo(
@@ -97,12 +167,37 @@ export function DraggableSheet({
     [isDark, enablePanDownToClose],
   );
 
+  // iOS: a field of the sheet above the keyboard (TG-150). While the sheet is half
+  // open its list is locked at the start and undoes any scroll, so the sheet opens
+  // in full first and the field is brought up once it got there.
+  const listRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const keyboardToClear = useRef<ShownKeyboard | null>(null);
+  const reveal = useCallback((keyboard: ShownKeyboard) => {
+    revealFocusedField(keyboard, listRef.current, contentRef.current, BUTTON_UNDER_FIELD);
+  }, []);
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !scrollable) return;
+    return onKeyboardShown((keyboard) => {
+      withFocusedField(keyboard, contentRef.current, () => {
+        keyboardToClear.current = keyboard;
+        ref.current?.expand();
+        // Already in full: the sheet does not move, so nothing else would call it.
+        reveal(keyboard);
+      });
+    });
+  }, [scrollable, ref, reveal]);
+
   const handleSheetChange = useCallback(
     (index: number) => {
+      if (keyboardToClear.current) {
+        reveal(keyboardToClear.current);
+        keyboardToClear.current = null;
+      }
       if (index === -1 && onClose) onClose();
       if (onChange) onChange(index);
     },
-    [onClose, onChange],
+    [onClose, onChange, reveal],
   );
 
   // Web fallback: render as a fixed bottom panel if needed
@@ -112,8 +207,8 @@ export function DraggableSheet({
         style={[
           styles.webSheet,
           {
-            backgroundColor: isDark ? '#141418' : '#FFFFFF',
-            borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0',
+            backgroundColor: isDark ? cubanDark.bg.paper : '#FFFFFF',
+            borderColor: isDark ? cubanDark.border : '#E2E8F0',
           },
           style,
         ]}
@@ -127,34 +222,58 @@ export function DraggableSheet({
             ]}
           />
         </View>
-        {children}
+        {withFooter ? (
+          <>
+            {/* The panel hides what overflows: with a footer, the content scrolls in its own
+                region and the footer stays in view after it (Codex, tg78-driver-trip-v7). */}
+            <ScrollView testID="sheet-web-content" style={styles.webContent} keyboardShouldPersistTaps="handled">
+              {children}
+            </ScrollView>
+            <View testID="sheet-footer" style={[styles.footer, styles.webFooter, { backgroundColor: sheetColor }]}>
+              {footer}
+            </View>
+          </>
+        ) : (
+          children
+        )}
       </View>
     );
   }
 
   return (
-    <BottomSheetLib
-      ref={ref}
-      snapPoints={snapPoints}
-      index={initialIndex}
-      backgroundStyle={backgroundStyle}
-      handleIndicatorStyle={handleIndicatorStyle}
-      backdropComponent={enablePanDownToClose ? renderBackdrop : undefined}
-      enablePanDownToClose={enablePanDownToClose}
-      onChange={handleSheetChange}
-      style={style}
-      animateOnMount
-    >
-      {scrollable ? (
-        <BottomSheetScrollView
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: 24 + bottomPad }]}
-        >
-          {children}
-        </BottomSheetScrollView>
-      ) : (
-        <View style={[styles.content, { paddingBottom: bottomPad }]}>{children}</View>
-      )}
-    </BottomSheetLib>
+    <FooterContext.Provider value={footerState}>
+      <BottomSheetLib
+        ref={ref}
+        snapPoints={snapPoints}
+        index={initialIndex}
+        backgroundStyle={backgroundStyle}
+        handleIndicatorStyle={handleIndicatorStyle}
+        backdropComponent={enablePanDownToClose ? renderBackdrop : undefined}
+        footerComponent={withFooter ? SheetFooter : undefined}
+        enablePanDownToClose={enablePanDownToClose}
+        onChange={handleSheetChange}
+        style={style}
+        topInset={topInset}
+        animateOnMount
+      >
+        {scrollable ? (
+          <BottomSheetScrollView
+            ref={listRef as never}
+            // iOS only: room to scroll a field of the sheet above the keyboard.
+            automaticallyAdjustKeyboardInsets
+            // "Validar código" answers the first tap, with the keyboard open.
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[styles.scrollContent, { paddingBottom: contentBottomPad }]}
+          >
+            <View ref={contentRef}>{children}</View>
+          </BottomSheetScrollView>
+        ) : (
+          <View style={[styles.content, { paddingBottom: withFooter ? footerHeight : bottomPad }]}>
+            {children}
+          </View>
+        )}
+      </BottomSheetLib>
+    </FooterContext.Provider>
   );
 }
 
@@ -165,7 +284,13 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
-    // paddingBottom is always provided inline (24 + optional safe-area pad).
+    // paddingBottom is always provided inline: 24 + the optional safe-area pad, or
+    // the footer's height when there is one.
+  },
+  footer: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 8,
   },
   webSheet: {
     position: 'absolute' as const,
@@ -182,6 +307,13 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web'
       ? { boxShadow: '0 -4px 24px rgba(0,0,0,0.12)' }
       : {}),
+  },
+  webContent: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  webFooter: {
+    flexShrink: 0,
   },
   webHandleContainer: {
     alignItems: 'center' as const,

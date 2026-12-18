@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
 import { BottomSheet } from '@tricigo/ui/BottomSheet';
-import { triggerHaptic } from '@tricigo/utils';
+import { cancelPenaltyNotice, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import {
@@ -12,7 +12,6 @@ import {
   type CancellationReasonCode,
   PASSENGER_CANCELLATION_REASONS,
 } from '@tricigo/types';
-import { cancelPenaltyNotice } from '@/lib/cancelPenaltyNotice';
 
 interface CancelRideSheetProps {
   visible: boolean;
@@ -28,24 +27,48 @@ interface CancelRideSheetProps {
   previewLoading?: boolean;
   /** Current ride status for emotional driver context */
   rideStatus?: string | null;
+  /** The assigned driver's name, so the sheet says who is coming (TG-114). */
+  driverName?: string | null;
+  /** Opens the ride's safety options (SOS, share the trip, call the driver). */
+  onSafety?: () => void;
 }
 
-const REASON_LABELS: Record<CancellationReasonCode, string> = {
-  changed_plans: 'Cambié de planes',
-  driver_delay: 'El conductor se demora',
-  wrong_price: 'El precio no es el que esperaba',
-  safety: 'Me siento inseguro/a',
-  other: 'Otro motivo',
-  // Not offered to passengers, but typed for completeness.
-  no_show: 'No apareció',
-  passenger_gone: 'El pasajero no está',
-  breakdown: 'Avería',
-  emergency: 'Emergencia',
+// Static keys, so the TG-92 key test can check them; the default is the
+// Spanish of each key.
+const REASON_LABELS: Record<CancellationReasonCode, { labelKey: string; defaultLabel: string }> = {
+  changed_plans: { labelKey: 'ride.cancel_reason_changed_plans', defaultLabel: 'Cambié de planes' },
+  driver_delay: { labelKey: 'ride.cancel_reason_driver_delay', defaultLabel: 'El conductor se demora' },
+  wrong_price: { labelKey: 'ride.cancel_reason_wrong_price', defaultLabel: 'El precio no es el que esperaba' },
+  safety: { labelKey: 'ride.cancel_reason_safety', defaultLabel: 'Me siento inseguro/a' },
+  other: { labelKey: 'ride.cancel_reason_other', defaultLabel: 'Otra razón' },
+  // Not offered to passengers (PASSENGER_CANCELLATION_REASONS), but typed for
+  // completeness: the wording that names the reason on a canceled ride.
+  no_show: { labelKey: 'common:cancel_reason.no_show', defaultLabel: 'El pasajero no apareció' },
+  passenger_gone: { labelKey: 'common:cancel_reason.passenger_gone', defaultLabel: 'El pasajero ya no estaba' },
+  breakdown: { labelKey: 'common:cancel_reason.breakdown', defaultLabel: 'Avería del vehículo' },
+  emergency: { labelKey: 'common:cancel_reason.emergency', defaultLabel: 'Emergencia' },
+  too_far: { labelKey: 'common:cancel_reason.too_far', defaultLabel: 'La recogida estaba muy lejos' },
+  accepted_by_mistake: { labelKey: 'common:cancel_reason.accepted_by_mistake', defaultLabel: 'El conductor aceptó por error' },
+  rider_asked: { labelKey: 'common:cancel_reason.rider_asked', defaultLabel: 'El pasajero pidió cancelar' },
+  cant_find_rider: {
+    labelKey: 'common:cancel_reason.cant_find_rider',
+    defaultLabel: 'El conductor no encontró al pasajero o la dirección',
+  },
 };
 
 function formatStars(value: number | null | undefined): string {
   return typeof value === 'number' ? value.toFixed(1) : '—';
 }
+
+/** Statuses in which a driver has taken the ride and is coming or waiting. */
+const DRIVER_COMING_STATUSES = ['accepted', 'driver_en_route'];
+
+/**
+ * The reasons in the list. Feeling unsafe is not one of them: it has its own
+ * block, with the safety options and its own way to cancel (TG-114). It is
+ * still sent as the `safety` code, which is never penalized (00486).
+ */
+const LISTED_REASONS = PASSENGER_CANCELLATION_REASONS.filter((code) => code !== 'safety');
 
 function CancelRideSheetInner({
   visible,
@@ -55,6 +78,8 @@ function CancelRideSheetInner({
   ratingImpact,
   previewLoading,
   rideStatus,
+  driverName,
+  onSafety,
 }: CancelRideSheetProps) {
   const { t } = useTranslation('rider');
   const [reason, setReason] = useState<CancellationReasonCode | null>(null);
@@ -80,8 +105,22 @@ function CancelRideSheetInner({
     onConfirm(reason);
   };
 
+  const name = driverName?.trim() || null;
+  const driverContext = DRIVER_COMING_STATUSES.includes(rideStatus ?? '')
+    ? name
+      ? t('ride.cancel_driver_coming_named', { name, defaultValue: '{{name}} viene en camino' })
+      : t('ride.cancel_driver_coming', { defaultValue: 'Tu conductor viene en camino' })
+    : rideStatus === 'arrived_at_pickup'
+      ? name
+        ? t('ride.cancel_driver_waiting_named', { name, defaultValue: '{{name}} te está esperando' })
+        : t('ride.cancel_driver_waiting', { defaultValue: 'Tu conductor te está esperando' })
+      : null;
+  const safetySelected = reason === 'safety';
+
   return (
     <BottomSheet visible={visible} onClose={onClose}>
+      {/* The content scrolls on a short phone; the two actions below it stay in view. */}
+      <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} bounces={false} showsVerticalScrollIndicator={false}>
       {/* Header */}
       <View className="flex-row items-center mb-4">
         <Ionicons name="warning" size={24} color={colors.warning.DEFAULT} />
@@ -90,61 +129,25 @@ function CancelRideSheetInner({
         </Text>
       </View>
 
-      {/* Emotional driver context */}
-      {rideStatus === 'driver_en_route' && (
+      {/* Who is coming: the driver by name (TG-114) */}
+      {driverContext && (
         <View className="rounded-xl px-4 py-3 mb-3 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700">
           <View className="flex-row items-center">
-            <Ionicons name="car" size={18} color={colors.warning.DEFAULT} />
-            <Text variant="body" className="ml-2 text-amber-800 dark:text-amber-200 font-medium">
-              {t('ride.cancel_driver_coming', { defaultValue: 'Tu conductor viene en camino' })}
-            </Text>
-          </View>
-        </View>
-      )}
-      {rideStatus === 'arrived_at_pickup' && (
-        <View className="rounded-xl px-4 py-3 mb-3 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700">
-          <View className="flex-row items-center">
-            <Ionicons name="location" size={18} color={colors.warning.DEFAULT} />
-            <Text variant="body" className="ml-2 text-amber-800 dark:text-amber-200 font-medium">
-              {t('ride.cancel_driver_waiting', { defaultValue: 'Tu conductor te está esperando' })}
+            <Ionicons
+              name={rideStatus === 'arrived_at_pickup' ? 'location' : 'car'}
+              size={18}
+              color={colors.warning.DEFAULT}
+            />
+            <Text variant="body" className="ml-2 flex-1 text-amber-800 dark:text-amber-200 font-medium">
+              {driverContext}
             </Text>
           </View>
         </View>
       )}
 
-      {/* Reason picker (structured — migration 00486) */}
-      <Text variant="caption" color="secondary" className="mb-2">
-        {t('ride.cancel_reason_label', { defaultValue: '¿Por qué cancelas?' })}
-      </Text>
-      <View className="mb-4">
-        {PASSENGER_CANCELLATION_REASONS.map((code) => {
-          const selected = reason === code;
-          return (
-            <Pressable
-              key={code}
-              onPress={() => { triggerHaptic('light'); setReason(code); }}
-              disabled={isLoading}
-              className={`flex-row items-center rounded-xl px-4 py-3 mb-2 border ${
-                selected
-                  ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
-                  : 'border-neutral-200 dark:border-neutral-700'
-              }`}
-            >
-              <Ionicons
-                name={selected ? 'radio-button-on' : 'radio-button-off'}
-                size={18}
-                color={selected ? colors.primary[500] : colors.neutral[400]}
-              />
-              <Text variant="body" className="ml-2">
-                {t(`ride.cancel_reason_${code}`, { defaultValue: REASON_LABELS[code] })}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {/* Rating impact (replaces the old money fee block). Only meaningful once
-          a reason is chosen; an exempt reason flips it to "no penalty". */}
+      {/* Rating impact (replaces the old money fee block). Shown before the
+          reasons, so the rider knows it before choosing one (TG-114); an
+          exempt reason flips it to "no penalty". */}
       {notice === 'penalized' ? (
         <View className="rounded-xl px-4 py-3 mb-4 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700">
           <View className="flex-row items-center">
@@ -201,24 +204,96 @@ function CancelRideSheetInner({
         </View>
       ) : null}
 
-      {/* Action buttons */}
+      {/* Reason picker (structured — migration 00486) */}
+      <Text variant="caption" color="secondary" className="mb-2">
+        {t('ride.cancel_reason_label', { defaultValue: '¿Por qué cancelas?' })}
+      </Text>
+      <View className="mb-2">
+        {LISTED_REASONS.map((code) => {
+          const selected = reason === code;
+          return (
+            <Pressable
+              key={code}
+              onPress={() => { triggerHaptic('light'); setReason(code); }}
+              disabled={isLoading}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
+              className={`flex-row items-center rounded-xl px-4 py-3 mb-2 border ${
+                selected
+                  ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+                  : 'border-neutral-200 dark:border-neutral-700'
+              }`}
+            >
+              <Ionicons
+                name={selected ? 'radio-button-on' : 'radio-button-off'}
+                size={18}
+                color={selected ? colors.primary[500] : colors.neutral[400]}
+              />
+              <Text variant="body" className="ml-2">
+                {t(REASON_LABELS[code].labelKey, { defaultValue: REASON_LABELS[code].defaultLabel })}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Feeling unsafe: its own block, with the safety options first and
+          cancelling for safety (the same `safety` code) second (TG-114). */}
+      <View className="rounded-xl px-4 py-3 mb-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+        <View className="flex-row items-center mb-2">
+          <Ionicons name="shield-checkmark" size={18} color={colors.error.DEFAULT} />
+          <Text variant="body" className="ml-2 flex-1 font-semibold text-red-800 dark:text-red-200">
+            {t('ride.cancel_safety_title', { defaultValue: '¿Te sientes inseguro/a?' })}
+          </Text>
+        </View>
+        {onSafety && (
+          <Button
+            title={t('ride.cancel_safety_options', { defaultValue: 'Ver opciones de seguridad' })}
+            variant="outline"
+            size="sm"
+            fullWidth
+            onPress={onSafety}
+            disabled={isLoading}
+            className="mb-2"
+          />
+        )}
+        <Pressable
+          onPress={() => { triggerHaptic('light'); setReason('safety'); }}
+          disabled={isLoading}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: safetySelected }}
+          className="flex-row items-center py-2"
+        >
+          <Ionicons
+            name={safetySelected ? 'radio-button-on' : 'radio-button-off'}
+            size={18}
+            color={safetySelected ? colors.primary[500] : colors.neutral[400]}
+          />
+          <Text variant="body" className="ml-2 flex-1">
+            {t('ride.cancel_safety_reason', { defaultValue: 'Cancelar por seguridad' })}
+          </Text>
+        </Pressable>
+      </View>
+      </ScrollView>
+
+      {/* Actions: keeping the ride is the main one (TG-114). */}
+      <Button
+        title={t('ride.cancel_go_back', { defaultValue: 'Volver' })}
+        variant="primary"
+        size="lg"
+        fullWidth
+        onPress={onClose}
+        disabled={isLoading}
+        className="mb-2"
+      />
       <Button
         title={t('ride.cancel_confirm', { defaultValue: 'Sí, cancelar' })}
-        variant="danger"
+        variant="ghost"
         size="lg"
         fullWidth
         onPress={handleConfirm}
         loading={isLoading}
         disabled={isLoading || !reason}
-        className="mb-2"
-      />
-      <Button
-        title={t('ride.cancel_go_back', { defaultValue: 'Mantener viaje' })}
-        variant="outline"
-        size="lg"
-        fullWidth
-        onPress={onClose}
-        disabled={isLoading}
       />
     </BottomSheet>
   );

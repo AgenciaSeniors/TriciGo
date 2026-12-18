@@ -3,15 +3,18 @@
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
+import { AppError } from '@tricigo/api';
 import { formatCUP, getErrorMessage } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import type { PricingRule, Zone, ServiceTypeSlug } from '@tricigo/types';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminErrorBanner } from '@/components/ui/AdminErrorBanner';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
+import { STICKY_ACTION_CELL } from '@/components/data/DataTable';
+import { DataTablePagination } from '@/components/data/DataTablePagination';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
-
-const PAGE_SIZE = 20;
+import { SERVICE_TYPE_LABEL, labelFor } from '@/lib/labels';
+import { PANEL_PAGE_SIZES, usePanelList, usePanelMetadata } from '@/hooks/usePanelList';
 
 // 'mensajeria' is deliberately absent from both lists. A delivery is priced as
 // the vehicle the rider picks (#419): the ride is created with that vehicle's
@@ -24,8 +27,10 @@ const SERVICE_TAB_KEYS = [
   { labelKey: 'pricing.filter_moto', value: 'moto_standard' },
   { labelKey: 'pricing.filter_auto', value: 'auto_standard' },
   { labelKey: 'pricing.filter_confort', value: 'auto_confort' },
+  { labelKey: 'drivers.type_bicicleta', value: 'bicicleta_envio' },
 ] as const;
 
+// Without bicicleta_envio: its rules are written by the server from the moto's (00780).
 const SERVICE_OPTIONS = [
   'triciclo_basico',
   'moto_standard',
@@ -132,19 +137,18 @@ export default function PricingPage() {
   // RLS in the UI: without this, a regular admin's UPDATE/DELETE filters
   // to 0 rows without error and the edit silently reverts.
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
-  const [rules, setRules] = useState<PricingRule[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const { rows: rules, error, loading, filters, filter: changeFilter, pagination, paginate, refresh, dismissError, revision } =
+    usePanelList({ serviceType: '' }, adminService.getPricingRulesPage, adminService.getPricingRulesTotal,
+      { initialSort: { columnId: 'service_type', direction: 'asc' } });
+  const filter = filters.serviceType || 'all';
   const [zones, setZones] = useState<ZoneRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(0);
-  const [filter, setFilter] = useState('all');
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<Partial<PricingRule>>({});
   const [saving, setSaving] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState({
     service_type: 'triciclo_basico',
-    zone_id: '' as string,
     base_fare_cup: 0,
     per_km_rate_cup: 0,
     per_minute_rate_cup: 0,
@@ -173,25 +177,13 @@ export default function PricingPage() {
     adminService.getZones().then(setZones).catch(() => {});
   }, []);
 
-  const fetchRules = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await adminService.getPricingRules(page, PAGE_SIZE);
-      setRules(data);
-    } catch (err) {
-      // Error handled by UI
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [page]);
-
-  useEffect(() => {
-    fetchRules();
-  }, [fetchRules]);
+  // The matrix keeps its unfiltered page independently of the service tab.
+  const { page, pageSize } = pagination;
+  const unfiltered = usePanelMetadata(useCallback(() =>
+    adminService.getPricingRules(page, pageSize), [page, pageSize]), revision, filter !== 'all');
+  const matrixRules = filter === 'all' ? rules : unfiltered ?? [];
 
   const zoneMap = new Map(zones.map((z) => [z.id, z.name]));
-  const filtered = filter === 'all' ? rules : rules.filter((r) => r.service_type === filter);
 
   function startEdit(rule: PricingRule) {
     setEditingId(rule.id);
@@ -221,12 +213,17 @@ export default function PricingPage() {
     }
     setSaving(true);
     try {
-      await adminService.updatePricingRule(editingId, editForm);
-      await fetchRules();
+      const updates = { ...editForm };
+      const original = rules.find((row) => row.id === editingId);
+      for (const field of fareFields) {
+        if (original && updates[field] === original[field]) delete updates[field];
+      }
+      await adminService.updatePricingRule(editingId, updates);
+      refresh();
       setEditingId(null);
     } catch (err) {
-      // Error handled by UI
-      showToast('error', 'Error al guardar');
+      showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
+        ? t('pricing.rate_unavailable') : getErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -235,7 +232,7 @@ export default function PricingPage() {
   async function toggleActive(rule: PricingRule) {
     try {
       await adminService.updatePricingRule(rule.id, { is_active: !rule.is_active });
-      setRules((prev) => prev.map((r) => r.id === rule.id ? { ...r, is_active: !r.is_active } : r));
+      refresh();
     } catch (err) {
       // The comment here used to read "Error handled by UI" — no UI handled it.
       // Every other handler on this screen toasts; only this one stayed quiet,
@@ -249,7 +246,7 @@ export default function PricingPage() {
       setConfirmModal(prev => ({...prev, open: false}));
       try {
         await adminService.deletePricingRule(rule.id);
-        await fetchRules();
+        refresh();
       } catch (err) {
         showToast('error', t('pricing.error_deleting'));
       }
@@ -262,7 +259,9 @@ export default function PricingPage() {
     try {
       await adminService.createPricingRule({
         service_type: createForm.service_type as ServiceTypeSlug,
-        zone_id: createForm.zone_id || null,
+        // 00725: a pricing rule never carries a zone (pricing_rules_zone_id_unused):
+        // the apps would apply it citywide. Zone minimums live in zone_fare_minimums.
+        zone_id: null,
         base_fare_cup: createForm.base_fare_cup,
         per_km_rate_cup: createForm.per_km_rate_cup,
         per_minute_rate_cup: createForm.per_minute_rate_cup,
@@ -272,12 +271,11 @@ export default function PricingPage() {
         day_of_week: createForm.day_of_week.length > 0 ? createForm.day_of_week : null,
         is_active: true,
       });
-      await fetchRules();
+      refresh();
       setShowCreate(false);
       setFormErrors({});
       setCreateForm({
         service_type: 'triciclo_basico',
-        zone_id: '',
         base_fare_cup: 0,
         per_km_rate_cup: 0,
         per_minute_rate_cup: 0,
@@ -287,8 +285,8 @@ export default function PricingPage() {
         day_of_week: [],
       });
     } catch (err) {
-      // Error handled by UI
-      showToast('error', t('pricing.error_creating'));
+      showToast('error', err instanceof AppError && err.code === 'FX_UNAVAILABLE'
+        ? t('pricing.rate_unavailable') : t('pricing.error_creating'));
     } finally {
       setCreating(false);
     }
@@ -313,9 +311,6 @@ export default function PricingPage() {
     );
   }
 
-  const canGoPrev = page > 0;
-  const canGoNext = rules.length === PAGE_SIZE;
-
   return (
     <div>
       <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
@@ -324,8 +319,8 @@ export default function PricingPage() {
       {error && (
         <AdminErrorBanner
           message={error}
-          onRetry={() => { setError(null); fetchRules(); }}
-          onDismiss={() => setError(null)}
+          onRetry={refresh}
+          onDismiss={dismissError}
         />
       )}
       <div className="flex items-center justify-between mb-6">
@@ -358,7 +353,7 @@ export default function PricingPage() {
       </div>
 
       {/* Pricing Matrix */}
-      <PricingMatrix rules={rules} t={t} />
+      <PricingMatrix rules={matrixRules} t={t} />
 
       {/* Create form */}
       {showCreate && (
@@ -374,19 +369,6 @@ export default function PricingPage() {
               >
                 {SERVICE_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>{opt}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-ink-muted mb-1">{t('pricing.label_zone')}</label>
-              <select
-                className="w-full px-3 py-2 border border-line bg-surface text-ink rounded-lg text-sm"
-                value={createForm.zone_id}
-                onChange={(e) => setCreateForm((f) => ({ ...f, zone_id: e.target.value }))}
-              >
-                <option value="">Global</option>
-                {zones.map((z) => (
-                  <option key={z.id} value={z.id}>{z.name}</option>
                 ))}
               </select>
             </div>
@@ -503,7 +485,7 @@ export default function PricingPage() {
         {SERVICE_TAB_KEYS.map((tab) => (
           <button
             key={tab.value}
-            onClick={() => { setFilter(tab.value); setPage(0); }}
+            onClick={() => { changeFilter({ serviceType: tab.value === 'all' ? '' : tab.value }); }}
             aria-pressed={filter === tab.value}
             aria-label={t(tab.labelKey)}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -518,7 +500,7 @@ export default function PricingPage() {
       </div>
 
       <div className="bg-surface-elevated rounded-xl shadow-sm border border-line overflow-x-auto">
-        <table className="w-full text-sm min-w-[900px]">
+        <table className="w-full min-w-[900px] text-sm">
           <thead className="bg-surface-sunken border-b border-line">
             <tr>
               <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('pricing.col_zone')}</th>
@@ -529,23 +511,25 @@ export default function PricingPage() {
               <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('pricing.col_min')}</th>
               <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('pricing.col_time_window')}</th>
               <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('pricing.col_active')}</th>
-              <th className="text-left px-4 py-3 font-medium text-ink-muted">{t('common.actions')}</th>
+              <th className={`${STICKY_ACTION_CELL} px-4 py-3 text-left font-medium text-ink-muted`}>{t('common.actions')}</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {loading || rules.length === 0 ? (
               <tr>
                 <td colSpan={9} className="text-center py-12 text-ink-subtle">
                   {loading ? t('common.loading') : t('pricing.no_rules')}
                 </td>
               </tr>
             ) : (
-              filtered.map((r) => (
+              rules.map((r) => (
                 <tr key={r.id} className="border-b border-line hover:bg-surface-sunken">
-                  <td className="px-4 py-3 text-ink-muted">
-                    {r.zone_id ? (zoneMap.get(r.zone_id) ?? t('pricing.zone_label')) : t('pricing.global_zone')}
+                  <td className="px-4 py-3 text-ink-muted" title={r.zone_id ? zoneMap.get(r.zone_id) : undefined}>
+                    <span className="block max-w-48 truncate">
+                      {r.zone_id ? (zoneMap.get(r.zone_id) ?? t('pricing.zone_label')) : t('pricing.global_zone')}
+                    </span>
                   </td>
-                  <td className="px-4 py-3 font-mono text-xs">{r.service_type}</td>
+                  <td className="px-4 py-3">{labelFor(t, SERVICE_TYPE_LABEL, r.service_type)}</td>
                   <td className="px-4 py-3">
                     {editingId === r.id ? cupInput('base_fare_cup') : formatCUP(r.base_fare_cup)}
                   </td>
@@ -616,7 +600,7 @@ export default function PricingPage() {
                   <td className="px-4 py-3">
                     <button
                       onClick={() => toggleActive(r)}
-                      disabled={!isSuperAdmin}
+                      disabled={!isSuperAdmin || !!r.derived_from}
                       aria-label={r.is_active ? t('pricing.deactivate_rule', { defaultValue: 'Deactivate rule' }) : t('pricing.activate_rule', { defaultValue: 'Activate rule' })}
                       className={`px-2 py-0.5 rounded-full text-xs font-medium disabled:cursor-not-allowed ${
                         r.is_active ? 'bg-green-100 text-green-700' : 'bg-neutral-100 text-neutral-500'
@@ -625,8 +609,10 @@ export default function PricingPage() {
                       {r.is_active ? t('common.active') : t('common.inactive')}
                     </button>
                   </td>
-                  <td className="px-4 py-3">
-                    {editingId === r.id ? (
+                  <td className={`${STICKY_ACTION_CELL} px-4 py-3`}>
+                    {r.derived_from ? (
+                      <span className="text-xs text-ink-muted">{t('pricing.follows_moto')}</span>
+                    ) : editingId === r.id ? (
                       <div className="flex gap-2">
                         <button
                           onClick={handleSave}
@@ -670,28 +656,12 @@ export default function PricingPage() {
         </table>
       </div>
 
-      {/* Pagination */}
-      <div className="flex items-center justify-between mt-4">
-        <button
-          onClick={() => setPage((p) => p - 1)}
-          disabled={!canGoPrev}
-          aria-label={t('common.previous', { defaultValue: 'Anterior' })}
-          className="px-4 py-2 rounded-lg text-sm border border-line text-ink disabled:opacity-30"
-        >
-          {t('common.previous', { defaultValue: 'Anterior' })}
-        </button>
-        <span className="text-sm text-ink-muted" aria-live="polite">
-          {t('common.page', { defaultValue: 'Página' })} <strong>{page + 1}</strong>
-        </span>
-        <button
-          onClick={() => setPage((p) => p + 1)}
-          disabled={!canGoNext}
-          aria-label={t('common.next')}
-          className="px-4 py-2 rounded-lg text-sm border border-line text-ink disabled:opacity-30"
-        >
-          {t('common.next')}
-        </button>
-      </div>
+      <DataTablePagination
+        state={pagination}
+        pageSizes={PANEL_PAGE_SIZES}
+        onChange={paginate}
+        loading={loading}
+      />
 
       <AdminConfirmModal
         open={confirmModal.open}
