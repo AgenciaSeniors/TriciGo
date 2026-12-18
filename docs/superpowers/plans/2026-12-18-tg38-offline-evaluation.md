@@ -18,3 +18,11 @@ app changes, model selection or production writes.
 4. Run positive and negative fixtures through the CLI, run the repository review area check
    and document the manual steps before a real comparison. Leave voice and model choice,
    approved source material, actual runs and launch review with the team.
+
+## Comparing completed worksheets
+
+Extend the same CLI and PR. Require a declared roster, common FAQ and build labels, the
+current suite and a complete worksheet for every model and voice pair. Test duplicates,
+missing evidence even on failed rows, skew between snapshots and redaction. Preserve
+failures in the summary without deciding which model to use. Fix the same 10 routine
+and 10 serious case IDs for every voice so reviewers can compare like for like.
