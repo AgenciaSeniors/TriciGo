@@ -200,6 +200,19 @@ describe.each<Kind>(['single', 'guest'])('driver detail recovery, %s watcher (TG
     expect(useRideStore.getState().rideWithDriver).toBeNull();
   });
 
+  it('a late result after the session is gone is discarded, even before the store is reset', async () => {
+    let release!: (v: unknown) => void;
+    getRideWithDriver.mockImplementation(() => new Promise((r) => { release = r; }));
+    start(kind);
+    await settle();
+    // The session ends while the read is in flight; the ride is still held until teardown.
+    useAuthStore.setState({ user: null });
+    expect(useRideStore.getState().activeRide?.id).toBe('ride-1');
+    release(full(serverRide));
+    await settle();
+    expect(useRideStore.getState().rideWithDriver).toBeNull();
+  });
+
   it('a late result about the old vehicle never shows after a vehicle change', async () => {
     let release!: (v: unknown) => void;
     getRideWithDriver.mockImplementation(() => new Promise((r) => { release = r; }));

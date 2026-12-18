@@ -104,7 +104,7 @@ export function createDriverDetailRetry(userId: string, isStopped: () => boolean
   function stillCurrent(ride: Ride): boolean {
     if (isStopped()) return false;
     const user = useAuthStore.getState().user;
-    if (user && user.id !== userId) return false;
+    if (!user || user.id !== userId) return false;
     const held = useRideStore.getState().activeRide;
     return !!held && held.id === ride.id && held.driver_id === ride.driver_id
       && (!DETAIL_TERMINAL.has(held.status) || DETAIL_TERMINAL.has(ride.status))
