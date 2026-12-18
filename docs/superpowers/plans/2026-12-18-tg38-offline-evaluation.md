@@ -26,3 +26,19 @@ current suite and a complete worksheet for every model and voice pair. Test dupl
 missing evidence even on failed rows, skew between snapshots and redaction. Preserve
 failures in the summary without deciding which model to use. Fix the same 10 routine
 and 10 serious case IDs for every voice so reviewers can compare like for like.
+
+## Comparing costs and locating repeated failures
+
+The existing comparison counts failures per model and voice. It drops case IDs
+and does not add up the cost of evaluating a model across voices.
+
+1. Test a candidate with two voices failing the same case and a different
+   candidate with the same total failures on different cases. Permute rows and
+   worksheets. Preserve case IDs in canonical suite order and never copy raw
+   responses, actions, tool arguments or reviewer notes to the report.
+2. Report total cost and counts per model in roster order. Count each graded
+   turn once. Reject any sum that exceeds the exact integer range, even when
+   all individual worksheets are valid. Keep the one-dollar target per run.
+3. Exercise the comparison with synthetic inputs for three models. Verify
+   reproducible output, strict exit codes, and that no external calls are made.
+   Keep the selection of the model and voices with the product owner.
