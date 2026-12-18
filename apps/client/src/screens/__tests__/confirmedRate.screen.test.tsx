@@ -86,12 +86,30 @@ describe('TG-167 rider wallet optional conversions', () => {
     expect(screenText()).not.toContain('$4.11');
   });
 
-  it('values USD cents in CUP at today\'s rate, not the migration rate', async () => {
+  // TG-102 R1-01: the CUP balance is the source of truth. balance_usd_cents is computed by the
+  // 00285 trigger at the wallet's migration_rate (1,800 / 600 = $3.00); converting it back at
+  // today's rate showed 2,910 CUP for a 1,800 CUP balance.
+  const migrated = { ...account, balance: 1800, held_balance: 600, migration_rate: 600,
+    balance_usd_cents: 300, held_balance_usd_cents: 100, unbacked_cup: 1800 };
+  it('shows the CUP balance and values it and the held part at today\'s rate', async () => {
     backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
-    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, balance_usd_cents: 300, migration_rate: 600 }]));
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [migrated]));
     await renderScreen(WalletScreen);
-    await waitFor(() => expect(screenText()).toContain('2,910'));
-    expect(screenText()).not.toContain('1,800');
+    await waitFor(() => expect(screenText()).toContain('≈ $1.86'));
+    expect(screenText()).toContain('1,800 TriciCoin');
+    expect(screenText()).toContain('600 TriciCoin');
+    expect(screenText()).toContain('≈ $0.62');
+    expect(screenText()).not.toContain('2,910');
+    expect(screenText()).not.toContain('$3.00');
+    expect(screenText()).not.toContain('$1.00');
+  });
+
+  it('keeps the CUP balance and the held part visible with no rate', async () => {
+    backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [migrated]));
+    await renderScreen(WalletScreen);
+    await waitFor(() => expect(screenText()).toContain('1,800 TriciCoin'));
+    expect(screenText()).toContain('600 TriciCoin');
+    expect(screenText()).not.toContain('$');
   });
 
   it('loads CUP while FX is pending, then recovers on refresh and keeps the last confirmed display', async () => {
@@ -126,11 +144,11 @@ describe('TG-167 rider wallet optional conversions', () => {
     expect(screenText()).not.toContain('$4.74');
   });
 
-  it('preserves stored USD cents but omits the CUP subtitle and recharge credit while FX is unknown', async () => {
+  it('keeps the CUP balance and omits the dollars and recharge credit while FX is unknown', async () => {
     backend.onPath('/rest/v1/wallet_accounts', (req) => restRowsResponse(req, [{ ...account, balance_usd_cents: 300 }]));
     await renderScreen(WalletScreen);
-    await waitFor(() => expect(screenText()).toContain('3.00'));
-    expect(screenText()).not.toContain('1,560');
+    await waitFor(() => expect(screenText()).toContain('2,251 TriciCoin'));
+    expect(screenText()).not.toContain('3.00');
     await press(getButton('Recargar'));
     await waitFor(() => expect(screenText()).toContain('Pagas $'));
     expect(screenText()).not.toContain('Acreditas');

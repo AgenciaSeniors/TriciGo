@@ -17,8 +17,6 @@ import {
   appendNewById,
   formatTriciCoin,
   formatTriciCoinNumber,
-  formatTriciCoinUsd,
-  formatCupApprox,
   formatCUP,
   formatUSD,
   TRICICOIN_NAME,
@@ -1456,16 +1454,11 @@ function NativeWalletScreen() {
     );
   }
 
-  // Hero balance display — replicate BalanceBadge's USD/legacy logic so the
-  // hand-rolled premium hero shows the same figures (no display regression).
-  // TG-102: the CUP value of USD cents uses today's rate too, never the migration rate.
-  const heroRate = exchangeRate;
-  const heroUsdMode = balance.availableUsdCents != null && balance.availableUsdCents > 0;
-  const heroPrimary = balanceKind === 'unknown'
-    ? '—'
-    : heroUsdMode
-      ? formatTriciCoinUsd(balance.availableUsdCents ?? 0)
-      : formatTriciCoin(displayBalance);
+  // Hero balance display. TG-102 R1-01: the CUP balance is the source of truth, for the available
+  // and the held part. balance_usd_cents is computed by the 00285 trigger at the wallet's
+  // migration_rate, so it is never shown nor converted back: the dollars are the CUP amounts at
+  // today's confirmed rate, the same read the movements use. With no rate, only CUP shows.
+  const heroPrimary = balanceKind === 'unknown' ? '—' : formatTriciCoin(displayBalance);
   const heroNotice = balanceKind === 'cached'
     ? t('home.balance_last_known', { ns: 'rider', defaultValue: 'Último saldo conocido. No pudimos actualizarlo.' })
     : balanceKind === 'unknown'
@@ -1473,24 +1466,23 @@ function NativeWalletScreen() {
       : null;
   // TG-111: value the whole CUP balance at today's rate and label its protected part separately.
   // With no rate read the line is left out rather than priced at the constant.
-  const usd = isUsableUsdCupRate(exchangeRate)
+  const rateKnown = isUsableUsdCupRate(exchangeRate);
+  const usd = rateKnown
     ? walletUsdBreakdown({
       balanceCup: displayBalance, usdCupRate: exchangeRate,
       anchorUsdCents: balance.anchorUsdCents, unbackedCup: balance.unbackedCup,
     })
     : null;
-  const heroSubtitle = heroUsdMode
-    ? (isUsableUsdCupRate(heroRate) ? formatCupApprox(balance.availableUsdCents ?? 0, heroRate) : null)
-    : usd && `≈ ${formatUSD(usd.equivalentUsd)}${
-      usd.allProtected
-        ? ` · ${t('wallet.usd_protected_all', { ns: 'rider', defaultValue: 'con valor protegido' })}`
-        : usd.protectedUsd != null
-          ? ` · ${t('wallet.usd_protected_part', { ns: 'rider', amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
-          : ''
-    }`;
-  const heroHasHeld = heroUsdMode ? (balance.heldUsdCents ?? 0) > 0 : balance.held > 0;
-  const heroHeldText = heroUsdMode
-    ? formatTriciCoinUsd(balance.heldUsdCents ?? 0)
+  const heroSubtitle = usd && `≈ ${formatUSD(usd.equivalentUsd)}${
+    usd.allProtected
+      ? ` · ${t('wallet.usd_protected_all', { ns: 'rider', defaultValue: 'con valor protegido' })}`
+      : usd.protectedUsd != null
+        ? ` · ${t('wallet.usd_protected_part', { ns: 'rider', amount: formatUSD(usd.protectedUsd), defaultValue: '{{amount}} con valor protegido' })}`
+        : ''
+  }`;
+  const heroHasHeld = balance.held > 0;
+  const heroHeldText = rateKnown
+    ? `${formatTriciCoin(balance.held)} ≈ ${formatUSD(trcToUsd(balance.held, exchangeRate))}`
     : formatTriciCoin(balance.held);
 
   return (
@@ -1534,7 +1526,7 @@ function NativeWalletScreen() {
                 <WalletMigrationBanner
                   balanceUsdCents={balance.availableUsdCents}
                   bonusPct={balance.migrationBonusPct ?? 0}
-                  card={heroUsdMode ? 'usd' : 'tricicoin'}
+                  card="tricicoin"
                   onDismiss={dismissMigrationBanner}
                 />
               )}
