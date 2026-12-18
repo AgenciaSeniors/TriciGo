@@ -304,4 +304,25 @@ describe('/book map confirm (TG-126 F25)', { timeout: 30_000 }, () => {
     await press(confirm());
     await waitFor(() => expect(queryAllButtons(bookText('confirm_dropoff'))).toHaveLength(1), 8000);
   });
+
+  // Review round 1 (B06): a camera that starts moving before the map loads.
+  it('a camera moving since before load cannot confirm until it stops and its point is described', async () => {
+    backend.onPath('/rest/v1/rpc/get_nearest_cross_streets', () => json([]));
+    await renderScreen(BookRoute);
+    gl.moving = true;
+    await fire('movestart');
+    await fire('load');
+    await new Promise((r) => setTimeout(r, 900));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(isDisabled(confirm())).toBe(true);
+    await press(confirm());
+    expect(queryAllButtons(bookText('confirm_dropoff'))).toHaveLength(0);
+
+    gl.center = { lng: -82.3816, lat: 23.1437 };
+    gl.moving = false;
+    await fire('moveend');
+    await waitFor(() => expect(isDisabled(confirm())).toBe(false), 8000);
+    await press(confirm());
+    await waitFor(() => expect(queryAllButtons(bookText('confirm_dropoff'))).toHaveLength(1), 8000);
+  });
 });

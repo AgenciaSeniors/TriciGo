@@ -46,6 +46,8 @@ export interface BookingMapProps {
    *  when the lookup failed). Confirming waits until it is the settled center. */
   centerAddressPoint?: { latitude: number; longitude: number } | null;
   onMapCenterChange?: (center: { latitude: number; longitude: number }) => void;
+  /** The rider moved the map by hand (a gesture, not a fly): pending GPS fills stop (review round 1, B07). */
+  onUserMove?: () => void;
 }
 
 /** The vehicle images of the map. A new style starts without them. */
@@ -270,6 +272,7 @@ export default function BookingMap({
   selectedServiceType,
   initialCenter,
   onMapCenterChange,
+  onUserMove,
   centerAddressPoint = null,
 }: BookingMapProps) {
   const { t } = useTranslation('web');
@@ -295,6 +298,8 @@ export default function BookingMap({
   const [settledCenter, setSettledCenter] = useState<{ latitude: number; longitude: number } | null>(null);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
   onMapCenterChangeRef.current = onMapCenterChange;
+  const onUserMoveRef = useRef(onUserMove);
+  onUserMoveRef.current = onUserMove;
 
   /* ── Initialize map ── */
   useEffect(() => {
@@ -333,7 +338,23 @@ export default function BookingMap({
 
     // TG-126 (F25): report the center the camera actually settled on, at load
     // too (maxBounds may have clamped the initial camera), not only after a move.
+    // Review round 1 (B06): the camera is followed from the start, not from load,
+    // and a center is published only once the camera is still.
+    const cameraMoving = () => typeof map.isMoving === 'function' && map.isMoving();
+    const onMoveStartTracking = (e?: { originalEvent?: unknown }) => {
+      setIsMapMoving(true);
+      if (e?.originalEvent) onUserMoveRef.current?.();
+    };
+    const onMoveEndTracking = () => {
+      if (cameraMoving()) return;
+      setIsMapMoving(false);
+      setBounceKey((k) => k + 1);
+    };
+    map.on('movestart', onMoveStartTracking);
+    map.on('moveend', onMoveEndTracking);
+
     const publishCenter = () => {
+      if (cameraMoving()) return;
       const c = map.getCenter();
       const point = { latitude: c.lat, longitude: c.lng };
       setSettledCenter(point);
@@ -425,25 +446,6 @@ export default function BookingMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapUnavailable, onMapUnavailable]);
 
-  /* ── Map move tracking for pin bounce ── */
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
-    const onMoveStart = () => setIsMapMoving(true);
-    const onMoveEndBounce = () => {
-      setIsMapMoving(false);
-      setBounceKey(k => k + 1);
-    };
-
-    map.on('movestart', onMoveStart);
-    map.on('moveend', onMoveEndBounce);
-    return () => {
-      map.off('movestart', onMoveStart);
-      map.off('moveend', onMoveEndBounce);
-    };
-  }, [mapReady]);
-
   /* ── Fly to target (for "Use my location" button) ── */
   useEffect(() => {
     const map = mapRef.current;
@@ -458,7 +460,7 @@ export default function BookingMap({
     && !!settledCenter && !!centerAddressPoint && samePoint(settledCenter, centerAddressPoint);
   const handleConfirmCenter = useCallback(() => {
     const map = mapRef.current;
-    if (!map || selectionStep === 'done' || !confirmReady) return;
+    if (!map || selectionStep === 'done' || !confirmReady || (typeof map.isMoving === 'function' && map.isMoving())) return;
     const c = map.getCenter();
     const center = { lat: c.lat, lng: c.lng };
     // The camera may have moved since the address was looked up: describe the
