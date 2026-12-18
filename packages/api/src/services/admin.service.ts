@@ -77,6 +77,8 @@ import type { DriverStatus } from '@tricigo/types';
 import type { UserLevel } from '@tricigo/types';
 import { havanaDayRangeUtc, logger } from '@tricigo/utils';
 import { getSupabaseClient } from '../client';
+import { optionalRead } from './_optional-read';
+import { parsePostgisPoint } from './_postgis-point';
 import type { DeliveryDetails } from './delivery.service';
 
 /** One line of a ride's chat as the admin panel needs it: the text, when it was
@@ -387,6 +389,16 @@ function rechargeRow(row: Record<string, unknown>) {
   };
 }
 
+export interface RecordWalletEntry {
+  id: string;
+  account_id: string;
+  transaction_id: string;
+  amount: number;
+  balance_after: number;
+  created_at: string;
+  transaction: { id: string; type: string; status: string; reference_type: string | null; reference_id: string | null; description: string | null; created_at: string } | null;
+}
+
 export const adminService = {
   async getAdminTransactionsPage(options: PanelPageOptions<LedgerFilters>) {
     return readPage(ledgerQuery(options.filters ?? {}), options, ['created_at'], ledgerRow);
@@ -598,7 +610,7 @@ export const adminService = {
   async getDriverDetail(driverId: string) {
     const supabase = getSupabaseClient();
 
-    const [profileRes, vehiclesRes, documentsRes, scoreEventsRes] = await Promise.all([
+    const [profileRes, vehiclesRes, documentsRes] = await Promise.all([
       // The work wallet comes in the same request (it used to be a second one,
       // after this one returned). wallet_accounts has two keys to users (user_id
       // and frozen_by), so the embed names the one to follow.
@@ -611,24 +623,19 @@ export const adminService = {
         // Only the work wallet comes back; the embed filter does not drop the profile.
         .eq('users.wallet_accounts.account_type', 'tricicoin')
         .single(),
-      supabase
+      optionalRead(supabase
         .from('vehicles')
         .select('*')
         .eq('driver_id', driverId)
         .eq('is_active', true)
-        .limit(1),
-      supabase
+        .limit(1)),
+      optionalRead(supabase
         .from('driver_documents')
-        .select('*')
+        .select('*', { count: 'exact' })
         .eq('driver_id', driverId)
         .order('uploaded_at', { ascending: false })
-        .limit(100),
-      supabase
-        .from('driver_score_events')
-        .select('*')
-        .eq('driver_id', driverId)
-        .order('created_at', { ascending: false })
-        .limit(20),
+        .order('id', { ascending: false })
+        .limit(100)),
     ]);
 
     if (profileRes.error) throw profileRes.error;
@@ -649,6 +656,8 @@ export const adminService = {
         wallet_accounts?: (DriverWallet & { account_type: string })[] | null;
       };
     };
+    const scoreEventsRes = await optionalRead(supabase.from('driver_score_events').select('*')
+      .eq('driver_id', raw.user_id).order('created_at', { ascending: false }).limit(20));
     const { wallet_accounts: wallets, ...userFields } = raw.users ?? ({} as typeof raw.users);
     const profile = { ...raw, users: userFields } as DriverProfile & {
       users: { full_name: string; phone: string; email: string | null; is_active?: boolean };
@@ -687,6 +696,9 @@ export const adminService = {
       vehicle: (vehiclesRes.data?.[0] as Vehicle) ?? null,
       wallet,
       documents: Array.from(latestByType.values()),
+      documentsUnavailable: !!documentsRes.error,
+      documentsIncomplete: !!documentsRes.error || documentsRes.count == null || documentsRes.count > allDocs.length,
+      scoreEventsUnavailable: !!scoreEventsRes.error,
       scoreEvents: (scoreEventsRes.data as DriverScoreEvent[]) ?? [],
     };
   },
@@ -1144,8 +1156,8 @@ export const adminService = {
       .from('driver_churn_risk')
       .select('*')
       .eq('driver_profile_id', driverProfileId)
-      .single();
-    if (error) return null;
+      .maybeSingle();
+    if (error) throw error;
     return data;
   },
 
@@ -1550,12 +1562,29 @@ export const adminService = {
   // ==================== USER DETAIL ====================
 
   /**
-   * Get full user detail: user + wallet + transfers.
+   * Read signed ledger entries belonging to this person and account only.
    */
+  async getRecordWalletEntries(userId: string, accountType: 'customer_cash' | 'tricicoin', page = 0): Promise<{
+    account: { id: string; account_type: string } | null; entries: RecordWalletEntry[];
+  }> {
+    const supabase = getSupabaseClient();
+    const { data: account, error: walletError } = await supabase.from('wallet_accounts').select('id,account_type')
+      .eq('user_id', userId).eq('account_type', accountType).maybeSingle();
+    if (walletError) throw walletError;
+    if (!account) return { account: null, entries: [] };
+    const offset = Math.max(0, Math.floor(page)) * 20;
+    const { data, error } = await supabase.from('ledger_entries')
+      .select('id,account_id,transaction_id,amount,balance_after,created_at,transaction:ledger_transactions!ledger_entries_transaction_id_fkey(id,type,status,reference_type,reference_id,description,created_at)')
+      .eq('account_id', account.id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + 19);
+    if (error) throw error;
+    return { account, entries: (data ?? []) as unknown as RecordWalletEntry[] };
+  },
+
+  /** Full user record. Lifetime ride spend is unavailable without a complete server aggregate. */
   async getUserDetail(userId: string) {
     const supabase = getSupabaseClient();
 
-    const [userRes, walletRes, transfersRes, penaltiesRes, completedRidesRes] = await Promise.all([
+    const [userRes, walletRes, transfersRes, penaltiesRes] = await Promise.all([
       supabase
         .from('users')
         .select('*')
@@ -1579,23 +1608,13 @@ export const adminService = {
         .eq('user_id', userId)
         .order('created_at', { ascending: false })
         .limit(10),
-      // Total spent = sum of completed-ride fares the user paid as a customer.
-      // users.total_spent is a dead cache (the tier system maintains only
-      // total_rides), so we derive it live instead of showing a stale figure.
-      supabase
-        .from('rides')
-        .select('final_fare_cup')
-        .eq('customer_id', userId)
-        .eq('status', 'completed')
-        .limit(10000),
     ]);
 
     if (userRes.error) throw userRes.error;
 
     const user = userRes.data as User;
 
-    const totalSpentCup = ((completedRidesRes.data ?? []) as Array<{ final_fare_cup: number | null }>)
-      .reduce((sum, r) => sum + (r.final_fare_cup ?? 0), 0);
+    const totalSpentCup = null;
 
     // Drivers also hold a LIVE work wallet ('tricicoin'). The adjust modal on
     // this page offers it for drivers, so fetch it too — otherwise a tricicoin
@@ -1736,18 +1755,18 @@ export const adminService = {
         .select<string, ProjectedRide>(columns)
         .eq('id', rideId)
         .single()),
-      supabase
+      optionalRead(supabase
         .from('ride_transitions')
         .select('*')
         .eq('ride_id', rideId)
-        .order('created_at', { ascending: true }),
-      supabase
+        .order('created_at', { ascending: true })),
+      optionalRead(supabase
         .from('ride_pricing_snapshots')
         .select('*')
         .eq('ride_id', rideId)
         .order('created_at', { ascending: false })
         .limit(1)
-        .maybeSingle(),
+        .maybeSingle()),
     ]);
 
     if (rideRes.error) throw rideRes.error;
@@ -1844,8 +1863,11 @@ export const adminService = {
 
     return {
       ride,
+      mapPoints: { pickup: parsePostgisPoint(ride.pickup_location), dropoff: parsePostgisPoint(ride.dropoff_location) },
+      transitionsUnavailable: !!transitionsRes.error,
+      pricingUnavailable: !!pricingRes.error,
       transitions: (transitionsRes.data as RideTransition[]) ?? [],
-      pricing: (pricingRes.data as RidePricingSnapshot) ?? null,
+      pricing: (pricingRes.data as RidePricingSnapshot | null) ?? null,
       driverInfo,
       customerInfo,
       delivery,

@@ -224,5 +224,8 @@ export {
 } from './services/partner-place.service';
 
 export type { PanelPageOptions, PanelPageResult } from './pagination';
+export { parsePostgisPoint } from './services/_postgis-point';
+export type { PostgisPoint } from './services/_postgis-point';
+export type { PoiSubmission } from './services/poi.service';
 
 export { panelMetricsService, panelMetricPeriod, shiftHavanaDate, type MetricPeriodSelection, type MetricPeriodBounds, type PanelFunnel, type ReportRide, type ReportDay, type ReportForecastDay, type PanelReports, type PanelReportsComplete, type PanelReportsLimited } from './services/panel-metrics.service';
