@@ -66,6 +66,11 @@ type Props<T> = {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  /**
+   * The rows were not read, for a page that shows its failure itself (in `empty`) instead of
+   * through `error`. Only quiets the pagination footer; `error` already implies it (TG-222).
+   */
+  failed?: boolean;
 
   /** Empty state to show when rows.length === 0 and no error/loading */
   empty?: {
@@ -125,6 +130,7 @@ export function DataTable<T>({
   loading,
   error,
   onRetry,
+  failed,
   empty,
   rowHref,
   onRowClick,
@@ -430,13 +436,13 @@ export function DataTable<T>({
       )}
 
       {pagination && onPaginationChange && (
-        // `error` means the rows were not read, so the footer must not call the list empty or count it.
+        // Rows that were not read: the footer must not call the list empty or count it.
         <DataTablePagination
           state={pagination}
           onChange={onPaginationChange}
           pageSizes={pageSizes}
           loading={loading}
-          failed={Boolean(error)}
+          failed={failed || Boolean(error)}
         />
       )}
     </div>

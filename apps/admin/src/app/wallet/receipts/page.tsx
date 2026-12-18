@@ -60,7 +60,7 @@ export default function AdminReceiptsPage() {
 
   const [searchInput, setSearchInput] = useState('');
   const [downloading, setDownloading] = useState<string | null>(null);
-  const { filters, filter, rows, error, loading, pagination, paginate, total, refresh, dismissError, revision } =
+  const { filters, filter, rows, error, failed, loading, pagination, paginate, total, refresh, dismissError, revision } =
     usePanelList({ search: '' }, adminService.getReceiptsPage, adminService.getReceiptsTotal, { pageSize: 50 });
   const { search } = filters;
   const sums = usePanelMetadata(useCallback((signal: AbortSignal) =>
@@ -249,6 +249,7 @@ export default function AdminReceiptsPage() {
         pageSizes={PANEL_PAGE_SIZES}
         onChange={paginate}
         loading={loading}
+        failed={failed}
       />
     </div>
   );

@@ -135,7 +135,7 @@ export default function PricingPage() {
   // RLS in the UI: without this, a regular admin's UPDATE/DELETE filters
   // to 0 rows without error and the edit silently reverts.
   const { isSuperAdmin, loading: superAdminLoading } = useIsSuperAdmin();
-  const { rows: rules, error, loading, filters, filter: changeFilter, pagination, paginate, refresh, dismissError, revision } =
+  const { rows: rules, error, failed, loading, filters, filter: changeFilter, pagination, paginate, refresh, dismissError, revision } =
     usePanelList({ serviceType: '' }, adminService.getPricingRulesPage, adminService.getPricingRulesTotal,
       { initialSort: { columnId: 'service_type', direction: 'asc' } });
   const filter = filters.serviceType || 'all';
@@ -657,6 +657,7 @@ export default function PricingPage() {
         pageSizes={PANEL_PAGE_SIZES}
         onChange={paginate}
         loading={loading}
+        failed={failed}
       />
 
       <AdminConfirmModal

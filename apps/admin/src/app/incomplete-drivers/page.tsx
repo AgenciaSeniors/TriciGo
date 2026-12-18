@@ -834,6 +834,7 @@ export default function IncompleteDriversPage() {
         sort={sort}
         onSortChange={setSort}
         pagination={{ ...pagination, page, total: filtered.length }}
+        failed={Boolean(error)}
         pageSizes={ADMIN_PAGE_SIZES}
         onPaginationChange={setPagination}
       />
