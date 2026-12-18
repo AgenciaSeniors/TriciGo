@@ -1013,6 +1013,18 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Local reproduction** at 09:36 and 09:37 UTC (driver 1.8.1 and admin, jsdom, base `97b084b7`). The independent Spanish assertions failed in both screens. With the accent restored, the driver case and both guest detail cases passed. [Steps and limits](../superpowers/plans/2026-12-18-tg12-guest-call-label.md).
 - **Still to verify** after integration. Open a QA ride for another person in Spanish, compare the two call labels on a phone and the requester heading in the panel, and record both screens without contact details. No call is needed.
 
+## Before round A · Driver lost items · TG-12, item 9 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| [TG-202](https://edua56621636.atlassian.net/browse/TG-202) | Driver | Trip history → Lost items | A failed detail read displays the same message as an empty list | abierto |
+| [TG-203](https://edua56621636.atlassian.net/browse/TG-203) | Driver | Trip history → Lost items | A report closed before the driver responded still offers both answers | abierto |
+
+- **Severity** Medium for both. Repeated twice against driver 1.8.1 on `90262412` at 11:45 UTC using synthetic HTTP and jsdom.
+- **TG-202** Compare an HTTP 503 with a successful empty response. Only the latter should display “No hay objetos reportados”.
+- **TG-203** Open a closed report with `driver_found` null. “Lo encontré” and “No lo encontré” should be absent as they are for a closed report with a negative answer. Keep both actions for a pending report.
+- [Test output](../superpowers/plans/2026-12-18-tg12-lost-item-reads.png) and [reproduction](../superpowers/plans/2026-12-18-tg12-lost-item-reads.md#reproduce-the-two-failures). No response submitted. Network recovery, navigation and recordings on Android and iOS remain pending.
+
 ## Before round A · Driver notification settings · TG-12, item 13 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
