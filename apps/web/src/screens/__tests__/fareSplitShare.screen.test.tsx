@@ -8,9 +8,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
-import { formatTRC } from '@tricigo/utils';
+import { formatCUP } from '@tricigo/utils';
 import { FareSplitCard } from '@/app/track/[id]/FareSplitCard';
-import { useRideSplits } from '@/app/track/[id]/useRideSplits';
+import { useRideSplitRows } from '@tricigo/api/hooks/useRideSplitRows';
 
 const RIDE_ID = '33333333-3333-4333-8333-333333333333';
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -23,16 +23,18 @@ const split = (id: string, accepted: boolean) => ({
 
 let rows: ReturnType<typeof split>[] = [];
 
-/** The card as the ride page feeds it: the splits from useRideSplits. */
+/** The card as the ride page feeds it: the one split list, master's useRideSplitRows. */
 function Card() {
-  const { splits, reload } = useRideSplits(RIDE_ID, { enabled: true, poll: true });
+  const { rows: splits, reload } = useRideSplitRows(RIDE_ID, 20_000);
   return (
     <FareSplitCard
       rideId={RIDE_ID}
+      rideStatus="in_progress"
       userId={USER_ID}
       estimatedFareTrc={3000}
+      canInvite
       splits={splits ?? []}
-      onSplitsChanged={reload}
+      reload={reload}
     />
   );
 }
@@ -52,14 +54,14 @@ describe('the web split card says what the requester will pay', () => {
     ];
     await renderScreen(Card);
     // 3000 − ROUND(3000 × 33.33 %) = 3000 − 1000.
-    await waitFor(() => expect(screenText()).toContain(`Tu parte ~${formatTRC(2000)}`));
+    await waitFor(() => expect(screenText()).toContain(`${tr('ride.split_estimated_share', { ns: 'rider' })} ${formatCUP(2000)}`));
     expect(screenText()).toContain(tr('ride.split_pending_note', { ns: 'rider' }));
   });
 
   it('everyone accepted: no note', async () => {
     rows = [split('a0000000-0000-4000-8000-00000000000a', true)];
     await renderScreen(Card);
-    await waitFor(() => expect(screenText()).toContain(`Tu parte ~${formatTRC(2000)}`));
+    await waitFor(() => expect(screenText()).toContain(`${tr('ride.split_estimated_share', { ns: 'rider' })} ${formatCUP(2000)}`));
     expect(screenText()).not.toContain(tr('ride.split_pending_note', { ns: 'rider' }));
   });
 });

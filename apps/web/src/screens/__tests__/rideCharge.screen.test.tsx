@@ -7,6 +7,8 @@
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
+import { formatCUP, formatTRC } from '@tricigo/utils';
 import {
   emptyRestResponse,
   installFakeSupabase,
@@ -148,12 +150,15 @@ describe.each([
 });
 
 describe('web tracking splits', { timeout: 30_000 }, () => {
-  // TG-111 B1: the "Pago mixto" line is the requester's own wallet and cash, never an invitee's.
+  // TG-111 B1: the line saying how it was paid is the requester's own wallet and cash, never an
+  // invitee's. Since TG-109 it is the payment line ("Cobrado de tu saldo · En efectivo").
+  const paidLine = (wallet: number, cash: number) =>
+    tr('ride_payment.closed_mixed', { ns: 'rider', wallet: formatTRC(wallet), cash: formatCUP(cash) });
   it.each([
     ['an invitee paid their part', [{ ...SPLIT, payment_status: 'paid', amount_trc: 2285 }],
-      { wallet_amount_cup: 3285, cash_amount_cup: 1284 }, '1,000 CUP TriciCoin + 1,284 CUP efectivo'],
+      { wallet_amount_cup: 3285, cash_amount_cup: 1284 }, paidLine(1000, 1284)],
     ['no invitee is left', [{ ...SPLIT, accepted_at: null, payment_status: 'pending', amount_trc: null }],
-      { wallet_amount_cup: 1000, cash_amount_cup: 3569 }, '1,000 CUP TriciCoin + 3,569 CUP efectivo'],
+      { wallet_amount_cup: 1000, cash_amount_cup: 3569 }, paidLine(1000, 3569)],
   ] as const)('a mixed split ride says what the requester paid in cash when %s', async (_name, rows, money, expected) => {
     backend.onPath('/rest/v1/ride_splits', (req) => restRowsResponse(req, [...rows]));
     await show(TrackRidePage, {

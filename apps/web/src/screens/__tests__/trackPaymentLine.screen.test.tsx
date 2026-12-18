@@ -196,14 +196,17 @@ describe('web /track: the payment line (TG-109)', () => {
     accepted = true;
     await advance(20_000);
     await waitFor(() => expect(line()?.textContent).toContain(rt('ride_payment.before_tricicoin', { amount: formatTRC(772) })));
-    expect(screenText()).toContain(`Tu parte ~${formatTRC(772)}`);
+    // The split card reads the same list, in master's label and CUP format (TG-84).
+    expect(screenText()).toContain(`${rt('ride.split_estimated_share')} ${formatCUP(772)}`);
   }, 30000);
 
   it('a first read of the splits that fails is retried, then the line shows', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let fail = true;
     backend.onPath('/rest/v1/ride_splits', () =>
-      (fail ? json({ message: 'timeout' }, { status: 500 }) : json([splitRow(true)])));
+      // A completed ride: the accepted invite was charged. One still unpaid leaves the
+      // requester's part unknown (TG-111) and the line waits for it.
+      (fail ? json({ message: 'timeout' }, { status: 500 }) : json([{ ...splitRow(true), payment_status: 'paid', amount_trc: 772 }])));
     await showRide({ status: 'completed', payment_method: 'tricicoin', is_split: true, final_fare_cup: 1544, final_fare_trc: 1544 });
     expect(line()).toBeNull();
 
@@ -212,8 +215,24 @@ describe('web /track: the payment line (TG-109)', () => {
     await waitFor(() => expect(line()).not.toBeNull());
   }, 30000);
 
+  it('a closed split ride says how the requester paid only once every invitee is charged (TG-111)', async () => {
+    // complete_ride_and_pay charged the accepted invite, but the read still has it unpaid: the
+    // ride's cash (with the invitee's part in it) must not be said as the requester's.
+    backend.onPath('/rest/v1/ride_splits', () => json([splitRow(true)]));
+    await showRide({
+      status: 'completed', payment_method: 'mixed', is_split: true,
+      final_fare_cup: 1544, final_fare_trc: 1544, wallet_amount_cup: 1000, cash_amount_cup: 544,
+    });
+    await waitFor(() => expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/ride_splits'))).toBe(true));
+    expect(line()).toBeNull();
+  });
+
   it('someone else looking at the ride sees no payment line and reads no splits', async () => {
-    await showRide({ payment_method: 'tricicoin', is_split: true }, '77777777-7777-4777-8777-777777777777');
+    // Since master's guest rides (TG-10) the page does not show another account's ride at all.
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [ride({ payment_method: 'tricicoin', is_split: true })]));
+    await backend.signIn({ id: '77777777-7777-4777-8777-777777777777', phone: '+5350000001' });
+    await renderScreen(TrackRidePage);
+    await waitFor(() => expect(screenText()).toContain('Viaje no encontrado'));
     expect(line()).toBeNull();
     expect(backend.requests.some((r) => r.path.startsWith('/rest/v1/ride_splits'))).toBe(false);
   });
