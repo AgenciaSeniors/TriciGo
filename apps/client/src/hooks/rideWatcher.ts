@@ -537,14 +537,26 @@ export function startRideWatcher(userId: string): () => void {
   // ticks overlapped: each saw the same status change and fired its toast,
   // sound and notification. Every request has a timeout (makeTimeoutFetch),
   // so a check cannot hold this forever.
+  //
+  // A foreground request that arrives during a check is queued, not dropped (TG-170 review
+  // P1-01): the check in flight may have read its state before the app came back, and only a
+  // foreground check allows the immediate driver read. It runs once, right after.
   let checkInFlight = false;
+  let foregroundQueued = false;
   const checkAndClearStale = async (foreground = false): Promise<void> => {
-    if (checkInFlight) return;
+    if (checkInFlight) {
+      if (foreground) foregroundQueued = true;
+      return;
+    }
     checkInFlight = true;
     try {
       await runCheck(foreground);
     } finally {
       checkInFlight = false;
+      if (foregroundQueued && mounted) {
+        foregroundQueued = false;
+        void checkAndClearStale(true);
+      }
     }
   };
 
@@ -588,6 +600,10 @@ export function startGuestRideWatcher(userId: string): () => void {
   let lastLookupFailed = false;
   let reviewIdsRestored = false;
   const detail = createDriverDetailRetry(userId, () => stopped);
+  // A foreground request (a ride selected, the app back in front) that arrives while a check is
+  // in flight. Dropping it lost the one read a finished ride gets (TG-170 review P1-01, round 2):
+  // the check in flight ends with a periodic read, which a review already read never repeats.
+  let foregroundQueued = false;
   const heartbeatAt = new Map<string, number>();
   // The last status announced for each ride, so a change is told once whichever path sees it first.
   const announced = new Map<string, string>();
@@ -611,7 +627,11 @@ export function startGuestRideWatcher(userId: string): () => void {
   });
 
   async function check(foreground = false) {
-    if (running || stopped || AppState.currentState === 'background') return;
+    if (stopped || AppState.currentState === 'background') return;
+    if (running) {
+      if (foreground) foregroundQueued = true;
+      return;
+    }
     const before = useRideStore.getState();
     const previous = before.activeRidesById;
     if (!foreground && Object.keys(previous).length === 0
@@ -708,12 +728,20 @@ export function startGuestRideWatcher(userId: string): () => void {
 
       // TG-170: a missing card every tick, a partial one on the capped backoff; never awaited, so
       // a slow detail read cannot hold the next status poll.
+      // A selection made while this check was in flight is served here, with its foreground read.
+      const queued = foregroundQueued;
+      foregroundQueued = false;
       const ride = useRideStore.getState().activeRide;
-      if (!stopped && ride?.driver_id) void detail.load(ride, foreground);
+      if (!stopped && ride?.driver_id) void detail.load(ride, foreground || queued);
     } catch {
       lastLookupFailed = true;
     } finally {
       running = false;
+      // The check ended before serving a queued request (an early return, a failed read): run it now.
+      if (foregroundQueued && !stopped) {
+        foregroundQueued = false;
+        void check(true);
+      }
     }
   }
   void check(true);
