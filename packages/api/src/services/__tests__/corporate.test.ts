@@ -22,7 +22,12 @@ import { fileURLToPath } from 'node:url';
 type Row = Record<string, unknown>;
 type QueryError = { code: string; message: string; details: string | null; hint: string | null };
 type Result = { data: unknown; error: QueryError | null };
-type Failure = 'corporate_accounts' | 'corporate_employees' | 'ensure_wallet_account' | 'register_corporate_account';
+type Failure =
+  | 'corporate_accounts'
+  | 'corporate_employees'
+  | 'ensure_wallet_account'
+  | 'register_corporate_account'
+  | 'submit_corporate_client_request';
 
 const OWNER = '00000000-0000-4000-8000-000000000011';
 const ACCOUNT = '00000000-0000-4000-8000-0000000000a1';
@@ -40,6 +45,7 @@ let users: Set<string>;
 let db: { corporate_accounts: Row[]; corporate_employees: Row[]; wallet_accounts: Row[] };
 let failures: Partial<Record<Failure, QueryError>>;
 let registerRpcApplied: boolean;
+let submitRpcApplied: boolean;
 let rpcCalls: Array<{ fn: string; args: Row }>;
 let tablesWritten: string[];
 
@@ -87,6 +93,12 @@ function rpc(fn: string, args: Row): Promise<Result> {
   if (fn === 'register_corporate_account' && registerRpcApplied) {
     return Promise.resolve({ data: { ...serverAccount }, error: null });
   }
+  if (fn === 'submit_corporate_client_request' && submitRpcApplied) {
+    return Promise.resolve({
+      data: { ...serverAccount, allowed_hours_start: args.p_hours_start, allowed_hours_end: args.p_hours_end },
+      error: null,
+    });
+  }
   const names = Object.keys(args).sort().join(', ');
   return Promise.resolve({
     data: null,
@@ -123,10 +135,11 @@ function insertRow(table: string, row: Row): Result {
 function from(table: string) {
   let write: (() => Result) | null = null;
   let returning = false;
+  let updateId: unknown = null;
   const run = (): Result => {
     const failure = failures[table as Failure];
     if (failure) return { data: null, error: failure };
-    if (!write) throw new Error(`registerAccount does not read ${table}`);
+    if (!write) throw new Error(`the service does not read ${table}`);
     const result = write();
     // Without .select() PostgREST answers a write with no body.
     return returning || result.error ? result : { data: null, error: null };
@@ -135,6 +148,19 @@ function from(table: string) {
     insert: (row: Row) => {
       tablesWritten.push(table);
       write = () => insertRow(table, row);
+      return builder;
+    },
+    update: (changes: Row) => {
+      tablesWritten.push(table);
+      write = () => {
+        const target = db.corporate_accounts.find((a) => a.id === updateId);
+        if (target) Object.assign(target, changes);
+        return { data: target ? [target] : [], error: null };
+      };
+      return builder;
+    },
+    eq: (_column: string, value: unknown) => {
+      updateId = value;
       return builder;
     },
     select: () => {
@@ -153,8 +179,15 @@ function from(table: string) {
   return builder;
 }
 
+// The session the client holds: signedIn, or none after a logout.
+let sessionUser: string | null;
+const auth = {
+  getSession: () =>
+    Promise.resolve({ data: { session: sessionUser ? { user: { id: sessionUser } } : null }, error: null }),
+};
+
 vi.mock('../../client', () => ({
-  getSupabaseClient: () => ({ from, rpc }),
+  getSupabaseClient: () => ({ from, rpc, auth }),
 }));
 
 // Import after the mock is set up.
@@ -184,10 +217,12 @@ function declaredParams(fn: string): string[] {
 
 beforeEach(() => {
   signedIn = OWNER;
+  sessionUser = OWNER;
   users = new Set([OWNER]);
   db = { corporate_accounts: [], corporate_employees: [], wallet_accounts: [] };
   failures = {};
   registerRpcApplied = true;
+  submitRpcApplied = true;
   rpcCalls = [];
   tablesWritten = [];
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -264,5 +299,148 @@ describe('corporateService.registerAccount before 00601 is applied', () => {
     await expect(corporateService.registerAccount(request)).rejects.toBe(CONNECTION_LOST);
 
     expect(db.corporate_accounts).toEqual([]);
+  });
+});
+
+const clientRequest = {
+  ...request,
+  sector: 'salud',
+  employees_count_range: '1-10',
+  operating_hours_start: '08:00',
+  operating_hours_end: '18:00',
+  preferred_payment: 'cash' as const,
+  requires_invoice: true,
+  comments: 'Hola',
+};
+const requestNotes = {
+  sector: 'salud',
+  employees_count_range: '1-10',
+  estimated_rides_per_month: null,
+  preferred_payment: 'cash',
+  requires_invoice: true,
+  comments: 'Hola',
+};
+
+describe('corporateService.submitClientRequest with submit_corporate_client_request (00791, TG-234)', () => {
+  it('registers the account and stores its details in one server call', async () => {
+    const account = await corporateService.submitClientRequest(clientRequest);
+
+    expect(account).toMatchObject({ id: ACCOUNT, created_by: OWNER, allowed_hours_start: '08:00' });
+    expect(rpcCalls).toEqual([
+      {
+        fn: 'submit_corporate_client_request',
+        args: {
+          p_expected_user_id: OWNER,
+          p_name: 'Clínica Sol',
+          p_contact_phone: '+5351234567',
+          p_contact_email: null,
+          p_tax_id: null,
+          p_hours_start: '08:00',
+          p_hours_end: '18:00',
+          p_request: requestNotes,
+        },
+      },
+    ]);
+    expect(tablesWritten).toEqual([]);
+  });
+
+  it('sends the argument names the migration declares, and the draft owner only as a check', async () => {
+    const declared = declaredParams('submit_corporate_client_request');
+    expect(declared).not.toHaveLength(0);
+
+    await corporateService.submitClientRequest(clientRequest);
+
+    const call = rpcCalls.find((c) => c.fn === 'submit_corporate_client_request');
+    expect(Object.keys(call?.args ?? {}).sort()).toEqual(declared);
+    expect(call?.args).not.toHaveProperty('p_created_by');
+    expect(call?.args).toMatchObject({ p_expected_user_id: OWNER });
+  });
+
+  it('sends no hours when the form has none', async () => {
+    await corporateService.submitClientRequest({ ...request });
+
+    expect(rpcCalls[0]?.args).toMatchObject({ p_hours_start: null, p_hours_end: null });
+  });
+
+  it.each([
+    ['a lost response', CONNECTION_LOST],
+    ['a rolled-back details step', queryError('P0001', 'No pudimos guardar tu solicitud. Vuelve a intentarlo.', 'corporate_request_details_not_saved')],
+    ['a function error that is not PostgREST missing it', queryError('42883', 'function public.something(uuid) does not exist')],
+    // B2: the hours field takes free text, and Postgres quotes it back.
+    ['a 22007 whose message says "could not find the function"', queryError('22007', 'invalid input syntax for type time: "could not find the function"')],
+    ['a P0001 whose message says "could not find the function"', queryError('P0001', 'Could not find the function public.x in the schema cache')],
+    ['a transport error whose message says "could not find the function"', queryError('', 'TypeError: could not find the function')],
+    // B1: PostgREST missing the function is no reason to write another way.
+    ['PostgREST missing the function (PGRST202)', queryError('PGRST202', 'Could not find the function public.submit_corporate_client_request in the schema cache')],
+  ])('surfaces %s, with one server call and nothing else written', async (_label, failure) => {
+    failures.submit_corporate_client_request = failure;
+
+    await expect(corporateService.submitClientRequest(clientRequest)).rejects.toBe(failure);
+
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request']);
+    expect(tablesWritten).toEqual([]);
+    expect(db.corporate_accounts).toEqual([]);
+  });
+
+  it('a retry after the server lacks the function registers nothing from the client (B1)', async () => {
+    submitRpcApplied = false;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expect(corporateService.submitClientRequest(clientRequest)).rejects.toMatchObject({ code: 'PGRST202' });
+    }
+
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request', 'submit_corporate_client_request']);
+    expect(tablesWritten).toEqual([]);
+    expect(db.corporate_accounts).toEqual([]);
+  });
+});
+
+describe('corporateService.submitClientRequest is bound to the user who filled it (B3)', () => {
+  const OTHER = '00000000-0000-4000-8000-000000000022';
+
+  it.each([
+    ['another account is signed in', OTHER],
+    ['nobody is signed in', null],
+  ])('sends nothing when %s', async (_label, current) => {
+    sessionUser = current;
+
+    await expect(corporateService.submitClientRequest(clientRequest)).rejects.toMatchObject({
+      code: 'CORPORATE_REQUEST_SESSION_CHANGED',
+    });
+
+    expect(rpcCalls).toEqual([]);
+    expect(tablesWritten).toEqual([]);
+  });
+
+  it('reports the server refusing a different user the same way', async () => {
+    failures.submit_corporate_client_request = queryError(
+      '42501',
+      'Tu sesión cambió mientras llenabas la solicitud. No enviamos nada.',
+      'corporate_request_session_changed',
+    );
+
+    await expect(corporateService.submitClientRequest(clientRequest)).rejects.toMatchObject({
+      code: 'CORPORATE_REQUEST_SESSION_CHANGED',
+    });
+    expect(rpcCalls).toHaveLength(1);
+  });
+
+  it('sends once when the session is the one that filled it', async () => {
+    await corporateService.submitClientRequest(clientRequest);
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['submit_corporate_client_request']);
+  });
+});
+
+describe('corporateService.submitClientRequest comment limit (R3)', () => {
+  it('sends a comment at the limit', async () => {
+    await corporateService.submitClientRequest({ ...clientRequest, comments: 'a'.repeat(1000) });
+    expect(rpcCalls).toHaveLength(1);
+  });
+
+  it('refuses one character over without a server call', async () => {
+    await expect(
+      corporateService.submitClientRequest({ ...clientRequest, comments: 'a'.repeat(1001) }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(rpcCalls).toEqual([]);
   });
 });

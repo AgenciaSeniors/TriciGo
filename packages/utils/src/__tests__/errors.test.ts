@@ -160,4 +160,17 @@ describe('getErrorMessage', () => {
       expect(getErrorMessage('Algo salió mal')).toBe('Algo salió mal');
     });
   });
+
+  describe('a city that is not active (TG-247)', () => {
+    const cityRefusal = { code: 'CITY_NOT_ACTIVE', statusCode: 400, message: 'city_not_active' };
+
+    it('reads as a sentence, never the raw server reason', () => {
+      expect(getErrorMessage(cityRefusal)).toBe('Todavía no hay viajes en esta ciudad.');
+    });
+
+    it('uses the translator when given one', () => {
+      const t = (key: string) => `t:${key}`;
+      expect(getErrorMessage(cityRefusal, t)).toBe('t:common:errors.city_not_active');
+    });
+  });
 });

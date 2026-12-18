@@ -7,29 +7,29 @@ import type { CityContent } from './cities';
 export const CITY_CONTENT: Record<string, CityContent> = {
   "pinar_del_rio": {
     "metaDescription": "Del Parque de la Independencia al Teatro Milanés o rumbo a Viñales: pide tu viaje en Pinar del Río con TriciGo y mira el precio en CUP antes de confirmar.",
-    "intro": "En la capital tabacalera, moverte del Parque de la Independencia al Teatro José Jacinto Milanés o salir rumbo a Viñales se hace simple con TriciGo. Pide tu viaje desde la app de transporte en Pinar del Río, mira el precio en CUP antes de confirmar y sigue al conductor en el mapa en vivo.",
+    "intro": "En la capital tabacalera, la vida de la ciudad pasa entre el Parque de la Independencia, el Teatro José Jacinto Milanés y la salida rumbo a Viñales.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Pinar del Río con TriciGo?",
-        "a": "Abre la app, marca tu punto de recogida (por ejemplo, el Parque de la Independencia) y tu destino, y elige triciclo para los tramos cortos del casco histórico o moto si vas más lejos. Vas a ver el precio en CUP antes de confirmar y puedes seguir al conductor en el mapa en vivo. La disponibilidad se despliega por zonas, así que consulta en la app qué opciones hay activas cerca tuyo."
+        "a": "Abre la app, marca tu punto de recogida (por ejemplo, el Parque de la Independencia) y tu destino, y elige triciclo para los tramos cortos del casco histórico o moto si vas más lejos. Vas a ver el precio en CUP antes de confirmar y puedes seguir al conductor en el mapa en vivo. Como en Pinar del Río el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿Sirve TriciGo para ir desde Pinar del Río hacia Viñales?",
-        "a": "Para trechos más largos como la salida hacia Viñales conviene el auto, la alternativa al almendrón o la máquina, con la tarifa en CUP visible antes de subirte y seguimiento en el mapa. Como el servicio se despliega por zonas, consulta en la app qué opciones hay disponibles para tu ruta antes de pedir el viaje."
+        "a": "Para trechos más largos como la salida hacia Viñales conviene el auto, la alternativa al almendrón o la máquina, con la tarifa en CUP visible antes de subirte y seguimiento en el mapa. En Pinar del Río TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿Puedo enviar un paquete dentro de Pinar del Río sin viajar yo?",
-        "a": "Sí. La mensajería de TriciGo (el mandao de toda la vida) recoge y entrega paquetes, documentos o encargos entre puntos de la ciudad, con el costo en CUP claro desde el inicio y seguimiento en el mapa hasta la entrega. Pagas en efectivo o con TriciCoin, y consultas la disponibilidad de mensajería en tu zona desde la app."
+        "a": "Sí. La mensajería de TriciGo (el mandao de toda la vida) recoge y entrega paquetes, documentos o encargos entre puntos de la ciudad, con el costo en CUP claro desde el inicio y seguimiento en el mapa hasta la entrega. En Pinar del Río el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       }
     ]
   },
   "vinales": {
     "metaDescription": "Muévete por Viñales, del Parque Martí a los miradores del Valle, en triciclo, moto o auto. TriciGo te muestra el precio en CUP antes de salir.",
-    "intro": "En Viñales, entre mogotes y secaderos de tabaco, TriciGo te ayuda a moverte sin regateos: ves el precio en CUP antes de confirmar el viaje y sigues a tu conductor en el mapa, lo mismo para entrar al pueblo desde la Carretera a Pinar que para salir hacia un mirador del Valle.",
+    "intro": "En Viñales, entre mogotes y secaderos de tabaco, se entra al pueblo por la Carretera a Pinar y se sale hacia los miradores del Valle.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Viñales con TriciGo?",
-        "a": "Abres la app de TriciGo, marcas tu punto de recogida y tu destino dentro de Viñales (por ejemplo del Parque Martí hacia una casa en la Carretera a Pinar) y eliges triciclo, moto o auto. Antes de confirmar ves el precio en CUP y, una vez aceptado el viaje, sigues al conductor en el mapa hasta que llega."
+        "a": "Abres la app de TriciGo, marcas tu punto de recogida y tu destino dentro de Viñales (por ejemplo del Parque Martí hacia una casa en la Carretera a Pinar) y eliges triciclo, moto o auto. Antes de confirmar ves el precio en CUP y, una vez aceptado el viaje, sigues al conductor en el mapa hasta que llega. Como en Viñales el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿Cuánto cuesta moverse por Viñales y cómo se paga?",
@@ -37,35 +37,35 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿TriciGo llega hasta las fincas de tabaco y miradores del Valle de Viñales?",
-        "a": "El servicio se despliega por zonas y va creciendo, por lo que la cobertura hacia el Valle, los secaderos de tabaco y puntos como la Cueva del Indio puede variar. Lo más seguro es abrir la app y consultar la disponibilidad en tiempo real para tu recogida y tu destino antes de salir."
+        "a": "TriciGo funciona sobre todo en La Habana. En Viñales TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       }
     ]
   },
   "artemisa": {
     "metaDescription": "¿Vas al centro, al Mausoleo a los Mártires o a la terminal de Artemisa? Pide triciclo, moto o auto con TriciGo y sigue al conductor en el mapa.",
-    "intro": "En Artemisa, cabecera provincial agrícola a un paso de La Habana, TriciGo te conecta con triciclos, motos, autos y mensajería desde el celular. Pides tu viaje, ves el precio en CUP antes de confirmar y sigues al conductor en el mapa hasta llegar.",
+    "intro": "Artemisa es la cabecera provincial agrícola a un paso de La Habana: del parque del centro a los repartos y a los pueblos de alrededor hay distancias cortas.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo, moto o auto en Artemisa con TriciGo?",
-        "a": "Abres la app de transporte en Artemisa, marcas tu punto de recogida y tu destino, y eliges el servicio: triciclo, moto (motorina) o auto. Vas a ver el precio en CUP antes de confirmar y, una vez que aceptas, sigues al conductor en el mapa en tiempo real hasta que llega."
+        "a": "Abres la app de transporte en Artemisa, marcas tu punto de recogida y tu destino, y eliges el servicio: triciclo, moto (motorina) o auto. Vas a ver el precio en CUP antes de confirmar y, una vez que aceptas, sigues al conductor en el mapa en tiempo real hasta que llega. En Artemisa el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿Puedo viajar desde Artemisa hacia La Habana con TriciGo?",
-        "a": "Artemisa queda muy cerca de la capital, así que la ruta hacia La Habana es de las más pedidas. Puedes coordinar el viaje en auto desde la app y ver el costo en CUP antes de confirmar. El servicio se despliega por zonas, por eso conviene consultar la disponibilidad en la app antes de salir."
+        "a": "Artemisa queda muy cerca de la capital, así que la ruta hacia La Habana es de las más pedidas. Puedes coordinar el viaje en auto desde la app y ver el costo en CUP antes de confirmar. Como en Artemisa el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿Qué hago si no aparecen conductores disponibles en mi zona de Artemisa?",
-        "a": "TriciGo se despliega por zonas dentro de la provincia, así que la disponibilidad puede variar según el barrio y el horario. Si en ese momento no aparece un conductor cerca, vuelve a consultar la disponibilidad en la app un rato después o prueba con otro servicio, como triciclo o moto, según tu trayecto."
+        "a": "TriciGo funciona sobre todo en La Habana. En Artemisa TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       }
     ]
   },
   "san_antonio_de_los_banos": {
     "metaDescription": "En la Villa del Humor, del Museo del Humor al río Ariguanabo: pide triciclo, moto o auto en San Antonio de los Baños y ve el precio antes de confirmar.",
-    "intro": "En San Antonio de los Baños, la Villa del Humor a orillas del río Ariguanabo, moverte ya no es esperar en la esquina ni discutir el precio al llegar. Con TriciGo pides tu viaje desde el celular y ves cuánto vas a pagar en CUP antes de confirmar.",
+    "intro": "San Antonio de los Baños, la Villa del Humor, está a orillas del río Ariguanabo, en el sur de Artemisa.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en San Antonio de los Baños?",
-        "a": "Abres la app de TriciGo, pones tu punto de recogida y tu destino dentro de San Antonio (por ejemplo, del centro al Museo del Humor o hacia el Ariguanabo), eliges el servicio (triciclo, moto, auto o mensajería) y confirmas. Antes de confirmar ves el precio en CUP, y una vez asignado el conductor lo sigues en vivo en el mapa hasta que llega."
+        "a": "Abres la app de TriciGo, pones tu punto de recogida y tu destino dentro de San Antonio (por ejemplo, del centro al Museo del Humor o hacia el Ariguanabo), eliges el servicio (triciclo, moto, auto o mensajería) y confirmas. Antes de confirmar ves el precio en CUP, y una vez asignado el conductor lo sigues en vivo en el mapa hasta que llega. En San Antonio de los Baños el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿Puedo saber cuánto cuesta el viaje antes de subirme?",
@@ -73,7 +73,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿TriciGo cubre todo San Antonio de los Baños?",
-        "a": "El servicio se despliega por zonas, así que lo mejor es abrir la app y consultar la disponibilidad en tu zona, desde el centro histórico y la calle 60 hasta los barrios cercanos al río Ariguanabo. Ahí ves al instante qué conductores y servicios hay disponibles para tu viaje en ese momento."
+        "a": "TriciGo funciona sobre todo en La Habana. Como en San Antonio de los Baños el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       }
     ]
   },
@@ -151,15 +151,15 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "san_jose_de_las_lajas": {
     "metaDescription": "Del centro a la terminal o rumbo a la Autopista Nacional: pide transporte en San José de las Lajas, capital de Mayabeque, y mira la tarifa en CUP antes.",
-    "intro": "Moverte por San José de las Lajas, capital de Mayabeque, ahora es más claro: con TriciGo pides triciclo, moto, auto o mensajería desde el celular, ves la tarifa en CUP antes de confirmar y sigues tu viaje en el mapa. El servicio se despliega por zonas, así que consulta la disponibilidad en la app para tu punto.",
+    "intro": "San José de las Lajas es la capital de Mayabeque, sobre la Carretera Central, con la Universidad Agraria a las afueras.",
     "faqs": [
       {
         "q": "¿Puedo pedir un triciclo o una moto para moverme dentro de San José de las Lajas?",
-        "a": "Sí. Desde la app de TriciGo eliges triciclo o moto (motorina/mototaxi) para los tramos cortos dentro del casco urbano de San José de las Lajas, ves la tarifa en CUP antes de confirmar y sigues al conductor en el mapa. El servicio se despliega por zonas, así que consulta la disponibilidad en tu punto dentro de la app."
+        "a": "Sí. Desde la app de TriciGo eliges triciclo o moto (motorina/mototaxi) para los tramos cortos dentro del casco urbano de San José de las Lajas, ves la tarifa en CUP antes de confirmar y sigues al conductor en el mapa. En San José de las Lajas TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿Sirve TriciGo para viajar de San José de las Lajas hacia La Habana?",
-        "a": "Para salir de la ciudad por la Autopista Nacional, el servicio de auto es la alternativa al almendrón, la máquina o el botero, con precio en CUP visible antes de confirmar y seguimiento en vivo en el mapa. La cobertura no está garantizada en todos los tramos: el servicio se despliega por zonas, así que abre la app y consulta la disponibilidad para tu ruta antes de pedir el viaje."
+        "a": "Para salir de la ciudad por la Autopista Nacional, el servicio de auto es la alternativa al almendrón, la máquina o el botero, con precio en CUP visible antes de confirmar y seguimiento en vivo en el mapa. En San José de las Lajas el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿Cómo sé cuánto voy a pagar y cómo abono el viaje o un envío en San José de las Lajas?",
@@ -169,29 +169,29 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "guines": {
     "metaDescription": "Del parque a los repartos o de la finca al mercado: en Güines, Mayabeque, pide triciclo, motorina o auto desde el celular y mira cuánto pagas antes de salir.",
-    "intro": "En Güines, importante centro agrícola del valle de Mayabeque, TriciGo te conecta con triciclos, motorinas, autos y mensajería desde el celular. Tú eliges a dónde vas; nosotros te mostramos el precio en CUP antes de que confirmes, así pides un taxi en Güines sin sorpresas.",
+    "intro": "Güines es el centro agrícola del valle de Mayabeque, rodeado de campos de caña y de cultivos, al sur de La Habana.",
     "faqs": [
       {
         "q": "¿Qué tipo de transporte puedo pedir en Güines con TriciGo?",
-        "a": "Puedes pedir triciclo para tramos cortos por el centro, moto o motorina para ir más rápido, auto como alternativa al almendrón o la máquina cuando vas con equipaje o acompañantes, y mensajería para enviar un paquete o hacer un mandao sin moverte. En todos los servicios ves el precio estimado en CUP antes de confirmar el viaje."
+        "a": "Puedes pedir triciclo para tramos cortos por el centro, moto o motorina para ir más rápido, auto como alternativa al almendrón o la máquina cuando vas con equipaje o acompañantes, y mensajería para enviar un paquete o hacer un mandao sin moverte. En todos los servicios ves el precio estimado en CUP antes de confirmar el viaje. Como en Güines el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿Cómo sé el precio antes de confirmar el viaje en Güines?",
-        "a": "Apenas marcas tu punto de recogida y tu destino dentro de Güines, la app te muestra el costo estimado en CUP para cada servicio. Ese precio lo ves antes de pedir el viaje, así decides con la información delante y evitas regateos o sorpresas al llegar. Después pagas en efectivo o con TriciCoin, como te quede más cómodo."
+        "a": "Apenas marcas tu punto de recogida y tu destino dentro de Güines, la app te muestra el costo estimado en CUP para cada servicio. Ese precio lo ves antes de pedir el viaje, así decides con la información delante y evitas regateos o sorpresas al llegar. Después pagas en efectivo o con TriciCoin, como te quede más cómodo. En Güines TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿TriciGo cubre todo el municipio de Güines?",
-        "a": "El servicio se despliega por zonas, así que la mejor forma de saber si llegamos a tu parte de Güines (el casco urbano, los repartos o las salidas hacia el valle de Mayabeque) es abrir la app y consultar la disponibilidad en tiempo real. La cobertura se va ampliando a medida que más conductores verificados se suman en el municipio."
+        "a": "TriciGo funciona sobre todo en La Habana. En Güines el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       }
     ]
   },
   "matanzas": {
     "metaDescription": "Cruza la ciudad de los puentes, de Versalles al centro o a Pueblo Nuevo, sin sorpresas: en Matanzas, TriciGo te muestra el precio en CUP antes de confirmar.",
-    "intro": "Moverte por Matanzas, la Atenas de Cuba, ahora es más simple: con TriciGo pides un triciclo, una moto, un auto o mensajería desde el celular y ves el precio en CUP antes de confirmar, sin sorpresas al bajarte. Cruzar la ciudad de los puentes deja de ser un dolor de cabeza.",
+    "intro": "Matanzas, la Atenas de Cuba, es la ciudad de los puentes, cruzada por los ríos San Juan y Yumurí antes de llegar a la bahía.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Matanzas con TriciGo?",
-        "a": "Abre la app, marca tu punto de partida y tu destino dentro de Matanzas (por ejemplo del Parque de la Libertad a Versalles), elige triciclo, moto, auto o mensajería y revisa el precio en CUP que aparece antes de confirmar. Cuando confirmas, sigues al conductor en vivo en el mapa hasta que llega a recogerte."
+        "a": "Abre la app, marca tu punto de partida y tu destino dentro de Matanzas (por ejemplo del Parque de la Libertad a Versalles), elige triciclo, moto, auto o mensajería y revisa el precio en CUP que aparece antes de confirmar. Cuando confirmas, sigues al conductor en vivo en el mapa hasta que llega a recogerte. Como en Matanzas el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿Cuándo veo el precio del viaje y cómo puedo pagar en Matanzas?",
@@ -199,21 +199,21 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿TriciGo cubre todos los barrios de Matanzas?",
-        "a": "El servicio se despliega por zonas, así que la disponibilidad puede variar según el barrio y la hora. Lo mejor es consultar directamente en la app si hay servicio para tu ubicación (ya sea el centro histórico, Pueblo Nuevo, Versalles o Simpson) antes de pedir tu triciclo, moto o auto."
+        "a": "Lo mejor es consultar directamente en la app si hay servicio para tu ubicación (ya sea el centro histórico, Pueblo Nuevo, Versalles o Simpson) antes de pedir tu triciclo, moto o auto. En Matanzas TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       }
     ]
   },
   "cardenas": {
     "metaDescription": "Por el centro de la Ciudad Bandera, a los repartos o rumbo a Varadero: pide tu viaje en Cárdenas con TriciGo y conoce el precio en CUP antes de subirte.",
-    "intro": "En Cárdenas, la Ciudad Bandera, moverte por el centro en cuadrícula, llegar a los repartos o salir rumbo a Varadero se hace más simple: TriciGo te conecta con triciclo, moto, auto y mensajería, y ves el precio en CUP antes de confirmar el viaje.",
+    "intro": "Cárdenas, la Ciudad Bandera, tiene el centro en cuadrícula, los repartos alrededor y la salida rumbo a Varadero.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Cárdenas con TriciGo?",
-        "a": "Abre la app, marca tu punto de recogida y tu destino dentro de Cárdenas, y elige triciclo para tramos cortos por el centro o moto (motorina) si andas con prisa. Verás el precio en CUP antes de confirmar y, una vez aceptado el viaje, podrás seguir al conductor en el mapa en vivo."
+        "a": "Abre la app, marca tu punto de recogida y tu destino dentro de Cárdenas, y elige triciclo para tramos cortos por el centro o moto (motorina) si andas con prisa. Verás el precio en CUP antes de confirmar y, una vez aceptado el viaje, podrás seguir al conductor en el mapa en vivo. En Cárdenas el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿Puedo ir desde Cárdenas hasta Varadero con TriciGo?",
-        "a": "Varadero queda a unos 15 km de Cárdenas, así que para ese trayecto suele convenir el auto, una alternativa al almendrón con el precio en CUP visible antes de confirmar. El servicio se despliega por zonas: lo mejor es consultar la disponibilidad en la app para tu ruta y horario antes de salir."
+        "a": "Varadero queda a unos 15 km de Cárdenas, así que para ese trayecto suele convenir el auto, una alternativa al almendrón con el precio en CUP visible antes de confirmar. Como en Cárdenas el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿Cómo pago y qué pasa si me siento inseguro durante el viaje en Cárdenas?",
@@ -223,11 +223,11 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "santa_clara": {
     "metaDescription": "Del Parque Vidal al Mausoleo del Che, al Tren Blindado o a la UCLV: elige triciclo, moto o auto en Santa Clara y sigue tu viaje en el mapa con TriciGo.",
-    "intro": "En Santa Clara, capital de Villa Clara y nudo del centro de Cuba, TriciGo te lleva del Parque Vidal al Mausoleo del Che, al Tren Blindado o a la UCLV sin sorpresas: eliges triciclo, moto o auto, ves el precio en CUP antes de confirmar y sigues tu viaje en el mapa.",
+    "intro": "Santa Clara, capital de Villa Clara y nudo del centro de Cuba, se recorre del Parque Vidal al Mausoleo del Che, al Tren Blindado y a la UCLV.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo, una moto o un taxi en Santa Clara con TriciGo?",
-        "a": "Abres la app de transporte en Santa Clara, marcas tu punto de recogida y tu destino (por ejemplo, del Parque Vidal al Mausoleo del Che o a la UCLV) y eliges el servicio: triciclo, moto, auto o mensajería. Verás el precio en CUP antes de confirmar y luego podrás seguir al conductor en vivo en el mapa."
+        "a": "Abres la app de transporte en Santa Clara, marcas tu punto de recogida y tu destino (por ejemplo, del Parque Vidal al Mausoleo del Che o a la UCLV) y eliges el servicio: triciclo, moto, auto o mensajería. Verás el precio en CUP antes de confirmar y luego podrás seguir al conductor en vivo en el mapa. En Santa Clara TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿Sé cuánto voy a pagar antes de subir al vehículo en Santa Clara?",
@@ -235,21 +235,21 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿TriciGo funciona en toda Santa Clara y la provincia de Villa Clara?",
-        "a": "El servicio se despliega por zonas dentro de Santa Clara, así que la mejor forma de saber si llegamos a tu barrio o reparto es abrir la app y consultar la disponibilidad en tu ubicación. La cobertura se amplía de forma gradual, por lo que conviene revisar la app cada vez que necesites pedir un viaje en la ciudad o sus alrededores."
+        "a": "TriciGo funciona sobre todo en La Habana. En Santa Clara el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       }
     ]
   },
   "cienfuegos": {
     "metaDescription": "Punta Gorda, el Paseo del Prado y el Teatro Tomás Terry, a un viaje de distancia. Pide transporte en Cienfuegos, la Perla del Sur, con el precio en CUP claro.",
-    "intro": "En Cienfuegos, la Perla del Sur, moverse entre Punta Gorda, el Paseo del Prado y el centro afrancesado es parte del día a día. Con TriciGo pides triciclo, moto, auto o mensajería desde el celular, con el precio en CUP a la vista antes de confirmar el viaje.",
+    "intro": "Cienfuegos, la Perla del Sur, va de Punta Gorda al Paseo del Prado y al centro afrancesado frente a la bahía.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Cienfuegos con TriciGo?",
-        "a": "Abres la app, marcas tu punto de recogida y tu destino dentro de Cienfuegos (por ejemplo del Parque José Martí a Punta Gorda), eliges triciclo, moto o auto, y ves el precio en CUP antes de confirmar. Después sigues al conductor en vivo en el mapa hasta que llega a buscarte."
+        "a": "Abres la app, marcas tu punto de recogida y tu destino dentro de Cienfuegos (por ejemplo del Parque José Martí a Punta Gorda), eliges triciclo, moto o auto, y ves el precio en CUP antes de confirmar. Después sigues al conductor en vivo en el mapa hasta que llega a buscarte. Como en Cienfuegos el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿TriciGo llega a Punta Gorda y a los demás repartos de Cienfuegos?",
-        "a": "El servicio se despliega por zonas dentro del municipio, e incluye puntos como el casco histórico, el Paseo del Prado y la franja hacia Punta Gorda junto a la bahía. La mejor forma de confirmar si llega a tu punto es abrir la app y consultar la disponibilidad en ese momento, ya que va sumando zonas."
+        "a": "TriciGo funciona sobre todo en La Habana. En Cienfuegos TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿Cómo sé cuánto voy a pagar y de qué formas puedo pagar en Cienfuegos?",
@@ -259,11 +259,11 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "sancti_spiritus": {
     "metaDescription": "Del Puente Yayabo a la Parroquial Mayor o a tu reparto: en la ciudad de Sancti Spíritus, TriciGo te dice cuánto vas a pagar en CUP antes de subirte.",
-    "intro": "En Sancti Spíritus, moverte entre el casco colonial y los repartos de la ciudad es más fácil con TriciGo: pides triciclo, moto o auto desde el celular y ves cuánto vas a pagar en CUP antes de subirte. Del Puente Yayabo a donde necesites, sin regateo.",
+    "intro": "En Sancti Spíritus, el casco colonial y el Puente Yayabo dan paso a los repartos de la ciudad.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Sancti Spíritus con TriciGo?",
-        "a": "Abres la app, marcas tu punto de recogida y tu destino, eliges el servicio (triciclo, moto, auto o mensajería) y antes de confirmar ves el precio en CUP. Cuando aceptas, sigues al conductor en vivo en el mapa hasta que llega. El servicio se despliega por zonas, así que conviene consultar la disponibilidad en la app para tu parte de la ciudad, sea el centro colonial o un reparto en las afueras."
+        "a": "Abres la app, marcas tu punto de recogida y tu destino, eliges el servicio (triciclo, moto, auto o mensajería) y antes de confirmar ves el precio en CUP. Cuando aceptas, sigues al conductor en vivo en el mapa hasta que llega. En Sancti Spíritus el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿Cuánto cuesta moverme por el centro de Sancti Spíritus?",
@@ -277,7 +277,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "trinidad": {
     "metaDescription": "No cargues maletas sobre los adoquines: pide un triciclo o una moto en Trinidad, de la Plaza Mayor a tu casa de renta, o un auto hasta Playa Ancón.",
-    "intro": "Moverse por Trinidad, la ciudad colonial Patrimonio de la Humanidad en Sancti Spíritus, tiene su arte: entre calles empedradas, la Plaza Mayor y las casas de tejas del casco histórico, TriciGo te conecta con triciclo, moto, auto o mensajería viendo el precio en CUP antes de confirmar.",
+    "intro": "Trinidad, la ciudad colonial Patrimonio de la Humanidad en Sancti Spíritus, tiene calles empedradas, la Plaza Mayor y las casas de tejas del casco histórico.",
     "faqs": [
       {
         "q": "¿Conviene un triciclo o un auto para moverse dentro del casco histórico de Trinidad?",
@@ -285,7 +285,7 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿Puedo pedir un viaje a Playa Ancón o al Valle de los Ingenios con TriciGo?",
-        "a": "Sí, puedes pedir un auto como alternativa al almendrón o la máquina para esos trayectos más largos fuera del centro, como la costa de Ancón o las haciendas del Valle de los Ingenios. El servicio se despliega por zonas, así que consulta la disponibilidad en la app: vas a ver al momento qué opciones hay cerca y cuánto costaría el viaje en CUP antes de aceptarlo."
+        "a": "Sí, puedes pedir un auto como alternativa al almendrón o la máquina para esos trayectos más largos fuera del centro, como la costa de Ancón o las haciendas del Valle de los Ingenios. Como en Trinidad el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿Cómo sé cuánto voy a pagar y cómo abono en Trinidad?",
@@ -295,33 +295,33 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "ciego_de_avila": {
     "metaDescription": "En la Ciudad de los Portales, del Parque Martí a la terminal de ómnibus: pide triciclo, motorina o auto en Ciego de Ávila y mira el precio en CUP antes.",
-    "intro": "En Ciego de Ávila, la Ciudad de los Portales, TriciGo te conecta con triciclos, motorinas, autos y mensajería desde tu teléfono. Ves el precio en CUP antes de confirmar y sigues tu viaje en el mapa, del Parque Martí a donde tengas que llegar, sin sorpresas al bajarte.",
+    "intro": "Ciego de Ávila, la Ciudad de los Portales, tiene su centro en el Parque Martí, con portales a lo largo de sus calles principales.",
     "faqs": [
       {
         "q": "¿Cómo pido un taxi, un triciclo o una moto en Ciego de Ávila con TriciGo?",
-        "a": "Abres la app, marcas tu destino, eliges entre triciclo, moto o auto y verás el precio en CUP antes de confirmar. Una vez aceptas, sigues a tu conductor en vivo en el mapa hasta tu punto de recogida, ya sea cerca del Parque Martí o en cualquier zona de la ciudad donde haya servicio disponible."
+        "a": "Abres la app, marcas tu destino, eliges entre triciclo, moto o auto y verás el precio en CUP antes de confirmar. Una vez aceptas, sigues a tu conductor en vivo en el mapa hasta tu punto de recogida, ya sea cerca del Parque Martí o en cualquier zona de la ciudad donde haya servicio disponible. En Ciego de Ávila TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿En qué partes de Ciego de Ávila funciona el servicio?",
-        "a": "El servicio se despliega por zonas dentro de la ciudad y la provincia, e incluye el centro alrededor del Parque Martí y los repartos. Lo mejor es abrir la app y consultar la disponibilidad en tu punto de salida, porque ahí ves al momento qué opciones de triciclo, moto o auto tienes cerca."
+        "a": "TriciGo funciona sobre todo en La Habana. En Ciego de Ávila el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿Puedo enviar un paquete dentro de Ciego de Ávila sin moverme?",
-        "a": "Sí. Con la mensajería de TriciGo resuelves el mandao: pides un envío, indicas de dónde sale y a dónde va, y un conductor verificado lleva tu paquete o encomienda de un punto a otro de la ciudad. Ves el precio en CUP antes de confirmar y sigues el recorrido en vivo en el mapa."
+        "a": "Sí. Con la mensajería de TriciGo resuelves el mandao: pides un envío, indicas de dónde sale y a dónde va, y un conductor verificado lleva tu paquete o encomienda de un punto a otro de la ciudad. Ves el precio en CUP antes de confirmar y sigues el recorrido en vivo en el mapa. Como en Ciego de Ávila el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       }
     ]
   },
   "moron": {
     "metaDescription": "De la calle Martí al hospital o a la estación, y viajes largos hacia Cayo Coco: pide transporte en Morón, la Ciudad del Gallo, con TriciGo y precio en CUP.",
-    "intro": "En Morón, la Ciudad del Gallo, TriciGo te conecta desde el celular con triciclos, motorinas, autos y mensajería. Pide tu transporte, mira el precio exacto en CUP antes de confirmar y sigue el viaje en vivo en el mapa, sin regateo ni sorpresas al bajarte.",
+    "intro": "Morón, la Ciudad del Gallo, es la puerta de entrada a Cayo Coco y Cayo Guillermo, con la laguna de la Leche al norte.",
     "faqs": [
       {
         "q": "¿Puedo pedir un triciclo o una motorina para moverme dentro de Morón?",
-        "a": "Sí. Desde la app eliges triciclo para tramos cortos por el centro, la calle Martí y los barrios, o moto (motorina) cuando vas con apuro. Ves el precio en CUP antes de confirmar y sigues el viaje en vivo en el mapa. El servicio se despliega por zonas, así que consulta disponibilidad en la app antes de pedir."
+        "a": "Sí. Desde la app eliges triciclo para tramos cortos por el centro, la calle Martí y los barrios, o moto (motorina) cuando vas con apuro. Ves el precio en CUP antes de confirmar y sigues el viaje en vivo en el mapa. En Morón TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿TriciGo me lleva desde Morón hacia Cayo Coco o Cayo Guillermo?",
-        "a": "Para esos traslados largos hacia los Jardines del Rey conviene el servicio de auto, una alternativa cómoda al almendón cuando llevas equipaje. Como es un viaje más largo, el precio en CUP que ves antes de confirmar te evita sorpresas al final. Abre la app para consultar la disponibilidad de conductores hacia esa ruta en el momento en que viajas, ya que el servicio se despliega por zonas."
+        "a": "Para esos traslados largos hacia los Jardines del Rey conviene el servicio de auto, una alternativa cómoda al almendón cuando llevas equipaje. Como es un viaje más largo, el precio en CUP que ves antes de confirmar te evita sorpresas al final. En Morón el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿Cómo pago y qué pasa si necesito enviar un paquete en vez de viajar?",
@@ -331,11 +331,11 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "camaguey": {
     "metaDescription": "Deja que el conductor se sepa el laberinto: pide triciclo, moto o auto en Camagüey, de la Plaza San Juan de Dios a los repartos, con el precio en CUP antes.",
-    "intro": "En la ciudad de los tinajones y del laberinto de calles, moverse tiene su truco. Con TriciGo pides transporte en Camagüey desde el teléfono (triciclo, moto, auto o mensajería) y ves el precio en CUP claro antes de confirmar el viaje. Seguimiento en vivo en el mapa y botón SOS, para que llegues tranquilo.",
+    "intro": "En la ciudad de los tinajones y del laberinto de calles, moverse tiene su truco: plazas pequeñas, calles que se tuercen y un centro histórico declarado Patrimonio de la Humanidad.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en el centro histórico de Camagüey?",
-        "a": "Abres la app de TriciGo, marcas tu punto de recogida y tu destino, y eliges triciclo o moto (motorina). Como el casco histórico es un laberinto de calles estrechas, el conductor ve tu ubicación exacta en el mapa y tú lo sigues en vivo hasta que llega. Ves el precio en CUP antes de confirmar el viaje, así sabes cuánto pagarás desde el inicio."
+        "a": "Abres la app de TriciGo, marcas tu punto de recogida y tu destino, y eliges triciclo o moto (motorina). Como el casco histórico es un laberinto de calles estrechas, el conductor ve tu ubicación exacta en el mapa y tú lo sigues en vivo hasta que llega. Ves el precio en CUP antes de confirmar el viaje, así sabes cuánto pagarás desde el inicio. Como en Camagüey el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿TriciGo cubre toda la ciudad de Camagüey y los repartos?",
@@ -349,29 +349,29 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "las_tunas": {
     "metaDescription": "En la ciudad de las esculturas o rumbo a Puerto Padre: pide un triciclo, una moto o un auto en Las Tunas con TriciGo y ve el precio en CUP antes de salir.",
-    "intro": "En la ciudad de Las Tunas, la de las esculturas y el Cucalambé, el centro es llano y las distancias son cortas. Pide un triciclo o una moto para llegar a la terminal o a la plaza, o un auto para los repartos de las afueras, y mira el precio en CUP antes de confirmar.",
+    "intro": "En la ciudad de Las Tunas, la de las esculturas y el Cucalambé, el centro es llano y las distancias son cortas, de la terminal a la plaza y a los repartos de las afueras.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en la ciudad de Las Tunas?",
-        "a": "Abre la app de TriciGo, fija tu punto de recogida y tu destino dentro de la provincia (por ejemplo, en el centro de la ciudad de las esculturas o hacia un reparto de las afueras), elige triciclo o moto y confirma. Verás el precio estimado en CUP antes de aceptar y, una vez asignado un conductor verificado, podrás seguir su llegada en el mapa en tiempo real. El servicio se despliega por zonas, así que conviene consultar la disponibilidad en la app."
+        "a": "Abre la app de TriciGo, fija tu punto de recogida y tu destino dentro de la provincia (por ejemplo, en el centro de la ciudad de las esculturas o hacia un reparto de las afueras), elige triciclo o moto y confirma. Verás el precio estimado en CUP antes de aceptar y, una vez asignado un conductor verificado, podrás seguir su llegada en el mapa en tiempo real. En Las Tunas TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿Sirve TriciGo para ir de Amancio o Jobabo hasta la ciudad de Las Tunas?",
-        "a": "Para las distancias entre los municipios del sur (Amancio, Colombia o Jobabo) y la cabecera provincial, el auto suele ser la opción más cómoda, ya que cubre kilómetros que el triciclo no alcanza y funciona como alternativa al almendrón. El servicio se despliega por zonas y depende de los conductores activos en cada área; abre la app para ver qué viajes están disponibles en ese momento y su precio en CUP antes de confirmar."
+        "a": "Para las distancias entre los municipios del sur (Amancio, Colombia o Jobabo) y la cabecera provincial, el auto suele ser la opción más cómoda, ya que cubre kilómetros que el triciclo no alcanza y funciona como alternativa al almendrón. En Las Tunas el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿En qué municipios de Las Tunas está disponible TriciGo?",
-        "a": "TriciGo opera en la provincia de Las Tunas con un despliegue por zonas: la ciudad de Las Tunas, los costeros del norte Puerto Padre y Manatí, y los municipios del sur y la zona cañera como Jesús Menéndez, Majibacoa, Jobabo, Colombia y Amancio. La disponibilidad depende de los conductores activos en cada área, así que la forma más fiable de saber si ya operamos cerca de ti es consultar la disponibilidad actual directamente en la app."
+        "a": "TriciGo funciona sobre todo en La Habana. Como en Las Tunas el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       }
     ]
   },
   "holguin": {
     "metaDescription": "Del Parque Calixto García a las calles Frexes y Martí: muévete por Holguín, la Ciudad de los Parques, en triciclo, moto o auto y sin regatear la tarifa.",
-    "intro": "Moverte por la Ciudad de los parques es más fácil con TriciGo: pide triciclo, moto o auto en Holguín desde la app, con el precio en CUP a la vista antes de confirmar y seguimiento en vivo en el mapa hasta tu destino. Sin regateo y sin sorpresas al llegar.",
+    "intro": "Holguín, la Ciudad de los parques, tiene su centro en el Parque Calixto García, con calles en cuadrícula y otros parques a pocas cuadras.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Holguín con TriciGo?",
-        "a": "Abres la app, marcas tu punto de recogida y tu destino dentro de Holguín (por ejemplo desde el Parque Calixto García hacia la Loma de la Cruz), eliges triciclo, moto o auto y, antes de confirmar, ves el precio en CUP. Cuando aceptas, sigues al conductor en vivo en el mapa hasta que llega."
+        "a": "Abres la app, marcas tu punto de recogida y tu destino dentro de Holguín (por ejemplo desde el Parque Calixto García hacia la Loma de la Cruz), eliges triciclo, moto o auto y, antes de confirmar, ves el precio en CUP. Cuando aceptas, sigues al conductor en vivo en el mapa hasta que llega. En Holguín TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿Cuánto cuesta un viaje en Holguín y cómo se paga?",
@@ -379,17 +379,17 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿TriciGo llega a toda la ciudad de Holguín y a zonas como Guardalavaca?",
-        "a": "El servicio se despliega por zonas, por lo que la disponibilidad varía según tu punto de origen y destino dentro de Holguín y hacia lugares como las playas de Guardalavaca. Lo más seguro es abrir la app y consultar la disponibilidad en tiempo real antes de pedir tu viaje."
+        "a": "TriciGo funciona sobre todo en La Habana. En Holguín el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       }
     ]
   },
   "bayamo": {
     "metaDescription": "Parque Céspedes, Paseo Bayamés o el hospital: en Bayamo, la Ciudad de los Coches, pide tu viaje o manda un paquete y mira el precio en CUP antes.",
-    "intro": "En Bayamo, la Ciudad de los Coches y cuna del Himno Nacional, TriciGo te acerca el transporte que necesitas sin sorpresas: pides un triciclo, una moto, un auto o un mandao y ves el precio en CUP antes de confirmar el viaje. Todo desde la app, con el recorrido a la vista en el mapa.",
+    "intro": "Bayamo, la Ciudad de los Coches y cuna del Himno Nacional, es la capital de Granma, a orillas del río Bayamo.",
     "faqs": [
       {
         "q": "¿Qué tipo de transporte puedo pedir en Bayamo con TriciGo?",
-        "a": "Puedes pedir triciclo para trayectos cortos por el centro histórico y el Parque Céspedes, moto o motorina para ir con apuro, auto como alternativa al almendrón o la máquina, y mensajería para enviar paquetes y mandados dentro de la ciudad. En todos los casos ves el precio en CUP antes de confirmar el viaje."
+        "a": "Puedes pedir triciclo para trayectos cortos por el centro histórico y el Parque Céspedes, moto o motorina para ir con apuro, auto como alternativa al almendrón o la máquina, y mensajería para enviar paquetes y mandados dentro de la ciudad. En todos los casos ves el precio en CUP antes de confirmar el viaje. Como en Bayamo el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿Cómo sé cuánto voy a pagar antes de subir al viaje en Bayamo?",
@@ -397,35 +397,35 @@ export const CITY_CONTENT: Record<string, CityContent> = {
       },
       {
         "q": "¿TriciGo cubre todos los barrios de Bayamo?",
-        "a": "El servicio se despliega por zonas y va creciendo de a poco en Bayamo, así que la disponibilidad puede variar según tu barrio y la hora. Lo más seguro es abrir la app, marcar tu punto de recogida (ya sea en el centro, Jesús Menéndez, Camilo Cienfuegos o Ciudad Nueva) y consultar la disponibilidad en ese momento."
+        "a": "TriciGo funciona sobre todo en La Habana. En Bayamo TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       }
     ]
   },
   "manzanillo": {
     "metaDescription": "Del malecón a La Glorieta y el Parque Céspedes: en Manzanillo, Granma, pide triciclo, motorina o auto desde el celular y sigue el viaje en vivo.",
-    "intro": "En Manzanillo, la Ciudad del Golfo de Guacanabo, TriciGo te conecta con triciclos, motorinas, autos y mensajería: pides desde la app, ves el precio en CUP antes de confirmar y sigues tu viaje en vivo, ya sea por el malecón o subiendo de La Glorieta hacia el Parque Céspedes.",
+    "intro": "Manzanillo, junto al golfo de Guacanayabo, se recorre por el malecón o subiendo de La Glorieta hacia el Parque Céspedes.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Manzanillo con TriciGo?",
-        "a": "Abres la app, marcas tu punto de recogida y tu destino (por ejemplo del Parque Céspedes al malecón o hacia el puerto pesquero) y eliges triciclo o motorina. Antes de confirmar ves el precio en CUP, y una vez en marcha sigues al conductor en vivo en el mapa hasta que llega a recogerte."
+        "a": "Abres la app, marcas tu punto de recogida y tu destino (por ejemplo del Parque Céspedes al malecón o hacia el puerto pesquero) y eliges triciclo o motorina. Antes de confirmar ves el precio en CUP, y una vez en marcha sigues al conductor en vivo en el mapa hasta que llega a recogerte. En Manzanillo el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿TriciGo cubre todo Manzanillo?",
-        "a": "El servicio se despliega por zonas dentro de la ciudad, así que la mejor forma de saber si llegamos a tu barrio o a tu destino (del centro histórico y La Glorieta a los repartos de la parte alta) es consultar la disponibilidad directamente en la app al momento de pedir tu viaje."
+        "a": "TriciGo funciona sobre todo en La Habana. Como en Manzanillo el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿Puedo mandar un paquete o hacer un mandao en Manzanillo sin viajar yo?",
-        "a": "Sí. Con la mensajería de TriciGo envías paquetes, encargos o compras por la ciudad sin moverte: pides el envío desde la app, ves el precio en CUP antes de confirmar y sigues al mensajero en el mapa hasta que entrega en el destino, sea cerca del puerto o subiendo a los repartos. Pagas en efectivo o con TriciCoin."
+        "a": "Sí. Con la mensajería de TriciGo envías paquetes, encargos o compras por la ciudad sin moverte: pides el envío desde la app, ves el precio en CUP antes de confirmar y sigues al mensajero en el mapa hasta que entrega en el destino, sea cerca del puerto o subiendo a los repartos. Pagas en efectivo o con TriciCoin. En Manzanillo TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       }
     ]
   },
   "santiago_de_cuba": {
     "metaDescription": "Sube las lomas sin cansarte: del Parque Céspedes a Enramadas o al Tivolí, pide triciclo, moto o auto en la ciudad de Santiago de Cuba con TriciGo.",
-    "intro": "TriciGo acerca el transporte bajo demanda a Santiago de Cuba, la capital del Caribe cubano. Entre lomas empinadas, calor todo el año y el bullicio del Parque Céspedes, pides un triciclo, una moto o un auto desde la app y ves el precio en CUP antes de confirmar el viaje.",
+    "intro": "Santiago de Cuba, la capital del Caribe cubano, sube y baja entre lomas empinadas, calor todo el año y el bullicio del Parque Céspedes.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo o una moto en Santiago de Cuba?",
-        "a": "Abre la app de TriciGo, escribe tu punto de recogida y tu destino dentro de Santiago de Cuba (por ejemplo, del Parque Céspedes a Vista Alegre) y elige triciclo o moto como tipo de vehículo. Verás el precio estimado en CUP antes de confirmar; al aceptar, sigues al conductor en el mapa en tiempo real hasta que llega por ti. La disponibilidad depende de tu zona: el servicio se despliega por zonas, así que consúltala en la app."
+        "a": "Abre la app de TriciGo, escribe tu punto de recogida y tu destino dentro de Santiago de Cuba (por ejemplo, del Parque Céspedes a Vista Alegre) y elige triciclo o moto como tipo de vehículo. Verás el precio estimado en CUP antes de confirmar; al aceptar, sigues al conductor en el mapa en tiempo real hasta que llega por ti. En Santiago de Cuba el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       },
       {
         "q": "¿Sirve TriciGo para subir las lomas y cuestas de Santiago?",
@@ -439,37 +439,37 @@ export const CITY_CONTENT: Record<string, CityContent> = {
   },
   "guantanamo": {
     "metaDescription": "Del centro a la Plaza Mariana Grajales o hacia el Zoológico de Piedra: en la ciudad de Guantánamo, pide tu viaje y conoce el precio en CUP antes de salir.",
-    "intro": "En la cuna del changüí, moverte por Guantánamo se hace simple con TriciGo: pides triciclo, moto, auto o mensajería desde el celular, ves el precio en CUP antes de confirmar y sigues tu viaje en vivo en el mapa. Del calor seco de la mañana a la salida hacia Boquerón, organizas tu día sin sorpresas.",
+    "intro": "En la cuna del changüí, la ciudad de Guantánamo va del calor seco de la mañana a la salida hacia Boquerón.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo, moto o auto en Guantánamo con TriciGo?",
-        "a": "Abres la app de transporte en Guantánamo, marcas tu punto de recogida y tu destino, y eliges el servicio: triciclo, moto (motorina o mototaxi) o auto. Antes de confirmar ves el precio en CUP y, una vez aceptado, sigues a tu conductor verificado en vivo en el mapa, ya sea para una vuelta por el centro o una salida hacia Boquerón."
+        "a": "Abres la app de transporte en Guantánamo, marcas tu punto de recogida y tu destino, y eliges el servicio: triciclo, moto (motorina o mototaxi) o auto. Antes de confirmar ves el precio en CUP y, una vez aceptado, sigues a tu conductor verificado en vivo en el mapa, ya sea para una vuelta por el centro o una salida hacia Boquerón. Como en Guantánamo el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿TriciGo llega a todos los barrios de Guantánamo?",
-        "a": "El servicio se despliega por zonas y va creciendo a medida que sumamos conductores, así que no prometemos cobertura en toda la ciudad de una vez. Lo mejor es abrir la app y consultar la disponibilidad en tu barrio en el momento, desde el casco urbano hasta las salidas hacia las afueras; si todavía no llegamos a tu calle, deja la app instalada para pedir tu viaje en cuanto se active tu zona."
+        "a": "TriciGo funciona sobre todo en La Habana. En Guantánamo TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿Cómo pago y qué pasa si necesito enviar un paquete en Guantánamo?",
-        "a": "Pagas en efectivo o con TriciCoin, como te quede mejor, y el precio en CUP siempre te aparece antes de confirmar. Si lo que quieres es mandar un mandao o un paquete a otro punto de Guantánamo sin salir de casa, usas la mensajería de TriciGo: pides el envío desde la app y sigues el recorrido en vivo en el mapa, con botón SOS para mayor tranquilidad."
+        "a": "Pagas en efectivo o con TriciCoin, como te quede mejor, y el precio en CUP siempre te aparece antes de confirmar. Si lo que quieres es mandar un mandao o un paquete a otro punto de Guantánamo sin salir de casa, usas la mensajería de TriciGo: pides el envío desde la app y sigues el recorrido en vivo en el mapa, con botón SOS para mayor tranquilidad. En Guantánamo el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       }
     ]
   },
   "baracoa": {
     "metaDescription": "De la Catedral al Fuerte Matachín o al malecón, al pie de El Yunque: pide un triciclo o una motorina en Baracoa con TriciGo y mira el precio en CUP antes.",
-    "intro": "TriciGo lleva el transporte bajo demanda a Baracoa, la primada ciudad de Cuba, al pie de El Yunque y entre los ríos Toa y Miel. Pide un triciclo, una moto, un auto o un servicio de mensajería desde el celular y conoce el precio en CUP antes de confirmar el viaje.",
+    "intro": "Baracoa, la primada ciudad de Cuba, está al pie de El Yunque, entre los ríos Toa y Miel.",
     "faqs": [
       {
         "q": "¿Cómo pido un triciclo en Baracoa?",
-        "a": "Abre la app de TriciGo, marca tu punto de recogida y tu destino dentro de Baracoa (por ejemplo de la Catedral hacia el malecón o un barrio cercano), elige triciclo y confirma. Verás el precio estimado en CUP antes de aceptar y podrás seguir al conductor verificado en el mapa hasta que llegue. La disponibilidad depende de tu zona, así que consúltala en la app antes de pedir."
+        "a": "Abre la app de TriciGo, marca tu punto de recogida y tu destino dentro de Baracoa (por ejemplo de la Catedral hacia el malecón o un barrio cercano), elige triciclo y confirma. Verás el precio estimado en CUP antes de aceptar y podrás seguir al conductor verificado en el mapa hasta que llegue. Como en Baracoa el servicio está empezando, depende de que haya conductores cerca; la app te muestra si hay alguno antes de que confirmes."
       },
       {
         "q": "¿Sirve TriciGo para subir a los barrios en pendiente de Baracoa?",
-        "a": "Sí. Para las calles que trepan hacia las lomas y los barrios en pendiente, la motorina agiliza los trayectos cortos y el auto resulta cómodo si viajas acompañado o con equipaje. En ambos casos ves el estimado en CUP antes de confirmar y sigues el viaje en el mapa con botón SOS a mano. La cobertura entre puntos depende de los conductores activos en cada zona; abre la app para ver qué servicios operan en ese momento."
+        "a": "Sí. Para las calles que trepan hacia las lomas y los barrios en pendiente, la motorina agiliza los trayectos cortos y el auto resulta cómodo si viajas acompañado o con equipaje. En ambos casos ves el estimado en CUP antes de confirmar y sigues el viaje en el mapa con botón SOS a mano. En Baracoa TriciGo está empezando y depende de que haya conductores cerca, así que abre la app y mira si hay alguno disponible antes de confirmar."
       },
       {
         "q": "¿Puedo enviar un paquete dentro de Baracoa con TriciGo?",
-        "a": "Sí, con el servicio de mensajería puedes enviar paquetes, documentos o un encargo entre puntos de Baracoa sin desplazarte tú mismo: un conductor lo traslada por ti y sigues el recorrido desde el teléfono. Ves el precio estimado antes de confirmar y pagas en efectivo o con créditos TriciCoin. El servicio se despliega por zonas, así que consulta la disponibilidad actual en la app antes de coordinar tu envío."
+        "a": "Sí, con el servicio de mensajería puedes enviar paquetes, documentos o un encargo entre puntos de Baracoa sin desplazarte tú mismo: un conductor lo traslada por ti y sigues el recorrido desde el teléfono. Ves el precio estimado antes de confirmar y pagas en efectivo o con créditos TriciCoin. En Baracoa el servicio está empezando y depende de que haya conductores cerca: antes de confirmar, la app te dice si hay alguno disponible."
       }
     ]
   }
