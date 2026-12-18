@@ -19,6 +19,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act } from 'react';
+import Toast from 'react-native-toast-message';
 import { getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import {
   emptyRestResponse,
@@ -29,6 +30,7 @@ import {
 } from '@tricigo/screen-test/fakeSupabase';
 import { useAuthStore } from '@/stores/auth.store';
 import { useRideStore } from '@/stores/ride.store';
+import { useRideActions } from '@/hooks/useRide';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { Ride } from '@tricigo/types';
 import HomeScreen from '../../../app/(tabs)/index';
@@ -146,6 +148,29 @@ const shareSwitch = () => document.querySelector('[role="switch"][aria-label="Co
 const priceAgain = () => act(async () => { useRideStore.getState().setPaymentMethod('mixed'); });
 const sleep = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const checks = () => requests('/rest/v1/rpc/validate_promo_code').length;
+
+function deferredResponse() {
+  let respond!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { respond = resolve; });
+  return { pending, respond };
+}
+
+async function reopenBookingThroughMap() {
+  await press(queryAllButtons('Ajustar en el mapa')[0]!);
+  await press(await waitFor(() => getButton('Cerrar')));
+  await waitFor(() => getByText('Código promocional'));
+}
+
+/** Exercise the action's guard even when the UI already disables its button. */
+async function actionsFromNewMount() {
+  let actions!: ReturnType<typeof useRideActions>;
+  function Probe() {
+    actions = useRideActions();
+    return null;
+  }
+  await renderScreen(Probe);
+  return actions;
+}
 
 /** The ride being searched for: "Cancelar viaje" and the confirmation in its sheet (TG-114). */
 async function cancelTheSearch() {
@@ -570,11 +595,13 @@ describe('a promo code', () => {
     await press(getButton('Aplicar'));
   }
 
-  it('is a line of the price, not a second green box', async () => {
+  it('shows the applied code in the fixed footer just above the request price', async () => {
     await chooseHotelNacional();
     await applyCode('AMIGO10');
-    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
-    expect(screenText()).toContain('Código AMIGO10: −125 CUP');
+    const request = await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    const confirmation = getByText('Código AMIGO10: −125 CUP');
+    expect(confirmation.parentElement).toBe(document.querySelector('[data-testid="booking-sheet"]'));
+    expect(confirmation.nextElementSibling).toBe(request);
     expect(screenText()).not.toMatch(/¡Descuento de/);
   }, 30000);
 
@@ -659,6 +686,357 @@ describe('a promo code', () => {
     await cancelTheSearch();
     expect(useRideStore.getState().promoCode).toBe('AMIGO10');
   }, 30000);
+});
+
+describe('the first promo on rider home', { timeout: 30_000 }, () => {
+  beforeEach(async () => {
+    await AsyncStorage.setItem(LAST_SERVICE, 'triciclo_basico');
+  });
+
+  async function showHomePromos(...codes: string[]) {
+    backend.onPath('/rest/v1/rpc/get_active_promotions', () => json(codes.map((code, index) => ({
+      id: `test-promo-${index}`,
+      code,
+      type: 'percentage_discount',
+      discount_percent: 25,
+      discount_fixed_cup: null,
+      title_es: 'Promoción de prueba',
+      body_es: null,
+      image_url: null,
+      valid_until: null,
+    }))));
+    await renderScreen(HomeScreen);
+    for (const code of codes) await waitFor(() => getByText(code));
+    await chooseHotelNacional({ render: false });
+  }
+
+  async function openPromoField() {
+    await press(getByText('Código promocional'));
+    return getField('Ingresa un código');
+  }
+
+  const outage = () => json({ code: 'XX000', message: 'temporary outage' }, { status: 503 });
+
+  it.each([
+    ['expired', () => json({ valid: false, error: 'expired' }), 'Código expirado'],
+    ['503', outage, 'Error al validar código'],
+  ] as const)('shows a manual %s error and keeps the previously accepted home code', async (_, respond, message) => {
+    await showHomePromos('REVIEW25');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    const field = await openPromoField();
+    backend.onPath('/rest/v1/rpc/validate_promo_code', respond);
+    await press(getButton('Aplicar'));
+    await waitFor(() => {
+      expect(checks()).toBe(2);
+      expect(useRideStore.getState().promoValidating).toBe(false);
+    });
+    expect(screenText()).toContain(message);
+    expect(field.value).toBe('REVIEW25');
+    expect(useRideStore.getState().promoResult).toMatchObject({ valid: false, discountAmount: 0 });
+    getButton('Solicitar viaje Triciclo · 1,250 CUP');
+  });
+
+  it('keeps the home code after an automatic 503 and waits for a tap to retry', async () => {
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1
+      ? outage()
+      : json({ valid: true, discount_amount: 125 }));
+    await showHomePromos('REVIEW25');
+    await waitFor(() => {
+      expect(checks()).toBe(1);
+      expect(useRideStore.getState().promoValidating).toBe(false);
+    });
+    const field = await openPromoField();
+    expect(field.value).toBe('REVIEW25');
+    expect(useRideStore.getState().homePromoPrefill).toMatchObject({ code: 'REVIEW25' });
+    expect(useRideStore.getState().promoResult).toBeNull();
+    expect(isDisabled(getButton('Aplicar'))).toBe(false);
+    expect(checks()).toBe(1);
+    await press(getButton('Aplicar'));
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    expect(checks()).toBe(2);
+  });
+
+  it('waits for a tap after a home 503 even when signup offers the same code and the fare changes', async () => {
+    // A second request succeeds so a regression fails the count instead of looping.
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1
+      ? outage()
+      : json({ valid: true, discount_amount: 150 }));
+    await showHomePromos('REVIEW25');
+    await waitFor(() => expect(useRideStore.getState().homePromoPrefill).toEqual({
+      code: 'REVIEW25', awaitingManualRetry: true,
+    }));
+    expect(checks()).toBe(1);
+
+    // Signup normally fills an empty field first. Reopening the sheet reloads
+    // signup while keeping the home code in the current draft.
+    backend.onPath('/rest/v1/rpc/get_my_signup_promotion', () => json([{
+      code: 'REVIEW25', type: 'percentage', discount_percent: 10, discount_fixed_cup: null,
+      first_ride_only: false, valid_until: null, signup_code: 'REVIEW',
+    }]));
+    await reopenBookingThroughMap();
+    await waitFor(() => expect(useRideStore.getState().signupPromo?.code).toBe('REVIEW25'));
+    await waitFor(() => expect(useRideStore.getState().pendingFares).toEqual([]));
+    const actions = await actionsFromNewMount();
+    const original = MIN_FARE.triciclo_basico!;
+    try {
+      MIN_FARE.triciclo_basico = 1500;
+      await act(async () => { await actions.refreshEstimate(); });
+      await openPromoField();
+      expect(checks()).toBe(1);
+      expect(useRideStore.getState().promoResult).toBeNull();
+      getButton('Solicitar viaje Triciclo · 1,500 CUP');
+
+      await press(getButton('Aplicar'));
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,350 CUP'));
+      expect(checks()).toBe(2);
+      expect(requests('/rest/v1/rpc/validate_promo_code')[1]?.body).toMatchObject({
+        p_code: 'REVIEW25', p_fare_amount: 1500,
+      });
+      expect(useRideStore.getState().homePromoPrefill).toEqual({ code: 'REVIEW25' });
+    } finally {
+      MIN_FARE.triciclo_basico = original;
+    }
+  });
+
+  it('blocks only the normalized home code while waiting for a manual retry', async () => {
+    await chooseHotelNacional();
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    const actions = await actionsFromNewMount();
+    // Keep the marker across both calls to exercise the guard independently
+    // of setPromoCode, which dismisses the prefill on a rider edit.
+    await act(async () => {
+      useRideStore.setState({
+        homePromoPrefill: { code: 'REVIEW25', awaitingManualRetry: true },
+        promoCode: ' review25 ',
+      });
+    });
+    const before = useRideStore.getState();
+    await act(async () => { await actions.validatePromo({ auto: true }); });
+    expect(checks()).toBe(0);
+    expect(useRideStore.getState()).toBe(before);
+
+    await act(async () => {
+      useRideStore.setState({ promoCode: 'OTRO10' });
+      await actions.validatePromo({ auto: true });
+    });
+    expect(checks()).toBe(1);
+    expect(requests('/rest/v1/rpc/validate_promo_code')[0]?.body).toMatchObject({ p_code: 'OTRO10' });
+    expect(useRideStore.getState().promoResult).toMatchObject({ valid: true, discountAmount: 125 });
+  });
+
+  it.each(['empty', 'failed', 'edited', 'another account'] as const)(
+    'settles home history during booking: %s', async (outcome) => {
+      const history = deferredResponse();
+      backend.onPath('/rest/v1/rides', (req) =>
+        req.path.includes('status=in.') ? history.pending : emptyRestResponse(req));
+      try {
+        await showHomePromos('REVIEW25');
+        const field = await openPromoField();
+        expect(field.value).toBe('');
+        expect(checks()).toBe(0);
+        if (outcome === 'edited') await typeInto(field, 'MIO10');
+        if (outcome === 'another account') {
+          await act(async () => {
+            useAuthStore.getState().setUser({ ...RIDER, id: '22222222-2222-4222-8222-222222222222' } as never);
+          });
+        }
+        await act(async () => {
+          history.respond(outcome === 'failed'
+            ? json({ code: 'XX000', message: 'boom' }, { status: 400 })
+            : json([]));
+        });
+        if (outcome === 'empty') {
+          await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+          expect(field.value).toBe('REVIEW25');
+          expect(checks()).toBe(1);
+        } else {
+          await sleep(50);
+          expect(field.value).toBe(outcome === 'edited' ? 'MIO10' : '');
+          expect(checks()).toBe(0);
+        }
+        expect(requests('/rest/v1/rides?').filter((req) => req.path.includes('status=in.'))).toHaveLength(1);
+      } finally {
+        await act(async () => { history.respond(json([])); });
+      }
+    },
+  );
+
+  it.each([false, true])('serializes validation across the map picker (quote changes: %s)', async (changeQuote) => {
+    const validation = deferredResponse();
+    backend.onPath('/rest/v1/rpc/validate_promo_code', (req) => checks() === 1
+      ? validation.pending
+      : json({ valid: true, discount_amount: (req.body as { p_fare_amount: number }).p_fare_amount === 1450 ? 145 : 125 }));
+    try {
+      await showHomePromos('REVIEW25');
+      await waitFor(() => expect(checks()).toBe(1));
+      await reopenBookingThroughMap();
+      if (changeQuote) await press(card('Auto'));
+      await sleep(50);
+      expect(checks()).toBe(1);
+      expect(useRideStore.getState().promoResult).toBeNull();
+
+      const actions = await actionsFromNewMount();
+      await act(async () => { await actions.confirmRide(); });
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Espera, validando código...' }));
+      expect(requests('/rest/v1/rides').filter((req) => req.method === 'POST')).toHaveLength(0);
+
+      await act(async () => { validation.respond(json({ valid: true, discount_amount: 125 })); });
+      // Remounting re-prices the trip, so the old validation may be stale even
+      // without a vehicle change. Only the current quote may receive a result.
+      await waitFor(() => expect(useRideStore.getState().promoResult?.valid).toBe(true));
+      const calls = requests('/rest/v1/rpc/validate_promo_code');
+      expect(calls.length).toBeLessThanOrEqual(2);
+      if (changeQuote) {
+        expect(calls).toHaveLength(2);
+        expect(calls[1]?.body).toMatchObject({ p_code: 'REVIEW25', p_fare_amount: 1450 });
+        getButton('Solicitar viaje Auto · 1,305 CUP');
+      } else {
+        getButton('Solicitar viaje Triciclo · 1,125 CUP');
+      }
+    } finally {
+      await act(async () => { validation.respond(json({ valid: false, error: 'expired' })); });
+    }
+  });
+
+  it('keeps a manual validation pending across mounts and lets the rider apply another code afterward', async () => {
+    const validation = deferredResponse();
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => checks() === 1
+      ? validation.pending : json({ valid: true, discount_amount: 125 }));
+    try {
+      await chooseHotelNacional();
+      await typeInto(await openPromoField(), 'MANUAL10');
+      await press(getButton('Aplicar'));
+      await waitFor(() => expect(checks()).toBe(1));
+      await reopenBookingThroughMap();
+      const field = await openPromoField();
+      expect(field.value).toBe('MANUAL10');
+      const actions = await actionsFromNewMount();
+      await act(async () => { await actions.confirmRide(); });
+      expect(Toast.show).toHaveBeenCalledWith(expect.objectContaining({ text1: 'Espera, validando código...' }));
+      expect(requests('/rest/v1/rides').filter((req) => req.method === 'POST')).toHaveLength(0);
+      await act(async () => { await actions.validatePromo(); });
+      expect(checks()).toBe(1);
+
+      await typeInto(field, 'OTRO10');
+      await act(async () => { validation.respond(json({ valid: false, error: 'expired' })); });
+      await waitFor(() => expect(isDisabled(getButton('Aplicar'))).toBe(false));
+      expect(field.value).toBe('OTRO10');
+      expect(useRideStore.getState().promoResult).toBeNull();
+      expect(checks()).toBe(1);
+      await press(getButton('Aplicar'));
+      await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+      expect(requests('/rest/v1/rpc/validate_promo_code')[1]?.body).toMatchObject({ p_code: 'OTRO10' });
+    } finally {
+      await act(async () => { validation.respond(json({ valid: false, error: 'expired' })); });
+    }
+  });
+
+  it('draft resets keep the validation lock until the pending request finishes', async () => {
+    const validation = deferredResponse();
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => validation.pending);
+    try {
+      await showHomePromos('REVIEW25');
+      await waitFor(() => expect(checks()).toBe(1));
+      await act(async () => { useRideStore.getState().resetDraft(); });
+      expect(useRideStore.getState().promoValidating).toBe(true);
+      await act(async () => { useRideStore.getState().resetAll(); });
+      expect(useRideStore.getState().promoValidating).toBe(true);
+      await act(async () => { validation.respond(json({ valid: true, discount_amount: 125 })); });
+      await waitFor(() => expect(useRideStore.getState().promoValidating).toBe(false));
+      expect(useRideStore.getState().promoCode).toBe('');
+      expect(useRideStore.getState().promoResult).toBeNull();
+    } finally {
+      await act(async () => { validation.respond(json({ valid: false, error: 'expired' })); });
+    }
+  });
+
+  it.each([
+    ['BIENVENIDA', 'HOLA20'],
+    ['HOLA20', 'BIENVENIDA'],
+  ])('prefills %s when it is listed before %s and checks it once', async (first, second) => {
+    await showHomePromos(first, second);
+    // The validator's response is 125 CUP, independent of the marketing card's percentage.
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    expect((await openPromoField()).value).toBe(first);
+    expect(requests('/rest/v1/rpc/validate_promo_code').map((req) => req.body)).toEqual([
+      { p_code: first, p_user_id: RIDER.id, p_fare_amount: 1250 },
+    ]);
+    expect(requests('/rest/v1/rides?').filter((req) => req.path.includes('status=in.'))).toHaveLength(1);
+  });
+
+  it('clears a rejected prefill silently and still shows the error for a typed code', async () => {
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => json({ valid: false, error: 'already_used' }));
+    await showHomePromos('HOLA20');
+    const field = await openPromoField();
+    await waitFor(() => {
+      expect(checks()).toBe(1);
+      expect(field.value).toBe('');
+    });
+    expect(screenText()).not.toContain('Ya usaste este código');
+    expect(isDisabled(getButton('Aplicar'))).toBe(true);
+    await typeInto(field, 'HOLA20');
+    await press(getButton('Aplicar'));
+    await waitFor(() => getByText('Ya usaste este código'));
+    expect(checks()).toBe(2);
+  });
+
+  it('keeps the field empty after the rider clears it and selects another vehicle', async () => {
+    await showHomePromos('HOLA20');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    const field = await openPromoField();
+    expect(field.value).toBe('HOLA20');
+    await typeInto(field, '');
+    await press(card('Auto'));
+    await waitFor(() => getButton('Solicitar viaje Auto · 1,450 CUP'));
+    expect(field.value).toBe('');
+    expect(checks()).toBe(1);
+  });
+
+  it('does not prefill again once the refreshed home history has a completed ride', async () => {
+    await showHomePromos('HOLA20');
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,125 CUP'));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{
+      id: RIDE_ID,
+      customer_id: RIDER.id,
+      status: 'completed',
+      pickup_address: 'Origen de prueba',
+      dropoff_address: 'Museo de prueba',
+      pickup_lat: 23.135,
+      pickup_lng: -82.358,
+      dropoff_lat: 23.1375,
+      dropoff_lng: -82.3964,
+    }]));
+    await press(getButton('Cerrar'));
+    await waitFor(() => getByText('HOLA20'));
+    await waitFor(() => getButton(/Volver a Museo de prueba/));
+    await chooseHotelNacional({ render: false });
+    await waitFor(() => getButton('Solicitar viaje Triciclo · 1,250 CUP'));
+    expect((await openPromoField()).value).toBe('');
+    expect(checks()).toBe(1);
+  });
+
+  it('keeps a rider edit made while the automatic validation is in flight', async () => {
+    let respond!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { respond = resolve; });
+    backend.onPath('/rest/v1/rpc/validate_promo_code', () => pending);
+
+    try {
+      await showHomePromos('HOLA20');
+      await waitFor(() => expect(checks()).toBe(1));
+      const field = await openPromoField();
+      expect(field.value).toBe('HOLA20');
+      // Even the same code now belongs to the rider and must survive the old rejection.
+      await typeInto(field, '');
+      await typeInto(field, 'HOLA20');
+      respond(json({ valid: false, error: 'expired' }));
+      await waitFor(() => expect(isDisabled(getButton('Solicitar viaje Triciclo · 1,250 CUP'))).toBe(false));
+      expect(field.value).toBe('HOLA20');
+      expect(screenText()).not.toContain('Código expirado');
+      expect(checks()).toBe(1);
+    } finally {
+      respond(json({ valid: false, error: 'expired' }));
+    }
+  });
 });
 
 describe('a delivery', () => {

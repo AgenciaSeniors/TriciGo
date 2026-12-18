@@ -22,10 +22,10 @@ import { ensureForegroundLocationPermission } from '@/lib/locationPermission';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { pickerInitialAddress } from '@/lib/pickerAddress';
 import { bookingCtaState, deliveryDraftProblems, isDeliveryDraftComplete, isTooCloseToRide, MIN_RIDE_DISTANCE_M } from '@/lib/bookingCta';
-import { lastRideReturnTarget } from '@/lib/returnSuggestion';
+import { lastRideReturnTarget, type LastRidePlaces } from '@/lib/returnSuggestion';
 import * as Notifications from 'expo-notifications';
 import { useTranslation } from '@tricigo/i18n';
-import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, promotionService, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
+import { walletService, customerService, useFeatureFlag, notificationService, getSupabaseClient, getOnlineStatus, blogService, type BlogPost, announcementService, type HomeAnnouncement, type ActivePromotion, partnerPlaceService, motoDeportivaService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { fareRouteOf, isSelectedFarePending, pricedStops, selectedFareSlug, useRideStore } from '@/stores/ride.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -33,6 +33,7 @@ import { useThemeStore, setThemeMode } from '@/stores/theme.store';
 import { useRideActions } from '@/hooks/useRide';
 import { useMotoDeportivaStatus, useMotoDeportivaStore, isMotoDeportivaRequestable } from '@/hooks/useMotoDeportivaStatus';
 import { useSignupPromotion } from '@/hooks/useSignupPromotion';
+import { useHomeBookingData, useHomePromo } from '@/hooks/useHomePromo';
 import { useRoutePolyline } from '@/hooks/useRoutePolyline';
 import { WebMapView } from '@/components/WebMapView';
 import type { WebMapViewRef } from '@/components/WebMapView';
@@ -2307,6 +2308,7 @@ function NativeHomeScreen() {
 
   const flowStep = useRideStore((s) => s.flowStep);
   const selectedRideId = useRideStore((s) => s.selectedRideId);
+  const { activePromos, lastRide, homePromoCode } = useHomeBookingData(user?.id, flowStep === 'idle');
   // Reset driver-bound polls, chat and overlays even if polling skips the intervening search.
   const assignmentKey = useRideStore((s) => `${s.activeRide?.id ?? ''}:${s.activeRide?.driver_id ?? ''}`);
   const draft = useRideStore((s) => s.draft);
@@ -2424,7 +2426,7 @@ function NativeHomeScreen() {
         </View>
       );
     }
-    return <SelectingView openPicker={setPicker} />;
+    return <SelectingView openPicker={setPicker} homePromoCode={homePromoCode} />;
   }
 
   // Other non-idle flow steps use Screen with scroll
@@ -2468,7 +2470,7 @@ function NativeHomeScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: '#f5f5f5' }}>
       <Animated.View style={{ opacity: flowFadeAnim, flex: 1 }}>
-        <IdleView online={online} />
+        <IdleView online={online} activePromos={activePromos} lastRide={lastRide} />
       </Animated.View>
       {/* Notification permission prompt and marketing-consent question.
           Mounted only once the tour is finished (or was already seen), so
@@ -2488,7 +2490,11 @@ function NativeHomeScreen() {
 
 // ── Idle View ──────────────────────────────────────────────
 
-function IdleView({ online }: { online: boolean }) {
+function IdleView({ online, activePromos, lastRide }: {
+  online: boolean;
+  activePromos: ActivePromotion[];
+  lastRide: LastRidePlaces | null | undefined;
+}) {
   const { t } = useTranslation('rider');
   const user = useAuthStore((s) => s.user);
   const draft = useRideStore((s) => s.draft);
@@ -2520,23 +2526,11 @@ function IdleView({ online }: { online: boolean }) {
   // Read with the balance (focus, foreground, reconnect); no dollars until a
   // rate is read, never the built-in constant (TG-111).
   const usdCupRate = useConfirmedUsdCupRate();
-  // Home content feed — promotions + blog posts + campañas shown on idle view
+  // Home content feed — blog posts + campaigns shown on idle view
   // (after recents, before services). See docs/superpowers/specs/
   // 2026-04-29-home-content-cards-design.md.
-  const [activePromos, setActivePromos] = useState<ActivePromotion[]>([]);
   const [blogPosts, setBlogPosts] = useState<BlogPost[]>([]);
   const [announcements, setAnnouncements] = useState<HomeAnnouncement[]>([]);
-  // Last completed ride — re-engagement card (¿Volver a [destino]?)
-  const [lastRide, setLastRide] = useState<{
-    id: string;
-    pickup_address: string;
-    dropoff_address: string;
-    pickup_location: { latitude: number; longitude: number } | null;
-    dropoff_location: { latitude: number; longitude: number } | null;
-    /** 00578 — restored into the new draft so the note is typed once. */
-    dropoff_notes?: string | null;
-    created_at: string;
-  } | null>(null);
   // TG-83: the card offers the way back to the last ride's origin when the
   // rider stands at its destination, and nothing when it would be a trip
   // too short to price. userCenter is [longitude, latitude].
@@ -2652,24 +2646,13 @@ function IdleView({ online }: { online: boolean }) {
   // (e.g. returning from /wallet) and when the app comes back to the foreground,
   // so an external credit (admin top-up, gift, ride payment) shows here too.
 
-  // Fetch home content feed — active promotions + recent blog posts.
+  // Fetch the recent blog posts and active announcements.
   // Both are best-effort; failures are silent (the home stays usable
   // without these sections). Fires once on mount, no realtime updates
   // (idle content doesn't change often enough to justify a subscription).
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        // The promotions table is admin-only under RLS (00321) — a direct
-        // .from('promotions') read returns 0 rows for customers, which kept
-        // this section permanently hidden. The SECURITY DEFINER RPC exposes
-        // only marketing-safe fields (mig 00476); [] when not yet deployed.
-        const promos = await promotionService.getActivePromotions(6);
-        if (!cancelled) setActivePromos(promos);
-      } catch (err) {
-        logger.warn('Failed to load promotions feed', { error: String(err) });
-      }
-
       try {
         const posts = await blogService.getPublishedPosts(0, 6);
         if (!cancelled) setBlogPosts(posts);
@@ -2687,40 +2670,6 @@ function IdleView({ online }: { online: boolean }) {
     })();
     return () => { cancelled = true; };
   }, []);
-
-  // Last ride — fetch the most recent COMPLETED trip so we can show a
-  // "¿Volver a [destino]?" card. Re-engagement pattern from Uber Eats:
-  // most repeat trips are to the same handful of destinations, so a
-  // 1-tap shortcut to the last drop-off saves the user from typing.
-  useEffect(() => {
-    if (!user?.id) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await rideService.getRideHistoryFiltered({
-          userId: user.id,
-          page: 0,
-          pageSize: 1,
-          status: ['completed'],
-        });
-        if (cancelled || !data || data.length === 0) return;
-        const ride = data[0];
-        if (!ride) return;
-        setLastRide({
-          id: ride.id,
-          pickup_address: ride.pickup_address ?? '',
-          dropoff_address: ride.dropoff_address ?? '',
-          pickup_location: ride.pickup_location,
-          dropoff_location: ride.dropoff_location,
-          dropoff_notes: ride.dropoff_notes ?? null,
-          created_at: ride.created_at,
-        });
-      } catch (err) {
-        logger.warn('Failed to load last ride', { error: String(err) });
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [user?.id]);
 
   // Fallback timeout for loading state
   useEffect(() => {
@@ -3704,8 +3653,9 @@ const VEHICLE_ICONS: Record<string, any> = {
 // The `waypoint` variant is the same one added to searchingField so
 // the waypoint-search map-picker flow can be wired later. Keeps the
 // two types aligned (same setter accepts the same values).
-function SelectingView({ openPicker }: {
+function SelectingView({ openPicker, homePromoCode }: {
   openPicker: (state: PickerState | null) => void;
+  homePromoCode: string | null;
 }) {
   const online = useOnlineStatus();
   // BUG-282 (revised) — initial map center.
@@ -3813,7 +3763,7 @@ function SelectingView({ openPicker }: {
     prevMotoRequestableRef.current = motoCard.requestable;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [motoCard.requestable]);
-  useSignupPromotion();
+  const signupPromoLoaded = useSignupPromotion();
   const signupPromo = useRideStore((s) => s.signupPromo);
   const setPromoResult = useRideStore((s) => s.setPromoResult);
   const { recentAddresses } = useRecentAddresses();
@@ -4120,6 +4070,16 @@ function SelectingView({ openPicker }: {
     decided: defaultDecidedFor === defaultKey,
     selected: draft.serviceType,
     passengers: draft.passengerCount || 1,
+  });
+  useHomePromo({
+    code: homePromoCode,
+    readyToPrefill: signupPromoLoaded && !!draft.pickup && !!draft.dropoff,
+    eligible: signupPromoEligible,
+    fareCup: defaultSelection === 'ready' && !isFareEstimating && fareEstimate
+      ? discountBaseCup(selectedEstimate)
+      : 0,
+    validatingPromo,
+    validatePromo,
   });
 
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
@@ -5176,21 +5136,6 @@ function SelectingView({ openPicker }: {
                     {t('ride.min_fare_note')}
                   </Text>
                 )}
-                {promoDiscountCup > 0 && (
-                  <Text testID="fare-promo-line" variant="caption" style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600' }}>
-                    {signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
-                      ? t('ride.signup_promo_applied', {
-                          code: signupPromo.signupCode,
-                          amount: formatFare(promoDiscountCup),
-                          defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
-                        })
-                      : t('ride.promo_applied_line', {
-                          code: promoCode.trim().toUpperCase(),
-                          amount: formatFare(promoDiscountCup),
-                          defaultValue: 'Código {{code}}: −{{amount}}',
-                        })}
-                  </Text>
-                )}
                 {/* 00725: a zone minimum (the airport) set this price: say so. */}
                 {selectedEstimate.pricing_zone_name ? (
                   <Text variant="caption" color="secondary" style={{ marginTop: 4 }}>
@@ -5302,7 +5247,6 @@ function SelectingView({ openPicker }: {
                 )}
               </>
             )}
-            {/* TG-106: an applied code is a line of the price above, not a second box here. */}
             {/* QA R5-08: an invalid code used to leave no message here. */}
             {promoResult && !promoResult.valid && (
               <Text variant="caption" color="error" style={{ marginBottom: 8 }} accessibilityLiveRegion="polite">
@@ -5403,6 +5347,26 @@ function SelectingView({ openPicker }: {
                 : t('delivery.incomplete_hint', { defaultValue: 'Completa los datos del envío: qué envías, quién lo recibe, su teléfono y el vehículo.' })}
             </Text>
           ) : null}
+          {promoDiscountCup > 0 && (
+            <Text
+              testID="fare-promo-line"
+              variant="caption"
+              style={{ color: MAP_COLORS.pickup, marginTop: 4, fontWeight: '600', textAlign: 'center' }}
+              accessibilityLiveRegion="polite"
+            >
+              {signupPromo && isSignupPromoCode(promoCode, signupPromo.code)
+                ? t('ride.signup_promo_applied', {
+                    code: signupPromo.signupCode,
+                    amount: formatFare(promoDiscountCup),
+                    defaultValue: 'Descuento de tu código {{code}}: {{amount}}',
+                  })
+                : t('ride.promo_applied_line', {
+                    code: promoCode.trim().toUpperCase(),
+                    amount: formatFare(promoDiscountCup),
+                    defaultValue: 'Código {{code}}: −{{amount}}',
+                  })}
+            </Text>
+          )}
           {/* TG-106: the label on the left and the price on the right, each in one line.
               While the price on screen is priced again, the button says so and waits (TG-79).
               TG-113: off without a connection. */}

@@ -1,5 +1,5 @@
 import type { RideCancelExpectation } from '@tricigo/api/services/ride';
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import i18next from 'i18next';
 import { AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -175,9 +175,7 @@ export function useRideActions() {
     setPartnerDiscount,
     resetAll,
   } = useRideStore();
-  // Bug 24: Use both useState (for UI re-renders) and a ref (for async access in confirmRide)
-  const [validatingPromo, setValidatingPromo] = useState(false);
-  const validatingPromoRef = useRef(false);
+  const validatingPromo = useRideStore((s) => s.promoValidating);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -366,14 +364,20 @@ export function useRideActions() {
   }, [draft, setError, setPromoResult, setPartnerDiscount, setFare, dropFares, setPendingFares, clearFares]);
 
   /**
-   * `opts.auto`: the signup code's promotion validated without a tap (00665);
+   * `opts.auto`: a promotion validated without a tap;
    * not counted as `promo_applied`. Checked with `=== true` so a press event
    * passed as the first argument can never count as one.
    */
   const validatePromo = useCallback(async (opts?: { auto?: boolean }) => {
     const state = useRideStore.getState();
-    const { promoCode } = state;
-    if (!promoCode.trim() || !user || validatingPromo) return;
+    const { promoCode, homePromoPrefill } = state;
+    const code = promoCode.trim().toUpperCase();
+    if (!code || !user || state.promoValidating) return;
+    const fromHome = !!homePromoPrefill && homePromoPrefill !== 'dismissed' &&
+      homePromoPrefill.code.trim().toUpperCase() === code;
+    const autoHome = fromHome && opts?.auto === true;
+    // Signup, carried codes and fare refreshes can also trigger this validation.
+    if (autoHome && homePromoPrefill.awaitingManualRetry) return;
 
     // The fare the user is LOOKING AT, not the primary estimate. SelectingView
     // renders `allFareEstimates[serviceType]`, so validating against
@@ -382,7 +386,6 @@ export function useRideActions() {
     // Mensajería is priced by the chosen VEHICLE, same rule as
     // ride.store.setServiceType (BUG-213).
     const estimate = promoEstimateOf(state);
-    const code = promoCode.trim().toUpperCase();
     // The fare the server applies the promo to: without the stops (00633).
     const fareAmount = discountBaseCup(estimate);
 
@@ -390,6 +393,7 @@ export function useRideActions() {
     // (fare × pct = 0) and the UI cheerfully announced "¡Descuento de 0
     // aplicado!". Ask for a destination first instead.
     if (fareAmount <= 0) {
+      if (autoHome) return;
       setPromoResult({
         valid: false,
         discountAmount: 0,
@@ -416,12 +420,18 @@ export function useRideActions() {
         promoEstimateOf(now) !== estimate ||
         now.fareEstimate !== primary ||
         isSelectedFarePending(now) ||
-        now.promoCode.trim().toUpperCase() !== code
+        now.promoCode.trim().toUpperCase() !== code ||
+        (fromHome && (
+          now.homePromoPrefill !== homePromoPrefill ||
+          now.flowStep !== 'selecting' ||
+          now.draft.serviceType === 'mensajeria' ||
+          !!now.draft.corporateAccountId ||
+          useAuthStore.getState().user?.id !== user.id
+        ))
       );
     };
 
-    setValidatingPromo(true);
-    validatingPromoRef.current = true;
+    useRideStore.getState().setPromoValidating(true);
     try {
       const result = await rideService.validatePromoCode({
         code: promoCode.trim(),
@@ -429,6 +439,13 @@ export function useRideActions() {
         fareAmount,
       });
       if (isStale()) return;
+      if (autoHome && result.valid === false) {
+        state.setPromoCode('');
+        return;
+      }
+      if (fromHome && homePromoPrefill.awaitingManualRetry) {
+        useRideStore.setState({ homePromoPrefill: { code: promoCode } });
+      }
       // The service returns the RAW error key ('already_used', 'first_ride_only',
       // …) — untranslated it rendered literally in ReviewingView. Map to copy.
       const errorMsgs: Record<string, string> = {
@@ -450,12 +467,24 @@ export function useRideActions() {
       }
     } catch {
       if (isStale()) return;
-      setPromoResult({ valid: false, discountAmount: 0, error: i18next.t('rider:ride.promo_invalid') });
+      if (autoHome) {
+        // Releasing the lock with no result would immediately trigger useHomePromo again.
+        // Drop any discount from the previous quote and wait for an explicit retry.
+        useRideStore.setState({
+          homePromoPrefill: { code: promoCode, awaitingManualRetry: true },
+          promoResult: null,
+        });
+      } else {
+        setPromoResult({
+          valid: false,
+          discountAmount: 0,
+          error: i18next.t(opts?.auto === true ? 'rider:ride.promo_invalid' : 'rider:ride.promo_error_generic'),
+        });
+      }
     } finally {
-      setValidatingPromo(false);
-      validatingPromoRef.current = false;
+      useRideStore.getState().setPromoValidating(false);
     }
-  }, [user, validatingPromo, setPromoResult]);
+  }, [user, setPromoResult]);
 
   /**
    * The 60 s re-price of the booking screen (BUG-223). Unlike requestEstimate
@@ -563,8 +592,8 @@ export function useRideActions() {
       return;
     }
 
-    // Bug 12 + Bug 24: Block confirm while promo is validating (use ref for async accuracy)
-    if (validatingPromoRef.current) {
+    // The pending validation can belong to a previous booking-screen mount.
+    if (useRideStore.getState().promoValidating) {
       isSubmittingRef.current = false;
       pendingRequestIdRef.current = null;
       Toast.show({ type: 'info', text1: i18next.t('rider:ride.wait_promo', { defaultValue: 'Espera, validando código...' }) });
