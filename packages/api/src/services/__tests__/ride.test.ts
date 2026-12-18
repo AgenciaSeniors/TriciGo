@@ -372,6 +372,35 @@ describe('rideService.getLocalFareEstimate', () => {
     }
   });
 
+  it('uses the band the server uses when bands overlap, whatever order the rows arrive in (00780)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 15:00 UTC on Tuesday 2026-10-06 is 11:00 in Havana. An all-day band arrives first; the
+    // server tries bands for certain days first, then windows (orderPricingRules).
+    vi.setSystemTime(new Date('2026-10-06T15:00:00Z'));
+    const rules = [
+      { id: 'rule-all-day', derived_from: null, service_type: 'triciclo_basico', base_fare_cup: 9000, per_km_rate_cup: 1000,
+        per_minute_rate_cup: 500, min_fare_cup: 3000, time_window_start: null, time_window_end: null,
+        day_of_week: null, is_active: true },
+      { id: 'rule-tuesday-morning', derived_from: null, service_type: 'triciclo_basico', base_fare_cup: 5000, per_km_rate_cup: 1000,
+        per_minute_rate_cup: 500, min_fare_cup: 3000, time_window_start: '06:00', time_window_end: '12:00',
+        day_of_week: [2], is_active: true },
+    ];
+    const chain = createMockQueryChain({ data: rules, error: null });
+    chain.single.mockResolvedValue({ data: TRICICLO_CONFIG, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mockFrom.mockImplementation(() => chain);
+    try {
+      const estimate = await rideService.getLocalFareEstimate({
+        service_type: 'triciclo_basico',
+        pickup_lat: 23.1352, pickup_lng: -82.3599, dropoff_lat: 23.1375, dropoff_lng: -82.3964,
+        time_zone: 'America/Havana',
+      });
+      expect(estimate.pricing_rule_id).toBe('rule-tuesday-morning');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('prices an experiment with the rider it is given and does not count the quote', async () => {
     const experiment = { id: 'exp-1', variant_a_multiplier: 1, variant_b_multiplier: 2 };
     const quote = async (userId: string) => {

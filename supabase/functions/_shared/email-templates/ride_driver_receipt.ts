@@ -23,7 +23,7 @@ export interface RideDriverReceiptData {
 export const rideDriverReceiptSubject = 'Tu comprobante de ingreso TriciGo';
 
 // Keep the rider receipt's service and payment names for the same trip.
-const SERVICE_LABELS: Record<string, string> = {
+export const SERVICE_LABELS: Record<string, string> = {
   triciclo_basico: 'Triciclo',
   triciclo_premium: 'Triciclo Premium',
   triciclo_cargo: 'Triciclo Cargo',
@@ -31,6 +31,7 @@ const SERVICE_LABELS: Record<string, string> = {
   auto_standard: 'Auto',
   auto_confort: 'Confort',
   mensajeria: 'Mensajería',
+  bicicleta_envio: 'Bicicleta',
 };
 const PAYMENT_LABELS: Record<string, string> = {
   cash: 'Efectivo',
