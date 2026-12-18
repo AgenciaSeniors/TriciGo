@@ -2,9 +2,10 @@
   "guest_ride": {
     "pickup": "Recoges a {{name}}",
     "call_passenger": "Llamar a quien viaja",
-    "call_requester": "Llamar a quien pidi? el viaje"
+    "call_requester": "Llamar a quien pidió el viaje"
   },
   "errors": {
+    "upload_file_missing": "Vuelve a elegir la foto.",
     "generic": "Ocurrió un error. Inténtalo de nuevo."
   },
 
@@ -29,6 +30,14 @@
   },
 
   "home": {
+    "delivery_mode_both": "Viajes y mensajería",
+    "delivery_mode_only": "Solo mensajería",
+    "delivery_mode_active": "Solo recibes envíos",
+    "delivery_mode_rides_only": "Solo recibes viajes. Activa los envíos en tu vehículo.",
+    "delivery_mode_error": "No se pudo cambiar",
+    "delivery_mode_needs_cargo": "Activa primero los envíos en tu vehículo.",
+    "delivery_mode_busy": "Está llegando una oferta. Inténtalo de nuevo.",
+    "idle_status_deliveries": "En línea · Buscando envíos",
     "offer_raised_label": "+{{amount}} del pasajero",
     "go_online": "Conectarme",
     "system_drop_title": "Te desconectamos a las {{time}}",
@@ -58,6 +67,8 @@
     "location_unavailable_title": "No vas a recibir viajes",
     "location_unavailable_subtitle": "Todavía no tenemos tu ubicación. Revisa que el GPS esté activado y que TriciGo tenga permiso de ubicación.",
     "location_unavailable_action": "Reintentar",
+    "location_accuracy_action": "Activar precisión",
+    "location_accuracy_hint": "Abre el diálogo para activar la precisión de la ubicación.",
     "location_retrying": "Buscando tu ubicación…",
     "ineligible_recharge": "Recargar TriciCoin",
     "demand_heatmap": "Zonas de demanda",
@@ -84,6 +95,7 @@
     "offer_vehicle_auto": "Auto",
     "offer_vehicle_confort": "Confort",
     "offer_vehicle_mensajeria": "Mensajería",
+    "offer_vehicle_bicicleta": "Bicicleta",
     "cargo_chip": "Cargo",
     "greeting_morning": "Buen día",
     "greeting_afternoon": "Buenas tardes",
@@ -102,9 +114,9 @@
     "suggestion_body_popular": "Zona popular a {{distance}} km",
     "suggestion_go": "Ir hacia allá",
     "suggestion_a11y": "Ir a zona caliente a {{distance}} km con {{count}} viajes esperando",
-    "fatigue_soft_title": "Llevas {{hours}}h manejando — considera un descanso",
-    "fatigue_soft_subtitle": "Un descanso de 15 min mejora reflejos y humor con los riders",
-    "fatigue_firm_title": "{{hours}}h seguidas — para por seguridad",
+    "fatigue_soft_title": "Llevas {{hours}} h en línea",
+    "fatigue_soft_subtitle": "Considera descansar 15 minutos antes de seguir.",
+    "fatigue_firm_title": "Llevas {{hours}} h en línea. Para por seguridad.",
     "fatigue_firm_subtitle": "Manejar fatigado es peligroso para ti y los pasajeros",
     "fatigue_take_break": "Tomar descanso",
     "pause": "Pausar",
@@ -164,7 +176,10 @@
     "shared_ride_chip_one": "Comparte · {{count}} asiento",
     "shared_ride_chip_many": "Comparte · {{count}} asientos",
     "shared_ride_chip_other": "Comparte · {{count}} asientos",
-    "reject_hint": "Rechaza este viaje y espera el siguiente"
+    "reject_hint": "Rechaza este viaje y espera el siguiente",
+    "reconnecting": "Sin conexión · reintentando",
+    "accept_unconfirmed": "No pudimos confirmar que aceptaste esta oferta.",
+    "offer_renewed": "Recibiste otra oferta para el mismo viaje."
   },
 
   "trip": {
@@ -188,6 +203,8 @@
     "delivery_photo_desc": "Toma una foto del paquete entregado como comprobante",
     "delivery_photo_saved": "Foto de entrega guardada",
     "delivery_photo_title": "Foto de entrega",
+    "delivery_proof_loading": "Revisando las pruebas del envío ya guardadas…",
+    "delivery_proof_failed": "No pudimos revisar las pruebas del envío ya guardadas. Comprueba tu conexión y vuelve a intentarlo.",
     "delivery_photo_upload_failed": "Error al subir la foto. Intenta de nuevo.",
     "delivery_photo_step_changed": "El viaje cambió de paso y esta foto ya no hace falta.",
     "delivery_photo_not_yours": "Este viaje ya no está asignado a ti.",
@@ -391,7 +408,7 @@
     "finish_confirm_no": "Todavía no",
     "finish_cancel_anyway": "No, cancelar igual",
     "finish_waiting_title": "Esperando que el pasajero confirme",
-    "finish_waiting_body": "Le llegó un aviso en su app. Cuando confirme, el viaje se cobra solo.",
+    "finish_waiting_body": "Le llegó un aviso en su app. Consultaremos su respuesta cuando tengas conexión.",
     "finish_collect_cash": "Cobrar {{amount}} en efectivo",
     "finish_back": "Volver al viaje",
     "finish_rejected_title": "El pasajero dice que el viaje no terminó",
@@ -402,8 +419,8 @@
     "finish_dont_cancel": "No canceles: un viaje cancelado ya no se puede cobrar.",
     "finish_write_support": "Escribir a soporte",
     "finish_support_msg": "Hice el viaje {{code}} pero la app no me deja terminarlo.",
-    "finish_offline": "Sin conexión, prueba de nuevo",
-    "finish_retry": "No se pudo terminar ahora, prueba de nuevo",
+    "finish_offline": "Cierre pendiente de confirmación",
+    "finish_retry": "El viaje sigue activo. Revisa el estado antes de confirmar otra vez.",
     "finish_ride_closed": "Este viaje ya se cerró",
     "base_fare": "Tarifa base",
     "distance_charge": "Distancia",
@@ -450,7 +467,7 @@
     "rider_confirmed_arrival_sub_pickup": "Toca \"Llegué al pasajero\" de nuevo para avanzar",
     "rider_confirmed_arrival_sub_destination": "Toca \"Llegué al destino\" para completar",
     "low_gps_warning": "GPS limitado — la tarifa se ajustará automáticamente",
-    "complete_queued_offline": "Sin conexión — el viaje se finalizará y cobrará al reconectar",
+    "complete_queued_offline": "Cierre pendiente de confirmación",
     "awaiting_rider_confirm": "Esperando al pasajero",
     "awaiting_rider_confirm_sub": "Estás a {{distance}}m. Le pedimos al pasajero que confirme.",
     "arrived_pickup_title": "Llegaste al pasajero",
@@ -465,7 +482,17 @@
     "pickup_photo_preview": "Vista previa de la foto de recogida",
     "delivery_photo_preview": "Vista previa de la foto de entrega",
     "cargo_badge": "CARGO",
-    "receipt_dialog_title": "Recibo de TriciGo"
+    "receipt_dialog_title": "Recibo de TriciGo",
+    "saving_step": "Guardando…",
+    "pending_step": "Paso pendiente. Lo enviaremos cuando vuelva la conexión.",
+    "confirmed_step": "El viaje cambió. El paso confirmado es «{{step}}».",
+    "charging": "Cobrando…",
+    "close_pending_ride": "Viaje {{code}}: {{status}}",
+    "close_pending": "Cierre pendiente de confirmación",
+    "check_close": "Consultar estado",
+    "close_not_sent": "No pudimos guardar el cierre. No se envió la solicitud.",
+    "close_review": "El viaje sigue activo. Revisa el estado antes de confirmar otra vez.",
+    "pending_start_at_destination": "Ya llegaste al destino. Usa «Ya terminé el viaje» cuando tengas conexión."
   },
 
   "ride": {
@@ -720,6 +747,10 @@
   },
 
   "onboarding": {
+    "bicicleta": "Bicicleta",
+    "vehicle_bicicleta_desc": "Solo envíos · hasta 15 kg",
+    "bicycle_note": "La bicicleta hace solo envíos, de hasta {{max}} kg. Si la tuya tiene motor (bicimoto), elige Moto.",
+    "error_bicycle_weight": "Una bicicleta lleva hasta {{max}} kg",
     "vehicle_missing_fields": "Completa estos campos: {{fields}}.",
     "title": "Registro de conductor",
     "step_personal": "Datos personales",
@@ -1097,6 +1128,7 @@
   },
 
   "profile": {
+    "bicycle_photo_required": "Debes subir la foto de la bicicleta",
     "backup_email_sent_title": "Confirma tu correo",
     "backup_email_sent_body": "Te enviamos un enlace a {{email}}. Confírmalo y vas a poder entrar con tu correo cuando no te lleguen los códigos por SMS.",
     "backup_email_failed_title": "Correo no confirmado",
@@ -1249,7 +1281,7 @@
     "session_unavailable": "Tu sesión no está disponible. Cierra la app por completo y vuelve a abrirla.",
     "ride_already_accepted": "Otro conductor ya aceptó este viaje",
     "accept_offline_title": "No se pudo aceptar: sin conexión",
-    "accept_offline_body": "La oferta sigue aquí. Toca Aceptar de nuevo antes de que se acabe el tiempo.",
+    "accept_offline_body": "No pudimos confirmar que aceptaste esta oferta.",
     "driver_label": "Conductor",
     "home_tab": "Inicio",
     "profile_tab": "Perfil",
@@ -1275,7 +1307,7 @@
     "ride_not_found": "Viaje no disponible",
     "driver_not_online": "Debes estar en línea para aceptar viajes",
     "driver_stale_heartbeat": "Reconectando…",
-    "driver_stale_heartbeat_sub": "Tu conexión se reactivó. Toca aceptar de nuevo.",
+    "driver_stale_heartbeat_sub": "Consulta la oferta antes de volver a aceptar.",
     "driver_has_active_ride": "Ya tienes un viaje activo",
     "driver_not_found_profile": "Perfil de conductor no encontrado",
     "service_config_missing": "Servicio temporalmente no disponible",
@@ -1288,7 +1320,8 @@
     "insufficient_balance_detail": "Necesitas {{req}} TriciCoin. Tu saldo actual: {{bal}} TriciCoin.",
     "accept_failed": "No se pudo aceptar el viaje",
     "storage_unavailable": "No se puede acceder al almacenamiento",
-    "phone_placeholder": "5XXXXXXX o 6XXXXXXX"
+    "phone_placeholder": "5XXXXXXX o 6XXXXXXX",
+    "connection_required": "Necesitas conexión para continuar."
   },
   "overlay": {
     "prompt_title": "No te pierdas ningún viaje",
@@ -1477,12 +1510,17 @@
     "type_moto": "Moto",
     "type_auto": "Auto",
     "type_confort": "Confort",
+    "type_bicicleta": "Bicicleta",
     "no_plate": "Sin chapa",
     "no_plate_checkbox": "Mi vehículo no tiene chapa",
     "plate_hint": "Escríbela tal como aparece en la circulación.",
     "add_docs_title": "Documentos del vehículo",
     "add_docs_subtitle": "Tu licencia de conducción y tu carné ya los tenemos.",
+    "add_docs_subtitle_id_only": "Tu carné ya lo tenemos.",
     "doc_photo": "Foto del vehículo",
+    "doc_drivers_license": "Licencia de conducción",
+    "license_required": "Sube también tu licencia de conducción.",
+    "license_unknown": "No pudimos comprobar tu licencia de conducción. Revisa tu conexión y vuelve a intentarlo.",
     "doc_registration": "Circulación",
     "doc_registration_no_plate": "Circulación o factura de compra",
     "doc_operating_license": "Licencia operativa (si tu vehículo la necesita)",
@@ -1493,6 +1531,7 @@
     "submit": "Enviar a revisión",
     "submitted": "Tu vehículo quedó en revisión. Te avisaremos cuando lo aprobemos.",
     "upload_failed": "No se pudo subir: {{doc}}. Vuelve a intentarlo.",
+    "upload_file_missing": "No se pudo subir: {{doc}}. Vuelve a elegir la foto.",
     "unavailable": "Esta función todavía no está disponible.",
     "plate_no_plate_hint": "Si no tiene chapa, marca «Mi vehículo no tiene chapa».",
     "change_offline_hint": "Desconéctate antes de cambiar el tipo o la chapa del vehículo con el que trabajas.",

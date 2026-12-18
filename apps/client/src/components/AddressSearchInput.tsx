@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requestKeyboardFor, scheduleAutoFocus } from '../lib/autoFocusInput';
 import { presetAddress } from '../lib/presetAddress';
 import { Text } from '@tricigo/ui/Text';
-import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, searchAddress, searchOriginInCuba, reverseGeocode, reverseGeocodeStructured, HAVANA_PRESETS, ALL_PRESETS, trackEvent, triggerSelection, haversineDistance, usablePosition, fuzzyMatch, enrichWithCrossStreets, shouldEnrichResult, parseCubanAddress, parseCornerQuery, bareStreetName, isZoneLevelResult, lookupIntersectionPoint, suggestCrossStreetsSupabase, searchPoisSupabase, searchStreetsSupabase, searchResultEmoji, searchResultA11yLabel, searchAddressUnified, newSessionToken, dedupeSearchResults, SEARCH_DEBOUNCE_MS, rankSearchResults, searchResultCap, capSearchResults, findNearestPreset, historyMatchesQuery, isProviderStreetResult, filterProviderStreetsByLocalAnchor, resolveFixedPlaces, completeAddress, pickedLabel, savedPlaceLabel, usableStoredAddress, categoryQueryCategories, filterCategoryQueryResults, withoutPlacesShown } from '@tricigo/utils';
 import { SourceAttribution, inferAttributionSource } from '@tricigo/ui';
 import { getSupabaseClient } from '@tricigo/api';
 import type { GeoPoint, AddressSearchResult, SearchBoxResult } from '@tricigo/utils';
@@ -1019,13 +1019,17 @@ function AddressSearchInputInner({
     // search result (QA R7-02).
     const visible = selectSearchRows(all, cap);
 
-    // Add distance from user
-    return visible.map((item) => ({
-      ...item,
-      distanceKm: userLocation
-        ? haversineDistance(userLocation, { latitude: item.latitude, longitude: item.longitude }) / 1000
-        : null,
-    }));
+    // A text completion has no point yet. haversineDistance returns zero
+    // for invalid inputs, which would look like a place at the rider's feet.
+    return visible.map((item) => {
+      const point = 'needsResolution' in item && item.needsResolution
+        ? null
+        : usablePosition(item.latitude, item.longitude);
+      return {
+        ...item,
+        distanceKm: userLocation && point ? haversineDistance(userLocation, point) / 1000 : null,
+      };
+    });
   })();
 
   // "Did you mean?" — fuzzy match against presets when no results

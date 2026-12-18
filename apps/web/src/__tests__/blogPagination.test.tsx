@@ -15,6 +15,7 @@ import {
   blogPageHref,
   blogPageSlice,
   parseBlogPage,
+  searchBlogPosts,
 } from '../lib/blogPagination';
 
 // Page 1 reads its list; src/middleware.ts reads the others and hands them over.
@@ -78,6 +79,38 @@ describe('parseBlogPage', () => {
   });
 });
 
+// F83 (TG-128): "como pedir" found nothing because the post says "Cómo pedir",
+// and words that are only in the body were never searched.
+describe('searchBlogPosts', () => {
+  const list = [
+    { title_es: 'Cómo pedir un triciclo', excerpt_es: 'Guía rápida', body_es: '<p>Abre la app y elige el vehículo.</p>' },
+    { title_es: 'Tarifas en La Habana', excerpt_es: null, body_es: 'Pagas en efectivo o con TriciCoin.' },
+    { title_es: 'Mensajería', excerpt_es: 'Envíos', body_es: null },
+  ];
+  const found = (q: string) => searchBlogPosts(list, q).map((p) => p.title_es);
+
+  it('finds a word typed without its accent, and one typed with an accent the post lacks', () => {
+    expect(found('como pedir')).toEqual(['Cómo pedir un triciclo']);
+    expect(found('MENSAJERIA')).toEqual(['Mensajería']);
+    expect(found('habána')).toEqual(['Tarifas en La Habana']);
+  });
+
+  it('searches the body, without its HTML', () => {
+    expect(found('efectivo')).toEqual(['Tarifas en La Habana']);
+    expect(found('vehiculo')).toEqual(['Cómo pedir un triciclo']);
+    expect(found('p>')).toEqual([]);
+  });
+
+  it('finds the words in any order and place', () => {
+    expect(found('triciclo guia')).toEqual(['Cómo pedir un triciclo']);
+    expect(found('triciclo efectivo')).toEqual([]);
+  });
+
+  it('gives every post for an empty search', () => {
+    expect(found('  ')).toHaveLength(3);
+  });
+});
+
 describe('blogPageSlice', () => {
   const items = Array.from({ length: BLOG_PAGE_SIZE * 2 + 3 }, (_, i) => i);
 
@@ -109,6 +142,52 @@ describe('blogPageHref', () => {
 });
 
 describe('/blog', () => {
+  // jsdom checks the layout rules. See docs/qa/tg17/blog for Chromium measurements.
+  it('lets the search field and submit button wrap without losing the query', async () => {
+    const q = 'transportealaeropuertodelahabana';
+    posts.list.mockResolvedValue([]);
+    const root = document.createElement('div');
+    root.innerHTML = await render({ q });
+    const form = root.querySelector('form')!;
+    const input = form.querySelector('input')!;
+    expect(form.method).toBe('get');
+    expect(form.getAttribute('action')).toBe('/blog');
+    expect(input.value).toBe(q);
+    expect(root.querySelector('main')!.textContent).toContain(q);
+    expect(form.style.flexWrap).toBe('wrap');
+    expect(input.getAttribute('style')).toContain('flex:1 1 10rem');
+    expect(input.getAttribute('style')).toContain('min-width:0');
+    expect(root.querySelector('main')!.style.overflowWrap).toBe('anywhere');
+  });
+
+  it('uses the themed placeholder with a keyboard focus indicator for an empty search', async () => {
+    posts.list.mockResolvedValue([]);
+    const root = document.createElement('div');
+    root.innerHTML = await render({});
+    const input = root.querySelector('input')!;
+    expect(input.value).toBe('');
+    expect(input.classList.contains('input-base')).toBe(true);
+    expect(input.getAttribute('style')).toContain('outline:revert');
+  });
+
+  it('keeps both page links and bounds the space around post text', async () => {
+    posts.view.mockResolvedValue(blogPageSlice(fakePosts(BLOG_PAGE_SIZE * 2 + 1), 2));
+    const root = document.createElement('div');
+    root.innerHTML = await render({ page: '2', q: 'Post' });
+    const nav = root.querySelector('nav')!;
+    expect(Array.from(nav.querySelectorAll('a'), a => a.getAttribute('href'))).toEqual([
+      '/blog?q=Post',
+      '/blog?q=Post&page=3',
+    ]);
+    expect(nav.style.flexWrap).toBe('wrap');
+    expect(root.querySelector('main')!.style.paddingInline).toBe('min(1.5rem, 5vw)');
+    const titles = root.querySelectorAll('article h2');
+    expect(titles).toHaveLength(BLOG_PAGE_SIZE);
+    for (const title of titles) {
+      expect(title.parentElement!.style.paddingInline).toBe('min(1.5rem, 5vw)');
+    }
+  });
+
   it('shows the first page with a link to the next one', async () => {
     posts.list.mockResolvedValue(fakePosts(BLOG_PAGE_SIZE + 5));
     const html = await render({});
@@ -147,6 +226,35 @@ describe('/blog', () => {
     const html = await render({});
     const input = html.match(/<input[^>]*type="search"[^>]*>/)?.[0] ?? '';
     expect(input).toMatch(/min-width:0/);
+  });
+
+  it('with no result, offers to clear the search and to see every post', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    const html = await render({ q: 'zzz' });
+    expect(titles(html)).toEqual([]);
+    expect(html).toContain('No encontramos publicaciones');
+    expect(html).toMatch(/<a[^>]*href="\/blog"[^>]*>Ver todas las publicaciones<\/a>/);
+  });
+
+  // R3 (TG-128 review round 1): reading 1000 bodies to show 12 titles.
+  it('reads the list without the bodies when there is no search', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    await render({});
+    await render({ q: '   ' });
+    expect(posts.list.mock.calls.map((c) => c[1])).toEqual([false, false]);
+  });
+
+  it('reads the bodies for a search', async () => {
+    posts.list.mockResolvedValue(fakePosts(3));
+    await render({ q: 'moto' });
+    expect(posts.list.mock.calls.map((c) => c[1])).toEqual([true]);
+  });
+
+  it('does not hand the post bodies to the page', async () => {
+    posts.list.mockResolvedValue(fakePosts(3).map((p) => ({ ...p, body_es: 'cuerpo secreto' })));
+    const html = await render({ q: 'secreto' });
+    expect(titles(html)).toEqual([1, 2, 3]);
+    expect(html).not.toContain('cuerpo secreto');
   });
 
   it('keeps the search in the page links', async () => {

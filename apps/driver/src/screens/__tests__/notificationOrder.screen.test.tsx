@@ -162,6 +162,138 @@ describe('a notification that arrives while the count fails (TG-116 review v4, R
     expect(getButton('Notificaciones, 52').textContent).toBe('52');
   });
 
+  it('keeps an unsampled notice covered after marking all read and applying an empty count (TG-164)', async () => {
+    const sample = Array.from({ length: 50 }, (_, index) => `n${index + 1}`);
+    const home = await homeWithCounts((index) => index === 0
+      ? countResponse(51, sample)
+      : new Promise<Response>(() => {}));
+    await waitFor(() => expect(getButton('Notificaciones, 51').textContent).toBe('51'), 2000);
+    await act(async () => {
+      useNotificationStore.getState().markAllRead();
+      useNotificationStore.getState().setUnreadCount(0, undefined, { rows: [], countedBefore: null });
+    });
+
+    await home.deliver({ id: 'n51', read: false, created_at: sampledAt(50) });
+    expect(useNotificationStore.getState().unreadCount).toBe(0);
+    expect(getButton('Notificaciones').textContent).toBe('');
+    await home.deliver({ id: 'new', read: false, created_at: sampledAt(-1) });
+    expect(getButton('Notificaciones, 1').textContent).toBe('1');
+  });
+
+  it('remembers the first of 201 IDs across complete samples and still counts a new notice (TG-164)', async () => {
+    const home = await homeWithCounts((index) => {
+      if (index === 0) return countResponse(1, ['first'], 200);
+      if (index > 4) return new Promise<Response>(() => {});
+      return countResponse(50, Array.from({ length: 50 }, (_, i) => `batch-${index}-${i}`), 200 - index * 50);
+    });
+    await waitFor(() => expect(getButton('Notificaciones, 1').textContent).toBe('1'), 2000);
+    // Each read INSERT triggers a refresh without adding to the bell. No sample is truncated.
+    for (let batch = 1; batch <= 4; batch++) {
+      const previous = useNotificationStore.getState().unreadAppliedTicket;
+      await home.deliver({ id: `read-${batch}`, read: true });
+      await waitFor(() => expect(useNotificationStore.getState().unreadAppliedTicket).toBeGreaterThan(previous), 2000);
+    }
+
+    await home.deliver({ id: 'first', read: false, created_at: sampledAt(200) });
+    expect(useNotificationStore.getState().unreadCount).toBe(50);
+    const { unreadCountedIds } = useNotificationStore.getState();
+    expect(unreadCountedIds.size).toBe(200);
+    expect(unreadCountedIds.has('first')).toBe(false);
+    expect(getButton('Notificaciones, 50').textContent).toBe('50');
+    await home.deliver({ id: 'new', read: false, created_at: sampledAt(-1) });
+    expect(getButton('Notificaciones, 51').textContent).toBe('51');
+  });
+
+  it('covers a live eviction without hiding a notice one microsecond newer (TG-164)', async () => {
+    const home = await homeWithCounts((index) => index === 0
+      ? countResponse(1, ['first'])
+      : new Promise<Response>(() => {}));
+    await waitFor(() => expect(getButton('Notificaciones, 1').textContent).toBe('1'), 2000);
+    await act(async () => {
+      const { incrementUnread } = useNotificationStore.getState();
+      for (let i = 1; i <= 200; i++) {
+        incrementUnread({ id: `live-${i}`, created_at: sampledAt(-i) });
+      }
+    });
+    await home.deliver({ id: 'first', read: false, created_at: sampledAt(0) });
+    expect(useNotificationStore.getState().unreadCount).toBe(201);
+    await home.deliver({ id: 'new', read: false, created_at: sampledAt(0).replace('.000Z', '.000001Z') });
+    expect(useNotificationStore.getState().unreadCount).toBe(202);
+  });
+
+  // TG-164 review round 1, B1: a dropped id says nothing about the ids never received.
+  const at = (ms: number) => new Date(Date.parse('2026-12-13T12:00:00.000Z') + ms).toISOString();
+
+  it('an unseen notice delivered after 201 newer ones still counts, and an evicted one does not (review round 1, B1)', async () => {
+    const pending: ((response: Response) => void)[] = [];
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(0)
+      : new Promise<Response>((resolve) => pending.push(resolve))));
+    for (let i = 2; i <= 202; i++) {
+      await home.deliver({ id: `d${i}`, read: false, created_at: at(i) });
+    }
+    expect(useNotificationStore.getState().unreadCount).toBe(201);
+
+    // Older than every delivery so far, and never seen.
+    await home.deliver({ id: 'unseen', read: false, created_at: at(1) });
+    expect(useNotificationStore.getState().unreadCount).toBe(202);
+    expect(getButton('Notificaciones, 202').textContent).toBe('99+');
+
+    // d2 left the recent ids; delivered again it still adds nothing.
+    await home.deliver({ id: 'd2', read: false, created_at: at(2) });
+    await home.deliver({ id: 'unseen', read: false, created_at: at(1) });
+    expect(useNotificationStore.getState().unreadCount).toBe(202);
+  });
+
+  it('with 202 notices of the same time, every one counts once (review round 1, B1)', async () => {
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(0)
+      : new Promise<Response>(() => {})));
+    for (let i = 1; i <= 202; i++) {
+      await home.deliver({ id: `t${i}`, read: false, created_at: at(5) });
+    }
+    expect(useNotificationStore.getState().unreadCount).toBe(202);
+    for (let i = 1; i <= 202; i++) {
+      await home.deliver({ id: `t${i}`, read: false, created_at: at(5) });
+    }
+    expect(useNotificationStore.getState().unreadCount).toBe(202);
+  });
+
+  it('a repeat of the first of 1,201 deliveries read since adds nothing, and a new one counts (review cycle 2, R2)', async () => {
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(0)
+      : new Promise<Response>(() => {})));
+    for (let i = 1; i <= 1201; i++) {
+      await home.deliver({ id: `r${i}`, read: false, created_at: at(i) });
+    }
+    expect(useNotificationStore.getState().unreadCount).toBe(1201);
+    // Everything read on the inbox; its count says none unread. The home recounts stay pending.
+    await act(async () => {
+      useNotificationStore.getState().markAllRead();
+      useNotificationStore.getState().setUnreadCount(0, undefined, { rows: [], countedBefore: null });
+    });
+    await home.deliver({ id: 'r1', read: false, created_at: at(1) });
+    expect(useNotificationStore.getState().unreadCount).toBe(0);
+    await home.deliver({ id: 'fresh', read: false, created_at: at(5000) });
+    expect(useNotificationStore.getState().unreadCount).toBe(1);
+  }, 60_000);
+
+  it('forgets both sampled and delivered notices on reset (TG-164)', async () => {
+    const sample = Array.from({ length: 50 }, (_, index) => `n${index + 1}`);
+    const home = await homeWithCounts((index) => index === 0
+      ? countResponse(51, sample)
+      : new Promise<Response>(() => {}));
+    await waitFor(() => expect(getButton('Notificaciones, 51').textContent).toBe('51'), 2000);
+    const delivered = { id: 'delivered', read: false, created_at: sampledAt(-1) };
+    await home.deliver(delivered);
+    expect(getButton('Notificaciones, 52').textContent).toBe('52');
+    await act(async () => useNotificationStore.getState().reset());
+    expect(getButton('Notificaciones').textContent).toBe('');
+    await home.deliver({ id: 'n50', read: false, created_at: sampledAt(49) });
+    await home.deliver(delivered);
+    expect(useNotificationStore.getState().unreadCount).toBe(2);
+  });
+
   it('a late delivery of one read since, after a count without it, adds nothing (review v7, R1)', async () => {
     const home = await homeWithCounts((index) => (index === 0
       ? countResponse(1, ['n1'])
@@ -171,7 +303,7 @@ describe('a notification that arrives while the count fails (TG-116 review v4, R
     // Read on the inbox, which then counts again: none unread, so the count brings no ids.
     await act(async () => {
       useNotificationStore.getState().markAllRead();
-      useNotificationStore.getState().setUnreadCount(0, undefined, { ids: [], countedBefore: null });
+      useNotificationStore.getState().setUnreadCount(0, undefined, { rows: [], countedBefore: null });
     });
     await flush();
     expect(getButton('Notificaciones').textContent).toBe('');

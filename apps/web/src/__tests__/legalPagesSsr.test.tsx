@@ -79,6 +79,33 @@ describe('legal pages render the CMS text on the server', () => {
     expect(screenText()).not.toContain(PRIVACY.body_es);
   });
 
+  it.each([
+    ['terms', TermsContent, TERMS],
+    ['privacy', PrivacyContent, PRIVACY],
+  ] as const)('%s identifies the document and exposes a status only while waiting', async (slug, Page, content) => {
+    const title = i18n.t(`web:${slug}.title`);
+    const loading = i18n.t('web:blog.loading');
+    const server = document.createElement('div');
+    server.innerHTML = renderToString(<Page initialContent={null} />);
+    expect(server.querySelector('main h1')?.textContent).toBe(title);
+    expect(server.querySelector('[role="status"]')?.textContent).toBe(loading);
+
+    let release!: () => void;
+    cms.getContent.mockReturnValue(new Promise(resolve => {
+      release = () => resolve(content);
+    }));
+    await renderScreen(Page, { initialContent: null });
+    expect(document.querySelector('main h1')?.textContent).toBe(title);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(loading);
+    expect(cms.getContent).toHaveBeenCalledWith(slug);
+
+    release();
+    await waitFor(() => expect(document.querySelector('[role="status"]')).toBeNull());
+    expect(document.querySelectorAll('main h1')).toHaveLength(1);
+    expect(document.querySelector('main h1')?.textContent).toBe(content.title_es);
+    expect(screenText()).toContain(content.body_es.split('\n').at(-1)!);
+  });
+
   it('when the server could not read the CMS, the browser asks for it', async () => {
     cms.getContent.mockResolvedValue({ id: 'x', slug: 'terms', updated_at: '', updated_by: null, ...TERMS });
     const html = renderToString(<TermsContent initialContent={null} />);
@@ -93,6 +120,46 @@ describe('legal pages render the CMS text on the server', () => {
     cms.getContent.mockResolvedValue(null);
     await renderScreen(TermsContent, { initialContent: null });
     await waitFor(() => expect(screenText()).toContain(i18n.t('web:terms.acceptance_title')));
+  });
+});
+
+// F84 and V11 (TG-128): the CMS text is plain text with titles in capitals.
+// It used to come out as one block with <br />; now each title is an h2 with
+// an anchor, listed in a table of contents, and "- " lines are a list.
+describe('legal pages read the CMS text into sections', () => {
+  const BODY = [
+    'Última actualización: 11 de marzo de 2026',
+    '',
+    'ACEPTACIÓN DE LOS TÉRMINOS',
+    'Al usar TriciGo aceptas estos términos.',
+    '',
+    'CÓDIGO DE CONDUCTA',
+    'Todos los usuarios deben:',
+    '- Tratar a todos con respeto',
+    '- Cumplir las leyes',
+    '',
+    'CONTACTO',
+    'Escríbenos a soporte@tricigo.com.',
+  ].join('\n');
+
+  it('renders real headings, a table of contents with anchors, lists and links', () => {
+    const html = renderToString(<TermsContent initialContent={{ ...TERMS, body_es: BODY }} />);
+    expect(html).toMatch(/<section[^>]*id="codigo-de-conducta"[^>]*>\s*<h2[^>]*>CÓDIGO DE CONDUCTA<\/h2>/);
+    expect(html).toMatch(/<nav[^>]*aria-label="En esta página"/);
+    for (const id of ['aceptacion-de-los-terminos', 'codigo-de-conducta', 'contacto']) {
+      expect(html).toContain(`href="#${id}"`);
+    }
+    expect(html).toMatch(/<ul[^>]*><li[^>]*>.*Tratar a todos con respeto.*<\/li><li[^>]*>.*Cumplir las leyes/);
+    expect(html).toContain('href="mailto:soporte@tricigo.com"');
+    expect(html).not.toContain('&lt;br');
+  });
+
+  it('keeps a body written in HTML as sanitized HTML', () => {
+    const html = renderToString(
+      <TermsContent initialContent={{ ...TERMS, body_es: '<h2>Uno</h2><p>Texto</p><script>alert(1)</script>' }} />,
+    );
+    expect(html).toContain('<h2>Uno</h2><p>Texto</p>');
+    expect(html).not.toContain('<script>');
   });
 });
 

@@ -47,7 +47,7 @@ export function ctaButton(label: string, href: string): string {
       <tr>
         <td align="center" bgcolor="${COLORS.primary}" style="border-radius: 8px;">
           <a href="${esc(href)}" target="_blank" rel="noopener"
-             style="display: inline-block; padding: 14px 32px; font-family: ${FONT_STACK}; font-size: 15px; font-weight: 600; color: #FFFFFF; text-decoration: none; border-radius: 8px;">
+             style="display: inline-block; padding: 14px 32px; font-family: ${FONT_STACK}; font-size: 15px; font-weight: 600; color: ${COLORS.onPrimary}; text-decoration: none; border-radius: 8px;">
             ${esc(label)}
           </a>
         </td>
