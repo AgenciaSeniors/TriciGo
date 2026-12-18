@@ -47,3 +47,28 @@ Record the commit, browser version, data source, failed route and preference
 pair in TG-14. Identify local fixtures explicitly. This pass does not exercise
 authenticated flows, submit forms, check every network response or measure
 performance. Device and production rounds remain in the release plan.
+
+## Mobile Lighthouse cross-check
+
+Run Lighthouse separately from the desktop suite. Use a clean profile for each
+visit, with mobile emulation at 360 × 800, scale factor 2, simulated throttling
+and the performance, accessibility and SEO categories. Run three times per URL
+and record the final displayed URL, warnings and medians. Use a quiet machine
+for comparable timing results. Do not commit raw reports or browser profiles.
+
+- Start at `/`, `/book` and a published `/blog/<slug>`. Confirm the response
+  actually shows the article. A signed-out redirect to `/login?return=/book`
+  is an entry check. Do not count that report as a booking measurement.
+  Check the signed-in booking screen separately with an authorized test account.
+- Check the `link-text` audit with no stored consent. The banner link should
+  name the cookie policy, lead to `/cookies` and leave consent unset. Repeat
+  in Spanish, English and Portuguese, with both color schemes. Confirm both
+  consent choices are still visible at 360 px.
+- Read `link-in-text-block` separately. It checks whether links can be
+  distinguished from surrounding text. A descriptive link label alone
+  cannot resolve a contrast finding.
+
+The local run of 2026-12-18 used Lighthouse 13.9.0, Chromium 156, a local
+copy of public CMS and blog responses, and blocked external hostnames.
+Concurrent builds affected timings. See TG-14 for the measurements and
+outstanding signed-in and device checks.
