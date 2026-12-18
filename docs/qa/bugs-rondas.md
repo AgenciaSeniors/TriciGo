@@ -1123,3 +1123,11 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** With an in-progress ride and only the first vehicle read failing, the driver name reappeared without the plate. When only the party profile read failed, the entire card was missing. Each failed read was attempted once during 11 active-ride lookups.
 - **Expected** When connectivity returns and the same driver and vehicle are still assigned, recover the missing details.
 - **Retest** Use the [local reproduction](../superpowers/plans/2026-12-18-tg13-ride-recovery-qa.md#tg-170--reproducing-partial-driver-data-loss) first. On a test device, reopen an assigned test ride under intermittent connectivity, restore connectivity, and verify the driver and plate without restarting. Add the device round ID and capture when confirmed.
+
+### TG-171 · Trusted contacts still show an error after a successful focus refresh
+
+- **Status** Open. TG-13 item 6, rider on master `97b084b7`, 2026-12-18. Local screen harness only, pending device confirmation.
+- **Severity** Low. A manual retry restores the contacts.
+- **Observed** Fail the initial list reads, restore connectivity and return to the screen. The focus request succeeds but the error remains. Retry fetches the same data and displays the list.
+- **Expected** A successful refresh should restore the list without another tap.
+- **Retest** Follow the [reproduction and control](../superpowers/plans/2026-12-18-tg13-trusted-contacts.md#tg-171--a-successful-focus-read-leaves-the-previous-error-visible), then repeat with a test account on Android and iOS. No trip or SOS is needed.
