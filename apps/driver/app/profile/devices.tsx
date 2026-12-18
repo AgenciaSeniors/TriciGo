@@ -21,7 +21,7 @@
  * row's device_id) is tagged "Este dispositivo" and cannot be removed —
  * use the all-sessions sign-out for that instead.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { View, Pressable, Alert, ActivityIndicator, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -38,6 +38,7 @@ import { devicePlatformLabel } from '@tricigo/utils';
 import type { KnownDevice } from '@tricigo/api';
 import { getOrCreateDeviceId } from '@/lib/device';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { removePushTokenBeforeLogout, restorePushRegistrationAfterLogoutFailure } from '@/hooks/useNotifications';
 import { useDriverStore } from '@/stores/driver.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -59,25 +60,35 @@ export default function DriverDevicesScreen() {
   const [error, setError] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
+  // Each read gets a number; only the newest one may change the screen, so a
+  // late answer of an older read never replaces a newer list (TG-241).
+  const lastRead = useRef(0);
+
   const load = useCallback(async () => {
-    setError(false);
+    const read = ++lastRead.current;
     try {
       const [rows, deviceId] = await Promise.all([
         deviceService.listMyDevices(),
         getOrCreateDeviceId(),
       ]);
+      if (read !== lastRead.current) return;
       setDevices(rows);
       setCurrentDeviceId(deviceId);
+      setError(false);
     } catch {
+      // Keep the rows already on screen: the error shows above them.
+      if (read !== lastRead.current) return;
       setError(true);
     } finally {
-      setLoading(false);
+      if (read === lastRead.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  // The stack keeps this screen mounted: read again on focus (this also runs on
+  // mount) and when the app returns to the foreground (TG-241).
+  useRefreshOnFocus(load);
+
+  const showList = !loading && devices.length > 0;
 
   const formatLastSeen = (iso: string): string => {
     const d = new Date(iso);
@@ -183,7 +194,7 @@ export default function DriverDevicesScreen() {
             </View>
           )}
 
-          {!loading && error && (
+          {!loading && error && devices.length === 0 && (
             <EmptyState
               icon="cloud-offline-outline"
               title={t('devices.error_title', { defaultValue: 'No se pudieron cargar' })}
@@ -199,7 +210,18 @@ export default function DriverDevicesScreen() {
             />
           )}
 
-          {!loading && !error && devices.length > 0 && (
+          {showList && error && (
+            <View className="mb-3">
+              <Text variant="body" color="primary" className="font-semibold">
+                {t('devices.error_title', { defaultValue: 'No se pudieron cargar' })}
+              </Text>
+              <Text variant="caption" color="secondary">
+                {t('devices.error_desc', { defaultValue: 'Revisa tu conexión e inténtalo de nuevo.' })}
+              </Text>
+            </View>
+          )}
+
+          {showList && (
             <View className="gap-3">
               {devices.map((device) => {
                 const isCurrent = currentDeviceId != null && device.device_id === currentDeviceId;
@@ -282,7 +304,7 @@ export default function DriverDevicesScreen() {
           )}
 
           {/* ── Sign out everywhere ── */}
-          {!loading && !error && (
+          {!loading && (!error || devices.length > 0) && (
             <View className="mt-8">
               <Pressable
                 onPress={handleSignOutAll}

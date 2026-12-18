@@ -69,3 +69,13 @@ review. Only tests and documentation change here. Check response ordering
 once the screen refreshes on return. Before closing TG-241, repeat on
 a QA phone with an updated test list while the screen is mounted.
 The synthetic checks do not establish session state or native behavior.
+
+### Fix (2026-12-18)
+
+The screen now uses `useRefreshOnFocus(load)` in place of the mount-only
+effect. Each read takes a number and only the newest one changes the
+screen. A failed refresh keeps the rows already shown and shows
+`devices.error_title` above them; with no rows it keeps the error state.
+The two probes above, plus a failed-refresh case and a late-answer case,
+are now regular tests in `driverDeviceReads.screen.test.tsx`. Ships with
+driver 2.0.0 (no OTA).
