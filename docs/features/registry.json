@@ -218,13 +218,16 @@
       "state": "on",
       "flags": [],
       "screens": [
+        "apps/client/app/(tabs)/wallet.tsx",
         "apps/client/app/gift/[code].tsx",
         "apps/client/app/wallet/gift.tsx",
+        "apps/driver/app/(tabs)/wallet.tsx",
         "apps/driver/app/gift/[code].tsx",
         "apps/driver/app/wallet/gift.tsx",
         "apps/web/src/app/gift/[code]/page.tsx",
         "apps/web/src/app/wallet/gift/page.tsx",
-        "apps/web/src/app/wallet/gift/scan/page.tsx"
+        "apps/web/src/app/wallet/gift/scan/page.tsx",
+        "apps/web/src/app/wallet/page.tsx"
       ],
       "articles": {
         "pasajero": "saldo/regalar",
@@ -845,7 +848,9 @@
       "state": "on",
       "flags": [],
       "screens": [
+        "apps/client/app/(tabs)/index.tsx",
         "apps/client/app/promo/[code].tsx",
+        "apps/web/src/app/book/page.tsx",
         "apps/web/src/app/promo/[code]/page.tsx"
       ],
       "articles": {
@@ -871,10 +876,13 @@
       "state": "on",
       "flags": [],
       "screens": [
+        "apps/client/app/(tabs)/profile.tsx",
         "apps/client/app/profile/referral.tsx",
         "apps/client/app/refer/[code].tsx",
+        "apps/driver/app/(tabs)/profile.tsx",
         "apps/driver/app/profile/referral.tsx",
         "apps/driver/app/refer/[code].tsx",
+        "apps/web/src/app/profile/page.tsx",
         "apps/web/src/app/profile/referral/page.tsx",
         "apps/web/src/app/refer/[code]/page.tsx"
       ],
@@ -1053,7 +1061,9 @@
       "state": "on",
       "flags": [],
       "screens": [
-        "apps/client/app/(tabs)/index.tsx"
+        "apps/client/app/(tabs)/index.tsx",
+        "apps/web/src/app/book/page.tsx",
+        "apps/web/src/app/track/[id]/page.tsx"
       ],
       "articles": {
         "pasajero": "viajes/dividir"
