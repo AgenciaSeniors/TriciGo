@@ -958,6 +958,18 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Para decidir:** si los ajustes por tipo de cambio también se muestran, o se siguen ocultando a propósito. Cambiar la política toca un área de revisión (acceso a datos de dinero) y necesita la revisión cruzada.
 - **Volver a probar:** mandarle un regalo a una cuenta de prueba y mirar su historial; como SQL actuando como el destinatario, `SELECT description FROM ledger_transactions ORDER BY created_at DESC LIMIT 3`.
 
+## Before round A · Driver legal documents · TG-12, item 13 (2026-12-18)
+
+| ID | App | Where | Reproduction | Status |
+|---|---|---|---|---|
+| [TG-236](https://edua56621636.atlassian.net/browse/TG-236) | Driver | Terms and privacy | Return after a CMS update. The previous version stays on screen. | In review |
+| [TG-237](https://edua56621636.atlassian.net/browse/TG-237) | Driver | Terms and privacy | Retry after a browser error. Another failed CMS read and a late error leave the public fallback hidden. | In review |
+| [TG-238](https://edua56621636.atlassian.net/browse/TG-238) | Driver | Terms and privacy | Supply a whitespace-only translation. The readable alternative or public page is missing. | In review |
+
+Medium severity. Driver 1.8.1, 16:22 UTC, baseline `373eda8d`.
+[Reproduction and expected results](../superpowers/plans/2026-12-18-tg12-driver-legal-reads.md) · [Vitest evidence](../superpowers/plans/2026-12-18-tg12-driver-legal-reads.png).
+Synthetic CMS and simulated WebView callbacks. Device confirmation remains open.
+
 ## Before round A · Driver approval · TG-12, case 1 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
