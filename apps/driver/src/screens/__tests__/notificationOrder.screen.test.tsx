@@ -221,6 +221,44 @@ describe('a notification that arrives while the count fails (TG-116 review v4, R
     expect(useNotificationStore.getState().unreadCount).toBe(202);
   });
 
+  // TG-164 review round 1, B1: a dropped id says nothing about the ids never received.
+  const at = (ms: number) => new Date(Date.parse('2026-12-13T12:00:00.000Z') + ms).toISOString();
+
+  it('an unseen notice delivered after 201 newer ones still counts, and an evicted one does not (review round 1, B1)', async () => {
+    const pending: ((response: Response) => void)[] = [];
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(0)
+      : new Promise<Response>((resolve) => pending.push(resolve))));
+    for (let i = 2; i <= 202; i++) {
+      await home.deliver({ id: `d${i}`, read: false, created_at: at(i) });
+    }
+    expect(useNotificationStore.getState().unreadCount).toBe(201);
+
+    // Older than every delivery so far, and never seen.
+    await home.deliver({ id: 'unseen', read: false, created_at: at(1) });
+    expect(useNotificationStore.getState().unreadCount).toBe(202);
+    expect(getButton('Notificaciones, 202').textContent).toBe('99+');
+
+    // d2 left the recent ids; delivered again it still adds nothing.
+    await home.deliver({ id: 'd2', read: false, created_at: at(2) });
+    await home.deliver({ id: 'unseen', read: false, created_at: at(1) });
+    expect(useNotificationStore.getState().unreadCount).toBe(202);
+  });
+
+  it('with 202 notices of the same time, every one counts once (review round 1, B1)', async () => {
+    const home = await homeWithCounts((index) => (index === 0
+      ? countResponse(0)
+      : new Promise<Response>(() => {})));
+    for (let i = 1; i <= 202; i++) {
+      await home.deliver({ id: `t${i}`, read: false, created_at: at(5) });
+    }
+    expect(useNotificationStore.getState().unreadCount).toBe(202);
+    for (let i = 1; i <= 202; i++) {
+      await home.deliver({ id: `t${i}`, read: false, created_at: at(5) });
+    }
+    expect(useNotificationStore.getState().unreadCount).toBe(202);
+  });
+
   it('forgets both sampled and delivered notices on reset (TG-164)', async () => {
     const sample = Array.from({ length: 50 }, (_, index) => `n${index + 1}`);
     const home = await homeWithCounts((index) => index === 0

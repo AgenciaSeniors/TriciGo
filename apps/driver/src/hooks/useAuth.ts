@@ -9,6 +9,7 @@ import { useDriverStore } from '@/stores/driver.store';
 import { useChatStore } from '@/stores/chat.store';
 import { useDriverRideStore } from '@/stores/ride.store';
 import { useOfferPauseStore } from '@/stores/offerPause.store';
+import { useNotificationStore } from '@/stores/notification.store';
 import type { User } from '@tricigo/types';
 // Configures the Supabase session storage (SecureStore) on import. The JS entry point loads it
 // first, so the client never starts without it, also when Android runs the app with no screen.
@@ -271,6 +272,8 @@ export function useAuthInit() {
           useChatStore.getState().reset();
           useDriverRideStore.getState().reset();
           useOfferPauseStore.getState().setPausedUntil(null);
+          // The bell's count, ids and covered time are this account's (TG-164).
+          useNotificationStore.getState().reset();
           // The riders the trip screens loaded (the chat shows them offline, TG-96): the next
           // account on this phone must not see this one's passengers.
           rideService.forgetKnownRiders();

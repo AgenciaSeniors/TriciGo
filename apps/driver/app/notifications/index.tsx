@@ -98,7 +98,7 @@ export default function NotificationsScreen() {
     if (!user?.id) return;
     setLoading(true);
     // The badge is optional: a failed or slow count must not hide a received page.
-    const request = startUnreadCountRequest();
+    const request = startUnreadCountRequest(user.id);
     void getDriverUnreadSnapshot(user.id)
       .then((snapshot) => setUnreadCount(snapshot.count, request, snapshot))
       .catch((err) => console.warn('Error fetching unread count:', err));

@@ -22,6 +22,8 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
 
   useEffect(() => {
     if (!userId || !enabled) return;
+    // Another account's history never decides this one's bell; the same account keeps it.
+    useNotificationStore.getState().bindOwner(userId);
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let failures = 0;
@@ -33,7 +35,7 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
         retryTimer = null;
       }
       const mine = ++latestCount;
-      const request = startUnreadCountRequest();
+      const request = startUnreadCountRequest(userId);
       try {
         const snapshot = await getDriverUnreadSnapshot(userId);
         if (cancelled) return;
@@ -56,8 +58,8 @@ export function useNotificationUnreadCount(userId: string | undefined, enabled: 
       userId,
       (notification: AppNotification | undefined) => {
         if (cancelled) return;
-        if (notification?.id && alreadyCounted(notification)) return;
-        if (notification?.read !== true) incrementUnread(notification);
+        if (notification?.id && alreadyCounted(notification, userId)) return;
+        if (notification?.read !== true) incrementUnread(notification, userId);
         failures = 0;
         void refreshCount();
       },
