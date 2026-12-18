@@ -1,7 +1,9 @@
 // ============================================================
-// TG-109: on the trip sheet the payment line comes after every action of the
-// step, so it never pushes one out of the sheet's opening height: the main
-// button, a stop's "Llegué a Parada N", and a delivery's photo.
+// TG-109: on the trip sheet the payment line never pushes an action of the
+// step out of the sheet's opening height. Since TG-108 the main button and a
+// stop's "Llegué a Parada N" sit in the sheet's fixed footer, so the line must
+// stay in the scrolling content, out of the footer; a delivery's photo, in the
+// content, still comes before it.
 //
 // The real DriverTripView against the fake backend; the order is the DOM order.
 // ============================================================
@@ -13,7 +15,18 @@ import { emptyRestResponse, installFakeSupabase, json } from '@tricigo/screen-te
 import { tr } from '@tricigo/screen-test/i18n';
 
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
+// Master's close path (TG-113) loads connectivity, the close queue and the sheet measurer: the
+// same stand-ins as the other trip screen tests.
+vi.mock('@react-native-community/netinfo', () => ({ default: {
+  configure: vi.fn(), refresh: vi.fn(async () => ({})), addEventListener: vi.fn(() => () => {}), fetch: vi.fn(async () => ({ isConnected: true })),
+} }));
+vi.mock('react-native-reanimated', () => ({ runOnJS: (fn: unknown) => fn, useSharedValue: (value: unknown) => ({ value }), useAnimatedReaction: vi.fn() }));
+vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
+vi.mock('@/services/locationBackgroundTask', () => ({ demoteBgLocationToOnline: vi.fn(async () => {}), stopBgLocationTracking: vi.fn(async () => {}) }));
+vi.mock('@/hooks/useRiderLocation', () => ({ useRiderLocation: () => null }));
+
 vi.mock('@/hooks/useDriverRide', () => ({
+  requestTripSync: vi.fn(),
   useDriverRideActions: () => ({
     advanceStatus: vi.fn(),
     cancelTrip: vi.fn(),
@@ -27,16 +40,25 @@ vi.mock('@/hooks/useInAppNavigation', async (importOriginal) => {
   return {
     ...actual,
     useInAppNavigation: () => ({
-      isNavigating: false, isLoading: false, isRerouting: false, destination: null, steps: [],
+      // leg and requested: master's TG-78 navigation state (no leg, nothing being fetched).
+      isNavigating: false, isLoading: false, isRerouting: false, destination: null, leg: null, requested: null, steps: [],
       currentStepIndex: 0, currentStep: null, nextStep: null, remainingDistance_m: 0,
       remainingDuration_s: 0, toNextManeuver_m: 0, routeCoordinates: [],
       startNavigation: vi.fn(), stopNavigation: vi.fn(), updateNavWaypoints: vi.fn(),
     }),
   };
 });
+// The sheet as it is laid out: the content, then the fixed footer (TG-108), marked as the real one.
 vi.mock('@tricigo/ui/DraggableSheet', async () => {
   const { View } = await import('react-native');
-  return { DraggableSheet: (props: { children?: unknown }) => <View>{props.children as never}</View> };
+  return {
+    DraggableSheet: (props: { children?: unknown; footer?: unknown }) => (
+      <View>
+        {props.children as never}
+        <View testID="sheet-footer">{props.footer as never}</View>
+      </View>
+    ),
+  };
 });
 
 import { DriverTripView } from '@/components/DriverTripView';
@@ -78,6 +100,9 @@ beforeEach(() => {
   backend.onPath('/rest/v1/rpc/get_delivery_details_for_ride', () => json([]));
 });
 
+/** In the sheet's fixed footer, which the content never pushes. */
+const inFooter = (el: Element) => !!el.closest('[data-testid="sheet-footer"]');
+
 /** True when `a` comes before `b` in the document. */
 const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
@@ -98,7 +123,7 @@ async function showTrip(over: Partial<Ride>): Promise<Element> {
   });
 }
 
-describe('the payment line comes after every action of the step (TG-109)', () => {
+describe('the payment line never pushes an action of the step (TG-109)', () => {
   it('the main step button', async () => {
     const line = await showTrip({ status: 'driver_en_route' });
     const action = await waitFor(() => {
@@ -106,7 +131,8 @@ describe('the payment line comes after every action of the step (TG-109)', () =>
       expect(el).toBeTruthy();
       return el!;
     });
-    expect(before(action, line)).toBe(true);
+    expect(inFooter(action)).toBe(true);
+    expect(inFooter(line)).toBe(false);
   }, 30000);
 
   it("a stop's \"Llegué a Parada 1\"", async () => {
@@ -120,7 +146,8 @@ describe('the payment line comes after every action of the step (TG-109)', () =>
       expect(el).toBeTruthy();
       return el!;
     });
-    expect(before(action, line)).toBe(true);
+    expect(inFooter(action)).toBe(true);
+    expect(inFooter(line)).toBe(false);
   }, 30000);
 
   it("a delivery's pickup photo", async () => {
@@ -131,5 +158,6 @@ describe('the payment line comes after every action of the step (TG-109)', () =>
       return el!;
     });
     expect(before(photo, line)).toBe(true);
+    expect(inFooter(line)).toBe(false);
   }, 30000);
 });

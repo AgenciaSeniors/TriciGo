@@ -5,11 +5,22 @@
 // which was wrong about the wait (00697 keeps a wait the driver marked).
 // ============================================================
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import { formatCUP, formatTRC } from '@tricigo/utils';
+// Master's close path (TG-113) loads connectivity, the close queue and the sheet measurer: the
+// same stand-ins as the other trip screen tests.
+vi.mock('@react-native-community/netinfo', () => ({ default: {
+  configure: vi.fn(), refresh: vi.fn(async () => ({})), addEventListener: vi.fn(() => () => {}), fetch: vi.fn(async () => ({ isConnected: true })),
+} }));
+vi.mock('react-native-reanimated', () => ({ runOnJS: (fn: unknown) => fn, useSharedValue: (value: unknown) => ({ value }), useAnimatedReaction: vi.fn() }));
+vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
+vi.mock('@/services/locationBackgroundTask', () => ({ demoteBgLocationToOnline: vi.fn(async () => {}), stopBgLocationTracking: vi.fn(async () => {}) }));
+vi.mock('@/hooks/useRiderLocation', () => ({ useRiderLocation: () => null }));
+vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => {}), getAvailableVoicesAsync: vi.fn(async () => []) }));
+
 import { FinishRideSheet } from '@/components/trip/FinishRideSheet';
 
 const D = { ns: 'driver' };

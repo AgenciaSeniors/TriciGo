@@ -21,6 +21,7 @@ import { formatCUP, formatTRC } from '@tricigo/utils';
 
 vi.mock('@react-native-community/netinfo', () => ({
   default: {
+    configure: vi.fn(), refresh: vi.fn(async () => ({})),
     addEventListener: () => () => {},
     fetch: async () => ({ isConnected: true, isInternetReachable: true }),
   },

@@ -16,6 +16,16 @@ import { tr } from '@tricigo/screen-test/i18n';
 import { formatCUP, formatTRC } from '@tricigo/utils';
 
 vi.mock('expo-speech', () => ({ speak: vi.fn(), stop: vi.fn(async () => undefined) }));
+// Master's close path (TG-113) loads connectivity, the close queue and the sheet measurer: the
+// same stand-ins as the other trip screen tests.
+vi.mock('@react-native-community/netinfo', () => ({ default: {
+  configure: vi.fn(), refresh: vi.fn(async () => ({})), addEventListener: vi.fn(() => () => {}), fetch: vi.fn(async () => ({ isConnected: true })),
+} }));
+vi.mock('react-native-reanimated', () => ({ runOnJS: (fn: unknown) => fn, useSharedValue: (value: unknown) => ({ value }), useAnimatedReaction: vi.fn() }));
+vi.mock('@/lib/offerLaunch', () => ({ attemptOfferLaunch: vi.fn() }));
+vi.mock('@/services/locationBackgroundTask', () => ({ demoteBgLocationToOnline: vi.fn(async () => {}), stopBgLocationTracking: vi.fn(async () => {}) }));
+vi.mock('@/hooks/useRiderLocation', () => ({ useRiderLocation: () => null }));
+
 vi.mock('@/hooks/useDriverRide', () => ({
   useDriverRideActions: () => ({
     advanceStatus: vi.fn(),
@@ -30,7 +40,8 @@ vi.mock('@/hooks/useInAppNavigation', async (importOriginal) => {
   return {
     ...actual,
     useInAppNavigation: () => ({
-      isNavigating: false, isLoading: false, isRerouting: false, destination: null, steps: [],
+      // leg and requested: master's TG-78 navigation state (no leg, nothing being fetched).
+      isNavigating: false, isLoading: false, isRerouting: false, destination: null, leg: null, requested: null, steps: [],
       currentStepIndex: 0, currentStep: null, nextStep: null, remainingDistance_m: 0,
       remainingDuration_s: 0, toNextManeuver_m: 0, routeCoordinates: [],
       startNavigation: vi.fn(), stopNavigation: vi.fn(), updateNavWaypoints: vi.fn(),

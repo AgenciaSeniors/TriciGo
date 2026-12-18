@@ -59,8 +59,9 @@ describe('fetchHomeEarnings (the "Hoy" and "Ayer" cards)', () => {
   it('adds the cover the server paid for the promo trip, and the tip', async () => {
     const result = await fetchHomeEarnings(DRIVER, '2026-12-10T04:00:00.000Z', null, 0.15);
 
-    // (1950 + 1000) net of 15 % = 2508, plus the 100 tip and the 553 cover.
-    expect(result).toEqual({ amount: 2508 + 100 + 553, trips: 2, gross: 2950 });
+    // Each trip net of its own 15 % (TG-97): 1950 − 293 and 1000 − 150 = 2507, plus the 100 tip
+    // and the 553 cover.
+    expect(result).toEqual({ amount: 2507 + 100 + 553, trips: 2, gross: 2950 });
     expect(ridesQuery?.get('select')).toContain('promo_code_id');
     expect(ridesQuery?.get('select')).toContain('partner_discount_cup');
     expect(ridesQuery?.get('driver_id')).toBe(`eq.${DRIVER}`);
@@ -81,9 +82,29 @@ describe('fetchHomeEarnings (the "Hoy" and "Ayer" cards)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     expect(await fetchHomeEarnings(DRIVER, '2026-12-10T04:00:00.000Z', null, 0.15)).toEqual({
-      amount: 2508 + 100,
+      amount: 2507 + 100,
       trips: 2,
       gross: 2950,
     });
+  });
+
+  it("takes each trip's commission from its final snapshot, as Ganancias does", async () => {
+    // A company ride charged at 10 %: the final snapshot says 195, not the live 15 % (293). A trip
+    // with only an estimate snapshot keeps the live rate as the fallback.
+    backend.onPath('/rest/v1/rides', (req) => {
+      ridesQuery = new URL(req.path, 'http://x').searchParams;
+      return json([
+        { ...PROMO_TRIP, ride_pricing_snapshots: [
+          { snapshot_type: 'estimate', commission_amount: 390 },
+          { snapshot_type: 'final', commission_amount: 195 },
+        ] },
+        { ...PLAIN_TRIP, ride_pricing_snapshots: [{ snapshot_type: 'estimate', commission_amount: 999 }] },
+      ]);
+    });
+
+    const result = await fetchHomeEarnings(DRIVER, '2026-12-10T04:00:00.000Z', null, 0.15);
+
+    expect(result).toEqual({ amount: (1950 - 195) + (1000 - 150) + 100 + 553, trips: 2, gross: 2950 });
+    expect(ridesQuery?.get('select')).toContain('ride_pricing_snapshots(snapshot_type,commission_amount)');
   });
 });

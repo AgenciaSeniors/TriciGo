@@ -77,7 +77,8 @@ describe('homeEarnings (the "Hoy" and "Ayer" cards of the home screen)', () => {
       { final_fare_cup: 1950, tip_amount: 0, discount_cover_cup: 553 },
       { final_fare_cup: 1000, tip_amount: 0, discount_cover_cup: 0 },
     ];
-    expect(homeEarnings(rows, 0.15)).toEqual({ amount: Math.round(2950 * 0.85) + 553, trips: 2, gross: 2950 });
+    // Each trip's commission is rounded on its own, as Ganancias does (TG-97): 293 and 150.
+    expect(homeEarnings(rows, 0.15)).toEqual({ amount: (1950 - 293) + (1000 - 150) + 553, trips: 2, gross: 2950 });
   });
 
   it('is zero with no trips', () => {
