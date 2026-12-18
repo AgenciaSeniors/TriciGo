@@ -1,6 +1,6 @@
 // Screen tests — stand-in for expo-router. Navigation is recorded on `router`
 // (vi.fn), and the route params a screen reads come from setSearchParams().
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { vi } from 'vitest';
 
 let searchParams: Record<string, string | string[] | undefined> = {};
@@ -39,19 +39,38 @@ export function usePathname(): string {
   return '/';
 }
 
-// The focus callbacks of the screens on screen, for refocusScreens() and blurScreens(). The value
-// is the cleanup the callback returned the last time it ran, or 'blurred' after blurScreens().
-const focusEffects = new Map<() => void | (() => void), (() => void) | undefined | 'blurred'>();
+// The focus subscriptions of the screens on screen, for refocusScreens() and blurScreens(): one
+// per useFocusEffect call, kept across a change of its callback. `cleanup` is what the callback
+// returned the last time it ran while focused. TG-110 m2 R2: the blur belongs to the subscription,
+// not to the callback, so a callback replaced while blurred waits for the refocus.
+interface FocusSubscription {
+  effect: () => void | (() => void);
+  cleanup: (() => void) | undefined;
+  blurred: boolean;
+}
+const focusSubscriptions = new Set<FocusSubscription>();
 
-// The screen is always focused in a test: run the callback like an effect.
+function runFocus(sub: FocusSubscription): void {
+  const cleanup = sub.effect();
+  sub.cleanup = typeof cleanup === 'function' ? cleanup : undefined;
+}
+
+// The screen is focused unless blurScreens() said otherwise: run the callback like an effect.
 export function useFocusEffect(effect: () => void | (() => void)): void {
+  const ref = useRef<FocusSubscription | null>(null);
+  if (!ref.current) ref.current = { effect, cleanup: undefined, blurred: false };
   useEffect(() => {
-    const cleanup = effect();
-    focusEffects.set(effect, typeof cleanup === 'function' ? cleanup : undefined);
+    const sub = ref.current!;
+    sub.effect = effect;
+    focusSubscriptions.add(sub);
+    // Blurred: the new callback runs on the refocus, as in expo-router.
+    if (!sub.blurred) runFocus(sub);
     return () => {
-      const current = focusEffects.get(effect);
-      focusEffects.delete(effect);
-      if (typeof current === 'function') current();
+      // A new callback or the unmount: the running one stops (it already did if blurred).
+      const cleanup = sub.cleanup;
+      sub.cleanup = undefined;
+      focusSubscriptions.delete(sub);
+      if (cleanup) cleanup();
     };
   }, [effect]);
 }
@@ -61,10 +80,14 @@ export function useFocusEffect(effect: () => void | (() => void)): void {
  * screen from another one. Wrap it in act() (or follow it with flush()).
  */
 export function refocusScreens(): void {
-  for (const [effect, state] of [...focusEffects]) {
-    const cleanup = effect();
-    // After blurScreens() the screen is focused again: keep its new cleanup for the next blur.
-    if (state === 'blurred') focusEffects.set(effect, typeof cleanup === 'function' ? cleanup : undefined);
+  for (const sub of [...focusSubscriptions]) {
+    if (sub.blurred) {
+      // Focused again: the current callback runs once, and its cleanup is kept for the next blur.
+      sub.blurred = false;
+      runFocus(sub);
+    } else {
+      sub.effect();
+    }
   }
 }
 
@@ -73,10 +96,12 @@ export function refocusScreens(): void {
  * screen stays mounted. refocusScreens() focuses them again. Wrap it in act().
  */
 export function blurScreens(): void {
-  for (const [effect, state] of [...focusEffects]) {
-    if (state === 'blurred') continue;
-    focusEffects.set(effect, 'blurred');
-    if (typeof state === 'function') state();
+  for (const sub of [...focusSubscriptions]) {
+    if (sub.blurred) continue;
+    sub.blurred = true;
+    const cleanup = sub.cleanup;
+    sub.cleanup = undefined;
+    if (cleanup) cleanup();
   }
 }
 
