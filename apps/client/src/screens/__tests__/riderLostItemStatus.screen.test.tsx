@@ -1,7 +1,8 @@
+import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { getButton, getByText, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getByText, press, queryAllButtons, queryAllByText, renderScreen, screenText, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { setSearchParams } from '@tricigo/screen-test/expo-router';
+import { refocusScreens, setSearchParams } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import type { LostItem, User } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
@@ -110,6 +111,120 @@ it('retrieves an existing report when reopening after a temporary failure', asyn
   answer('return_arranged', true, location);
   await openDetail();
   expect(reads()).toHaveLength(2);
+  expectReport('return_arranged');
+  expect(getByText(location)).toBeTruthy();
+});
+
+// TG-214 and TG-215: a failed read is not "no report", and the report of the
+// same ride is read again when the detail comes back into focus.
+const unavailable = () => json({ message: 'Sin conexión' }, { status: 503 });
+const readFailed = () => label('read_failed');
+const retry = tr('retry', { ns: 'common' });
+
+function writes() {
+  return backend.requests.filter(req => req.method !== 'GET' && req.method !== 'HEAD' && !req.path.startsWith('/rest/v1/rpc/'));
+}
+
+function expectReadOfThisRide(request: (typeof backend.requests)[number] | undefined) {
+  expect(request?.method).toBe('GET');
+  const query = new URLSearchParams(request?.path.split('?')[1]);
+  expect(query.get('ride_id')).toBe(`eq.${ride.id}`);
+}
+
+async function refocus() {
+  await act(async () => { refocusScreens(); });
+  await flush();
+}
+
+it('says the report could not be checked after a failed read, without offering to report', async () => {
+  backend.onPath(reports, unavailable);
+  await openDetail();
+  expect(queryAllButtons(action)).toHaveLength(0);
+  expect(queryAllByText(label('title'))).toHaveLength(0);
+  expect(getByText(readFailed())).toBeTruthy();
+  expect(getButton(retry)).toBeTruthy();
+  expect(screenText()).not.toMatch(/503|lost_items/);
+});
+
+it('retries only the read of this ride and offers to report after an empty answer', async () => {
+  backend.onPath(reports, unavailable);
+  await openDetail();
+  const before = writes().length;
+  backend.onPath(reports, req => restRowsResponse(req, []));
+  await press(getButton(retry));
+  await waitFor(() => getButton(action));
+  expect(reads()).toHaveLength(2);
+  expectReadOfThisRide(reads().at(-1));
+  expect(writes()).toHaveLength(before);
+  expect(queryAllByText(readFailed())).toHaveLength(0);
+});
+
+it('shows the existing report and its return place when the retry finds one', async () => {
+  backend.onPath(reports, unavailable);
+  await openDetail();
+  answer('return_arranged', true, location);
+  await press(getButton(retry));
+  await waitFor(() => getByText(label('status_return_arranged')));
+  expectReport('return_arranged');
+  expect(getByText(location)).toBeTruthy();
+  expect(queryAllByText(readFailed())).toHaveLength(0);
+});
+
+it('keeps saying it could not check when the retry fails again', async () => {
+  backend.onPath(reports, unavailable);
+  await openDetail();
+  await press(getButton(retry));
+  await waitFor(() => expect(reads()).toHaveLength(2));
+  await flush();
+  expect(getByText(readFailed())).toBeTruthy();
+  expect(queryAllButtons(action)).toHaveLength(0);
+});
+
+it('reads the report of the same ride again on focus and shows the arranged return', async () => {
+  answer('driver_notified', null, null);
+  await openDetail();
+  expectReport('driver_notified');
+  expect(reads()).toHaveLength(1);
+  answer('return_arranged', true, location);
+  await refocus();
+  await waitFor(() => getByText(label('status_return_arranged')));
+  expect(reads()).toHaveLength(2);
+  expectReadOfThisRide(reads().at(-1));
+  expect(queryAllByText(label('status_driver_notified'))).toHaveLength(0);
+  expect(getByText(label('return_location'))).toBeTruthy();
+  expect(getByText(location)).toBeTruthy();
+});
+
+it('never lets a late answer of an older read replace a newer one', async () => {
+  answer('driver_notified', null, null);
+  await openDetail();
+  let release: (() => void) | undefined;
+  backend.onPath(reports, req => new Promise<Response>(resolve => {
+    release = () => resolve(restRowsResponse(req, [{
+      ride_id: ride.id, reporter_id: rider.id, category: 'keys', status: 'found',
+      driver_found: true, return_location: null,
+    }]));
+  }));
+  await refocus();
+  expect(reads()).toHaveLength(2);
+  answer('return_arranged', true, location);
+  await refocus();
+  await waitFor(() => getByText(label('status_return_arranged')));
+  release?.();
+  await flush();
+  await flush();
+  expect(queryAllByText(label('status_found'))).toHaveLength(0);
+  expect(getByText(label('status_return_arranged'))).toBeTruthy();
+  expect(getByText(location)).toBeTruthy();
+});
+
+it('keeps the known report when a focus read fails', async () => {
+  answer('return_arranged', true, location);
+  await openDetail();
+  backend.onPath(reports, unavailable);
+  await refocus();
+  await waitFor(() => expect(reads()).toHaveLength(2));
+  await flush();
   expectReport('return_arranged');
   expect(getByText(location)).toBeTruthy();
 });
