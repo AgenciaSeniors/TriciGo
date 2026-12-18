@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Screen } from '@tricigo/ui/Screen';
 import { Text } from '@tricigo/ui/Text';
 import { KeyboardAwareView } from '@tricigo/ui/KeyboardAwareView';
+import { ErrorState } from '@tricigo/ui/ErrorState';
 import { ticketBubbleColors } from '@tricigo/ui/ticketBubble';
 import { useTranslation } from '@tricigo/i18n';
 import { midnightEmber, cubanLight, cubanDark } from '@tricigo/theme';
@@ -34,25 +35,44 @@ export default function DriverTicketDetailScreen() {
 
   const [ticket, setTicket] = useState<SupportTicket | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
-  const [loading, setLoading] = useState(true);
+  // 'ready' only once both reads answered and the ticket came back: until then the screen must not
+  // say the ticket is open nor invite to write (TG-245).
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const readSeq = useRef(0);
   const [messageText, setMessageText] = useState('');
   const [sending, setSending] = useState(false);
 
   const fetchData = useCallback(async () => {
     if (!ticketId) return;
+    // Only the newest read may change the screen: a late answer of an older one is dropped.
+    const seq = ++readSeq.current;
     try {
       const [ticketData, messagesData] = await Promise.all([
         supportService.getTicket(ticketId),
         supportService.getMessages(ticketId),
       ]);
+      if (seq !== readSeq.current) return;
+      if (!ticketData) {
+        setTicket(null);
+        setMessages([]);
+        setLoadState('unavailable');
+        return;
+      }
       setTicket(ticketData);
       setMessages(messagesData);
+      setLoadState('ready');
     } catch (err) {
+      if (seq !== readSeq.current) return;
       console.warn('[TicketDetail] Failed to load:', err);
-    } finally {
-      setLoading(false);
+      // A refresh that fails keeps what was already confirmed; a first read that fails confirms nothing.
+      setLoadState((prev) => (prev === 'ready' ? 'ready' : 'unavailable'));
     }
   }, [ticketId]);
+
+  const retry = useCallback(() => {
+    setLoadState('loading');
+    void fetchData();
+  }, [fetchData]);
 
   // Again on every return to the screen and to the app: support answers and changes the status
   // from the panel (TG-94).
@@ -110,6 +130,7 @@ export default function DriverTicketDetailScreen() {
     );
   };
 
+  const ready = loadState === 'ready' && ticket !== null;
   const isClosed = ticket?.status === 'closed' || ticket?.status === 'resolved';
 
   return (
@@ -127,14 +148,23 @@ export default function DriverTicketDetailScreen() {
                 <Text variant="body" color="primary" className="font-semibold" numberOfLines={1}>
                   {ticket?.subject ?? 'Ticket'}
                 </Text>
-                <Text variant="caption" color="primary" className="opacity-50">
-                  {STATUS_LABELS[ticket?.status ?? 'open'] ?? ticket?.status}
-                </Text>
+                {ready && (
+                  <Text variant="caption" color="primary" className="opacity-50">
+                    {STATUS_LABELS[ticket.status] ?? ticket.status}
+                  </Text>
+                )}
               </View>
             </View>
           </View>
 
-          {/* Messages */}
+          {loadState === 'unavailable' ? (
+            <ErrorState
+              title={td('profile.ticket_unavailable_title', { defaultValue: 'No pudimos cargar este ticket' })}
+              description={td('profile.ticket_unavailable_body', { defaultValue: 'Revisa tu conexión e intenta de nuevo.' })}
+              onRetry={retry}
+            />
+          ) : (
+          /* Messages */
           <FlatList
             ref={flatListRef}
             data={messages}
@@ -147,7 +177,7 @@ export default function DriverTicketDetailScreen() {
               }
             }}
             ListEmptyComponent={
-              !loading ? (
+              ready ? (
                 <View className="flex-1 items-center justify-center">
                   <Text variant="bodySmall" color="primary" className="opacity-50">
                     {t('profile.ticket_no_messages', { defaultValue: 'No hay mensajes aún. Escribe el primero.' })}
@@ -156,9 +186,10 @@ export default function DriverTicketDetailScreen() {
               ) : null
             }
           />
+          )}
 
           {/* Input bar */}
-          {!isClosed ? (
+          {!ready ? null : !isClosed ? (
             <View className="flex-row items-end px-4 py-3 border-t" style={{ borderTopColor: midnightEmber.screen.line.default, backgroundColor: midnightEmber.screen.bg.surface }}>
               <TextInput
                 className="flex-1 border rounded-2xl px-4 py-2.5 mr-2 max-h-24"
