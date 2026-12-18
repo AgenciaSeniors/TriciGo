@@ -43,6 +43,7 @@ import { registerPushTokenForUser, switchNotificationsOn } from '@/hooks/useNoti
 import { useDeliveryVehicles } from '@/hooks/useDeliveryVehicles';
 import { useTestVehicles } from '@/hooks/useTestVehicles';
 import { RideActiveView } from '@/components/RideActiveView';
+import { HomeLoadingState } from '@/components/HomeLoadingState';
 import { RideCompleteView } from '@/components/RideCompleteView';
 import { rideFlowScreenEdges } from '@/lib/rideFlowLayout';
 import { RideMapView } from '@/components/RideMapView';
@@ -57,7 +58,7 @@ import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { getHomeBadgeCount } from '@/lib/notificationBadge';
 import { RouteSummary } from '@tricigo/ui/RouteSummary';
 import { AddressDetailsSheet } from '@/components/AddressDetailsSheet';
-import { Skeleton, SkeletonCard } from '@tricigo/ui/Skeleton';
+import { SkeletonCard } from '@tricigo/ui/Skeleton';
 import { FareBreakdownCard } from '@tricigo/ui/FareBreakdownCard';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { colors, cubanLight, cubanDark } from '@tricigo/theme';
@@ -2816,16 +2817,8 @@ function IdleView({ online }: { online: boolean }) {
   const insets = useSafeAreaInsets();
 
   if (initialLoading) {
-    return (
-      <View style={{ flex: 1, backgroundColor: tokens.bg.paper }}>
-        <View style={{ flex: 1, backgroundColor: tokens.bg.elev2 }} />
-        <View style={[idleStyles.bottomPanel, { backgroundColor: tokens.bg.elev1 }]}>
-          <Skeleton width="60%" height={28} style={{ marginBottom: 12 }} />
-          <Skeleton width="100%" height={52} style={{ borderRadius: 12, marginBottom: 12 }} />
-          <SkeletonCard />
-        </View>
-      </View>
-    );
+    // TG-115: the home itself as placeholders, the same top space as below.
+    return <HomeLoadingState mode={mode} topInset={online ? insets.top : 0} />;
   }
 
   // ── Recent places for the new home ──
@@ -3598,23 +3591,6 @@ const idleStyles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 6,
     elevation: 3,
-  },
-  bottomPanel: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 16,
-    elevation: 10,
   },
   predictionCard: {
     flexDirection: 'row',
