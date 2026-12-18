@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Trophy, X } from 'lucide-react';
+import { formatAdminDay } from '@/lib/formatDate';
 import { useTranslation } from '@tricigo/i18n';
 import { questService } from '@tricigo/api/services/quest';
 import type { Quest } from '@tricigo/types';
@@ -225,7 +226,7 @@ export default function QuestsPage() {
         header: t('quests.col_period', { defaultValue: 'Periodo' }),
         cell: (q) => (
           <span className="text-ink-muted">
-            {q.start_date} → {q.end_date}
+            {formatAdminDay(q.start_date)} → {formatAdminDay(q.end_date)}
           </span>
         ),
         mono: true,

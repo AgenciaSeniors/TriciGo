@@ -9,7 +9,7 @@ import { getErrorMessage } from '@tricigo/utils';
 import { canOpenPanelPath } from '@tricigo/utils/adminPanelAccess';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { exportToCsv } from '@/lib/exportCsv';
-import { formatAdminDate } from '@/lib/formatDate';
+import { formatAdminDate, formatAdminDay } from '@/lib/formatDate';
 import { usePanelRole } from '@/lib/panelRole';
 import { getDashboardMetricsShared } from '@/lib/dashboardMetrics';
 import { usePanelMetadata } from '@/hooks/usePanelList';
@@ -70,11 +70,7 @@ function pointsDelta(current: number | null, previous: number | null): number | 
 }
 
 /** "28 sept" for a YYYY-MM-DD Havana date (the date itself, no time zone shift). */
-function dayLabel(ymd: string, plusDays = 0): string {
-  const d = new Date(`${ymd}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + plusDays);
-  return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-}
+const dayLabel = formatAdminDay;
 
 type CellFormat = 'int' | 'dec' | 'pct';
 

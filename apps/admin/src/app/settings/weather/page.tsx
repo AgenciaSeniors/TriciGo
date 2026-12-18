@@ -7,7 +7,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { useIsSuperAdmin } from '@/hooks/useIsSuperAdmin';
-import { cubaTimeZone } from '@tricigo/utils';
+import { formatAdminClock12, formatAdminTime } from '@/lib/formatDate';
 import { canOpenPanelPath, menuRole } from '@tricigo/utils/adminPanelAccess';
 import { weatherLabel } from '@/lib/labels';
 import { usePanelRole } from '@/lib/panelRole';
@@ -27,11 +27,6 @@ interface WeatherStatus {
 
 /** How long the "Está lloviendo" button declares rain (TG-168: it turns itself off after 2 h). */
 const MANUAL_RAIN_HOURS = 2;
-
-/** The hour in Cuba, as people there read it ("4:30 p.m."). */
-function cubaClock(at: string | Date): string {
-  return new Date(at).toLocaleTimeString('es-CU', { timeZone: cubaTimeZone(at), hour: 'numeric', minute: '2-digit' });
-}
 
 /** What new rides pay now, as get_weather_surge() computes it (00775): the higher of the two, 1 to 3. */
 function effectiveMultiplier(enabled: boolean, w: WeatherStatus | null): number {
@@ -168,7 +163,7 @@ export default function WeatherPage() {
 
       {lastUpdated && (
         <p className="text-xs text-ink-subtle mb-4">
-          {t('weather.last_updated', { defaultValue: 'Última actualización' })}: {lastUpdated.toLocaleTimeString('es-CU', { timeZone: cubaTimeZone(lastUpdated) })}
+          {t('weather.last_updated', { defaultValue: 'Última actualización' })}: {formatAdminTime(lastUpdated)}
         </p>
       )}
 
@@ -199,13 +194,13 @@ export default function WeatherPage() {
                 <p className="text-xs text-blue-600 mt-1">
                   {t('weather.manual_status', {
                     defaultValue: 'Lluvia declarada a mano hasta las {{time}}',
-                    time: cubaClock(weather.manualUntil),
+                    time: formatAdminClock12(weather.manualUntil),
                   })}
                 </p>
               )}
               {weather.lastCheck && (
                 <p className="text-xs text-ink-subtle mt-1">
-                  {t('weather.last_check', { defaultValue: 'Último chequeo' })}: {new Date(weather.lastCheck).toLocaleTimeString('es-CU', { timeZone: cubaTimeZone(weather.lastCheck) })}
+                  {t('weather.last_check', { defaultValue: 'Último chequeo' })}: {formatAdminTime(weather.lastCheck)}
                 </p>
               )}
             </div>
@@ -225,7 +220,7 @@ export default function WeatherPage() {
                   : manualOn && weather?.manualUntil
                     ? t('weather.manual_on', {
                         defaultValue: 'Prendida hasta las {{time}}: los viajes nuevos cuestan ×{{mult}}. Se apaga sola.',
-                        time: cubaClock(weather.manualUntil),
+                        time: formatAdminClock12(weather.manualUntil),
                         // What is charged now: a higher automatic surcharge wins over the manual one.
                         mult: effective,
                       })
@@ -263,7 +258,7 @@ export default function WeatherPage() {
             ? t('weather.manual_on_confirm', {
                 defaultValue: 'Los viajes nuevos de todo el país cuestan ×{{mult}} hasta las {{time}}, y después se apaga solo. Si el clima ya marca un recargo más alto, queda el más alto. Los viajes ya pedidos conservan su precio.',
                 mult: manualMultiplier,
-                time: cubaClock(new Date(Date.now() + MANUAL_RAIN_HOURS * 3_600_000)),
+                time: formatAdminClock12(new Date(Date.now() + MANUAL_RAIN_HOURS * 3_600_000)),
               })
             : t('weather.manual_off_confirm', {
                 defaultValue: 'Los viajes nuevos vuelven al recargo que marque el clima. Los viajes ya pedidos conservan su precio.',

@@ -9,7 +9,7 @@ import { useTranslation } from '@tricigo/i18n';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { usePanelCan } from '@/lib/usePanelCan';
-import { cubaTimeZone } from '@tricigo/utils';
+import { formatAdminDate } from '@/lib/formatDate';
 import { POI_CATEGORY_LABEL, POI_SUBMISSION_STATUS_LABEL, SUBMITTER_ROLE_LABEL, labelFor } from '@/lib/labels';
 
 // ============================================================
@@ -190,7 +190,7 @@ export default function PoisSubmissionsPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-xs text-neutral-500">
-                    {new Date(s.created_at).toLocaleString('es-CU', { dateStyle: 'short', timeStyle: 'short', timeZone: cubaTimeZone(s.created_at) })}
+                    {formatAdminDate(s.created_at)}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {s.status === 'pending' ? (

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { adminService } from '@tricigo/api/services/admin';
 import { useTranslation } from '@tricigo/i18n';
 import type { ExchangeRate } from '@tricigo/types';
-import { cubaTimeZone } from '@tricigo/utils';
+import { formatAdminDate } from '@/lib/formatDate';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 
 /** "+12.5", "-3" or "0": how much the rate moves, so that an extra digit stands out. */
@@ -89,17 +89,6 @@ export default function ExchangeRatePage() {
     }
   }
 
-  function formatDate(iso: string) {
-    return new Date(iso).toLocaleString('es-CU', {
-      timeZone: cubaTimeZone(iso),
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  }
-
   return (
     <div>
       <Link href="/settings" aria-label="Back to settings" className="text-sm text-primary-500 hover:underline mb-4 inline-block">
@@ -127,7 +116,7 @@ export default function ExchangeRatePage() {
                     {t('exchange_rate.source')}: {currentRate.source === 'eltoque_api' ? 'ElToque API' : t('exchange_rate.manual')}
                   </p>
                   <p className="text-xs text-ink-subtle">
-                    {t('exchange_rate.updated_at')}: {formatDate(currentRate.fetched_at)}
+                    {t('exchange_rate.updated_at')}: {formatAdminDate(currentRate.fetched_at)}
                   </p>
                   {(() => {
                     // FX audit Tema A: surface a frozen feed. Threshold mirrors the
@@ -242,7 +231,7 @@ export default function ExchangeRatePage() {
                   <tbody>
                     {history.map((rate) => (
                       <tr key={rate.id} className="border-b border-line hover:bg-surface-sunken">
-                        <td className="py-2 px-3 text-ink-muted">{formatDate(rate.fetched_at)}</td>
+                        <td className="py-2 px-3 text-ink-muted">{formatAdminDate(rate.fetched_at)}</td>
                         <td className="py-2 px-3 font-mono font-medium">
                           {Number(rate.usd_cup_rate).toLocaleString('es-CU')} CUP
                         </td>
