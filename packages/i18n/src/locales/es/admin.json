@@ -4135,6 +4135,12 @@
     "manual_off_confirm": "Los viajes nuevos vuelven al recargo que marque el clima. Los viajes ya pedidos conservan su precio."
   },
   "pois": {
+    "result_one": "{{formatted}} resultado.",
+    "result_other": "{{formatted}} resultados.",
+    "edit_hint": "Los lugares que edita el equipo no cambian con la actualización automática.",
+    "empty_filtered": "No hay lugares con estos filtros",
+    "empty": "No hay lugares activos",
+    "reset": "Limpiar filtros",
     "deactivate": "Desactivar"
   },
   "poi_submissions": {

@@ -4135,6 +4135,12 @@
     "manual_off_confirm": "As novas viagens voltam à taxa que o clima marcar. As viagens já pedidas mantêm o preço."
   },
   "pois": {
+    "result_one": "{{formatted}} resultado.",
+    "result_other": "{{formatted}} resultados.",
+    "edit_hint": "As atualizações automáticas não alteram os locais editados pela equipe.",
+    "empty_filtered": "Nenhum local corresponde a estes filtros",
+    "empty": "Não há locais ativos",
+    "reset": "Limpar filtros",
     "deactivate": "Desativar"
   },
   "poi_submissions": {

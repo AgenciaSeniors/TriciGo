@@ -4135,6 +4135,12 @@
     "manual_off_confirm": "New rides go back to the surcharge the weather sets. Rides already requested keep their price."
   },
   "pois": {
+    "result_one": "{{formatted}} result.",
+    "result_other": "{{formatted}} results.",
+    "edit_hint": "Automatic updates leave places edited by the team unchanged.",
+    "empty_filtered": "No places match these filters",
+    "empty": "No active places",
+    "reset": "Clear filters",
     "deactivate": "Deactivate"
   },
   "poi_submissions": {

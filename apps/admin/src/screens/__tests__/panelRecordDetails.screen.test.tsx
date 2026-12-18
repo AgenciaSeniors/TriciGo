@@ -2,7 +2,7 @@ import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '@tricigo/i18n';
 import { formatAdminDate } from '@/lib/formatDate';
-import { getButton, getSelect, press, renderScreen, screenText, selectOption, waitFor } from '@tricigo/screen-test/dom';
+import { flush, getButton, getSelect, press, renderScreen, screenText, selectOption, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import Fraud from '@/app/fraud/page';
 import Pois from '@/app/pois/page';
@@ -126,4 +126,101 @@ it.each([
 it('offers no new POI navigation to an operator', async () => {
   panel.role = 'operator'; await renderScreen(() => <AdminToastProvider><Pois /></AdminToastProvider>);
   expect(document.querySelector('a[href="/pois/submissions"]')).toBeNull();
+});
+
+const park = (name: string, total = 1) => ({
+  id: 1, name, tricigo_category: 'park', municipality: 'playa', province: 'la_habana',
+  source: 'osm', latitude: 23, longitude: -82, is_admin: false, is_active: true,
+  updated_at: '2026-12-01T12:00:00Z', total_count: total,
+});
+const searchInput = () => document.querySelector<HTMLInputElement>('input[type="search"]')!;
+
+it.each(['success', 'error'])('ignores a late %s from the previous place query', async outcome => {
+  const first = deferred();
+  const reads: unknown[] = [];
+  backend.onPath('/rest/v1/rpc/admin_list_pois', req => {
+    reads.push(req.body);
+    return reads.length === 1 ? first.promise : json([park('New Park')]);
+  });
+  await renderScreen(() => <AdminToastProvider><Pois /></AdminToastProvider>);
+  await waitFor(() => expect(reads).toHaveLength(1));
+  await typeInto(searchInput(), 'New');
+  await waitFor(() => expect(screenText()).toContain('New Park'));
+  expect(reads[1]).toMatchObject({ p_search: 'New' });
+  first.release(outcome === 'success' ? json([park('Old Park', 101)]) : json({ message: 'Failed' }, { status: 400 }));
+  await flush();
+  expect(screenText()).toContain('New Park');
+  expect(screenText()).not.toContain('Old Park');
+  expect(screenText()).not.toContain('Página 1 de 3');
+  expect(screenText()).toContain('1 resultado.');
+});
+
+it('retries the same place filter and clears it only on request', async () => {
+  const reads: unknown[] = [];
+  backend.onPath('/rest/v1/rpc/admin_list_pois', req => {
+    reads.push(req.body);
+    if (reads.length === 2) return json({ message: 'Failed' }, { status: 400 });
+    return json(reads.length === 3 ? [] : [park('Test Park')]);
+  });
+  await renderScreen(() => <AdminToastProvider><Pois /></AdminToastProvider>);
+  await waitFor(() => expect(screenText()).toContain('Test Park'));
+  await typeInto(searchInput(), 'Missing');
+  expect(screenText()).not.toContain('Test Park');
+  await waitFor(() => expect(screenText()).toContain('Reintentar'));
+  expect(screenText()).not.toContain('0 resultados');
+  await press(getButton('Reintentar'));
+  await waitFor(() => expect(screenText()).toContain('No hay lugares con estos filtros'));
+  expect(reads[2]).toMatchObject({ p_search: 'Missing' });
+  await press(getButton('Limpiar filtros'));
+  await waitFor(() => expect(screenText()).toContain('Test Park'));
+  expect(searchInput().value).toBe('');
+  expect(reads[3]).toMatchObject({ p_search: null, p_category: null, p_source: null, p_only_active: true, p_only_admin: false, p_page: 0 });
+});
+
+it('returns to the first page if the last page disappears and keeps grouped counts', async () => {
+  const reads: unknown[] = [];
+  backend.onPath('/rest/v1/rpc/admin_list_pois', req => {
+    reads.push(req.body);
+    if (reads.length === 2) return json([]);
+    return json([park('Test Park', reads.length === 1 ? 12345 : 1)]);
+  });
+  await renderScreen(() => <AdminToastProvider><Pois /></AdminToastProvider>);
+  await waitFor(() => expect(screenText()).toContain('Test Park'));
+  expect.soft(screenText()).toContain((12345).toLocaleString() + ' resultados.');
+  await press(getButton('Siguiente'));
+  await waitFor(() => expect(reads).toHaveLength(3));
+  expect(reads[1]).toMatchObject({ p_page: 1 });
+  expect(reads[2]).toMatchObject({ p_page: 0 });
+  await waitFor(() => expect(screenText()).toContain('1 resultado.'));
+  expect(screenText()).not.toContain('No hay lugares activos');
+});
+
+it('distinguishes a successful empty active list from a filtered search', async () => {
+  await renderScreen(() => <AdminToastProvider><Pois /></AdminToastProvider>);
+  await waitFor(() => expect(screenText()).toContain('No hay lugares activos'));
+  expect(screenText()).toContain('0 resultados.');
+  expect(screenText()).not.toContain('Limpiar filtros');
+});
+
+it('refreshes the current search when a simulated activation finishes after a filter change', async () => {
+  const activation = deferred();
+  const reads: unknown[] = [];
+  backend.onPath('/rest/v1/rpc/admin_update_poi', () => activation.promise);
+  backend.onPath('/rest/v1/rpc/admin_list_pois', req => {
+    reads.push(req.body);
+    if (reads.length === 1) return json([]);
+    if (reads.length === 2) return json([{ ...park('Inactive Park'), is_active: false }]);
+    return json([park('New Park')]);
+  });
+  await renderScreen(() => <AdminToastProvider><Pois /></AdminToastProvider>);
+  await waitFor(() => expect(reads).toHaveLength(1));
+  const active = document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]!;
+  await press(active);
+  await waitFor(() => expect(screenText()).toContain('Inactive Park'));
+  await press(document.querySelector<HTMLButtonElement>('button[title="Reactivar"]')!);
+  await typeInto(searchInput(), 'New');
+  await waitFor(() => expect(screenText()).toContain('New Park'));
+  activation.release(json(null));
+  await waitFor(() => expect(reads).toHaveLength(4));
+  expect(reads[3]).toMatchObject({ p_search: 'New', p_only_active: false });
 });
