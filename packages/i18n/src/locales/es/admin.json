@@ -3875,6 +3875,7 @@
     "doc_load_error": "No se pudo cargar",
     "docs_missing_hint": "Para aprobarlo hacen falta la foto y la circulación del vehículo.",
     "docs_missing_hint_no_plate": "Para aprobarlo hacen falta la foto del vehículo y su circulación o la factura de compra.",
+    "license_missing_hint": "Este conductor no tiene licencia de conducción en el archivo (se registró con una bicicleta). Pídele que la suba antes de aprobar este vehículo.",
     "review_with_profile": "Se revisa junto con el perfil del conductor.",
     "approve": "Aprobar",
     "confirm_plate": "Confirmar chapa",
@@ -3951,6 +3952,7 @@
     "vehicle_changed": "Este vehículo cambió mientras lo mirabas. Recargamos la lista.",
     "driver_in_review": "Este conductor está en revisión: su vehículo se aprueba con su perfil.",
     "vehicle_documents_missing": "Falta la foto o la circulación del vehículo.",
+    "driver_license_missing": "Falta la licencia de conducción del conductor.",
     "plate_in_use_elsewhere": "Otra cuenta está conectada ahora con esa chapa. Confírmala cuando se desconecte.",
     "invalid_decision": "Esa decisión no existe.",
     "VEHICLES_UNAVAILABLE": "Esta función todavía no está disponible en el servidor. Avisa al equipo técnico."

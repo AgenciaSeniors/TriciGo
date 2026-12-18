@@ -1498,6 +1498,8 @@
     "add_docs_title": "Vehicle documents",
     "add_docs_subtitle": "We already have your driver's license and your ID.",
     "doc_photo": "Vehicle photo",
+    "doc_drivers_license": "Driver's license",
+    "license_required": "Also upload your driver's license.",
     "doc_registration": "Registration (circulación)",
     "doc_registration_no_plate": "Registration or purchase invoice",
     "doc_operating_license": "Operating license (if your vehicle needs one)",

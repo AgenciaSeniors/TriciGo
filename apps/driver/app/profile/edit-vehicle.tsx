@@ -242,7 +242,7 @@ export default function EditVehicleScreen() {
         'image/jpeg',
         VEHICLE_DOCUMENTS.has(photo.type) ? vId : undefined,
         photo.documentId!,
-      ));
+      ), isPhotoNeeded);
       if (failed) {
         setPhotos((prev) => prev.map((p) =>
           p.documentId === failed.slot.documentId ? { ...p, error: tc('errors.generic') } : p,

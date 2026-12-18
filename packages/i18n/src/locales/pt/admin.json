@@ -3875,6 +3875,7 @@
     "doc_load_error": "Não foi possível carregar",
     "docs_missing_hint": "Para aprová-lo são necessários a foto e o documento de circulação do veículo.",
     "docs_missing_hint_no_plate": "Para aprová-lo são necessários a foto do veículo e o documento de circulação ou a nota de compra.",
+    "license_missing_hint": "Este condutor não tem carteira de motorista no arquivo (cadastrou-se com uma bicicleta). Peça que a envie antes de aprovar este veículo.",
     "review_with_profile": "É analisado junto com o perfil do motorista.",
     "approve": "Aprovar",
     "confirm_plate": "Confirmar placa",
@@ -3951,6 +3952,7 @@
     "vehicle_changed": "Este veículo mudou enquanto você olhava. Recarregamos a lista.",
     "driver_in_review": "Este motorista está em análise: o veículo dele é aprovado junto com o perfil.",
     "vehicle_documents_missing": "Falta a foto ou o documento de circulação do veículo.",
+    "driver_license_missing": "Falta a carteira de motorista do condutor.",
     "plate_in_use_elsewhere": "Outra conta está conectada agora com essa placa. Confirme-a quando ela se desconectar.",
     "invalid_decision": "Essa decisão não existe.",
     "VEHICLES_UNAVAILABLE": "Isto ainda não está disponível no servidor. Avise a equipe técnica."

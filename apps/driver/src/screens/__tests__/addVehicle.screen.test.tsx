@@ -85,6 +85,10 @@ beforeEach(() => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
   useDriverStore.setState({ profile: { id: DRIVER_ID, status: 'approved' } as DriverProfile, isOnline: false });
+  // A driver who signed up with a motor vehicle has his license on file (TG-4: a cyclist may not).
+  vi.spyOn(driverService, 'getDocuments').mockResolvedValue([
+    { id: 'lic-1', driver_id: DRIVER_ID, document_type: 'drivers_license', rejection_reason: null } as never,
+  ]);
 });
 
 function byRole(role: 'radio' | 'checkbox', name: string): HTMLElement {
@@ -443,6 +447,66 @@ describe('Agregar vehículo: bicicleta', () => {
     expect(register.mock.calls[0]![0]).toMatchObject({
       driver_id: DRIVER_ID, type: 'bicicleta', plate_number: 'Sin chapa', has_plate: false, year: 0, capacity: 0,
     });
+    expect(upload.mock.calls.map((c) => c[1])).toEqual(['vehicle_photo']);
+  });
+});
+
+// TG-4, Codex review of #1551: a cyclist has no driver's license on file, and a moto needs one (B03);
+// a document picked for a moto is not uploaded once the bicycle is chosen (B08).
+describe('Agregar vehículo: the license and the documents of the type chosen', () => {
+  beforeEach(async () => {
+    const { resetBicycleSupported } = await import('@/hooks/useBicycleSupported');
+    resetBicycleSupported();
+  });
+
+  it("a cyclist adding a moto uploads his driver's license, without the vehicle id", async () => {
+    vi.spyOn(driverService, 'getDocuments').mockResolvedValue([]);
+    const register = vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Moto'), 3000);
+    await fillVehicle('Moto', 'B123456');
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.doc_drivers_license')), 3000);
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///photo.jpg');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
+
+    await press(getButton(driver('vehicles.submit')));
+    expect(screenText()).toContain(driver('vehicles.license_required'));
+    expect(register).not.toHaveBeenCalled();
+
+    await attachPhoto(driver('vehicles.doc_drivers_license'), 'file:///lic.jpg');
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+
+    const lic = upload.mock.calls.find((c) => c[1] === 'drivers_license');
+    expect(lic).toBeTruthy();
+    expect(lic![5]).toBeUndefined();
+    expect(upload.mock.calls.filter((c) => c[1] !== 'drivers_license').every((c) => typeof c[5] === 'string')).toBe(true);
+  });
+
+  it('a driver with his license on file is not asked for it', async () => {
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Moto'), 3000);
+    await press(byRole('radio', 'Moto'));
+    await waitFor(() => expect(screenText()).toContain(driver('vehicles.doc_photo')));
+    expect(screenText()).not.toContain(driver('vehicles.doc_drivers_license'));
+  });
+
+  it('a document picked for a moto is not uploaded once the bicycle is chosen', async () => {
+    vi.spyOn(driverService, 'registerVehicle').mockResolvedValue({} as Vehicle);
+    const upload = vi.spyOn(driverService, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never);
+    await renderScreen(AddVehicleScreen);
+    await waitFor(() => byRole('radio', 'Bicicleta'), 3000);
+    await fillVehicle('Moto', 'B123456');
+    await attachPhoto(driver('vehicles.doc_registration'), 'file:///circ.jpg');
+    await press(byRole('radio', 'Bicicleta'));
+    await typeInto(getField(driver('onboarding.vehicle_color')), 'Roja');
+    await attachPhoto(driver('vehicles.doc_photo'), 'file:///bici.jpg');
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(driver('vehicles.submit')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+
     expect(upload.mock.calls.map((c) => c[1])).toEqual(['vehicle_photo']);
   });
 });
