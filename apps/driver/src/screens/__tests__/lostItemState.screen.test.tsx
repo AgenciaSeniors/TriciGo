@@ -2,17 +2,19 @@
 // empty one, never offers to answer a closed report, and starts clean when the
 // trip changes under a retained screen.
 import { act, useReducer } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getButton, getByText, getField, press, queryAllButtons, renderScreen, screenText, typeInto, waitFor,
 } from '@tricigo/screen-test/dom';
-import { router, setSearchParams } from '@tricigo/screen-test/expo-router';
+import { Alert } from 'react-native';
+import { refocusScreens, router, setSearchParams } from '@tricigo/screen-test/expo-router';
 import {
   installFakeSupabase, json, restRowsResponse, type FakeRequest, type FakeSupabase,
 } from '@tricigo/screen-test/fakeSupabase';
 import { tr } from '@tricigo/screen-test/i18n';
 import DriverLostItemScreen, { answerLostItem } from '../../../app/trip/lost-item/[id]';
 import type { LostItem } from '@tricigo/types';
+import { useAuthStore } from '@/stores/auth.store';
 
 const rideA = '00000000-0000-4000-8000-0000000002a1';
 const rideB = '00000000-0000-4000-8000-0000000002b1';
@@ -315,5 +317,111 @@ describe('a retained screen whose trip changes', () => {
     expect(screenText()).toContain(reportB.description);
     expect(screenText()).not.toContain(reportA.description);
     expectOnlyReads();
+  });
+});
+
+describe('a report support changes while the screen stays mounted', () => {
+  it('reads the report again on focus and drops the form once it is closed', async () => {
+    let status = 'reported';
+    backend.onPath(path, req => restRowsResponse(req, [{ ...reportA, status }]));
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    expectAnswerForm(true);
+    const before = readsFor(rideA).length;
+    status = 'closed';
+    await act(async () => refocusScreens());
+    await waitFor(() => getByText(label('status_closed')));
+    expect(readsFor(rideA).length).toBe(before + 1);
+    expectAnswerForm(false);
+    expectOnlyReads();
+  });
+
+  it('a failed refresh keeps the report on screen', async () => {
+    let fail = false;
+    backend.onPath(path, req => (fail ? unavailable() : restRowsResponse(req, [reportA])));
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    const before = readsFor(rideA).length;
+    fail = true;
+    await act(async () => refocusScreens());
+    await waitFor(() => expect(readsFor(rideA).length).toBe(before + 1));
+    await act(async () => undefined);
+    expect(screenText()).toContain(reportA.description);
+    expect(screenText()).not.toContain(loadError());
+  });
+
+  it('a refresh that answers after a newer one never replaces it', async () => {
+    let release!: () => void;
+    let gate: Promise<void> | null = null;
+    let status = 'reported';
+    backend.onPath(path, async req => {
+      const g = gate;
+      const answer = { ...reportA, status };
+      if (g) await g;
+      return restRowsResponse(req, [answer]);
+    });
+    const screen = await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    // An old read, held back, that still sees the report open.
+    gate = new Promise<void>(resolve => { release = resolve; });
+    await act(async () => refocusScreens());
+    await waitFor(() => expect(readsFor(rideA)).toHaveLength(2));
+    // A second focus while it is pending reads nothing more.
+    await act(async () => refocusScreens());
+    expect(readsFor(rideA)).toHaveLength(2);
+    await act(async () => release());
+    gate = null;
+    status = 'closed';
+    await act(async () => refocusScreens());
+    await waitFor(() => getByText(label('status_closed')));
+    expectAnswerForm(false);
+    await screen.unmount();
+  });
+});
+
+describe('a write that fails after the trip changed', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: '00000000-0000-4000-8000-0000000002c1' } as never });
+  });
+  let refresh: () => void;
+  function Host() {
+    const [, force] = useReducer((n: number) => n + 1, 0);
+    refresh = force;
+    return <DriverLostItemScreen />;
+  }
+
+  it('shows no alert on the next trip', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    backend.onPath(path, async req => {
+      if (req.method === 'PATCH') {
+        await gate;
+        return json({ code: 'P0001', message: 'Error de prueba del viaje anterior' }, { status: 400 });
+      }
+      return restRowsResponse(req, [rideOf(req) === 'eq.' + rideB ? reportB : reportA]);
+    });
+    await renderScreen(Host);
+    await waitFor(() => getByText(reportA.description));
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(label('found_item')));
+    await waitFor(() => expect(backend.requests.some(req => req.method === 'PATCH')).toBe(true));
+    setSearchParams({ id: rideB });
+    await act(async () => refresh());
+    await waitFor(() => getByText(reportB.description));
+    await act(async () => release());
+    await act(async () => undefined);
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(screenText()).not.toContain('Error de prueba del viaje anterior');
+  });
+
+  it('still alerts on the same trip, as a control', async () => {
+    backend.onPath(path, req => (req.method === 'PATCH'
+      ? json({ code: 'P0001', message: 'Error de prueba' }, { status: 400 })
+      : restRowsResponse(req, [reportA])));
+    await renderScreen(DriverLostItemScreen);
+    await waitFor(() => getByText(reportA.description));
+    vi.mocked(Alert.alert).mockClear();
+    await press(getButton(label('found_item')));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledOnce());
   });
 });

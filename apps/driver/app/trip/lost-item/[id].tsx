@@ -8,8 +8,8 @@ import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
 import { useTranslation } from '@tricigo/i18n';
 import { lostItemService } from '@tricigo/api';
-import { useDriverStore } from '@/stores/driver.store';
 import { useAuthStore } from '@/stores/auth.store';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { TintedCard } from '@tricigo/ui/TintedCard';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
@@ -58,9 +58,11 @@ export async function answerLostItem(
 
 // Every state of the screen keeps the header, so Back works while a read is
 // pending, after it fails and on a retry.
+// The page follows the theme, like its texts and the shared header: on the
+// fixed light page (lightPrimary) a saved dark theme drew them light on light.
 function Frame({ title, scroll, children }: { title: string; scroll?: boolean; children: React.ReactNode }) {
   return (
-    <Screen scroll={scroll} bg="lightPrimary" statusBarStyle="dark-content" padded>
+    <Screen scroll={scroll} bg="cuban" padded>
       <View className="pt-4 pb-8">
         <ScreenHeader title={title} onBack={() => router.back()} />
         {children}
@@ -77,7 +79,7 @@ export default function DriverLostItemScreen() {
   if (!rideId) {
     return (
       <Frame title="">
-        <Text variant="body" color="primary" className="opacity-50">
+        <Text variant="body" color="secondary">
           {t('lost_found.invalid_trip')}
         </Text>
       </Frame>
@@ -95,9 +97,11 @@ function LostItemDetail({ rideId }: { rideId: string }) {
 
   const [item, setItem] = useState<LostItem | null>(null);
   const [readState, setReadState] = useState<ReadState>('loading');
-  const [attempt, setAttempt] = useState(0);
   const reading = useRef(true);
   const mounted = useRef(true);
+  // Each read, and each written report, takes the next number. Only the
+  // newest one is shown: a late answer to an older read is dropped.
+  const seq = useRef(0);
 
   // Response form
   const [response, setResponse] = useState('');
@@ -113,43 +117,62 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     return () => { mounted.current = false; };
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
+  // One read at a time. `refresh` keeps what is shown when it fails: only a
+  // first read or a retry says the read failed.
+  const read = useCallback(async (mode: 'show' | 'refresh') => {
+    const mine = ++seq.current;
     reading.current = true;
-
-    async function load() {
-      try {
-        const data = await lostItemService.getLostItemByRide(rideId);
-        if (cancelled) return;
-        setItem(data);
-        setReadState('ready');
-      } catch (err) {
-        console.error('Error loading lost item for ride', rideId, err);
-        if (!cancelled) setReadState('failed');
-      } finally {
-        if (!cancelled) reading.current = false;
-      }
+    try {
+      const data = await lostItemService.getLostItemByRide(rideId);
+      if (!mounted.current || mine !== seq.current) return;
+      setItem(data);
+      setReadState('ready');
+    } catch (err) {
+      console.error('Error loading lost item for ride', rideId, err);
+      if (mounted.current && mine === seq.current && mode === 'show') setReadState('failed');
+    } finally {
+      if (mine === seq.current) reading.current = false;
     }
+  }, [rideId]);
 
-    load();
-    return () => { cancelled = true; };
-  }, [rideId, attempt]);
+  useEffect(() => {
+    read('show');
+  }, [read]);
 
   // Reads the same trip again. Only one read at a time, and never a write.
   const retry = useCallback(() => {
     if (reading.current) return;
     reading.current = true;
     setReadState('loading');
-    setAttempt((n) => n + 1);
-  }, []);
+    read('show');
+  }, [read]);
+
+  // Support can close the report while the driver is elsewhere: read it again
+  // on focus and on return to the foreground, unless a read is under way.
+  const refresh = useCallback(() => {
+    if (reading.current) return;
+    read('refresh');
+  }, [read]);
+  useRefreshOnFocus(refresh);
+
+  // A report the driver just wrote is newer than any read still on its way.
+  const showWritten = (updated: LostItem) => {
+    seq.current += 1;
+    reading.current = false;
+    setItem(updated);
+  };
 
   const handleRespond = async (found: boolean) => {
     setSubmitting(true);
     try {
       const updated = await answerLostItem(item, user?.id, found, response);
-      if (updated && mounted.current) setItem(updated);
+      if (updated && mounted.current) showWritten(updated);
     } catch (err: any) {
-      Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+      // A failure that arrives after the screen left (another trip, Back)
+      // says nothing on the screen now shown.
+      if (mounted.current) {
+        Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+      }
     } finally {
       if (mounted.current) setSubmitting(false);
     }
@@ -164,9 +187,13 @@ function LostItemDetail({ rideId }: { rideId: string }) {
         return_location: returnLocation.trim() || undefined,
         return_notes: returnNotes.trim() || undefined,
       });
-      if (mounted.current) setItem(updated);
+      if (mounted.current) showWritten(updated);
     } catch (err: any) {
-      Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+      // A failure that arrives after the screen left (another trip, Back)
+      // says nothing on the screen now shown.
+      if (mounted.current) {
+        Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+      }
     } finally {
       if (mounted.current) setSubmitting(false);
     }
@@ -177,9 +204,13 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     setSubmitting(true);
     try {
       const updated = await lostItemService.markReturned(item.id, user.id);
-      if (mounted.current) setItem(updated);
+      if (mounted.current) showWritten(updated);
     } catch (err: any) {
-      Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+      // A failure that arrives after the screen left (another trip, Back)
+      // says nothing on the screen now shown.
+      if (mounted.current) {
+        Alert.alert(t('common.error'), err?.message ?? t('common.error', { defaultValue: 'Error' }));
+      }
     } finally {
       if (mounted.current) setSubmitting(false);
     }
@@ -198,7 +229,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   if (readState === 'failed') {
     return (
       <Frame title="">
-        <Text variant="body" color="primary" className="opacity-50 mb-4">
+        <Text variant="body" color="secondary" className="mb-4">
           {t('lost_found.load_error')}
         </Text>
         <Button
@@ -215,7 +246,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
   if (!item) {
     return (
       <Frame title="">
-        <Text variant="body" color="primary" className="opacity-50">
+        <Text variant="body" color="secondary">
           {t('lost_found.no_items')}
         </Text>
       </Frame>
@@ -232,7 +263,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
     <Frame title={t('lost_found.title')} scroll>
 
       {/* Item info */}
-      <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
+      <Card variant="outlined" padding="md" className="mb-4">
         <View className="flex-row items-center mb-3">
           <View className="w-10 h-10 rounded-full bg-amber-100 items-center justify-center mr-3">
             <Ionicons
@@ -243,13 +274,13 @@ function LostItemDetail({ rideId }: { rideId: string }) {
           </View>
           <View className="flex-1">
             <Text variant="label" color="primary">{t(`lost_found.item_category`)}</Text>
-            <Text variant="bodySmall" color="primary" className="opacity-70">
+            <Text variant="bodySmall" color="secondary">
               {t(`lost_found.status_${item.status}`)}
             </Text>
           </View>
         </View>
 
-        <Text variant="caption" color="primary" className="opacity-50 mb-1">
+        <Text variant="caption" color="secondary" className="mb-1">
           {t('lost_found.item_description')}
         </Text>
         <Text variant="body" color="primary">{item.description}</Text>
@@ -257,7 +288,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
 
       {/* Driver response section (not yet responded) */}
       {showAnswerForm && (
-        <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
+        <Card variant="outlined" padding="md" className="mb-4">
           <Text variant="label" color="primary" className="mb-3">
             {t('lost_found.respond')}
           </Text>
@@ -299,12 +330,12 @@ function LostItemDetail({ rideId }: { rideId: string }) {
 
       {/* Arrange return (item found, not yet arranged) */}
       {canArrangeReturn && (
-        <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
+        <Card variant="outlined" padding="md" className="mb-4">
           <Text variant="label" color="primary" className="mb-3">
             {t('lost_found.arrange_return')}
           </Text>
 
-          <Text variant="caption" color="primary" className="opacity-50 mb-1">
+          <Text variant="caption" color="secondary" className="mb-1">
             {t('lost_found.return_fee_label')}
           </Text>
           <TextInput
@@ -316,7 +347,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
             keyboardType="numeric"
           />
 
-          <Text variant="caption" color="primary" className="opacity-50 mb-1">
+          <Text variant="caption" color="secondary" className="mb-1">
             {t('lost_found.return_location_label')}
           </Text>
           <TextInput
@@ -327,7 +358,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
             onChangeText={setReturnLocation}
           />
 
-          <Text variant="caption" color="primary" className="opacity-50 mb-1">
+          <Text variant="caption" color="secondary" className="mb-1">
             {t('lost_found.return_notes_label')}
           </Text>
           <TextInput
@@ -353,10 +384,10 @@ function LostItemDetail({ rideId }: { rideId: string }) {
 
       {/* Mark returned button */}
       {canMarkReturned && (
-        <Card theme="light" variant="filled" padding="md" className="bg-white mb-4">
+        <Card variant="outlined" padding="md" className="mb-4">
           {item.return_location && (
             <View className="mb-3">
-              <Text variant="caption" color="primary" className="opacity-50">
+              <Text variant="caption" color="secondary">
                 {t('lost_found.return_location_label')}
               </Text>
               <Text variant="body" color="primary">{item.return_location}</Text>
@@ -364,7 +395,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
           )}
           {item.return_fee_cup != null && item.return_fee_cup > 0 && (
             <View className="mb-3">
-              <Text variant="caption" color="primary" className="opacity-50">
+              <Text variant="caption" color="secondary">
                 {t('lost_found.return_fee_label')}
               </Text>
               <Text variant="body" color="accent">{formatCUP(item.return_fee_cup)}</Text>
@@ -383,7 +414,7 @@ function LostItemDetail({ rideId }: { rideId: string }) {
 
       {/* Resolved status */}
       {isResolved && (
-        <TintedCard className="bg-green-50 border border-green-200 shadow-sm mb-4">
+        <TintedCard className="bg-green-50 border border-green-200 dark:bg-green-950 dark:border-green-800 shadow-sm mb-4">
           <Text variant="body" color="primary" className="font-semibold">
             ✓ {t(`lost_found.status_${item.status}`)}
           </Text>
