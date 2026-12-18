@@ -985,6 +985,14 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Repeat locally** with the [two probes and nine controls](../superpowers/plans/2026-12-18-tg12-offer-expiry.md#tg-185-reproduction). Coordinate the action check with TG-113.
 - **Device check pending.** Record a QA offer that expires between two countdown updates and compare the last displayed second and tap response with the server deadline.
 
+## Before round A · Rider FAQ search · TG-18 item 10 (2026-12-18)
+
+[**TG-266**](https://edua56621636.atlassian.net/browse/TG-266) · Medium.
+In the passenger app, searching without diacritics drops matching
+answers in Spanish and Portuguese. Both accented controls and English
+passed. See the [reproduction and pending plan](../superpowers/plans/2026-12-18-tg18-help-search.md).
+The screen uses synthetic data. Correction and device checks are pending.
+
 ## Before round A · Driver deliveries · TG-12, item 7 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
