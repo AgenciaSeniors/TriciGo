@@ -12,8 +12,9 @@ app and stores. It has no upload form.
   document step from `onboarding/pending.tsx`.
 - Under Profile, `driverService.getDocumentVerificationStatus` reads
   `driver_documents` newest first and keeps one row per document type.
-  A verified row takes precedence. Only an unverified row with a rejection
-  reason offers re-upload. Other unverified rows appear pending. The app
+  The newest row wins even when an older one was verified. Only an
+  unverified document with a rejection reason offers re-upload. Other
+  unverified rows appear pending. The app
   refreshes on focus and after upload. The five most recent selfie checks
   are a separate, optional history.
 - ID, both licenses and registration accept an image or PDF. The profile
@@ -26,8 +27,8 @@ app and stores. It has no upload form.
   omits the vehicle ID. Under migration 00745 the server associates new
   vehicle documents with the chosen vehicle, otherwise the newest one
   still on file, if any. For a specific vehicle, `profile/edit-vehicle.tsx`
-  sends its ID for the registration and photo. The edit form has no
-  operating license slot.
+  sends its ID for the registration and photo. That form requires all three photos,
+  including the driver’s license, and has no operating license slot.
 
 Check with synthetic documents and stubbed uploads. Compare rejected,
 pending and verified cards, a canceled picker, an unreadable photo and

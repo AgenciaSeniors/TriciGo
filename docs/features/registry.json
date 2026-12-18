@@ -97,9 +97,14 @@
       "flags": [],
       "screens": [
         "apps/client/app/(tabs)/index.tsx",
+        "apps/client/app/ride/[id].tsx",
+        "apps/driver/app/(tabs)/index.tsx",
         "apps/driver/app/profile/cargo-settings.tsx",
+        "apps/driver/app/profile/vehicles.tsx",
+        "apps/web/src/app/book/page.tsx",
+        "apps/web/src/app/delivery-policy/page.tsx",
         "apps/web/src/app/mensajeria/page.tsx",
-        "apps/web/src/app/delivery-policy/page.tsx"
+        "apps/web/src/app/track/[id]/page.tsx"
       ],
       "articles": {
         "pasajero": "viajes/envios",
@@ -362,7 +367,9 @@
         "notification_center_enabled"
       ],
       "screens": [
+        "apps/client/app/(tabs)/index.tsx",
         "apps/client/app/notifications/index.tsx",
+        "apps/driver/app/(tabs)/index.tsx",
         "apps/driver/app/notifications/index.tsx",
         "apps/web/src/app/notifications/page.tsx"
       ],
@@ -873,13 +880,20 @@
       }
     },
     "reviews": {
-      "state": "flag",
+      "state": "on",
       "flags": [
         "categorized_ratings_enabled"
       ],
       "screens": [
         "apps/client/app/(tabs)/index.tsx",
-        "apps/driver/app/profile/reviews.tsx"
+        "apps/client/app/driver-profile/[userId].tsx",
+        "apps/client/app/ride/[id].tsx",
+        "apps/driver/app/(tabs)/earnings.tsx",
+        "apps/driver/app/(tabs)/index.tsx",
+        "apps/driver/app/profile/reviews.tsx",
+        "apps/web/src/app/driver-profile/[userId]/page.tsx",
+        "apps/web/src/app/rides/[id]/page.tsx",
+        "apps/web/src/app/track/[id]/page.tsx"
       ],
       "articles": {
         "pasajero": "viajes/opiniones",
@@ -1096,10 +1110,12 @@
       "state": "on",
       "flags": [],
       "screens": [
-        "apps/driver/app/profile/vehicle.tsx",
-        "apps/driver/app/profile/vehicles.tsx",
+        "apps/driver/app/(tabs)/profile.tsx",
         "apps/driver/app/profile/add-vehicle.tsx",
-        "apps/driver/app/profile/edit-vehicle.tsx"
+        "apps/driver/app/profile/cargo-settings.tsx",
+        "apps/driver/app/profile/edit-vehicle.tsx",
+        "apps/driver/app/profile/vehicle.tsx",
+        "apps/driver/app/profile/vehicles.tsx"
       ],
       "articles": {
         "conductor": "cuenta/vehiculos"

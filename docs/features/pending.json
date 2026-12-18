@@ -5,7 +5,6 @@
   "blog",
   "book",
   "corporate",
-  "delivery",
   "digest",
   "driver-profile",
   "driver-sign-up",
@@ -17,7 +16,6 @@
   "legal",
   "levels",
   "moto-deportiva",
-  "notifications",
   "panel-assist",
   "panel-audit",
   "panel-businesses",
@@ -60,7 +58,6 @@
   "promos",
   "recurring-rides",
   "referral",
-  "reviews",
   "safety",
   "scheduled-rides",
   "service-options",
@@ -71,6 +68,5 @@
   "top-up",
   "transport",
   "trip-insurance",
-  "vehicles",
   "wallet"
 ]
