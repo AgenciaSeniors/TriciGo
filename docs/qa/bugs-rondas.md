@@ -982,6 +982,14 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Repeat locally** using the [baseline and four failing cases](../superpowers/plans/2026-12-18-tg-12-approval-refresh.md#reproduction-before-implementation). The waiting screen is unchanged. The fix needs a separate review.
 - **Still to check on a device** with a QA applicant. Background the app on the waiting screen, approve the test application, return before the next poll and record the route and delay. Repeat with slow data and record any return to registration.
 
+## Before round A · Shared controls · TG-11 (2026-12-18)
+
+- [TG-279](https://edua56621636.atlassian.net/browse/TG-279) · Medium. MenuRow supplied a title but no native value or hint for a visible distance and subtitle. A custom trailing control must suppress the hidden value.
+- [TG-280](https://edua56621636.atlassian.net/browse/TG-280) · Medium. Home service cards lacked a native button role. Each card now identifies its translated name and selection state.
+
+[Reproduction and test results](../superpowers/plans/2026-12-18-tg11-controls.md).
+The harness checked component props and button activation. Verify actual speech on iOS and Android.
+
 ## Before round A · Driver offer expiry · TG-12, item 5 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
