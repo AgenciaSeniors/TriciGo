@@ -124,6 +124,15 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
   1290 px at 1025 px. Verify the FAQ with Enter and Space and check that
   all steps and services fit. See [measurements and captures](../superpowers/plans/2026-12-18-tg14-passenger-downloads.md).
 
+## Before round A · Sharing a blog article · TG-14 item 1 (2026-12-18)
+
+- **Gravedad:** media. **Jira:** [TG-298](https://edua56621636.atlassian.net/browse/TG-298).
+- **Environment** Web 0.0.1 at `1f02fec4`, 23:01 UTC, Chromium 156 on Linux. Synthetic post and simulated Web Share and clipboard responses.
+- **Steps** On a blog post, press Compartir twice with the first request pending. Have the second reject as busy, then cancel the first.
+- **Observed** One clipboard write and a copy confirmation after canceling. Two presses also duplicate writes when the clipboard alone is pending.
+- **Expected** One outstanding action, no copy on cancellation and a working retry after completion.
+- **Retest** The [article share checks and screenshots](../superpowers/plans/2026-12-18-tg14-blog-share-retry.md) cover touch and mouse. Physical devices and native share sheets remain pending.
+
 ## Before round A · Company registration · TG-14 item 9 (2026-12-18)
 
 - **Jira** [TG-234](https://edua56621636.atlassian.net/browse/TG-234), related to TG-14. Open, medium severity.
