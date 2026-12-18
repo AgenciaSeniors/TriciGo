@@ -3,6 +3,7 @@ import {
   MARKETING_HOME,
   MARKETING_ROUTES,
   OPERATOR_ROUTES,
+  PANEL_ROLES,
   PANEL_ROLE_COOKIE,
   SUPER_ADMIN_ROUTES,
   canOpenPanelPath,
@@ -24,6 +25,16 @@ const CAPABILITY_SET = {
   'referrals.rewards': true, 'riders.outreach': true, 'audit.read': true,
 } satisfies Record<PanelCapability, true>;
 const ALL_CAPABILITIES = Object.keys(CAPABILITY_SET) as PanelCapability[];
+
+describe('PANEL_ROLES', () => {
+  it('lists exactly the four panel roles, which the users list Team tab reads (TG-145 C)', () => {
+    expect([...PANEL_ROLES]).toEqual(['admin', 'super_admin', 'marketing', 'operator']);
+    for (const role of PANEL_ROLES) expect(isPanelRole(role)).toBe(true);
+    for (const role of ['customer', 'driver']) expect((PANEL_ROLES as readonly string[]).includes(role)).toBe(false);
+    expect(canOpenPanelPath('super_admin', '/equipo')).toBe(true);
+    for (const role of ['admin', 'marketing', 'operator'] as const) expect(canOpenPanelPath(role, '/equipo')).toBe(false);
+  });
+});
 
 describe('isPanelRole', () => {
   it('accepts the four panel roles', () => {

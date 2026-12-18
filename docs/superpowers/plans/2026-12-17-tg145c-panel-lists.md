@@ -15,7 +15,7 @@ dispatch, exports beyond email masking, record pages, mobile clients or Auth loo
   There is no file matching `*tg146*` here, including ignored files. Part B line 26 names the missing
   `2026-12-14-tg146b-server-paging.md`. The merged hook, services and paging tests below are the TG-146 contract
   used for this plan.
-- **One additive migration, `00775_panel_ride_search.sql`, for ride text search only.** Users already have all
+- **One additive migration, `00776_panel_ride_search.sql`, for ride text search only.** Users already have all
   the necessary columns. The ride list has two ids and no party text. PostgREST would need to infer both a
   view-to-table relationship and a view-to-view relationship, distinguish the customer from other user FKs,
   and count the union of two filtered left embeds and address matches. There is no verified contract for
@@ -115,9 +115,8 @@ New paths start at line 1. All work belongs to the same PR.
 
 ### 2. Add one bounded read path for ride search
 
-- **New** `supabase/migrations/00775_panel_ride_search.sql:1`. The last local file is
-  `00774_ride_exchange_rate.sql`. The coordinator must check the number against concurrent work before
-  implementation. Use `CREATE OR REPLACE VIEW public.panel_ride_search` with `security_invoker=true`
+- **New** `supabase/migrations/00776_panel_ride_search.sql:1`. The last master file is
+  `00774_ride_exchange_rate.sql`; 00775 is taken by open PR #1541, so this plan uses 00776. Use `CREATE OR REPLACE VIEW public.panel_ride_search` with `security_invoker=true`
   and `security_barrier=true`, fully qualified relations and an explicit projection of the existing
   `panel_rides` fields from 00663:48-72 plus only the following four search fields.
 
@@ -133,8 +132,8 @@ New paths start at line 1. All work belongs to the same PR.
   Revoke all on the new view from PUBLIC, anon, authenticated and service_role, then grant only SELECT to
   authenticated and service_role in the same migration. No new table or policy. Assert view options, exact
   column list, grants and absence of writes. Keep DDL repeatable with short lock timeout and no data rewrite.
-- **New** `supabase/tests/00775/run.sh:1`, `supabase/tests/00775/scaffold.sql:1` and
-  `supabase/tests/00775/tests.sql:1`. Copy the runner from `supabase/tests/_template/run.sh:1-51` with
+- **New** `supabase/tests/00776/run.sh:1`, `supabase/tests/00776/scaffold.sql:1` and
+  `supabase/tests/00776/tests.sql:1`. Copy the runner from `supabase/tests/_template/run.sh:1-51` with
   executable mode. Replace template fixtures (`scaffold.sql:1-12`) and sample assertions (`tests.sql:1-18`).
   Model a non-superuser owner, auth subjects, helpers, actual users SELECT policies including the dynamic
   ones, restricted raw tables, owner-gated inner views and their grants. Keep the template's example
@@ -161,7 +160,7 @@ New paths start at line 1. All work belongs to the same PR.
   An explicit `#F1A2B3C4` uses the existing standalone range
   `f1a2b3c4-0000-0000-0000-000000000000` through `f1a2b3c4-ffff-ffff-ffff-ffffffffffff`, inclusive.
   Keep the outer filters ANDed with the whole union. Never filter a fetched page.
-- **While 00775 is absent**, only a missing new relation (`PGRST205` or `42P01` on that new GET) retries once
+- **While 00776 is absent**, only a missing new relation (`PGRST205` or `42P01` on that new GET) retries once
   through the old `panel_rides` builder with quoted address/code search and identical advanced filters,
   order and range. Mark the result `limitedSearch: true`, including an empty page. Keep the failed HEAD
   unknown. Never combine a full-search count with fallback rows, even during a schema cache refresh.
@@ -324,8 +323,8 @@ Coordinator only, from the root against the disposable rehearsal database. Expec
 `FAIL` in the first run and exit 0 after the runner applies the file twice in the second.
 
 ```sh
-bash supabase/tests/00775/run.sh none
-bash supabase/tests/00775/run.sh supabase/migrations/00775_panel_ride_search.sql
+bash supabase/tests/00776/run.sh none
+bash supabase/tests/00776/run.sh supabase/migrations/00776_panel_ride_search.sql
 ```
 
 ## Review, release and rollback
@@ -344,6 +343,21 @@ migration after all consumers have stopped using it. Never edit a migration alre
 
 ## Plan review
 
-Work id `tg145c-plan`. Opposite-model review pending with the coordinator before implementation. Record
-each round's verdict, findings and resolutions here. No implementation, database or live HTTP verification
-is claimed by this draft.
+Work id `tg145c-plan`. Codex: **APROVADO_COM_RESSALVAS**. Its only reservation, R1, is pre-existing and
+out of scope: `havanaDayRangeUtc` in `packages/utils/src/date.ts` shifts one hour on a daylight-saving
+transition day. Not fixed here; a separate ticket will.
+
+Implementation (branch `claude/tg145c-panel-lists-impl-u46s9s`): steps 1 to 4 done. The migration number
+moved from 00775 to 00776 (00775 is open PR #1541). Commands and results are in
+`2026-12-17-tg145c-evidence.md` in this directory. Left for the coordinator or later:
+
+- The disposable PostgREST comparison (live 200s, Content-Range, `EXPLAIN (ANALYZE, BUFFERS)`, a broad
+  term over 1,001 people) was not run: no PostgREST here and no remote access allowed.
+- The rehearsal ran locally on PostgreSQL 16 without PostGIS (the view needs none). Removing only the
+  outer three-helper gate from the view is not observable in SQL, because both inner views already gate;
+  the gate stays as defense in depth.
+- R4 (61 rows, 21 matches beyond the first page, sorts and sizes with a search) and the R5 delayed-response
+  and 8,000 ms cases are covered by the existing shared-hook tests (`panelPaging.screen.test.tsx`) and the
+  API contract tests, not by new search-specific screen cases. D1 checks table and cards in jsdom; the
+  390, 900 and 1280 px widths need a browser check.
+- The cross-review (`cross-review-tricigo`) and the PR are still to do.

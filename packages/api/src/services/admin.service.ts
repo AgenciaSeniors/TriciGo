@@ -75,7 +75,8 @@ import type {
 } from '@tricigo/types';
 import type { DriverStatus } from '@tricigo/types';
 import type { UserLevel } from '@tricigo/types';
-import { havanaDayRangeUtc, logger } from '@tricigo/utils';
+import { havanaDayRangeUtc, logger, realEmail } from '@tricigo/utils';
+import { PANEL_ROLES } from '@tricigo/utils/adminPanelAccess';
 import { getSupabaseClient } from '../client';
 import { optionalRead } from './_optional-read';
 import { parsePostgisPoint } from './_postgis-point';
@@ -95,7 +96,7 @@ import { exchangeRateService } from './exchange-rate.service';
 import { onboardingService } from './onboarding.service';
 import { buildRejectionMessage } from './_driverDocRejectionPresets';
 import { exactHead, exactTotal, readPage, type PanelPageOptions } from '../pagination';
-import { applyRideListFilters, escapeLikePattern, postgrestQuote, type RideListFilters } from './_search';
+import { applyRideListFilters, escapeLikePattern, postgrestQuote, userSearchOr, type RideListFilters } from './_search';
 import { AppError } from '../errors';
 
 /**
@@ -229,22 +230,27 @@ export function parseDashboardMetrics(row: unknown): DashboardMetrics {
 
 interface UserListFilters {
   search?: string;
+  /** A user role, 'all', or (panel list only) 'team' = the four panel roles. */
   role?: string;
   dateFrom?: string;
   dateTo?: string;
   isActive?: boolean;
 }
 
-function usersQuery(filters: UserListFilters, head = false) {
+/**
+ * The users query. 'panel' is the paged users list: Team tab and real-email search.
+ * 'legacy' is the notification picker's lookup: one role and name or phone only.
+ */
+function usersQuery(filters: UserListFilters, head = false, scope: 'panel' | 'legacy' = 'panel') {
   const table = getSupabaseClient().from('users');
   let query = head ? table.select('id', exactHead) : table.select('*');
-  if (filters.role && filters.role !== 'all') {
+  if (scope === 'panel' && filters.role === 'team') {
+    query = query.in('role', [...PANEL_ROLES]);
+  } else if (filters.role && filters.role !== 'all' && filters.role !== 'team') {
     query = query.eq('role', filters.role);
   }
-  if (filters.search) {
-    const escaped = escapeLikePattern(filters.search);
-    query = query.or(`full_name.ilike.%${escaped}%,phone.ilike.%${escaped}%`);
-  }
+  const search = userSearchOr(filters.search ?? '', scope === 'panel');
+  if (search) query = query.or(search);
   // Date inputs are Havana calendar days ('YYYY-MM-DD'); raw strings would
   // be read as UTC midnight (4-5h off Cuba's day).
   if (filters.dateFrom) {
@@ -257,6 +263,11 @@ function usersQuery(filters: UserListFilters, head = false) {
     query = query.eq('is_active', filters.isActive);
   }
   return query;
+}
+
+/** A users-list row with a placeholder address (phone_<n>@tricigo.app) shown as no email. */
+function panelUserRow(row: Record<string, unknown>): User {
+  return { ...row, email: realEmail(row.email as string | null | undefined) } as unknown as User;
 }
 
 function pricingQuery(serviceType?: string, head = false) {
@@ -463,7 +474,7 @@ export const adminService = {
   },
 
   getUsersPage(options: PanelPageOptions<UserListFilters>) {
-    return readPage<User>(usersQuery(options.filters ?? {}), options, ['created_at', 'full_name']);
+    return readPage<User>(usersQuery(options.filters ?? {}), options, ['created_at', 'full_name'], panelUserRow);
   },
 
   getUsersTotal(filters: UserListFilters = {}, signal?: AbortSignal) {
@@ -806,7 +817,7 @@ export const adminService = {
     filters: UserListFilters = {},
   ): Promise<User[]> {
     const from = page * pageSize;
-    const query = usersQuery(filters)
+    const query = usersQuery(filters, false, 'legacy')
       .order('created_at', { ascending: false })
       .range(from, from + pageSize - 1);
 

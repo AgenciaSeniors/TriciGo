@@ -13,7 +13,8 @@
 // Edge Functions keep their own role checks in supabase/functions/_shared/panel-roles.ts (Deno
 // cannot import @tricigo/utils). That file is not a copy of this list: its isPanelStaffRole opens
 // bulk e-mail and campaigns, which the operator does not get.
-const PANEL_ROLES = ['admin', 'super_admin', 'marketing', 'operator'] as const;
+/** The four panel roles, in this order. The users list's Team tab reads exactly these (TG-145 C). */
+export const PANEL_ROLES = ['admin', 'super_admin', 'marketing', 'operator'] as const;
 
 export type PanelRole = (typeof PANEL_ROLES)[number];
 
