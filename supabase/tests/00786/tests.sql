@@ -266,6 +266,16 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN PERFORM rehearsal.t('T9 cleanup', false, SQLERRM);
 END $t$;
 
+-- T12 the three switches exist and are off; a value set before the migration is kept (the
+-- scaffold sets none; run.sh N5 plants one).
+DO $t$
+BEGIN
+  PERFORM rehearsal.t('T12 the switches are seeded off',
+    (SELECT count(*) = 3 FROM public.platform_config
+      WHERE key IN ('sms_otp_manual_resend_routing', 'sms_otp_d7_recovery', 'sms_otp_d7_recovery_all_failures')
+        AND value = 'false'::jsonb));
+END $t$;
+
 -- T10 grants: no client EXECUTE, inherited PUBLIC included; service_role only.
 DO $t$
 DECLARE v_sig text; v_oid regprocedure;

@@ -131,6 +131,11 @@ if [ "$MIG" != none ]; then
   fresh
   neg -c "SET ROLE postgres; CREATE FUNCTION public.sms_otp_claim_fallback(p_otp_id uuid, p_phone text, p_target text) RETURNS jsonb LANGUAGE sql AS \$f\$ SELECT '{\"status\":\"claimed\"}'::jsonb \$f\$" >/dev/null || { echo "could not plant the function ($NEG)"; exit 2; }
   if neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1; then fail "N4 the guard refuses an unknown body"; fi
+  # N5 a switch turned on before the migration stays on.
+  fresh
+  neg -c "INSERT INTO public.platform_config VALUES ('sms_otp_d7_recovery', 'true'::jsonb)" >/dev/null || { echo "could not plant the switch ($NEG)"; exit 2; }
+  neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$MIG" >/dev/null 2>&1 || fail "N5 the migration applies with a switch already set"
+  [ "$(neg -c "SELECT value FROM public.platform_config WHERE key = 'sms_otp_d7_recovery'")" = "true" ] || fail "N5 a switch set before the migration is kept"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi
 

@@ -68,6 +68,14 @@ ALTER TABLE public.sms_deliveries ADD CONSTRAINT sms_deliveries_attempt_kind_che
   CHECK (attempt_kind IS NULL OR attempt_kind IN ('first', 'fallback', 'manual_repeat', 'auto_repeat'));
 CREATE INDEX IF NOT EXISTS sms_deliveries_otp_id_idx ON public.sms_deliveries (otp_id) WHERE otp_id IS NOT NULL;
 
+-- ── B2. Switches, all off (plan R2 and rollout step 3). An unreadable value counts as off.
+-- ON CONFLICT DO NOTHING: a value set before the migration is kept.
+INSERT INTO public.platform_config (key, value) VALUES
+  ('sms_otp_manual_resend_routing',    'false'::jsonb),
+  ('sms_otp_d7_recovery',              'false'::jsonb),
+  ('sms_otp_d7_recovery_all_failures', 'false'::jsonb)
+ON CONFLICT (key) DO NOTHING;
+
 -- ── C. Functions ──────────────────────────────────────────────────────────────────────
 
 -- Guard: none of these functions exists in production before 00786. On a second run each one

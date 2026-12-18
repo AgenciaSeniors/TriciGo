@@ -5350,6 +5350,24 @@ SELECT provider, status, count(*) FROM public.sms_deliveries
 WHERE created_at > now() - interval '1 hour' GROUP BY 1, 2 ORDER BY 1, 2;
 ```
 
+### Un envío extra por código de login: reenvío y recuperación (00786, TG-152, entrega 3 de TG-37, release A)
+
+Plan: `docs/superpowers/plans/2026-12-18-TG-152-sms-receipts-and-resend.md` (revisión cruzada aprobada con R1 a R5). Esta entrega no trae el webhook de Digits (B1 y B2: falta la clave `DIGITS_WEBHOOK_SECRET` y una muestra firmada real).
+
+- **Cada código tiene un solo envío extra** (`otp_codes.repeat_claimed_at`): el paso del primer envío al segundo proveedor, un reenvío manual o una recuperación automática, lo que llegue primero. Lo consumen `sms_otp_claim_fallback` y `sms_otp_claim_repeat` (00786) con un candado de transacción por teléfono y el candado de la fila, como `verify_cuba_otp`; el código vuelve solo al ganador. Nunca se borra. `dispatch_tracked` marca las filas nuevas: una fila vieja nunca cuenta como envío extra sin usar.
+- **El intento aceptado queda atado al código**: `sms_deliveries.otp_id` (FK con `ON DELETE SET NULL`, la limpieza horaria no borra la historia), `attempt_kind` (`first`, `fallback`, `manual_repeat`, `auto_repeat`) y `digits_reference`. Los adaptadores escriben con `sms_delivery_record_send` y el webhook de D7 con `sms_delivery_merge_d7_receipt`, las dos con un candado por `request_id`: el orden de llegada no importa, el proveedor se compara en cada choque y un acuse nunca cambia quién mandó ni qué código llevaba. Antes de la 00786 (PGRST202) corre el insert de antes.
+- **El primer envío gasta el envío extra antes del segundo adaptador** (`fallbackClaimGate`). Si esa escritura falla o tarda más de 3 s, no hay segundo proveedor: 502, devoluciones de siempre y la línea `[sms-otp] count fallback_claim_write_failed` (R5).
+- **La espera de 60 s lee `last_dispatch_at`** cuando está (una recuperación automática también lo mueve), y si no, `expires_at − 10 min` como antes.
+- **Tres interruptores en `platform_config`, apagados** (la 00786 los crea en `false`; ilegible o tarde cuenta como apagado):
+  - `sms_otp_manual_resend_routing`: un reenvío manual (60 s o más) prefiere el otro proveedor, a un +536 solo por Digits (sin saldo fresco o sin credenciales: 503 `reason: 'unavailable'` sin gastar nada, R1), pasa al segundo proveedor solo tras un rechazo definitivo (HTTP 4xx, `success: false`, 2xx sin id; un timeout o un 5xx terminan el pedido, R4) y, gastado el envío extra, emite un código nuevo y vence el anterior en la misma transacción (`sms_otp_issue`). Apagado es lo de hoy: el reenvío repite el código por la cadena normal sin leer ni gastar el envío extra.
+  - `sms_otp_d7_recovery`: un acuse de D7 `insufficient_credit` de un intento atado a un código lo reenvía una vez por Digits (`recoverAfterD7Failure`, después del 200, con `EdgeRuntime.waitUntil`).
+  - `sms_otp_d7_recovery_all_failures`: también `un_delivered`, `failed`, `expired` y `rejected`. Nunca `spam_content` ni `not_reachable`.
+  - **Orden:** prender primero el manual y apagarlo último. Con el manual apagado y una recuperación prendida, un código puede salir tres veces.
+- **La recuperación** exige Digits configurado, en la ruta del número, en sus países y sin saldo vacío fresco (R1), pregunta primero sin escribir (`p_check_only`), cobra los cupos por teléfono, por día y, fuera de Cuba, el extranjero, solo si los cuenta la base (un limitador en memoria la frena), y recién después toma el envío extra. Un número demo nunca toma nada (R3). La misma decisión corre desde `send-sms-otp` cuando el adaptador ata un acuse de fallo que llegó antes que la respuesta.
+- **Texto del código:** `otpSmsText` (`_shared/otp-budget.ts`) para todos los envíos de un código, con sus ceros a la izquierda.
+- Ensayo: `supabase/tests/00786/run.sh` (corridas R1 a R7 con dos sesiones reales, copia CRLF y verjas). Pruebas: `send-sms-otp/index.test.ts` (bloque TG-152), `_shared/sms-otp-resend.test.ts`, `_shared/sms-tg152.test.ts` y `process-sms-dlr/index.test.ts`.
+- **Estado:** sin aplicar ni desplegar. Orden: 00786, después `send-sms-otp`, `send-sms`, `send-bulk-sms` y `process-sms-dlr` (todas llevan `_shared/sms.ts`, `sms-receipts.ts`, `d7.ts` y `digits.ts`; `send-sms-otp` y `process-sms-dlr` también `sms-otp-resend.ts`), esperar 30 min para que venzan los códigos viejos y recién ahí prender los interruptores.
+
 ### Escrituras directas de clientes que decidían dinero o una revisión (00612, 2026-10-06)
 
 Barrido de las columnas que un JWT de cliente puede escribir por PostgREST (políticas RLS + GRANT + triggers `*_protect_*`). Tres casos reales, reproducidos en prod con cuentas de prueba dentro de bloques revertidos:
