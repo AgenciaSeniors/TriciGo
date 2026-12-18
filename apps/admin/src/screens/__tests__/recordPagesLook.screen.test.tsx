@@ -8,7 +8,7 @@ import { renderScreen } from '@tricigo/screen-test/dom';
 import { PageTitle } from '@/components/panel/PageTitle';
 
 const APP = join(__dirname, '..', '..', 'app');
-const PAGES = ['rides/[id]/page.tsx', 'users/[id]/page.tsx', 'businesses/[id]/page.tsx'];
+const PAGES = ['rides/[id]/page.tsx', 'users/[id]/page.tsx', 'businesses/[id]/page.tsx', 'pois/page.tsx'];
 
 describe('record pages', () => {
   it.each(PAGES)('%s uses the panel page title and cards', (page) => {
@@ -29,3 +29,4 @@ describe('PageTitle', () => {
     expect(h1.className).toContain('font-display');
   });
 });
+
