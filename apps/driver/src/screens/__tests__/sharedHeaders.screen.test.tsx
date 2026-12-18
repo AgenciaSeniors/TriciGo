@@ -6,17 +6,19 @@
 // ============================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { getButton, getByText, getField, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { readSharedHeader } from '@tricigo/screen-test/brand-layout';
+import { headerTop, readSharedHeader, sideMargin } from '@tricigo/screen-test/brand-layout';
+import { setSafeAreaInsets } from '@tricigo/screen-test/safe-area';
+import { SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import TicketDetailScreen from '../../../app/profile/ticket-detail';
 
 const scheme = vi.hoisted(() => ({ current: 'light' as 'light' | 'dark' }));
 vi.mock('react-native', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await import('@tricigo/screen-test/brand-layout')).recordClassNames(await importOriginal<Record<string, unknown>>()),
   useColorScheme: () => scheme.current,
 }));
 
@@ -88,5 +90,27 @@ describe('driver screens use the shared header', () => {
     setSearchParams({ ticketId: TICKET_ID });
     await renderScreen(TicketDetailScreen);
     await waitFor(() => expectSharedHeader('PRUEBA QA'));
+  });
+});
+
+// TG-104 R1-02 / R1-03: the header, the messages and the reply bar each start on
+// the one 20 pt margin (the list used to add 20 more, the reply bar px-4 more),
+// and the header line sits SCREEN_HEADER_TOP below the safe area.
+describe.each([0, 47, 59])('ticket detail layout with a %i pt top inset', (top) => {
+  it('lines up the header, the messages and the reply bar on 20 pt', async () => {
+    setSafeAreaInsets({ top, bottom: 34 });
+    messages = [{
+      id: 'm1', ticket_id: TICKET_ID, sender_id: DRIVER.id, message: 'Mi mensaje de prueba',
+      is_admin: false, created_at: '2026-12-06T22:05:00Z',
+    }];
+    setSearchParams({ ticketId: TICKET_ID });
+    await renderScreen(TicketDetailScreen);
+    await waitFor(() => getByText('Mi mensaje de prueba'));
+    expect(headerTop()).toBe(top + SCREEN_HEADER_TOP);
+    expect(sideMargin(getButton('Volver'))).toBe(20);
+    const cell = getByText('Mi mensaje de prueba').closest('[data-tg-class~="mb-3"]') as HTMLElement;
+    expect(cell).not.toBeNull();
+    expect(sideMargin(cell)).toBe(20);
+    expect(sideMargin(getField('Escribe un mensaje...'))).toBe(20);
   });
 });

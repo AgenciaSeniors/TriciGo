@@ -21,7 +21,7 @@ import {
   RECHARGE_LIMITS,
   translateNetopiaError,
 } from '@tricigo/utils';
-import { colors, midnightEmber } from '@tricigo/theme';
+import { colors, midnightEmber, SCREEN_HEADER_TOP } from '@tricigo/theme';
 import { paymentService } from '@tricigo/api/services/payment';
 import { walletService } from '@tricigo/api';
 import { useAuthStore } from '@/stores/auth.store';
@@ -51,6 +51,14 @@ const RETURN_URL_BASE = 'https://tricigo.com/app/driver/wallet';
 // takes the light grey (#666666, 3.4:1 here). This keeps the grey it had before TG-100:
 // 7.6:1 on the page.
 const DARK_PAGE_TERTIARY = colors.neutral[400];
+
+// TG-104 R1-02 / R1-03: Screen already applies the top safe-area inset and the
+// 20 pt side margin. The scroll content only adds the space above the header line
+// (SCREEN_HEADER_TOP) and the bottom inset, so neither is counted twice.
+const RECHARGE_CONTENT = (bottomInset: number) => ({
+  paddingTop: SCREEN_HEADER_TOP,
+  paddingBottom: bottomInset + 16,
+});
 
 export default function RechargeScreen() {
   const { t } = useTranslation('driver');
@@ -330,11 +338,7 @@ export default function RechargeScreen() {
     return (
       <Screen bg="dark" statusBarStyle="light-content" edges={SCREEN_EDGES_NO_BOTTOM}>
         <ScrollView
-          contentContainerStyle={{
-            paddingTop: insets.top + 8,
-            paddingBottom: insets.bottom + 16,
-            paddingHorizontal: 16,
-          }}
+          contentContainerStyle={RECHARGE_CONTENT(insets.bottom)}
         >
           {/* Header */}
           <ScreenHeader
@@ -472,7 +476,7 @@ export default function RechargeScreen() {
         })}
       />
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16, paddingHorizontal: 16 }}
+        contentContainerStyle={RECHARGE_CONTENT(insets.bottom)}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
