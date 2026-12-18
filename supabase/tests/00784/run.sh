@@ -58,7 +58,8 @@ if [ "$MIG" != none ]; then
   want=$(db -c "$VIEWDEF") || { echo "could not read the view"; exit 2; }
 
   fresh
-  CRLF="$(mktemp)"
+  # Removed on every way out, also when the run is interrupted before the rm below.
+  CRLF="$(mktemp)"; trap 'rm -f "$CRLF"' EXIT
   sed 's/$/\r/' "$MIG" > "$CRLF"
   for pass in 1 2; do
     neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$CRLF" >/dev/null 2>&1 || ko "N1 a CRLF copy applies (pass $pass)"

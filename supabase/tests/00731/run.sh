@@ -60,7 +60,14 @@ if [ "$MIG" != none ]; then
     db -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
            GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail"; exit 2; }
   }
-  apply() { db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1; }
+  # A refusal is an error the server raised (psql exits 3). Any other failure (2, the connection was
+  # lost; 1, psql could not run the file) means the check could not run: exit 2, never a FAIL line.
+  apply() {
+    local rc=0
+    db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not apply $1 (psql exited $rc)" >&2; exit 2; }
+    return "$rc"
+  }
   neg=0
   # N1: a BEFORE UPDATE trigger that sorts after zz_rides_version: the migration refuses.
   fresh
@@ -68,7 +75,8 @@ if [ "$MIG" != none ]; then
   if apply "$MIG"; then echo "FAIL N1 the migration refuses a BEFORE UPDATE trigger after zz_rides_version"; neg=1; fi
   # N2: the copy with CRLF line ends applies and passes the checks.
   fresh
-  crlf="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$crlf"
+  # Removed on every way out, also when the run is interrupted before the rm below.
+  crlf="$(mktemp)"; trap 'rm -f "$crlf"' EXIT; sed 's/$/\r/' "$MIG" > "$crlf"
   if ! apply "$crlf"; then echo "FAIL N2 the CRLF copy applies"; neg=1; fi
   rm -f "$crlf"
   if [ "$neg" = 0 ]; then

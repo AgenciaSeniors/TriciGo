@@ -59,7 +59,8 @@ if [ "$MIG" != none ]; then
   }
   fail() { db -c "INSERT INTO rehearsal._t_fail VALUES ('$1', NULL)" >/dev/null; }
   applies() { neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$1" >/dev/null 2>&1; }
-  VARIANT="$(mktemp)"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  VARIANT="$(mktemp)"; trap 'rm -f "$VARIANT"' EXIT
 
   fresh
   neg -c "SET ROLE anon; UPDATE public.spatial_ref_sys SET proj4text = '+proj=longlat +ellps=intl +no_defs' WHERE srid = 4326" >/dev/null \
@@ -99,7 +100,6 @@ if [ "$MIG" != none ]; then
   perl -pe "print \"GRANT INSERT ON public.spatial_ref_sys_baseline TO anon;\n\" if /^-- ── Self-checks/" "$MIG" > "$VARIANT"
   variant 'N10 the migration aborts when anon can write the backup'
 
-  rm -f "$VARIANT"
   "$BIN/psql" "${CONN[@]}" -d postgres -qAt -c "DROP DATABASE IF EXISTS \"$NEG\" WITH (FORCE)" >/dev/null 2>&1
 fi
 # No pipe here: a failed read must stop the script, never look like "no failures".

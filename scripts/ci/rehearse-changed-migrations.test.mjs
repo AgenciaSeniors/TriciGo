@@ -4,9 +4,9 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -193,6 +193,35 @@ test('--head must be the checked-out commit, because the runners run from the wo
   assert.match(r.stderr, /not the checked-out commit/);
 });
 
+test('a connection lost while the real template runs tests.sql is not accepted as RED', () => {
+  // One psql for the cleanup (its SQL comes on stdin) and for the template, whose first tests.sql
+  // (the RED run) loses the connection; the second (GREEN) works.
+  const lab = mkdtempSync(join(tmpdir(), 'template-psql-'));
+  after(() => rmSync(lab, { recursive: true, force: true }));
+  writeFileSync(
+    join(lab, 'psql'),
+    `#!/usr/bin/env bash
+case " $* " in *" -c "*|*" -f "*) ;; *) cat > /dev/null; exit 0 ;; esac
+for a in "$@"; do
+  case "$a" in */tests.sql)
+    echo x >> "$TEMPLATE_CALLS"
+    [ "$(wc -l < "$TEMPLATE_CALLS")" -gt 1 ] || { echo "psql: error: server closed the connection unexpectedly" >&2; exit 2; } ;;
+  esac
+done
+`,
+    { mode: 0o755 },
+  );
+  writeFileSync(join(lab, 'calls'), '');
+  branch('red-disconnected', '00016', 'exit 1', GOOD_GREEN);
+  write('supabase/tests/00016/run.sh', readFileSync(join(ROOT, 'supabase/tests/_template/run.sh'), 'utf8'));
+  commit('the real template');
+  const r = cli({ env: { PGBIN: lab, TEMPLATE_CALLS: join(lab, 'calls') } });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /00016\/run\.sh none exited 2 without a FAIL line/);
+  assert.match(r.stdout, /1 rehearsal\(s\) run, 1 problem\(s\)/);
+  assert.equal(readFileSync(join(lab, 'calls'), 'utf8').split('\n').length - 1, 2, 'RED and GREEN each ran tests.sql once');
+});
+
 // The real runners with a stand-in psql (PGBIN), so their exit codes are checked without a server.
 // A call that runs tests.sql exits with FAKE_RC, after letting the first FAKE_PASS_FIRST such calls
 // through. Every other call succeeds and prints nothing, except a count of pg_locks, which reads 1:
@@ -201,6 +230,10 @@ test('--head must be the checked-out commit, because the runners run from the wo
 // 00731 must refuse N1's late trigger to reach its CRLF checks; remember that setup for the next
 // migration call (matched without a slash: on Windows the path reaches bash with backslashes). 00734 and 00741 record a tests.sql error in rehearsal._t_fail, so retain just
 // those failure labels for the final read (their other negative checks are outside this fake).
+// Outside FAKE_OLD every call is numbered (FAKE_SEQ). A call that gets the CRLF copy is written to
+// FAKE_COPIES: by an argument naming FAKE_COPY_MARK (the run's own TMPDIR, or the in-folder copy of
+// 00738 and 00744), or by a carriage return in what it reads with -f - (00732 pipes the copy).
+// From call FAKE_LOST_FROM on, every call loses its connection (exit 2), as when the server goes away.
 const fake = mkdtempSync(join(tmpdir(), 'fake-psql-'));
 after(() => rmSync(fake, { recursive: true, force: true }));
 writeFileSync(
@@ -254,6 +287,20 @@ if [ -n "\${FAKE_OLD:-}" ]; then
   printf '%s' "$FAKE_CHECK_OUTPUT"
   exit "$FAKE_RC"
 fi
+echo x >> "$FAKE_SEQ"
+call=$(wc -l < "$FAKE_SEQ"); call=$((call))
+previous=""
+for a in "$@"; do
+  case "$a" in *"$FAKE_COPY_MARK"*) printf '%s\t%s\n' "$call" "$a" >> "$FAKE_COPIES"; break ;; esac
+  if [ "$previous" = -f ] && [ "$a" = - ]; then
+    case "$(cat)" in *$'\r'*) printf '%s\t-\n' "$call" >> "$FAKE_COPIES"; break ;; esac
+  fi
+  previous="$a"
+done
+if [ "$FAKE_LOST_FROM" -gt 0 ] && [ "$call" -ge "$FAKE_LOST_FROM" ]; then
+  echo "psql: error: server closed the connection unexpectedly (substitute psql, call $call)" >&2
+  exit 2
+fi
 for a in "$@"; do
   case "$a" in
     */tests.sql)
@@ -280,32 +327,54 @@ done
 for (const command of ['createdb', 'dropdb']) {
   writeFileSync(join(fake, command), '#!/usr/bin/env bash\nexit "${FAKE_CREATE_RC:-0}"\n', { mode: 0o755 });
 }
-const realRunner = (folder, target, { rc, passFirst = 0, old = false, scaffoldRc = 0, createRc = 0, checkOutput = '', bodyHashes638 = false }) => {
+const realRunner = (folder, target, { rc, passFirst = 0, old = false, scaffoldRc = 0, createRc = 0, checkOutput = '', bodyHashes638 = false, lostFrom = 0, copyMark = '' }) => {
   const calls = join(fake, 'calls');
   const failures = join(fake, 'failures');
   const lateTrigger = join(fake, 'late-trigger');
-  writeFileSync(calls, '');
-  writeFileSync(failures, '');
+  const seq = join(fake, 'seq');
+  const copies = join(fake, 'copies');
+  for (const file of [calls, failures, seq, copies]) writeFileSync(file, '');
   rmSync(lateTrigger, { force: true });
+  // An empty TMPDIR of its own, so a file the run leaves behind shows. Its name marks the copy.
+  const tmp = mkdtempSync(join(fake, 'tmp-'));
   const r = spawnSync('bash', [join(ROOT, 'supabase/tests', folder, 'run.sh'), target], {
     encoding: 'utf8',
     timeout: 60000,
-    env: { ...process.env, PGBIN: fake, PG_BIN: fake, TMPDIR: fake, FAKE_CALLS: calls, FAKE_FAILURES: failures,
+    env: { ...process.env, PGBIN: fake, PG_BIN: fake, TMPDIR: tmp, FAKE_CALLS: calls, FAKE_FAILURES: failures,
       FAKE_CHECK_OUTPUT: checkOutput, FAKE_OLD: old ? '1' : '', FAKE_SCAFFOLD_RC: String(scaffoldRc), FAKE_CREATE_RC: String(createRc),
       FAKE_638_BODY_HASHES: bodyHashes638 ? '1' : '0',
+      FAKE_SEQ: seq, FAKE_COPIES: copies, FAKE_COPY_MARK: copyMark || `${basename(tmp)}/`,
+      FAKE_LOST_FROM: String(lostFrom),
       ...(old ? { PSQL: `${join(fake, 'psql')} -h 127.0.0.1 -p 5433 -U pgtest`,
         PATH: `${fake}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH}` } : {}),
       FAKE_LATE_TRIGGER: lateTrigger, FAKE_RC: String(rc), FAKE_PASS_FIRST: String(old ? (OLD_SETUP_CALLS[folder] ?? 0) : passFirst) },
   });
   assert.ifError(r.error);
-  return { ...r, calls: readFileSync(calls, 'utf8').split('\n').length - 1 };
+  const lines = (file) => readFileSync(file, 'utf8').split('\n').filter(Boolean);
+  const left = readdirSync(tmp);
+  rmSync(tmp, { recursive: true, force: true });
+  return {
+    ...r,
+    calls: readFileSync(calls, 'utf8').split('\n').length - 1,
+    left,
+    // [call number, argument] of every call that got the copy ('-' when it came on stdin).
+    copies: lines(copies).map((line) => [Number(line.split('\t')[0]), line.split('\t').slice(1).join('\t')]),
+  };
 };
-// The template and the runners copied from it that tell a lost connection from a failed check.
+// The template and the runners copied from it that tell a lost connection from a failed check: by
+// name, so that one that loses its run_tests fails here, plus every runner that defines run_tests,
+// so that a later copy of the template is covered without editing this list.
 const RUNNERS = [
-  '_template', '00693', '00694', '00695', '00696', '00698', '00699',
-  '00700', '00701', '00702', '00703', '00704', '00705', '00708', '00710', '00711', '00712',
-  '00713', '00715', '00723', '00724', '00725', '00726', '00727', '00728', '00729', '00730',
-  '00731', '00732', '00734', '00736', '00737', '00738', '00741', '00743', '00745',
+  ...new Set([
+    '_template', '00693', '00694', '00695', '00696', '00698', '00699',
+    '00700', '00701', '00702', '00703', '00704', '00705', '00708', '00710', '00711', '00712',
+    '00713', '00715', '00723', '00724', '00725', '00726', '00727', '00728', '00729', '00730',
+    '00731', '00732', '00734', '00736', '00737', '00738', '00741', '00743', '00745',
+    ...readdirSync(join(ROOT, 'supabase/tests')).filter((folder) => {
+      const file = join(ROOT, 'supabase/tests', folder, 'run.sh');
+      return existsSync(file) && /^run_tests\(\)/m.test(readFileSync(file, 'utf8'));
+    }),
+  ]),
 ];
 
 for (const folder of RUNNERS) {
@@ -329,22 +398,107 @@ for (const folder of RUNNERS) {
   });
 }
 
-// The CRLF copy is N1 of these runners, N6 of 00725's.
-for (const folder of ['00698', '00699', '00702', '00704', '00711', '00715', '00725', '00729', '00743']) {
-  test(`${folder}/run.sh: the same rule on the second run of tests.sql, after the CRLF copy`, () => {
-    const file = readdirSync(join(ROOT, 'supabase/migrations')).find((f) => f.startsWith(`${folder}_`));
-    const migration = join(ROOT, 'supabase/migrations', file);
+// --- The CRLF copy ---
+// A runner copied from the template that checks a copy of its migration with Windows line ends
+// writes that copy to a file. It must be gone however the runner ends: the rehearsals run on a
+// developer's machine too, and 00738 and 00744 write it inside their own folder.
+const TESTS = join(ROOT, 'supabase/tests');
+const migrationOf = (folder) =>
+  join(ROOT, 'supabase/migrations', readdirSync(join(ROOT, 'supabase/migrations')).find((f) => f.startsWith(`${folder}_`)));
+// The line that writes the copy, and the variable that names the file.
+const CRLF_LINE = /(?:sed '[^'\n]*s\/\$\/\\r\/'|perl -pe 's\/\\n\/\\r\\n\/') "\$MIG" > "\$([A-Za-z_]+)"/;
+// Every runner that defines run_tests and writes the copy, found by that line, so a later one is
+// covered without editing this file. inFolder: the copy's name when it is written into the folder.
+const COPY_RUNNERS = readdirSync(TESTS).flatMap((folder) => {
+  const file = join(TESTS, folder, 'run.sh');
+  if (!existsSync(file)) return [];
+  const source = readFileSync(file, 'utf8');
+  const line = source.match(CRLF_LINE);
+  if (!/^run_tests\(\)/m.test(source) || !line) return [];
+  const variable = line[1];
+  const inFolder = source.match(new RegExp(`\\b${variable}="\\$DIR/([^"/]+)"`))?.[1] ?? null;
+  return [{ folder, source, variable, at: line.index, inFolder }];
+});
+const inFolderCopy = (folder) => COPY_RUNNERS.find((c) => c.folder === folder)?.inFolder ?? null;
+// After the run, nothing is left in its TMPDIR, and no copy in the runner's folder.
+const assertNothingLeft = (run, folder) => {
+  assert.deepEqual(run.left, [], `left in TMPDIR\n${run.stdout}${run.stderr}`);
+  const inFolder = inFolderCopy(folder);
+  if (inFolder) assert.ok(!existsSync(join(TESTS, folder, inFolder)), `${folder}/${inFolder} was left behind`);
+};
+// After the run, the file psql got as the CRLF copy is gone. Later temp files are not that copy:
+// 00730 to 00734 write their mutated copies to files of their own. A copy piped on stdin (00732)
+// has no name here, so there nothing may be left at all.
+const assertCopyGone = (run, folder) => {
+  const inFolder = inFolderCopy(folder);
+  const [, given] = run.copies[0] ?? [];
+  if (inFolder) assert.ok(!existsSync(join(TESTS, folder, inFolder)), `${folder}/${inFolder} was left behind`);
+  else if (!given || given === '-') assertNothingLeft(run, folder);
+  else assert.ok(!run.left.includes(basename(given)), `the copy ${given} was left behind\n${run.stdout}${run.stderr}`);
+};
 
-    const lost = realRunner(folder, migration, { rc: 2, passFirst: 1 });
-    assert.equal(lost.calls, 2);
-    assert.equal(lost.status, 2, lost.stdout + lost.stderr);
-    assert.equal(lost.stdout, '');
-    assert.match(lost.stderr, /could not run tests\.sql \(psql exited 2\)/);
+test('the CRLF copy runners are found by the line that writes the copy', () => {
+  const found = COPY_RUNNERS.map((c) => c.folder);
+  for (const folder of ['00698', '00699', '00702', '00704', '00710', '00711', '00712', '00715', '00723', '00725',
+    '00728', '00729', '00730', '00731', '00732', '00734', '00737', '00738', '00741', '00743', '00744', '00775',
+    '00777', '00778', '00784']) {
+    assert.ok(found.includes(folder), `${folder} is not in ${found.join(' ')}`);
+  }
+  assert.deepEqual(COPY_RUNNERS.filter((c) => c.inFolder).map((c) => c.folder), ['00738', '00744']);
+});
+
+for (const { folder, source, variable, at } of COPY_RUNNERS) {
+  test(`${folder}/run.sh: a trap on EXIT removes the CRLF copy ($${variable}), set before it is written`, () => {
+    const traps = [...source.matchAll(/\btrap '([^']*)' EXIT\b/g)];
+    const removes = (body) => new RegExp(`^rm -f (?:"\\$[A-Za-z_.]+" )*"\\$${variable}"(?: "\\$[A-Za-z_.]+")*$`).test(body);
+    const first = traps.findIndex((t) => removes(t[1]));
+    assert.notEqual(first, -1, `no trap 'rm -f "$${variable}"' EXIT`);
+    assert.ok(traps[first].index < at, 'the trap must be set before the copy is written');
+    // A later trap on EXIT replaces it, so it must remove the copy too.
+    for (const t of traps.slice(first + 1)) assert.ok(removes(t[1]), `a later trap drops the copy: ${t[0]}`);
+  });
+
+  // The call that got the copy is found on a run where psql succeeds at everything. Then the server
+  // goes away just before it, at it, and just after it: exit 2, no FAIL line, and the copy is gone.
+  test(`${folder}/run.sh: a lost connection once psql has the CRLF copy is exit 2, and the copy is gone`, () => {
+    const migration = migrationOf(folder);
+    const copyMark = inFolderCopy(folder) ?? '';
+    const full = realRunner(folder, migration, { rc: 0, copyMark });
+    assert.notEqual(full.copies.length, 0, `psql never got the copy\n${full.stdout}${full.stderr}`);
+    assert.ok([0, 1].includes(full.status), `exit ${full.status}\n${full.stdout}${full.stderr}`);
+    assertNothingLeft(full, folder);
+    const [given] = full.copies[0];
+    for (const lostFrom of [given - 1, given, given + 1]) {
+      const lost = realRunner(folder, migration, { rc: 0, copyMark, lostFrom });
+      if (lostFrom >= given) assert.equal(lost.copies[0]?.[0], given, `the call that got the copy moved\n${lost.stdout}${lost.stderr}`);
+      assert.equal(lost.status, 2, `lost from call ${lostFrom}: exit ${lost.status}\n${lost.stdout}${lost.stderr}`);
+      assert.doesNotMatch(lost.stdout, /^FAIL/m, `lost from call ${lostFrom}`);
+      // Before the copy reached psql, no later temp file exists yet: nothing may be left.
+      (lostFrom < given ? assertNothingLeft : assertCopyGone)(lost, folder);
+    }
+  });
+}
+
+// The CRLF copy is N1 of these runners, N6 of 00725's.
+for (const folder of ['00698', '00699', '00702', '00704', '00711', '00715', '00725', '00729', '00743', '00778']) {
+  test(`${folder}/run.sh: the same rule on the second run of tests.sql, after the CRLF copy`, () => {
+    const migration = migrationOf(folder);
+
+    // 2: the connection was lost. 1: psql could not run the file. 137: psql was killed.
+    for (const rc of [1, 2, 137]) {
+      const lost = realRunner(folder, migration, { rc, passFirst: 1 });
+      assert.equal(lost.calls, 2);
+      assert.equal(lost.status, 2, lost.stdout + lost.stderr);
+      assert.equal(lost.stdout, '');
+      assert.match(lost.stderr, new RegExp(`could not run tests\\.sql \\(psql exited ${rc}\\)`));
+      assertNothingLeft(lost, folder);
+    }
 
     const raised = realRunner(folder, migration, { rc: 3, passFirst: 1 });
     assert.equal(raised.calls, 2);
     assert.equal(raised.status, 1, raised.stdout + raised.stderr);
     assert.match(raised.stdout, /^FAIL N\d+ tests\.sql raised an error after a CRLF copy$/m);
+    assertNothingLeft(raised, folder);
   });
 }
 
@@ -366,12 +520,14 @@ for (const [folder, failure] of [
       assert.equal(broken.status, 2, broken.stdout + broken.stderr);
       assert.equal(broken.stdout, '');
       assert.match(broken.stderr, new RegExp(`could not run tests\\.sql \\(psql exited ${rc}\\)`));
+      assertNothingLeft(broken, folder);
     }
 
     const raised = realRunner(folder, migration, { rc: 3, passFirst: 1 });
     assert.equal(raised.calls, 2);
     assert.equal(raised.status, 1, raised.stdout + raised.stderr);
     assert.ok(raised.stdout.split('\n').includes(`FAIL ${failure}`), raised.stdout);
+    assertNothingLeft(raised, folder);
   });
 }
 

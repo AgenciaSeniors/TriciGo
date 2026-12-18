@@ -99,7 +99,8 @@ if [ "$MIG" != none ]; then
   case "$log" in alert_failed:*lock*) ;; *) fail "lock: no alert_failed for the lock timeout ($log)";; esac
 
   # The same bodies from a copy saved with CRLF line ends, applied to a fresh database.
-  CR=$(mktemp); sed 's/$/\r/' "$MIG" > "$CR"
+  # Removed on every way out: the checks below can stop the script with exit 2.
+  CR=$(mktemp); trap 'rm -f "$CR"' EXIT; sed 's/$/\r/' "$MIG" > "$CR"
   mkdb rehearsal_00732_crlf
   r=$(apply rehearsal_00732_crlf "$CR"); [ "$r" = applied ] || fail "crlf: $r"
   a=$(db -c "$BODIES"); b=$(psqlq -d rehearsal_00732_crlf -c "$BODIES")
