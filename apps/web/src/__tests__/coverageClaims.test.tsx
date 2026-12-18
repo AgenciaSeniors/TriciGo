@@ -33,7 +33,8 @@ import TransporteHubPage, { metadata as hubMetadata } from '../app/transporte/pa
 import ProvincePage from '../app/transporte/[provincia]/page';
 import CityPage from '../app/transporte/[provincia]/[ciudad]/page';
 import { getAllProvinceSlugs } from '../lib/coverage';
-import { getAllCityParams } from '../lib/cities';
+import { getAllCityParams, getCityBySlug } from '../lib/cities';
+import { PROVINCE_CONTENT } from '../lib/coverage-content';
 import { HOME_FAQS } from '../lib/home-faq';
 import { COVERAGE_ANCHOR, COVERAGE_LINE, COVERAGE_PATH, CUBA_DIVISION } from '../lib/coverageClaim';
 import esWeb from '@tricigo/i18n/locales/es/web.json';
@@ -158,5 +159,51 @@ describe('province and city pages say it honestly', () => {
     expect(note!.textContent).toContain(COVERAGE_LINE);
     if (provincia === 'la-habana') expect(note!.textContent).not.toContain('empezando');
     else expect(note!.textContent).toContain('empezando');
+  });
+});
+
+// The place copy itself (TG-124): outside La Habana, any text that tells you to
+// order, open the app or check coverage also says the service is starting and
+// depends on drivers being near. La Habana keeps saying it works there.
+describe('province and city copy outside La Habana', () => {
+  const STARTING = 'está empezando y depende de que haya conductores cerca';
+  const NEAR = /conductores cerca/;
+  /** A text that sends you to order or to the app. */
+  const ORDERING = /\b(pid[eo]s?|pide|pedir|abr(e|es|ir) la app|descarga la app|disponibilidad|cobertura|revisa en la app|consulta)\b/i;
+  /** Phrasings that present the service as already running in the place. */
+  const RUNNING = /\bconecta\b|acerca el transporte|lleva el transporte|opera en|se hace (más )?simple|más fácil con TriciGo|ahora es más/i;
+
+  const provinces = Object.entries(PROVINCE_CONTENT).map(([value, c]) => ({ place: value, havana: value === 'la_habana', content: c }));
+  const cities = getAllCityParams().map(({ provincia, ciudad }) => {
+    const city = getCityBySlug(provincia, ciudad)!;
+    return { place: `${provincia}/${ciudad}`, havana: city.provinceValue === 'la_habana', content: city.content };
+  });
+  const places = [...provinces, ...cities];
+  const outside = places.filter((p) => !p.havana);
+
+  it('covers the 15 provinces outside La Habana, the Isla and 22 cities', () => {
+    expect(provinces.filter((p) => !p.havana)).toHaveLength(15);
+    expect(cities.filter((p) => !p.havana)).toHaveLength(22);
+  });
+
+  it.each(outside.map((p) => [p.place, p.content.intro]))('%s intro says it is starting and depends on drivers near', (_place, intro) => {
+    expect(intro).toContain(STARTING);
+    expect(intro).not.toMatch(RUNNING);
+  });
+
+  it.each(outside.map((p) => [p.place, p.content.faqs]))('%s FAQ answers that send you to order also say it depends on drivers near', (_place, faqs) => {
+    for (const f of faqs) {
+      expect(f.a, f.q).not.toMatch(RUNNING);
+      if (ORDERING.test(f.a)) expect(f.a, f.q).toMatch(NEAR);
+    }
+  });
+
+  it('La Habana keeps saying the service works there', () => {
+    const habana = PROVINCE_CONTENT.la_habana;
+    expect(habana.intro).toContain('Pide tu viaje desde la app');
+    expect(habana.intro).not.toContain('empezando');
+    for (const p of places.filter((x) => x.havana)) {
+      expect(p.content.intro, p.place).not.toContain('empezando');
+    }
   });
 });
