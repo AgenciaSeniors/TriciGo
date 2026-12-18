@@ -43,9 +43,27 @@ export function saysItsBlock(loc: LocationPreset): boolean {
   return !!loc.address && loc.address.includes('e/');
 }
 
-/** The text of a pick: its name and its address, with what the line adds. */
+/** The longest address a ride, a stop or a saved place takes (packages/api/src/schemas.ts). */
+export const ADDRESS_MAX_LENGTH = 500;
+
+/**
+ * The text of a pick: its name and its address, with what the line adds.
+ * Review v2 (B13): the line is optional, so it never makes a valid text
+ * invalid. When the completed text would pass ADDRESS_MAX_LENGTH the base
+ * (name and address, untouched) is kept instead. A base that is itself too
+ * long is returned whole: the request refuses it (`addressTooLong`), it is
+ * never cut.
+ */
 export function presetLabel(loc: LocationPreset, line?: StreetLine | null): string {
-  return pickedLabel({ displayName: loc.label, address: loc.address || loc.label }, line);
+  const base = pickedLabel({ displayName: loc.label, address: loc.address || loc.label }, null);
+  if (!line) return base;
+  const completed = pickedLabel({ displayName: loc.label, address: loc.address || loc.label }, line);
+  return completed.length <= ADDRESS_MAX_LENGTH ? completed : base;
+}
+
+/** Whether a text is longer than an address may be (B13). */
+export function addressTooLong(text: string): boolean {
+  return text.length > ADDRESS_MAX_LENGTH;
 }
 
 /**

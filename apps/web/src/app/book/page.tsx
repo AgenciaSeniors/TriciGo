@@ -8,7 +8,7 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { BOOK_SIGNED_OUT_TARGET } from '@/lib/bookSignedOutRedirect';
 import { DEMO_MODE, getMapFallbackLatLng } from '@/config/demo';
-import { completeLine, presetLabel, saysItsBlock, usableAutoPosition } from '@/lib/pickedLocation';
+import { ADDRESS_MAX_LENGTH, addressTooLong, completeLine, presetLabel, saysItsBlock, usableAutoPosition } from '@/lib/pickedLocation';
 import { coherentRidePreferences } from '@/lib/ridePreferences';
 import { useShownAddress } from '@/lib/useShownAddress';
 import { useTranslation } from '@tricigo/i18n/web';
@@ -1159,6 +1159,13 @@ export default function BookPage() {
       if (!stillCurrent()) return;
       const pickupText = presetLabel(pickup, pickupLineNow);
       const dropoffText = presetLabel(dropoff, dropoffLineNow);
+      const stopTexts = waypoints.map((wp, i) => presetLabel(wp, stopLines[i]));
+      // Review v2 (B13): a name or a number is never cut to fit; an address
+      // whose own text is too long is refused here, in the rider's language.
+      if ([pickupText, dropoffText, ...stopTexts].some(addressTooLong)) {
+        setError(t('book.address_too_long', { max: ADDRESS_MAX_LENGTH }));
+        return;
+      }
 
       const activeSlug = serviceType === 'mensajeria' ? deliveryVehicle : serviceType;
       const isDelivery = serviceType === 'mensajeria';
@@ -1277,7 +1284,7 @@ export default function BookPage() {
             sort_order: i + 1,
             latitude: wp.latitude,
             longitude: wp.longitude,
-            address: presetLabel(wp, stopLines[i]),
+            address: stopTexts[i]!,
           })),
         }),
         ...(selectedCorporateId && { corporate_account_id: selectedCorporateId }),
@@ -1717,7 +1724,7 @@ export default function BookPage() {
                         label={t('book.stop_address', { defaultValue: 'Parada' })}
                         placeholder={t('book.stop_placeholder', { defaultValue: 'Dirección de la parada' })}
                         mapboxToken={mapboxToken}
-                        proximity={mapCenter}
+                        proximity={dropoffSearchOrigin}
                         enrichAddress={enrichWithCrossStreets}
                         savedLocations={savedLocations}
                         onSelect={(r) => {

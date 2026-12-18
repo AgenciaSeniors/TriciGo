@@ -380,6 +380,7 @@
     "contact_desc": "Nossa equipe de suporte está disponível para ajudar você."
   },
   "book": {
+    "address_too_long": "Este endereço tem mais de {{max}} caracteres. Escolha o lugar de novo na busca ou no mapa.",
     "pickup_eta": "Chega em ~{{min}} min",
     "trip_duration": "Viagem de ~{{min}} min",
     "route_distance": "{{distance}} km de percurso",

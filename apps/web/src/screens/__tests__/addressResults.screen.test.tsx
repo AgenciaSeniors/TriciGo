@@ -554,3 +554,29 @@ describe('review round 2: B05 a retyped query never picks the list of an earlier
     }, 30000);
   }
 });
+
+describe('review v2 B15: a Nominatim row keeps its whole locality for the proximity decision', () => {
+  const HOLGUIN_PARK = {
+    lat: '20.8872', lon: '-76.2630', name: 'Parque Central',
+    display_name: 'Parque Central, Calle Maceo, Reparto Norte, Holguín, Cuba',
+    class: 'leisure', type: 'park',
+  };
+
+  it('the shown address stays short; a query naming the city in the 4th segment keeps the far row', () => {
+    const r = fromNominatim(HOLGUIN_PARK)!;
+    expect(r.address).not.toContain('Holguín');
+    const merged = mergeAddressResults({ query: 'Parque Central Holguín', origin: HAVANA, searchBox: [], pois: [], streets: [], nominatim: [r] });
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({ latitude: 20.8872, longitude: -76.263 });
+  });
+
+  it('the same query without the city still respects proximity', () => {
+    const r = fromNominatim(HOLGUIN_PARK)!;
+    expect(mergeAddressResults({ query: 'Parque Central', origin: HAVANA, searchBox: [], pois: [], streets: [], nominatim: [r] })).toHaveLength(0);
+  });
+
+  it('a city even further down the text (5th segment) also counts', () => {
+    const r = fromNominatim({ ...HOLGUIN_PARK, display_name: 'Parque Central, Calle Maceo, Reparto Norte, Consejo Popular Centro, Holguín, Cuba' })!;
+    expect(isNearbyOrNamed(r, HAVANA, 'parque central holguin')).toBe(true);
+  });
+});

@@ -62,6 +62,12 @@ export interface AddressResult {
   addressNeedsStreet?: boolean;
   /** The provider's text, which rows are compared by. Never shown nor kept. */
   received?: ReceivedText;
+  /**
+   * Review v2 (B15): the provider's whole place text (Nominatim `display_name`),
+   * read only to decide whether a far row is named by the query. The shown
+   * address may be shorter. Never shown nor kept.
+   */
+  localityText?: string;
 }
 
 type GeoPoint = { latitude: number; longitude: number };
@@ -133,7 +139,10 @@ export function fromNominatim(item: NominatimItem): AddressResult | null {
     specificity: computeSpecificity(placeName),
   };
   const cleaned = cleanProviderResult(raw);
-  return cleaned ? fromSearchBox(cleaned, 'nominatim') : null;
+  if (!cleaned) return null;
+  const row = fromSearchBox(cleaned, 'nominatim');
+  // B15: the shown address keeps three segments; the decision reads them all.
+  return item.display_name ? { ...row, localityText: item.display_name } : row;
 }
 
 // ─── Row predicates ───
@@ -198,7 +207,7 @@ function normalizeWords(text: string): string {
  */
 export function queryNamesRowLocality(query: string, r: AddressResult): boolean {
   const q = ` ${normalizeWords(query)} `;
-  const segments = [r.address, asReceived(r).address]
+  const segments = [r.address, asReceived(r).address, r.localityText]
     .flatMap((a) => (a ?? '').split(','))
     .map((s) => s.trim())
     .filter((s) => s && isCubanPlaceName(s));

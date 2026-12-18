@@ -13,7 +13,7 @@ import { act, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getButton, getByText, getField, isDisabled, press, queryAllButtons, renderScreen, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
-import { clearPoiCaches } from '@tricigo/utils';
+import { clearPoiCaches, pickedLabel } from '@tricigo/utils';
 import { rideService, walletService } from '@tricigo/api';
 import { tr } from '@tricigo/screen-test/i18n';
 
@@ -555,4 +555,98 @@ describe('review round 2: B10 a stop changed while its street is coming cancels 
       if (change === 'remove') expect(body.stops_surcharge_cup ?? 0).toBe(0);
     });
   }
+});
+
+describe('review v2 B13: an optional cross street never makes a valid address invalid', { timeout: 30_000 }, () => {
+  /** The pickup A with a building name of n letters, and its base text (no street line). */
+  const longA = (n: number) => ({ ...A, address: `Edificio ${'A'.repeat(n)}, La Habana Vieja, La Habana` });
+  const baseOf = (p: ReturnType<typeof longA>) => pickedLabel({ displayName: p.place_name, address: p.address }, null);
+  /** The letters that make the base exactly `len` characters long. */
+  const lettersFor = (len: number) => 440 + (len - baseOf(longA(440)).length);
+
+  it('the reviewer probe: a 497-character base whose street would make it 527', async () => {
+    const pickup = longA(440);
+    expect(baseOf(pickup)).toHaveLength(497);
+    await renderScreen(BookPage);
+    await pick('pickup_placeholder', 'Capitolio', pickup);
+    await pick('dropoff_placeholder', 'Hotel Nacional', B);
+    await press(await requestButton());
+    await waitFor(() => expect(rides()).toHaveLength(1), 9000);
+    expect(rides()[0]?.body).toMatchObject({ pickup_address: baseOf(pickup), dropoff_address: B_FULL });
+  });
+
+  it('the same base without any cross street also creates exactly one ride', async () => {
+    crossStreets.delete(latKey(A.latitude));
+    const pickup = longA(440);
+    await renderScreen(BookPage);
+    await pick('pickup_placeholder', 'Capitolio', pickup);
+    await pick('dropoff_placeholder', 'Hotel Nacional', B);
+    await press(await requestButton());
+    await waitFor(() => expect(rides()).toHaveLength(1), 9000);
+    expect(rides()[0]?.body).toMatchObject({ pickup_address: baseOf(pickup) });
+  });
+
+  it('a base of exactly 500 characters is sent whole', async () => {
+    const pickup = longA(lettersFor(500));
+    expect(baseOf(pickup)).toHaveLength(500);
+    await renderScreen(BookPage);
+    await pick('pickup_placeholder', 'Capitolio', pickup);
+    await pick('dropoff_placeholder', 'Hotel Nacional', B);
+    await press(await requestButton());
+    await waitFor(() => expect(rides()).toHaveLength(1), 9000);
+    expect(rides()[0]?.body).toMatchObject({ pickup_address: baseOf(pickup) });
+  });
+
+  it('a base of 501 characters is never cut: no ride and a translated message', async () => {
+    const pickup = longA(lettersFor(501));
+    expect(baseOf(pickup)).toHaveLength(501);
+    await renderScreen(BookPage);
+    await pick('pickup_placeholder', 'Capitolio', pickup);
+    await pick('dropoff_placeholder', 'Hotel Nacional', B);
+    await press(await requestButton());
+    await waitFor(() => expect(document.body.textContent).toContain(bookText('address_too_long').replace('{{max}}', '500')), 9000);
+    await flush();
+    expect(rides()).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('Too big');
+  });
+});
+
+describe('review v2 B14: no map, a stop is searched from the booking origin', { timeout: 30_000 }, () => {
+  it('a route in Baracoa finds a stop next to it, without naming the town', async () => {
+    const BARACOA = { latitude: 20.347, longitude: -74.496 };
+    const CASTILLO = { place_name: 'Hotel El Castillo', address: 'Calixto García, Baracoa, Guantánamo', latitude: 20.3445, longitude: -74.5005 };
+    const MARTI = { name: 'Parque Martí', address: 'Maceo, Baracoa, Guantánamo', latitude: 20.3462, longitude: -74.4978 };
+    sessionStorage.setItem('tricigo_book_draft', JSON.stringify({ pickup: { label: 'Malecón, Baracoa', address: 'Malecón, Baracoa', ...BARACOA } }));
+    const origins: Array<number | null> = [];
+    backend.onPath('/rest/v1/rpc/search_pois_smart', (req) => {
+      const body = req.body as { query?: string; p_query?: string; lat: number | null };
+      const text = JSON.stringify(body);
+      const near = body.lat != null && Math.abs(body.lat - BARACOA.latitude) < 0.5;
+      if (/parque/i.test(text)) origins.push(body.lat);
+      if (!near) return json([]);
+      if (/parque/i.test(text)) return json([{ id: 11, name: MARTI.name, display_name: MARTI.name, category: 'park', tricigo_category: 'park', address: MARTI.address, latitude: MARTI.latitude, longitude: MARTI.longitude, distance_m: 120, confidence: 0.9 }]);
+      return json([{ id: 9, name: CASTILLO.place_name, display_name: CASTILLO.place_name, category: 'hotel', tricigo_category: 'hotel', address: CASTILLO.address, latitude: CASTILLO.latitude, longitude: CASTILLO.longitude, distance_m: 500, confidence: 0.9 }]);
+    });
+    backend.onPath('/rest/v1/rpc/create_ride_with_stops', (req) => {
+      const body = req.body as { p_ride: object };
+      return json({ ...body.p_ride, id: RIDE_ID, status: 'searching', created_at: new Date().toISOString() });
+    });
+    await renderScreen(BookPage);
+    await waitFor(() => expect(document.body.textContent).toContain('Malecón, Baracoa'), 8000);
+    await typeInto(field('dropoff_placeholder'), 'Hotel Castillo');
+    await press(await waitFor(() => getByText(CASTILLO.place_name), 8000));
+    await flush();
+    await press(getButton(new RegExp(`^\\+ ${bookText('add_stop')}`)));
+    await typeInto(getField(bookText('stop_placeholder')), 'Parque Marti');
+    await press(await waitFor(() => getByText(MARTI.name), 8000));
+    await flush();
+    expect(origins.length).toBeGreaterThan(0);
+    for (const lat of origins) expect(Math.abs((lat ?? 0) - BARACOA.latitude)).toBeLessThan(0.5);
+    await press(await requestButton());
+    const creations = () => backend.requests.filter((r) => r.method === 'POST' && r.path.includes('/rpc/create_ride_with_stops'));
+    await waitFor(() => expect(creations()).toHaveLength(1), 9000);
+    const sent = JSON.stringify(creations()[0]!.body);
+    expect(sent).toContain(String(MARTI.longitude));
+    expect(sent).toContain(String(MARTI.latitude));
+  });
 });
