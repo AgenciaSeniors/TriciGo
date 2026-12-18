@@ -22,8 +22,8 @@ async function search(query: string) {
 }
 
 describe('Rider cross-street completions', () => {
-  it('lets the rider choose a later first crossing without selecting a point', async () => {
-    const { onSelect, resolve } = await search('Infanta e/');
+  it.each(['Infanta e/', 'Infanta e/ '])('offers a later first crossing for "%s" without selecting a point', async query => {
+    const { onSelect, resolve } = await search(query);
     await waitFor(() => getByText('Infanta e/ Reina'));
     expect(screenText()).toContain('Infanta e/ Zanja');
     await press(getByText('Infanta e/ Zanja'));
