@@ -1061,6 +1061,16 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Expected:** keep the rejection visible and associate the correction with its vehicle.
 - **Retest:** [two-vehicle probes](../superpowers/plans/2026-12-18-tg12-vehicle-documents.md#tg-173-reproduction). Device recording and verification of the saved association are pending.
 
+## Before round A · Driver profile blog · TG-12, item 13 (2026-12-18)
+
+Driver 1.8.1, base `cc2c5d23`, synthetic reads at 16:08 UTC.
+[Before and after, tests and device follow-up](../superpowers/plans/2026-12-18-tg12-driver-blog-reads.md#results).
+
+| Jira | Trigger | Observed | Expected | Status |
+| --- | --- | --- | --- | --- |
+| [TG-231](https://edua56621636.atlassian.net/browse/TG-231) | Fail the first read or a refresh | Empty blog or silent failure | Offer retry and keep confirmed posts | Fixed locally, device pending |
+| [TG-232](https://edua56621636.atlassian.net/browse/TG-232) | Deliver an old result last or return to the screen | An outdated article replaces or outlives the latest list | Refresh on focus and use only the latest response | Fixed locally, device pending |
+
 ## Before round A · Driver home · TG-12, case 5 (2026-12-18)
 
 - **Automated reproduction only** (jsdom, driver 1.8.1, base `97b084b7`). The home screen showed “Llevas 6.0h manejando” and “0 viajes” together. The work session starts when the driver goes online, including time waiting for offers. It does not measure driving.
