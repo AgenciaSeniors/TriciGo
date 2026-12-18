@@ -1264,6 +1264,14 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Expected** When connectivity returns and the same driver and vehicle are still assigned, recover the missing details.
 - **Retest** Use the [local reproduction](../superpowers/plans/2026-12-18-tg13-ride-recovery-qa.md#tg-170--reproducing-partial-driver-data-loss) first. On a test device, reopen an assigned test ride under intermittent connectivity, restore connectivity, and verify the driver and plate without restarting. Add the device round ID and capture when confirmed.
 
+### TG-260 and TG-261 · Rider mobile shared ride route
+
+- **Status** Open. TG-13 item 6, rider 1.8.1 on `fa0d993e`, 2026-12-18 20:24 UTC. Isolated Expo screen, synthetic HTTP. Device confirmation pending.
+- **Severity** Low for both. The current public sharing action opens the web route. Confirm whether the older mobile route remains supported.
+- [TG-260](https://edua56621636.atlassian.net/browse/TG-260). Return HTTP 503 on lookup. The screen reports an expired or invalid link. A temporary failure should offer recovery.
+- [TG-261](https://edua56621636.atlassian.net/browse/TG-261). After an empty result, change the parameter and hold the next read. The old missing message stays visible instead of loading.
+- [Reproduction and boundaries](../superpowers/plans/2026-12-18-tg13-mobile-share-route.md) · [Vitest output](../superpowers/plans/2026-12-18-tg13-mobile-share-route.png).
+
 ### TG-171 · Trusted contacts still show an error after a successful focus refresh
 
 - **Status** Open. TG-13 item 6, rider on master `97b084b7`, 2026-12-18. Local screen harness only, pending device confirmation.
