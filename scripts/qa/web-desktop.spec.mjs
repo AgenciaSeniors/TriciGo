@@ -1,0 +1,91 @@
+// TG-14. See docs/qa/web-desktop.md. One clean context per visit.
+import { test, expect } from '@playwright/test';
+
+const port = Number(process.env.WEB_QA_PORT || 3103);
+const origin = 'http://127.0.0.1:' + port;
+const routes = [
+  '/', '/triciclo', '/moto', '/auto', '/mensajeria', '/conductores',
+  '/empresas', '/empresas/registro', '/blog', '/terms', '/privacy',
+  '/refunds', '/delivery-policy', '/aml', '/cookies', '/contact',
+  '/transporte', '/recargar', '/login', '/support', '/book',
+];
+
+test.use({ viewport: { width: 1366, height: 850 }, locale: 'es-CU', screenshot: 'only-on-failure' });
+
+async function checkLayout(page, theme) {
+  await expect(page.locator('main h1').first()).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await expect(page).toHaveTitle(/\S/);
+  await page.evaluate(async () => { await document.fonts.ready; });
+  const columns = page.locator('.footer-grid > div');
+  await expect(columns).toHaveCount(4);
+  const tops = await columns.evaluateAll(nodes =>
+    nodes.map(node => node.getClientRects().length ? Math.round(node.getBoundingClientRect().top) : null),
+  );
+  expect(tops).not.toContain(null);
+  expect(new Set(tops).size, 'footer columns must stay on one row').toBe(1);
+  const overflow = await page.evaluate(() => {
+    const root = document.documentElement;
+    return root.scrollWidth - root.clientWidth;
+  });
+  expect(overflow, 'horizontal overflow in pixels').toBeLessThanOrEqual(0);
+}
+
+// A client fetch can hide a loading placeholder in the server response.
+async function checkLegalDocument(page, response) {
+  const containsDocument = await page.evaluate(source => {
+    const main = new DOMParser().parseFromString(source, 'text/html').querySelector('main');
+    const title = main?.querySelector('h1');
+    if (!title?.textContent?.trim()) return false;
+    title.remove();
+    return !!main.textContent?.trim();
+  }, await response.text());
+  expect(containsDocument, 'missing legal text in the server HTML').toBe(true);
+}
+
+async function visit(page, path, theme) {
+  const response = await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
+  expect(response?.status()).toBe(200);
+  const login = path === '/book' || path === '/empresas/registro';
+  await expect(page).toHaveURL(url => url.origin === origin && url.pathname === (login ? '/login' : path));
+  if (login) expect(new URL(page.url()).searchParams.get('return')).toBe(path);
+  await checkLayout(page, theme);
+  if (!login && path !== '/login') {
+    // Compare resolved URLs: the root canonical may omit the slash.
+    await expect(page.locator('link[rel="canonical"]')).toHaveJSProperty('href', 'https://tricigo.com' + path);
+  }
+  if (path === '/terms' || path === '/privacy') await checkLegalDocument(page, response);
+  if (path === '/support') {
+    await expect(page.locator('main a[href^="mailto:"]').first()).toBeVisible();
+    await expect(page.locator('main details summary').first()).toBeVisible();
+  }
+  if (path === '/blog') {
+    const post = page.locator('main a[href^="/blog/"]').first();
+    await expect(post).toBeVisible();
+    const headline = await post.locator('h2').innerText();
+    const href = await post.getAttribute('href');
+    await post.click();
+    await expect(page).toHaveURL(origin + href);
+    await expect(page.locator('main h1').first()).toHaveText(headline);
+    await checkLayout(page, theme);
+  }
+}
+
+for (const system of ['light', 'dark']) {
+  for (const saved of [null, system === 'light' ? 'dark' : 'light']) {
+    test.describe('system ' + system + ', saved ' + (saved ?? 'none'), () => {
+      test.use({ colorScheme: system });
+      for (const path of routes) {
+        test(path, async ({ page }) => {
+          const errors = [];
+          page.on('pageerror', error => errors.push(error.message));
+          if (saved) {
+            await page.addInitScript(theme => localStorage.setItem('tricigo-theme', theme), saved);
+          }
+          await visit(page, path, saved ?? system);
+          expect(errors).toEqual([]);
+        });
+      }
+    });
+  }
+}
