@@ -68,3 +68,27 @@ describe('SectionLabel', () => {
     expect(hexOf(s.color)).toBe(tokens.ink.subtle.toLowerCase());
   });
 });
+
+describe('Screen gutter', () => {
+  it('pads a padded screen by the home\'s 20 pt, scrolling or not', async () => {
+    const { Screen } = await import('@tricigo/ui/Screen');
+    for (const scroll of [false, true]) {
+      const r = await renderScreen(() => (
+        <Screen scroll={scroll}><span>contenido</span></Screen>
+      ), {});
+      const box = getByText('contenido').parentElement as HTMLElement;
+      expect(box.style.paddingLeft).toBe('20px');
+      expect(box.style.paddingRight).toBe('20px');
+      await r.unmount();
+    }
+  });
+
+  it('leaves an unpadded screen alone', async () => {
+    const { Screen } = await import('@tricigo/ui/Screen');
+    await renderScreen(() => (
+      <Screen padded={false}><span>contenido</span></Screen>
+    ), {});
+    const box = getByText('contenido').parentElement as HTMLElement;
+    expect(box.style.paddingLeft).toBe('');
+  });
+});
