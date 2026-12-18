@@ -29,11 +29,13 @@ import {
   Dimensions,
   Image,
   type LayoutChangeEvent,
+  Platform,
   StyleSheet,
   Text as RNText,
   useColorScheme,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Location from 'expo-location';
 import { DraggableSheet } from '@tricigo/ui/DraggableSheet';
 import { Ionicons } from '@expo/vector-icons';
 import { cubanLight, cubanDark, colors } from '@tricigo/theme';
@@ -47,6 +49,7 @@ import { workVehicle } from '@/utils/offerVehicle';
 import { firstHomeNotice, type HomeNoticeKey } from '@/utils/homeNotice';
 import { homeSheetHeightAt, homeSheetSnapPoints } from '@/utils/homeSheet';
 import type BottomSheetLib from '@gorhom/bottom-sheet';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -464,7 +467,11 @@ function SheetContent({
           actionDisabled={locationMissing === 'retrying'}
           onActionPress={onRetryLocation}
           palette={palette}
-        />
+        >
+          {Platform.OS === 'android' && (
+            <LocationAccuracyAction onRetryLocation={onRetryLocation} palette={palette} />
+          )}
+        </Banner>
       ),
       /* The system took the driver offline because his location stopped arriving
           (usually the phone stopped the app, sometimes the network). The
@@ -1150,7 +1157,104 @@ interface BannerProps {
   /** When set, a close (×) button is shown that calls this. */
   onDismiss?: () => void;
   dismissLabel?: string;
+  children?: React.ReactNode;
   palette: Palette;
+}
+
+function LocationAccuracyAction({ onRetryLocation, palette }: { onRetryLocation?: () => void; palette: Palette }) {
+  const { t } = useTranslation('driver');
+  const [networkUnavailable, setNetworkUnavailable] = useState(false);
+  const [enabling, setEnabling] = useState(false);
+  const enablingRef = useRef(false);
+  const mountedRef = useRef(false);
+  const statusRequestRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const refreshProviderStatus = useCallback(async () => {
+    const request = ++statusRequestRef.current;
+    let unavailable = false;
+    try {
+      const status = await Location.getProviderStatusAsync();
+      unavailable = status.networkAvailable === false;
+    } catch {
+      // Leave the action hidden if the provider status could not be read.
+    }
+    if (mountedRef.current && request === statusRequestRef.current) {
+      setNetworkUnavailable(unavailable);
+    }
+  }, []);
+
+  useRefreshOnFocus(refreshProviderStatus);
+  useEffect(() => {
+    // A mounted tab can show the notice before it regains focus.
+    if (statusRequestRef.current === 0) void refreshProviderStatus();
+  }, [refreshProviderStatus]);
+
+  async function enableAccuracy() {
+    if (enablingRef.current) return;
+    enablingRef.current = true;
+    setEnabling(true);
+    try {
+      await Location.enableNetworkProviderAsync();
+      if (mountedRef.current) {
+        void refreshProviderStatus();
+        onRetryLocation?.();
+      }
+    } catch {
+      // The driver can dismiss the system dialog and keep using GPS.
+    } finally {
+      enablingRef.current = false;
+      if (mountedRef.current) setEnabling(false);
+    }
+  }
+
+  if (!networkUnavailable) return null;
+  return (
+    <BannerAction
+      label={t('home.location_accuracy_action')}
+      hint={t('home.location_accuracy_hint')}
+      disabled={enabling}
+      onPress={enableAccuracy}
+      palette={palette}
+    />
+  );
+}
+
+function BannerAction({ label, hint, disabled, onPress, palette }: {
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+  onPress: () => void;
+  palette: Palette;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={14}
+      accessibilityRole="button"
+      accessibilityHint={hint}
+      accessibilityState={{ disabled: !!disabled }}
+    >
+      {/* TG-110 B9: a waiting action ("Buscando tu ubicación…") is not faded (opacity 0.5 gave
+          3.3:1): it reads in the secondary ink, without the underline that marks a link. */}
+      <RNText
+        style={{
+          fontSize: 12,
+          color: disabled ? palette.ink.secondary : palette.ink.primary,
+          fontWeight: '700',
+          textDecorationLine: disabled ? 'none' : 'underline',
+          marginTop: 4,
+        }}
+      >
+        {label}
+      </RNText>
+    </Pressable>
+  );
 }
 
 function Banner({
@@ -1163,6 +1267,7 @@ function Banner({
   actionDisabled,
   onDismiss,
   dismissLabel,
+  children,
   palette,
 }: BannerProps) {
   const { t } = useTranslation('driver');
@@ -1199,28 +1304,14 @@ function Banner({
           </RNText>
         )}
         {actionLabel && onActionPress && (
-          <Pressable
+          <BannerAction
+            label={actionLabel}
             onPress={onActionPress}
             disabled={actionDisabled}
-            hitSlop={14}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !!actionDisabled }}
-          >
-            {/* TG-110 B9: a waiting action ("Buscando tu ubicación…") is not faded (opacity 0.5 gave
-                3.3:1): it reads in the secondary ink, without the underline that marks a link. */}
-            <RNText
-              style={{
-                fontSize: 12,
-                color: actionDisabled ? palette.ink.secondary : palette.ink.primary,
-                fontWeight: '700',
-                textDecorationLine: actionDisabled ? 'none' : 'underline',
-                marginTop: 4,
-              }}
-            >
-              {actionLabel}
-            </RNText>
-          </Pressable>
+            palette={palette}
+          />
         )}
+        {children}
       </View>
       {onDismiss && (
         <Pressable

@@ -5,6 +5,7 @@
     "call_requester": "Ligar para quem pediu a viagem"
   },
   "errors": {
+    "upload_file_missing": "Escolha a foto de novo.",
     "generic": "Ocorreu um erro. Tente novamente."
   },
 
@@ -58,6 +59,8 @@
     "location_unavailable_title": "Você não vai receber viagens",
     "location_unavailable_subtitle": "Ainda não temos sua localização. Verifique se o GPS está ativado e se o TriciGo tem permissão de localização.",
     "location_unavailable_action": "Tentar de novo",
+    "location_accuracy_action": "Ativar precisão",
+    "location_accuracy_hint": "Abre a caixa de diálogo para ativar a precisão da localização.",
     "location_retrying": "Buscando sua localização…",
     "ineligible_recharge": "Recarregar TriciCoin",
     "demand_heatmap": "Zonas de demanda",
@@ -1511,6 +1514,7 @@
     "submit": "Enviar para análise",
     "submitted": "Seu veículo está em análise. Avisaremos quando o aprovarmos.",
     "upload_failed": "Não foi possível enviar: {{doc}}. Tente de novo.",
+    "upload_file_missing": "Não foi possível enviar: {{doc}}. Escolha a foto de novo.",
     "unavailable": "Esta função ainda não está disponível.",
     "plate_no_plate_hint": "Se não tiver placa, marque “Meu veículo não tem placa”.",
     "change_offline_hint": "Fique offline antes de mudar o tipo ou a placa do veículo com que você trabalha.",

@@ -200,9 +200,9 @@ async function invokeStorageUpload(
       // validation) → final. A bodyless FunctionsFetchError is a network-level
       // failure (DNS/TLS/connection reset on a bad link) → retryable.
       if (!hasJsonBody && /FunctionsFetchError|fetch|network/i.test(error.name ?? '')) {
-        throw new UploadTransientError(detail);
+        throw Object.assign(new UploadTransientError(detail), { cause: error });
       }
-      throw new Error(detail);
+      throw Object.assign(new Error(detail), { cause: error });
     }
     const errBody = (data as { error?: string } | null)?.error;
     if (errBody) throw new Error(String(errBody));
