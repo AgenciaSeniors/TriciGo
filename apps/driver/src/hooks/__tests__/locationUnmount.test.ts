@@ -30,6 +30,8 @@ vi.mock('react-native', () => ({
   AppState: { currentState: 'active', addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
 }));
 
+vi.mock('@react-native-async-storage/async-storage', () => ({ default: {} }));
+
 vi.mock('expo-location', () => ({
   // Denied keeps the mount on its shortest path: the unmount cleanup does not depend on it.
   requestForegroundPermissionsAsync: vi.fn(async () => ({ status: 'denied' })),

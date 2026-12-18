@@ -23,16 +23,24 @@ AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
 # (psql on Windows ends its lines with \r\n: the \r is dropped so the suite reads the same on both)
-val(){ local r; r=$($P -c "$2" 2>&1 | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r CHECK_NAME="$1"; r=$($P -c "$2" 2>&1); check_rc "$?" "$1"; r=$(printf '%s\n' "$r" | tr -d '\r' | paste -sd';' -); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # txn SQL -> SQL inside a transaction that is always rolled back; besides the rows, only errors are printed
 txn(){ printf "BEGIN; SET LOCAL client_min_messages = error; %s ROLLBACK;" "$1"; }
 # fresh DBNAME -> a new database with the scaffold
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 BODY="SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.retry_dispatch_expired_rides()'::regprocedure"
@@ -43,7 +51,7 @@ R3=00000000-0000-4000-8000-000000000003
 NONE_PREFIX='ERROR:  retry_dispatch_expired_rides: none of the'
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND proname IN ('retry_dispatch_expired_rides', 'log_rpc_attempt', 'cron_sql_failures_now')" \
@@ -127,28 +135,28 @@ import sys
 s = open(sys.argv[1], encoding='utf-8').read().replace('\r\n', '\n')
 open(sys.argv[2], 'w', encoding='utf-8', newline='\r\n').write(s)
 PYEOF
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODY" 2>&1 | tr -d '\r')
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); check_rc "$?" "${CHECK_NAME:-query}"; b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODY" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = applied ] && [ "$b" = "$NEW" ] && ok "G0 with CRLF line endings the migration produces the same body" || ko "G0 with CRLF line endings the migration produces the same body" "$r / $b"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.retry_dispatch_expired_rides()'::regprocedure),
       'RETURN v_processed;', 'RETURN v_processed; -- drift'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "has a body this migration does not know" && ok "G1 a body that drifted from prod aborts the migration" || ko "G1 a body that drifted from prod aborts the migration" "$r"
 
   sabotage g2 "c_md5_new  CONSTANT text := '1782a21256deceb7288892daae968729';" "c_md5_new  CONSTANT text := '00000000000000000000000000000000';"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "was patched to md5 1782a21256deceb7288892daae968729, expected 00000000000000000000000000000000" && ok "G2 a patch that does not produce the expected body aborts the migration" || ko "G2 a patch that does not produce the expected body aborts the migration" "$r"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -c "UPDATE cron.job SET active = false WHERE jobname = 'retry-dispatch-expired-rides'" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "cron job retry-dispatch-expired-rides is missing or inactive" && ok "G3 an inactive job aborts the migration" || ko "G3 an inactive job aborts the migration" "$r"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -c "GRANT EXECUTE ON FUNCTION public.retry_dispatch_expired_rides() TO authenticated" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "retry_dispatch_expired_rides is executable by a client role" && ok "G4 a function a client can execute aborts the migration" || ko "G4 a function a client can execute aborts the migration" "$r"
 
   rm -rf "$T"

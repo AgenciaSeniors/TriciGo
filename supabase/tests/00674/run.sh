@@ -23,9 +23,16 @@ AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-err(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+err(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q "$3"; then ok "$1"; else ko "$1" "expected an error like [$3], got [$r]"; fi; }
 
 OPS=0b000000-0000-4000-8000-000000000001    # operator
 ADM=0b000000-0000-4000-8000-000000000002    # admin
@@ -90,15 +97,16 @@ marker(){ echo "SELECT (length(prosrc) - length(replace(prosrc, '$2', ''))) / le
 MARKERS="$(marker tg_rides_validate_promo_discount '00674: a grant-only promotion counts only') $(marker validate_promo_code '00674: a grant-only promotion is invalid') $(marker get_my_signup_promotion '00674: an apology coupon goes first')"
 
 # fresh DB: the base and the seed. On a failure it prints what psql said and returns 1.
-fresh(){ : > "$FRESHLOG"
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ : > "$FRESHLOG"
   "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>>"$FRESHLOG" \
-    || { echo "-- create database failed:"; cat "$FRESHLOG"; return 1; }
+    || { echo "-- create database failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
   (cd "$REPO/supabase/tests/00665" && "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f scaffold.sql >/dev/null 2>>"$FRESHLOG") \
-    || { echo "-- the 00665 scaffold failed:"; cat "$FRESHLOG"; return 1; }
+    || { echo "-- the 00665 scaffold failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
   "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M665" >/dev/null 2>>"$FRESHLOG" \
-    || { echo "-- migration 00665 failed:"; cat "$FRESHLOG"; return 1; }
+    || { echo "-- migration 00665 failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
   "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/extra.sql" >/dev/null 2>>"$FRESHLOG" \
-    || { echo "-- extra.sql failed:"; cat "$FRESHLOG"; return 1; }
+    || { echo "-- extra.sql failed:" >&2; cat "$FRESHLOG" >&2; return 1; }
   "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "
   INSERT INTO public.users (id, role, full_name, is_test) VALUES
     ('$OPS', 'operator', 'Oscar Operador', false), ('$ADM', 'admin', 'Adela', false), ('$MARK', 'marketing', 'Mark', false),
@@ -151,16 +159,16 @@ fresh(){ : > "$FRESHLOG"
   $(missed $DISP '2 days' '3 minutes')
   INSERT INTO public.rides (customer_id, driver_id, service_type, status, pickup_location, dropoff_location, estimated_fare_cup, created_at)
     VALUES ('$DISP', '$DP', 'auto_standard', 'disputed', $PICK, $DROP, 4000, now() - interval '1 day');" >/dev/null 2>>"$FRESHLOG" \
-    || { echo "-- the seed failed:"; cat "$FRESHLOG"; return 1; }; }
+    || { echo "-- the seed failed:" >&2; cat "$FRESHLOG" >&2; return 1; }; }
 # the coupons exist only with the migration; without it this fails and the tests below are RED.
 # grant_only is chosen at creation (the freeze trigger refuses any later change); the seed runs
 # before the column exists, so the rehearsal marks them with the triggers off.
-mark(){ "$BIN/psql" $CONN -d "$1" -qAt -c "SET session_replication_role = replica; UPDATE public.promotions SET grant_only = true, is_public = false WHERE id IN ('$PERDON', '$VIEJO');" >/dev/null 2>&1; }
-apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+mark(){ "$BIN/psql" $CONN -d "$1" -qAt -c "SET session_replication_role = replica; UPDATE public.promotions SET grant_only = true, is_public = false WHERE id IN ('$PERDON', '$VIEJO');" >/dev/null 2>&1; check_rc "$?" mark; }
+apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 echo "== reset database =="
-fresh $DB || { echo "base failed"; exit 1; }
+fresh $DB || { echo "base failed" >&2; exit 2; }
 val "S0 the base carries prod's live bodies" "$LIVE" "$LIVE_MD5"
 
 if [ "$MIG" != "none" ]; then
@@ -281,8 +289,8 @@ err "D4 the apps cannot read the grants" "$(tx "$(client $ANA "SELECT count(*) F
 err "D5 ... nor the contacts, not even an operator" "$(tx "$(client $OPS "SELECT count(*) FROM public.missed_ride_contacts;")")" "permission denied for table missed_ride_contacts"
 err "D6 anon cannot call the list" "$(tx "SET LOCAL ROLE anon; SELECT count(*) FROM public.admin_missed_riders('pending', NULL);")" "permission denied for function admin_missed_riders"
 err "D7 a grant-only promotion cannot be first-ride-only" "$(tx "UPDATE public.promotions SET first_ride_only = true WHERE id = '$PERDON';")" "promotions_grant_only_any_ride"
-d8_off=$(run $DB "$(tx "UPDATE public.promotions SET grant_only = false WHERE id = '$PERDON';")")
-d8_on=$(run $DB "$(tx "UPDATE public.promotions SET grant_only = true, is_public = false WHERE id = '$BIENV';")")
+d8_off=$(run $DB "$(tx "UPDATE public.promotions SET grant_only = false WHERE id = '$PERDON';")"); check_rc "$?" "${CHECK_NAME:-query}"
+d8_on=$(run $DB "$(tx "UPDATE public.promotions SET grant_only = true, is_public = false WHERE id = '$BIENV';")"); check_rc "$?" "${CHECK_NAME:-query}"
 if echo "$d8_off" | grep -q "DETAIL:  grant_only_frozen" && echo "$d8_on" | grep -q "DETAIL:  grant_only_frozen"; then
   ok "D8 grant_only cannot be switched off on a coupon, nor on for a public promotion"
 else ko "D8 grant_only cannot be switched off on a coupon, nor on for a public promotion" "off [$d8_off], on [$d8_on]"; fi
@@ -311,12 +319,12 @@ if [ "$MIG" != "none" ]; then
   # neg_mutant ID LABEL SED-SCRIPT WANT: a fresh database, the migration with one edit; it has to abort with WANT
   neg_mutant(){ local id="$1" label="$2" script="$3" want="$4" f r; f="$(mktemp)"
     if ! mutant "$f" "$script"; then ko "$id $label" "setup did not change the migration copy"; rm -f "$f"; return; fi
-    fresh_neg; r=$(apply_err $NEG "$f"); rm -f "$f"
+    fresh_neg; r=$(apply_err $NEG "$f"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$f"
     echo "$r" | grep -q "$want" && ok "$id $label" || ko "$id $label" "got [$r]"; }
   # drift ID LABEL FUNCTION OLD NEW WANT: one live body differs from prod; the migration has to abort with WANT
   drift(){ local r; fresh_neg
     run $NEG "DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('$3'::regprocedure), '$4', '$5'); END \$d\$;" >/dev/null
-    r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "$6" && ok "$1 $2" || ko "$1 $2" "got [$r]"; }
+    r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "$6" && ok "$1 $2" || ko "$1 $2" "got [$r]"; }
   drift N1 "a validator it does not know aborts it" 'public.tg_rides_validate_promo_discount()' \
     'v_cap INTEGER;' 'v_cap INTEGER; -- drift' "tg_rides_validate_promo_discount() is not the body read from prod"
   drift N2 "a validate_promo_code it does not know aborts it" 'public.validate_promo_code(text,uuid,integer)' \
@@ -325,19 +333,22 @@ if [ "$MIG" != "none" ]; then
     'v_uid uuid := auth.uid();' 'v_uid uuid := auth.uid(); -- drift' "get_my_signup_promotion() is not the body read from prod"
   fresh_neg
   run $NEG "ALTER TRIGGER rides_validate_promo_discount ON public.rides RENAME TO rides_a_validate_promo_discount;" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "rides_promo_grant has to fire before" \
+  r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "rides_promo_grant has to fire before" \
     && ok "N4 a validator that would fire first aborts it" || ko "N4 a validator that would fire first aborts it" "got [$r]"
   fresh_neg
   run $NEG "CREATE FUNCTION public.zz_rogue() RETURNS boolean LANGUAGE sql AS 'SELECT public.is_ops_staff()';" >/dev/null
-  r=$(apply_err $NEG "$MIG"); echo "$r" | grep -q "other functions call the ops checks" \
+  r=$(apply_err $NEG "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"; echo "$r" | grep -q "other functions call the ops checks" \
     && ok "N5 another function calling the ops checks aborts it" || ko "N5 another function calling the ops checks aborts it" "got [$r]"
   fresh_neg
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  r=$(apply_err $NEG "$CRLF"); rm -f "$CRLF"
-  if [ "$r" = applied ] && [ "$(run $NEG "$NEWFNS")" = "$(run $DB "$NEWFNS")" ] \
-     && [ "$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0")" = "0" ]; then
+  r=$(apply_err $NEG "$CRLF"); check_rc "$?" "${CHECK_NAME:-query}"; rm -f "$CRLF"
+CHECK_RESULT_10=$(run $NEG "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"
+  CHECK_RESULT_11=$(run $DB "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"
+  CHECK_RESULT_12=$(run $NEG "SELECT count(*) FROM pg_proc WHERE position(chr(13) IN prosrc) > 0"); check_rc "$?" "${CHECK_NAME:-query}"
+    if [ "$r" = applied ] && [ "${CHECK_RESULT_10}" = "${CHECK_RESULT_11}" ] \
+     && [ "${CHECK_RESULT_12}" = "0" ]; then
     ok "N6 pasted with CRLF line ends, the bodies match the LF ones"
-  else ko "N6 pasted with CRLF line ends, the bodies match the LF ones" "apply [$r], bodies [$(run $NEG "$NEWFNS")]"; fi
+  else CHECK_RESULT_13=$(run $NEG "$NEWFNS"); check_rc "$?" "${CHECK_NAME:-query}"; ko "N6 pasted with CRLF line ends, the bodies match the LF ones" "apply [$r], bodies [${CHECK_RESULT_13}]"; fi
   neg_mutant N7 "a SECURITY DEFINER trigger function aborts it" \
     '/^CREATE OR REPLACE FUNCTION public.tg_rides_promo_grant()$/,/^AS \$function\$$/s/^ LANGUAGE plpgsql$/ LANGUAGE plpgsql SECURITY DEFINER/' \
     "must be SECURITY INVOKER"

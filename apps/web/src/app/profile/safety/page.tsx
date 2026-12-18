@@ -1,5 +1,6 @@
 'use client';
 
+import { formatPhoneForDisplay } from '@tricigo/utils';
 import { useCallback, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -8,9 +9,12 @@ import type { IncidentReport, Ride, TrustedContact } from '@tricigo/types';
 import { useTranslation } from '@tricigo/i18n/web';
 import { formatProfileDate } from '@/lib/profileDate';
 import { rememberRideShared } from '@/lib/rideShare';
+import { useShownAddress } from '@/lib/useShownAddress';
+import { supportReportHref } from '@/lib/supportReport';
 
 export default function SafetyPage() {
   const { t, i18n } = useTranslation();
+  const { shownAddress } = useShownAddress();
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
@@ -18,7 +22,10 @@ export default function SafetyPage() {
   // null = not loaded: the page does not claim there are none.
   const [contacts, setContacts] = useState<TrustedContact[] | null>(null);
   const [contactsFailed, setContactsFailed] = useState(false);
-  const [activeRide, setActiveRide] = useState<Ride | null>(null);
+  const [activeRides, setActiveRides] = useState<Ride[]>([]);
+  const [selectedRideId, setSelectedRideId] = useState('');
+  const activeRide = activeRides.find((ride) => ride.id === selectedRideId && ride.customer_id === userId)
+    ?? activeRides.find((ride) => ride.customer_id === userId) ?? null;
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
   const [sharing, setSharing] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
@@ -46,9 +53,15 @@ export default function SafetyPage() {
     if (!userId) return;
     loadContacts();
     // Active ride (drives the "share my trip" card) + my incident history.
-    rideService.getActiveRide(userId).then(setActiveRide).catch(() => setActiveRide(null));
-    incidentService.getMyIncidents(userId).then(setIncidents).catch(() => setIncidents([]));
+    let current = true;
+    const active = rideService.getActiveRides(userId);
+    void active.then((rides) => { if (current) setActiveRides(rides); }).catch(() => {});
+    return () => { current = false; };
   }, [userId, loadContacts]);
+
+  useEffect(() => {
+    if (userId) incidentService.getMyIncidents(userId).then(setIncidents).catch(() => setIncidents([]));
+  }, [userId]);
 
   const handleShareTrip = async () => {
     if (!activeRide) return;
@@ -87,7 +100,7 @@ export default function SafetyPage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: '1rem' }}>
         <p style={{ color: 'var(--text-secondary)' }}>{t('web.login_required_safety', { defaultValue: 'Inicia sesión para ver la configuración de seguridad' })}</p>
-        <Link href="/login" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+        <Link href="/login" style={{ color: 'var(--primary-text)', fontWeight: 600, textDecoration: 'none' }}>
           {t('web.login', { defaultValue: 'Iniciar sesión' })}
         </Link>
       </div>
@@ -103,7 +116,7 @@ export default function SafetyPage() {
             <polyline points="15 18 9 12 15 6" />
           </svg>
         </Link>
-        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('web.safety', { defaultValue: 'Seguridad' })}</h1>
+        <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{t('web.safety', { defaultValue: 'Centro de seguridad' })}</h1>
       </div>
 
       {/* SOS Info Section */}
@@ -136,13 +149,17 @@ export default function SafetyPage() {
         <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: '0 0 1rem', lineHeight: 1.5 }}>
           {t('web.sos_description', { defaultValue: 'Durante un viaje, puedes presionar el botón SOS para alertar a tus contactos de confianza y compartir tu ubicación en tiempo real. Tu seguridad es nuestra prioridad.' })}
         </p>
-        {/* Llamada directa a emergencias (parity con el botón tel:106 del safety móvil). */}
-        <a
-          href="tel:106"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0.6rem 1.2rem', borderRadius: '0.6rem', background: '#e53e3e', color: '#fff', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}
-        >
-          📞 {t('web.call_emergency', { defaultValue: 'Llamar a emergencias (106)' })}
-        </a>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {[
+            { labelKey: 'safety.police_number', href: 'tel:106' },
+            { labelKey: 'safety.ambulance_number', href: 'tel:104' },
+            { labelKey: 'safety.fire_number', href: 'tel:105' },
+          ].map(({ labelKey, href }) => (
+            <a key={href} href={href} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0.6rem 1.2rem', borderRadius: '0.6rem', background: 'var(--error-button-bg)', color: '#fff', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}>
+              {t(labelKey)}
+            </a>
+          ))}
+        </div>
       </div>
 
       {/* Trusted contacts, emergency ones marked. They are one list in the database
@@ -159,7 +176,7 @@ export default function SafetyPage() {
                 <li key={contact.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.5rem 0' }}>
                   <div style={{ minWidth: 0 }}>
                     <p style={{ margin: 0, fontSize: '0.95rem', fontWeight: 500, color: 'var(--text-primary)' }}>{contact.name}</p>
-                    <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{contact.phone}</p>
+                    <p style={{ margin: '0.2rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{formatPhoneForDisplay(contact.phone)}</p>
                   </div>
                   {contact.is_emergency && (
                     <span style={{ background: '#c53030', color: '#fff', fontSize: '0.7rem', fontWeight: 600, padding: '0.15rem 0.5rem', borderRadius: '999px', flexShrink: 0 }}>
@@ -198,7 +215,7 @@ export default function SafetyPage() {
               marginTop: '1rem',
               padding: '0.6rem 1.5rem',
               background: 'transparent',
-              color: 'var(--primary)',
+              color: 'var(--primary-text)',
               border: '1px solid var(--primary)',
               borderRadius: '0.5rem',
               fontSize: '0.85rem',
@@ -227,11 +244,20 @@ export default function SafetyPage() {
               {t('web.share_trip_desc', { defaultValue: 'Comparte un enlace de seguimiento en vivo con quien quieras durante tu viaje.' })}
             </p>
           </div>
+          {activeRide && activeRides.length > 1 && (
+            <select className="input-base" aria-label={t('web.share_trip')} value={activeRide.id} disabled={sharing}
+              onChange={(event) => { setSelectedRideId(event.target.value); setShareFeedback(null); }}>
+              {activeRides.filter((ride) => ride.customer_id === userId).map((ride) => <option key={ride.id} value={ride.id}>
+                {t(ride.requester_rides_along === false ? 'web:guest_ride.guest_ride' : 'web:guest_ride.own_ride')}
+                {' '}{shownAddress(ride.dropoff_address)}
+              </option>)}
+            </select>
+          )}
           {activeRide ? (
             <button
               onClick={handleShareTrip}
               disabled={sharing}
-              style={{ width: '100%', padding: '0.7rem', background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: sharing ? 'not-allowed' : 'pointer', opacity: sharing ? 0.7 : 1 }}
+              style={{ width: '100%', padding: '0.7rem', background: 'var(--primary)', color: 'var(--on-primary)', border: 'none', borderRadius: '0.5rem', fontSize: '0.9rem', fontWeight: 600, cursor: sharing ? 'not-allowed' : 'pointer', opacity: sharing ? 0.7 : 1 }}
             >
               {sharing ? t('web.share_trip_sharing', { defaultValue: 'Compartiendo...' }) : t('web.share_now', { defaultValue: 'Compartir ahora' })}
             </button>
@@ -274,6 +300,23 @@ export default function SafetyPage() {
             ))
           )}
         </div>
+      </div>
+
+      {/* Report a problem: the ticket form of /support, opened with the category
+          and, during a ride, that ride (TG-18, point 8). /support checks again
+          that the ride is the rider's before attaching it. */}
+      <div style={{ marginBottom: '2rem' }}>
+        <Link
+          href={supportReportHref(activeRide?.id)}
+          style={{ display: 'block', background: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border-light)', padding: '1rem 1.25rem', textDecoration: 'none', color: 'var(--text-primary)' }}
+        >
+          <span style={{ display: 'block', fontSize: '0.95rem', fontWeight: 600 }}>
+            {t('web.report_problem')}
+          </span>
+          <span style={{ display: 'block', marginTop: '0.2rem', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+            {activeRide ? t('web.report_problem_desc_ride') : t('web.report_problem_desc')}
+          </span>
+        </Link>
       </div>
 
       {/* Safety Tips */}

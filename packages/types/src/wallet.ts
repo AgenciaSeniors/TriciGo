@@ -8,6 +8,7 @@
 // USD conversion via eltoque exchange rate.
 // ============================================================
 
+import type { PanelPerson } from './user';
 import type {
   LedgerEntryType,
   LedgerTransactionStatus,
@@ -52,6 +53,8 @@ export interface LedgerTransaction {
    * ledger view/CSV so the "Monto" is visible (PASS #3 ADMIN-LEDGER-AMOUNT).
    */
   amount?: number;
+  /** Distinct wallet owners involved in the transaction shown in the panel. */
+  participants?: { user_id: string; owner?: PanelPerson | null }[];
 }
 
 export interface LedgerEntry {
@@ -110,6 +113,7 @@ export type FraudSeverity = 'low' | 'medium' | 'high' | 'critical';
 export interface FraudAlert {
   id: string;
   user_id: string;
+  user?: PanelPerson | null;
   alert_type: FraudAlertType;
   severity: FraudSeverity;
   details: Record<string, unknown> | null;
@@ -145,6 +149,79 @@ export interface WalletSummary {
  * pre-#146 (no se usa para flows nuevos).
  */
 export type WalletAccountKind = 'customer_cash' | 'driver_cash' | 'tricicoin';
+
+/**
+ * TG-122: the personal wallets a history can be read from (00778). driver_cash and driver_quota
+ * are historical (single-wallet driver model, 00300): read only, never paid into.
+ */
+export type WalletHistoryAccountKind = 'customer_cash' | 'tricicoin' | 'driver_cash' | 'driver_quota';
+
+/** TG-122: kind of one wallet movement, as 00778 classifies it (mirrored in @tricigo/utils). */
+export type WalletMovementKind =
+  | 'recharge' | 'ride' | 'commission' | 'gift' | 'gift_reversal' | 'tip' | 'penalty'
+  | 'bonus' | 'refund' | 'adjustment' | 'fx' | 'transfer' | 'insurance' | 'other';
+
+/** TG-122: the history filters. "all" shows every nonzero movement. */
+export type WalletMovementFilter = 'all' | 'rides' | 'recharges' | 'gifts' | 'bonuses' | 'adjustments';
+
+/**
+ * TG-122: one movement of ONE of the caller's wallets: the signed net of one ledger transaction
+ * on that wallet (never zero). No peer, staff or platform identifiers, names or balances.
+ */
+export interface WalletMovement {
+  /** The caller's wallet the movement belongs to. */
+  account_id: string;
+  /** Null only in the degraded read (00729), which does not say. */
+  account_type: WalletHistoryAccountKind | null;
+  transaction_id: string;
+  created_at: string;
+  txn_type: string;
+  txn_status: string;
+  /** reference_type when it is one of the known categories, 'other' otherwise, null when none. */
+  reference_category: string | null;
+  kind: WalletMovementKind;
+  /** Signed net in whole CUP (= TriciCoin) on this wallet. */
+  net_amount: number;
+  /** This wallet's own legs of the transaction (a mixed ride: +400 and -150). */
+  leg_amounts: number[];
+  /** Only when the caller created a ride transaction. */
+  ride_id: string | null;
+  /** Only when the caller created a recharge. */
+  payment_intent_id: string | null;
+  /** Only for a participant of a peer gift. */
+  gift_note: string | null;
+  /** The original peer gift was later reversed. */
+  gift_reversed: boolean | null;
+}
+
+/** Where the next page starts: a (created_at, id) tuple, or a raw offset in the degraded read. */
+export type WalletMovementCursor = { at: string; id: string } | { offset: number };
+
+export interface WalletMovementPage {
+  items: WalletMovement[];
+  next: WalletMovementCursor | null;
+  /** Read through 00729 because 00778 is not applied: no filters, no gift focus. */
+  degraded: boolean;
+}
+
+export interface WalletHistoryAccount {
+  account_id: string;
+  account_type: WalletHistoryAccountKind;
+  is_active: boolean;
+  is_historical: boolean;
+  has_history: boolean;
+}
+
+/**
+ * TG-122 (D43): the caller's completed rides as rider in the current America/Havana calendar
+ * month. `total_fare_cup` is the value of those rides (shared and company-paid rides count whole;
+ * it is not personal spend), null when a ride has no stored fare.
+ */
+export interface MonthRideValue {
+  month_start: string;
+  ride_count: number;
+  total_fare_cup: number | null;
+}
 
 /** One row of driver earnings grouped by zone (top 5 from RPC). */
 export interface DriverEarningsByZone {

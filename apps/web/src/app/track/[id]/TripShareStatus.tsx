@@ -9,12 +9,13 @@ import { useTranslation } from '@tricigo/i18n/web';
 
 interface Props {
   shared: boolean;
+  guestRide?: boolean;
   revoking: boolean;
   /** Resolves true when the link was cleared. */
   onRevoke: () => Promise<boolean>;
 }
 
-export function TripShareStatus({ shared, revoking, onRevoke }: Props) {
+export function TripShareStatus({ shared, guestRide = false, revoking, onRevoke }: Props) {
   const { t } = useTranslation('web');
   const [notice, setNotice] = useState<'revoked' | 'failed' | null>(null);
 
@@ -36,9 +37,9 @@ export function TripShareStatus({ shared, revoking, onRevoke }: Props) {
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, margin: 'var(--space-sm) 0 0' }}>
       {shared ? (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+          {!guestRide && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
             🔗 {t('track.trip_shared')}
-          </span>
+          </span>}
           <button
             type="button"
             onClick={handleRevoke}

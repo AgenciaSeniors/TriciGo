@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { fetchMultiStopRoute, fetchRoute, haversineDistance, rideEtaPhase, tripLeftGuessM } from '@tricigo/utils';
+import { fetchMultiStopRoute, fetchRoute, haversineDistance, rideEtaPhase, tripLeftGuessM, vehicleTripMinutes } from '@tricigo/utils';
+import type { ServiceTypeSlug } from '@tricigo/types';
 import type { GeoPoint, RideEtaPhase } from '@tricigo/utils';
 import { etaNeedsRecalc } from './etaRecalc';
 
@@ -54,6 +55,11 @@ interface UseETAParams {
   estimatedDurationS?: number | null;
   /** The stops the driver has not marked yet, in visit order */
   pendingStops?: GeoPoint[];
+  /**
+   * The ride's vehicle. With it, the minutes are the vehicle's over the distance left, the
+   * booking card's model (TG-107); without it, the router's driving time (a car's).
+   */
+  serviceType?: ServiceTypeSlug | null;
 }
 
 /**
@@ -68,6 +74,7 @@ export function useETA({
   rideStatus,
   estimatedDurationS,
   pendingStops = NO_STOPS,
+  serviceType = null,
 }: UseETAParams): ETAResult {
   const [etaMinutes, setEtaMinutes] = useState<number | null>(null);
   const [etaPhase, setEtaPhase] = useState<RideEtaPhase | null>(null);
@@ -133,7 +140,8 @@ export function useETA({
     // Throttle and skip-if-not-moved, unless the destination changed (R6-04) or
     // the stops on the way did (TG-71).
     const now = Date.now();
-    const targetKey = [...stops, destination].map((p) => `${p.latitude},${p.longitude}`).join(';');
+    // The vehicle is part of the target: its minutes change with it (TG-107).
+    const targetKey = `${serviceType ?? ''}|${[...stops, destination].map((p) => `${p.latitude},${p.longitude}`).join(';')}`;
     if (!etaNeedsRecalc({
       now,
       lastCalcAt: lastCalcRef.current,
@@ -152,7 +160,8 @@ export function useETA({
 
     // Fallback: the same guess as the distance left, at an average speed
     const guess = () => {
-      setEtaMinutes(toMinutes(tripLeftGuessM(driverLocation, stops, destination) / FALLBACK_SPEED_MS));
+      const guessM = tripLeftGuessM(driverLocation, stops, destination);
+      setEtaMinutes(serviceType ? vehicleTripMinutes(guessM, serviceType) : toMinutes(guessM / FALLBACK_SPEED_MS));
       setEtaPhase(phase);
       setEtaStops(stops);
     };
@@ -166,7 +175,7 @@ export function useETA({
       if (!mountedRef.current || seq !== requestSeqRef.current) return;
 
       if (route) {
-        setEtaMinutes(toMinutes(route.duration_s));
+        setEtaMinutes(serviceType ? vehicleTripMinutes(route.distance_m, serviceType) : toMinutes(route.duration_s));
         setEtaPhase(phase);
         setEtaStops(stops);
         setDistanceRemainingM(route.distance_m);
@@ -179,7 +188,7 @@ export function useETA({
     } finally {
       if (mountedRef.current && seq === requestSeqRef.current) setIsCalculating(false);
     }
-  }, [driverLocation, pickupLocation, dropoffLocation, rideStatus, pendingStops]);
+  }, [driverLocation, pickupLocation, dropoffLocation, rideStatus, pendingStops, serviceType]);
 
   // Calculate on mount and when dependencies change
   useEffect(() => {
@@ -190,8 +199,9 @@ export function useETA({
   // pickup to dropoff, so it only stands in for the dropoff leg: before the pickup
   // it showed the trip as the driver's wait ("Llega en ~12 min" from a driver 2
   // minutes away, TG-71). The server counts the ride's stops in it.
+  // Rounded up like the booking card, so the first figure of the trip is the one booked (TG-107).
   const estimatedMinutes = etaMinutes === null && estimatedDurationS && rideStatus === 'in_progress'
-    ? toMinutes(estimatedDurationS)
+    ? (estimatedDurationS < 60 ? 0 : Math.ceil(estimatedDurationS / 60))
     : null;
 
   return useMemo(

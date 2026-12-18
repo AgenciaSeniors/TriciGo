@@ -36,12 +36,19 @@ export interface ActiveRideLike {
  * Is `ride` happening now, rather than booked for later?
  *
  * A scheduled ride is created with status 'searching' (tg_rides_normalize_scheduling)
- * long before its time. Until the server opens its search (scheduled_search_lead_min,
- * 00739), its time comes, or a driver takes it, it is not a ride in
- * progress. getActiveRide already leaves it out; this holds for any other source.
+ * long before its time. Until the server opens its search (scheduled_notified,
+ * scheduled_search_lead_min, 00739) or a driver takes it, it is not a ride in
+ * progress; a ride read without scheduled_notified falls back to its time.
+ * getActiveRide already leaves it out; this holds for any other source.
  */
 export function isLiveActiveRide(ride: ActiveRideLike, now: number): boolean {
-  if (!ride.is_scheduled || !ride.scheduled_at || ride.status !== 'searching' || ride.scheduled_notified) return true;
+  // Only a scheduled ride still searching can be "for later". Once a driver has it (accepted,
+  // in progress...) it is live, whatever scheduled_notified says: support can assign an overdue
+  // scheduled ride (admin_assign_ride_to_driver, 00628) without setting the flag, and the cron
+  // only activates rides that are still searching.
+  if (!ride.is_scheduled || ride.status !== 'searching') return true;
+  if (typeof ride.scheduled_notified === 'boolean') return ride.scheduled_notified;
+  if (!ride.scheduled_at) return true;
   const at = Date.parse(ride.scheduled_at);
   return Number.isNaN(at) || at <= now;
 }
@@ -64,6 +71,22 @@ export interface ActiveRidePollerOptions<T extends ActiveRideLike> {
 /** Start watching. Returns the function that stops it. */
 export function startActiveRidePoller<T extends ActiveRideLike>(options: ActiveRidePollerOptions<T>): () => void {
   const { fetchActiveRide, onChange, signals } = options;
+  return startActiveRidesPoller({
+    fetchActiveRides: async () => {
+      const ride = await fetchActiveRide();
+      return ride ? [ride] : [];
+    },
+    onChange: (rides) => onChange(rides[0] ?? null),
+    signals,
+  });
+}
+
+/** Watch both slots with the same wake, visibility and retry behavior. */
+export function startActiveRidesPoller<T extends ActiveRideLike>({ fetchActiveRides, onChange, signals }: {
+  fetchActiveRides: () => Promise<T[]>;
+  onChange: (rides: T[]) => void;
+  signals: PollerWakeSignals;
+}): () => void {
   let stopped = false;
   let inFlight = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -83,9 +106,9 @@ export function startActiveRidePoller<T extends ActiveRideLike>(options: ActiveR
     inFlight = true;
     let failed = false;
     try {
-      const ride = await fetchActiveRide();
+      const rides = await fetchActiveRides();
       if (stopped) return;
-      onChange(ride && isLiveActiveRide(ride, Date.now()) ? ride : null);
+      onChange(rides.filter((ride) => isLiveActiveRide(ride, Date.now())));
     } catch {
       // Keep whatever is on screen: one failed request is not "no ride".
       failed = true;

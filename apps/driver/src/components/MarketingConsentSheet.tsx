@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { View, Modal, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
@@ -9,19 +8,20 @@ import { Button } from '@tricigo/ui/Button';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { authService } from '@tricigo/api';
+import { isPushSheetDue } from '@tricigo/utils';
 import { useAuthStore } from '@/stores/auth.store';
 import { useDriverStore } from '@/stores/driver.store';
 import { useDriverRideStore } from '@/stores/ride.store';
+import { readPushPermission } from '@/lib/pushPermission';
 
 // Let the home screen settle first, and stay clear of the push soft-ask
 // (1500ms) and the update sheet (2500ms) that share this layout.
 const SHOW_DELAY_MS = 4000;
 
-// MIRRORS NotificationPermissionSheet.tsx (PROMPT_LAST_SHOWN_KEY and
-// RESHOW_INTERVAL_MS) — keep in sync. That sheet stamps the key when the
-// driver ANSWERS it, not when it appears.
+// MIRRORS NotificationPermissionSheet.tsx (PROMPT_LAST_SHOWN_KEY) — keep in
+// sync. That sheet stamps the key when the driver ANSWERS it, not when it
+// appears.
 const PUSH_PROMPT_LAST_SHOWN_KEY = '@tricigo/notification_prompt_last_shown';
-const PUSH_PROMPT_RESHOW_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 // Answered the push question this recently → don't ask a second question now.
 const PUSH_PROMPT_QUIET_MS = 10 * 60 * 1000; // 10 minutes
 
@@ -53,12 +53,12 @@ function isDriverAtRest(): boolean {
  */
 async function pushPromptOwnsSession(): Promise<boolean> {
   try {
-    const { status } = await Notifications.getPermissionsAsync();
+    const state = await readPushPermission();
     const lastRaw = await AsyncStorage.getItem(PUSH_PROMPT_LAST_SHOWN_KEY);
     const last = lastRaw ? parseInt(lastRaw, 10) : 0;
     const age = last && Number.isFinite(last) ? Date.now() - last : Infinity;
     if (age < PUSH_PROMPT_QUIET_MS) return true;
-    return status !== 'granted' && age >= PUSH_PROMPT_RESHOW_INTERVAL_MS;
+    return isPushSheetDue(state, lastRaw);
   } catch {
     // The push sheet stays silent on the same failure, so nothing competes.
     return false;
@@ -67,8 +67,7 @@ async function pushPromptOwnsSession(): Promise<boolean> {
 
 /**
  * One-time question for drivers who registered before the marketing-consent
- * checkbox existed: may we send news and promotions by WhatsApp, SMS and
- * email? Shown only while `users.marketing_opt_in` is exactly `null` (never
+ * checkbox existed: may we send news and promotions by email? Shown only while `users.marketing_opt_in` is exactly `null` (never
  * asked). `undefined` means a cached user or a database without the column
  * yet — never ask then. Opens 4s after those conditions hold while the
  * driver is at rest (see isDriverAtRest), at most once per app session, and
@@ -185,7 +184,7 @@ export function MarketingConsentSheet() {
         <Text variant="body" color="secondary" className="text-center mb-6 leading-6">
           {t('profile.marketing_prompt_body', {
             defaultValue:
-              'Promociones, descuentos y novedades de TriciGo por WhatsApp, SMS y correo. Puedes cambiarlo cuando quieras en Ajustes.',
+              'Promociones, descuentos y novedades de TriciGo por correo. Puedes cambiarlo cuando quieras en Ajustes.',
           })}
         </Text>
 

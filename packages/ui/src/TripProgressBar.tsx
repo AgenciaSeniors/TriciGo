@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, Easing, StyleSheet } from 'react-native';
 import { useColorScheme } from 'nativewind';
+import { colors } from '@tricigo/theme';
 import { Text } from './Text';
 
 export interface TripProgressBarProps {
@@ -24,8 +25,9 @@ export interface TripProgressBarProps {
   stopsLabel?: string;
 }
 
-const FILL_COLOR = '#0EA5E9';
-const TRACK_COLOR = '#E5E7EB';
+// The neutral tracks keep the Go Orange fill at 3:1 or more in both themes.
+const FILL_COLOR = colors.brand.orange;
+const TRACK_COLOR = colors.neutral[50];
 const TEXT_PRIMARY = '#1F2937';
 const TEXT_SECONDARY = '#6B7280';
 
@@ -46,7 +48,7 @@ export function TripProgressBar({
 }: TripProgressBarProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
-  const trackColor = isDark ? '#374151' : TRACK_COLOR;
+  const trackColor = isDark ? colors.neutral[700] : TRACK_COLOR;
   const textPrimary = isDark ? '#F9FAFB' : TEXT_PRIMARY;
   const textSecondary = isDark ? '#9CA3AF' : TEXT_SECONDARY;
 

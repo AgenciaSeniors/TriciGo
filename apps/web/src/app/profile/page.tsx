@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { authService, getSupabaseClient, useFeatureFlag } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n/web';
 import type { EmailConfirmationStatus } from '@tricigo/types';
-import { realEmail } from '@tricigo/utils';
+import { realEmail, formatPhoneForDisplay } from '@tricigo/utils';
 import { EmailConfirmNotice } from '@/components/EmailConfirmNotice';
 import { accountPhone } from '@/lib/accountPhone';
 
@@ -198,7 +198,7 @@ export default function ProfilePage() {
               width: '100%', height: '100%', borderRadius: '50%',
               background: 'var(--bg-light)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--primary)',
+              fontSize: 'var(--text-2xl)', fontWeight: 700, color: 'var(--primary-text)',
             }}>
               {initial}
             </div>
@@ -206,7 +206,7 @@ export default function ProfilePage() {
         </div>
         <h1 className="profile-name">{fullName}</h1>
         {/* The app shows the phone; an account without an email showed nothing here. */}
-        {phone && <p className="profile-email">{phone}</p>}
+        {phone && <p className="profile-email">{formatPhoneForDisplay(phone)}</p>}
         {email && <p className="profile-email">{email}</p>}
         {unconfirmedEmail && (
           <EmailConfirmNotice

@@ -32,7 +32,7 @@ describe('/cookies', () => {
     expect(page).toContain('Esenciales, siempre activas.');
     expect(page).toContain('Analítica, solo si la aceptas.');
     expect(page).toContain('Si no aceptas, PostHog no se carga.');
-    expect(page).toMatch(/empiezan con (&quot;|")ph_/);
+    expect(page).toMatch(/empiezan con (&quot;|"|«)ph_/);
     expect(page).toContain('Mapbox');
     expect(page).toContain('Sentry no guarda cookies en tu navegador.');
     // The suggestions cache, lib/rideShare.ts (TG-18) and lib/useSupportPhone.ts.

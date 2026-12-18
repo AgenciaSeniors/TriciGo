@@ -40,6 +40,7 @@ fresh() {
     db -f "$B739/scaffold-extra.sql" &&
     db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$B739/live-bodies.sql" &&
     db -f "$B739/triggers.sql" &&
+    db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$B739/after-00753.sql" &&
     db -f "$DIR/scaffold-extra.sql" &&
     db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$DIR/live-bodies.sql"; } >/dev/null 2>"$TMP/err" \
     || { grep -v NOTICE "$TMP/err" | head -5; echo "scaffold failed"; exit 2; }

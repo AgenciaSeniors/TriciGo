@@ -1,4 +1,5 @@
 import { describe, it, expect, expectTypeOf, vi, beforeEach, assert } from 'vitest';
+import { createClient, FunctionsFetchError } from '@supabase/supabase-js';
 
 // uploadFileFromUri routes the upload through the `storage-upload` Edge Function
 // (service-role) via `functions.invoke`, NOT a direct `supabase.storage.upload()`
@@ -62,6 +63,40 @@ describe('uploadFileFromUri', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFunctionsInvoke.mockResolvedValue({ data: { path: 'ok' }, error: null });
+  });
+
+  it('preserves the last real FunctionsFetchError and its ENOENT context after both attempts', async () => {
+    vi.useFakeTimers();
+    try {
+      const failures = [new Error('ENOENT: first attempt'), new Error('ENOENT: last attempt')];
+      let attempt = 0;
+      const transport = vi.fn(async () => { throw failures[attempt++]; });
+      const client = createClient('https://upload.test', 'test-key', {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: { fetch: transport },
+      });
+      mockFunctionsInvoke.mockImplementation((name, options) => client.functions.invoke(name, options));
+      const result = uploadFileFromUri('driver-documents', 'p', 'file:///missing.jpg', {
+        fileName: 'photo.jpg', upsert: true,
+      }).catch((err: unknown) => err);
+      await vi.advanceTimersByTimeAsync(3_000);
+      const error = await result as Error;
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(error.cause).toBeInstanceOf(FunctionsFetchError);
+      expect((error.cause as FunctionsFetchError).context).toBe(failures[1]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('preserves the original error in the final, non-retryable gateway branch', async () => {
+    const original = { name: 'GatewayError', message: 'gateway failed', context: new Error('ENOENT') };
+    mockFunctionsInvoke.mockResolvedValue({ data: null, error: original });
+    const result = await uploadFileFromUri('driver-documents', 'p', 'file:///missing.jpg', {
+      fileName: 'photo.jpg', upsert: true,
+    }).catch((err: unknown) => err);
+    expect((result as Error).cause).toBe(original);
+    expect(mockFunctionsInvoke).toHaveBeenCalledTimes(1);
   });
 
   it('posts FormData (bucket/path/upsert/contentType) to the storage-upload EF', async () => {

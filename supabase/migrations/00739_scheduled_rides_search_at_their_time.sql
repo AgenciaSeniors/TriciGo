@@ -35,7 +35,7 @@
 --
 -- A later migration that redefines one of the patched functions must start
 -- from the body this one leaves and keep its "-- 00739" lines.
--- Needs 00714, 00716 and 00738 (it patches the bodies they leave) and send-push
+-- Needs 00714, 00716, 00738 and 00753 (it patches the bodies they leave) and send-push
 -- with push_only: an older one writes the notice in the inbox a second time.
 -- Plan: docs/superpowers/plans/2026-12-10-scheduled-rides.md
 -- Rehearsal: supabase/tests/00739/run.sh
@@ -117,12 +117,18 @@ END
 $function$;
 
 -- 3a. The dispatch.
+-- On the body 00753 leaves: its ten-minute window gives way to the opened search, so a ride whose
+-- search opens scheduled_search_lead_min minutes early (00740: 20) is offered from that moment.
 SELECT pg_temp.m00739_patch('public.dispatch_ride(uuid,integer)',
-  '36b69c9e4c3cb6235d780e41099ea150', '34599a36eb4f2ae9874dfef031f6d959', ARRAY[1, 1],
-  ARRAY[E'    RETURN jsonb_build_object(''error'',''ride_not_searching'',''status'',v_ride.status);\n  END IF;\n',
+  '6ac19b4d0e78d2d52ea6dce74d4665f9', 'e8e31b6d01bb285d9409b87ab7605f03', ARRAY[1, 1],
+  ARRAY[E'  -- 00753: all entry points share activate_scheduled_rides'' ten-minute window.\n'
+        || E'  IF COALESCE(v_ride.is_scheduled,false) AND (v_ride.scheduled_at IS NULL OR v_ride.scheduled_at > now() + interval ''10 minutes'') THEN\n'
+        || E'    RETURN jsonb_build_object(''success'',true,''offers_created'',0,''deferred'',''scheduled'',\n'
+        || E'                              ''dispatch_round'',v_ride.dispatch_round);\n'
+        || E'  END IF;\n',
         'v_ride.created_at > now() - make_interval('],
-  ARRAY[E'    RETURN jsonb_build_object(''error'',''ride_not_searching'',''status'',v_ride.status);\n  END IF;\n'
-        || E'  -- 00739: a scheduled ride is offered only once activate_scheduled_rides opened its search.\n'
+  ARRAY[E'  -- 00739: a scheduled ride is offered only once activate_scheduled_rides opened its search\n'
+        || E'  -- (it replaces the ten-minute window of 00753).\n'
         || E'  IF NOT public._ride_search_open(v_ride) THEN\n'
         || E'    RETURN jsonb_build_object(''success'', true, ''offers_created'', 0,\n'
         || E'                              ''dispatch_round'', v_ride.dispatch_round,\n'
@@ -181,11 +187,11 @@ SELECT pg_temp.m00739_patch('public.admin_ride_assist_context(uuid)',
   ARRAY['GREATEST(v_ride.created_at, v_ride.scheduled_at)'], ARRAY['public._ride_search_started_at(v_ride)']);
 -- Before: from the ride's time. Now also from the moment its search opens.
 SELECT pg_temp.m00739_patch('public.admin_offer_ride_to_driver(uuid,uuid)',
-  'acb8692ca5d6ea8cfe0211646996a9a7', '082b3abd51a81736184b3efaceaa677b', ARRAY[1],
+  '1ad34cdaf337de25bcaab755cf3b1b7d', '469962a784c8e360cfd67fbad663ee3a', ARRAY[1],
   ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN'],
   ARRAY[E'v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()\n     AND NOT public._ride_search_open(v_ride) THEN  -- 00739']);
 SELECT pg_temp.m00739_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)',
-  'b74ff9ea6ab17c6aa64148297e64bcf3', 'f9b526b5e1dfe80eca0d3cb4e514c3b2', ARRAY[1],
+  'f5e0a0a60d22890ed01e7559e8d51da0', '79d7c4367e0a08bb5d62891056ef2921', ARRAY[1],
   ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN'],
   ARRAY[E'v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()\n     AND NOT public._ride_search_open(v_ride) THEN  -- 00739']);
 

@@ -37,11 +37,18 @@ trap 'exit 130' INT TERM
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-has(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3] in [$r]"; fi; }
-hasnt(){ local r; r=$(run "${4:-$DB}" "$2"); if echo "$r" | grep -q -- "$3"; then ko "$1" "did not expect [$3] in [$r]"; else ok "$1"; fi; }
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
+run(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+has(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3] in [$r]"; fi; }
+hasnt(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if echo "$r" | grep -q -- "$3"; then ko "$1" "did not expect [$3] in [$r]"; else ok "$1"; fi; }
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 SAM=a2000000-0000-4000-8000-000000000001
@@ -205,14 +212,15 @@ $probe$;
 SELECT current_setting('test.probe_out');
 ROLLBACK;
 SQL
-probes(){ $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v who="$OLGA" -v rels="$PROBE_RELS" -f "$TMP/probe.sql" 2>&1 | tr -d '\r' | sed '/^$/d'; }
+probes(){ local out rc; out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v who="$OLGA" -v rels="$PROBE_RELS" -f "$TMP/probe.sql" 2>&1); rc=$?; check_rc "$rc" probes; printf '%s\n' "$out" | tr -d '\r' | sed '/^$/d'; }
 
-build(){ # build DB [noenum] -> stubs, prod objects, 00667 (unless noenum), seed (unless noenum)
-  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+build(){ _build "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_build(){ # build DB [noenum] -> stubs, prod objects, 00667 (unless noenum), seed (unless noenum)
+  $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
   $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/stubs.sql" >/dev/null 2>&1 || return 1
   $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "SET ROLE postgres" -f "$DIR/prod-objects.sql" >/dev/null || return 1
   [ "${2:-}" = noenum ] && return 0
-  [ "$(apply_err "$1" "$ENUM")" = applied ] || return 1
+  local enum_out; enum_out=$(apply_err "$1" "$ENUM"); check_rc "$?" scaffold; [ "$enum_out" = applied ] || return 1
   $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null || return 1
 }
 
@@ -234,17 +242,20 @@ val "S0.6 no function carries the quoted literal 'operator' before 00668" "$OPER
 for who in CARL MIA ANA; do
   uid=${!who}
   for t in $TABLES $VIEWS; do
-    echo "$who:$t:$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM public.$t; ROLLBACK;")"
+CHECK_RESULT_5=$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM public.$t; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
+        echo "$who:$t:${CHECK_RESULT_5}"
   done
-  echo "$who:storage:$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM storage.objects; ROLLBACK;")"
-  echo "$who:vehicles:$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM public.vehicles; ROLLBACK;")"
+CHECK_RESULT_6=$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM storage.objects; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
+    echo "$who:storage:${CHECK_RESULT_6}"
+CHECK_RESULT_7=$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM public.vehicles; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
+    echo "$who:vehicles:${CHECK_RESULT_7}"
 done > "$TMP/before"
 probes "$DB" > "$TMP/probes_before"
-SNAP_BEFORE=$(run "$DB" "$SNAP")
+SNAP_BEFORE=$(run "$DB" "$SNAP"); check_rc "$?" "${CHECK_NAME:-query}"
 
 if [ "$MIG" != none ]; then
   for i in 1 2; do
-    r=$(apply_err "$DB" "$MIG")
+    r=$(apply_err "$DB" "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
     if [ "$r" = applied ]; then ok "M$i 00668 applies (run $i)"; else ko "M$i 00668 applies (run $i)" "$r"; fi
   done
 fi
@@ -259,8 +270,8 @@ val "T1.6 anon: neither, without an error" "BEGIN; $(as_anon) SELECT public.is_o
 
 # T2: the operator reads every table of its pages -------------------------------------------
 for t in $TABLES; do
-  total=$(run "$DB" "SELECT count(*) FROM public.$t")
-  got=$(run "$DB" "BEGIN; $(as_user $OLGA) SELECT count(*) FROM public.$t; ROLLBACK;")
+  total=$(run "$DB" "SELECT count(*) FROM public.$t"); check_rc "$?" "${CHECK_NAME:-query}"
+  got=$(run "$DB" "BEGIN; $(as_user $OLGA) SELECT count(*) FROM public.$t; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
   if [ "$total" -ge 1 ] 2>/dev/null && [ "$got" = "$total" ]; then ok "T2 operator reads $t"; else ko "T2 operator reads $t" "$got of $total"; fi
 done
 val "T2.v operator reads vehicles" "BEGIN; $(as_user $OLGA) SELECT count(*) FROM public.vehicles; ROLLBACK;" "1"
@@ -270,10 +281,10 @@ val "T2.s operator reads the three buckets and nothing else" \
 
 # T3: views ----------------------------------------------------------------------------------
 for v in $VIEWS; do
-  base=$(run "$DB" "SET search_path = pg_catalog; SELECT count(*) FROM public.$v")
-  got=$(run "$DB" "BEGIN; $(as_user $OLGA) SELECT count(*) FROM public.$v; ROLLBACK;")
+  base=$(run "$DB" "SET search_path = pg_catalog; SELECT count(*) FROM public.$v"); check_rc "$?" "${CHECK_NAME:-query}"
+  got=$(run "$DB" "BEGIN; $(as_user $OLGA) SELECT count(*) FROM public.$v; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
   # As the owner every gate is false (no JWT), so compare with what an admin reads.
-  adm=$(run "$DB" "BEGIN; $(as_user $ANA) SELECT count(*) FROM public.$v; ROLLBACK;")
+  adm=$(run "$DB" "BEGIN; $(as_user $ANA) SELECT count(*) FROM public.$v; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
   if [ "$got" = "$adm" ]; then ok "T3 operator reads $v like an admin ($got rows)"; else ko "T3 operator reads $v like an admin" "operator $got, admin $adm (owner $base)"; fi
 done
 val "T3.d ops_delivery_details: the operator reads the delivery" \
@@ -292,10 +303,13 @@ if [ "$MIG" != none ]; then
   for who in CARL MIA ANA; do
     uid=${!who}
     for t in $TABLES $VIEWS; do
-      echo "$who:$t:$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM public.$t; ROLLBACK;")"
+CHECK_RESULT_15=$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM public.$t; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
+            echo "$who:$t:${CHECK_RESULT_15}"
     done
-    echo "$who:storage:$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM storage.objects; ROLLBACK;")"
-    echo "$who:vehicles:$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM public.vehicles; ROLLBACK;")"
+CHECK_RESULT_16=$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM storage.objects; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
+        echo "$who:storage:${CHECK_RESULT_16}"
+CHECK_RESULT_17=$(run "$DB" "BEGIN; $(as_user "$uid") SELECT count(*) FROM public.vehicles; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
+        echo "$who:vehicles:${CHECK_RESULT_17}"
   done > "$TMP/after"
   if diff -q "$TMP/before" "$TMP/after" >/dev/null; then ok "T4 customer, marketing and admin read what they read before"
   else ko "T4 customer, marketing and admin read what they read before" "$(diff "$TMP/before" "$TMP/after" | tr '\n' ' ')"; fi
@@ -310,9 +324,9 @@ fi
 # "err|<SQLSTATE>|<message>"; any other output (the DO block itself failing) fails the test.
 gate(){ # gate NAME SQL REFUSAL
   local r
-  r=$(run "$DB" "BEGIN; $(as_user $CARL) $2; ROLLBACK;")
+  r=$(run "$DB" "BEGIN; $(as_user $CARL) $2; ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
   if echo "$r" | grep -q -- "$3"; then ok "T5 $1 refuses a customer"; else ko "T5 $1 refuses a customer" "got [$r]"; fi
-  r=$(run "$DB" "BEGIN; $(as_user $OLGA) DO \$g\$ DECLARE v text; BEGIN EXECUTE \$q\$$2\$q\$ INTO v; PERFORM set_config('test.gate', 'ok|' || coalesce(v, ''), true); EXCEPTION WHEN OTHERS THEN PERFORM set_config('test.gate', 'err|' || SQLSTATE || '|' || SQLERRM, true); END \$g\$; SELECT current_setting('test.gate'); ROLLBACK;")
+  r=$(run "$DB" "BEGIN; $(as_user $OLGA) DO \$g\$ DECLARE v text; BEGIN EXECUTE \$q\$$2\$q\$ INTO v; PERFORM set_config('test.gate', 'ok|' || coalesce(v, ''), true); EXCEPTION WHEN OTHERS THEN PERFORM set_config('test.gate', 'err|' || SQLSTATE || '|' || SQLERRM, true); END \$g\$; SELECT current_setting('test.gate'); ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
   case "$r" in
     err\|42501\|*) ko "T5 $1 lets the operator through" "refused with 42501: [$r]" ;;
     ok\|*|err\|?????\|*)
@@ -393,24 +407,24 @@ lock_sos(){
   PGAPPNAME=$HOLDER $BIN/psql $CONN -d "$DB" -qAt -c "BEGIN; SELECT public.check_rate_limit('sos-staff:$CARL', 1, 60); SELECT pg_sleep(30); ROLLBACK;" >/dev/null 2>&1 &
   holder=$!
   for i in $(seq 1 100); do
-    n=$(run "$DB" "SELECT pg_sleep(0.1); SELECT count(*) FROM pg_stat_activity WHERE application_name = '$HOLDER' AND wait_event = 'PgSleep'")
+    n=$(run "$DB" "SELECT pg_sleep(0.1); SELECT count(*) FROM pg_stat_activity WHERE application_name = '$HOLDER' AND wait_event = 'PgSleep'"); check_rc "$?" "${CHECK_NAME:-query}"
     [ "$n" = 1 ] && break
   done
   if [ "$n" != 1 ]; then r="the lock holder never started"
   else
-    r=$(run "$DB" "BEGIN; SET LOCAL statement_timeout = '6s'; SET LOCAL client_min_messages = error; $1 $(as_owner) INSERT INTO public.incident_reports (id, type, reported_by) VALUES ('$SOS1', 'sos', '$CARL'); SELECT (SELECT count(*) FROM public.incident_reports WHERE id = '$SOS1') || ' ' || coalesce((SELECT outcome || ' ' || (metadata->>'error') FROM public.test_rpc_log WHERE rpc_name = '_sos_staff_alert'), 'no log') || ' ' || (SELECT count(*) FROM public.test_http_calls); ROLLBACK;")
+    r=$(run "$DB" "BEGIN; SET LOCAL statement_timeout = '6s'; SET LOCAL client_min_messages = error; $1 $(as_owner) INSERT INTO public.incident_reports (id, type, reported_by) VALUES ('$SOS1', 'sos', '$CARL'); SELECT (SELECT count(*) FROM public.incident_reports WHERE id = '$SOS1') || ' ' || coalesce((SELECT outcome || ' ' || (metadata->>'error') FROM public.test_rpc_log WHERE rpc_name = '_sos_staff_alert'), 'no log') || ' ' || (SELECT count(*) FROM public.test_http_calls); ROLLBACK;"); check_rc "$?" "${CHECK_NAME:-query}"
   fi
   run "$DB" "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = '$HOLDER'" >/dev/null
   wait "$holder" 2>/dev/null
   echo "$r"
 }
-r=$(lock_sos "")
+r=$(lock_sos ""); check_rc "$?" lock_sos
 if [ "$r" = "1 alert_failed canceling statement due to lock timeout 0" ]; then ok "T8.10 a lock wait on the rate limit cannot cancel the SOS: kept and logged"
 else ko "T8.10 a lock wait on the rate limit cannot cancel the SOS: kept and logged" "got [$r]"; fi
 if [ "$MIG" != none ]; then
   # The same wait without the function's lock_timeout: statement_timeout cancels the SOS insert
   # itself. Shows T8.10 depends on that setting.
-  r=$(lock_sos "ALTER FUNCTION public._sos_staff_alert() RESET lock_timeout;")
+  r=$(lock_sos "ALTER FUNCTION public._sos_staff_alert() RESET lock_timeout;"); check_rc "$?" lock_sos
   if echo "$r" | grep -q "canceling statement due to statement timeout"; then ok "T8.11 without the function's lock_timeout the same wait cancels the SOS"
   else ko "T8.11 without the function's lock_timeout the same wait cancels the SOS" "got [$r]"; fi
 fi
@@ -490,14 +504,14 @@ if [ "$MIG" != none ]; then
     'true search_path="",lock_timeout=2s false false'
   # The file sets lock_timeout for itself and resets it at the end: the session that applied it
   # (a third time here, a no-op) is back to the default afterwards.
-  r=$($BIN/psql $CONN -d "$DB" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" 2>&1 | tr -d '\r' | sed '/^$/d' | tail -1)
+  r=$($BIN/psql $CONN -d "$DB" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$MIG" -c "SHOW lock_timeout" 2>&1 | tr -d '\r' | sed '/^$/d' | tail -1; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   if [ "$r" = 0 ]; then ok "G7 the file resets lock_timeout"; else ko "G7 the file resets lock_timeout" "got [$r]"; fi
   val "G0 nothing else changed" "$SNAP" "$SNAP_BEFORE"
 
   # CRLF copy on a fresh database ---------------------------------------------------------------
   "$PY" -c "import sys; s=open(sys.argv[1], encoding='utf-8', newline='').read().replace('\r\n', '\n'); open(sys.argv[2], 'w', encoding='utf-8', newline='').write(s.replace('\n', '\r\n'))" "$MIG" "$TMP/crlf.sql"
   if build "${DB}crlf"; then
-    r=$(apply_err "${DB}crlf" "$TMP/crlf.sql")
+    r=$(apply_err "${DB}crlf" "$TMP/crlf.sql"); check_rc "$?" "${CHECK_NAME:-query}"
     if [ "$r" = applied ]; then ok "C2 the CRLF copy applies"; else ko "C2 the CRLF copy applies" "$r"; fi
     val "C3 the CRLF copy leaves the expected bodies" "$CREATED_BODIES" "$CREATED" "${DB}crlf"
     val "C4 the CRLF copy patches to the expected bodies" "$BODIES" "$NEW_BODIES" "${DB}crlf"
@@ -511,7 +525,7 @@ if [ "$MIG" != none ]; then
     $BIN/dropdb $CONN --if-exists "${DB}neg" >/dev/null 2>&1
     $BIN/createdb $CONN -T "$DB" "${DB}neg" >/dev/null 2>&1 || { ko "$1" "could not copy $DB"; return; }
     [ -n "$2" ] && run "${DB}neg" "SET ROLE postgres; $2" >/dev/null
-    local r; r=$(apply_err "${DB}neg" "${4:-$MIG}")
+    local r; r=$(apply_err "${DB}neg" "${4:-$MIG}"); check_rc "$?" "${CHECK_NAME:-query}"
     if echo "$r" | grep -q -- "$3"; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi
   }
   # tampered NAME OLD NEW -> $TMP/NAME.sql: the migration with OLD (exactly once in it) replaced by NEW.
@@ -594,7 +608,7 @@ open(sys.argv[2], 'w', encoding='utf-8', newline='').write(t)
 
   # Without 00667 the file refuses to run -------------------------------------------------------
   if build "${DB}noenum" noenum; then
-    r=$(apply_err "${DB}noenum" "$MIG")
+    r=$(apply_err "${DB}noenum" "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
     if echo "$r" | grep -q "needs 00667"; then ok "N0 without 00667 the file refuses"; else ko "N0 without 00667 the file refuses" "$r"; fi
   else
     ko "N0 without 00667 the file refuses" "could not build ${DB}noenum"

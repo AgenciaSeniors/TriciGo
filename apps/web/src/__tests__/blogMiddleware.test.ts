@@ -458,6 +458,24 @@ describe('/blog?page=', () => {
     expect((await ask('/blog?q=resumen&page=2')).to).toBe('page');
   });
 
+  // R3 (TG-128 review round 1): the bodies are read only to search them.
+  it('reads the list without the bodies when there is no search', async () => {
+    network.mockImplementation(rows(posts(BLOG_PAGE_SIZE + 1)));
+    expect((await ask('/blog?page=2')).to).toBe('page');
+    expect((await ask('/blog?q=%20&page=2')).to).toBe('page');
+    const selects = network.mock.calls.map(([url]) => new URL(url).searchParams.get('select') ?? '');
+    expect(selects.filter((s) => s !== '*').length).toBeGreaterThan(0);
+    for (const s of selects.filter((s) => s !== '*')) expect(s).not.toContain('body_es');
+  });
+
+  it('reads the bodies for a search, and finds a word that is only in a body', async () => {
+    const withBodies = posts(BLOG_PAGE_SIZE * 2).map((p, i) => ({ ...p, body_es: i < BLOG_PAGE_SIZE + 1 ? 'Paga en efectivo.' : 'Nada.' }));
+    network.mockImplementation(rows(withBodies));
+    expect((await ask('/blog?q=efectivo&page=2')).to).toBe('page');
+    const selects = network.mock.calls.map(([url]) => new URL(url).searchParams.get('select') ?? '');
+    expect(selects.some((s) => s.includes('body_es'))).toBe(true);
+  });
+
   it('waits 10 s for a backend that hangs', async () => {
     vi.useFakeTimers();
     network.mockImplementation(hangs);

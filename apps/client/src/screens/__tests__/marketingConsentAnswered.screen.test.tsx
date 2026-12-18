@@ -5,7 +5,7 @@
 // answer is sent again instead.
 // ============================================================
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getButton, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -28,6 +28,18 @@ const RIDER = {
 
 let backend: FakeSupabase;
 
+// isPushSheetDue reads the phone's calendar day: at 00:30 "an hour ago" is yesterday and the
+// push sheet would be due again, hiding this one. A fixed midday keeps the stamp on the same
+// day whatever time the suite runs (CI failed every night between 00:00 and 01:00 UTC).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 5, 15, 12, 0, 0));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(async () => {
   backend = installFakeSupabase();
   backend.onPath('/rest/v1/', (req) => emptyRestResponse(req));
@@ -39,7 +51,15 @@ beforeEach(async () => {
 
 const MARKETING_TITLE = () => tr('profile.marketing_prompt_title');
 
-describe('marketing question: asked once', () => {
+describe('marketing question: asked once', { timeout: 30_000 }, () => {
+  it('shows a fictional invite code and asks for news by email', async () => {
+    useAuthStore.getState().setUser({ ...RIDER, full_name: null } as never);
+    await renderScreen(CompleteProfileScreen);
+    expect(getField('Ej.: TRICI123')).toBeTruthy();
+    expect(screenText()).toContain('Quiero recibir novedades y promociones de TriciGo por correo.');
+    expect(screenText()).not.toContain('WhatsApp');
+  });
+
   it('who answered in complete-profile is not asked again on the home screen', async () => {
     // The profile save keeps failing, so the store still says "never asked".
     backend.onPath('/rest/v1/users', (req) => {

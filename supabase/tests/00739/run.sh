@@ -31,7 +31,8 @@ fresh() {
     db "${OWNER[@]}" -f "$M/00695_support_alert_pickup_in_title.sql" &&
     db -f "$DIR/scaffold-extra.sql" &&
     db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$DIR/live-bodies.sql" &&
-    db -f "$DIR/triggers.sql"; } >/dev/null 2>"$TMP/err" || { grep -v NOTICE "$TMP/err" | head -5; echo "scaffold failed"; exit 2; }
+    db -f "$DIR/triggers.sql" &&
+    db -1 -c "SET SESSION AUTHORIZATION postgres" -f "$DIR/after-00753.sql"; } >/dev/null 2>"$TMP/err" || { grep -v NOTICE "$TMP/err" | head -5; echo "scaffold failed"; exit 2; }
 }
 
 # As in _template: psql exits 3 when a statement of tests.sql raised an error, which is a result. Any
@@ -84,7 +85,7 @@ if [ "$MIG" != none ]; then
   db -c "CREATE OR REPLACE FUNCTION public.notify_ride_status_change() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS 'BEGIN RETURN NEW; END'" >/dev/null
   if db "${OWNER[@]}" -f "$MIG" >/dev/null 2>"$TMP/err"; then fails="$fails"$'\n'"X2 an unknown body was accepted";
   elif ! grep -q "notify_ride_status_change() has a body this migration does not know" "$TMP/err"; then fails="$fails"$'\n'"X2 $(grep -m1 ERROR "$TMP/err")"; fi
-  [ "$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure" | tr -d '\r')" = 36b69c9e4c3cb6235d780e41099ea150 ] \
+  [ "$(db -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure" | tr -d '\r')" = 6ac19b4d0e78d2d52ea6dce74d4665f9 ] \
     || fails="$fails"$'\n'"X3 dispatch_ride changed although the migration aborted"
   # Without 00738 it stops too: the support page would keep another clock.
   fresh

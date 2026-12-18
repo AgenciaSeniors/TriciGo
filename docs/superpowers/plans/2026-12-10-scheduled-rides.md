@@ -39,18 +39,18 @@ ride is not swept by time there. `release_rides_from_dead_drivers` releases it w
 
 | Function | Change |
 |---|---|
-| `dispatch_ride` (`36b69c9e`) | the gate; the 45 s near-first stage counts from the search start |
+| `dispatch_ride` (`6ac19b4d`, the body 00753 leaves) | the gate, which replaces 00753's fixed ten-minute window; the 45 s near-first stage counts from the search start |
 | `dispatch_searching_rides_for_driver` (`5bb66ef3`), `retry_dispatch_expired_rides` (`1782a212`) | skip closed rides |
 | `activate_scheduled_rides` (`4ccac590`) | the lead from `platform_config`, clamped to 0..120; stamps `search_started_at` |
 | `notify_offline_drivers_for_searching_rides` (`169dbc8b`, after 00714 and 00716) | "Conéctate" from the search start |
 | `notify_support_waiting_rides`, `admin_support_waiting_rides_v2`, `_support_alert_text`, `_support_help_email` | wait measured from the search start |
 | `_missed_rider_summary`, `grant_missed_ride_apologies` | same |
 | `_fare_raise_error` | allowed while the search is open, counted from its start |
-| `admin_offer_ride_to_driver`, `admin_assign_ride_to_driver` | allowed from the search start (today: from the hour) |
+| `admin_offer_ride_to_driver` (`1ad34cda`), `admin_assign_ride_to_driver` (`f5e0a0a6`), both as 00753 leaves them | allowed from the search start (today: from the hour) |
 | `admin_ride_assist_context` (the body 00738 leaves, `07ab8b82`) | `wait_s` from the search start, as in the support list |
 | `notify_ride_status_change` (`77b86ba3`) | no generic push when `is_scheduled`, no driver and `cancellation_reason = 'searching_abandoned'`, the exact case the new notice covers. Every other cancellation keeps its push: support's, with its default reason or a written one, and any with a driver |
 
-All patched in place from the live body, with md5 before and after. Left alone on purpose, because open PRs patch
+All patched in place from the live body, with md5 before and after. 00753 (TG-65, merged to master on 2026-12-14) patched three of these bodies first: 00739 goes on top of what 00753 leaves, and its rehearsal loads those bodies from `supabase/tests/00739/after-00753.sql`. 00753's ten-minute window in `dispatch_ride` had to go: with the 20-minute lead of 00740 it deferred the first round of every early search. 00753's `cancel_ride` keeps its own ten minutes: a driver who cancels a scheduled ride more than ten minutes ahead closes its search again (`scheduled_notified = false`, `activate_scheduled_rides` reopens it at the lead); between the lead and ten minutes the search stays open and the retry of every minute offers it again. Left alone on purpose, because open PRs patch
 them with their own md5 gates: `_write_ride_estimate_snapshot` and `_ride_service_change_error` (#1377),
 `cleanup_orphan_searching_rides` (#1430), and `reject_ride_offer` (#1306, already applied). That one starts the next round at once only after the ride's hour; before it, a rejection waits for
 `retry_dispatch_expired_rides`, at most a minute. `cleanup_orphan_searching_rides` keeps today's rule: an untaken

@@ -15,13 +15,16 @@
  */
 import React, { useState, useEffect } from 'react';
 import { View, Pressable, ActivityIndicator } from 'react-native';
+import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { useTranslation } from '@tricigo/i18n';
-import { formatCUP, classifyWalletTxn, walletTxnIcon, cubaTimeZone } from '@tricigo/utils';
+import { formatCUP, classifyWalletTxn, walletTxnIcon } from '@tricigo/utils';
 import { midnightEmber } from '@tricigo/theme';
 import type { LedgerTransaction } from '@tricigo/types';
+import { useDriverWalletRides } from '@/hooks/useDriverWalletRides';
+import { formatWalletMovementDate, walletRidePresentation } from '@/utils/walletRidePresentation';
 
 export type TransactionWithAmount = LedgerTransaction & {
   ledger_entries: { account_id: string; amount: number }[];
@@ -29,6 +32,7 @@ export type TransactionWithAmount = LedgerTransaction & {
 
 interface RecentActivitySectionProps {
   transactions: TransactionWithAmount[];
+  userId?: string;
   /** Driver's wallet account id — sum entries for THIS account (a mixed-ride
    *  txn credits the wallet portion AND debits commission; reading entry[0]
    *  would show the gross wallet portion instead of the net). */
@@ -47,32 +51,33 @@ function driverTxLabel(
   t: (key: string, opts?: Record<string, unknown>) => string,
 ): string {
   switch (view.kind) {
-    case 'recharge': return t('earnings.tx_recharge', { defaultValue: 'Recarga' });
+    case 'recharge': return t('driver:earnings.tx_recharge', { defaultValue: 'Recarga' });
     case 'ride':
       return view.isCredit
-        ? t('earnings.tx_ride_earning', { defaultValue: 'Ingreso por viaje' })
-        : t('earnings.tx_ride_payment', { defaultValue: 'Pago de viaje' });
-    case 'commission': return t('earnings.tx_commission', { defaultValue: 'Comisión' });
+        ? t('driver:earnings.tx_ride_earning', { defaultValue: 'Ingreso por viaje' })
+        : t('driver:earnings.tx_ride_payment', { defaultValue: 'Pago de viaje' });
+    case 'commission': return t('driver:earnings.tx_commission', { defaultValue: 'Comisión' });
     case 'gift':
     case 'transfer':
       return view.isCredit
-        ? t('earnings.tx_gift_received', { defaultValue: 'Regalo recibido' })
-        : t('earnings.tx_gift_sent', { defaultValue: 'Regalo enviado' });
+        ? t('driver:earnings.tx_gift_received', { defaultValue: 'Regalo recibido' })
+        : t('driver:earnings.tx_gift_sent', { defaultValue: 'Regalo enviado' });
     case 'tip':
       return view.isCredit
-        ? t('earnings.tx_tip_received', { defaultValue: 'Propina recibida' })
-        : t('earnings.tx_tip_sent', { defaultValue: 'Propina enviada' });
-    case 'penalty': return t('earnings.tx_penalty', { defaultValue: 'Penalización' });
-    case 'bonus': return t('earnings.tx_bonus', { defaultValue: 'Bono' });
-    case 'refund': return t('earnings.tx_refund', { defaultValue: 'Reembolso' });
-    case 'fx': return t('earnings.tx_fx', { defaultValue: 'Ajuste por tipo de cambio' });
+        ? t('driver:earnings.tx_tip_received', { defaultValue: 'Propina recibida' })
+        : t('driver:earnings.tx_tip_sent', { defaultValue: 'Propina enviada' });
+    case 'penalty': return t('driver:earnings.tx_penalty', { defaultValue: 'Penalización' });
+    case 'bonus': return t('driver:earnings.tx_bonus', { defaultValue: 'Bono' });
+    case 'refund': return t('driver:earnings.tx_refund', { defaultValue: 'Reembolso' });
+    case 'fx': return t('driver:earnings.tx_fx', { defaultValue: 'Ajuste por tipo de cambio' });
     case 'adjustment':
-    default: return t('earnings.tx_adjustment', { defaultValue: 'Ajuste' });
+    default: return t('driver:earnings.tx_adjustment', { defaultValue: 'Ajuste' });
   }
 }
 
 export function RecentActivitySection({
   transactions,
+  userId,
   accountId,
   loading,
   hasMore,
@@ -81,6 +86,7 @@ export function RecentActivitySection({
 }: RecentActivitySectionProps) {
   const { t } = useTranslation('driver');
   const [expanded, setExpanded] = useState(false);
+  const rides = useDriverWalletRides(userId, accountId, transactions);
 
   useEffect(() => {
     onExpandedChange?.(expanded);
@@ -135,7 +141,7 @@ export function RecentActivitySection({
                 className="text-center py-4"
                 style={{ color: midnightEmber.screen.text.secondary }}
               >
-                {t('earnings.no_transactions', { defaultValue: 'No hay transacciones recientes' })}
+                {t('earnings.no_transactions', { defaultValue: 'Sin transacciones' })}
               </Text>
             )}
             {transactions.map((tx) => {
@@ -146,9 +152,21 @@ export function RecentActivitySection({
                 ? midnightEmber.state.success
                 : midnightEmber.state.danger;
               const iconName = walletTxnIcon(view) as keyof typeof Ionicons.glyphMap;
+              const ride = view.kind === 'commission' && tx.reference_type === 'ride' && tx.reference_id
+                ? rides?.get(tx.reference_id)
+                : undefined;
+              const date = formatWalletMovementDate(tx.created_at);
+              const details = ride ? walletRidePresentation(ride, date, t) : undefined;
+              const label = driverTxLabel(view, t);
+              const title = details ? `${label} · ${details.label}` : label;
+              const signedAmount = `${view.isZero ? '' : isCredit ? '+' : '−'}${formatCUP(Math.abs(amount))}`;
+              const Row = ride ? Pressable : View;
               return (
-                <View
+                <Row
                   key={tx.id}
+                  onPress={ride ? () => router.push(`/trip/${ride.id}`) : undefined}
+                  accessibilityRole={ride ? 'button' : undefined}
+                  accessibilityLabel={details ? [title, details.cashLabel, signedAmount].filter(Boolean).join('. ') : undefined}
                   className="flex-row items-center py-2"
                   style={{
                     borderBottomWidth: 1,
@@ -161,22 +179,21 @@ export function RecentActivitySection({
                       variant="bodySmall"
                       style={{ color: midnightEmber.screen.text.primary }}
                     >
-                      {driverTxLabel(view, t)}
+                      {title}
                     </Text>
-                    <Text
-                      variant="badge"
-                      style={{ color: midnightEmber.screen.text.secondary }}
-                    >
-                      {new Date(tx.created_at).toLocaleDateString('es', { timeZone: cubaTimeZone(tx.created_at) })}
-                    </Text>
+                    {(!details || details.cashLabel) && (
+                      <Text variant="badge" style={{ color: midnightEmber.screen.text.secondary }}>
+                        {details?.cashLabel ?? date}
+                      </Text>
+                    )}
                   </View>
                   <Text
                     variant="bodySmall"
                     style={{ color: txColor, fontWeight: '600' }}
                   >
-                    {view.isZero ? '' : isCredit ? '+' : '−'}{formatCUP(Math.abs(amount))}
+                    {signedAmount}
                   </Text>
-                </View>
+                </Row>
               );
             })}
             {hasMore && transactions.length > 0 && (

@@ -30,14 +30,22 @@ AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+# Preserve infrastructure failures before a check can turn their output into a FAIL.
+check_rc(){ local rc=$1
+  if [ "$rc" -eq 2 ] || [ "$rc" -ge 126 ]; then
+    echo "could not run check ${2:-query} (psql exited $rc)" >&2; exit 2
+  fi
+  return "$rc"
+}
 # q SQL -> the printed rows joined with ';' (psql on Windows ends its lines with \r\n: the \r is dropped)
-q(){ $P -c "$1" 2>&1 | tr -d '\r' | paste -sd';' -; }
+q(){ local out rc; out=$($P -c "$1" 2>&1); rc=$?; check_rc "$rc" "${CHECK_NAME:-q}"; printf '%s\n' "$out" | tr -d '\r' | paste -sd';' -; }
 # val NAME SQL EXPECTED -> the statements must succeed; their printed rows, joined with ';', must equal EXPECTED
-val(){ local r; r=$(q "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r CHECK_NAME="$1"; r=$(q "$2"); check_rc "$?" "${CHECK_NAME:-query}"; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # txn SQL -> SQL inside a transaction that is always rolled back; besides the rows, only errors are printed
 txn(){ printf "BEGIN; SET LOCAL client_min_messages = error; %s ROLLBACK;" "$1"; }
 # fresh DBNAME -> a new database with prod's state (scaffold, 00640, 00647, the addon) and the test helpers
-fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
+fresh(){ _fresh "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+_fresh(){ $BIN/psql $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$SCAFFOLD" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M640" >/dev/null 2>&1 || return 1
          $BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$M647" >/dev/null 2>&1 || return 1
@@ -72,7 +80,7 @@ $$;
 SQL
 }
 # apply_err DBNAME FILE -> applies FILE as the owner in one transaction; prints the first ERROR line, or 'applied'
-apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
+apply_err(){ local out; if out=$($BIN/psql $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1; exit "${PIPESTATUS[0]}"); check_rc "$?" apply_err; then echo applied;
              else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
 
 FN="public.notify_ops_workflow_failure(text,text,text)"
@@ -91,14 +99,14 @@ SEND_EMAIL="/functions/v1/send-email"
 CALL="public.notify_ops_workflow_failure('sync-pois.yml (POI sync semanal)', 'https://github.com/AgenciaSeniors/TriciGo/actions/runs/1', 'step 3 <failed>')"
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 # S0 is a precondition (it passes before and after): the scaffold is what prod runs.
 val "S0 notify_ops_workflow_failure, check_cron_http_failures and cron_http_post are prod's (md5/length of prosrc, md5 of pg_get_functiondef)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc) || ':' || md5(pg_get_functiondef(oid)), ',' ORDER BY proname)
    FROM pg_proc WHERE pronamespace = 'public'::regnamespace
      AND proname IN ('notify_ops_workflow_failure', 'check_cron_http_failures', 'cron_http_post')" \
   "check_cron_http_failures:2afcc2be8700867913f7a6c00c73bc22/6448:8faa2148990818bee8958837796342fe,cron_http_post:15d9ded451c60f92a0fd0a3c4e1ee0ab/626:6db1e8de055f53d93199080dad052b62,notify_ops_workflow_failure:c8b27cf11345251e309c561b77516506/4719:179ef68dbd340744cf744d3a122047e8"
-OTHERS0=$(q "$OTHERS"); META0=$(q "$META"); JOBS0=$(q "$JOBS")
+OTHERS0=$(q "$OTHERS"); check_rc "$?" "${CHECK_NAME:-query}"; META0=$(q "$META"); check_rc "$?" "${CHECK_NAME:-query}"; JOBS0=$(q "$JOBS"); check_rc "$?" "${CHECK_NAME:-query}"
 
 if [ "$MIG" != "none" ]; then
   # 1st pass in one transaction, the way `supabase db push` runs a file; 2nd in autocommit mode.
@@ -135,8 +143,8 @@ val "H2 a second failure inside the 6 h cooldown sends nothing" \
 val "H3 the request body and headers keep their keys, subject and escaping" \
   "$(txn "SELECT count(*) FROM (SELECT $CALL) x;
           SELECT count(*) || ':' || string_agg(DISTINCT
-                   (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(convert_from(body, 'UTF8')::jsonb) AS k) || '|' ||
-                   (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(headers) AS k), ';')
+                   (SELECT string_agg(k, ',' ORDER BY k COLLATE \"C\") FROM jsonb_object_keys(convert_from(body, 'UTF8')::jsonb) AS k) || '|' ||
+                   (SELECT string_agg(k, ',' ORDER BY k COLLATE \"C\") FROM jsonb_object_keys(headers) AS k), ';')
           FROM net.http_request_queue;
           SELECT DISTINCT (convert_from(body, 'UTF8')::jsonb ->> 'subject') || '|'
                  || (position('step 3 &lt;failed&gt;' IN convert_from(body, 'UTF8')::jsonb ->> 'template') > 0)
@@ -175,23 +183,23 @@ import sys
 s = open(sys.argv[1], encoding='utf-8').read().replace('\r\n', '\n')
 open(sys.argv[2], 'w', encoding='utf-8', newline='\r\n').write(s)
 PYEOF
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql")
-  b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODY" 2>&1 | tr -d '\r')
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/crlf.sql"); check_rc "$?" "${CHECK_NAME:-query}"
+  b=$($BIN/psql $CONN -d ${DB}g -qAt -c "$BODY" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}"); check_rc "$?" "${CHECK_NAME:-query}"
   [ "$r" = applied ] && [ "$b" = "$NEW" ] && ok "G0 with CRLF line endings the migration patches the same body" || ko "G0 with CRLF line endings the migration patches the same body" "$r / $b"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('$FN'::regprocedure),
       'v_sent := v_sent + 1;', 'v_sent := v_sent + 1; -- drift'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00651: notify_ops_workflow_failure has a body this migration does not know" && ok "G1 a body that drifted from prod aborts the migration" || ko "G1 a body that drifted from prod aborts the migration" "$r"
 
   sabotage g2 "IF v_md5 = c_md5_new THEN" "IF v_md5 = c_md5_live THEN"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g2.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00651: notify_ops_workflow_failure still sends through a raw net.http_post" && ok "G2 a function left unpatched aborts the migration" || ko "G2 a function left unpatched aborts the migration" "$r"
 
   sabotage g3 "c_md5_new  constant text := 'e0951f901595cd556c019a65fd316a57';" "c_md5_new  constant text := '00000000000000000000000000000000';"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g3.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g3.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00651: notify_ops_workflow_failure was patched to md5 e0951f901595cd556c019a65fd316a57, expected 00000000000000000000000000000000" && ok "G3 a patch that does not produce the expected body aborts the migration" || ko "G3 a patch that does not produce the expected body aborts the migration" "$r"
 
   # G4: cron_http_post sends but its bookkeeping row disappears: the probe sees no labeled call.
@@ -199,17 +207,17 @@ PYEOF
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.cron_http_post(text,text,jsonb,jsonb,integer)'::regprocedure),
       'ON CONFLICT (request_id) DO NOTHING;', 'ON CONFLICT (request_id) DO NOTHING; DELETE FROM public.cron_http_calls WHERE request_id = v_id;'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00651: probe failed" && ok "G4 an alert that does not land in cron_http_calls aborts the migration" || ko "G4 an alert that does not land in cron_http_calls aborts the migration" "$r"
 
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "DROP FUNCTION public.cron_http_post(text,text,jsonb,jsonb,integer)" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00651: public.cron_http_post(text,text,jsonb,jsonb,integer) is missing" && ok "G5 a missing cron_http_post aborts the migration" || ko "G5 a missing cron_http_post aborts the migration" "$r"
 
   # G6: the label assertion can fail (here it expects a label the patch does not write).
   sabotage g6 "c_expected constant text := 'ops-workflow-alert';" "c_expected constant text := 'ops-alert';"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g6.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g6.sql"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00651: notify_ops_workflow_failure must call public.cron_http_post once, with label ops-alert" && ok "G6 a function without its label aborts the migration" || ko "G6 a function without its label aborts the migration" "$r"
 
   # G7: the alert is labeled but goes out with net.http_post's 5 s timeout: the probe catches it.
@@ -217,7 +225,7 @@ PYEOF
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION postgres;
     DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.cron_http_post(text,text,jsonb,jsonb,integer)'::regprocedure),
       'timeout_milliseconds := v_timeout', 'timeout_milliseconds := 5000'); END \$d\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00651: probe failed, .*ops-workflow-alert:5000:" && ok "G7 an alert with a 5 s timeout aborts the migration" || ko "G7 an alert with a 5 s timeout aborts the migration" "$r"
 
   # G8: the function swallows its own errors (outer EXCEPTION handler): a failure inside it
@@ -225,13 +233,13 @@ PYEOF
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "CREATE OR REPLACE FUNCTION public.get_service_role_key() RETURNS text LANGUAGE plpgsql STABLE
     AS \$f\$ BEGIN RAISE EXCEPTION 'vault unavailable'; END \$f\$;" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00651: probe failed, the function returned .*vault unavailable" && ok "G8 an error the function swallows still aborts the migration" || ko "G8 an error the function swallows still aborts the migration" "$r"
 
   # G9: a client role that can execute the function aborts the migration.
   fresh ${DB}g
   $BIN/psql $CONN -d ${DB}g -qAt -v ON_ERROR_STOP=1 -c "GRANT EXECUTE ON FUNCTION $FN TO anon" >/dev/null 2>&1
-  r=$(apply_err ${DB}g "$MIG")
+  r=$(apply_err ${DB}g "$MIG"); check_rc "$?" "${CHECK_NAME:-query}"
   echo "$r" | grep -q "00651: notify_ops_workflow_failure grants changed" && ok "G9 a function a client role can execute aborts the migration" || ko "G9 a function a client role can execute aborts the migration" "$r"
 
   rm -rf "$T"

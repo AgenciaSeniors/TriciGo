@@ -15,6 +15,17 @@ BIN="${PGBIN:-/usr/lib/postgresql/16/bin}"
 CONN=(-h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5433}" -U "${PGUSER:-pgtest}")
 DB="rehearsal_$(basename "$DIR")"
 db() { "$BIN/psql" "${CONN[@]}" -d "$DB" -qAt -v ON_ERROR_STOP=1 "$@"; }
+# Run tests.sql. psql exits 3 when a statement of it raised an error (ON_ERROR_STOP): that is a
+# result, and run_tests returns 3. Any other failure (2: the connection was lost; 1: psql could not
+# run the file) means the rehearsal could not run, so it stops the script with exit 2 and the
+# message on stderr: exit 1 with a FAIL line is what CI takes as the expected RED. Call it
+# directly, never inside $( ), where exit only leaves the subshell.
+run_tests() {
+  local rc=0
+  db -f "$DIR/tests.sql" >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || { echo "could not run tests.sql (psql exited $rc)" >&2; exit 2; }
+  return "$rc"
+}
 
 "$BIN/psql" "${CONN[@]}" -d postgres -qAt -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\"" >/dev/null || { echo "could not create $DB"; exit 2; }
@@ -30,7 +41,7 @@ if [ "$MIG" != none ]; then
   done
 fi
 
-db -f "$DIR/tests.sql" >/dev/null || { echo "FAIL tests.sql raised an error"; exit 1; }
+run_tests || { echo "FAIL tests.sql raised an error"; exit 1; }
 # 00734 only, after GREEN, each on a fresh database:
 #   N1 the migration refuses to run without _third_party_person_name (00635), even with
 #      check_function_bodies off;
@@ -68,14 +79,14 @@ if [ "$MIG" != none ]; then
   fresh
   CRLF="$(mktemp)"
   sed 's/$/\r/' "$MIG" > "$CRLF"
-  if ! grep -q $'\r' "$CRLF"; then
+  if ! grep -qU $'\r' "$CRLF"; then
     db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy could not be made', NULL)" >/dev/null
   elif ! neg -1 -c "SET SESSION AUTHORIZATION postgres" -f "$CRLF" >/dev/null 2>&1; then
     db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 a CRLF copy applies', NULL)" >/dev/null
   else
     neg -c "CREATE SCHEMA rehearsal; CREATE TABLE rehearsal._t_fail (name text NOT NULL, detail text);
             GRANT USAGE ON SCHEMA rehearsal TO PUBLIC; GRANT INSERT, SELECT ON rehearsal._t_fail TO PUBLIC;" >/dev/null || { echo "could not create rehearsal._t_fail ($NEG)"; exit 2; }
-    neg -f "$DIR/tests.sql" >/dev/null 2>&1 || db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 tests.sql runs on the CRLF copy', NULL)" >/dev/null
+    DB="$NEG" run_tests || db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 tests.sql runs on the CRLF copy', NULL)" >/dev/null
     crlf_fails=$(neg -c "SELECT count(*) FROM rehearsal._t_fail") || { echo "could not read $NEG"; exit 2; }
     [ "${crlf_fails//$'\r'/}" = 0 ] || db -c "INSERT INTO rehearsal._t_fail VALUES ('N2 the CRLF copy passes every check', '$crlf_fails failures')" >/dev/null
   fi

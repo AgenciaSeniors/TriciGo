@@ -24,15 +24,22 @@ export PGCLIENTENCODING=UTF8
 DB=pr630
 AS_OWNER="SET SESSION AUTHORIZATION postgres; SET search_path = ''"
 PASS=0; FAIL=0
+# A SQL error remains a check result; a lost/killed client means the check could not run.
+check_psql_status(){
+  if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+    echo "could not run check $2 (psql exited $1)" >&2
+    return 2
+  fi
+}
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
 # run DBNAME SQL -> psql on DBNAME; errors show their SQLSTATE (VERBOSITY=verbose). On Windows psql
 # ends its lines with \r\n: the \r is dropped so the suite reads the same on both. Empty lines are dropped.
-run(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
+run(){ local r rc; r=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}"); rc=$?; check_psql_status "$rc" "${CHECK_NAME:-query}" || return 2; printf '%s\n' "$r"; }
 # val NAME SQL EXPECTED -> the output of SQL, rows joined with ';', must equal EXPECTED
-val(){ local r; r=$(run $DB "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+val(){ local r; local CHECK_NAME="$1"; r=$(run $DB "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
 # has NAME SQL PATTERN -> the output of SQL must contain PATTERN (grep -E)
-has(){ local r; r=$(run $DB "$2"); if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
+has(){ local r; local CHECK_NAME="$1"; r=$(run $DB "$2") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; if echo "$r" | grep -Eq "$3"; then ok "$1"; else ko "$1" "no /$3/ in: $r"; fi; }
 
 ROSA=a0000000-0000-4000-8000-000000000001    # customer; RIDE_A is hers
 MALLO=a0000000-0000-4000-8000-000000000002   # any other signed-in customer
@@ -62,17 +69,17 @@ PRIVS="SELECT string_agg(p.oid::regprocedure::text || ':' ||
          has_function_privilege('service_role', p.oid, 'EXECUTE')::text || ' ' || p.proacl::text, ',')
        FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'dispatch_ride'"
 # fresh DBNAME [seed] -> a new database with the scaffold, and the seed when asked
-fresh(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1
-         "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || return 1
-         if [ "${2:-}" = seed ]; then "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || return 1; fi; }
+fresh(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }
+         if [ "${2:-}" = seed ]; then "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/seed.sql" >/dev/null 2>&1 || { echo "scaffold failed" >&2; exit 2; }; fi; }
 # apply DBNAME FILE [-1] -> applies FILE as the owner (in one transaction with -1); prints everything psql said
 # and, last, 'applied' or 'failed'
 apply(){ local out rc; out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose ${3:-} -c "$AS_OWNER" -f "$2" 2>&1); rc=$?
-         echo "$out" | tr -d '\r'; [ $rc -eq 0 ] && echo applied || echo failed; }
+         [ "${CHECK_NAME:-}" != apply_err ] || check_psql_status "$rc" "apply_err" || return 2; echo "$out" | tr -d '\r'; [ $rc -eq 0 ] && echo applied || echo failed; }
 # apply_err DBNAME FILE -> applies FILE in one transaction; prints the first ERROR line, or 'applied'
-apply_err(){ local r; r=$(apply "$1" "$2" -1); if [ "$(echo "$r" | tail -1)" = applied ]; then echo applied; else echo "$r" | grep -m1 ERROR; fi; }
+apply_err(){ local r; local CHECK_NAME="apply_err"; r=$(apply "$1" "$2" -1) || { check_psql_status "$?" "apply_err" || exit 2; }; if [ "$(echo "$r" | tail -1)" = applied ]; then echo applied; else echo "$r" | grep -m1 ERROR; fi; }
 # body DBNAME FILE -> dispatch_ride's prosrc, as stored, into FILE
-body(){ "$BIN/psql" $CONN -d "$1" -qAt -c "SELECT prosrc FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure" | tr -d '\r' > "$2"; }
+body(){ "$BIN/psql" $CONN -d "$1" -qAt -c "SELECT prosrc FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure" | tr -d '\r' > "$2"; check_psql_status "${PIPESTATUS[0]}" "body" || exit 2; }
 # shape: owner|owner is superuser|SECURITY DEFINER|proconfig|md5/length of the body
 SHAPE="SELECT pg_get_userbyid(p.proowner) || '|' || r.rolsuper || '|' || p.prosecdef || '|' || array_to_string(p.proconfig, ',') || '|' ||
          md5(p.prosrc) || '/' || length(p.prosrc)
@@ -80,7 +87,7 @@ SHAPE="SELECT pg_get_userbyid(p.proowner) || '|' || r.rolsuper || '|' || p.prose
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
 echo "== reset database =="
-fresh $DB seed || { echo "scaffold or seed failed"; exit 1; }
+fresh $DB seed || { echo "scaffold or seed failed" >&2; exit 2; }
 val "S0 scaffold carries the live prod bodies (md5/length of prosrc)" \
   "SELECT string_agg(proname || ':' || md5(prosrc) || '/' || length(prosrc), ',' ORDER BY proname) FROM pg_proc
    WHERE proname IN ('uid', 'current_user_role', 'is_admin', 'get_platform_config_numeric', 'dispatch_ride',
@@ -147,19 +154,19 @@ PYEOF
     && ok "M4 the 2nd run finds no check left, says so and leaves the body alone" \
     || ko "M4 the 2nd run finds no check left, says so and leaves the body alone" "$(echo "$r2" | grep -m1 -E 'NOTICE|ERROR') / cmp $(cmp "$T/after1.txt" "$T/after2.txt" 2>&1)"
   # A database rebuilt from the migration history: PUBLIC (so anon) and authenticated hold EXECUTE.
-  fresh ${DB}m || { echo "scaffold failed"; exit 1; }
-  run ${DB}m "GRANT EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) TO PUBLIC, anon, authenticated, service_role;" >/dev/null
-  r=$(apply_err ${DB}m "$MIG"); p=$(run ${DB}m "$PRIVS")
+  fresh ${DB}m || { echo "scaffold failed" >&2; exit 2; }
+  run ${DB}m "GRANT EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) TO PUBLIC, anon, authenticated, service_role;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}m "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; p=$(run ${DB}m "$PRIVS") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   [ "$r" = applied ] && [ "$p" = "dispatch_ride(uuid,integer):false/false/true {postgres=X/postgres,service_role=X/postgres}" ] \
     && ok "M5 where PUBLIC, anon and authenticated all hold EXECUTE (a rebuild from history), it closes all three" \
     || ko "M5 where PUBLIC, anon and authenticated all hold EXECUTE (a rebuild from history), it closes all three" "$r / $p"
   # A body that drifted (the old check reformatted): the patch must not block the revoke.
-  fresh ${DB}m || { echo "scaffold failed"; exit 1; }
+  fresh ${DB}m || { echo "scaffold failed" >&2; exit 2; }
   run ${DB}m "SET ROLE postgres; DO \$d\$ BEGIN EXECUTE replace(pg_get_functiondef('public.dispatch_ride(uuid,integer)'::regprocedure),
-    'AND current_user <> ''postgres'' AND', 'AND current_user  <>  ''postgres'' AND'); END \$d\$;" >/dev/null
-  b1=$(run ${DB}m "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure")
+    'AND current_user <> ''postgres'' AND', 'AND current_user  <>  ''postgres'' AND'); END \$d\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  b1=$(run ${DB}m "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   r=$(apply ${DB}m "$MIG" -1)
-  b2=$(run ${DB}m "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure"); p=$(run ${DB}m "$PRIVS")
+  b2=$(run ${DB}m "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.dispatch_ride(uuid,integer)'::regprocedure") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; p=$(run ${DB}m "$PRIVS") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   [ "$(echo "$r" | tail -1)" = applied ] && echo "$r" | grep -q "00630: dispatch_ride still has a current_user check, not in the expected form; body unchanged" \
     && [ "$b1" = "$b2" ] && [ "$p" = "dispatch_ride(uuid,integer):false/false/true {postgres=X/postgres,service_role=X/postgres}" ] \
     && ok "M6 a body whose old check drifted is left alone (NOTICE), and EXECUTE is closed all the same" \
@@ -223,24 +230,24 @@ open(dst, 'w', encoding='utf-8', newline='\n').write(s2)
 PYEOF
   }
   sabotage g1 "integer) FROM PUBLIC, anon, authenticated;" "integer) FROM PUBLIC, anon;"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g1.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g1.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00630: authenticated can still execute public.dispatch_ride(uuid,integer)" \
     && ok "G1 EXECUTE left to authenticated aborts the migration" || ko "G1 EXECUTE left to authenticated aborts the migration" "$r"
   sabotage g2 "integer) FROM PUBLIC, anon, authenticated;" "integer) FROM anon, authenticated;"
-  fresh ${DB}g; run ${DB}g "GRANT EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) TO PUBLIC;" >/dev/null
-  r=$(apply_err ${DB}g "$T/g2.sql")
+  fresh ${DB}g; run ${DB}g "GRANT EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) TO PUBLIC;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$T/g2.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00630: anon can still execute public.dispatch_ride(uuid,integer)" \
     && ok "G2 EXECUTE left to PUBLIC (anon inherits it) aborts the migration" || ko "G2 EXECUTE left to PUBLIC (anon inherits it) aborts the migration" "$r"
   fresh ${DB}g
   run ${DB}g "SET ROLE postgres; CREATE FUNCTION public.dispatch_ride(p_ride_id uuid) RETURNS jsonb LANGUAGE sql SECURITY DEFINER
     AS \$f\$ SELECT public.dispatch_ride(p_ride_id, 5000) \$f\$;
-    REVOKE ALL ON FUNCTION public.dispatch_ride(uuid) FROM PUBLIC; GRANT EXECUTE ON FUNCTION public.dispatch_ride(uuid) TO authenticated;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+    REVOKE ALL ON FUNCTION public.dispatch_ride(uuid) FROM PUBLIC; GRANT EXECUTE ON FUNCTION public.dispatch_ride(uuid) TO authenticated;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00630: authenticated can still execute public.dispatch_ride(uuid)" \
     && ok "G3 another overload left open aborts the migration" || ko "G3 another overload left open aborts the migration" "$r"
   sabotage g4 "GRANT EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) TO service_role;" ""
-  fresh ${DB}g; run ${DB}g "REVOKE EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) FROM service_role;" >/dev/null
-  r=$(apply_err ${DB}g "$T/g4.sql")
+  fresh ${DB}g; run ${DB}g "REVOKE EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) FROM service_role;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$T/g4.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00630: service_role lost EXECUTE on public.dispatch_ride(uuid,integer)" \
     && ok "G4 service_role left without EXECUTE aborts the migration" || ko "G4 service_role left without EXECUTE aborts the migration" "$r"
   # Every internal caller runs dispatch_ride as its owner: an owner without EXECUTE stops all
@@ -249,22 +256,22 @@ PYEOF
   # by an owner without it fails on its own (42501), before the checks run.
   sabotage g5 "-- Assert the end state" \
     "REVOKE EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) FROM postgres, service_role; -- Assert the end state"
-  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g5.sql")
+  fresh ${DB}g; r=$(apply_err ${DB}g "$T/g5.sql") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00630: the owner cannot execute public.dispatch_ride(uuid,integer)" \
     && ok "G5 an owner left without EXECUTE aborts the migration" || ko "G5 an owner left without EXECUTE aborts the migration" "$r"
   # The K checks are not vacuous: break the internal path by hand and watch them fail. The
   # driver-online trigger swallows errors, so there the only symptom is a ride nobody is offered.
-  fresh ${DB}g seed; r=$(apply_err ${DB}g "$MIG")
-  run ${DB}g "REVOKE EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) FROM postgres, service_role;" >/dev/null
-  k1=$(run ${DB}g "$K1_SQL"); k3=$(run ${DB}g "$K3_SQL")
+  fresh ${DB}g seed; r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
+  run ${DB}g "REVOKE EXECUTE ON FUNCTION public.dispatch_ride(uuid, integer) FROM postgres, service_role;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  k1=$(run ${DB}g "$K1_SQL") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }; k3=$(run ${DB}g "$K3_SQL") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   [ "$r" = applied ] && echo "$k1" | grep -q "$DENIED" && [ "$k3" = "1|0|0;0" ] \
     && ok "G6 with the owner's EXECUTE gone, K1 fails loudly and K3 silently offers nothing" \
     || ko "G6 with the owner's EXECUTE gone, K1 fails loudly and K3 silently offers nothing" "$r / K1 [$k1] / K3 [$k3]"
   # A caller that would lose the call once clients lose EXECUTE: one that runs as its caller...
   fresh ${DB}g
   run ${DB}g "SET ROLE postgres; CREATE FUNCTION public.redispatch_now(p uuid) RETURNS jsonb LANGUAGE plpgsql
-    AS \$f\$ BEGIN RETURN public.dispatch_ride(p); END \$f\$;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+    AS \$f\$ BEGIN RETURN public.dispatch_ride(p); END \$f\$;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00630: public.redispatch_now(uuid) is SECURITY INVOKER and calls dispatch_ride" \
     && ok "G7 a SECURITY INVOKER caller of dispatch_ride aborts the migration" || ko "G7 a SECURITY INVOKER caller of dispatch_ride aborts the migration" "$r"
   # ...or one whose owner cannot execute it.
@@ -272,8 +279,8 @@ PYEOF
   run ${DB}g "DO \$r\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'g8_owner') THEN CREATE ROLE g8_owner NOLOGIN; END IF; END \$r\$;
     CREATE FUNCTION public.redispatch_as_other(p uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
     AS \$f\$ BEGIN RETURN public.dispatch_ride(p); END \$f\$;
-    ALTER FUNCTION public.redispatch_as_other(uuid) OWNER TO g8_owner;" >/dev/null
-  r=$(apply_err ${DB}g "$MIG")
+    ALTER FUNCTION public.redispatch_as_other(uuid) OWNER TO g8_owner;" >/dev/null || { check_psql_status "$?" "query" || exit 2; }
+  r=$(apply_err ${DB}g "$MIG") || { check_psql_status "$?" "${CHECK_NAME:-query}" || exit 2; }
   echo "$r" | grep -q "00630: public.redispatch_as_other(uuid) calls dispatch_ride as g8_owner, which cannot execute it" \
     && ok "G8 a SECURITY DEFINER caller whose owner cannot execute dispatch_ride aborts the migration" \
     || ko "G8 a SECURITY DEFINER caller whose owner cannot execute dispatch_ride aborts the migration" "$r"

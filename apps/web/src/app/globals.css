@@ -74,6 +74,18 @@
   --primary: #FF4D00;
   --primary-light: #FF6B2C;
   --primary-dark: #e04400;
+  /* TG-57: orange as text (links, labels) and the text on an orange button.
+     #b23600 reaches 4.5:1 on every light background and on the orange tints;
+     black reaches 5:1 on --primary and on its hover. The brand orange itself
+     does not change. */
+  --primary-text: #b23600;
+  --on-primary: #000000;
+  /* Orange text on a surface that stays white in every theme (a white button
+     on an orange section): it cannot follow the theme. */
+  --primary-on-white: #b23600;
+  /* Orange for large text (the accent of an h1 or h2): 3:1 is enough there, so
+     it keeps the brand orange in every theme. */
+  --primary-display: var(--primary);
   --text: #111111;
   --text-primary: #1a1a1a;
   --text-secondary: #666;
@@ -147,6 +159,12 @@
   /* Primary with alpha */
   --primary-alpha-10: rgba(255, 77, 0, 0.1);
   --primary-alpha-20: rgba(255, 77, 0, 0.2);
+  /* TG-166: pending bubbles fade only their fill, preserving small-text contrast. */
+  --chat-pending-bg: rgba(255, 77, 0, 0.85);
+  /* Opaque status buttons with white text need stronger fills than status icons. */
+  --success-button-bg: #15803d;
+  --success-button-hover-bg: #166534;
+  --error-button-bg: #dc2626;
 }
 
 /* ── Dark Mode Foundation ─────────────────────── */
@@ -158,6 +176,8 @@
   --primary: #FF6D38;
   --primary-light: #FF8A5C;
   --primary-dark: #FF4D00;
+  --primary-text: #FF6D38;  /* TG-57: already 5.3:1 or more on the dark backgrounds */
+  --on-primary: #000000;
   --text: #f5f5f5;
   --text-primary: #f5f5f5;
   --text-secondary: #a0a0a0;
@@ -193,6 +213,7 @@
   --gradient-card: linear-gradient(180deg, var(--bg-card) 0%, var(--bg-light) 100%);
   --primary-alpha-10: rgba(255, 109, 56, 0.1);
   --primary-alpha-20: rgba(255, 109, 56, 0.2);
+  --chat-pending-bg: rgba(255, 109, 56, 0.85);
 }
 
 /* Fallback for a browser without JavaScript: the script in <head>
@@ -203,6 +224,8 @@
     --primary: #FF6D38;
     --primary-light: #FF8A5C;
     --primary-dark: #FF4D00;
+    --primary-text: #FF6D38;  /* TG-57, as [data-theme="dark"] */
+    --on-primary: #000000;
     --text: #f5f5f5;
     --text-primary: #f5f5f5;
     --text-secondary: #a0a0a0;
@@ -221,6 +244,7 @@
     --warning-bg: rgba(245, 158, 11, 0.14);
     --warning-border: rgba(245, 158, 11, 0.38);
     --warning-text: #fcd34d;
+    --chat-pending-bg: rgba(255, 109, 56, 0.85);
   }
 }
 
@@ -337,7 +361,7 @@ body {
 
 .btn-primary-solid {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 
 .btn-primary-solid:hover:not(:disabled) {
@@ -348,7 +372,7 @@ body {
 
 .btn-secondary-outline {
   background: transparent;
-  color: var(--primary);
+  color: var(--primary-text);
   border: 1.5px solid var(--primary);
 }
 
@@ -406,14 +430,26 @@ body {
 }
 
 /* Responsive nav utilities */
+/* With enlarged text the links can need more than one row: they wrap instead
+   of pushing the page sideways (TG-212). */
 .nav-desktop {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 0.5rem;
+  min-width: 0;
 }
 
+/* margin-left: auto keeps the controls on the right when they wrap below the
+   logo, and they wrap among themselves when one row is not enough (TG-212). */
 .nav-mobile-toggle {
   display: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.5rem;
+  margin-left: auto;
+  min-width: 0;
 }
 
 /* The header is sticky, so scrolling the page never brought the end of a long
@@ -428,15 +464,23 @@ body {
   overscroll-behavior: contain;
 }
 
+/* A size container: the breakpoints below in rem follow the text size
+   (TG-212). In a media query a rem is the browser's initial 16 px. */
 .header-glass {
   display: flex;
   flex-direction: column;
   max-height: 100vh;
   max-height: 100dvh;
+  container-type: inline-size;
+  container-name: site-header;
 }
 
+/* The logo and the controls share a row while they fit; with enlarged text
+   the controls go to the next row instead of off the screen (TG-212). */
 .header-bar {
   flex-shrink: 0;
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
   width: 100%;
 }
 
@@ -464,6 +508,36 @@ body {
    inside the bar's padding (measured in Chrome), plus up to 17 px for a classic
    scrollbar. Until then the phone menu stays (review of #1406, R2). */
 @media (max-width: 900px) {
+  .header-signed-in .nav-desktop {
+    display: none !important;
+  }
+  .header-signed-in .nav-mobile-toggle {
+    display: flex !important;
+  }
+  .header-signed-in .nav-mobile-menu {
+    display: flex !important;
+  }
+}
+
+/* The same switch, by the text size (TG-212). Signed out, the logo and the
+   desktop links needed up to 38.1rem (Spanish at 16 px; less per rem with
+   larger text, since the logo and the theme button do not grow): at 200% text
+   the bar took 1009 px from 769 px up. Signed in, 850 px at 16 px (see above)
+   is 53.1rem. At 16 px both thresholds are below the media queries above, so
+   the default text size keeps today's layout. */
+@container site-header (width < 39rem) {
+  .nav-desktop {
+    display: none !important;
+  }
+  .nav-mobile-toggle {
+    display: flex !important;
+  }
+  .nav-mobile-menu {
+    display: flex !important;
+  }
+}
+
+@container site-header (width < 54rem) {
   .header-signed-in .nav-desktop {
     display: none !important;
   }
@@ -511,9 +585,10 @@ body {
   background: var(--bg-light);
 }
 
+/* TG-57: text on the brand orange is black, as on the orange buttons. */
 .section--orange {
   background: var(--primary);
-  color: #ffffff;
+  color: var(--on-primary);
 }
 
 .container {
@@ -618,7 +693,7 @@ body {
   height: 56px;
   border-radius: 50%;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);  /* TG-57 */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -704,7 +779,7 @@ body {
   min-width: 48px;
   border-radius: 12px;
   background: var(--primary-alpha-10);
-  color: var(--primary);
+  color: var(--primary-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -752,7 +827,7 @@ body {
 .btn-primary {
   display: inline-block;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   padding: 1rem 2.5rem;
   border-radius: 0.75rem;
   font-size: 1.1rem;
@@ -936,7 +1011,7 @@ a.bento-tile:hover {
   min-width: 44px;
   border-radius: var(--radius-md);
   background: var(--primary-alpha-10);
-  color: var(--primary);
+  color: var(--primary-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -955,15 +1030,20 @@ a.bento-tile:hover {
 .bento-tile--primary {
   background: var(--gradient-primary);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-primary);  /* TG-57 */
 }
 .bento-tile--primary h3,
-.bento-tile--primary p { color: #fff; }
-.bento-tile--primary p { color: rgba(255, 255, 255, 0.92); }
+.bento-tile--primary p { color: var(--on-primary); }
 .bento-tile--primary .bento-icon {
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
+  background: rgba(0, 0, 0, 0.1);
+  color: var(--on-primary);
 }
+.bento-tile--primary .bento-btn--ghost {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--on-primary);
+  border-color: rgba(0, 0, 0, 0.35);
+}
+.bento-tile--primary .bento-btn--ghost:hover { background: rgba(0, 0, 0, 0.12); }
 
 /* Dark (corporate) variant */
 .bento-tile--dark {
@@ -1022,7 +1102,7 @@ a.bento-tile:hover {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--primary);
+  color: var(--primary-text);
   background: var(--primary-alpha-10);
   padding: 0.3rem 0.8rem;
   border-radius: var(--radius-full);
@@ -1033,7 +1113,7 @@ a.bento-tile:hover {
 .bento-link {
   font-size: 0.85rem;
   font-weight: 600;
-  color: var(--primary);
+  color: var(--primary-text);
   margin-top: auto;
   padding-top: 0.85rem;
 }
@@ -1059,7 +1139,7 @@ a.bento-tile:hover {
 .bento-btn--white {
   border: 1px solid transparent;
   background: #fff;
-  color: var(--primary);
+  color: var(--primary-on-white);
 }
 .bento-tile--dark .bento-btn--white { color: #15151f; }
 .bento-btn--white:hover {
@@ -1118,7 +1198,7 @@ a.bento-tile:hover {
   font-size: 1.4rem;
   font-weight: 400;
   line-height: 1;
-  color: var(--primary);
+  color: var(--primary-text);
   transition: transform var(--transition-base);
 }
 .faq-item[open] summary::after { content: '\2212'; }
@@ -1258,14 +1338,15 @@ a.bento-tile:hover {
   white-space: nowrap;
   font-family: inherit;
 }
-.rides-filter-tab:hover {
+/* Not on the active tab: its text stays --on-primary on the orange fill (TG-57). */
+.rides-filter-tab:hover:not(.rides-filter-tab--active) {
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .rides-filter-tab--active {
   background: var(--primary);
   border-color: var(--primary);
-  color: white;
+  color: var(--on-primary);
 }
 
 .rides-date-header {
@@ -1387,6 +1468,10 @@ a.bento-tile:hover {
 .ride-status-badge--canceled {
   background: rgba(239, 68, 68, 0.08);
   color: var(--error);
+}
+.ride-status-badge--disputed {
+  background: var(--warning-bg);
+  color: var(--warning-text);
 }
 
 .ride-route {
@@ -1520,7 +1605,7 @@ a.bento-tile:hover {
   padding: 1.5rem;
   border-radius: 1rem;
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);  /* TG-57 */
   margin-bottom: 1.5rem;
 }
 
@@ -1867,7 +1952,7 @@ a.bento-tile:hover {
   padding: 0.3rem 0.75rem;
   border-radius: var(--radius-full);
   background: var(--primary-alpha-10);
-  color: var(--primary);
+  color: var(--primary-text);
   font-size: var(--text-xs);
   font-weight: 600;
   margin-top: var(--space-sm);
@@ -1926,7 +2011,7 @@ a.bento-tile:hover {
   min-width: 40px;
   border-radius: var(--radius-md);
   background: var(--primary-alpha-10);
-  color: var(--primary);
+  color: var(--primary-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1959,7 +2044,8 @@ a.bento-tile:hover {
 }
 
 .profile-logout-btn:hover {
-  background: var(--error);
+  background: var(--error-button-bg);
+  border-color: var(--error-button-bg);
   color: #fff;
 }
 
@@ -2014,7 +2100,7 @@ a.bento-tile:hover {
 }
 
 .nav-link-animated:hover {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 .nav-link-animated:hover::after {
@@ -2027,10 +2113,13 @@ a.bento-tile:hover {
 }
 
 /* ── Footer enhanced ── */
+/* A size container, for the rem breakpoint of the grid below (TG-213). */
 .footer-enhanced {
   border-top: 1px solid var(--border-light);
   background: var(--bg-light);
   padding: var(--space-3xl) var(--space-lg) var(--space-xl);
+  container-type: inline-size;
+  container-name: site-footer;
 }
 
 .footer-grid {
@@ -2043,6 +2132,17 @@ a.bento-tile:hover {
   gap: var(--space-3xl);
 }
 
+/* With enlarged text the four columns need up to 36rem (Spanish and
+   Portuguese at 40 px); at 200% text they took 889 px at 769 px and the Legal
+   links went off the screen. Below that, two by two: the blocks keep their
+   order and Legal shares its row with Servicios (TG-213). At 16 px the
+   threshold is 592 px, below the phone rule, so nothing changes there. */
+@container site-footer (width < 37rem) {
+  .footer-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 /* Tablets and small laptops: a smaller gap, so the four columns fit. */
 @media (max-width: 1024px) {
   .footer-grid {
@@ -2053,7 +2153,7 @@ a.bento-tile:hover {
 .footer-brand-name {
   font-size: var(--text-xl);
   font-weight: 800;
-  color: var(--primary);
+  color: var(--primary-text);
   margin-bottom: var(--space-sm);
 }
 
@@ -2128,7 +2228,7 @@ a.bento-tile:hover {
 }
 
 .footer-link:hover {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 /* ── Footer contact icon (support e-mail; no social accounts, TG-135) ── */
@@ -2159,7 +2259,7 @@ a.bento-tile:hover {
 }
 
 .footer-social-icon:hover {
-  color: #fff;
+  color: var(--on-primary);  /* TG-57: black on the orange, as the buttons */
   background: var(--primary);
   border-color: var(--primary);
   transform: translateY(-2px);
@@ -2322,7 +2422,7 @@ html {
   height: 40px;
   border-radius: var(--radius-full);
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);  /* TG-57 */
 }
 
 /* Expanding ring while a driver is still being looked for. */

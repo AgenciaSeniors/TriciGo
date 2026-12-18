@@ -2,6 +2,7 @@
 // TriciGo — Promotion & Referral Types
 // ============================================================
 
+import type { PanelPerson } from './user';
 import type { PromotionType, ReferralStatus } from './enums';
 
 export interface Promotion {
@@ -25,6 +26,8 @@ export interface Referral {
   id: string;
   referrer_id: string;
   referee_id: string;
+  referrer?: PanelPerson | null;
+  referee?: PanelPerson | null;
   code: string;
   status: ReferralStatus;
   /** Bonus amount in centavos for the referrer */

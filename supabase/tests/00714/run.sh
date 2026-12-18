@@ -18,14 +18,19 @@ DB="${PGDB:-pr714}"
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 NEW_MD5=028212856e674508b0f386c9b836a1d6
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-fresh(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
+run(){ local out rc=0; out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}" ) || rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out"; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+fresh(){ fresh_setup "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+fresh_setup(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
 apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_rc "$?" "apply_err"; echo "$out" | tr -d '\r' | grep -m1 ERROR || true; fi; }
 
 # Five approved, offline triciclo drivers (D1..D5) and one triciclo ride searching for 5 minutes.
 SEED="TRUNCATE driver_profiles, vehicles, rides, driver_reactivation_pushes, driver_heartbeat_log, test_http_calls;
@@ -40,7 +45,7 @@ TODAY="(now() AT TIME ZONE 'America/Havana')::date"
 
 checks(){
   local db="$1"
-  run "$db" "$SEED" >/dev/null
+  run "$db" "$SEED" >/dev/null || exit 2
   val "T1 the first round reminds all five drivers" "$CALL" "5" "$db"
   val "T1 one batch, to D1..D5" "$PUSHED" "1,2,3,4,5" "$db"
   val "T1 D1 counts 1 today, streak 1" "${ROW}1'" "1/1/true" "$db"
@@ -87,39 +92,39 @@ checks(){
              UPDATE platform_config SET value = '5' WHERE key = 'reactivation_push_ignored_limit';
              UPDATE driver_reactivation_pushes SET ignored_streak = 5, last_pushed_at = now() - interval '40 days', push_day = $TODAY - 40
               WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000002';" >/dev/null
-  run "$db" "UPDATE driver_profiles SET is_online = true WHERE id = 'd0000000-0000-0000-0000-000000000002'" >/dev/null
+  run "$db" "UPDATE driver_profiles SET is_online = true WHERE id = 'd0000000-0000-0000-0000-000000000002'" >/dev/null || exit 2
   val "T7 coming online sets the streak to 0 at once" "SELECT ignored_streak FROM driver_reactivation_pushes WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000002'" "0" "$db"
   run "$db" "UPDATE driver_profiles SET is_online = false WHERE id = 'd0000000-0000-0000-0000-000000000002';
              DELETE FROM driver_heartbeat_log;
              UPDATE driver_reactivation_pushes SET last_pushed_at = now() - interval '1 minute' WHERE driver_profile_id <> 'd0000000-0000-0000-0000-000000000002';" >/dev/null
   val "T7 after the heartbeat log is pruned, the next reminder still goes" "$CALL" "1" "$db"
   val "T7 and starts a streak of 1, not 6 (no 7-day rest)" "${ROW}2'" "1/1/true" "$db"
-  run "$db" "UPDATE driver_reactivation_pushes SET last_pushed_at = now() - interval '31 minutes' WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000002'" >/dev/null
+  run "$db" "UPDATE driver_reactivation_pushes SET last_pushed_at = now() - interval '31 minutes' WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000002'" >/dev/null || exit 2
   val "T7 half an hour later it is reminded again (no rest)" "$CALL" "1" "$db"
 
   # The trigger never stops a driver from going online, even when the reset fails.
   run "$db" "UPDATE driver_reactivation_pushes SET ignored_streak = 3 WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000003';
              ALTER TABLE driver_reactivation_pushes ADD CONSTRAINT t8_no_zero CHECK (ignored_streak > 0) NOT VALID;" >/dev/null
-  local w; w=$(run "$db" "UPDATE driver_profiles SET is_online = true WHERE id = 'd0000000-0000-0000-0000-000000000003'")
+  local w; w=$(run "$db" "UPDATE driver_profiles SET is_online = true WHERE id = 'd0000000-0000-0000-0000-000000000003'") || exit 2
   if echo "$w" | grep -q "WARNING:  driver_profiles_reset_reactivation_streak"; then ok "T8 a failing reset is a WARNING"; else ko "T8 a failing reset is a WARNING" "got [$w]"; fi
   val "T8 and the driver is online anyway" "SELECT is_online FROM driver_profiles WHERE id = 'd0000000-0000-0000-0000-000000000003'" "t" "$db"
   val "T8 and the streak keeps its value" "SELECT ignored_streak FROM driver_reactivation_pushes WHERE driver_profile_id = 'd0000000-0000-0000-0000-000000000003'" "3" "$db"
-  run "$db" "ALTER TABLE driver_reactivation_pushes DROP CONSTRAINT t8_no_zero" >/dev/null
+  run "$db" "ALTER TABLE driver_reactivation_pushes DROP CONSTRAINT t8_no_zero" >/dev/null || exit 2
 }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 the scaffold carries prod's live body" "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'notify_offline_drivers_for_searching_rides'" "dc738b434302e9f010ca8ff28d72b125"
 
 if [ "$MIG" != "none" ]; then
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M0 the migration applies" || { ko "M0 the migration applies" "$r"; exit 1; }
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M1 the migration re-applies (idempotent)" || ko "M1 the migration re-applies" "$r"
+  r=$(apply_err $DB "$MIG") || exit 2; [ "$r" = applied ] && ok "M0 the migration applies" || { ko "M0 the migration applies" "$r"; exit 1; }
+  r=$(apply_err $DB "$MIG") || exit 2; [ "$r" = applied ] && ok "M1 the migration re-applies (idempotent)" || ko "M1 the migration re-applies" "$r"
   val "M2 the patched body" "SELECT md5(prosrc) || '/' || prosecdef FROM pg_proc WHERE proname = 'notify_offline_drivers_for_searching_rides'" "$NEW_MD5/true"
   val "M3 the three settings, with their defaults" "SELECT string_agg(key || '=' || value, ',' ORDER BY key) FROM platform_config WHERE key IN ('reactivation_push_daily_cap', 'reactivation_push_ignored_limit', 'reactivation_push_ignored_pause_days')" "reactivation_push_daily_cap=2,reactivation_push_ignored_limit=5,reactivation_push_ignored_pause_days=7"
   val "M4 an existing setting is not overwritten" "UPDATE platform_config SET value = '3' WHERE key = 'reactivation_push_daily_cap'; SELECT 1" "1"
   apply_err $DB "$MIG" >/dev/null
   val "M4 (after a re-run, still 3)" "SELECT value FROM platform_config WHERE key = 'reactivation_push_daily_cap'" "3"
-  run $DB "UPDATE platform_config SET value = '2' WHERE key = 'reactivation_push_daily_cap'" >/dev/null
+  run $DB "UPDATE platform_config SET value = '2' WHERE key = 'reactivation_push_daily_cap'" >/dev/null || exit 2
 fi
 
 echo "== behaviour =="
@@ -128,16 +133,16 @@ checks $DB
 if [ "$MIG" != "none" ]; then
   echo "== CRLF copy =="
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  fresh ${DB}w || { echo "scaffold failed"; exit 1; }
-  r=$(apply_err ${DB}w "$CRLF")
+  fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}w "$CRLF") || exit 2
   if [ "$r" = applied ]; then ok "C0 a CRLF copy applies"; else ko "C0 a CRLF copy applies" "$r"; fi
   val "C1 and leaves the same body" "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'notify_offline_drivers_for_searching_rides'" "$NEW_MD5" ${DB}w
   rm -f "$CRLF"
 
   echo "== negative proofs =="
-  fresh ${DB}n || { echo "scaffold failed"; exit 1; }
-  run ${DB}n "SET ROLE tricigo_owner; DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('public.notify_offline_drivers_for_searching_rides()'::regprocedure), 'v_total        INT := 0;', 'v_total        INT := 0; -- someone else'); END \$m\$;" >/dev/null
-  r=$(apply_err ${DB}n "$MIG")
+  fresh ${DB}n || { echo "scaffold failed" >&2; exit 2; }
+  run ${DB}n "SET ROLE tricigo_owner; DO \$m\$ BEGIN EXECUTE replace(pg_get_functiondef('public.notify_offline_drivers_for_searching_rides()'::regprocedure), 'v_total        INT := 0;', 'v_total        INT := 0; -- someone else'); END \$m\$;" >/dev/null || exit 2
+  r=$(apply_err ${DB}n "$MIG") || exit 2
   if echo "$r" | grep -q "unknown body"; then ok "N1 an unknown body stops the migration"; else ko "N1 an unknown body stops the migration" "$r"; fi
   val "N1 and leaves the table unchanged" "SELECT count(*) FROM information_schema.columns WHERE table_name = 'driver_reactivation_pushes' AND column_name = 'ignored_streak'" "0" ${DB}n
 fi

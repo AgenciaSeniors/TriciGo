@@ -1,6 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { View, TextInput, Pressable, Animated, StyleSheet, ScrollView, Platform, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from '@tricigo/i18n';
+import { colors, midnightEmberScreen } from '@tricigo/theme';
 
 interface QuickReply {
   id: string;
@@ -16,6 +18,7 @@ interface ChatInputProps {
 }
 
 export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder = 'Mensaje...', theme = 'dark' }: ChatInputProps) {
+  const { t } = useTranslation('driver');
   const [text, setText] = useState('');
   const sendScaleAnim = useRef(new Animated.Value(1)).current;
   const isDark = theme === 'dark';
@@ -77,8 +80,8 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
       {/* Input row */}
       <View style={styles.inputRow}>
         {/* Mic icon placeholder */}
-        <Pressable style={styles.micBtn} accessibilityLabel="Audio message">
-          <Ionicons name="mic-outline" size={22} color={isDark ? '#6B7280' : '#9CA3AF'} />
+        <Pressable style={styles.micBtn} accessibilityLabel={t('chat.audio_message_a11y', { defaultValue: 'Mensaje de audio' })}>
+          <Ionicons name="mic-outline" size={22} color={isDark ? '#6B7280' : midnightEmberScreen.text.tertiary} />
         </Pressable>
 
         <TextInput
@@ -89,7 +92,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
           value={text}
           onChangeText={setText}
           placeholder={placeholder}
-          placeholderTextColor={isDark ? '#6B7280' : '#9CA3AF'}
+          placeholderTextColor={isDark ? '#6B7280' : colors.text.tertiary}
           multiline
           maxLength={500}
           onSubmitEditing={handleSend}
@@ -107,7 +110,7 @@ export function ChatInput({ onSend, onQuickReply, quickReplies = [], placeholder
               text.trim() ? styles.sendBtnActive : styles.sendBtnInactive,
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Enviar mensaje"
+            accessibilityLabel={t('chat.send_message_a11y', { defaultValue: 'Enviar mensaje' })}
           >
             <Ionicons name="send" size={18} color={text.trim() ? '#fff' : '#6B7280'} />
           </Pressable>

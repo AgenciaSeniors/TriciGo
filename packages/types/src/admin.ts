@@ -2,6 +2,7 @@
 // TriciGo — Admin & Audit Types
 // ============================================================
 
+import type { PanelPerson } from './user';
 import type { DriverProfile } from './driver';
 import type { VehicleType, RideStatus, DriverStatus } from './enums';
 
@@ -43,6 +44,7 @@ export interface OnlineFleetDriver {
 export interface AdminAction {
   id: string;
   admin_id: string;
+  actor?: PanelPerson | null;
   action: string;
   target_type: string;
   target_id: string;

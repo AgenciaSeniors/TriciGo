@@ -11,14 +11,16 @@ export interface CardProps extends ViewProps {
   theme?: 'light' | 'dark' | 'auto';
 }
 
-// Tailwind's opacity modifiers only come in steps of 5, so `white/6` and
-// `white/12` compiled to nothing; the arbitrary values match forceDarkStyles.
+// Dark: the brand's navy card surface and its opaque border (cubanDark elev1
+// and border, TG-101), instead of the gray #262626 that sat on the navy page.
+// Both sort before the old dark classes, so a caller's own dark: color that
+// already won still wins (see apps/driver/src/__tests__/cardTints.test.ts).
 const variantClasses = {
-  elevated: 'bg-white dark:bg-neutral-800 rounded-2xl shadow-lg border border-transparent dark:border-white/[0.06]',
-  outlined: 'bg-white dark:bg-neutral-800 rounded-2xl border border-neutral-200 dark:border-white/[0.12]',
-  filled: 'bg-neutral-50 dark:bg-neutral-800 rounded-2xl',
+  elevated: 'bg-white dark:bg-cuban-dark-elev1 rounded-2xl shadow-lg border border-transparent dark:border-cuban-dark-border',
+  outlined: 'bg-white dark:bg-cuban-dark-elev1 rounded-2xl border border-neutral-200 dark:border-cuban-dark-border',
+  filled: 'bg-neutral-50 dark:bg-cuban-dark-elev1 rounded-2xl',
   /** Dark premium surface card with subtle border */
-  surface: 'bg-neutral-100 dark:bg-neutral-800 rounded-2xl border border-neutral-200 dark:border-white/[0.06]',
+  surface: 'bg-neutral-100 dark:bg-cuban-dark-elev1 rounded-2xl border border-neutral-200 dark:border-cuban-dark-border',
 } as const;
 
 /** Inline dark styles for forceDark mode (bypasses NativeWind class system) */

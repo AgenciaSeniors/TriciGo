@@ -62,6 +62,45 @@ function withRechargeTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+/**
+ * Thrown by createRechargeIntent when the payment function refuses a card paid from Cuba or
+ * another sanctioned country: HTTP 451 with `error: 'region_unsupported'`, from the
+ * `cf-ipcountry` check in create-netopia-payment-intent and create-stripe-payment-intent. Its
+ * `detail` is English, so the message here is Spanish, and the wallet screens show their own
+ * translated text (isCardRegionRefusal). If the functions rename the code, the screens fall back
+ * to the generic error.
+ */
+export interface CardRegionRefusal extends Error {
+  code: 'region_unsupported';
+}
+
+const CARD_REGION_MESSAGE =
+  'No se puede pagar con tarjeta desde tu país. Pídele a alguien fuera de Cuba que haga el pago.';
+
+export function isCardRegionRefusal(err: unknown): err is CardRegionRefusal {
+  return err instanceof Error && (err as CardRegionRefusal).code === 'region_unsupported';
+}
+
+/**
+ * The words of get_recharge_result (00736). 'canceled' (the payer canceled), 'declined' and 'closed'
+ * mean that NETOPIA said the payment ended without a charge, and only after them may a page offer to
+ * pay again. After
+ * 'confirming' (a decline), 'processing' and 'unconfirmed' the paid notice can still come.
+ */
+const RECHARGE_RESULTS = ['processing', 'credited', 'confirming', 'canceled', 'declined', 'closed', 'unconfirmed', 'refunded'] as const;
+export type RechargeResult = (typeof RECHARGE_RESULTS)[number];
+
+/**
+ * What check-netopia-payment answered, or 'unavailable' when there was no answer (NETOPIA, the
+ * network, too many tries): that says nothing about the payment. 'not_started': no card was
+ * processed. 'unknown': there is no such payment.
+ */
+const RECHARGE_CHECKS = [...RECHARGE_RESULTS, 'not_started', 'unknown'] as const;
+export type RechargeCheck = (typeof RECHARGE_CHECKS)[number] | 'unavailable';
+
+/** The function takes 24 s at worst. */
+const CHECK_TIMEOUT_MS = 30_000;
+
 export const paymentService = {
   /**
    * Get a single payment intent by ID (to check status after payment).
@@ -75,6 +114,59 @@ export const paymentService = {
       .single();
     if (error && error.code !== 'PGRST116') throw error;
     return data as PaymentIntent | null;
+  },
+
+  /**
+   * What happened with one wallet recharge, for the page the provider sends the
+   * payer back to, which often has no session (get_recharge_result, 00736).
+   * Never throws. `null` means it could not be read (offline, unknown id):
+   * say "in process", never "credited".
+   */
+  async getRechargeResult(intentId: string): Promise<RechargeResult | null> {
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(intentId)) return null;
+    try {
+      const { data, error } = await getSupabaseClient().rpc('get_recharge_result', { p_intent_id: intentId });
+      if (!error) return RECHARGE_RESULTS.find((r) => r === data) ?? null;
+      if (error.code !== 'PGRST202') return null;
+      // 00736 is not applied yet: the owner, signed in, can still read the row.
+      // A decline is never final here: whether NETOPIA ended it is in a column that 00736 adds.
+      const status = (await this.getPaymentIntent(intentId))?.status;
+      if (status === 'completed') return 'credited';
+      if (status === 'failed') return 'confirming';
+      if (status === 'expired') return 'unconfirmed';
+      if (status === 'refunded') return 'refunded';
+      return status ? 'processing' : null;
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Ask the server to ask NETOPIA whether the payer may pay again (check-netopia-payment, TG-133).
+   * Never throws.
+   */
+  async checkRecharge(intentId: string): Promise<RechargeCheck> {
+    try {
+      const { data, error } = await withRechargeTimeout(
+        getSupabaseClient().functions.invoke('check-netopia-payment', { body: { intent_id: intentId } }),
+        CHECK_TIMEOUT_MS,
+      );
+      if (error) return 'unavailable';
+      return RECHARGE_CHECKS.find((r) => r === (data as { result?: unknown } | null)?.result) ?? 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
+  },
+
+  /** Whether the server may ask NETOPIA to close a declined payment. Off when it cannot be read. */
+  async canCloseDeclinedRecharge(): Promise<boolean> {
+    try {
+      const { data } = await getSupabaseClient()
+        .from('platform_config').select('value').eq('key', 'netopia_close_enabled').maybeSingle();
+      return data?.value === true || data?.value === 'true';
+    } catch {
+      return false;
+    }
   },
 
   /**
@@ -188,6 +280,11 @@ export const paymentService = {
         amountUsd: req.amountUsd,
         error: errorMsg,
       });
+      if (json.error === 'region_unsupported') {
+        const refusal = new Error(CARD_REGION_MESSAGE) as CardRegionRefusal;
+        refusal.code = 'region_unsupported';
+        throw refusal;
+      }
       throw new Error(errorMsg);
     }
 

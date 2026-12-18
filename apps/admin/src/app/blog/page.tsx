@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Newspaper, Plus, X } from 'lucide-react';
 import { useTranslation } from '@tricigo/i18n';
-import { blogService, notificationService } from '@tricigo/api';
+import { blogService, notificationService, PushBatchError } from '@tricigo/api';
 import type { BlogPost } from '@tricigo/api';
 import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { NotifyAllModal } from '@/components/ui/NotifyAllModal';
 import { DataTable, type DataColumn, type SortState } from '@/components/data/DataTable';
+import { fetchPageWithLookahead } from '@/components/data/fetchPageWithLookahead';
+import { useRequestGuard } from '@/hooks/useRequestGuard';
 import { formatAdminDate } from '@/lib/formatDate';
 
 const emptyForm = {
@@ -37,6 +39,7 @@ export default function BlogAdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...emptyForm });
@@ -45,19 +48,25 @@ export default function BlogAdminPage() {
   // The post whose push is waiting for confirmation, from "Notificar ahora" or after publishing.
   const [notifyTarget, setNotifyTarget] = useState<{ item: BlogPost; justPublished: boolean } | null>(null);
 
+  const beginRequest = useRequestGuard();
   const loadPosts = useCallback(async () => {
+    const isLatest = beginRequest();
     setLoading(true);
     setError(null);
     try {
-      const data = await blogService.getAllPosts(page, PAGE_SIZE);
-      setPosts(data);
+      const result = await fetchPageWithLookahead(blogService.getAllPosts, page, PAGE_SIZE);
+      if (!isLatest()) return;
+      setPosts(result.rows);
+      setHasMore(result.hasMore);
     } catch (err) {
+      if (!isLatest()) return;
       setPosts([]);
+      setHasMore(false);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [page, t]);
+  }, [beginRequest, page]);
 
   useEffect(() => {
     void loadPosts();
@@ -173,9 +182,11 @@ export default function BlogAdminPage() {
     } catch (err) {
       showToast(
         'error',
-        err instanceof Error
-          ? err.message
-          : t('blog.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
+        err instanceof PushBatchError
+          ? t('notifications.partial_send_error', { sent: err.sent, targeted: err.targeted })
+          : err instanceof Error
+            ? err.message
+            : t('blog.notify_error', { defaultValue: 'No pudimos enviar la notificación.' }),
       );
     }
   };
@@ -211,6 +222,10 @@ export default function BlogAdminPage() {
     () => [
       {
         id: 'title_es',
+        truncate: {
+          maxWidth: '15rem',
+          text: (p) => [p.title_es || p.title_en, p.slug].filter(Boolean).join(' · '),
+        },
         header: t('blog.col_title', { defaultValue: 'Título' }),
         cell: (p) => (
           <span className="flex min-w-0 flex-col">
@@ -240,6 +255,7 @@ export default function BlogAdminPage() {
       },
       {
         id: 'excerpt_es',
+        truncate: { maxWidth: '17rem', text: (p) => p.excerpt_es },
         header: t('blog.col_excerpt', { defaultValue: 'Resumen' }),
         cell: (p) => (
           <span className="block max-w-[280px] truncate text-ink-muted">
@@ -418,7 +434,8 @@ export default function BlogAdminPage() {
         }}
         sort={sort}
         onSortChange={setSort}
-        pagination={{ page, pageSize: PAGE_SIZE, hasMore: posts.length === PAGE_SIZE }}
+        pagination={{ page, pageSize: PAGE_SIZE, hasMore }}
+        pageSizes={[]}
         onPaginationChange={(next) => setPage(next.page)}
         rowActions={[
           { label: t('blog.action_edit', { defaultValue: 'Editar' }), onClick: (p) => handleEdit(p) },

@@ -147,7 +147,7 @@ export default function AccountDeletePage() {
               disabled={!canDelete}
               style={{
                 padding: '0.75rem 1.5rem',
-                background: canDelete ? '#EF4444' : 'rgba(239,68,68,0.4)',
+                background: canDelete ? 'var(--error-button-bg)' : 'rgba(239,68,68,0.4)',
                 color: '#fff',
                 border: 'none',
                 borderRadius: 8,
@@ -198,7 +198,7 @@ export default function AccountDeletePage() {
             display: 'inline-block',
             padding: '0.75rem 1.5rem',
             background: 'var(--primary, #FF4D00)',
-            color: '#fff',
+            color: 'var(--on-primary)',
             borderRadius: '8px',
             textDecoration: 'none',
             fontWeight: 600,
@@ -255,7 +255,7 @@ export default function AccountDeletePage() {
         </p>
         <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>
           {t('account_delete.see_also', { defaultValue: 'Más detalles en nuestra' })}{' '}
-          <a href="/privacy" style={{ color: 'var(--primary, #FF4D00)', textDecoration: 'underline' }}>
+          <a href="/privacy" style={{ color: 'var(--primary-text)', textDecoration: 'underline' }}>
             {t('account_delete.privacy_link', { defaultValue: 'Política de privacidad' })}
           </a>
           .

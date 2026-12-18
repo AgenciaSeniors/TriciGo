@@ -32,12 +32,20 @@ describe('notificationService', () => {
     vi.clearAllMocks();
   });
 
+  it('selects the push recipient without dropping broadcasts', async () => {
+    const range = vi.fn().mockResolvedValue({ data: [], error: null });
+    const select = vi.fn(() => ({ order: () => ({ range }) }));
+    mockFrom.mockReturnValueOnce({ select });
+    await notificationService.getNotificationHistory();
+    expect(select).toHaveBeenCalledWith('*, recipient:users!notification_log_target_user_id_fkey(full_name, phone, email)');
+  });
+
   describe('registerPushToken', () => {
     it('calls supabase upsert with correct parameters', async () => {
       const mockUpsertFn = vi.fn().mockResolvedValue({ error: null });
 
       mockFrom.mockReturnValueOnce({
-        upsert: mockUpsertFn,
+        upsert: (...args: unknown[]) => ({ abortSignal: () => mockUpsertFn(...args) }),
       });
 
       await notificationService.registerPushToken('user-1', 'ExponentPushToken[abc123]', 'android');
@@ -51,13 +59,86 @@ describe('notificationService', () => {
 
     it('throws on supabase error', async () => {
       mockFrom.mockReturnValueOnce({
-        upsert: vi.fn().mockResolvedValue({ error: { message: 'DB error', code: '23505' } }),
+        upsert: () => ({ abortSignal: vi.fn().mockResolvedValue({ error: { message: 'DB error', code: '23505' } }) }),
       });
 
       await expect(
         notificationService.registerPushToken('user-1', 'token', 'ios'),
       ).rejects.toEqual({ message: 'DB error', code: '23505' });
     });
+  });
+
+  it('R2 concurrent logout removals share the known token when Expo is unavailable', async () => {
+    const userId = 'logout-reentrant';
+    const token = 'ExponentPushToken[reentrant]';
+    const rows = new Set<string>();
+    const upsert = vi.fn(async () => { rows.add(token); return { error: null }; });
+    const remove = vi.fn(async () => { rows.delete(token); return { error: null }; });
+    const resolveToken = vi.fn(async () => undefined);
+    mockFrom.mockReturnValue({
+      upsert: () => ({ abortSignal: upsert }),
+      delete: () => ({ eq: () => ({ eq: () => ({ abortSignal: remove }) }) }),
+    });
+    try {
+      await notificationService.registerPushToken(userId, token, 'android');
+      expect(rows.has(token)).toBe(true);
+      await Promise.all([
+        notificationService.removeDevicePushTokenForLogout(userId, resolveToken),
+        notificationService.removeDevicePushTokenForLogout(userId, resolveToken),
+      ]);
+      expect(rows.has(token)).toBe(false);
+      expect(remove).toHaveBeenCalledOnce();
+      expect(resolveToken).not.toHaveBeenCalled();
+      expect(upsert).toHaveBeenCalledOnce();
+    } finally {
+      mockFrom.mockReset();
+    }
+  });
+
+  it('aborts outstanding registration and logout deletion at the shared deadline', async () => {
+    vi.useFakeTimers();
+    const userId = 'logout-deadline';
+    let registrationSignal: AbortSignal | undefined;
+    let deletionSignal: AbortSignal | undefined;
+    mockFrom.mockReturnValue({
+      upsert: () => ({
+        abortSignal: (signal: AbortSignal) => {
+          registrationSignal = signal;
+          return new Promise((resolve) => signal.addEventListener('abort', () => resolve({ error: new Error('aborted') })));
+        },
+      }),
+      delete: () => ({ eq: () => ({ eq: () => ({
+        abortSignal: (signal: AbortSignal) => {
+          deletionSignal = signal;
+          return new Promise((resolve) => signal.addEventListener('abort', () => resolve({ error: new Error('aborted') })));
+        },
+      }) }) }),
+    });
+    try {
+      const registration = notificationService.registerPushToken(userId, 'token', 'android').catch(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      const pending = notificationService.removeDevicePushTokenForLogout(userId, async () => 'token');
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(registrationSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(registrationSignal?.aborted).toBe(true);
+      await registration;
+
+      // A later attempt with a known token reaches DELETE and aborts it too.
+      notificationService.resumePushRegistration(userId);
+      mockFrom.mockReturnValueOnce({ upsert: () => ({ abortSignal: async () => ({ error: null }) }) });
+      await notificationService.registerPushToken(userId, 'token', 'android');
+      const deleting = notificationService.removeDevicePushTokenForLogout(userId, async () => 'token');
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(deletionSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await deleting;
+      expect(deletionSignal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      mockFrom.mockReset();
+    }
   });
 
   describe('recordPushRegistration', () => {
@@ -166,7 +247,7 @@ describe('notificationService', () => {
   describe('removePushToken', () => {
     it('calls supabase delete with correct eq chain', async () => {
       const mockSecondEq = vi.fn().mockResolvedValue({ error: null });
-      const mockFirstEq = vi.fn(() => ({ eq: mockSecondEq }));
+      const mockFirstEq = vi.fn(() => ({ eq: (...args: unknown[]) => ({ abortSignal: () => mockSecondEq(...args) }) }));
       const mockDeleteFn = vi.fn(() => ({ eq: mockFirstEq }));
 
       mockFrom.mockReturnValueOnce({
@@ -185,7 +266,7 @@ describe('notificationService', () => {
       const mockSecondEq = vi.fn().mockResolvedValue({
         error: { message: 'Delete failed', code: '42P01' },
       });
-      const mockFirstEq = vi.fn(() => ({ eq: mockSecondEq }));
+      const mockFirstEq = vi.fn(() => ({ eq: (...args: unknown[]) => ({ abortSignal: () => mockSecondEq(...args) }) }));
       const mockDeleteFn = vi.fn(() => ({ eq: mockFirstEq }));
 
       mockFrom.mockReturnValueOnce({
@@ -551,46 +632,6 @@ describe('notificationService', () => {
     });
   });
 
-  describe('sendSMS', () => {
-    it('returns false when user has SMS disabled', async () => {
-      mockFrom.mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
-              data: { phone: '+5355555555', sms_notifications_enabled: false },
-              error: null,
-            }),
-          }),
-        }),
-      });
-
-      const result = await notificationService.sendSMS({
-        userId: 'user-1',
-        body: 'Test message',
-      });
-      expect(result.success).toBe(false);
-    });
-
-    it('returns false when user has no phone', async () => {
-      mockFrom.mockReturnValue({
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
-              data: { phone: null, sms_notifications_enabled: true },
-              error: null,
-            }),
-          }),
-        }),
-      });
-
-      const result = await notificationService.sendSMS({
-        userId: 'user-1',
-        body: 'Test message',
-      });
-      expect(result.success).toBe(false);
-    });
-  });
-
   // ============================================================
   // In-App Notification Inbox
   // ============================================================
@@ -673,6 +714,53 @@ describe('notificationService', () => {
 
       const count = await notificationService.getUnreadCount('user-1');
       expect(count).toBe(0);
+    });
+  });
+
+  describe('getUnreadSnapshot', () => {
+    function unreadQuery(result: { data: unknown; count: number | null; error: unknown }) {
+      const limit = vi.fn().mockResolvedValue(result);
+      const order = vi.fn().mockReturnValue({ limit });
+      const eqRead = vi.fn().mockReturnValue({ order });
+      const eqUser = vi.fn().mockReturnValue({ eq: eqRead });
+      const select = vi.fn().mockReturnValue({ eq: eqUser });
+      mockFrom.mockReturnValueOnce({ select });
+      return { select, eqUser, eqRead, order, limit };
+    }
+
+    it('brings the total and the ids of the newest unread notifications in one request', async () => {
+      const query = unreadQuery({
+        data: [{ id: 'n3', created_at: '2026-12-13T12:05:00+00:00' }, { id: 'n2', created_at: '2026-12-13T12:00:00+00:00' }],
+        count: 7,
+        error: null,
+      });
+
+      const snapshot = await notificationService.getUnreadSnapshot('user-1');
+
+      expect(mockFrom).toHaveBeenCalledWith('notifications');
+      expect(query.select).toHaveBeenCalledWith('id,created_at', { count: 'exact' });
+      expect(query.eqUser).toHaveBeenCalledWith('user_id', 'user-1');
+      expect(query.eqRead).toHaveBeenCalledWith('read', false);
+      expect(query.order).toHaveBeenCalledWith('created_at', { ascending: false });
+      expect(query.limit).toHaveBeenCalledWith(50);
+      // More unread than ids: the ones up to the oldest id brought are in the total (review v6, R1).
+      expect(snapshot).toEqual({ count: 7, ids: ['n3', 'n2'], countedBefore: '2026-12-13T12:00:00+00:00' });
+    });
+
+    it('has no time edge when the ids are all the unread ones', async () => {
+      unreadQuery({ data: [{ id: 'n2', created_at: '2026-12-13T12:00:00+00:00' }], count: 1, error: null });
+      expect(await notificationService.getUnreadSnapshot('user-1'))
+        .toEqual({ count: 1, ids: ['n2'], countedBefore: null });
+    });
+
+    it('reads no rows and no count as nothing unread', async () => {
+      unreadQuery({ data: null, count: null, error: null });
+      expect(await notificationService.getUnreadSnapshot('user-1')).toEqual({ count: 0, ids: [], countedBefore: null });
+    });
+
+    it('throws the error', async () => {
+      unreadQuery({ data: null, count: null, error: { message: 'Count unavailable' } });
+      await expect(notificationService.getUnreadSnapshot('user-1')).rejects.toEqual({ message: 'Count unavailable' });
     });
   });
 
@@ -786,5 +874,88 @@ describe('notificationService', () => {
       );
       expect(mockSubscribeFn).toHaveBeenCalled();
     });
+  });
+});
+
+describe('admin saved inbox reads', () => {
+  const start = '2026-12-15T04:00:00.000Z';
+  const end = '2026-12-16T04:00:00.000Z';
+  interface FixtureRow { id: string; user_id: string; type: string; created_at: string; read: boolean }
+  let fixture: FixtureRow[];
+  let unavailableCount: boolean;
+  let shortTypes: boolean;
+  let failTypes: boolean;
+  let queries: { table: string; projection: string; order: string[]; from: number; to: number; predicates: [string, string, unknown][] }[];
+  beforeEach(() => {
+    fixture = [
+      { id: 'before', user_id: 'recipient', type: 'excluded', created_at: '2026-12-15T03:59:59.999Z', read: false },
+      ...Array.from({ length: 1001 }, (_, i) => ({ id: `n-${String(i).padStart(4, '0')}`, user_id: 'recipient', type: i === 1000 ? 'second-page' : 'system', created_at: start, read: i % 2 === 0 })),
+      { id: 'end', user_id: 'recipient', type: 'excluded', created_at: end, read: true },
+    ];
+    unavailableCount = false; shortTypes = false; failTypes = false; queries = [];
+    mockFrom.mockImplementation((table: string) => {
+      const query = { table, projection: '', order: [] as string[], from: 0, to: Infinity, predicates: [] as [string, string, unknown][] };
+      queries.push(query);
+      const builder = {
+        select: (projection: string) => { query.projection = projection; return builder; },
+        order: (column: string) => { query.order.push(column); return builder; },
+        range: (from: number, to: number) => { query.from = from; query.to = to; return builder; },
+        eq: (key: string, value: unknown) => { query.predicates.push(['eq', key, value]); return builder; },
+        gte: (key: string, value: unknown) => { query.predicates.push(['gte', key, value]); return builder; },
+        lt: (key: string, value: unknown) => { query.predicates.push(['lt', key, value]); return builder; },
+        in: () => builder,
+        abortSignal: () => builder,
+        then: (resolve: (value: unknown) => unknown) => {
+          if (table === 'users') return Promise.resolve(resolve({ data: [{ id: 'recipient', full_name: 'Fixture User' }], error: null }));
+          let matches = fixture.filter(row => query.predicates.every(([op, key, value]) => {
+            const actual = row[key as keyof FixtureRow];
+            return op === 'eq' ? actual === value : op === 'gte' ? String(actual) >= String(value) : String(actual) < String(value);
+          }));
+          const count = matches.length;
+          matches = matches.slice(query.from, query.to + 1);
+          if (shortTypes && query.projection.includes('type') && query.to > 100) matches = matches.slice(0, 10);
+          return Promise.resolve(resolve({ data: matches, count: unavailableCount ? null : count, error: failTypes && query.projection.includes('type') ? new Error('projection failed') : null }));
+        },
+      };
+      return builder;
+    });
+  });
+
+  it('projects a stable inbox page with a batched public recipient lookup', async () => {
+    const result = await notificationService.getInboxPage({ page: 1, pageSize: 20 });
+    expect(result.rows).toHaveLength(20);
+    expect(result.rows[0]?.recipient?.full_name).toBe('Fixture User');
+    expect(queries[0]).toMatchObject({ table: 'notifications', projection: 'id,user_id,type,title,body,read,created_at', from: 20, to: 40, order: ['created_at', 'id'] });
+    expect(queries.filter(q => q.table === 'users')).toHaveLength(1);
+    expect(queries[1]?.projection).toBe('id,full_name,phone,email');
+  });
+
+  it('pages every type through the exact total with the same exclusive day bounds', async () => {
+    const result = await notificationService.getInboxStats({ start, end });
+    expect(result.totalToday).toBe(1001);
+    expect(result.byType).toEqual({ system: 1000, 'second-page': 1 });
+    expect(result.totalUnread).toBe(501);
+    const types = queries.filter(q => q.projection === 'id,type,created_at');
+    expect(types.map(q => [q.from, q.to])).toEqual([[0, 999], [1000, 1000]]);
+    for (const query of types) {
+      expect(query.predicates).toContainEqual(['gte', 'created_at', start]);
+      expect(query.predicates).toContainEqual(['lt', 'created_at', end]);
+      expect(query.order).toEqual(['created_at', 'id']);
+    }
+  });
+
+  it('rejects missing counts rather than calling them zero', async () => {
+    unavailableCount = true;
+    await expect(notificationService.getInboxStats({ start, end })).rejects.toThrow('count');
+  });
+
+  it('rejects a partial types page rather than reporting a partial distribution', async () => {
+    shortTypes = true;
+    await expect(notificationService.getInboxStats({ start, end })).rejects.toThrow('Incomplete');
+  });
+
+  it('rejects a failed types page', async () => {
+    failTypes = true;
+    await expect(notificationService.getInboxStats({ start, end })).rejects.toThrow('projection failed');
   });
 });

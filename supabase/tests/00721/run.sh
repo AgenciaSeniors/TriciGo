@@ -16,14 +16,19 @@ export PGCLIENTENCODING=UTF8 LC_MESSAGES=C
 DB="${PGDB:-pr721}"
 AS_OWNER="SET SESSION AUTHORIZATION tricigo_owner; SET search_path = ''"
 PASS=0; FAIL=0
+# Keep transport/process failures separate from SQL errors expected by checks.
+check_rc(){ if [ "$1" -eq 2 ] || [ "$1" -ge 126 ]; then
+  echo "could not run check $2 (psql exited $1)" >&2; exit 2
+fi; }
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 ko(){ echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
-run(){ "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; }
-val(){ local r; r=$(run "${4:-$DB}" "$2"); if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
-fresh(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
+run(){ local out rc=0; out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -c "$2" 2>&1 | tr -d '\r' | sed '/^$/d' | paste -sd';' -; exit "${PIPESTATUS[0]}" ) || rc=$?; check_rc "$rc" "${CHECK_NAME:-run}"; printf '%s\n' "$out"; }
+val(){ local r CHECK_NAME="$1"; r=$(run "${4:-$DB}" "$2") || exit 2; if [ "$r" = "$3" ]; then ok "$1"; else ko "$1" "expected [$3], got [$r]"; fi; }
+fresh(){ fresh_setup "$@" || { echo "scaffold failed" >&2; exit 2; }; }
+fresh_setup(){ "$BIN/psql" $CONN -d postgres -qAt -c "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null 2>&1 || return 1
          "$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -f "$DIR/scaffold.sql" >/dev/null 2>&1; }
 apply_err(){ local out; if out=$("$BIN/psql" $CONN -d "$1" -qAt -v ON_ERROR_STOP=1 -1 -c "$AS_OWNER" -f "$2" 2>&1); then echo applied;
-             else echo "$out" | tr -d '\r' | grep -m1 ERROR; fi; }
+             else check_rc "$?" "apply_err"; echo "$out" | tr -d '\r' | grep -m1 ERROR || true; fi; }
 
 RIDER=c1000000-0000-0000-0000-000000000001
 ADMIN=c1000000-0000-0000-0000-000000000002
@@ -61,7 +66,7 @@ PKG1="Caja de libros|paquete_pequeno|3.5|40|30|20|f"
 
 checks(){
   local db="$1"
-  run "$db" "$SEED" >/dev/null
+  run "$db" "$SEED" >/dev/null || exit 2
   val "T1 a driver with a pending offer sees the package" "$(AS $(U 1) $R1)" "$PKG1" "$db"
   val "T2 and never the recipient, the code, the photos or the instructions" \
       "SELECT count(*) FROM unnest((SELECT proargnames FROM pg_proc WHERE proname = 'get_offer_package')) AS a(n)
@@ -76,17 +81,17 @@ checks(){
   val "T12 a pending offer past its expiry shows nothing (before the cron marks it expired)" "$(AS $(U 7) $R1)" "" "$db"
   val "T13 a pending offer with no expiry shows nothing" "$(AS $(U 8) $R1)" "" "$db"
   val "T10 no JWT shows nothing" "SET ROLE authenticated; SELECT count(*) FROM public.get_offer_package('$R1');" "0" "$db"
-  local r; r=$(run "$db" "SET ROLE anon; SELECT count(*) FROM public.get_offer_package('$R1');")
+  local r; r=$(run "$db" "SET ROLE anon; SELECT count(*) FROM public.get_offer_package('$R1');") || exit 2
   if echo "$r" | grep -q "permission denied"; then ok "T11 anon cannot call it"; else ko "T11 anon cannot call it" "$r"; fi
 }
 
 echo "== reset database =="
-fresh $DB || { echo "scaffold failed"; exit 1; }
+fresh $DB || { echo "scaffold failed" >&2; exit 2; }
 val "S0 the scaffold has no get_offer_package yet" "SELECT count(*) FROM pg_proc WHERE proname = 'get_offer_package'" "0"
 
 if [ "$MIG" != "none" ]; then
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M0 the migration applies" || { ko "M0 the migration applies" "$r"; exit 1; }
-  r=$(apply_err $DB "$MIG"); [ "$r" = applied ] && ok "M1 the migration re-applies (idempotent)" || ko "M1 the migration re-applies" "$r"
+  r=$(apply_err $DB "$MIG") || exit 2; [ "$r" = applied ] && ok "M0 the migration applies" || { ko "M0 the migration applies" "$r"; exit 1; }
+  r=$(apply_err $DB "$MIG") || exit 2; [ "$r" = applied ] && ok "M1 the migration re-applies (idempotent)" || ko "M1 the migration re-applies" "$r"
   val "M2 SECURITY DEFINER, STABLE, owned by the owner" \
       "SELECT prosecdef::text || '/' || provolatile::text || '/' || pg_get_userbyid(proowner) FROM pg_proc WHERE proname = 'get_offer_package'" \
       "true/s/tricigo_owner"
@@ -102,10 +107,10 @@ checks $DB
 if [ "$MIG" != "none" ]; then
   echo "== CRLF copy =="
   CRLF="$(mktemp)"; sed 's/$/\r/' "$MIG" > "$CRLF"
-  fresh ${DB}w || { echo "scaffold failed"; exit 1; }
-  r=$(apply_err ${DB}w "$CRLF")
+  fresh ${DB}w || { echo "scaffold failed" >&2; exit 2; }
+  r=$(apply_err ${DB}w "$CRLF") || exit 2
   if [ "$r" = applied ]; then ok "C0 a CRLF copy applies"; else ko "C0 a CRLF copy applies" "$r"; fi
-  run ${DB}w "$SEED" >/dev/null
+  run ${DB}w "$SEED" >/dev/null || exit 2
   val "C1 and answers the same" "$(AS $(U 1) $R1)" "$PKG1" ${DB}w
   rm -f "$CRLF"
 fi

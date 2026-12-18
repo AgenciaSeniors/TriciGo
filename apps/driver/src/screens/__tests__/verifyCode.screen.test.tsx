@@ -12,10 +12,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Alert } from 'react-native';
 import { router } from 'expo-router';
+import { CommonActions, StackActions } from '@react-navigation/native';
 import Toast from 'react-native-toast-message';
 import { setSearchParams } from '@tricigo/screen-test/expo-router';
 import {
   advance,
+  flush,
   getButton,
   getField,
   isDisabled,
@@ -36,11 +38,16 @@ import { tr } from '@tricigo/screen-test/i18n';
 import type { User } from '@tricigo/types';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOnboardingStore } from '@/stores/onboarding.store';
-import VerifyOtpScreen from '../../../app/(auth)/verify-otp';
+import VerifyOtpScreenComponent from '../../../app/(auth)/verify-otp';
+import { attemptRemove, dispatchNavigation, withOtpNavigation } from './otpNavigation';
 import PersonalInfoScreen from '../../../app/onboarding/personal-info';
 import EditProfileScreen from '../../../app/profile/edit';
 
+// Keep the real removal hook without loading the native package shell in jsdom.
+vi.mock('@react-navigation/native', () => vi.importActual('@react-navigation/core'));
+
 const RESEND = 'Reenviar código';
+const VerifyOtpScreen = withOtpNavigation(VerifyOtpScreenComponent);
 
 // Alone each case takes 10 to 40 ms. With the whole suite running in parallel
 // in CI, the first mount of the onboarding screen once went past vitest's
@@ -51,6 +58,7 @@ const MOUNT_BUDGET = { timeout: 30_000 };
 let backend: FakeSupabase;
 
 beforeEach(() => {
+  vi.mocked(router.canGoBack).mockReturnValue(true);
   backend = installFakeSupabase();
   // Reads the screens make on mount that these tests do not look at.
   backend.onPath('/rest/v1/', () => json([]));
@@ -60,6 +68,132 @@ beforeEach(() => {
 describe('driver verify-otp: resend while SMS are paused', MOUNT_BUDGET, () => {
   beforeEach(() => {
     setSearchParams({ phone: '+5350000001' });
+  });
+
+  it('reaches tabs on SIGNED_IN while the accepted code still waits for the profile', async () => {
+    const user = { id: '11111111-1111-4111-8111-111111111111', phone: '+5350000001' };
+    // Reuse the fake backend's valid token and /auth/user response for the OTP result.
+    await backend.signIn(user);
+    const { data: { session } } = await backend.client.auth.getSession();
+    backend.onPath('/auth/v1/logout', () => json({}));
+    await backend.client.auth.signOut({ scope: 'local' });
+    backend.onFunction('verify-otp', () => json({ session }));
+
+    let finishProfile!: (response: Response) => void;
+    const profileResponse = new Promise<Response>((resolve) => { finishProfile = resolve; });
+    let profileRequested = false;
+    backend.onPath('/rest/v1/users', () => {
+      profileRequested = true;
+      return profileResponse;
+    });
+    let loadingAtRedirect = false;
+    // Exercise the real Supabase event, with the deferred redirect used by auth guards.
+    const { data: { subscription } } = backend.client.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN') setTimeout(() => {
+        loadingAtRedirect = isDisabled(getButton(tr('auth.verify')));
+        dispatchNavigation(StackActions.replace('(tabs)'));
+      }, 0);
+    });
+    try {
+      await renderScreen(VerifyOtpScreen);
+      await typeInto(getField('000000'), '123456');
+
+      expect(profileRequested).toBe(true);
+      expect(loadingAtRedirect).toBe(true);
+      expect(screenText()).toBe('Tabs destination');
+      expect(document.querySelector('input')).toBeNull();
+      const { data } = await backend.client.auth.getSession();
+      expect(data.session?.user.id).toBe(user.id);
+    } finally {
+      subscription.unsubscribe();
+      finishProfile(json(user));
+      await flush();
+    }
+    expect(screenText()).toBe('Tabs destination');
+  });
+
+  it('can return to the phone field during the resend countdown', async () => {
+    await renderScreen(VerifyOtpScreen);
+    await press(getButton(tr('auth.change_number')));
+    expect(router.back).toHaveBeenCalledOnce();
+    expect(backend.calls('send-sms-otp')).toHaveLength(0);
+  });
+
+  it.each([true, false])('cannot change number while verification is pending (history: %s)', async (hasHistory) => {
+    vi.mocked(router.canGoBack).mockReturnValue(hasHistory);
+    let finishVerification!: (response: Response) => void;
+    backend.onFunction('verify-otp', () => new Promise<Response>((resolve) => {
+      finishVerification = resolve;
+    }));
+    await renderScreen(VerifyOtpScreen);
+    expect(isDisabled(getButton(tr('auth.change_number')))).toBe(false);
+    await typeInto(getField('000000'), '123456');
+    expect(backend.calls('verify-otp').map((call) => call.body)).toEqual([
+      { phone: '+5350000001', code: '123456' },
+    ]);
+
+    try {
+      const changeNumber = getButton(tr('auth.change_number'));
+      await press(changeNumber);
+      expect(router.back).not.toHaveBeenCalled();
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(changeNumber.getAttribute('aria-disabled')).toBe('true');
+    } finally {
+      finishVerification(json({ error: 'Incorrect code', reason: 'invalid' }, { status: 400 }));
+      await flush();
+    }
+
+    expect(screenText()).toContain(tr('auth.otp_incorrect'));
+    expect(isDisabled(getButton(tr('auth.change_number')))).toBe(false);
+    await press(getButton(tr('auth.change_number')));
+    if (hasHistory) expect(router.back).toHaveBeenCalledOnce();
+    else expect(router.replace).toHaveBeenCalledWith('/(auth)/login');
+  });
+
+  it.each([CommonActions.goBack(), StackActions.pop(1), StackActions.popToTop()])(
+    'blocks $type while verification is pending and allows it after failure', async (action) => {
+      let finishVerification!: (response: Response) => void;
+      backend.onFunction('verify-otp', () => new Promise<Response>((resolve) => {
+        finishVerification = resolve;
+      }));
+      await renderScreen(VerifyOtpScreen);
+      await typeInto(getField('000000'), '123456');
+      expect(backend.calls('verify-otp')).toHaveLength(1);
+
+      try {
+        expect(await attemptRemove(action)).toBe('verify-otp');
+      } finally {
+        finishVerification(json({ error: 'Incorrect code', reason: 'invalid' }, { status: 400 }));
+        await flush();
+      }
+
+      expect(screenText()).toContain(tr('auth.otp_incorrect'));
+      expect(await attemptRemove(action)).toBe('login');
+    },
+  );
+
+  it.each([
+    StackActions.replace('(tabs)'),
+    CommonActions.reset({ index: 0, routes: [{ name: '(tabs)' }] }),
+    CommonActions.navigate('(tabs)'),
+  ])('allows $type to reach tabs while verification is pending', async (action) => {
+    let finishVerification!: (response: Response) => void;
+    backend.onFunction('verify-otp', () => new Promise<Response>((resolve) => {
+      finishVerification = resolve;
+    }));
+    await renderScreen(VerifyOtpScreen);
+    await typeInto(getField('000000'), '123456');
+    expect(backend.calls('verify-otp')).toHaveLength(1);
+    expect(isDisabled(getButton(tr('auth.verify')))).toBe(true);
+
+    try {
+      expect(await attemptRemove(action)).toBe('(tabs)');
+      expect(screenText()).toBe('Tabs destination');
+      expect(document.querySelector('input')).toBeNull();
+    } finally {
+      finishVerification(json({ error: 'Incorrect code', reason: 'invalid' }, { status: 400 }));
+      await flush();
+    }
   });
 
   it('says the resend is paused, inline and in a toast', async () => {
@@ -189,7 +323,7 @@ describe('driver verify-otp: opened from the login after a 429 (#1299)', MOUNT_B
     backend.onFunction('send-sms-otp', () => smsSentResponse());
     await renderScreen(VerifyOtpScreen);
 
-    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+5350000001' }));
+    expect(screenText()).toContain(tr('auth.otp_subtitle_existing_code', { phone: '+53 5000 0001' }));
     expect(isDisabled(getButton(`${RESEND} (8:00)`))).toBe(true);
 
     await advance(479_000);

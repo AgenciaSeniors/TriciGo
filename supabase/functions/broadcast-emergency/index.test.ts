@@ -49,8 +49,11 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       selected: '',
     };
     let limit = Infinity;
+    // or('a.eq.true,b.eq.true'), the only form the handler uses.
+    let anyTrue: string[] = [];
     const matches = (row: Row) =>
-      call.filters.every(([key, value]) => row[key] === value);
+      call.filters.every(([key, value]) => row[key] === value) &&
+      (anyTrue.length === 0 || anyTrue.some((key) => row[key] === true));
     const result = () => {
       db.queries.push(structuredClone(call));
       const rows = db.rows[table] ?? [];
@@ -64,6 +67,14 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.108.2', () => {
       },
       eq: (key: string, value: unknown) => {
         call.filters.push([key, value]);
+        return q;
+      },
+      or: (expr: string) => {
+        anyTrue = expr.split(',').map((part) => {
+          const m = /^(\w+)\.eq\.true$/.exec(part);
+          if (!m) throw new Error(`Unexpected or(): ${expr}`);
+          return m[1];
+        });
         return q;
       },
       limit: (n: number) => {
@@ -227,6 +238,16 @@ const sos = (body: Row = {}, auth = 'Bearer user.jwt.test') =>
     ),
   );
 describe('broadcast-emergency handler', () => {
+  it('skips personal contacts and the daily SMS quota for the requester of a guest ride', async () => {
+    db.rows.rides[0].requester_rides_along = false;
+    const response = await sos();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, contacts_notified: 0 });
+    expect(db.queries.some(({ table }) => table === 'trusted_contacts')).toBe(false);
+    expect(limiter.rateLimit).not.toHaveBeenCalledWith(`broadcast-emergency:day:${USER}`, 10, 86_400_000);
+    expect(sent).toEqual([]);
+  });
+
   it('requires a session', async () => {
     await error(await sos({}, ''), 401, 'Authorization required');
     expect(sent).toEqual([]);
@@ -297,6 +318,31 @@ describe('broadcast-emergency handler', () => {
     });
     expect(JSON.stringify(sent)).not.toContain('REQUEST ATTACK');
   });
+  it('texts an emergency contact who does not get the rides (TG-93)', async () => {
+    db.rows.trusted_contacts.push(
+      { id: 'emergency', user_id: USER, auto_share: false, is_emergency: true, phone: '+5355550104' },
+      { id: 'foreign-emergency', user_id: OTHER, auto_share: false, is_emergency: true, phone: '+5355550105' },
+    );
+    const response = await sos();
+    expect(await response.json()).toMatchObject({ contacts_notified: 2, contacts_total: 2 });
+    expect(sent.map((s) => s.body.phone).sort()).toEqual(['+5355550101', '+5355550104']);
+  });
+  it.each([
+    ['without a position', { latitude: undefined, longitude: undefined }],
+    ['with null', { latitude: null, longitude: null }],
+    ['with 0,0 (an app that fell back to `?? 0`)', { latitude: 0, longitude: 0 }],
+    ['with a position out of range', { latitude: 123, longitude: -82.3 }],
+  ])('sends the SOS %s, saying the position is not known', async (_label, position) => {
+    db.rows.rides[0].customer_id = 'stranger';
+    db.rows.driver_profiles[0].user_id = USER;
+    const response = await sos(position as Row);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, contacts_notified: 1 });
+    expect(sent.map((s) => s.body.body)).toEqual([
+      'EMERGENCIA: Ana M. envió un SOS desde TriciGo. Ubicación: no disponible. Ride: 00000000.',
+    ]);
+  });
+
   it('includes the ride reference for its driver without passenger-only driver data', async () => {
     db.rows.rides[0].customer_id = 'stranger';
     db.rows.driver_profiles[0].user_id = USER;

@@ -25,6 +25,7 @@ vi.mock('expo-constants', () => ({
 }));
 vi.mock('@tricigo/api', () => ({
   notificationService: {
+    pushRegistrationGeneration: () => 0,
     registerPushToken: vi.fn(async () => undefined),
     removePushToken: vi.fn(async () => undefined),
     recordPushRegistration: vi.fn(async () => undefined),

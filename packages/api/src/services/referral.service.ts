@@ -343,7 +343,10 @@ export const referralService = {
 
     let query = supabase
       .from('referrals')
-      .select('*', { count: 'exact' })
+      .select(
+        '*, referrer:users!referrals_referrer_id_fkey(full_name, phone, email), referee:users!referrals_referee_id_fkey(full_name, phone, email)',
+        { count: 'exact' },
+      )
       .order('created_at', { ascending: false })
       .range(from, to);
 
