@@ -250,13 +250,6 @@ export function formatArrivalTime(etaMinutes: number, now: Date = new Date()): s
  * Robust to DST transitions because we query the OS/Intl tz database for
  * the actual instant rather than hardcoding the offset.
  *
- * Caveat: on the SPRING-FORWARD day itself (2nd Sunday of March in Cuba),
- * the result may be off by 1h from the pure-CST interpretation because
- * the offset probe at UTC noon already returns the CDT offset. The
- * missing wall-clock hour (00:00-01:00 local) doesn't exist that day
- * due to the spring-forward, so the gap is harmless for typical
- * "since-midnight" timestamptz comparisons.
- *
  * Examples:
  *   // CST (UTC-5, Nov–Mar)
  *   havanaMidnightUtc(new Date('2026-01-15T15:30:00Z')) → 2026-01-15T05:00:00Z
@@ -286,25 +279,21 @@ export function havanaMidnightUtc(now: Date = new Date()): Date {
   );
 }
 
-/** Havana 00:00 of a specific calendar date (1-based month), as a UTC Date. */
+/** First real instant of a Havana calendar date, including skipped or repeated midnight. */
 function havanaMidnightOf(year: number, month: number, day: number): Date {
-  // Determine Havana's UTC offset for that calendar date by asking what
-  // Havana clock-hour corresponds to 12:00 UTC. CST → 7 (offset 5h),
-  // CDT → 8 (offset 4h). Robust to DST transitions because we query the
-  // OS/Intl tz database for the actual instant.
-  const utcNoon = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  const havanaHourAtUtcNoon = parseInt(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: cubaTimeZone(utcNoon),
-      hour: 'numeric',
-      hourCycle: 'h23',
-    }).format(utcNoon),
-    10,
-  );
-  const offsetHours = 12 - havanaHourAtUtcNoon;
-
-  // Havana 00:00 wall-clock = UTC `offsetHours`:00 of the same date.
-  return new Date(Date.UTC(year, month - 1, day, offsetHours, 0, 0));
+  const calendar = Date.UTC(year, month - 1, day);
+  // Search calendar dates rather than assuming that midnight exists or has the noon offset.
+  // Each probe chooses Cuba's effective zone at that instant, including the 2026 extension.
+  let low = calendar - 24 * 3600_000;
+  let high = calendar + 48 * 3600_000;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const p = havanaWallClock(new Date(middle));
+    const observed = Date.UTC(p.y, p.mo - 1, p.d);
+    if (observed < calendar) low = middle + 1;
+    else high = middle;
+  }
+  return new Date(low);
 }
 
 /**
