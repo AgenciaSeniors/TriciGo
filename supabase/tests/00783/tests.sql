@@ -172,7 +172,10 @@ BEGIN
   PERFORM rehearsal.check_result('R3 late no',rider_respond_driver_arrival(r,q,false)->>'error'='request_already_answered');
   PERFORM rehearsal.actor(1);
   PERFORM rehearsal.check_result('yes retires manual',rehearsal.manual(r,q)->>'error'='rider_confirmed');
+  -- Only the fixture owner can move a saved answer into the past.
+  ALTER TABLE rides DISABLE TRIGGER rides_destination_confirmation;
   UPDATE rides SET gps_override_confirmed_at=clock_timestamp()-interval '300 seconds' WHERE id=r;
+  ALTER TABLE rides ENABLE TRIGGER rides_destination_confirmation;
   result := rehearsal.tap(r,260);
   PERFORM rehearsal.check_result('expired yes replaced',result->>'request_id'<>q::text AND result->>'answer'='pending');
 
@@ -224,6 +227,24 @@ BEGIN
       AND (properties->>'elapsed_s')::numeric>=60 AND properties->>'distance_m'='260'
       AND properties ?& ARRAY['driver_lat','driver_lng','requested_at','arrived_at'])
      FROM validation_events WHERE ride_id=r));
+
+  -- A ride-only legacy write cannot answer a destination request.
+  r := rehearsal.seed();
+  q := (rehearsal.tap(r,260)->>'request_id')::uuid;
+  PERFORM rehearsal.actor(3);
+  BEGIN
+    UPDATE rides SET gps_override_confirmed_at=clock_timestamp() WHERE id=r;
+    PERFORM rehearsal.check_result('legacy destination write refused',false);
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'arrival_request_changed' THEN RAISE; END IF;
+  END;
+  PERFORM rehearsal.actor(1);
+  r := rehearsal.seed('pickup');
+  q := (rehearsal.tap(r,260)->>'request_id')::uuid;
+  PERFORM rehearsal.actor(3);
+  UPDATE rides SET gps_override_confirmed_at=clock_timestamp() WHERE id=r;
+  PERFORM rehearsal.actor(1);
+  PERFORM rehearsal.check_result('legacy pickup',rehearsal.tap(r,260)->>'rider_bypass_used'='true');
 
   -- A legacy request has no identity. Changing the assignment or pin invalidates every field.
   r := rehearsal.seed();
