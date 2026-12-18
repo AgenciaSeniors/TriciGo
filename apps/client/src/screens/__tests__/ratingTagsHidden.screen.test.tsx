@@ -171,3 +171,17 @@ it('with categories on, the visible choices are what is sent (control)', async (
     { review_id: 'review-qa', tag_id: 'unsafe_driving-id' },
   ]]);
 });
+
+// TG177-R1: changing the stars within the same category keeps the rider's own choice.
+it.each([[2, 3, 'dirty_vehicle'], [4, 5, 'clean_vehicle']])(
+  'a deselected default stays deselected from %i to %i stars',
+  async (from, to, tag) => {
+    await renderScreen(RideCompleteView);
+    await rate(from);
+    expect(checkbox(tag)?.getAttribute('aria-checked')).toBe('true');
+    await press(checkbox(tag)!); // the rider deselects the default
+    await rate(to);
+    expect(checkbox(tag)?.getAttribute('aria-checked')).toBe('false');
+    expect(await submit(to)).toEqual([]);
+  },
+);
