@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from '@tricigo/i18n/web';
-import { SEARCH_CATEGORIES, categoryQueryCategories, filterCategoryQueryResults, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, isGenericStreetAddress, parseCubanAddress, parseCornerQuery, suggestCrossStreetsSupabase, searchResultEmoji, searchOriginInCuba, SEARCH_DEBOUNCE_MS, cleanPlaceName, completeAddress, isCoordinateText, isSameText, ownName, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
+import { SEARCH_CATEGORIES, categoryQueryCategories, filterCategoryQueryResults, lookupIntersectionPoint, searchAddressSearchBox, searchAddressUnified, newSessionToken, searchPoisSupabase, searchStreetsSupabase, isGenericStreetAddress, parseCubanAddress, parseCornerQuery, suggestCrossStreetsSupabase, searchResultEmoji, searchOriginInCuba, SEARCH_DEBOUNCE_MS, cleanPlaceName, completeAddress, isCoordinateText, isSameText, isSamePlace, ownName, pickedLabel, savedPlaceLabel, usableStoredAddress } from '@tricigo/utils';
 import type { StreetLine } from '@tricigo/utils';
 import { getSupabaseClient } from '@tricigo/api';
 import { useShownAddress } from '@/lib/useShownAddress';
@@ -31,11 +31,29 @@ interface SavedLocationItem {
   details?: string | null;
 }
 
+/**
+ * What the box hands its parent when the rider picks a row (review round 1,
+ * B12): the public place and, apart, the private details of a saved place,
+ * which only go to the driver's note of that endpoint.
+ */
+export interface PickedAddressResult extends AddressResult {
+  /** Where the pick came from. */
+  pickSource?: 'search' | 'recent' | 'saved' | 'prediction';
+  /** Saved place details for the driver. Never shown, saved to recents nor sent as an address. */
+  details?: string | null;
+}
+
 interface AddressAutocompleteProps {
   label?: string;
   placeholder?: string;
   value?: string;
-  onSelect: (result: AddressResult) => void;
+  onSelect: (result: PickedAddressResult) => void;
+  /**
+   * The rider edited the text (review round 1, B09): the previous pick no
+   * longer describes the field. The parent drops its point and waits for a
+   * new pick, and passes `value` undefined while the rider types.
+   */
+  onEdit?: (text: string) => void;
   onClear?: () => void;
   mapboxToken: string;
   savedLocations?: SavedLocationItem[];
@@ -73,6 +91,16 @@ function highlightMatch(text: string, query: string): React.ReactNode {
   );
 }
 
+/** The fields a recent keeps: never comparison data, aliases or notes. */
+function recentEntry(r: AddressResult): AddressResult {
+  return { address: r.address, latitude: r.latitude, longitude: r.longitude, place_name: r.place_name };
+}
+
+/** A recent as a place: its composed label and its point. */
+function placeOf(r: AddressResult) {
+  return { address: pickedLabel({ displayName: r.place_name, address: r.address }), latitude: r.latitude, longitude: r.longitude };
+}
+
 function getResultIcon(result: AddressResult): string {
   return searchResultEmoji(result);
 }
@@ -93,7 +121,7 @@ function formatSecondaryAddress(result: AddressResult): string {
   return full;
 }
 
-export function AddressAutocomplete({ label, placeholder, value, onSelect, onClear, mapboxToken, savedLocations, predictions, proximity, enrichAddress }: AddressAutocompleteProps) {
+export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdit, onClear, mapboxToken, savedLocations, predictions, proximity, enrichAddress }: AddressAutocompleteProps) {
   const { t } = useTranslation('web');
   // TG-105: stored places (recents, saved, suggestions) may carry text written
   // before addresses were cleaned. Shown cleaned, never a Plus code or a raw
@@ -139,12 +167,40 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
   // keystroke + the Place Details lookup in one billable session.
   const sessionTokenRef = useRef<string | null>(null);
   const [recentAddresses, setRecentAddresses] = useState<AddressResult[]>([]);
+  // Review round 1 (B04, B05): every row of the list belongs to one query and
+  // one origin. The rows of another pair are never picked, by Enter or click.
+  const effectiveOrigin = searchOriginInCuba(proximity ?? null);
+  const originKey = effectiveOrigin ? `${effectiveOrigin.latitude},${effectiveOrigin.longitude}` : 'national';
+  const originKeyRef = useRef(originKey);
+  originKeyRef.current = originKey;
+  const pairKey = (q: string, origin = originKeyRef.current) => `${origin}|${q}`;
+  const [resultsKey, setResultsKey] = useState<string | null>(null);
+  // Whether the text in the box is a pick (or the parent's value), not a search in progress.
+  const committedRef = useRef(true);
+  const queryRef = useRef(query);
+  queryRef.current = query;
 
   // Clear Mapbox cache when proximity changes (results are location-dependent)
   useEffect(() => {
     mapboxCacheRef.current.clear();
     ++cacheGenRef.current;
   }, [proximity?.latitude, proximity?.longitude]);
+
+  // Review round 1 (B04): a new origin ends the search of the previous one
+  // (debounce, request and enrichment) and, while the rider is still
+  // searching, runs the current text again from the new origin.
+  const firstOriginRef = useRef(true);
+  useEffect(() => {
+    if (firstOriginRef.current) { firstOriginRef.current = false; return; }
+    ++searchIdRef.current;
+    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
+    if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
+    setSettledQuery(null);
+    const q = queryRef.current;
+    if (committedRef.current || q.length === 0) { setLoading(false); return; }
+    setLoading(true);
+    debounceRef.current = setTimeout(() => searchRef.current(q), SEARCH_DEBOUNCE_MS);
+  }, [originKey]);
 
   // Nothing in flight outlives the box.
   useEffect(() => () => {
@@ -166,15 +222,19 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
             return typeof x.latitude === 'number' && isFinite(x.latitude as number)
               && typeof x.longitude === 'number' && isFinite(x.longitude as number)
               && typeof x.place_name === 'string';
-          }));
+          }).map(recentEntry));
         }
       }
     } catch { /* ignore */ }
   }, []);
 
-  // Update query when value prop changes
+  // Update query when value prop changes. While the rider types, the parent
+  // passes undefined (onEdit), so its rerenders never replace the text.
   useEffect(() => {
-    if (value !== undefined) setQuery(value);
+    if (value !== undefined) {
+      setQuery(value);
+      committedRef.current = true;
+    }
   }, [value]);
 
   // Close dropdown on outside click
@@ -266,6 +326,8 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     if (q.length < 1) { setResults([]); setIsOpen(false); return; }
 
     const thisSearchId = ++searchIdRef.current; // Track this search
+    // The pair this search answers (review round 1, B04 and B05).
+    const thisKey = pairKey(q);
     // Abort any in-flight requests from previous searches
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -298,6 +360,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
             return { address: addr, latitude: NaN, longitude: NaN, place_name: addr, needsResolution: true };
           });
           setResults(suggestions.slice(0, 5));
+          setResultsKey(thisKey);
           setIsOpen(true);
           setActiveIndex(-1);
           setLoading(false);
@@ -319,6 +382,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
             longitude: intersection.longitude,
             place_name: intersection.address,
           }]);
+          setResultsKey(thisKey);
           setIsOpen(true);
           setActiveIndex(-1);
           setLoading(false);
@@ -361,6 +425,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
         categorySearch,
       });
       setResults(initial);
+      setResultsKey(thisKey);
       setIsOpen(true);
       setActiveIndex(-1);
 
@@ -405,17 +470,24 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
         });
       }
     } catch {
-      if (searchIdRef.current === thisSearchId) setResults([]);
+      if (searchIdRef.current === thisSearchId) { setResults([]); setResultsKey(thisKey); }
     } finally {
       if (searchIdRef.current === thisSearchId) {
         setLoading(false);
-        setSettledQuery(originalQuery);
+        setSettledQuery(thisKey);
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proximity, fetchSearchBox, enrichAddress]);
+  // Timers call the search of the latest render, with the latest origin (B04).
+  const searchRef = useRef(search);
+  searchRef.current = search;
 
   function changeQuery(val: string) {
     ++searchIdRef.current;
+    // The text is no longer the pick (review round 1, B09).
+    committedRef.current = false;
+    onEdit?.(val);
     setSettledQuery(null);
     setResults((previous) => filterCategoryQueryResults(previous, val));
     setActiveIndex(-1);
@@ -434,19 +506,20 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     if (sessionTokenRef.current === null) {
       sessionTokenRef.current = newSessionToken();
     }
-    debounceRef.current = setTimeout(() => search(val), SEARCH_DEBOUNCE_MS);
+    debounceRef.current = setTimeout(() => searchRef.current(val), SEARCH_DEBOUNCE_MS);
   }
 
   function saveToRecent(result: AddressResult) {
     try {
       const stored = localStorage.getItem('tricigo_recent_addresses');
-      const recents: AddressResult[] = stored ? JSON.parse(stored) : [];
-      // Remove duplicate if exists
-      const filtered = recents.filter(r =>
-        Math.abs(r.latitude - result.latitude) > 0.0001 || Math.abs(r.longitude - result.longitude) > 0.0001
-      );
+      const parsed: unknown = stored ? JSON.parse(stored) : [];
+      const recents: AddressResult[] = Array.isArray(parsed) ? (parsed as AddressResult[]).map(recentEntry) : [];
+      const entry = recentEntry(result);
+      // R01: one place is its composed text and its point (isSamePlace), so two
+      // houses a few metres apart both stay and a repeated pick moves to the front.
+      const filtered = recents.filter((r) => !isSamePlace(placeOf(r), placeOf(entry)));
       // Add to front, keep max 5
-      const updated = [result, ...filtered].slice(0, 5);
+      const updated = [entry, ...filtered].slice(0, 5);
       localStorage.setItem('tricigo_recent_addresses', JSON.stringify(updated));
       setRecentAddresses(updated);
     } catch { /* ignore */ }
@@ -458,14 +531,17 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     // Cuban-address path resolves real coordinates. Never commit these.
     if (result.needsResolution
         || !Number.isFinite(result.latitude) || !Number.isFinite(result.longitude)) {
+      ++searchIdRef.current;
+      committedRef.current = false;
+      setSettledQuery(null);
       setQuery(result.place_name);
       setActiveIndex(-1);
       if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = setTimeout(() => search(result.place_name), SEARCH_DEBOUNCE_MS);
+      debounceRef.current = setTimeout(() => searchRef.current(result.place_name), SEARCH_DEBOUNCE_MS);
       return;
     }
 
-    const picked: AddressResult = { ...result, place_name: rowName(result), received: undefined };
+    const picked: PickedAddressResult = { ...result, place_name: rowName(result), received: undefined };
     cancelSearch();
     setQuery(picked.place_name); // Show immediately
     setIsOpen(false);
@@ -485,8 +561,16 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
     // Pass through immediately (no blocking enrichment).
     // The booking page will do background reverseGeocode to add cross-streets.
     // This prevents the bug where enriched address text didn't match pin coordinates.
+    committedRef.current = true;
+    // Saved places go to recents by their public address only (B12).
     saveToRecent(picked);
     onSelect(picked);
+  }
+
+  /** A search row is picked only while it answers the current text and origin (B05). */
+  function selectSearchRow(result: AddressResult) {
+    if (resultsKey !== pairKey(query, originKey)) return;
+    handleSelect({ ...result, pickSource: 'search' });
   }
 
   /** Ends any search in flight or waiting for the debounce (TG-126). */
@@ -524,9 +608,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
       case 'Enter':
         e.preventDefault();
         if (activeIndex >= 0 && results[activeIndex]) {
-          handleSelect(results[activeIndex]);
+          selectSearchRow(results[activeIndex]);
         } else if (results.length > 0) {
-          handleSelect(results[0]);
+          selectSearchRow(results[0]);
         }
         break;
       case 'Escape':
@@ -539,7 +623,9 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
 
   // TG-126 (F36): the empty message shows once the current nonblank search
   // settled with nothing, short queries included, never during the debounce.
-  const showNoResults = query.trim().length > 0 && settledQuery === query && !loading && results.length === 0 && isOpen;
+  const currentKey = pairKey(query, originKey);
+  const resultsCurrent = resultsKey === currentKey;
+  const showNoResults = query.trim().length > 0 && settledQuery === currentKey && !loading && results.length === 0 && isOpen;
   const showDropdown = isOpen && (results.length > 0 || showNoResults || query.length === 0);
   const activeDescendant = activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined;
 
@@ -596,7 +682,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
             // Empty searches always offer category shortcuts, including new accounts.
             if (query.length === 0) {
               setIsOpen(true);
-            } else if (results.length > 0 || (settledQuery === query && !loading)) {
+            } else if (results.length > 0 || (settledQuery === currentKey && !loading)) {
               setIsOpen(true);
             }
           }}
@@ -716,7 +802,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                   <li
                     key={`pred-${i}`}
                     role="option"
-                    onClick={() => handleSelect(storedResult(p.address, p.latitude, p.longitude))}
+                    onClick={() => handleSelect({ ...storedResult(p.address, p.latitude, p.longitude), pickSource: 'prediction' })}
                     style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.65rem 0.75rem', minHeight: 48, cursor: 'pointer', transition: 'background 0.1s ease' }}
                     onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(var(--primary-rgb, 255,140,0), 0.08)')}
                     onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
@@ -740,7 +826,12 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                     key={`saved-${i}`}
                     role="option"
                     aria-selected={i === activeIndex}
-                    onClick={() => handleSelect(storedResult(loc.address, loc.latitude, loc.longitude, savedPlaceLabel(loc, placeNames)))}
+                    onClick={() => handleSelect({
+                      // B12: the alias is the owner's, never the place's name.
+                      ...storedResult(loc.address, loc.latitude, loc.longitude),
+                      pickSource: 'saved',
+                      details: loc.details?.trim() || null,
+                    })}
                     onMouseEnter={() => setActiveIndex(i)}
                     style={{
                       display: 'flex',
@@ -775,7 +866,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                   <li
                     key={`recent-${i}`}
                     role="option"
-                    onClick={() => handleSelect({ ...r, ...stored })}
+                    onClick={() => handleSelect({ ...stored, pickSource: 'recent' })}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -808,9 +899,11 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onCle
                   id={`${listId}-option-${i}`}
                   role="option"
                   aria-selected={i === activeIndex}
-                  onClick={() => handleSelect(r)}
+                  aria-disabled={resultsCurrent ? undefined : true}
+                  onClick={() => selectSearchRow(r)}
                   onMouseEnter={() => setActiveIndex(i)}
                   style={{
+                    opacity: resultsCurrent ? 1 : 0.5,
                     display: 'flex',
                     alignItems: 'flex-start',
                     gap: '0.6rem',

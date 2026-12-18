@@ -11,6 +11,7 @@
 // double. Nothing leaves the machine.
 // ============================================================
 
+import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, getByText, getField, press, renderScreen, screenText, typeInto, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, json, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
@@ -314,5 +315,130 @@ describe('review round 1: B02 numbered houses next to a generic street', () => {
     await press(getByText('Calle Obispo #57'));
     await flush();
     expect(onSelect.mock.calls[0]![0]).toMatchObject({ latitude: 23.1396, longitude: -82.3512 });
+  }, 20000);
+});
+
+// A box whose origin the test moves, like the booking map does.
+const HOLGUIN = { latitude: 20.8872, longitude: -76.2631 };
+let moveOrigin: (o: { latitude: number; longitude: number }) => void = () => undefined;
+function OriginHarness(props: { onSelect: (r: AddressResult) => void; savedLocations?: unknown[] }) {
+  const [origin, setOrigin] = useState<{ latitude: number; longitude: number }>(HAVANA);
+  moveOrigin = setOrigin;
+  return <AddressAutocomplete onSelect={props.onSelect} mapboxToken="" placeholder="Buscar" proximity={origin} savedLocations={props.savedLocations as never} />;
+}
+const renderMoving = async (savedLocations?: unknown[]) => {
+  const onSelect = vi.fn();
+  const screen = await renderScreen(OriginHarness, { onSelect, savedLocations });
+  return { onSelect, screen };
+};
+const setOrigin = async (o: { latitude: number; longitude: number }) => {
+  await act(async () => { moveOrigin(o); });
+  await flush();
+};
+/** search_pois_smart answers the Havana hotel only to a search from La Habana. */
+const havanaOnlyHotel = (gate?: Promise<void>) => backend.onPath('/rest/v1/rpc/search_pois_smart', async (req) => {
+  const body = req.body as { lat?: number | null };
+  const fromHavana = body.lat != null && Math.abs(body.lat - HAVANA.latitude) < 1;
+  if (fromHavana && gate) await gate;
+  return json(fromHavana ? [poi(1, 'Hotel Nacional de Cuba', 'Calle O, Plaza de la Revolución, La Habana', HOTEL)] : []);
+});
+const poiCalls = () => backend.requests.filter((r) => r.path.includes('search_pois_smart')).map((r) => r.body as { query: string; lat: number | null });
+
+describe('review round 1: B04 a new origin drops the search of the old one', () => {
+  it('during the debounce', async () => {
+    havanaOnlyHotel();
+    await renderMoving();
+    await typeInto(getField('Buscar'), 'Hotel Nacional');
+    await setOrigin(HOLGUIN);
+    await waitFor(() => expect(screenText()).toContain('No se encontraron direcciones'), 8000);
+    expect(options().some((o) => o.includes('Hotel Nacional de Cuba'))).toBe(false);
+    expect(poiCalls().every((c) => Math.abs((c.lat ?? 0) - HOLGUIN.latitude) < 1)).toBe(true);
+  }, 20000);
+
+  it('during the request', async () => {
+    let release!: () => void;
+    havanaOnlyHotel(new Promise<void>((r) => { release = r; }));
+    await renderMoving();
+    await typeInto(getField('Buscar'), 'Hotel Nacional');
+    await waitFor(() => expect(poiCalls().length).toBeGreaterThan(0), 8000);
+    await setOrigin(HOLGUIN);
+    await waitFor(() => expect(screenText()).toContain('No se encontraron direcciones'), 8000);
+    release();
+    await new Promise((r) => setTimeout(r, 400));
+    await flush();
+    expect(options().some((o) => o.includes('Hotel Nacional de Cuba'))).toBe(false);
+    expect(screenText()).toContain('No se encontraron direcciones');
+  }, 20000);
+
+  it('after the list is visible', async () => {
+    havanaOnlyHotel();
+    await renderMoving();
+    await typeInto(getField('Buscar'), 'Hotel Nacional');
+    await waitFor(() => expect(options()[0]).toContain('Hotel Nacional de Cuba'), 8000);
+    await setOrigin(HOLGUIN);
+    await waitFor(() => expect(screenText()).toContain('No se encontraron direcciones'), 8000);
+    expect(options().some((o) => o.includes('Hotel Nacional de Cuba'))).toBe(false);
+  }, 20000);
+});
+
+describe('review round 1: B05 Enter never picks a row of the previous query', () => {
+  it('editing then pressing Enter before the new answer selects nothing', async () => {
+    havanaOnlyHotel();
+    const { onSelect } = await renderMoving();
+    const field = getField('Buscar');
+    await typeInto(field, 'Hotel Nacional');
+    await waitFor(() => expect(options()[0]).toContain('Hotel Nacional de Cuba'), 8000);
+    await typeInto(field, 'Capitolio');
+    await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await flush();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(localStorage.getItem('tricigo_recent_addresses')).toBeNull();
+    // A click on a leftover row does not pick it either.
+    const stale = [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes('Hotel Nacional de Cuba')) as HTMLElement | undefined;
+    if (stale) await press(stale);
+    expect(onSelect).not.toHaveBeenCalled();
+  }, 20000);
+});
+
+describe('review round 1: R01 recents keep neighbouring houses', () => {
+  it('two houses picked one after the other both stay, and repeating one does not duplicate it', async () => {
+    backend.onFunction('search-places-google', (req) => {
+      const q = String((req.body as { query?: string }).query ?? '');
+      const n = q.includes('57') ? 57 : 55;
+      return json({ source: 'live', data: [{ place_name: `Calle Obispo #${n}`, address: `Calle Obispo #${n}, La Habana`, latitude: n === 55 ? 23.1395 : 23.13956, longitude: -82.351, matchedCategory: 'street_address', source: 'google' }] });
+    });
+    await renderMoving();
+    const pick = async (q: string, name: string) => {
+      await typeInto(getField('Buscar'), q);
+      await press(await waitFor(() => getByText(name), 8000));
+      await flush();
+    };
+    await pick('obispo 55', 'Calle Obispo #55');
+    await pick('obispo 57', 'Calle Obispo #57');
+    const recents = () => (JSON.parse(localStorage.getItem('tricigo_recent_addresses') ?? '[]') as AddressResult[]).map((r) => r.place_name);
+    expect(recents()).toEqual(['Calle Obispo #57', 'Calle Obispo #55']);
+    await pick('obispo 57 ', 'Calle Obispo #57');
+    expect(recents()).toEqual(['Calle Obispo #57', 'Calle Obispo #55']);
+  }, 30000);
+});
+
+describe('review round 1: B12 a saved place gives its details apart and no alias to recents', () => {
+  it('Museo with Puerta azul', async () => {
+    const saved = [{ label: 'Museo', address: 'Capitolio Nacional, Prado e/ Dragones y San José, La Habana Vieja, La Habana', latitude: CAPITOLIO.latitude, longitude: CAPITOLIO.longitude, kind: 'other', details: 'Puerta azul' }];
+    const { onSelect } = await renderMoving(saved);
+    getField('Buscar').focus();
+    await act(async () => { getField('Buscar').dispatchEvent(new FocusEvent('focus')); });
+    await flush();
+    await press(await waitFor(() => getByText('Museo'), 8000));
+    await flush();
+    const picked = onSelect.mock.calls[0]![0] as AddressResult & { details?: string | null };
+    expect(picked.details).toBe('Puerta azul');
+    expect(picked.place_name).not.toBe('Museo');
+    expect(picked.address).toBe(saved[0]!.address);
+    expect(picked).toMatchObject(CAPITOLIO);
+    const stored = localStorage.getItem('tricigo_recent_addresses') ?? '';
+    expect(stored).not.toContain('Museo');
+    expect(stored).not.toContain('Puerta azul');
+    expect((getField('Buscar') as HTMLInputElement).value).not.toBe('Museo');
   }, 20000);
 });
