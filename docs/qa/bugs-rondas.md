@@ -932,6 +932,13 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 
 ## Before round A · Driver approval · TG-12, case 1 (2026-12-18)
 
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| TG-182 | Driver | Waiting for approval | An older profile response requests registration after the approved driver has entered the tabs | abierto |
+
+- **Gravedad:** media. **Jira:** [TG-182](https://edua56621636.atlassian.net/browse/TG-182).
+- **Expected:** once the waiting screen unmounts, no delayed response from it should request navigation. An older response must not override the approved route.
+- **Repeated at 08:08 UTC** on `e65be1e1`. The router spy recorded `/(tabs)` then `/onboarding/personal-info`. In a second case, a late approval requested the tabs after unmount. The final screen on a phone is unknown.
 - **Automated reproduction only** (jsdom, driver 1.8.1, base `97b084b7`). The next poll picks up approval within 15 seconds on the simulated connection. Focus and foreground do not trigger an immediate read. With a delayed unsent response, the router recorded a return to personal details after entering the tabs.
 - **Repeat locally** using the [baseline and four failing cases](../superpowers/plans/2026-12-18-tg-12-approval-refresh.md#reproduction-before-implementation). The waiting screen is unchanged. The fix needs a separate review.
 - **Still to check on a device** with a QA applicant. Background the app on the waiting screen, approve the test application, return before the next poll and record the route and delay. Repeat with slow data and record any return to registration.
