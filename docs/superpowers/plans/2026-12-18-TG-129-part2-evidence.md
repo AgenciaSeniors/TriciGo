@@ -80,3 +80,39 @@ No sensitive area touched.
 * The remaining "sin sorpresas" phrases in province/city FAQs were left: they describe seeing the estimate first, not a fixed price. To revisit with part 4 copy.
 * The stale `defaultDesc: 'Económico'` in `app/book/page.tsx` (never shown while the key exists): remove it in part 4, which touches booking and goes through the money review anyway.
 * Parts 3 and 4, and implementing R1.
+
+## Fix: the airport minimum only when production has it
+
+Migration 00725 (`zone_fare_minimums`, `get_zone_fare_minimums()`) is not applied in production and waits for the owner. Until this fix, the price block on 4 service pages and 43 transport pages, and the /auto FAQ, said "Los viajes en auto desde o hacia el aeropuerto José Martí tienen un precio mínimo propio" as a fact. It was false.
+
+* `lib/public-fares-server.ts` also calls `get_zone_fare_minimums()` with the same anonymous client, inside the same read and the same 600 s cache of a success. The trip asked for goes from terminal 3 (the centre 00725 draws the zone around) to the Capitolio; the function answers only when one end is in an active zone and the other is not, so every row applies to that trip. The response shape is the rider web's (`packages/api` `fetchZoneFareMinimums`): `service_type`, `min_fare_cup`, `zone_name`.
+* Any problem is "no zone minimum": the function missing (PGRST202, 42883, 404), an error, a thrown call, a non-array, no rows, or no answer in 1,500 ms (the zone read has its own timer, below the 2,000 ms of the whole read, so it never costs the page its prices).
+* `PublicFares` shows one sentence per zone, only for the vehicles of the block with a row, with the real amount: "Viajes desde o hacia Aeropuerto José Martí: Auto desde 24,500 CUP, Confort desde 29,400 CUP." Moto, Triciclo and delivery pages show nothing (delivery never pays a zone minimum). Keys `public_fares.zone_minimum` and `zone_minimum_item` replace `public_fares.airport` in es, en and pt.
+* The sentence was removed from the /auto FAQ answer, which is static text and JSON-LD.
+* Once 00725 is applied, the note shows within 10 minutes (the cache), with the amounts the database derives from the USD minimums.
+
+Red before green: with only the new tests on top of `cb5f8a0`, 13 failed, among them `/auto: (a) with no zone minimum read, no airport note and the prices render` and `(a) with no zone minimum read, no airport note on the 43 pages` (`expected ' Inicio / Auto Pide un auto en Cuba C…' not to match /aeropuerto|José Martí|precio mínimo …/i`).
+
+## Public claims this PR adds, checked against production
+
+Checked against what is live today and what stays true after the pending migrations (00725 zone minimums, 00726 driver offer pause, 00739/00740 scheduled rides, 00753 redispatch on driver cancel, 00779 to 00782 bicycles). None of the claims below mentions scheduled rides, bicycles, a driver pause or redispatch.
+
+| Claim (where) | Source | Verdict |
+| --- | --- | --- |
+| "Desde" amount per vehicle and band, in CUP (price block) | Read live from `service_type_configs` and `pricing_rules` with `zone_id IS NULL` (00593, 00723); `calculateBaseFare` with zero distance | True: it is the data |
+| The price depends on hour, distance and duration (block intro, FAQs, home FAQ) | `calculateBaseFare`, 4 bands of `pricing_rules` | True |
+| "Si tu conductor te espera más de N minutos, se cobra cada minuto completo adicional, hasta un máximo de M minutos" | `service_type_configs.free_wait_minutes` and `platform_config.max_billable_wait_minutes`, read live; `_wait_charge_for` (00660) | True; numbers come from the data, and the text drops the count when unreadable |
+| "Con mal tiempo el precio puede subir" | `get_weather_surge()` (00375, 00775) | True |
+| Airport minimum (price block, /auto FAQ) | 00725, **not applied** | Was false. **Fixed**: shown only when `get_zone_fare_minimums()` returns rows, with the amounts; removed from the FAQ |
+| "Los precios son aproximados y cambian con la hora. Los revisamos cada pocos minutos" | Reader cache 600 s plus page `revalidate = 600` | True (at most about 20 minutes) |
+| "Consulta si hay conductores disponibles antes de salir" | No availability claim anywhere; no `InStock` | True |
+| "Ves el precio estimado en CUP antes de confirmar" (intros, FAQs, steps) | Booking review screen, app and web | True |
+| "Sigues a tu conductor / el viaje / el envío en el mapa" | Ride tracking, app and web | True |
+| "Pagas en efectivo al terminar el viaje o con tu saldo TriciCoin, sin tarjeta" (/auto FAQ, steps) | Cash and TriciCoin payment methods; card only for recharges | True |
+| "Comparte tu ubicación" (steps) | Share ride link, trusted contacts | True |
+| Delivery: "indicas qué mandas, su tamaño y su peso, y la app te muestra los vehículos que pueden llevarlo" | Delivery form, `get_cargo_vehicle_caps` (00644) | True |
+| Delivery: "Quien recibe da un código de entrega y el mensajero toma una foto al entregarlo" | `tg_rides_require_delivery_proof` (code and delivery photo) | True |
+| Delivery: "No hacemos envíos entre provincias ni al extranjero" | Nothing enforces a province limit (dispatch radius is 50 km, 00526) | Not enforced: **removed** |
+| Delivery: "de un punto a otro de la misma ciudad" | Product description, already in master | Kept: describes the use, states no limit |
+| Hub: links to the four airport routes | Pages in master | True |
+| Home FAQ and share card: no "mejor precio", no demand pricing | Surge is weather only (00375) | True |

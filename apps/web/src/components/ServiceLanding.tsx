@@ -97,7 +97,11 @@ export async function ServiceLanding({ slug }: { slug: string }) {
         {content.intro}
       </p>
 
-      <PublicFares table={fareTable} maxBillableWaitMinutes={waitCap} showAirportNote={slug === 'auto'} />
+      <PublicFares
+        table={fareTable}
+        maxBillableWaitMinutes={waitCap}
+        zoneMinimums={fares.ok && !isDelivery ? fares.data.zoneMinimums : []}
+      />
 
       <Link
         href="/book"

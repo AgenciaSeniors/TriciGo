@@ -114,7 +114,18 @@ const FARE_MINIMA: Record<string, number[]> = {
   auto_confort: [3390, 1880, 1880, 2640],
 };
 
-function fareFixture(over: (minimum: number, slug: string, band: number) => number = (m) => m) {
+/** What get_zone_fare_minimums returns once 00725 is applied, for a trip from the airport to the Capitolio. */
+const AIRPORT_MINIMUMS = [
+  { service_type: 'auto_confort', min_fare_cup: 29400, zone_name: 'Aeropuerto José Martí' },
+  { service_type: 'auto_standard', min_fare_cup: 24500, zone_name: 'Aeropuerto José Martí' },
+];
+const AIRPORT_NOTE = 'Viajes desde o hacia Aeropuerto José Martí: Auto desde 24,500 CUP, Confort desde 29,400 CUP.';
+
+/** `zoneMinimums` defaults to none: the function is not in production yet (00725 pending). */
+function fareFixture(
+  over: (minimum: number, slug: string, band: number) => number = (m) => m,
+  zoneMinimums: unknown[] = [],
+) {
   const windows = ['00:00:00', '06:00:00', '12:00:00', '18:00:00'];
   return {
     ok: true,
@@ -134,6 +145,7 @@ function fareFixture(over: (minimum: number, slug: string, band: number) => numb
         })),
       ),
       maxBillableWaitMinutes: 20,
+      zoneMinimums,
     },
   };
 }
@@ -327,15 +339,44 @@ describe('service pages: prices and copy (TG-129 part 1)', () => {
     expect(delivery).toContain('Desde 625 CUP');
   });
 
-  it('explains waiting with the free minutes and the cap, weather, and the airport only for cars', async () => {
+  it('explains waiting with the free minutes and the cap, and weather', async () => {
     const auto = text(await render('auto'));
     expect(auto).toContain('Si tu conductor te espera más de 5 minutos, se cobra cada minuto completo adicional, hasta un máximo de 20 minutos.');
     expect(auto).toContain('Con mal tiempo el precio puede subir.');
-    expect(auto).toContain('aeropuerto José Martí');
     expect(auto).toContain('Consulta si hay conductores disponibles antes de salir.');
     expect(auto).toMatch(/aproximados/);
-    expect(text(await render('moto'))).not.toContain('aeropuerto');
-    expect(text(await render('mensajeria'))).not.toContain('aeropuerto');
+  });
+
+  // The airport minimum (00725) is not in production: the page states it only
+  // when get_zone_fare_minimums returns it, with the real amounts.
+  it.each(getAllServiceSlugs())('/%s: (a) with no zone minimum read, no airport note and the prices render', async (slug) => {
+    const html = await render(slug);
+    expect(cells(html).length).toBeGreaterThan(0);
+    expect(text(html)).not.toMatch(/aeropuerto|José Martí|precio mínimo propio/i);
+  });
+
+  it('(b) with the airport rows, /auto names each car minimum, and Moto, Triciclo and delivery say nothing', async () => {
+    fares.result = fareFixture(undefined, AIRPORT_MINIMUMS);
+    const auto = await render('auto');
+    expect(text(auto)).toContain(AIRPORT_NOTE);
+    expect(cells(auto)).toHaveLength(8);
+    for (const slug of ['moto', 'triciclo', 'mensajeria']) {
+      expect(text(await render(slug)), slug).not.toMatch(/aeropuerto|José Martí/i);
+    }
+  });
+
+  it('a zone minimum shows only for the vehicles of the block', async () => {
+    fares.result = fareFixture(undefined, [AIRPORT_MINIMUMS[1]]);
+    expect(text(await render('auto'))).toContain('Viajes desde o hacia Aeropuerto José Martí: Auto desde 24,500 CUP.');
+    fares.result = fareFixture((m, slug) => (slug === 'auto_standard' ? -1 : m), AIRPORT_MINIMUMS);
+    const auto = text(await render('auto'));
+    expect(auto).toContain('Viajes desde o hacia Aeropuerto José Martí: Confort desde 29,400 CUP.');
+    expect(auto).not.toContain('Auto desde 24,500');
+  });
+
+  it('(c) a failed price read shows no airport note either', async () => {
+    fares.result = { ok: false, reason: 'error' };
+    expect(text(await render('auto'))).not.toMatch(/aeropuerto|José Martí/i);
   });
 
   it.each(getAllServiceSlugs())('/%s: a failed read shows a notice and no number, and the page still renders', async (slug) => {
@@ -418,7 +459,21 @@ describe('transport pages: prices and copy (TG-129 part 2)', () => {
       expect(found, path).toHaveLength(16);
       for (const cell of found) expect(cell, path).toMatch(/^Desde [\d,.]+ CUP$/);
       expect(text(html), path).toContain('Consulta si hay conductores disponibles antes de salir.');
-      expect(text(html), path).toContain('aeropuerto José Martí');
+    }
+  });
+
+  it('(a) with no zone minimum read, no airport note on the 43 pages, prices render', async () => {
+    for (const [path, html] of await renderPlaces()) {
+      expect(cells(html), path).toHaveLength(16);
+      expect(text(html), path).not.toMatch(/precio mínimo propio|Viajes desde o hacia/);
+    }
+  });
+
+  it('(b) with the airport rows, the 43 pages name the car minimums', async () => {
+    fares.result = fareFixture(undefined, AIRPORT_MINIMUMS);
+    for (const [path, html] of await renderPlaces()) {
+      expect(cells(html), path).toHaveLength(16);
+      expect(text(html), path).toContain(AIRPORT_NOTE);
     }
   });
 

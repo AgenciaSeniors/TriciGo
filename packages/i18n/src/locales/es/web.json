@@ -1516,7 +1516,8 @@
     "wait_cap": ", hasta un máximo de {{minutes}} minutos.",
     "wait_cap_unknown": ", con un máximo de minutos cobrados.",
     "weather": "Con mal tiempo el precio puede subir.",
-    "airport": "Los viajes en auto desde o hacia el aeropuerto José Martí tienen un precio mínimo propio.",
+    "zone_minimum": "Viajes desde o hacia {{zone}}: {{prices}}.",
+    "zone_minimum_item": "{{vehicle}} desde {{amount}}",
     "availability": "Consulta si hay conductores disponibles antes de salir.",
     "unavailable": "Ahora no podemos mostrarte los precios. Consulta el estimado en la app."
   },

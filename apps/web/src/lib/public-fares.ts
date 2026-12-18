@@ -60,6 +60,13 @@ export interface FareRuleRow {
   per_wait_minute_rate_cup: number | null;
 }
 
+/** One row of get_zone_fare_minimums (00725): the minimum of a vehicle for trips into or out of a zone. */
+export interface ZoneMinimumRow {
+  service_type: string;
+  min_fare_cup: number;
+  zone_name: string;
+}
+
 export interface VehicleFares {
   slug: string;
   freeWaitMinutes: number | null;
@@ -180,4 +187,29 @@ export function fromLabel(amountCup: number): string {
 
 export function vehicleLabel(slug: string): string {
   return (PUBLIC_FARE_TEXT as Record<string, string>)[`vehicle_${slug}`] ?? slug;
+}
+
+/**
+ * One sentence per zone, naming the minimum of each vehicle of the block that
+ * has one, in the block's order: "Viajes desde o hacia <zona>: Auto desde X,
+ * Confort desde Y." Nothing when no row matches a shown vehicle.
+ */
+export function zoneMinimumNotes(vehicles: string[], rows: ZoneMinimumRow[]): string[] {
+  const t = PUBLIC_FARE_TEXT;
+  const zones = new Map<string, Map<string, number>>();
+  for (const row of rows) {
+    if (!vehicles.includes(row.service_type)) continue;
+    const byVehicle = zones.get(row.zone_name) ?? new Map<string, number>();
+    // Two rows for one vehicle and zone: the higher one is the floor.
+    byVehicle.set(row.service_type, Math.max(byVehicle.get(row.service_type) ?? 0, row.min_fare_cup));
+    zones.set(row.zone_name, byVehicle);
+  }
+  const notes: string[] = [];
+  for (const [zone, byVehicle] of zones) {
+    const prices = vehicles
+      .filter((v) => byVehicle.has(v))
+      .map((v) => fill(t.zone_minimum_item, { vehicle: vehicleLabel(v), amount: formatCUP(byVehicle.get(v)!) }));
+    notes.push(fill(t.zone_minimum, { zone, prices: prices.join(', ') }));
+  }
+  return notes;
 }

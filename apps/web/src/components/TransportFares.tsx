@@ -1,8 +1,8 @@
 // TG-129 part 2: the "desde" schedule on the general transport pages (the hub,
 // the 16 provinces and the 26 cities). Same reader, same 600 s cache and same
 // display as the four service pages; the prices are the citywide rules, so the
-// table is the same on every place page. All four vehicles show, and the
-// airport note goes with them because Auto and Confort are listed.
+// table is the same on every place page. All four vehicles show; the airport
+// minimum shows only when get_zone_fare_minimums returns it (00725).
 //
 // The page awaits getPublicFaresServer() and passes the result in, like
 // ServiceLanding does: an async child would suspend inside renderToString.
@@ -17,7 +17,7 @@ export function TransportFares({ fares }: { fares: PublicFaresResult }) {
     <PublicFares
       table={table}
       maxBillableWaitMinutes={fares.ok ? fares.data.maxBillableWaitMinutes : null}
-      showAirportNote
+      zoneMinimums={fares.ok ? fares.data.zoneMinimums : []}
     />
   );
 }

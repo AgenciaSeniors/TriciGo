@@ -9,21 +9,28 @@ import {
   fromLabel,
   vehicleLabel,
   waitNotice,
+  zoneMinimumNotes,
   type FareTable,
+  type ZoneMinimumRow,
 } from '@/lib/public-fares';
 
 interface Props {
   /** null when the prices could not be read. */
   table: FareTable | null;
   maxBillableWaitMinutes: number | null;
-  /** Passenger cars pay the airport zone minimum (00725); deliveries never do. */
-  showAirportNote: boolean;
+  /**
+   * What get_zone_fare_minimums returned (00725, the airport). A note shows only
+   * for the vehicles of this block with a row, with the real amount. Empty for
+   * deliveries, which never pay a zone minimum.
+   */
+  zoneMinimums: ZoneMinimumRow[];
 }
 
 const note = { color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6, margin: '0 0 0.5rem' } as const;
 
-export function PublicFares({ table, maxBillableWaitMinutes, showAirportNote }: Props) {
+export function PublicFares({ table, maxBillableWaitMinutes, zoneMinimums }: Props) {
   const vehicles = table?.vehicles ?? [];
+  const zoneNotes = zoneMinimumNotes(vehicles.map((v) => v.slug), zoneMinimums);
   return (
     <section aria-labelledby="public-fares-title" style={{ margin: '0 0 2.5rem' }}>
       <h2 id="public-fares-title" style={{ fontSize: '1.35rem', fontWeight: 700, margin: '0 0 0.75rem', color: 'var(--text-primary)' }}>
@@ -87,7 +94,11 @@ export function PublicFares({ table, maxBillableWaitMinutes, showAirportNote }: 
           </div>
           <p style={note}>{waitNotice(vehicles.map((v) => v.freeWaitMinutes), maxBillableWaitMinutes)}</p>
           <p style={note}>{T.weather}</p>
-          {showAirportNote && <p style={note}>{T.airport}</p>}
+          {zoneNotes.map((z) => (
+            <p key={z} data-zone-minimum style={note}>
+              {z}
+            </p>
+          ))}
           <p style={note}>{T.approx}</p>
         </>
       )}

@@ -67,7 +67,7 @@ export const SERVICE_CONTENT: Record<string, ServiceContent> = {
       },
       {
         q: '¿De qué depende el precio del auto?',
-        a: 'De la hora, la distancia y la duración del viaje. En esta página ves desde cuánto cuesta en cada horario, y en la app ves el estimado de tu viaje antes de confirmar. Si tu conductor te espera más del tiempo sin costo, o hay mal tiempo, el precio puede subir. Los viajes desde o hacia el aeropuerto José Martí tienen un precio mínimo propio.',
+        a: 'De la hora, la distancia y la duración del viaje. En esta página ves desde cuánto cuesta en cada horario, y en la app ves el estimado de tu viaje antes de confirmar. Si tu conductor te espera más del tiempo sin costo, o hay mal tiempo, el precio puede subir.',
       },
       {
         q: '¿Puedo pagar en efectivo?',
@@ -85,7 +85,7 @@ export const SERVICE_CONTENT: Record<string, ServiceContent> = {
     faqs: [
       {
         q: '¿Qué puedo enviar?',
-        a: 'Paquetes, documentos y encargos de un punto a otro de la misma ciudad. Al pedir el envío indicas qué mandas, su tamaño y su peso, y la app te muestra los vehículos que pueden llevarlo. No hacemos envíos entre provincias ni al extranjero.',
+        a: 'Paquetes, documentos y encargos de un punto a otro de la misma ciudad. Al pedir el envío indicas qué mandas, su tamaño y su peso, y la app te muestra los vehículos que pueden llevarlo.',
       },
       {
         q: '¿De qué depende el precio del envío?',

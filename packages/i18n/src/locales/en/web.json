@@ -1516,7 +1516,8 @@
     "wait_cap": ", up to {{minutes}} minutes.",
     "wait_cap_unknown": ", up to a maximum number of charged minutes.",
     "weather": "In bad weather the price can go up.",
-    "airport": "Car rides to or from José Martí airport have their own minimum price.",
+    "zone_minimum": "Trips to or from {{zone}}: {{prices}}.",
+    "zone_minimum_item": "{{vehicle}} from {{amount}}",
     "availability": "Check whether drivers are available before you leave.",
     "unavailable": "We can't show you the prices right now. Check the estimate in the app."
   },
