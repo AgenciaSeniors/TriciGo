@@ -28,7 +28,8 @@ export type PaymentMethod = 'tricicoin' | 'cash' | 'mixed' | 'stripe' | 'tropipa
 
 export type PaymentStatus = 'not_applicable' | 'pending' | 'created' | 'paid' | 'failed';
 
-export type VehicleType = 'triciclo' | 'moto' | 'auto' | 'confort';
+/** 'bicicleta' only does deliveries (TG-4). A bicimoto is registered as 'moto'. */
+export type VehicleType = 'triciclo' | 'moto' | 'auto' | 'confort' | 'bicicleta';
 
 export type ServiceTypeSlug =
   | 'triciclo_basico'
@@ -38,6 +39,7 @@ export type ServiceTypeSlug =
   | 'moto_deportiva'
   | 'auto_standard'
   | 'auto_confort'
+  | 'bicicleta_envio'
   | 'mensajeria';
 
 export type RideMode = 'passenger' | 'cargo';

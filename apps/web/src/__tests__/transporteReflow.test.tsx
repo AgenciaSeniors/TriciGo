@@ -1,16 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import TransporteHubPage from '../app/transporte/page';
 import { getAllProvinces } from '../lib/coverage';
 
-function renderHub() {
+// The hub reads prices on the server (TG-129); no test contacts a backend.
+vi.mock('@/lib/public-fares-server', () => ({ getPublicFaresServer: async () => ({ ok: false, reason: 'empty' }) }));
+
+async function renderHub() {
   const container = document.createElement('div');
-  container.innerHTML = renderToStaticMarkup(<TransporteHubPage />);
+  container.innerHTML = renderToStaticMarkup(await TransporteHubPage());
   return container.querySelector('main')!;
 }
 
-it('bounds the coverage heading and gutters on narrow screens while keeping a scalable text floor', () => {
-  const page = renderHub();
+it('bounds the coverage heading and gutters on narrow screens while keeping a scalable text floor', async () => {
+  const page = await renderHub();
   const heading = page.querySelector('h1')!;
   expect(heading.textContent).toContain('Transporte en Cuba');
   // jsdom does not perform layout. Real font measurements are in docs/qa/tg17/province-index.
@@ -20,8 +23,8 @@ it('bounds the coverage heading and gutters on narrow screens while keeping a sc
   expect(page.style.overflowX).not.toBe('hidden');
 });
 
-it('lets cards grow with the reader’s font or use a single column without losing provinces', () => {
-  const page = renderHub();
+it('lets cards grow with the reader’s font or use a single column without losing provinces', async () => {
+  const page = await renderHub();
   const grid = page.querySelector('h2 + div')!;
   const links = Array.from(grid.querySelectorAll('a'));
   const provinces = getAllProvinces();
