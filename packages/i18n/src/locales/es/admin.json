@@ -11,7 +11,7 @@
   },
   "guest_ride": {
     "title": "Viaje para otra persona",
-    "requester": "Quien pidi? el viaje"
+    "requester": "Quien pidió el viaje"
   },
   "moto_deportiva": {
     "show_card_title": "Poner la tarjeta en la app",
