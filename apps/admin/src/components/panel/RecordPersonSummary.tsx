@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect } from 'react';
 import { panelReadService, reviewService } from '@tricigo/api';
-import type { ReviewSummary } from '@tricigo/types';
+import type { ReviewSummary, VehicleType } from '@tricigo/types';
+import { requiredDocumentTypes } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useRecordSection } from '@/hooks/useRecordSection';
 import { RecordSectionState } from './RecordSectionState';
 
-export const REQUIRED_RECORD_DOCUMENTS = ['national_id', 'drivers_license', 'vehicle_registration', 'vehicle_photo', 'selfie'] as const;
 
 export function RecordRating({ userId, onSummary }: { userId: string; onSummary?: (summary: ReviewSummary) => void }) {
   const { t } = useTranslation('admin');
@@ -29,14 +29,17 @@ export function RecordLastRide({ driverId }: { driverId: string }) {
   return <span>{t('panel_view.driver_days_since', { days: Math.max(0, Math.floor((Date.now() - Number(time)) / 86_400_000)) })}</span>;
 }
 
-export function RecordDocumentSummary({ documents, unavailable, retry }: {
+export function RecordDocumentSummary({ documents, unavailable, retry, vehicleType }: {
   documents: { document_type: string; is_verified: boolean }[]; unavailable: boolean; retry?: () => void;
+  /** The required set depends on the vehicle: a bicycle has no license or circulación (TG-4). */
+  vehicleType?: VehicleType | null;
 }) {
   const { t } = useTranslation('admin');
   if (unavailable) return <RecordSectionState retry={retry} />;
-  const required = REQUIRED_RECORD_DOCUMENTS.filter(type => documents.some(d => d.document_type === type && d.is_verified)).length;
+  const requiredTypes = requiredDocumentTypes(vehicleType);
+  const required = requiredTypes.filter(type => documents.some(d => d.document_type === type && d.is_verified)).length;
   return <div className="space-y-1 text-xs text-ink-muted">
-    <p>{t('records.required_documents', { done: required, total: REQUIRED_RECORD_DOCUMENTS.length })}</p>
+    <p>{t('records.required_documents', { done: required, total: requiredTypes.length })}</p>
     <p>{t('records.uploaded_documents', { done: documents.filter(d => d.is_verified).length, total: documents.length })}</p>
     <p>{t('records.documents_hint')}</p>
   </div>;

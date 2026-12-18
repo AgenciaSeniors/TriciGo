@@ -208,3 +208,65 @@ describe('walletTxnIcon', () => {
     expect(walletTxnIcon({ kind: 'fx', direction: 'in' })).toBe('swap-vertical');
   });
 });
+
+// ── TG-122: the server's movement kinds, shared with the 00778 rehearsal ─────────────────────
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  classifyWalletMovement,
+  walletMovementGroup,
+  movementMatchesFilter,
+  WALLET_MOVEMENT_FILTERS,
+  giftReviewReasons,
+} from '../ledger';
+
+describe('classifyWalletMovement (mirror of 00778 _wallet_movement_kind)', () => {
+  const rows = readFileSync(join(__dirname, '../../../../supabase/tests/00778/kinds.psv'), 'utf8')
+    .split(/\r?\n/)
+    .filter((l) => l !== '' && !l.startsWith('#'))
+    .map((l) => l.split('|'));
+
+  it('reads the shared fixtures', () => {
+    expect(rows.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it.each(rows)('%s / %s / %s is %s in group "%s"', (type, ref, metaKind, kind, group) => {
+    const got = classifyWalletMovement(type, ref || null, metaKind || null);
+    expect(got).toBe(kind);
+    expect(walletMovementGroup(got)).toBe(group || null);
+  });
+
+  it('"all" shows every kind, a group only its own', () => {
+    expect(WALLET_MOVEMENT_FILTERS).toEqual(['all', 'rides', 'recharges', 'gifts', 'bonuses', 'adjustments']);
+    expect(movementMatchesFilter('commission', 'all')).toBe(true);
+    expect(movementMatchesFilter('commission', 'rides')).toBe(false);
+    expect(movementMatchesFilter('gift_reversal', 'gifts')).toBe(true);
+    expect(movementMatchesFilter('fx', 'adjustments')).toBe(true);
+    expect(movementMatchesFilter('refund', 'adjustments')).toBe(false);
+  });
+
+  it('a positive staff adjustment is an adjustment, never a refund', () => {
+    expect(classifyWalletMovement('adjustment', 'admin_action', null)).toBe('adjustment');
+  });
+});
+
+describe('giftReviewReasons', () => {
+  it('never flags a gift by its amount alone', () => {
+    expect(giftReviewReasons({ amount: 9_999, senderName: 'Ana', recipientName: 'Luis' })).toEqual([]);
+    expect(giftReviewReasons({ amount: 10_000, senderName: 'Ana', recipientName: 'Luis' })).toEqual([]);
+    expect(giftReviewReasons({ amount: 1_000_000, senderName: 'Ana', recipientName: 'Luis' })).toEqual([]);
+  });
+
+  it('flags the same name after case, spaces and accents, with different accounts', () => {
+    expect(giftReviewReasons({ amount: 50, senderName: '  José  Pérez', recipientName: 'jose perez ' })).toEqual(['same_name']);
+    expect(giftReviewReasons({ amount: 20_000, senderName: 'María', recipientName: 'MARIA' })).toEqual(['same_name']);
+  });
+
+  it('never flags a reversal, a platform sender or empty or placeholder names by name', () => {
+    expect(giftReviewReasons({ amount: 50_000, senderName: 'Ana', recipientName: 'Ana', isReversal: true })).toEqual([]);
+    expect(giftReviewReasons({ amount: 50, senderName: 'TriciGo', recipientName: 'TriciGo', fromPlatform: true })).toEqual([]);
+    expect(giftReviewReasons({ amount: 50, senderName: '', recipientName: '' })).toEqual([]);
+    expect(giftReviewReasons({ amount: 50, senderName: 'Alguien', recipientName: 'alguien' })).toEqual([]);
+    expect(giftReviewReasons({ amount: 50, senderName: null, recipientName: 'Ana' })).toEqual([]);
+  });
+});

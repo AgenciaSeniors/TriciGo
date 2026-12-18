@@ -97,6 +97,9 @@ describe('deliveryFormProblems', () => {
     // details are refused after the ride exists, and the ride is cancelled.
     expect(deliveryFormProblems({ ...good, weightKg: '1001' })).toEqual([{ field: 'weight', code: 'invalid' }]);
     expect(deliveryFormProblems({ ...good, weightKg: '0' })).toEqual([{ field: 'weight', code: 'invalid' }]);
+    // The server keeps 2 decimals: 0.001 kg would be stored as 0 (TG-4).
+    expect(deliveryFormProblems({ ...good, weightKg: '0.001' })).toEqual([{ field: 'weight', code: 'invalid' }]);
+    expect(deliveryFormProblems({ ...good, weightKg: '0.01' })).toEqual([]);
     expect(deliveryFormProblems({ ...good, weightKg: 'abc' })).toEqual([{ field: 'weight', code: 'invalid' }]);
     expect(deliveryFormProblems({ ...good, lengthCm: '0' })).toEqual([{ field: 'measures', code: 'invalid' }]);
     expect(deliveryFormProblems({ ...good, widthCm: '-3', heightCm: 'x' })).toEqual([{ field: 'measures', code: 'invalid' }]);
