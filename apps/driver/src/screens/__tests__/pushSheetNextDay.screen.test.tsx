@@ -105,11 +105,11 @@ describe('what the sheet offers on Android', () => {
     expect(Linking.openSettings).not.toHaveBeenCalled();
   }, 20000);
 
-  it('after a refusal it opens Settings, as before', async () => {
+  it('after a refusal the button reads "Abrir Configuración" and opens Settings (TG-110)', async () => {
     android.refusedBefore = true;
     await renderScreen(NotificationPermissionSheet);
     await waitFor(() => expect(isUp()).toBe(true), 5000);
-    await press(getButton('Abrir Ajustes'));
+    await press(getButton('Abrir Configuración'));
     await waitFor(() => expect(Linking.openSettings).toHaveBeenCalledTimes(1));
     expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
   }, 20000);

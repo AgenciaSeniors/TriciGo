@@ -239,7 +239,7 @@ export function NotificationPermissionSheet({ autoPrompt = true }: { autoPrompt?
 
         <Button
           title={denied
-            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Ajustes' })
+            ? t('notifications.open_settings_button', { defaultValue: 'Abrir Configuración' })
             : t('notifications.enable_button', { defaultValue: 'Activar notificaciones' })}
           onPress={handleEnable}
           fullWidth
