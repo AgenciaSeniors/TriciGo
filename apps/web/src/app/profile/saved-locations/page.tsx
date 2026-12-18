@@ -174,10 +174,20 @@ export default function SavedLocationsPage() {
     return run;
   }
 
+  // TG-135 R1: one condition for the button, its hint and handleSave. An
+  // edited address keeps its text but loses its point (dropFormPlace(true)):
+  // Save stayed enabled, said nothing and sent nothing.
+  const saveMissing = !formLabel.trim()
+    ? t('web.location_missing_name', { defaultValue: 'Escribe un nombre para guardar.' })
+    : !formAddress.trim()
+      ? t('web.location_missing_address', { defaultValue: 'Elige una dirección para guardar.' })
+      : addressEditing || !usablePosition(formLat, formLng)
+        ? t('web.location_pick_address_again', { defaultValue: 'Elige la dirección en los resultados para guardar.' })
+        : null;
+
   async function handleSave() {
-    if (!profileId || !formLabel.trim() || !formAddress.trim()) return;
     // A place without a point (an edited text not picked again) is never saved.
-    if (addressEditing || !usablePosition(formLat, formLng)) return;
+    if (!profileId || saveMissing) return;
     // B11: the street line of a new pick, waited for at most 3 s from the pick.
     const gen = formGenRef.current;
     const composed = await formLineRef.current;
@@ -658,12 +668,8 @@ export default function SavedLocationsPage() {
               <FormButton
                 id="saved-location-save"
                 onClick={() => { void handleSave(); }}
-                disabled={!formLabel.trim() || !formAddress.trim()}
-                missing={!formLabel.trim()
-                  ? t('web.location_missing_name', { defaultValue: 'Escribe un nombre para guardar.' })
-                  : !formAddress.trim()
-                    ? t('web.location_missing_address', { defaultValue: 'Elige una dirección para guardar.' })
-                    : null}
+                disabled={saveMissing !== null}
+                missing={saveMissing}
                 style={{ borderRadius: '0.5rem', fontSize: '0.9rem', padding: '0.75rem' }}
               >
                 {t('save', { defaultValue: 'Guardar' })}

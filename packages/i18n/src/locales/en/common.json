@@ -810,6 +810,7 @@
     "delete_location_named": "Delete {{name}}",
     "location_missing_name": "Enter a name to save.",
     "location_missing_address": "Choose an address to save.",
+    "location_pick_address_again": "Choose the address from the results to save.",
     "location_edit_gone": "This place was already deleted. Your changes were not saved.",
     "recurring_missing_pickup": "Choose the pickup to save.",
     "recurring_missing_dropoff": "Choose the destination to save.",

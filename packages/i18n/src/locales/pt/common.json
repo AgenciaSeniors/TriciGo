@@ -810,6 +810,7 @@
     "delete_location_named": "Excluir {{name}}",
     "location_missing_name": "Escreva um nome para salvar.",
     "location_missing_address": "Escolha um endereço para salvar.",
+    "location_pick_address_again": "Escolha o endereço nos resultados para salvar.",
     "location_edit_gone": "Este local já foi excluído. As alterações não foram salvas.",
     "recurring_missing_pickup": "Escolha a origem para salvar.",
     "recurring_missing_dropoff": "Escolha o destino para salvar.",

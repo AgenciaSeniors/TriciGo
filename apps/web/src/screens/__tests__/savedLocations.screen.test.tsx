@@ -104,4 +104,25 @@ describe('saved places (TG-126 review round 1)', { timeout: 30_000 }, () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(patches()).toHaveLength(0);
   });
+
+  it('R1: editing the address of a saved place disables Save until a result is picked again', async () => {
+    saved = [{ label: 'Museo', address: A_FULL, latitude: A.latitude, longitude: A.longitude, kind: 'other' }];
+    await renderScreen(SavedLocationsPage);
+    await press(await waitFor(() => getButton(tr('web.edit_location_named', { ns: 'common', name: 'Museo' })), 8000));
+    expect((getButton(tr('save', { ns: 'common' })) as HTMLButtonElement).disabled).toBe(false);
+    await typeInto(addressField(), 'Capitolio');
+    const save = getButton(tr('save', { ns: 'common' })) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    const hint = (save.getAttribute('aria-describedby') ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+    expect(hint).toBe(tr('web.location_pick_address_again', { ns: 'common' }));
+    await press(save);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(patches()).toHaveLength(0);
+
+    await press(await waitFor(() => getByText('Capitolio Nacional'), 8000));
+    await waitFor(() => expect((getButton(tr('save', { ns: 'common' })) as HTMLButtonElement).disabled).toBe(false), 8000);
+    await press(getButton(tr('save', { ns: 'common' })));
+    await waitFor(() => expect(patches()).toHaveLength(1), 8000);
+    expect(saved).toEqual([expect.objectContaining({ label: 'Museo', latitude: A.latitude, longitude: A.longitude })]);
+  });
 });
