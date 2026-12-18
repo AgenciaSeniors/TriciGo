@@ -148,7 +148,7 @@ export default function TeamPage() {
         </span>
       ),
     },
-    { id: 'email', header: t('team.col_email', { defaultValue: 'Correo' }), secondary: true, cell: (m) => m.email ?? '—' },
+    { id: 'email', header: t('team.col_email', { defaultValue: 'Correo' }), secondary: true, truncate: { maxWidth: '16rem' }, cell: (m) => m.email ?? '—' },
     { id: 'role', header: t('team.col_role', { defaultValue: 'Rol' }), cell: (m) => roleLabel(m.role) },
     {
       id: 'last',
@@ -189,7 +189,7 @@ export default function TeamPage() {
   ];
 
   const invitationColumns: DataColumn<TeamInvitation>[] = [
-    { id: 'email', header: t('team.col_email', { defaultValue: 'Correo' }), primary: true, cell: (i) => i.email },
+    { id: 'email', header: t('team.col_email', { defaultValue: 'Correo' }), primary: true, truncate: { maxWidth: '18rem' }, cell: (i) => i.email },
     { id: 'role', header: t('team.col_role', { defaultValue: 'Rol' }), cell: (i) => roleLabel(i.role) },
     { id: 'by', header: t('team.col_invited_by', { defaultValue: 'Invitó' }), hideBelow: 'md', cell: (i) => i.invited_by_name || '—' },
     {

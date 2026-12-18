@@ -276,6 +276,7 @@ export default function SegmentsPage() {
       id: 'email',
       header: t('segments.col_email', { defaultValue: 'Correo confirmado' }),
       cell: (u) => u.email ?? <span className="text-ink-subtle">—</span>,
+      truncate: { maxWidth: '16rem', text: (u) => u.email },
       hideBelow: 'lg',
       secondary: true,
     },
