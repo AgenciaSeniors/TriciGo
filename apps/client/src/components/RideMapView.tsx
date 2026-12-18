@@ -3,7 +3,8 @@ import { View, Text, Animated, AppState, Platform, Image, TouchableOpacity, Pres
 import { Ionicons } from '@expo/vector-icons';
 import { colors, darkColors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID, mapLabelLocale } from '@tricigo/utils';
+import { MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, ROUTE, haversineDistance, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, useAnimatedHeading, estimateVehicleEtaMinutes, formatVehicleEtaMinutes, formatVehicleDistance, triggerSelection, triggerHaptic, POI_LAYER_ID, POI_SOURCE_ID, poiNameFromFeature, isNearScreenPoint, coordsEqual, driverMarkerLook, MAP_STYLE_FIRST_LABEL_LAYER_ID, mapLabelLocale, mapboxOrnaments } from '@tricigo/utils';
+import { MAP_PAD } from '@/lib/mapPadding';
 import { PlacesLayer } from './PlacesLayer';
 import { StopMarker } from '@tricigo/ui';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
@@ -790,6 +791,9 @@ function RideMapViewInner({
   fitPaddingRef.current = nextFitPadding(fitPadding, fitPaddingRef.current);
   const padTop = fitPaddingRef.current.top;
   const padBottom = fitPaddingRef.current.bottom;
+  // TG-8: what covers the map's bottom, for the Mapbox logo and attribution: the
+  // booking sheet (the fit padding is its height plus MAP_PAD), else the banner.
+  const ornamentCover = fitPaddingRef.current === DEFAULT_FIT_PADDING ? bottomOverlay : padBottom - MAP_PAD;
   const boundsCamera = useMemo(() => {
     if (!bounds || fitKey === droppedFitKey.current) return null;
     return {
@@ -1020,8 +1024,8 @@ function RideMapViewInner({
         style={{ flex: 1 }}
         styleURL={styleURL}
         localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
-        attributionEnabled={false}
-        logoEnabled={false}
+        // TG-8: the Mapbox logo and attribution stay on the map (Mapbox terms).
+        {...mapboxOrnaments(ornamentCover)}
         compassEnabled={false}
         scaleBarEnabled={false}
         zoomEnabled={true}

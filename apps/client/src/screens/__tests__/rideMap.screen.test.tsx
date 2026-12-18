@@ -24,6 +24,7 @@ const mapbox = vi.hoisted(() => ({
   drag: {} as Record<string, (payload: unknown) => void>,
   localizeLabels: undefined as { locale: string } | undefined,
   placesTextField: undefined as unknown,
+  ornaments: [] as Record<string, unknown>[],
 }));
 
 vi.mock('@/lib/mapbox', async (importOriginal) => {
@@ -37,11 +38,16 @@ vi.mock('@/lib/mapbox', async (importOriginal) => {
     return createElement('div', { 'data-stop-pin': id, 'data-coordinate': coordinate.join(',') }, bitmap);
   };
   const parts: Record<string, unknown> = {
-    MapView: ({ children, onTouchStart, localizeLabels }: {
+    MapView: ({ children, onTouchStart, localizeLabels, logoEnabled, attributionEnabled, logoPosition, attributionPosition }: {
       children?: ReactNode;
       onTouchStart?: () => void;
       localizeLabels?: { locale: string };
+      logoEnabled?: boolean;
+      attributionEnabled?: boolean;
+      logoPosition?: { bottom: number; left: number };
+      attributionPosition?: { bottom: number; left: number };
     }) => {
+      mapbox.ornaments.push({ logoEnabled, attributionEnabled, logoPosition, attributionPosition });
       mapbox.touch = onTouchStart;
       mapbox.localizeLabels = localizeLabels;
       return createElement('div', null, children);
@@ -96,6 +102,48 @@ beforeEach(() => {
   mapbox.drag = {};
   mapbox.localizeLabels = undefined;
   mapbox.placesTextField = undefined;
+  mapbox.ornaments.length = 0;
+});
+
+type Ornaments = { logoEnabled?: boolean; attributionEnabled?: boolean; logoPosition?: { bottom: number; left: number }; attributionPosition?: { bottom: number; left: number } };
+const ornaments = () => mapbox.ornaments.at(-1) as Ornaments;
+/** Both on, side by side on the bottom-left corner, `bottom` points up. */
+function expectOrnamentsAt(bottom: number) {
+  const o = ornaments();
+  expect(o.logoEnabled).toBe(true);
+  expect(o.attributionEnabled).toBe(true);
+  expect(o.logoPosition).toEqual({ bottom, left: 8 });
+  expect(o.attributionPosition?.bottom).toBe(bottom);
+  expect(o.attributionPosition!.left).toBeGreaterThan(o.logoPosition!.left);
+}
+
+describe('rider map shows the Mapbox logo and attribution (TG-8)', () => {
+  it('a map card (ride detail) has them on its bottom-left corner', async () => {
+    await renderMap({ height: 180, pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL });
+    expectOrnamentsAt(8);
+  });
+
+  it('the active ride map lifts them above the proximity banner', async () => {
+    await renderMap({ height: 320, bottomOverlay: 76, pickupLocation: CAPITOLIO });
+    expectOrnamentsAt(84);
+    await setProps({ bottomOverlay: 0 });
+    expectOrnamentsAt(8);
+  });
+
+  it('the booking map puts them just above the sheet it is fitted around', async () => {
+    // bookingMapPadding: bottom = map height − sheet top + 16 (MAP_PAD).
+    await renderMap({ fullscreen: true, pickupLocation: CAPITOLIO, dropoffLocation: HOTEL_NACIONAL, fitPadding: { top: 180, bottom: 316 } });
+    expectOrnamentsAt(316 - 16 + 8);
+    // While the sheet is away ('hold') they stay where the last framing put them.
+    await setProps({ fitPadding: 'hold' });
+    expectOrnamentsAt(308);
+  });
+
+  it('the location picker keeps them above the confirm button', async () => {
+    await renderScreen(() => <ConfirmLocationScreen mode="pickup" onConfirm={vi.fn()} onClose={vi.fn()} />);
+    // Android in the tests: the button bar sits 24 pt up and is 56 pt tall.
+    expectOrnamentsAt(24 + 56 + 8);
+  });
 });
 
 describe('rider map label language (TG-84)', () => {

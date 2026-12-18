@@ -34,7 +34,7 @@ export interface NativeMapOrnaments {
  */
 export function mapboxOrnaments(bottom = 0): NativeMapOrnaments {
   const covered = Number.isFinite(bottom) && bottom > 0 ? bottom : 0;
-  const b = Math.round(covered + MAP_ORNAMENT_MARGIN);
+  const b = covered + MAP_ORNAMENT_MARGIN;
   return {
     logoEnabled: true,
     attributionEnabled: true,

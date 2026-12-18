@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@tricigo/theme';
 import { useTranslation } from '@tricigo/i18n';
-import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, mapLabelLocale } from '@tricigo/utils';
+import { MAP_STYLE_LIGHT, MAP_STYLE_NAV_NIGHT, MAP_COLORS, MARKER, ROUTE, snapDriverToRoute, smoothHeading, vehicleMarkerRotationOffset, useAnimatedCoordinate, mapLabelLocale, mapboxOrnaments, MAP_ORNAMENT_MARGIN } from '@tricigo/utils';
 import type { NearbyVehicle, DemandHotspot, PopularLocation } from '@tricigo/types';
 import { StopMarker } from '@tricigo/ui';
 import { useSampledAnimatedValues } from '@tricigo/ui/hooks/useSampledAnimatedValues';
@@ -1325,8 +1325,9 @@ function RideMapViewInner(
         importantForAccessibility="no-hide-descendants"
         styleURL={mapStyle}
         localizeLabels={{ locale: mapLabelLocale(i18n.language) }}
-        attributionEnabled={false}
-        logoEnabled={false}
+        // TG-8: the Mapbox logo and attribution stay on the map (Mapbox terms),
+        // bottom-left at the height of the recenter button, above the sheet.
+        {...mapboxOrnaments(isTripMap ? sheetHeight + 12 - MAP_ORNAMENT_MARGIN : (recenterBottom ?? MAP_ORNAMENT_MARGIN) - MAP_ORNAMENT_MARGIN)}
         compassEnabled={false}
         scaleBarEnabled={false}
         // A full frame removes the cover immediately; a loaded style starts its bounded wait.

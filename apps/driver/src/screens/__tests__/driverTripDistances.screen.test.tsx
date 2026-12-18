@@ -35,6 +35,7 @@ const mapSignals = vi.hoisted(() => ({
   frameReady: undefined as (() => void) | undefined,
   fail: undefined as (() => void) | undefined,
   localizeLabels: undefined as { locale: string } | undefined,
+  ornaments: undefined as Record<string, unknown> | undefined,
 }));
 const sheetSignals = vi.hoisted(() => ({
   position: 399.28,
@@ -74,7 +75,11 @@ vi.mock('@/lib/nativeMapbox', async () => {
   const { createElement, forwardRef, useImperativeHandle } = await import('react');
   const { View } = await import('react-native');
   const Plain = ({ children }: { children?: ReactNode }) => createElement(View, null, children);
-  const MapView = ({ children, onDidFinishLoadingStyle, onDidFinishRenderingMapFully, onDidFailLoadingMap, localizeLabels }: {
+  const MapView = ({ children, onDidFinishLoadingStyle, onDidFinishRenderingMapFully, onDidFailLoadingMap, localizeLabels, logoEnabled, attributionEnabled, logoPosition, attributionPosition }: {
+    logoEnabled?: boolean;
+    attributionEnabled?: boolean;
+    logoPosition?: { bottom?: number; left?: number };
+    attributionPosition?: { bottom?: number; left?: number };
     children?: ReactNode;
     onDidFinishLoadingStyle?: () => void;
     onDidFinishRenderingMapFully?: () => void;
@@ -85,6 +90,7 @@ vi.mock('@/lib/nativeMapbox', async () => {
     mapSignals.frameReady = onDidFinishRenderingMapFully;
     mapSignals.fail = onDidFailLoadingMap;
     mapSignals.localizeLabels = localizeLabels;
+    mapSignals.ornaments = { logoEnabled, attributionEnabled, logoPosition, attributionPosition };
     return createElement(View, null, children);
   };
   const Camera = forwardRef<unknown, { padding?: object }>(function Camera({ padding }, ref) {
@@ -409,6 +415,7 @@ beforeEach(() => {
   mapSignals.frameReady = undefined;
   mapSignals.fail = undefined;
   mapSignals.localizeLabels = undefined;
+  mapSignals.ornaments = undefined;
   sheetSignals.position = 399.28;
   sheetSignals.move = undefined;
   useTripSheetStore.setState({ rideId: null, height: 0 });
@@ -865,6 +872,49 @@ describe('driver map label language (TG-84)', () => {
 
     await act(async () => { await i18n.changeLanguage('en'); });
     expect(mapSignals.localizeLabels).toEqual({ locale: 'en' });
+  });
+});
+
+describe('driver map shows the Mapbox logo and attribution (TG-8)', { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    vi.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height: 800, scale: 1, fontScale: 1 });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  const ornaments = () => mapSignals.ornaments as {
+    logoEnabled?: boolean; attributionEnabled?: boolean;
+    logoPosition?: { bottom: number; left: number }; attributionPosition?: { bottom: number; left: number };
+  };
+
+  it.each([false, true])('turns them on, bottom-left, on a map without a sheet (darkStyle: %s)', async (darkStyle) => {
+    vi.useFakeTimers();
+    await renderScreen(() => <RideMapView height={180} darkStyle={darkStyle} />);
+    await advance(2500); // Release the token gate in the empty test environment.
+    expect(ornaments().logoEnabled).toBe(true);
+    expect(ornaments().attributionEnabled).toBe(true);
+    expect(ornaments().logoPosition).toEqual({ bottom: 8, left: 8 });
+    expect(ornaments().attributionPosition?.bottom).toBe(8);
+    expect(ornaments().attributionPosition!.left).toBeGreaterThan(ornaments().logoPosition!.left);
+  });
+
+  it('on the home map they sit where the recenter button sits, above the sheet', async () => {
+    vi.useFakeTimers();
+    await renderScreen(() => <RideMapView height={800} darkStyle recenterBottom={376} />);
+    await advance(2500);
+    expect(ornaments().logoPosition?.bottom).toBe(376);
+    expect(ornaments().attributionPosition?.bottom).toBe(376);
+  });
+
+  it('on the trip map they follow the measured sheet, like «Recentrar»', async () => {
+    useDriverRideStore.setState({ activeTrip: ride('accepted') });
+    await renderScreen(TripWithMap);
+    await waitFor(() => expect(document.querySelector('[data-testid="trip-map-camera"]')).not.toBeNull(), 5000);
+    expect(ornaments().logoEnabled).toBe(true);
+    expect(ornaments().attributionEnabled).toBe(true);
+    await act(async () => { sheetSignals.move?.(140); });
+    // A 504 px sheet, as in the TG-108 test below: the camera pads 504 + 16 above it.
+    await waitFor(() => expect(JSON.parse(document.querySelector('[data-testid="trip-map-camera"]')?.getAttribute('data-padding') ?? '{}').paddingBottom).toBe(520), WAIT_MS);
+    await waitFor(() => expect(ornaments().logoPosition?.bottom).toBe(504 + 12), WAIT_MS);
+    expect(ornaments().attributionPosition?.bottom).toBe(504 + 12);
   });
 });
 

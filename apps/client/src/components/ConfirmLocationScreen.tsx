@@ -13,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 const ROUTE_PIN_ASSET = require('../../assets/markers/dropoff-pin.png');
 import { Text } from '@tricigo/ui/Text';
 import { Button } from '@tricigo/ui/Button';
-import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale } from '@tricigo/utils';
+import { reverseGeocode, reverseGeocodeStructured, haversineDistance, findNearestPreset, MAP_STYLE_LIGHT, MAP_STYLE_DARK, MAP_COLORS, MARKER, POI_LAYER_ID, poiNameFromFeature, triggerHaptic, triggerSelection, pinConfidence, pickerZoomFor, mapLabelLocale, mapboxOrnaments } from '@tricigo/utils';
 import { PlacesLayer } from './PlacesLayer';
 import type { GeoPoint, StructuredAddress } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
@@ -30,6 +30,9 @@ ensureMapboxToken();
 
 // Map fallback; Havana in prod, configurable for demo (see config/demo.ts).
 const HAVANA_CENTER: [number, number] = getMapFallbackCoordLngLat();
+/** The confirm button's row: how far up it sits, and how tall the button is. */
+const CONFIRM_BAR_BOTTOM = Platform.OS === 'ios' ? 40 : 24;
+const CONFIRM_BUTTON_HEIGHT = 56;
 
 interface ConfirmLocationScreenProps {
   mode: 'pickup' | 'dropoff';
@@ -397,8 +400,8 @@ export function ConfirmLocationScreen({
             /* a missed tap is just a missed tap */
           }
         }}
-        attributionEnabled={false}
-        logoEnabled={false}
+        // TG-8: the Mapbox logo and attribution, just above the confirm button.
+        {...mapboxOrnaments(CONFIRM_BAR_BOTTOM + CONFIRM_BUTTON_HEIGHT)}
         // Natural map orientation in the pin picker: let the user rotate AND
         // tilt the map with two fingers (was hard-disabled). The address is
         // derived from getCenter() (the screen-center pixel), which is
@@ -635,7 +638,7 @@ export function ConfirmLocationScreen({
         style={{
           position: 'absolute',
           right: 16,
-          bottom: (Platform.OS === 'ios' ? 40 : 24) + 56 + 16,
+          bottom: CONFIRM_BAR_BOTTOM + CONFIRM_BUTTON_HEIGHT + 16,
           width: 44,
           height: 44,
           borderRadius: 22,
@@ -660,7 +663,7 @@ export function ConfirmLocationScreen({
       <View
         style={{
           position: 'absolute',
-          bottom: Platform.OS === 'ios' ? 40 : 24,
+          bottom: CONFIRM_BAR_BOTTOM,
           left: 16,
           right: 16,
         }}
@@ -674,7 +677,7 @@ export function ConfirmLocationScreen({
             paddingVertical: 16,
             alignItems: 'center',
             justifyContent: 'center',
-            minHeight: 56,
+            minHeight: CONFIRM_BUTTON_HEIGHT,
             shadowColor: '#000',
             shadowOffset: { width: 0, height: 2 },
             shadowOpacity: 0.15,

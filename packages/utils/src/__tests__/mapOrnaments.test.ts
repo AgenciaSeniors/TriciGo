@@ -12,9 +12,9 @@ describe('mapboxOrnaments (TG-8)', () => {
   });
 
   it('sits just above what covers the bottom of the map', () => {
-    const o = mapboxOrnaments(212.4);
-    expect(o.logoPosition.bottom).toBe(220);
-    expect(o.attributionPosition.bottom).toBe(220);
+    const o = mapboxOrnaments(212.5);
+    expect(o.logoPosition.bottom).toBe(220.5);
+    expect(o.attributionPosition.bottom).toBe(220.5);
   });
 
   it('treats a missing or negative height as nothing covering the map', () => {
