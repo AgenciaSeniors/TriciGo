@@ -146,8 +146,9 @@ async function openDetail() {
 }
 
 describe('TG-102: a ride paid with TriciCoin', () => {
-  // final_fare_trc is in USD cents since Wallet v2 (466 = $4.66 at 980); the screen printed
-  // it as "466 TriciCoin" under a breakdown in CUP.
+  // A legacy ride (before 00379 restored 1:1) holds USD cents in final_fare_trc (466 = $4.66 at
+  // 980); the screen printed it as "466 TriciCoin" under a breakdown in CUP. A current ride holds
+  // the same number in both fields (R1-05): both show the CUP total.
   const PAID = { ...RIDE, payment_method: 'tricicoin', estimated_fare_cup: 4568, final_fare_cup: 4568, final_fare_trc: 466, exchange_rate_usd_cup: 980 };
 
   it('shows the total in CUP, like its breakdown, on one line', async () => {
@@ -165,6 +166,13 @@ describe('TG-102: a ride paid with TriciCoin', () => {
   // web renderer of numberOfLines={1}: no wrapping) and allowed to shrink to fit (iOS/Android).
   // jsdom measures no layout: that the text actually fits a narrow phone with large text is only
   // seen on a device.
+  it('a current ride (final_fare_trc = final_fare_cup since 00379) shows the same CUP total', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [{ ...PAID, final_fare_trc: 4568 }]));
+    await openDetail();
+    expect(document.querySelector('[data-testid="ride-detail-total"]')?.textContent).toBe('4,568 CUP');
+    expect(screenText()).not.toMatch(/\d TriciCoin/);
+  }, 30000);
+
   it('keeps the total and its unit in one text element that cannot wrap', async () => {
     backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [PAID]));
     await openDetail();

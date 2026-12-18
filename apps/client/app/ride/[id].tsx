@@ -461,14 +461,15 @@ export default function RideDetailScreen() {
                   instead of breaking the value from its unit. */}
               <Text variant="h3" color="accent" testID="ride-detail-total" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
                 {/* TG-102: the total is in CUP like its breakdown, also when paid with
-                    TriciCoin (1 TriciCoin = 1 CUP). final_fare_trc is in USD cents since
-                    Wallet v2, so formatTRC(fareTrc) printed "466 TriciCoin" for 4,568 CUP. */}
+                    TriciCoin (1 TriciCoin = 1 CUP), from the CUP field the server keeps.
+                    final_fare_trc equals it since 00379 restored 1:1, but legacy rides hold
+                    USD cents there: formatTRC(fareTrc) printed "466 TriciCoin" for 4,568 CUP. */}
                 {ride.is_split ? formatCUP(splitFare?.requesterTrc ?? fareCup) : formatCUP(fareCup)}
               </Text>
               {(splitFare || isUsableUsdCupRate(ride.exchange_rate_usd_cup)) && <Text variant="caption" color="secondary">
                 {/* BUG-fare-trc-usd: usar cupToUsd(CUP, rate). `fareTrc` viene de
-                    `riderChargedTotalTrc(ride)` que retorna `final_fare_trc + tip`
-                    en USD-cents post-Wallet-v2 \u2014 pasarlo a trcToUsd da ~5.5\u00d7 chico. */}
+                    `riderChargedTotalTrc(ride)` que retorna `final_fare_trc + tip`,
+                    en USD-cents en los viajes legados (antes de 00379) \u2014 pasarlo a trcToUsd da ~5.5\u00d7 chico. */}
                 {splitFare ? <>{t('ride.split_ride_total')} {formatCUP(fareCup)}</>
                   : isUsableUsdCupRate(ride.exchange_rate_usd_cup) && <>≈ {formatUSD(cupToUsd(fareCup, ride.exchange_rate_usd_cup))}</>}
               </Text>}

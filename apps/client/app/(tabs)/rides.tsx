@@ -333,7 +333,8 @@ function WebRidesScreen() {
                     // El RPC no suma tip al final_fare_cup pero el wallet sí
                     // debita final + tip. Sin esto, la lista muestra menos
                     // de lo que el rider pagó cuando hay propina.
-                    // TG-102: in CUP, also when paid with TriciCoin (final_fare_trc is USD cents).
+                    // TG-102: in CUP, also when paid with TriciCoin (1 TriciCoin = 1 CUP), from the
+                    // CUP field the server keeps: legacy rides hold USD cents in final_fare_trc.
                     const rCup = riderChargedTotal(ride);
                     const fareLabel = formatCUP(rCup ?? 0);
                     const serviceType = ride.service_type ?? '';
@@ -712,13 +713,15 @@ function NativeRidesScreen() {
     const iCup = item.status === 'canceled' ? charge.cup : riderChargedTotal(item);
     const isCanceled = item.status === 'canceled';
     const noCharge = charge.kind === 'not_charged';
-    // TG-102: ride amounts are in CUP, also when paid with TriciCoin (1 TriciCoin = 1 CUP).
-    // final_fare_trc is in USD cents since Wallet v2: formatTRC printed it as TriciCoin.
+    // TG-102: ride amounts are in CUP, also when paid with TriciCoin (1 TriciCoin = 1 CUP),
+    // read from the CUP field the server keeps. final_fare_trc equals it since 00379 restored
+    // 1:1, but legacy rides completed before it hold USD cents there (466 for 4,568 CUP), so
+    // formatTRC(final_fare_trc) printed "466 TriciCoin" for them.
     const fareLabel = isCanceled ? formatCUP(charge.cup) : formatCUP(iCup ?? 0);
-    // BUG-fare-trc-usd: SIEMPRE convertir CUP→USD (no TRC→USD). Desde
-    // Wallet v2 (~2026-04-08) `rides.final_fare_trc` está en USD-cents,
-    // no en CUP-pegged → dividirlo por la rate daba ~5.5× chico. La
-    // helper `riderChargedTotal(item)` ya retorna CUP (incluye tip).
+    // BUG-fare-trc-usd: SIEMPRE convertir CUP→USD (no TRC→USD). Los viajes
+    // legados (antes de 00379) tienen `rides.final_fare_trc` en USD-cents →
+    // dividirlo por la rate daba ~5.5× chico. La helper
+    // `riderChargedTotal(item)` ya retorna CUP (incluye tip).
     const fareUsd = isUsableUsdCupRate(usdCupRate) ? cupToUsd(iCup ?? 0, usdCupRate) : null;
     const rowStatus = rideHistoryStatus(item.status);
     // QA R9-05: a delivery looked like any other ride in the list.
