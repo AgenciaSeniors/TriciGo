@@ -41,6 +41,12 @@ export interface PickedAddressResult extends AddressResult {
   pickSource?: 'search' | 'recent' | 'saved' | 'prediction';
   /** Saved place details for the driver. Never shown, saved to recents nor sent as an address. */
   details?: string | null;
+  /**
+   * The place's own name, or '' when it has none. `place_name` may be a
+   * display fallback ("Punto en el mapa", the address itself) that is never
+   * sent as a name.
+   */
+  displayName?: string;
 }
 
 interface AddressAutocompleteProps {
@@ -134,7 +140,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
     home: t('common:profile.location_kind_home', { defaultValue: 'Casa' }),
     work: t('common:profile.location_kind_work', { defaultValue: 'Trabajo' }),
   };
-  const storedResult = (address: string, latitude: number, longitude: number, placeName?: string): AddressResult => {
+  const storedResult = (address: string, latitude: number, longitude: number, placeName?: string): PickedAddressResult => {
     const usable = usableStoredAddress(address, { latitude, longitude });
     // A place without an address is committed as its coordinate (the ride
     // backstop resolves it on the server); the input shows "Punto en el mapa".
@@ -142,7 +148,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
     // A name that is the start of its own address ("402 Cuba") is shown by the
     // address, so the two never disagree.
     const name = cleanPlaceName(ownName({ displayName: placeName, address }), address);
-    return { address: usable, latitude, longitude, place_name: name || shown };
+    return { address: usable, latitude, longitude, place_name: name || shown, displayName: name };
   };
   const [query, setQuery] = useState(value || '');
   const [results, setResults] = useState<AddressResult[]>([]);
@@ -477,7 +483,6 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
         setSettledQuery(thisKey);
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proximity, fetchSearchBox, enrichAddress]);
   // Timers call the search of the latest render, with the latest origin (B04).
   const searchRef = useRef(search);
@@ -525,7 +530,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
     } catch { /* ignore */ }
   }
 
-  function handleSelect(result: AddressResult) {
+  function handleSelect(result: PickedAddressResult) {
     // A cross-street suggestion is a TEXT COMPLETION with no geometry. Put it
     // back in the input and re-search: once it reads "X e/ Y y Z" the complete
     // Cuban-address path resolves real coordinates. Never commit these.
@@ -570,7 +575,7 @@ export function AddressAutocomplete({ label, placeholder, value, onSelect, onEdi
   /** A search row is picked only while it answers the current text and origin (B05). */
   function selectSearchRow(result: AddressResult) {
     if (resultsKey !== pairKey(query, originKey)) return;
-    handleSelect({ ...result, pickSource: 'search' });
+    handleSelect({ ...result, pickSource: 'search', displayName: rowName(result) });
   }
 
   /** Ends any search in flight or waiting for the debounce (TG-126). */
