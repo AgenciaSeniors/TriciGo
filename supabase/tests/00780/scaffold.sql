@@ -49,7 +49,8 @@ CREATE TABLE public.rides (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), customer_id uuid, service_type text NOT NULL, ride_mode text NOT NULL DEFAULT 'passenger',
   estimated_fare_cup integer, estimated_fare_trc integer, estimated_distance_m integer, estimated_duration_s integer,
   surge_multiplier numeric DEFAULT 1, driver_custom_rate_cup integer, corporate_account_id uuid, exchange_rate_usd_cup numeric);
-CREATE TABLE public.delivery_details (ride_id uuid PRIMARY KEY REFERENCES public.rides(id) ON DELETE CASCADE, estimated_weight_kg numeric);
+CREATE TABLE public.delivery_details (ride_id uuid PRIMARY KEY REFERENCES public.rides(id) ON DELETE CASCADE, estimated_weight_kg numeric,
+  client_accompanies boolean NOT NULL DEFAULT false);
 CREATE TABLE public.ride_pricing_snapshots (
   ride_id uuid, snapshot_type text, base_fare integer, per_km_rate integer, per_minute_rate integer, distance_m integer,
   duration_s integer, surge_multiplier numeric, subtotal integer, commission_rate numeric, commission_amount integer, total integer,

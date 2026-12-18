@@ -3961,10 +3961,14 @@ function SelectingView({ openPicker }: {
     }
   }, [selectedDeliveryOption, setDeliveryField]);
   useEffect(() => {
+    // A bicycle has no seat: choosing it clears "Acompaño el envío" (TG-4).
+    if (draft.delivery.deliveryVehicleType === 'bicicleta' && draft.delivery.clientAccompanies) {
+      setDeliveryField('clientAccompanies', false);
+    }
     if (bicycleAvailable === false && draft.delivery.deliveryVehicleType === 'bicicleta') {
       setDeliveryField('deliveryVehicleType', null);
     }
-  }, [bicycleAvailable, draft.delivery.deliveryVehicleType, setDeliveryField]);
+  }, [bicycleAvailable, draft.delivery.deliveryVehicleType, draft.delivery.clientAccompanies, setDeliveryField]);
 
   // The same names the service picker uses, so the vehicle chips and the
   // note under them follow the app language (QA R9-06).
@@ -5128,11 +5132,13 @@ function SelectingView({ openPicker }: {
                 )}
                 {/* Special instructions */}
                 <TextInput value={draft.delivery.specialInstructions} onChangeText={(v) => setDeliveryField('specialInstructions', v)} maxLength={DELIVERY_MAX_INSTRUCTIONS} placeholder={t('delivery.instructions', { defaultValue: 'Instrucciones especiales (opcional)' })} placeholderTextColor={mode === 'dark' ? tokens.ink.subtle : colors.neutral[400]} style={{ backgroundColor: mode === 'dark' ? tokens.bg.elev1 : '#fff', borderRadius: 8, borderWidth: 1, borderColor: mode === 'dark' ? tokens.line : colors.neutral[200], paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: tokens.ink.primary, marginBottom: 8 }} />
-                {/* Client accompanies toggle */}
+                {/* Client accompanies toggle. A bicycle has no seat (TG-4): no option. */}
+                {draft.delivery.deliveryVehicleType !== 'bicicleta' && (
                 <Pressable onPress={() => setDeliveryField('clientAccompanies', !draft.delivery.clientAccompanies)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
                   <Ionicons name={draft.delivery.clientAccompanies ? 'checkbox' : 'square-outline'} size={20} color={draft.delivery.clientAccompanies ? colors.brand.orange : colors.neutral[400]} />
                   <Text variant="caption" color="secondary">{t('delivery.accompany', { defaultValue: 'Acompaño el envío' })}</Text>
                 </Pressable>
+                )}
               </View>
             )}
 

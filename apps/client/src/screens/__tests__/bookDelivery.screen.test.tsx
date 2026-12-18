@@ -167,9 +167,13 @@ describe('a delivery by bicycle', () => {
     bicycleOpenTo({ everyone: 'true', testAccount: false });
     await openDeliveryToHotelNacional();
     await fill({ description: 'Una caja', name: 'Ana Pérez', phone: '52223344', weight: '5' });
+    // "Acompaño el envío" on, then the bicycle: it has no seat, so the option goes and is sent off.
+    const accompany = tr('delivery.accompany', { ns: 'rider' });
+    await press(await waitFor(() => getByText(accompany), WAIT_MS));
     // One button, inside the delivery form: the list of rides has none.
     await press(await waitFor(() => getButton(/^Bicicleta$/), WAIT_MS));
     expect(queryAllButtons(/^Bicicleta/)).toHaveLength(1);
+    await waitFor(() => expect(screenText()).not.toContain(accompany), WAIT_MS);
 
     const request = await waitFor(() => {
       const button = requestButton();
@@ -184,7 +188,7 @@ describe('a delivery by bicycle', () => {
       p_delivery: Record<string, unknown>;
     };
     expect(p_ride).toMatchObject({ ride_mode: 'cargo', service_type: 'bicicleta_envio' });
-    expect(p_delivery).toMatchObject({ delivery_vehicle_type: 'bicicleta', estimated_weight_kg: 5 });
+    expect(p_delivery).toMatchObject({ delivery_vehicle_type: 'bicicleta', estimated_weight_kg: 5, client_accompanies: false });
   }, 30000);
 
   it('does not take more than 15 kg', async () => {

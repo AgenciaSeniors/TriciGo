@@ -301,13 +301,19 @@ BEGIN
       MESSAGE = 'Una bicicleta lleva hasta 15 kg. Elige otro vehículo para este paquete.',
       DETAIL = 'bicycle_weight_limit';
   END IF;
+  -- A bicycle has no seat: the sender cannot ride along (client_accompanies, 00721).
+  IF NEW.client_accompanies IS TRUE THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'En un envío en bicicleta no puedes ir con el paquete.',
+      DETAIL = 'bicycle_no_rider';
+  END IF;
   RETURN NEW;
 END
 $function$;
 
 CREATE OR REPLACE TRIGGER delivery_details_bicycle_weight
-  BEFORE INSERT OR UPDATE OF ride_id, estimated_weight_kg ON public.delivery_details
-  FOR EACH ROW WHEN (NEW.estimated_weight_kg IS NULL OR NEW.estimated_weight_kg > 15)
+  BEFORE INSERT OR UPDATE OF ride_id, estimated_weight_kg, client_accompanies ON public.delivery_details
+  FOR EACH ROW WHEN (NEW.estimated_weight_kg IS NULL OR NEW.estimated_weight_kg > 15 OR NEW.client_accompanies IS TRUE)
   EXECUTE FUNCTION public.tg_delivery_details_bicycle_weight();
 
 REVOKE ALL ON FUNCTION public.tg_rides_bicycle_guard(), public.tg_rides_bicycle_package(),

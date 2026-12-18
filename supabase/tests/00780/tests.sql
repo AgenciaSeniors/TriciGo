@@ -92,6 +92,10 @@ SELECT pg_temp.is('T19 closed: a test account can order', pg_temp.ride(2, 'cargo
 SELECT pg_temp.is('T20 15 kg', pg_temp.ride(2, 'cargo', '15'), 'ok');
 SELECT pg_temp.is('T21 15.1 kg is refused', pg_temp.ride(2, 'cargo', '15.1'), 'bicycle_weight_limit');
 SELECT pg_temp.is('T22 a package without a weight is refused', pg_temp.ride(2, 'cargo', 'NULL'), 'bicycle_weight_required');
+SELECT pg_temp.is('T22b the sender cannot ride along on a bicycle',
+  pg_temp.ride(2, 'cargo', NULL) || $q$; INSERT INTO public.delivery_details VALUES ('00000000-0000-4000-8000-0000000000ff', 5, true)$q$, 'bicycle_no_rider');
+SELECT pg_temp.is('T22c nor be marked as riding along later',
+  pg_temp.ride(2, 'cargo', '5') || '; UPDATE public.delivery_details SET client_accompanies = true', 'bicycle_no_rider');
 SELECT pg_temp.is('T23 a ride without its package is refused at commit', pg_temp.ride(2, 'cargo', NULL), 'bicycle_needs_package');
 SELECT pg_temp.is('T24 raising the weight later is refused',
   pg_temp.ride(2, 'cargo', '5') || '; UPDATE public.delivery_details SET estimated_weight_kg = 16', 'bicycle_weight_limit');
