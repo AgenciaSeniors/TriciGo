@@ -26,3 +26,11 @@ does not call an app service. No review area matched.
    saved themes. Verify rendering on a compiled local unknown route,
    run web tests, lint, types, translations and smoke checks, and record
    remaining limitations for real devices and the shared header.
+
+## Results
+
+The layout regression failed on the previous 1.5rem gutters. The 404 and
+hydration suites now pass all 24 tests. The [browser evidence](../../qa/tg17/not-found/README.md)
+covers both components at 108 settings each, six Lighthouse runs on the
+updated component, and 27 full route checks on the compiled local build.
+The shared header still needs separate work.
