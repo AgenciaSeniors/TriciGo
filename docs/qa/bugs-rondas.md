@@ -1015,6 +1015,18 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Local reproduction** at 09:36 and 09:37 UTC (driver 1.8.1 and admin, jsdom, base `97b084b7`). The independent Spanish assertions failed in both screens. With the accent restored, the driver case and both guest detail cases passed. [Steps and limits](../superpowers/plans/2026-12-18-tg12-guest-call-label.md).
 - **Still to verify** after integration. Open a QA ride for another person in Spanish, compare the two call labels on a phone and the requester heading in the panel, and record both screens without contact details. No call is needed.
 
+## Before round A · Driver trip history · TG-12, items 10 and 14 (2026-12-18)
+
+| ID | App | Dónde | Qué pasa | Estado |
+|---|---|---|---|---|
+| [TG-208](https://edua56621636.atlassian.net/browse/TG-208) | Driver | Mis viajes → filters | A late focus result or a previous error hides the current filter result | abierto |
+| [TG-209](https://edua56621636.atlassian.net/browse/TG-209) | Driver | Mis viajes → Cargar más | Two full pages sharing one trip hide the button and strand later trips | abierto |
+
+- **Severity** Medium for both. Observed on driver 1.8.1 at 12:51 UTC on 2026-12-18, base `f2cdfe01`, with simulated GETs in jsdom. No export or write.
+- **TG-208** Delay the completed read on refocus. Select canceled and return a canceled trip first. The delayed reply replaces it with a completed trip or a 503 error. Only the latest request should control the list and error.
+- **TG-209** Insert a newer trip after loading the first 20 of 41. The next 20 include one duplicate. Keep one card per trip and allow the next page even with only 39 unique cards.
+- [Test output](../superpowers/plans/2026-12-18-tg12-driver-trip-pages.png) and [reproduction](../superpowers/plans/2026-12-18-tg12-driver-trip-pages.md#additional-diagnostics). Pending Android and iOS checks with slow network, backgrounding and real scrolling.
+
 ## Before round A · Driver lost items · TG-12, item 9 (2026-12-18)
 
 | ID | App | Dónde | Qué pasa | Estado |
