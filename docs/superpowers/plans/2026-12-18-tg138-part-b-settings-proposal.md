@@ -298,3 +298,43 @@ Appendix A was run against production on 2026-12-18. What changes in the proposa
 - **Two secrets are stored as `platform_config` rows:** `eltoque_api_token` and `openweather_api_key`. They
   are not settings and should not be in the editable list; moving them to Edge Function secrets is part
   of the open rotation task (migration 00516), not of this PR.
+
+## Appendix D — PR 1 as implemented (2026-12-18, same branch)
+
+Only the items that needed no decision. The open questions (TropiPay payment link and its keys,
+incident auto-close, the Experiments card, the team digest keys) are untouched.
+
+**Migration `00790_remove_settings_without_effect.sql`** (not applied), rehearsal in
+`supabase/tests/00790/`:
+
+- `feature_flags`: deletes the six flags of §1. `scheduled_rides_enabled` stays.
+- `platform_config`: deletes the twelve rows Appendix C found in production. Every key was grepped
+  again (`grep -w` across `apps/`, `packages/`, `supabase/functions/`, and the last SQL definition
+  of each function) right before writing the migration:
+  - the netopia four: only a comment in `create-netopia-payment-intent/index.ts:395` saying they are inert;
+  - `search_timeout_seconds`: read only by `auto_cancel_stale_searching_rides()` (last body 00149),
+    which no cron calls and which falls back to 120 s without the row. The function is **not** dropped;
+  - the other eight: no reader outside the admin page this PR changes.
+- **Kept, with its reason:** `competitor_tracking_enabled`. Section 8 / Appendix C proposed deleting
+  it, but `supabase/functions/track-competitor-prices/index.ts:97-100` reads it with
+  `configFlag(..., true)`: without the row, the observatory would count as **on** if it is ever
+  deployed. The row stays (it is `false` in production); only the menu entry goes.
+- `zones`: `type = 'surge'` → `'operational'` (one row in production). The enum value stays.
+- `cms_content`: deletes slug `faq`.
+- The Stripe, TropiPay (min/max/webhook secret), `euplatesc_enabled` and `default_per_km_rate_trc`
+  rows do not exist in production, so the migration does not name them; the TropiPay client keys stay.
+
+**Admin UI:** `FLAGS_WITHOUT_READERS` and its badge; the eight dead `KNOWN_KEYS` entries and their
+`admin.json` strings, plus the seven orphan Stripe help strings; the face-score input of
+`/settings/automation` (the rule now says it approves without comparing the selfie face); the
+`surge` zone label; the `faq` page in `/content` (filtered to `terms` and `privacy`, so it is gone
+before the migration too); the wallet "Recargas pendientes" tab (the page opens on the ledger);
+`/preview/data`; the `/competitors` menu entry (the route stays, named in the header). Texts fixed:
+the automation card, the manual exchange rate (re-prices fares and dollar-anchored wallets now, the
+next sync every 15 minutes replaces it). New: the cities "Activo" switch asks first ("No se podrán
+pedir viajes con recogida en …"). `/disputes` and `/lost-found` leave the menu while
+`formal_disputes_enabled` / `lost_and_found_enabled` are off (routes stay reachable).
+
+**Pending:** mapping the raw `city_not_active` error where rides are created. The trigger raises
+it without a `DETAIL` code, and the screens that create rides (rider app, web `/book`)
+would each need a translated message: not small, left for its own change.
