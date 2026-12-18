@@ -1165,3 +1165,21 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** Toggle promotions three times. Settle the last two requests successfully, then reject the first. The switch and storage both flip back to the initial value. Both starting states reproduce the issue.
 - **Expected** An earlier failure must leave the last confirmed choice in effect. A single failed write must still restore the previous state.
 - **Retest** Use the [delayed failure probe](../superpowers/plans/2026-12-18-tg13-notification-categories.md). Check stored state after reopening the screen and compare with the account in an authorized device round.
+
+### TG-183 · Dispute validation messages switch to Spanish
+
+- **Status** Open. TG-13 item 7, rider on master `97b084b7`, 2026-12-18. Screen harness only, pending Android and iOS.
+- **Severity** Low. The rider can correct the description but may not understand the limit.
+- **Jira** TG-183, related to TG-13.
+- **Observed** Select English or Portuguese, choose the wrong route reason and submit 9 or 2,001 characters. All four alerts explain the length limit in Spanish. No dispute is submitted.
+- **Expected** The explanation uses the selected language and the applicable length limit.
+- **Retest** Run the [localized validation checks](../superpowers/plans/2026-12-18-tg13-rider-report-forms.md#tg-183--dispute-validation-switches-to-spanish), then check both limits and corrected descriptions in each language on a test device.
+
+### TG-184 · The dispute form requests an upload before validating the description
+
+- **Status** Open. TG-13 item 7, rider on master `97b084b7`, 2026-12-18. Screen harness with a simulated uploader, pending Android and iOS.
+- **Severity** Medium. Invalid text can trigger unnecessary evidence transfers on a slow connection.
+- **Jira** TG-184, related to TG-13.
+- **Observed** Attach a synthetic photo and submit nine characters. The form calls the upload helper before displaying a length warning. Correcting the draft and resubmitting calls the helper again. Only the corrected dispute reaches the simulated insert endpoint. No file was transferred.
+- **Expected** The invalid draft stays editable without requesting an upload. Submitting the corrected draft requests one upload.
+- **Retest** Follow the [upload order probe](../superpowers/plans/2026-12-18-tg13-rider-report-forms.md#tg-184--dispute-evidence-upload-requested-before-validation) and verify both length boundaries with a simulated uploader.
