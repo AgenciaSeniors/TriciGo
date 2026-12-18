@@ -53,3 +53,24 @@ without inventing live thresholds. Keep the airport data and public
 Spanish copy convention. Do not change price calculation, metadata
 routing, any API or deployment. Check every page before the booking
 link, every route FAQ and the existing page copy and SEO tests.
+
+### TG-287 verification
+
+The five new rendered-page tests failed before the change. A separate
+metadata check then caught stale wording on Playas del Este. After both
+corrections, all 121 tests in the nine web suites listed in the PR passed,
+along with type checking, focused lint and locale parity. No price, live
+data or service configuration was changed.
+
+Repeat the F22 Chromium matrix on the hub and four routes. Check for an
+estimate in CUP, driver acceptance, full minutes and a cap before the first
+booking link, and check the page width. No view met all conditions before
+the change. All 90 did afterwards. These are offline rendered pages.
+Device testing and production routing remain outside this check.
+
+| Page at 360 px | Before | After |
+| --- | --- | --- |
+| Hub, light | [Before](../../qa/tg129/airport/287-hub-light-before.png) | [After](../../qa/tg129/airport/287-hub-light-after.png) |
+| Hub, dark | [Before](../../qa/tg129/airport/287-hub-dark-before.png) | [After](../../qa/tg129/airport/287-hub-dark-after.png) |
+| El Vedado, light | [Before](../../qa/tg129/airport/287-vedado-light-before.png) | [After](../../qa/tg129/airport/287-vedado-light-after.png) |
+| El Vedado, dark | [Before](../../qa/tg129/airport/287-vedado-dark-before.png) | [After](../../qa/tg129/airport/287-vedado-dark-after.png) |

@@ -100,6 +100,9 @@ export default async function AirportRoutePage({
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '1.75rem' }}>
         {r.intro}
       </p>
+      <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '1rem' }}>
+        {AIRPORT.bookingNote}
+      </p>
 
       <Link
         href="/book"
@@ -141,7 +144,7 @@ export default async function AirportRoutePage({
           Pide tu viaje a {r.destino}
         </h2>
         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem', fontSize: '0.95rem' }}>
-          Mira el precio en CUP antes de confirmar y paga sin tarjeta extranjera.
+          Revisa el estimado en CUP antes de confirmar. Puedes pagar en efectivo o con TriciCoin.
         </p>
         <Link
           href="/book"

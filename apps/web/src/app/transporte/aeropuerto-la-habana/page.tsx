@@ -17,12 +17,12 @@ export const revalidate = 3600;
 export const metadata: Metadata = {
   title: 'Taxi del aeropuerto de La Habana: precios y rutas al centro',
   description:
-    'Cómo llegar del Aeropuerto José Martí a El Vedado, La Habana Vieja, Miramar o las Playas del Este sin que te claven. Pide con TriciGo y mira el precio en CUP antes de subir.',
+    'Cómo llegar del Aeropuerto José Martí a El Vedado, La Habana Vieja, Miramar o las Playas del Este en taxi. Consulta el estimado en CUP antes de confirmar.',
   alternates: { canonical: `${SITE}${AIRPORT.hubPath}` },
   ...pageShareMetadata({
     title: 'Taxi del aeropuerto de La Habana: precios y rutas al centro',
     description:
-      'Del Aeropuerto José Martí al Vedado, Habana Vieja, Miramar o Playas del Este. Precio en CUP antes de subir, sin sobrecobro.',
+      'Del Aeropuerto José Martí al Vedado, Habana Vieja, Miramar o Playas del Este. Consulta el estimado en CUP antes de confirmar.',
     url: `${SITE}${AIRPORT.hubPath}`,
   }),
 };
@@ -63,9 +63,8 @@ export default async function AirportHubPage() {
         Taxi del aeropuerto de La Habana
       </h1>
       <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, marginBottom: '2rem' }}>
-        Salir del <strong>Aeropuerto Internacional José Martí</strong> es donde más se intenta el sobrecobro al recién llegado.
-        Elige tu destino y mira cómo llegar pagando lo justo, con el precio en CUP claro antes de subir —sin tarifa de turista
-        ni cobros en divisa.
+        ¿Sales del <strong>Aeropuerto Internacional José Martí</strong>?
+        Elige tu destino para consultar la distancia y el tiempo aproximado del viaje.
       </p>
 
       <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '1rem', color: 'var(--text-primary)' }}>
@@ -97,6 +96,9 @@ export default async function AirportHubPage() {
       </div>
 
       <div style={{ marginTop: '2.5rem' }}>
+        <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '1rem' }}>
+          {AIRPORT.bookingNote}
+        </p>
         <Link
           href="/book"
           style={{

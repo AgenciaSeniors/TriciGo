@@ -68,3 +68,24 @@ it('uses the same transport breadcrumb on the hub and every destination', async 
     expect(label(renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: slug }) })))).toBe(hub);
   }
 });
+
+function checkEstimate(page: HTMLElement) {
+  const beforeBooking = document.createRange();
+  beforeBooking.setStart(page, 0);
+  beforeBooking.setEndBefore(page.querySelector('a[href="/book"]')!);
+  const summary = beforeBooking.toString();
+  expect(summary).toMatch(/estimado en CUP/);
+  expect(summary).toContain('un conductor acepte');
+  expect(summary).toContain('cada minuto completo');
+  expect(summary).toContain('hasta un máximo');
+  expect(page.textContent).not.toMatch(/lo que ves es lo que pagas|un conductor verificado te recoge|sin sorpresas|ves el precio de antemano|evitas el sobrecobro/i);
+}
+
+it('explains availability and waiting before the airport booking link', async () => {
+  checkEstimate(renderPage(await AirportHubPage()));
+});
+
+it.each(AIRPORT_ROUTES)('does not promise a fixed total or pickup for $slug', async ({ slug, metaDescription }) => {
+  expect(metaDescription).toContain('estimado en CUP');
+  checkEstimate(renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: slug }) })));
+});
