@@ -14,11 +14,18 @@ import type {
   WalletTransfer,
   DriverQuotaStatus,
   Ride,
+  WalletMovement,
+  WalletMovementCursor,
+  WalletMovementFilter,
+  WalletMovementPage,
+  WalletHistoryAccount,
+  WalletHistoryAccountKind,
+  MonthRideValue,
 } from '@tricigo/types';
 import { getSupabaseClient } from '../client';
 import { validate, rechargeSchema, sendGiftSchema, giftCodeSchema, contactPhoneSchema } from '../schemas';
-import { logger } from '@tricigo/utils';
-import { NotFoundError, NetworkError, isPostgrestTransportError } from '../errors';
+import { logger, classifyWalletMovement } from '@tricigo/utils';
+import { AppError, NotFoundError, NetworkError, isPostgrestTransportError } from '../errors';
 import { readCorporateBalance } from './_corporate-balance';
 import type { WalletRide } from '@tricigo/utils/walletRideLinks';
 
@@ -26,6 +33,107 @@ export type WalletTransactionRide = WalletRide & Pick<Ride, 'created_at' | 'comp
 
 /** getTransactions fell back to the direct read once already (logged once per process). */
 let warnedTxnsFallback = false;
+
+/** getMovements fell back to 00729 once already (logged once per process). */
+let warnedMovementsFallback = false;
+
+const HISTORY_KINDS: readonly WalletHistoryAccountKind[] = ['customer_cash', 'tricicoin', 'driver_cash', 'driver_quota'];
+const MOVEMENT_KINDS: readonly WalletMovement['kind'][] = ['recharge', 'ride', 'commission', 'gift', 'gift_reversal',
+  'tip', 'penalty', 'bonus', 'refund', 'adjustment', 'fx', 'transfer', 'insurance', 'other'];
+
+/** A whole number from a JSON number or numeric string; null for anything else. */
+function wholeNumber(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  return Number.isFinite(n) && Number.isInteger(n) ? n : null;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function isMissingFunction(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === 'PGRST202';
+}
+
+function rpcFailure(error: { code?: string; message?: string }): Error {
+  if (isPostgrestTransportError(error)) return new NetworkError();
+  return error as Error;
+}
+
+/**
+ * One row of get_my_wallet_movements (00778) as a WalletMovement, or null when it is malformed,
+ * zero, or not on the wallet asked for (never guessed into shape).
+ */
+function toMovement(raw: unknown, accountId: string | null): WalletMovement | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const account = text(r.account_id);
+  const txn = text(r.transaction_id);
+  const at = text(r.created_at);
+  const net = wholeNumber(r.net_amount);
+  if (!account || !txn || !at || net == null || net === 0) return null;
+  if (accountId && account !== accountId) return null;
+  const legs = Array.isArray(r.leg_amounts) ? r.leg_amounts.map(wholeNumber) : [];
+  if (legs.some((l) => l == null)) return null;
+  const type = text(r.txn_type) ?? '';
+  const kindRaw = text(r.kind);
+  const accountType = text(r.account_type);
+  return {
+    account_id: account,
+    account_type: HISTORY_KINDS.includes(accountType as WalletHistoryAccountKind) ? (accountType as WalletHistoryAccountKind) : null,
+    transaction_id: txn,
+    created_at: at,
+    txn_type: type,
+    txn_status: text(r.txn_status) ?? '',
+    reference_category: text(r.reference_category),
+    kind: MOVEMENT_KINDS.includes(kindRaw as WalletMovement['kind']) ? (kindRaw as WalletMovement['kind']) : 'other',
+    net_amount: net,
+    leg_amounts: legs as number[],
+    ride_id: text(r.ride_id),
+    payment_intent_id: text(r.payment_intent_id),
+    gift_note: text(r.gift_note),
+    gift_reversed: typeof r.gift_reversed === 'boolean' ? r.gift_reversed : null,
+  };
+}
+
+/**
+ * A row of the older get_my_wallet_transactions (00729) mapped to the same contract, for the
+ * degraded read: only this wallet's entries are summed (no first-entry fallback), zero nets are
+ * dropped, and nothing beyond the contract's fields is kept (no metadata, keys or descriptions
+ * except a peer gift's note).
+ */
+function legacyToMovement(raw: unknown, accountId: string): WalletMovement | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const entries = Array.isArray(r.ledger_entries) ? (r.ledger_entries as Record<string, unknown>[]) : [];
+  const mine = entries.filter((e) => e && e.account_id === accountId).map((e) => wholeNumber(e.amount));
+  if (mine.length === 0 || mine.some((a) => a == null)) return null;
+  const net = (mine as number[]).reduce((sum, a) => sum + a, 0);
+  const txn = text(r.id);
+  const at = text(r.created_at);
+  if (!txn || !at || net === 0) return null;
+  const type = text(r.type) ?? '';
+  const ref = text(r.reference_type);
+  const meta = r.metadata && typeof r.metadata === 'object' ? (r.metadata as Record<string, unknown>) : null;
+  const kind = classifyWalletMovement(type, ref, typeof meta?.kind === 'string' ? meta.kind : null);
+  const ownRef = text(r.created_by) ? text(r.reference_id) : null;
+  return {
+    account_id: accountId,
+    account_type: null,
+    transaction_id: txn,
+    created_at: at,
+    txn_type: type,
+    txn_status: text(r.status) ?? '',
+    reference_category: ref,
+    kind,
+    net_amount: net,
+    leg_amounts: mine as number[],
+    ride_id: ref === 'ride' ? ownRef : null,
+    payment_intent_id: ref === 'payment_intent' ? ownRef : null,
+    gift_note: kind === 'gift' && ref === 'wallet_transfer' ? text(r.description) : null,
+    gift_reversed: null,
+  };
+}
 
 export const walletService = {
   /**
@@ -150,6 +258,127 @@ export const walletService = {
       .range(from, to);
     if (error) throw error;
     return data as LedgerTransaction[];
+  },
+
+  /**
+   * TG-122: one page of the caller's movements on ONE of their personal wallets, newest first:
+   * the signed net of each ledger transaction on that wallet, never zero, filtered on the server
+   * (get_my_wallet_movements, 00778). Pass the returned `next` to read the following page; reset
+   * it when the wallet, the filter or the user changes.
+   *
+   * Until 00778 is applied (PGRST202) an unfiltered read degrades to get_my_wallet_transactions
+   * (00729) with the same safe fields and `degraded: true`; a filtered read throws
+   * WALLET_FILTER_UNAVAILABLE. Any other error (a refusal, the network) is thrown as is and never
+   * retried against a broader reader.
+   */
+  async getMovements(params: {
+    accountId: string;
+    filter?: WalletMovementFilter;
+    limit?: number;
+    cursor?: WalletMovementCursor | null;
+  }): Promise<WalletMovementPage> {
+    const supabase = getSupabaseClient();
+    const filter = params.filter ?? 'all';
+    const limit = Math.min(Math.max(Math.trunc(params.limit ?? 20), 1), 1000);
+    const cursor = params.cursor ?? null;
+
+    if (!cursor || 'at' in cursor) {
+      const args: Record<string, unknown> = { p_account_id: params.accountId, p_filter: filter, p_limit: limit };
+      if (cursor) {
+        args.p_before_at = cursor.at;
+        args.p_before_id = cursor.id;
+      }
+      const { data, error } = await supabase.rpc('get_my_wallet_movements', args);
+      if (!error) {
+        const rows = Array.isArray(data) ? data : [];
+        const items = rows.slice(0, limit).map((r) => toMovement(r, params.accountId))
+          .filter((m): m is WalletMovement => m != null);
+        const lastRaw = rows.length > limit ? (rows[limit - 1] as Record<string, unknown>) : null;
+        const next = lastRaw && text(lastRaw.created_at) && text(lastRaw.transaction_id)
+          ? { at: lastRaw.created_at as string, id: lastRaw.transaction_id as string }
+          : null;
+        return { items, next, degraded: false };
+      }
+      if (!isMissingFunction(error)) throw rpcFailure(error);
+      if (!warnedMovementsFallback) {
+        warnedMovementsFallback = true;
+        logger.warn('[wallet] get_my_wallet_movements unavailable, reading get_my_wallet_transactions');
+      }
+    }
+
+    // Degraded: 00729, unfiltered, paged by raw page length. Never the direct table read.
+    if (filter !== 'all') {
+      throw new AppError('Los filtros del historial todavía no están disponibles.', 'WALLET_FILTER_UNAVAILABLE', 503);
+    }
+    const offset = cursor && 'offset' in cursor ? Math.max(Math.trunc(cursor.offset), 0) : 0;
+    const { data, error } = await supabase.rpc('get_my_wallet_transactions', {
+      p_account_id: params.accountId,
+      p_limit: limit,
+      p_offset: offset,
+    });
+    if (error) {
+      if (isMissingFunction(error)) {
+        throw new AppError('El historial no está disponible por ahora.', 'WALLET_HISTORY_UNAVAILABLE', 503);
+      }
+      throw rpcFailure(error);
+    }
+    const rows = Array.isArray(data) ? data : [];
+    const items = rows.map((r) => legacyToMovement(r, params.accountId)).filter((m): m is WalletMovement => m != null);
+    return { items, next: rows.length === limit ? { offset: offset + limit } : null, degraded: true };
+  },
+
+  /**
+   * TG-122: the movement of one gift the caller RECEIVED, by its wallet_transfers id (from the gift
+   * notification), on whichever personal wallet it landed. Null for a missing, unrelated or
+   * reversal id, and while 00778 is not applied.
+   */
+  async getGiftMovement(transferId: string): Promise<WalletMovement | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_my_wallet_movements', { p_gift_transfer_id: transferId });
+    if (error) {
+      if (isMissingFunction(error)) return null;
+      throw rpcFailure(error);
+    }
+    const rows = Array.isArray(data) ? data : [];
+    return rows.map((r) => toMovement(r, null)).find((m): m is WalletMovement => m != null) ?? null;
+  },
+
+  /**
+   * TG-122: the caller's personal wallets with a history (get_my_wallet_history_accounts, 00778).
+   * Null while 00778 is not applied. Never creates a wallet.
+   */
+  async getHistoryAccounts(): Promise<WalletHistoryAccount[] | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_my_wallet_history_accounts');
+    if (error) {
+      if (isMissingFunction(error)) return null;
+      throw rpcFailure(error);
+    }
+    const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+    return rows
+      .filter((r) => text(r.account_id) && HISTORY_KINDS.includes(r.account_type as WalletHistoryAccountKind))
+      .map((r) => ({
+        account_id: r.account_id as string,
+        account_type: r.account_type as WalletHistoryAccountKind,
+        is_active: r.is_active === true,
+        is_historical: r.is_historical === true,
+        has_history: r.has_history === true,
+      }));
+  },
+
+  /**
+   * TG-122 (D43): the caller's completed rides as rider this America/Havana month and their stored
+   * fare value (get_my_month_ride_value, 00778). Null while 00778 is not applied.
+   */
+  async getMonthRideValue(): Promise<MonthRideValue | null> {
+    const { data, error } = await getSupabaseClient().rpc('get_my_month_ride_value');
+    if (error) {
+      if (isMissingFunction(error)) return null;
+      throw rpcFailure(error);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
+    const count = wholeNumber(row?.ride_count);
+    const start = text(row?.month_start);
+    if (!row || count == null || !start) return null;
+    return { month_start: start, ride_count: count, total_fare_cup: wholeNumber(row.total_fare_cup) };
   },
 
   /** Rides the signed-in reader can open from a wallet movement. */
