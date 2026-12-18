@@ -252,7 +252,7 @@ export function WebActiveRideView({ onReset }: WebActiveRideViewProps) {
                   <span style={{
                     fontSize: 13,
                     fontWeight: isCurrent ? 700 : 400,
-                    color: isActive ? c.text : c.textSubtle,
+                    color: isActive ? c.text : c.textMuted,
                     lineHeight: '24px',
                     transition: 'all 0.3s ease',
                   }}>

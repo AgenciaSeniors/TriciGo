@@ -576,7 +576,7 @@ function WebSearchingState({
                 fontSize: 13, paddingTop: 3, lineHeight: '1.3',
                 ...(step.active
                   ? { fontWeight: 700, color: c.text }
-                  : { fontWeight: 500, color: c.textFaint }),
+                  : { fontWeight: 500, color: c.textMuted }),
               }}>
                 {step.label}
               </span>
@@ -1600,7 +1600,7 @@ function WebHomeScreen() {
               <h2 style={{ fontSize: 22, fontWeight: 800, color: c.text, margin: 0 }}>
                 {t('home.web_request_title', { defaultValue: 'Solicita tu viaje' })}
               </h2>
-              <p style={{ fontSize: 13, color: c.textFaint, margin: '4px 0 0' }}>
+              <p style={{ fontSize: 13, color: c.textMuted, margin: '4px 0 0' }}>
                 {t('home.web_request_subtitle', { defaultValue: 'Selecciona origen y destino' })}
               </p>
             </div>
@@ -1941,7 +1941,7 @@ function WebHomeScreen() {
               background: selectedEstimate ? c.cardSel : c.panel,
             }}>
               {!selectedEstimate && (
-                <p style={{ textAlign: 'center', fontSize: 13, color: c.textFaint, margin: 0, padding: '8px 0' }}>
+                <p style={{ textAlign: 'center', fontSize: 13, color: c.textMuted, margin: 0, padding: '8px 0' }}>
                   {t('home.web_estimate_hint', { defaultValue: 'Selecciona origen y destino para ver el estimado' })}
                 </p>
               )}
@@ -1954,7 +1954,7 @@ function WebHomeScreen() {
                     <div style={{ textAlign: 'right' }}>
                       {webDiscount > 0 ? (
                         <>
-                          <span style={{ fontSize: 15, fontWeight: 600, color: c.textFaint, textDecoration: 'line-through', marginRight: 8 }}>
+                          <span style={{ fontSize: 15, fontWeight: 600, color: c.textMuted, textDecoration: 'line-through', marginRight: 8 }}>
                             {fmtPrice(selectedEstimate.estimated_fare_cup, selectedEstimate.estimated_fare_trc)}
                           </span>
                           <span style={{ fontSize: 22, fontWeight: 800, color: '#22c55e' }}>

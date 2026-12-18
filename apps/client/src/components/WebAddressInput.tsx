@@ -210,6 +210,7 @@ export function WebAddressInput({
         pressed: '#1E2740',
         sectionBg: '#0E1322',
         text: '#F4F0EA',
+        textMuted: '#B7C4CF',
         textSubtle: subtleText.dark,
         textFaint: subtleText.dark,
         border: 'rgba(244,240,234,0.10)',
@@ -221,6 +222,7 @@ export function WebAddressInput({
         pressed: '#f5f5f5',
         sectionBg: '#fafafa',
         text: '#1a1a1a',
+        textMuted: colors.text.secondary,
         textSubtle: subtleText.light,
         textFaint: subtleText.light,
         border: '#e5e5e5',
@@ -618,7 +620,7 @@ export function WebAddressInput({
             }, 200);
           }}
           placeholder={placeholder}
-          placeholderTextColor={c.textSubtle}
+          placeholderTextColor={c.textMuted}
           autoFocus={autoFocus}
           style={{
             flex: 1,
@@ -631,7 +633,7 @@ export function WebAddressInput({
         {loading && <ActivityIndicator size="small" color={colors.brand.orange} style={{ marginLeft: 8 }} />}
         {selected && !loading && (
           <Pressable onPress={handleClear} style={{ marginLeft: 8, padding: 4 }}>
-            <Text style={{ fontSize: 16, color: c.textSubtle }}>✕</Text>
+            <Text style={{ fontSize: 16, color: c.textMuted }}>✕</Text>
           </Pressable>
         )}
       </View>
@@ -759,7 +761,7 @@ export function WebAddressInput({
               );
             }) : (
               <View style={{ paddingHorizontal: 14, paddingVertical: 20, alignItems: 'center' }}>
-                <Text style={{ fontSize: 13, color: c.textSubtle, textAlign: 'center' }}>
+                <Text style={{ fontSize: 13, color: c.textMuted, textAlign: 'center' }}>
                   {t('ride.no_results_try_other', {
                     defaultValue: 'No encontramos resultados. Intenta con otro término.',
                   })}
