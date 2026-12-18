@@ -37,23 +37,17 @@ pnpm --filter @tricigo/web exec vitest run --maxWorkers=1 helpFaq.screen
 
 ## Additional failing inputs
 
-Use a disposable checkout. Add the following rows to the `it.each`
-table in `apps/client/src/screens/__tests__/helpAccentSearch.screen.test.tsx`.
-The first two must match the question, the next two the answer. The last
-two check Unicode decomposition and a mark present only in the query.
+Run the six known failures and the seven controls without editing the screen.
 
-```ts
-  ['es', 'PERDI UN OBJETO', 6],
-  ['pt', 'COMO FUNCIONA O PRECO', 2],
-  ['es', 'CANCELACION', 3],
-  ['pt', 'AVALIACAO', 3],
-  ['es', 'CANCELACIÓN'.normalize('NFD'), 3],
-  ['en', 'CANCELLÁTION', 3],
+```sh
+TG266_REPLAY=1 pnpm --filter @tricigo/client exec vitest run --maxWorkers=1 helpAccentSearch.screen
 ```
 
-Run the client command above. Keep these six rows in the suite alongside
-the filter fix after plan approval. Use the existing screen harness with
-synthetic HTTP. No real tickets, calls or rides are needed.
+The first two variants must match a question and the next two an answer.
+The last two check Unicode decomposition and a mark present only in the
+query. All use the same assertions as the passing controls. Remove the
+environment guard with the filter fix after plan approval. The default
+run reports these six as skipped. No real tickets, calls or rides are needed.
 
 ## Local evidence
 
