@@ -92,6 +92,16 @@ Desde las rondas de la 2.0.0, cada bug nuevo también va en Jira como "Error", y
 | R9-07 | Pasajero | Formulario del envío | Lector de pantalla: la categoría elegida no se anuncia como seleccionada | arreglado (#1277) |
 | R9-08 | Pasajero | Objeto perdido y disputa | Con la función apagada, la pantalla dice "Feature not available", en inglés | arreglado (#1277) |
 | R9-09 | Pasajero | Historial de TriciCoin | Un regalo recibido no aparece en el historial de quien lo recibe, ni deslizando: solo se ven los movimientos que creó la propia cuenta | abierto |
+| TG-177 | Rider | Rating after a trip | A hidden category is submitted with the stars | abierto |
+
+## Before round A · Rider rating · TG-13 item 7 (2026-12-18)
+
+- **Gravedad:** media. **Jira:** [TG-177](https://edua56621636.atlassian.net/browse/TG-177).
+- **Environment:** rider 1.8.1 source, base `97b084b7`, 06:54 UTC. Real completion component and review service in jsdom with synthetic HTTP.
+- **Steps:** turn off categorized ratings in the fixture. Choose three stars on a completed trip and submit. Repeat with four stars. Neither run shows the tag choices.
+- **Observed:** after saving the correct stars, the client attempts to attach a tag. The simulated definitions resolve to dirty vehicle and clean vehicle respectively.
+- **Expected:** no tag request for controls the rider cannot see. No real review was submitted.
+- **Retest:** run the [two reproduction cases](../superpowers/plans/2026-12-18-tg13-rating-tags.md#verification-commands-for-the-reviewer) and check both switch states on a QA device. Device recording is pending.
 
 ## Fichas
 
