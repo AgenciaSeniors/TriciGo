@@ -137,3 +137,15 @@ it('does not replace a confirmed absence with a delayed cache read', async () =>
   await delayed.finish(first);
   expect(container.textContent).toBe('none ready');
 });
+
+it('makes one foreground lookup for two mounted views and shows a live answer even if caching fails', async () => {
+  replies.push(contact(first), contact(first), contact(next), contact(null));
+  const a = await renderScreen(Subscriber);
+  const b = await renderScreen(Subscriber);
+  vi.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('Storage unavailable'));
+  await act(async () => { listeners.forEach(fn => fn('active')); });
+  await flush();
+  expect(replies).toHaveLength(1);
+  expect(a.container.textContent).toBe(next + ' ready');
+  expect(b.container.textContent).toBe(next + ' ready');
+});
