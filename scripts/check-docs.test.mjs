@@ -191,3 +191,35 @@ test('a translation of a shared article must name every feature covered in Spani
   file(en, help({ features: ['addresses', 'places'] }, 'Pick an address.'));
   check(0);
 });
+
+test('a pending screen cannot defer Spanish for a newly declared panel role', (t) => {
+  const { check, file, registry, commit } = fixture(t);
+  const route = 'apps/admin/src/app/places/page.tsx';
+  const admin = { 'panel/admin': 'datos/mapa' };
+  const panel = { ...feature, screens: [route], articles: admin };
+  file(route);
+  registry({ places: feature, panel }, ['panel']);
+  commit();
+  check(0);
+
+  const articles = { ...admin, 'panel/operador': 'datos/mapa' };
+  registry({ places: feature, panel: { ...panel, articles } }, ['panel']);
+  check(1, /panel.*operador\/datos\/mapa.es.md/);
+
+  file('docs/help/panel/operador/datos/mapa.es.md', help({ audience: 'panel/operador', features: ['panel'] }));
+  check(0, /operador\/datos\/mapa.en.md/, /operador\/datos\/mapa.pt.md/);
+});
+
+test('a translated article can move with only Spanish and list the missing translations', (t) => {
+  const { check, file, registry, commit } = fixture(t);
+  const en = article.replace('.es.', '.en.');
+  const pt = article.replace('.es.', '.pt.');
+  file(en, help({}, 'Choose a location.'));
+  file(pt, help({}, 'Escolha um lugar.'));
+  commit();
+
+  registry({ places: { ...feature, articles: { pasajero: 'perfil/destinos' } } });
+  for (const old of [article, en, pt]) file(old, null);
+  file('docs/help/pasajero/perfil/destinos.es.md', help());
+  check(0, /Optional translation: .*destinos.en.md/, /Optional translation: .*destinos.pt.md/);
+});

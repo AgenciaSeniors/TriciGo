@@ -43,7 +43,9 @@ are separate follow-ups. Nothing in this directory changes permissions or live s
 
 [pending.json](pending.json) lists features missing help or technical notes at
 rollout. Remove the ID once all required files exist. The list can only shrink.
-A previously pending feature cannot take on an undocumented new screen. When a
+A previously pending feature cannot take on an undocumented new screen.
+Adding an audience to that feature requires its Spanish guide, even if other
+audiences still lack theirs. English and Portuguese remain optional. When a
 screen moves, update its references and supply any missing documentation.
 
 The first comparison against a branch without an inventory allows only existing

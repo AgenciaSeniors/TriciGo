@@ -119,6 +119,7 @@ function main() {
       continue;
     }
     const deferred = pending.includes(id);
+    const previous = Object.hasOwn(previousFeatures, id) ? previousFeatures[id] : undefined;
     const audiences = Object.keys(links);
     for (const screen of routes) {
       if (!screens.has(screen)) errors.push(`${id}: unknown screen ${screen}`);
@@ -143,6 +144,10 @@ function main() {
       }
       const spanish = articlePath(feature, audience);
       if (!articles.has(spanish)) {
+        // Only gaps already declared at the baseline can stay pending.
+        if (deferred && previous && !Object.hasOwn(previous.articles, audience)) {
+          errors.push(`${id}: new audience requires ${spanish}`);
+        }
         missing.push(spanish);
         continue;
       }
@@ -156,7 +161,6 @@ function main() {
     if (deferred) {
       // Check old paths as well: a slug change must carry over existing copy.
       if (previousDocs.has(technical) && !files.has(technical)) errors.push(`${id}: removed ${technical}`);
-      const previous = previousFeatures[id];
       for (const audience of Object.keys(previous?.articles ?? {})) {
         const oldPath = articlePath(previous, audience);
         if (previousDocs.has(oldPath) && !articles.has(articlePath(feature, audience))) {
