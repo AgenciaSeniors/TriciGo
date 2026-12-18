@@ -22,6 +22,9 @@
  *
  * Microcopy unification + redundancy trim land in PR-C.
  */
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useRideCloseState } from '@/hooks/useRideCloseState';
+import { TripActionFeedback } from './trip/TripActionFeedback';
 import React, { useEffect, useRef, useCallback, useState } from 'react';
 import { View, Pressable, Linking, Alert, Platform, Modal, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -309,6 +312,9 @@ export function DriverTripView() {
   const activeTrip = useDriverRideStore((s) => s.activeTrip);
   const driverProfile = useDriverStore((s) => s.profile);
   const finishRide = useFinishRide();
+  const reachable = useOnlineStatus();
+  const closeState = useRideCloseState();
+  const closeBlocked = closeState.busy || !!closeState.marker;
   const [finishFromCancel, setFinishFromCancel] = useState(false);
   const { advanceStatus, cancelTrip, isAdvancing, farPinPrompt, dismissFarPinPrompt } = useDriverRideActions();
 
@@ -906,7 +912,7 @@ export function DriverTripView() {
     finishRide.open();
   };
   const handleCancel = () => {
-    if (finishRide.busy || isAdvancing) return;
+    if (finishRide.busy || isAdvancing || closeBlocked) return;
     triggerHaptic('warning');
     if (offerFinish) {
       openFinish(true);
@@ -918,7 +924,7 @@ export function DriverTripView() {
   // The no-show opens the same sheet, on its own reason: the server only takes it as a no-show
   // after the wait, near the pickup, and the sheet says first what cancelling does (00726).
   const openNoShow = () => {
-    if (finishRide.busy || isAdvancing) return;
+    if (finishRide.busy || isAdvancing || closeBlocked) return;
     triggerHaptic('warning');
     setCancelInitialReason('no_show');
     setCancelReasonVisible(true);
@@ -956,13 +962,14 @@ export function DriverTripView() {
     actionLabel && !(activeTrip.status === 'in_progress' && nextWaypoint) && !needsDeliveryPhoto && !needsPickupPhoto ? (
       <Button
         testID={`trip-step-action-${emphasis}`}
-        title={actionLabel}
+        title={closeState.busy ? t('trip.charging') : actionLabel}
         size="lg"
         fullWidth
         {...stepButtonLook(emphasis, actionButtonColor)}
         onPress={debouncedAdvanceStatus}
         loading={isAdvancing}
-        disabled={isAdvancing || finishRide.busy}
+        disabledReason={closeState.busy ? '' : closeState.marker ? t('trip.close_pending') : activeTrip.status === 'arrived_at_destination' && !reachable ? t('common.connection_required') : closeState.storageError ? t('common.storage_unavailable') : ''}
+        disabled={isAdvancing || finishRide.busy || closeBlocked || (activeTrip.status === 'arrived_at_destination' && (!reachable || !closeState.ready))}
       />
     ) : activeTrip.status === 'in_progress' && nextWaypoint && !isAtWaypoint ? (
       <Button
@@ -1171,6 +1178,12 @@ export function DriverTripView() {
           );
         })()}
       </View>
+
+      <TripActionFeedback controls={!finishRide.visible} onRetry={(marker) => {
+        const status = useDriverRideStore.getState().activeTrip?.status;
+        if (marker.path === 'regular' && status === 'arrived_at_destination') void advanceStatus();
+        else if (marker.path === 'gps') finishRide.open();
+      }} />
 
       {/* Who am I picking up? Passenger identity + quick chat. Hidden until
           the rider profile resolves (best-effort fetch). */}
@@ -1491,7 +1504,7 @@ export function DriverTripView() {
             </Text>
             <Pressable
               onPress={() => advanceStatus({ confirmFar: true })}
-              disabled={isAdvancing || finishRide.busy}
+              disabled={isAdvancing || finishRide.busy || closeBlocked || (activeTrip.status === 'arrived_at_destination' && (!reachable || !closeState.ready))}
               accessibilityRole="button"
               accessibilityLabel={t('trip.far_pin_confirm', { defaultValue: 'El pasajero ya llegó — Finalizar aquí' })}
               style={{
