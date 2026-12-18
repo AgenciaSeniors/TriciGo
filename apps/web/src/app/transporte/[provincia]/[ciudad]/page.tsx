@@ -10,6 +10,7 @@ import { JsonLd } from '@/components/JsonLd';
 import { PlaceServices, PlaceSteps } from '@/components/PlacePageSections';
 import { TransportFares } from '@/components/TransportFares';
 import { getPublicFaresServer } from '@/lib/public-fares-server';
+import { StoreButtons } from '@/components/ui/StoreButtons';
 import { getPublishedSlugsServer } from '@/lib/blog-server';
 import { getAllCityParams, getCityBySlug } from '@/lib/cities';
 import { pageShareMetadata } from '@/lib/siteMetadata';
@@ -199,16 +200,7 @@ export default async function CityPage({
         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem', fontSize: '0.95rem' }}>
           Descarga TriciGo y solicita tu primer viaje en minutos.
         </p>
-        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-          <a href="https://play.google.com/store/apps/details?id=app.tricigo.client" target="_blank" rel="noopener noreferrer"
-            style={{ padding: '0.75rem 1.4rem', background: 'var(--primary)', color: 'var(--on-primary)', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
-            Google Play
-          </a>
-          <a href="https://apps.apple.com/app/id6785157005" target="_blank" rel="noopener noreferrer"
-            style={{ padding: '0.75rem 1.4rem', background: 'transparent', color: 'var(--primary-text)', border: '1px solid var(--primary)', borderRadius: '0.75rem', fontSize: '0.9rem', fontWeight: 700, textDecoration: 'none' }}>
-            App Store
-          </a>
-        </div>
+        <StoreButtons />
       </div>
     </main>
   );

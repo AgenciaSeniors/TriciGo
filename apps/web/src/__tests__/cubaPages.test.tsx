@@ -568,3 +568,39 @@ describe('transport pages: prices and copy (TG-129 part 2)', () => {
     expect(homePrice).toMatch(/hora/);
   });
 });
+
+describe('passenger downloads on public pages (TG-17)', () => {
+  it('names the app and takes each visitor directly to the right listing without JavaScript', async () => {
+    const pages = [
+      await UberCubaPage(),
+      await ProvincePage({ params: Promise.resolve({ provincia: 'la-habana' }) }),
+      await CityPage({ params: Promise.resolve(HABANA_CITY) }),
+      ...await Promise.all(getAllServiceSlugs().map((slug) => ServiceLanding({ slug }))),
+    ];
+    for (const page of pages) {
+      const doc = new DOMParser().parseFromString(renderToString(page), 'text/html');
+      const stores = [...doc.querySelectorAll<HTMLAnchorElement>('main a[href*="play.google.com"], main a[href*="apps.apple.com"]')];
+      expect(stores.map((link) => link.href)).toEqual([
+        'https://play.google.com/store/apps/details?id=app.tricigo.client',
+        'https://apps.apple.com/app/id6785157005',
+      ]);
+      for (const link of stores) {
+        expect(link.getAttribute('aria-label')).toBe(`TriciGo · ${link.textContent?.trim()}`);
+        expect(link.target).toBe('_blank');
+        expect(link.relList.contains('noopener')).toBe(true);
+        expect(link.relList.contains('noreferrer')).toBe(true);
+      }
+    }
+  });
+
+  it('keeps store IDs out of page templates, the footer and structured data', () => {
+    const surfaces = [
+      'HomeClient.tsx', 'web-footer.tsx', 'app/driver/profile/documents/DriverDocumentsContent.tsx',
+      'conductores/page.tsx', 'uber-cuba/page.tsx', 'transporte/[provincia]/page.tsx',
+      'transporte/[provincia]/[ciudad]/page.tsx', '../components/ServiceLanding.tsx', '../lib/siteJsonLd.ts',
+    ];
+    for (const path of surfaces) {
+      expect(readFileSync(join(APP, path), 'utf8'), path).not.toMatch(/https:\/\/(play\.google|apps\.apple)\.com\//);
+    }
+  });
+});
