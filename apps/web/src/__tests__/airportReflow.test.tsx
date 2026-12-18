@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import AirportHubPage from '../app/transporte/aeropuerto-la-habana/page';
+import AirportHubPage, { metadata as hubMetadata } from '../app/transporte/aeropuerto-la-habana/page';
 import AirportRoutePage from '../app/transporte/aeropuerto-la-habana/[destino]/page';
 import { AIRPORT, AIRPORT_ROUTES } from '../lib/airport-routes';
 
@@ -35,6 +35,11 @@ it('keeps every airport destination and lets the route grid shrink to the readin
   expect(Array.from(grid.querySelectorAll('a'), link => link.getAttribute('href'))).toEqual(
     AIRPORT_ROUTES.map(({ slug }) => `${AIRPORT.hubPath}/${slug}`),
   );
+  for (const { slug, destino, distancia } of AIRPORT_ROUTES) {
+    const link = grid.querySelector(`a[href="${AIRPORT.hubPath}/${slug}"]`)!;
+    expect(link.firstChild?.textContent?.trim()).toBe(destino);
+    expect(link.querySelector('span')?.textContent).toBe(distancia);
+  }
   expect(grid.getAttribute('style')).toContain('minmax(min(100%, 13.75rem), 1fr)');
   checkReflow(page, '2.25rem', 1);
 });
@@ -44,4 +49,62 @@ it.each(AIRPORT_ROUTES)('keeps both actions and a wrapping return path for $slug
   expect(page.querySelector('h1')?.textContent).toContain(route.destino);
   expect(page.querySelector('nav a:last-of-type')?.getAttribute('href')).toBe(AIRPORT.hubPath);
   checkReflow(page, '2rem', 2);
+});
+
+it.each(AIRPORT_ROUTES)('links $slug to every other airport destination exactly once', async route => {
+  const page = renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: route.slug }) }));
+  const links = page.querySelectorAll(`a[href^="${AIRPORT.hubPath}/"]`);
+  expect(Array.from(links, link => [link.textContent, link.getAttribute('href')])).toEqual(
+    AIRPORT_ROUTES.filter(other => other.slug !== route.slug)
+      .map(other => [other.destino, `${AIRPORT.hubPath}/${other.slug}`]),
+  );
+});
+
+it('uses the same transport breadcrumb on the hub and every destination', async () => {
+  const label = (page: HTMLElement) => page.querySelector('nav a[href="/transporte"]')?.textContent;
+  const hub = label(renderPage(await AirportHubPage()));
+  expect(hub).toBe('Transporte en Cuba');
+  for (const { slug } of AIRPORT_ROUTES) {
+    expect(label(renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: slug }) })))).toBe(hub);
+  }
+});
+
+function checkEstimate(page: HTMLElement) {
+  const beforeBooking = document.createRange();
+  beforeBooking.setStart(page, 0);
+  beforeBooking.setEndBefore(page.querySelector('a[href="/book"]')!);
+  const summary = beforeBooking.toString();
+  expect(summary).toMatch(/estimado en CUP/);
+  expect(summary).toContain('un conductor acepte');
+  expect(summary).toContain('cada minuto completo');
+  expect(summary).toContain('hasta un máximo');
+  expect(page.textContent).not.toMatch(/lo que ves es lo que pagas|un conductor verificado te recoge|sin sorpresas|ves el precio de antemano|evitas el sobrecobro/i);
+}
+
+it('explains availability and waiting before the airport booking link', async () => {
+  checkEstimate(renderPage(await AirportHubPage()));
+});
+
+it.each(AIRPORT_ROUTES)('does not promise a fixed total or pickup for $slug', async ({ slug, metaDescription }) => {
+  expect(metaDescription).toContain('estimado en CUP');
+  checkEstimate(renderPage(await AirportRoutePage({ params: Promise.resolve({ destino: slug }) })));
+});
+
+it('describes the published airport routes consistently in search and sharing', () => {
+  expect(hubMetadata.title).not.toMatch(/precios|tarifas/i);
+  expect(hubMetadata.title).toMatch(/rutas y distancias/i);
+  expect(hubMetadata.openGraph?.title).toBe(hubMetadata.title);
+  expect(hubMetadata.twitter?.title).toBe(hubMetadata.title);
+  expect(hubMetadata.alternates?.canonical).toBe('https://tricigo.com' + AIRPORT.hubPath);
+});
+
+it('gives concrete pickup steps before booking even without published guides', async () => {
+  const page = renderPage(await AirportHubPage());
+  const section = page.querySelector('section[aria-labelledby="airport-pickup"]');
+  expect(section?.querySelector('h2')?.id).toBe('airport-pickup');
+  const steps = Array.from(section!.querySelectorAll('ol li'), item => item.textContent);
+  expect(steps).toEqual([expect.stringMatching(/terminal/i), expect.stringMatching(/punto de recogida/i),
+    expect.stringMatching(/matrícula/i)]);
+  expect(section!.compareDocumentPosition(page.querySelector('a[href="/book"]')!))
+    .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });

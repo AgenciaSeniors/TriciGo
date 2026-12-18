@@ -22,6 +22,8 @@ import { SortableHeader } from '@/components/ui/SortableHeader';
 import { exportToCsv } from '@/lib/exportCsv';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useUrlFilter } from '@/hooks/useUrlFilter';
+import { TestChip } from '@/components/ui/TestChip';
+import { useTestAccountsExcluded } from '@/components/ui/TestAccountsNote';
 import {
   Search,
   Download,
@@ -95,8 +97,20 @@ export default function DriversPage() {
   const { filters, filter, rows: drivers, loading, error, failed, refresh, dismissError, sort, setSort, pagination, paginate, now } =
     usePanelList<PanelDriverFilters, PanelDriverListItem>({}, panelReadService.getDriversPage, panelReadService.getDriversTotal);
   const { status: statusFilter = 'all', ratingMin = '', vehicleType = '', province = '',
-    connection = '', trips = '', registered = '', cargoOnly = false } = filters;
+    connection = '', trips = '', registered = '', tests = '', cargoOnly = false } = filters;
   useUrlFilter('status', STATUS_IDS, status => filter({ status }));
+  // TG-143: the home links "online" with tests=hide. Before 00777 that filter cannot run.
+  useUrlFilter('tests', ['hide'], tests => filter({ tests }));
+  const testAccountsExcluded = useTestAccountsExcluded();
+  const testFilterUnavailable = tests === 'hide' && testAccountsExcluded === false;
+  const [fullListHref, setFullListHref] = useState('/drivers');
+  useEffect(() => {
+    if (!testFilterUnavailable) return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete('tests');
+    const rest = params.toString();
+    setFullListHref(rest ? `/drivers?${rest}` : '/drivers');
+  }, [testFilterUnavailable]);
   useUrlFilter('connection', CONNECTION_IDS, connection => filter({ connection }));
   useEffect(() => {
     if (debounced === search && debounced !== (filters.search ?? '')) filter({ search: debounced });
@@ -108,7 +122,7 @@ export default function DriversPage() {
   }, []);
 
   const hasFilters = !!(
-    statusFilter !== 'all' || search.trim() || ratingMin || vehicleType || province || connection || trips || registered || cargoOnly
+    statusFilter !== 'all' || search.trim() || ratingMin || vehicleType || province || connection || trips || registered || tests || cargoOnly
   );
   const sortKey = sort?.columnId ?? null;
   const sortDirection = sort?.direction ?? 'desc';
@@ -124,7 +138,7 @@ export default function DriversPage() {
   function clearFilters() {
     setSearch('');
     filter({ status: 'all', search: '', ratingMin: undefined, vehicleType: '', province: '',
-      connection: undefined, trips: undefined, registered: undefined, cargoOnly: undefined });
+      connection: undefined, trips: undefined, registered: undefined, tests: undefined, cargoOnly: undefined });
   }
 
   const handleExport = useCallback(() => {
@@ -150,10 +164,21 @@ export default function DriversPage() {
     );
   }, [drivers, t]);
 
+  // TG-143: the same notice in the desktop table and the mobile list (a test sees one of them per
+  // viewport, and jsdom renders both).
+  const filterUnavailableNotice = (
+    <div role="status" data-testid="test-filter-unavailable" className="flex flex-col items-center gap-2 text-center text-sm text-ink">
+      <p>{t('test_accounts.filter_unavailable')}</p>
+      <a href={fullListHref} className="font-medium text-primary-700 underline dark:text-primary-400">
+        {t('test_accounts.filter_unavailable_link')}
+      </a>
+    </div>
+  );
+
   // ─── Render ────────────────────────────────────────────────
   return (
     <div className="min-h-screen">
-      {error && (
+      {error && !testFilterUnavailable && (
         <AdminErrorBanner
           message={error}
           onRetry={refresh}
@@ -285,6 +310,16 @@ export default function DriversPage() {
         </select>
 
         <select
+          value={tests}
+          onChange={(e) => { filter({ tests: e.target.value === 'hide' ? 'hide' : undefined }); }}
+          aria-label={t('test_accounts.filter_label')}
+          className="h-9 px-3 rounded-md border border-line bg-surface text-sm text-ink hover:border-line-strong focus:outline-none focus:ring-2 focus:ring-primary-500"
+        >
+          <option value="">{t('test_accounts.filter_show')}</option>
+          <option value="hide">{t('test_accounts.filter_hide')}</option>
+        </select>
+
+        <select
           value={typeof ratingMin === 'number' ? ratingMin.toFixed(1) : ''}
           onChange={(e) => { filter({ ratingMin: Number(e.target.value) || undefined }); }}
           className="h-9 px-3 rounded-md border border-line bg-surface text-sm text-ink hover:border-line-strong focus:outline-none focus:ring-2 focus:ring-primary-500"
@@ -347,7 +382,11 @@ export default function DriversPage() {
               </tr>
             </thead>
             <tbody>
-              {loading ? (
+              {testFilterUnavailable ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10">{filterUnavailableNotice}</td>
+                </tr>
+              ) : loading ? (
                 <tr><td colSpan={7} className="px-0 py-0"><AdminTableSkeleton rows={5} columns={7} /></td></tr>
               ) : failed ? (
                 <tr>
@@ -402,6 +441,7 @@ export default function DriversPage() {
                         >
                           {name}
                         </Link>
+                        {driver.is_test === true && <span className="relative ml-2 align-middle"><TestChip /></span>}
                         {driver.users?.full_name?.trim() && (
                           <div className="mt-0.5 text-xs text-ink-muted">{driver.users.phone || '—'}</div>
                         )}
@@ -459,8 +499,10 @@ export default function DriversPage() {
       </div>
 
       {/* ─── Mobile card list ───────────────────────────────── */}
-      <div className="md:hidden space-y-2">
-        {loading ? (
+      <div className="md:hidden space-y-2" data-testid="drivers-mobile-list">
+        {testFilterUnavailable ? (
+          <div className="bg-surface-elevated rounded-xl border border-line p-6">{filterUnavailableNotice}</div>
+        ) : loading ? (
           <div className="bg-surface-elevated rounded-xl border border-line p-4">
             <AdminTableSkeleton rows={5} columns={1} />
           </div>
@@ -494,8 +536,9 @@ export default function DriversPage() {
                   {getInitials(name)}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="font-medium text-sm text-ink truncate">
-                    {name}
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="font-medium text-sm text-ink truncate">{name}</span>
+                    {driver.is_test === true && <TestChip />}
                   </div>
                   <div className="text-xs text-ink-muted truncate mt-0.5">
                     {[driver.users?.full_name?.trim() && driver.users.phone, vehicle?.plate_number].filter(Boolean).join(' · ')}
