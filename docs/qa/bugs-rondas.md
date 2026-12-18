@@ -1365,3 +1365,12 @@ No son bugs todavía. Quedan anotadas para decidir.
 - **Observed** Hold the initial dark preference read. Choose light in Profile and verify that it is saved. Complete the earlier read. The selector switches to dark while storage still contains light.
 - **Expected** The newer choice stays selected. With no intervening choice, the saved mode should be restored.
 - **Retest** Run the [delayed preference probe](../superpowers/plans/2026-12-18-tg13-profile-appearance.md#tg-200--a-delayed-restore-can-replace-a-newer-profile-choice). On a test device, establish whether Profile can become interactive before the preference read finishes.
+
+### TG-210 · A failed delivery proof read leaves the rider's detail incomplete
+
+- **Status** Open. TG-13 item 9, rider 1.8.1 on master `f2cdfe01`, 2026-12-18 at 12:52–12:53 UTC. Simulated HTTP, pending Android and iOS.
+- **Severity** Medium. Closing and reopening the detail recovers the proof.
+- **Jira** [TG-210](https://edua56621636.atlassian.net/browse/TG-210), related to TG-13.
+- **Observed** Open a completed shipment and fail only the proof read with a 503. Restore the response and either refocus the screen or bring the connection back. The route stays visible, the proof stays hidden and only the original read was sent.
+- **Expected** Recovery requests the missing proof for that shipment and displays the recipient, confirmation time and delivery photo when available.
+- **Retest** Run the [two recovery cases and reopen control](../superpowers/plans/2026-12-18-tg13-delivery-proof.md#tg-210-reproduction). Repeat on a test device with a known completed shipment.
