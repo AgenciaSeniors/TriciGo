@@ -1724,27 +1724,43 @@ function WebHomeScreen() {
                   const est = isMensajeria ? estimateForRideMode(allEstimates[deliveryVehicle], true) : allEstimates[svc.slug];
                   const isSelected = serviceType === svc.slug;
                   const isLoadingEst = estimateLoading && !est;
+                  // TG-100 (Eduardo, #1578): a card that cannot be chosen (no
+                  // route yet, no estimate for the route, or a Moto Deportiva
+                  // that cannot be asked for) says so next to its name, ignores
+                  // a click and has no link cursor. Not `disabled`: a disabled
+                  // button swallows the click of the "Avísame" inside it.
+                  const unavailable = motoLocked || (!est && !isLoadingEst);
 
                   return (
                     <button
                       key={svc.slug}
                       type="button"
-                      onClick={() => { if (!motoLocked) setServiceType(svc.slug); }}
-                      aria-disabled={motoLocked}
+                      onClick={() => { if (!unavailable) setServiceType(svc.slug); }}
+                      aria-disabled={unavailable}
+                      title={unavailable && hasBothLocations && !motoLocked
+                        ? t('home.web_service_unavailable_hint', { defaultValue: 'Este servicio no está disponible para el trayecto seleccionado' })
+                        : undefined}
                       style={{
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                         padding: '12px 14px', borderRadius: 12,
                         border: isSelected ? '2px solid ' + colors.brand.orange : `1px solid ${c.border}`,
                         background: isSelected ? c.cardSel : c.panel,
-                        cursor: motoLocked ? 'default' : 'pointer', textAlign: 'left', transition: 'all 0.15s',
+                        cursor: unavailable ? 'default' : 'pointer', textAlign: 'left', transition: 'all 0.15s',
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                         {/* TG-100: only the picture is dimmed when the card cannot be chosen; the text keeps 4.5:1. */}
-                        <Image source={svc.img} style={{ width: 40, height: 40, opacity: !hasBothLocations || motoLocked ? 0.5 : 1 }} resizeMode="contain" />
+                        <Image source={svc.img} style={{ width: 40, height: 40, opacity: unavailable ? 0.5 : 1 }} resizeMode="contain" />
                         <div>
-                          <div style={{ fontWeight: 600, fontSize: 14, color: c.text }}>
-                            {t(svc.nameKey, { defaultValue: svc.defaultName })}
+                          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                            <div style={{ fontWeight: 600, fontSize: 14, color: c.text }}>
+                              {t(svc.nameKey, { defaultValue: svc.defaultName })}
+                            </div>
+                            {unavailable && (
+                              <span style={{ fontSize: 11, fontWeight: 600, color: c.textMuted, border: `1px solid ${c.border}`, borderRadius: 999, padding: '1px 8px' }}>
+                                {t('home.web_not_available', { defaultValue: 'No disponible' })}
+                              </span>
+                            )}
                           </div>
                           <div style={{ fontSize: 11, color: c.textFaint, marginTop: 2 }}>
                             {isMensajeria
@@ -1786,22 +1802,7 @@ function WebHomeScreen() {
                               ~{Math.ceil((est.estimated_duration_s || 0) / 60)} min
                             </div>
                           </>
-                        ) : (
-                          /* UX: "—" was ambiguous — user couldn't tell if the
-                             estimate was still loading or simply unavailable
-                             for this service in the current zone. The
-                             isLoadingEst branch above now owns the "loading"
-                             state, so hitting this branch means we have a
-                             definitive no-estimate answer. Say so. */
-                          <div
-                            title={t('home.web_service_unavailable_hint', {
-                              defaultValue: 'Este servicio no está disponible para el trayecto seleccionado',
-                            })}
-                            style={{ fontSize: 11, color: c.textFaint, fontStyle: 'italic' }}
-                          >
-                            {t('home.web_not_available', { defaultValue: 'No disponible' })}
-                          </div>
-                        )}
+                        ) : null /* No estimate: the «No disponible» label next to the name says it (TG-100). */}
                       </div>
                     </button>
                   );

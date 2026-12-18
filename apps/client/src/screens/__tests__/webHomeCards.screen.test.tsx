@@ -7,13 +7,20 @@
 // informative text now keeps full opacity; only the pictures are dimmed.
 // Measured on the rendered screen, through every ancestor's background and
 // opacity, in both themes.
+//
+// Eduardo's answer 4 on #1578: a dimmed picture alone does not say a card
+// cannot be chosen. A card that cannot be chosen (no route yet, no estimate
+// for the route, or a Moto Deportiva that cannot be asked for) shows a visible
+// «No disponible» label next to its name, ignores a tap or a click and does not
+// show the link cursor. The Moto Deportiva "Avísame" still works.
 // ============================================================
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
 import { act } from 'react';
-import { renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { press, renderScreen, waitFor } from '@tricigo/screen-test/dom';
+import { tr } from '@tricigo/screen-test/i18n';
 import { emptyRestResponse, installFakeSupabase, json, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import { painted, textElement } from './renderedContrast';
 
@@ -68,3 +75,60 @@ describe.each(['light', 'dark'] as const)('Expo Web home with no trip, %s theme'
     }
   }, 30000);
 });
+
+// ---------- answer 4: a card that cannot be chosen says so and does nothing ----------
+
+const CARDS = ['Triciclo', 'Moto', 'Moto Deportiva', 'Auto', 'Confort'];
+const card = (name: string) => {
+  const button = textElement(name).closest('button');
+  if (!button) throw new Error(`no card for ${name}`);
+  return button;
+};
+const chosen = (button: HTMLElement) => button.style.border.startsWith('2px');
+/** The «No disponible» label inside a card, if any. */
+const labelIn = (button: HTMLElement) =>
+  Array.from(button.querySelectorAll<HTMLElement>('*')).find(
+    (n) => n.textContent === tr('home.web_not_available', { ns: 'rider' }) && !Array.from(n.children).some((c) => c.textContent === n.textContent),
+  );
+
+describe.each(['light', 'dark'] as const)('Expo Web home cards that cannot be chosen, %s theme', (mode) => {
+  it('label every card before a route, at 4.5:1 next to its name, and ignore a click', async () => {
+    themeStore.setState({ resolvedScheme: mode } as never);
+    await renderScreen(HomeScreen);
+    await act(async () => { themeStore.setState({ resolvedScheme: mode } as never); });
+    await waitFor(() => textElement('Ocupada · en un viaje'), 10000);
+
+    for (const name of CARDS) {
+      const button = card(name);
+      const label = labelIn(button);
+      expect(label, `${name}: a visible «No disponible» label`).toBeDefined();
+      expect(label!.parentElement!.contains(textElement(name)), `${name}: the label sits next to the name`).toBe(true);
+      const p = painted(label!, PAGE[mode]);
+      expect(p.ratio, `${mode} ${name} label: ${p.text} on ${p.background}`).toBeGreaterThanOrEqual(4.5);
+      expect(button.getAttribute('aria-disabled'), `${name}: aria-disabled`).toBe('true');
+      expect(getComputedStyle(button).cursor, `${name}: no link cursor`).not.toBe('pointer');
+    }
+
+    // Triciclo is the default choice; a click on another card must not move it.
+    expect(chosen(card('Triciclo'))).toBe(true);
+    for (const name of ['Moto', 'Auto', 'Confort', 'Moto Deportiva']) {
+      await press(card(name));
+      expect(chosen(card(name)), `${name} was chosen by a click`).toBe(false);
+    }
+    expect(chosen(card('Triciclo'))).toBe(true);
+  }, 30000);
+});
+
+it('keeps "Avísame" working on a Moto Deportiva that cannot be asked for', async () => {
+  backend.onPath('/rest/v1/rpc/get_moto_deportiva_status', () => json({ status: 'offline', waiting: false }));
+  const joins: unknown[] = [];
+  backend.onPath('/rest/v1/rpc/set_moto_deportiva_waitlist', (req) => {
+    joins.push(req.body);
+    return json({ waiting: true });
+  });
+  await renderScreen(HomeScreen);
+  const notify = await waitFor(() => textElement(tr('moto_deportiva.notify_me', { ns: 'rider' })), 10000);
+  expect(card('Moto Deportiva').getAttribute('aria-disabled')).toBe('true');
+  await press(notify);
+  await waitFor(() => expect(joins).toEqual([{ p_join: true }]), 5000);
+}, 30000);
