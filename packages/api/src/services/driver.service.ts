@@ -29,6 +29,7 @@ import { getSupabaseClient } from '../client';
 import { storageSafeFileName, uploadFileFromUri } from './_storage-upload';
 import { isMissingRpc } from './_ops-rpc';
 import { averageOfferResponseSeconds, DEFAULT_OFFER_TTL_S, exemptCancellationOrFilter, tripRates, type AcceptedOfferTimes } from './_driver-stats';
+import { callOpsRpc } from './_ops-rpc';
 import { notificationService } from './notification.service';
 
 /** 00697: driver_finish_ride closed and charged the ride. */
@@ -187,6 +188,9 @@ const DRIVER_GUARD_CODES = new Set([
   'driver_online',
   'driver_on_ride',
   'pilot_needs_moto',
+  // 00781: a bicycle only does deliveries and carries up to 15 kg.
+  'bicycle_cargo_required',
+  'bicycle_weight_limit',
 ]);
 
 /** PostgREST does not know this column yet (its migration is not applied). */
@@ -516,6 +520,43 @@ export const driverService = {
       throw driverGuardError(error) ?? error;
     }
     return data as Vehicle;
+  },
+
+  /**
+   * "Solo mensajería" (00781): only deliveries, or rides and deliveries. Throws an AppError whose
+   * code is the server's reason: cargo_only_requires_cargo, bicycle_cargo_only, busy, not_a_driver.
+   */
+  async setCargoOnly(on: boolean): Promise<void> {
+    await callOpsRpc('set_my_cargo_only', { p_on: on }, 'CARGO_ONLY_UNAVAILABLE');
+  },
+
+  /**
+   * Whether the server takes bicycles: 00782, the last of the TG-4 migrations (it lets a bicycle go
+   * without a plate in the multi-vehicle model), adds bicycles_supported(). Before it, a bicycle
+   * chosen in the app fails when the vehicle is saved, after the driver uploaded his documents. Any
+   * error answers false: the option stays off.
+   */
+  async isBicycleSupported(): Promise<boolean> {
+    try {
+      const { error } = await getSupabaseClient().rpc('bicycles_supported');
+      if (error) logger.info(`[driver.service] bicycles not available yet: ${error.code ?? ''} ${error.message}`);
+      return !error;
+    } catch (err) {
+      logger.info(`[driver.service] bicycle support check failed: ${String(err)}`);
+      return false;
+    }
+  },
+
+  /**
+   * The vehicle chosen during sign-up, before the vehicle row exists: the follow-up of an unfinished
+   * sign-up must not ask a cyclist for a license (00781). Best effort, it never blocks the form.
+   */
+  async saveSignupVehicleType(driverId: string, type: VehicleType): Promise<void> {
+    const { error } = await getSupabaseClient()
+      .from('driver_profiles')
+      .update({ signup_vehicle_type: type })
+      .eq('id', driverId);
+    if (error) logger.warn(`[driver.service] signup vehicle type not saved: ${error.message}`);
   },
 
   /**

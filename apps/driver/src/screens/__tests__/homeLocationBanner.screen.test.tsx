@@ -11,8 +11,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { Animated, AppState, Platform, type AppStateStatus } from 'react-native';
+import { router } from 'expo-router';
 import * as Location from 'expo-location';
-import { getButton, isDisabled, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
+import { getButton, getByText, isDisabled, press, queryAllButtons, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { refocusScreens } from '@tricigo/screen-test/expo-router';
 import { tr } from '@tricigo/screen-test/i18n';
 import { HomeBottomSheet, type HomeBottomSheetProps } from '@/components/HomeBottomSheet';
@@ -169,5 +170,14 @@ describe('driver home: manual location accuracy (TG-161)', { timeout: 30_000 }, 
 
     await returnToScreen();
     expect(queryAllButtons(accuracyAction)).toHaveLength(0);
+  });
+});
+
+// TG-4: a driver whose vehicle takes no cargo is pointed at the screen that turns deliveries on.
+describe('driver home: rides only', () => {
+  it('opens the cargo settings, where deliveries are turned on', async () => {
+    await renderScreen(Sheet, sheetProps({ isOnline: false, deliveryMode: 'rides' }));
+    await press(getByText(tr('home.delivery_mode_rides_only', { ns: 'driver' })));
+    expect(router.push).toHaveBeenCalledWith('/profile/cargo-settings');
   });
 });

@@ -43,6 +43,8 @@ import { formatCUP, triggerHaptic } from '@tricigo/utils';
 import { useTranslation } from '@tricigo/i18n';
 import { useResponsive } from '@tricigo/ui/hooks/useResponsive';
 import { router } from 'expo-router';
+import { DeliveryModeSwitch } from '@/components/DeliveryModeSwitch';
+import type { DeliveryMode } from '@/hooks/useDeliveryMode';
 import type { VehicleType } from '@tricigo/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { workVehicle } from '@/utils/offerVehicle';
@@ -119,6 +121,11 @@ export interface HomeBottomSheetProps {
   /** "HH:mm" when the pause of offers after cancelling a ride ends (00726), or null. */
   offerPauseTime?: string | null;
 
+  // ── Rides or deliveries (TG-4) ──
+  /** null: not known yet, or the server does not have the mode. Nothing is shown. */
+  deliveryMode?: DeliveryMode | null;
+  deliveryModeSaving?: boolean;
+  onSetDeliveriesOnly?: (on: boolean) => void;
   // ── The vehicle he works with (00745) ──
   /** "Moto · P481516" ("Sin chapa" without a plate); null while unknown or with none chosen. */
   workVehicleLabel?: string | null;
@@ -369,6 +376,9 @@ function SheetContent({
   workVehicleType,
   onChangeVehicle,
   offerPauseTime,
+  deliveryMode,
+  deliveryModeSaving,
+  onSetDeliveriesOnly,
   onToggleOnline,
   onToggleBreak,
   onSubmitSelfie,
@@ -640,6 +650,17 @@ function SheetContent({
     onNoticeShown?.(shownKey);
   }, [onNoticeShown, shownKey]);
 
+  const deliverySwitch = deliveryMode ? (
+    <DeliveryModeSwitch
+      mode={deliveryMode}
+      saving={!!deliveryModeSaving}
+      palette={palette}
+      onChange={(on) => onSetDeliveriesOnly?.(on)}
+      onOpenCargoSettings={() => router.push('/profile/cargo-settings')}
+    />
+  ) : null;
+  const onlyDeliveries = deliveryMode === 'deliveries' || deliveryMode === 'bicycle';
+
   // ── What the sheet shows when it opens (TG-110): the day's numbers, the state and the one
   // notice. Its measured height sets the sheet's opening height (utils/homeSheet).
   const tod = getTimeOfDayKey();
@@ -675,7 +696,9 @@ function SheetContent({
                 ? t('home.break_status', { defaultValue: 'En descanso · No recibes solicitudes' })
                 : !reachable
                   ? t('home.reconnecting')
-                  : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
+                  : onlyDeliveries
+                    ? t('home.idle_status_deliveries')
+                    : t('home.idle_status', { defaultValue: 'En línea · Buscando viajes' })
             }
             palette={palette}
           />
@@ -707,6 +730,8 @@ function SheetContent({
           <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} onChange={onChangeVehicle} t={t} palette={palette} />
         )}
 
+        {deliverySwitch}
+
         {/* Yesterday recap */}
         {yesterdayEarnings && yesterdayEarnings.amount > 0 && (
           <RNText
@@ -735,6 +760,7 @@ function SheetContent({
       {peek}
       {/* Online: the vehicle without "Cambiar" (it changes only offline). */}
       {!!workVehicleLabel && <WorkVehicleLine label={workVehicleLabel} type={workVehicleType} t={t} palette={palette} />}
+      {deliverySwitch}
 
       {/* Smart suggestion card */}
       {!isOnBreak && nearestHotspot && (nearestHotspot.liveCount > 0 || nearestHotspot.source === 'popular') && (

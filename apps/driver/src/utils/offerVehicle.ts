@@ -39,6 +39,10 @@ const OFFER_VEHICLES: Record<ServiceTypeSlug, OfferVehicle> = {
     image: require('../../assets/vehicles/selection/mensajeria.png'),
     labelKey: 'home.offer_vehicle_mensajeria',
   },
+  bicicleta_envio: {
+    image: require('../../assets/vehicles/selection/bicicleta.png'),
+    labelKey: 'home.offer_vehicle_bicicleta',
+  },
 };
 
 /** Null for a service this version does not know: no picture is better than another vehicle's. */
@@ -53,6 +57,7 @@ export function workVehicle(type?: VehicleType): OfferVehicle | null {
     moto: 'moto_standard',
     auto: 'auto_standard',
     confort: 'auto_confort',
+    bicicleta: 'bicicleta_envio',
   };
   return type ? offerVehicle(serviceTypes[type]) : null;
 }

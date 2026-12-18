@@ -64,6 +64,7 @@ import { useOverlayBubble } from '@/hooks/useOverlayBubble';
 import { isDriverOverlayAvailable } from '../../modules/driver-overlay';
 import { maybePromptOverlay } from '@/lib/overlayPrompt';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { useDeliveryMode } from '@/hooks/useDeliveryMode';
 import { useOfferPause } from '@/hooks/useOfferPause';
 import { useEmailConfirmation } from '@/hooks/useEmailConfirmation';
 import * as Location from 'expo-location';
@@ -84,7 +85,7 @@ import { SubmitPoiSheet } from '@tricigo/ui';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-type OwnVehicleType = 'auto' | 'moto' | 'triciclo' | 'confort';
+type OwnVehicleType = 'auto' | 'moto' | 'triciclo' | 'confort' | 'bicicleta';
 
 // Map a raw vehicles.type string to the marker slug. Module-scoped so it can be
 // reused by the cache-hydration and the network-refetch paths without changing
@@ -96,6 +97,7 @@ function mapOwnVehicleType(raw?: string | null): OwnVehicleType | undefined {
   if (t.startsWith('auto')) return 'auto';
   if (t.startsWith('moto')) return 'moto';
   if (t.startsWith('triciclo')) return 'triciclo';
+  if (t.startsWith('bicicleta')) return 'bicicleta';
   return undefined;
 }
 
@@ -148,6 +150,7 @@ function ActiveTripMap({
     if (slug.startsWith('auto_')) return 'auto';
     if (slug.startsWith('moto_')) return 'moto';
     if (slug.startsWith('triciclo_')) return 'triciclo';
+    if (slug.startsWith('bicicleta_')) return 'bicicleta';
     // BUG-vehicle-type-mismatch: an unknown/empty service_type must NOT
     // silently render the driver as a car. Return undefined so the map
     // draws a neutral marker instead of defaulting to the almendrón.
@@ -310,6 +313,8 @@ function NativeDriverHomeScreen() {
   // Retry when the app returns to the foreground / the Inicio tab regains focus,
   // so a fetch that failed while offline recovers without an app restart.
   useRefreshOnFocus(refetchOwnVehicleType);
+
+  const { mode: deliveryMode, saving: deliveryModeSaving, setDeliveriesOnly } = useDeliveryMode();
 
   // And once online: the server lets him change vehicle only offline, so this
   // read is the one he works with, whatever a change without an answer ended in.
@@ -1593,6 +1598,9 @@ function NativeDriverHomeScreen() {
         offerPauseTime={offerPausedUntil ? formatTime(offerPausedUntil) : null}
         onDismissSystemDrop={() => setDismissedDropAt(systemDrop?.dropAt ?? null)}
         emailNotice={emailNotice}
+        deliveryMode={deliveryMode}
+        deliveryModeSaving={deliveryModeSaving}
+        onSetDeliveriesOnly={setDeliveriesOnly}
         onToggleOnline={handleToggleOnline}
         onToggleBreak={handleToggleBreak}
         onSubmitSelfie={submitSelfie}
