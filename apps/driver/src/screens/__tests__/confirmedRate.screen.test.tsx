@@ -83,3 +83,31 @@ describe('TG-167 driver optional FX', () => {
     expect(screenText()).not.toContain('≈');
   });
 });
+
+// TG-102: one rate per screen. Each trip card used its ride's stored rate, so the list mixed
+// rates (980, 1,336 in QA). Every card now uses one read of today's rate.
+describe('TG-102 driver trips list: one rate', () => {
+  const trip = (id: string, rate: number) => ({
+    id, driver_id: PROFILE, status: 'canceled', pickup_address: 'Origen de prueba', dropoff_address: 'Destino de prueba',
+    payment_method: 'cash', estimated_fare_cup: 1040, final_fare_cup: null, exchange_rate_usd_cup: rate, created_at: new Date().toISOString(),
+  });
+
+  it('converts every card at today\'s rate, not at each ride\'s stored one', async () => {
+    backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 970 }]));
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [
+      trip('44444444-4444-4444-8444-444444444444', 520), trip('55555555-5555-4555-8555-555555555555', 1336),
+    ]));
+    await renderScreen(TripsScreen);
+    await waitFor(() => expect(screenText().match(/1,040 CUP/g)?.length).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(screenText().match(/≈ 1\.07 USD/g)).toHaveLength(2));
+    expect(screenText()).not.toContain('2.00 USD');
+    expect(screenText()).not.toContain('0.78 USD');
+  });
+
+  it('shows no dollars while today\'s rate is unknown, even with a stored one', async () => {
+    backend.onPath('/rest/v1/rides', (req) => restRowsResponse(req, [trip('44444444-4444-4444-8444-444444444444', 520)]));
+    await renderScreen(TripsScreen);
+    await waitFor(() => expect(screenText()).toContain('1,040 CUP'));
+    expect(screenText()).not.toContain('≈');
+  });
+});

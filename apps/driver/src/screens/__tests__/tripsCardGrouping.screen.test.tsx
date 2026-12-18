@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cubanDark, cubanLight } from '@tricigo/theme';
 import { getButton, getByText, press, queryAllByText, renderScreen, waitFor } from '@tricigo/screen-test/dom';
 import { emptyRestResponse, installFakeSupabase, restRowsResponse, type FakeSupabase } from '@tricigo/screen-test/fakeSupabase';
+import { exchangeRateService } from '@tricigo/api';
 import { useDriverStore } from '@/stores/driver.store';
 import TripsScreen from '../../../app/(tabs)/trips';
 
@@ -104,6 +105,9 @@ beforeEach(() => {
 
 it('labels the dollar equivalent of a canceled trip', async () => {
   const canceled = { ...TRIPS[0]!, status: 'canceled' };
+  // TG-102: the card converts at today's rate, read once for the whole list.
+  exchangeRateService.invalidateCache();
+  backend.onPath('/rest/v1/exchange_rates', (req) => restRowsResponse(req, [{ usd_cup_rate: 695 }]));
   backend.onPath('/rest/v1/rides', (req) => {
     const status = new URL(`http://x${req.path}`).searchParams.get('status');
     return restRowsResponse(req, status === 'in.(canceled)' ? [canceled] : []);
@@ -111,8 +115,8 @@ it('labels the dollar equivalent of a canceled trip', async () => {
   await renderScreen(TripsScreen);
   await press(await waitFor(() => getButton('Filtros')));
   await press(getByText('Cancelado'));
-  const card = await waitFor(() => cardOf(canceled.pickup_address));
-  expect(card.textContent).toContain('≈ 2.22 USD');
+  await waitFor(() => expect(cardOf(canceled.pickup_address).textContent).toContain('≈ 2.22 USD'));
+  const card = cardOf(canceled.pickup_address);
   expect(card.textContent).not.toMatch(/[$↗]/);
 });
 

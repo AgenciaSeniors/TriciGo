@@ -39,8 +39,10 @@ import {
   formatTime,
   riderChargedTotal,
   getErrorMessage,
+  useWalletExchangeRate,
 } from '@tricigo/utils';
 import { walletService } from '@tricigo/api';
+import { exchangeRateService } from '@tricigo/api/services/exchange-rate';
 import { tripNetEarnings } from '@/utils/tripNetEarnings';
 import { tripHistoryStatus, isPaidTrip, tripHistoryQueryStatuses, type TripHistoryStatus } from '@/utils/tripHistoryStatus';
 import type { Ride } from '@tricigo/types';
@@ -208,6 +210,10 @@ function NativeTripsScreen() {
       .finally(() => setLoading(false));
   }, [driverProfileId, filters]);
   useRefreshOnFocus(refetchTrips);
+  // TG-102: one rate per screen. Every card's dollar figure uses this one read of
+  // today's confirmed rate (the wallet's source), never each ride's stored rate.
+  const [usdCupRate, refreshUsdCupRate] = useWalletExchangeRate(driverProfileId, exchangeRateService.getConfirmedUsdCupRate);
+  useRefreshOnFocus(refreshUsdCupRate);
 
   const handleFilterChange = useCallback((newFilters: HistoryFilterState) => {
     setFilters(newFilters);
@@ -276,8 +282,7 @@ function NativeTripsScreen() {
     const rowStatus = tripHistoryStatus(item.status);
     const netEarningsCup = isCompleted ? tripNetEarnings(item, commissionRate) : 0;
     const chargedCup = isCompleted ? riderChargedTotal(item) : (item.estimated_fare_cup ?? 0);
-    const rate = item.exchange_rate_usd_cup;
-    const primaryUsd = isUsableUsdCupRate(rate) ? (isCompleted ? netEarningsCup : chargedCup) / rate : null;
+    const primaryUsd = isUsableUsdCupRate(usdCupRate) ? (isCompleted ? netEarningsCup : chargedCup) / usdCupRate : null;
     const deduction = item.quota_deduction_amount ?? 0;
     const statusColor = TRIP_STATUS_COLORS[rowStatus].tint;
     const statusDarker = TRIP_STATUS_COLORS[rowStatus][isDark ? 'textDark' : 'text'];
@@ -467,7 +472,7 @@ function NativeTripsScreen() {
         </View>
       </Pressable>
     );
-  }, [t, commissionRate, palette, CARD_SHADOW, CARD_EDGE, isDark, tripStatusLabel]);
+  }, [t, commissionRate, palette, CARD_SHADOW, CARD_EDGE, isDark, tripStatusLabel, usdCupRate]);
 
   // ── Stagger entrance — header (0) + filters (1) + list area (2) ────
   const fadeAnim = useRef([
