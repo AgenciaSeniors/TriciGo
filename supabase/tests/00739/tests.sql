@@ -218,12 +218,33 @@ CALL rehearsal.t('C2 the support alert goes out after a minute of search, not be
   ASSERT EXISTS (SELECT 1 FROM public.test_pushes WHERE label = 'support-wait-alert' AND body->>'body' LIKE '%Espera 2 min%'),
     (SELECT string_agg(label || body::text, ' ') FROM public.test_pushes);
 $c$);
-CALL rehearsal.t('C3 support offers by hand from the opening of the search', $c$
+CALL rehearsal.t('C3 support offers by hand from 2 hours before the search opens (scheduled_support_early_min), not earlier', $c$
   v := rehearsal.ask(now() + interval '1 hour');
   UPDATE public.driver_profiles SET is_online = true;
   DELETE FROM public.ride_offers;
   PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  -- Lead 20 + 120: from 140 minutes before the hour. At 150 it is too early, and says from when.
+  PERFORM rehearsal.at(v, now() + interval '150 minutes');
   j := public.admin_offer_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001');
+  ASSERT (j->>'error') IS NOT DISTINCT FROM 'scheduled_not_due', 'too early: ' || j::text;
+  ASSERT (j->>'support_from')::timestamptz = (SELECT scheduled_at FROM public.rides WHERE id = v) - interval '140 minutes',
+         'support_from ' || j::text;
+  PERFORM rehearsal.at(v, now() + interval '130 minutes');
+  j := public.admin_offer_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001');
+  ASSERT (j->>'error') IS NULL AND rehearsal.offers(v) = 1, 'early: ' || j::text;
+  SELECT * INTO r FROM public.rides WHERE id = v;
+  ASSERT r.status = 'searching' AND NOT r.scheduled_notified AND r.search_started_at IS NULL,
+         'the offer opened the search: ' || r.status || ' ' || r.scheduled_notified;
+$c$);
+CALL rehearsal.t('C3b with scheduled_support_early_min 0, support waits for the search, as before (also as the text the panel saves)', $c$
+  INSERT INTO public.platform_config (key, value) VALUES ('scheduled_support_early_min', '"0"')
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+  v := rehearsal.ask(now() + interval '1 hour');
+  UPDATE public.driver_profiles SET is_online = true;
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_offer_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001');
+  ASSERT (j->>'error') IS NOT DISTINCT FROM 'scheduled_not_due', 'closed: ' || j::text;
+  j := public.admin_assign_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001', 'prueba');
   ASSERT (j->>'error') IS NOT DISTINCT FROM 'scheduled_not_due', 'closed: ' || j::text;
   PERFORM rehearsal.opened(v, interval '18 minutes', interval '2 minutes');
   j := public.admin_offer_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001');
@@ -236,6 +257,41 @@ CALL rehearsal.t('C4 support assigns by hand from the opening of the search', $c
   PERFORM rehearsal.opened(v, interval '18 minutes', interval '2 minutes');
   j := public.admin_assign_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001', 'prueba');
   ASSERT (j->>'error') IS NULL, j::text;
+$c$);
+CALL rehearsal.t('C4b support assigns an hour before the hour: the search stays closed, nothing opens it, and the push says the hour', $c$
+  v := rehearsal.ask(now() + interval '1 hour');
+  UPDATE public.driver_profiles SET is_online = true;
+  DELETE FROM public.ride_offers; DELETE FROM public.test_pushes;
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_assign_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001', 'prueba');
+  ASSERT (j->>'error') IS NULL, j::text;
+  SELECT * INTO r FROM public.rides WHERE id = v;
+  ASSERT r.status = 'accepted' AND NOT r.scheduled_notified AND r.search_started_at IS NULL, 'ride ' || r.status;
+  ASSERT (SELECT body->>'body' FROM public.test_pushes WHERE label = 'support-assign-push') LIKE 'Para las % (hora de Cuba). Recogida: %',
+         'push ' || COALESCE((SELECT body->>'body' FROM public.test_pushes WHERE label = 'support-assign-push'), 'none');
+  -- Its hour comes: the opening leaves a ride with a driver alone, and the dispatch offers it to nobody.
+  PERFORM rehearsal.at(v, now() + interval '5 minutes');
+  ASSERT public.activate_scheduled_rides() = 0 AND rehearsal.offers(v) = 0, 'opened or offered';
+  ASSERT (SELECT status FROM public.rides WHERE id = v) = 'accepted', 'not accepted any more';
+$c$);
+CALL rehearsal.t('C4c a ride for now keeps the push without an hour', $c$
+  v := rehearsal.ask(NULL);
+  UPDATE public.driver_profiles SET is_online = true;
+  DELETE FROM public.ride_offers; DELETE FROM public.test_pushes;
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_assign_ride_to_driver(v, 'd7390000-0000-4000-8000-000000000001', 'prueba');
+  ASSERT (j->>'error') IS NULL, j::text;
+  ASSERT (SELECT body->>'body' FROM public.test_pushes WHERE label = 'support-assign-push') LIKE 'Recogida: %',
+         'push ' || COALESCE((SELECT body->>'body' FROM public.test_pushes WHERE label = 'support-assign-push'), 'none');
+$c$);
+CALL rehearsal.t('C4d the support page gets the hour, whether the search opened and from when support may take it', $c$
+  v := rehearsal.ask(now() + interval '3 hours');
+  PERFORM set_config('request.jwt.claim.sub', 'a7390000-0000-4000-8000-000000000003', true);
+  j := public.admin_ride_assist_context(v);
+  SELECT * INTO r FROM public.rides WHERE id = v;
+  ASSERT (j->'ride'->>'scheduled_at')::timestamptz = r.scheduled_at
+     AND (j->'ride'->>'search_open')::boolean IS FALSE
+     AND (j->'ride'->>'support_from')::timestamptz = r.scheduled_at - interval '140 minutes', j::text;
 $c$);
 CALL rehearsal.t('C5 "Sin chofer" counts a rider who gave up during the search, not one who canceled before it', $c$
   v := rehearsal.ask(now() + interval '1 hour');

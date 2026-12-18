@@ -2022,6 +2022,8 @@
     "missed_ride_auto_apology_since_help": "Date and time (UTC) from which automatic apologies are sent. Set by migration 00681; earlier rides get nothing.",
     "scheduled_search_lead_min": "Search before a scheduled ride (minutes)",
     "scheduled_search_lead_min_help": "Minutes before its time when a scheduled ride starts looking for a driver (default 0, at the ride's time; up to 120).",
+    "scheduled_support_early_min": "Offer or assign a scheduled ride before its search (minutes)",
+    "scheduled_support_early_min_help": "How many minutes before a scheduled ride's search opens support may offer or assign it by hand (default 120; 0, only once the search opens; up to 1440). The driver who takes it is busy with it until its time.",
     "support_alert_after_s": "Alert support after (seconds)",
     "support_alert_after_s_help": "Seconds without a driver after which the ride appears in the panel's alert and support gets the push and the e-mail (default 60).",
     "support_offer_ttl_s": "Support offer duration (seconds)",
@@ -3310,6 +3312,8 @@
     "as_driver": "As a driver ({{status}})"
   },
   "ride_assist": {
+    "for_later": "This ride is for {{when}} (Cuba time), not for now. The driver who takes it is busy with it until then and gets no other rides. If their app goes 12 minutes without signal, the ride looks for a driver again.",
+    "for_later_banner": "Ride scheduled for {{when}} (Cuba time). You can offer or assign it now: the driver is busy with it until then.",
     "ride_ended": "This ride is over (status: {{status}}).",
     "offer_sent_at": "Last sent: {{time}}",
     "chip_real": "Real driver",

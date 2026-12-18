@@ -366,6 +366,7 @@ export default function RideAssistPage() {
                 onChanged={changed}
                 allowed={canAssist}
                 disabled={ownership === 'other'}
+                scheduledFor={ride.scheduled_at && Date.parse(ride.scheduled_at) > now ? ride.scheduled_at : null}
               />
               {canAssist && (
                 <AssistServiceChange

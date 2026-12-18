@@ -18,8 +18,10 @@
 --     column rides.search_started_at. dispatch_ride itself refuses a ride whose
 --     search is closed, so every path that calls it, today's and later ones,
 --     follows the rule. Support's manual offer and assignment do not go through
---     it: they are allowed from the moment the search opens (until now, from
---     the ride's time).
+--     it: they are allowed from scheduled_support_early_min minutes (120) before
+--     the search opens (until now, from the ride's time). A driver who takes a
+--     ride that early holds it, and no other, until then: the bound keeps that
+--     short.
 --   * One clock. How long a ride has been waiting is measured from the start of
 --     its search: the near-first stage of the dispatch, the "Conectate" push,
 --     the support alerts, list and page, "Sin chofer", the automatic apology
@@ -50,6 +52,9 @@ COMMENT ON COLUMN public.rides.search_started_at IS
 
 INSERT INTO public.platform_config (key, value) VALUES ('scheduled_search_lead_min', '0'::jsonb)
 ON CONFLICT (key) DO NOTHING;
+-- How long before the search opens support may offer or assign a scheduled ride (decided 2026-12-18).
+INSERT INTO public.platform_config (key, value) VALUES ('scheduled_support_early_min', '120'::jsonb)
+ON CONFLICT (key) DO NOTHING;
 
 -- 2. The rule and the clock. -------------------------------------------------
 -- May drivers be offered this ride? A flag and not the time: the opening is
@@ -71,10 +76,23 @@ CREATE OR REPLACE FUNCTION public._ride_search_started_at(p_ride public.rides)
  SET search_path TO 'public', 'pg_catalog'
 AS $fn$ SELECT CASE WHEN NOT COALESCE(p_ride.is_scheduled, false) THEN p_ride.created_at WHEN NOT COALESCE(p_ride.scheduled_notified, false) THEN NULL ELSE COALESCE(p_ride.search_started_at, GREATEST(p_ride.created_at, p_ride.scheduled_at)) END $fn$;
 
+-- From when support may offer or assign a scheduled ride by hand: scheduled_support_early_min
+-- minutes (0..1440) before its search opens, the lead clamped as activate_scheduled_rides does.
+-- NULL for a ride asked for now. An accepted ride holds its driver (rides_one_active_per_driver,
+-- the busy checks of the offer, the assignment and accept_ride_v2), so the bound keeps that short.
+CREATE OR REPLACE FUNCTION public._ride_support_from(p_ride public.rides)
+ RETURNS timestamptz
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public', 'pg_catalog'
+AS $fn$ SELECT CASE WHEN COALESCE(p_ride.is_scheduled, false) AND p_ride.scheduled_at IS NOT NULL THEN p_ride.scheduled_at - make_interval(mins => (LEAST(120, GREATEST(0, public.get_platform_config_numeric('scheduled_search_lead_min', 0))) + LEAST(1440, GREATEST(0, public.get_platform_config_numeric('scheduled_support_early_min', 120))))::int) END $fn$;
+
 REVOKE ALL ON FUNCTION public._ride_search_open(public.rides) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._ride_support_from(public.rides) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._ride_search_started_at(public.rides) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._ride_search_open(public.rides) TO service_role;
 GRANT EXECUTE ON FUNCTION public._ride_search_started_at(public.rides) TO service_role;
+GRANT EXECUTE ON FUNCTION public._ride_support_from(public.rides) TO service_role;
 
 -- 3. The live functions, patched in place. -----------------------------------
 -- Every text in p_olds must be there p_times[i] times; the result must have p_new_md5.
@@ -182,18 +200,29 @@ SELECT pg_temp.m00739_patch('public._support_help_email(uuid)',
   'b4715316e8e4eb6e16d7f47cad1fc587', '0855cc8583edf90c0a7ee3c26bdca860', ARRAY[1],
   ARRAY['GREATEST(r.created_at, r.scheduled_at)'], ARRAY['public._ride_search_started_at(r)']);
 -- On the body 00738 leaves.
+-- The page also gets the hour of a ride for later and from when support may take it (job 2).
 SELECT pg_temp.m00739_patch('public.admin_ride_assist_context(uuid)',
-  '07ab8b825a75a5630efbc453430f72e8', '1075f48a50164034995e63996a12e27a', ARRAY[1],
-  ARRAY['GREATEST(v_ride.created_at, v_ride.scheduled_at)'], ARRAY['public._ride_search_started_at(v_ride)']);
--- Before: from the ride's time. Now also from the moment its search opens.
+  '07ab8b825a75a5630efbc453430f72e8', '014a632ef8f1cbd82a5863ebb088eeaf', ARRAY[1, 1],
+  ARRAY['GREATEST(v_ride.created_at, v_ride.scheduled_at)', E'''created_at'', v_ride.created_at,'],
+  ARRAY['public._ride_search_started_at(v_ride)',
+        E'''created_at'', v_ride.created_at,\n'
+        || E'      ''scheduled_at'', CASE WHEN COALESCE(v_ride.is_scheduled, false) THEN v_ride.scheduled_at END,  -- 00739\n'
+        || E'      ''search_open'', public._ride_search_open(v_ride),\n'
+        || E'      ''support_from'', public._ride_support_from(v_ride),']);
+-- Before: from the ride's time. Now from scheduled_support_early_min minutes before its search opens
+-- (on the bodies 00753 leaves). The assignment's push says the hour of a ride for later.
 SELECT pg_temp.m00739_patch('public.admin_offer_ride_to_driver(uuid,uuid)',
-  '1ad34cdaf337de25bcaab755cf3b1b7d', '469962a784c8e360cfd67fbad663ee3a', ARRAY[1],
-  ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN'],
-  ARRAY[E'v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()\n     AND NOT public._ride_search_open(v_ride) THEN  -- 00739']);
+  '1ad34cdaf337de25bcaab755cf3b1b7d', '4af2e3d3ef7d87735a20f58dcdaa017c', ARRAY[1, 1],
+  ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at);'],
+  ARRAY[E'v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()\n     AND NOT public._ride_search_open(v_ride) AND now() < public._ride_support_from(v_ride) THEN  -- 00739', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at,\n                              ''support_from'', public._ride_support_from(v_ride));  -- 00739']);
 SELECT pg_temp.m00739_patch('public.admin_assign_ride_to_driver(uuid,uuid,text)',
-  'f5e0a0a60d22890ed01e7559e8d51da0', '79d7c4367e0a08bb5d62891056ef2921', ARRAY[1],
-  ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN'],
-  ARRAY[E'v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()\n     AND NOT public._ride_search_open(v_ride) THEN  -- 00739']);
+  'f5e0a0a60d22890ed01e7559e8d51da0', '7aabe768999ad85ccd41d190550dd219', ARRAY[1, 1, 1],
+  ARRAY['v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now() THEN', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at);', E'''body'', ''Recogida: '''],
+  ARRAY[E'v_ride.scheduled_at IS NOT NULL AND v_ride.scheduled_at > now()\n     AND NOT public._ride_search_open(v_ride) AND now() < public._ride_support_from(v_ride) THEN  -- 00739', E'RETURN jsonb_build_object(''error'', ''scheduled_not_due'', ''scheduled_at'', v_ride.scheduled_at,\n                              ''support_from'', public._ride_support_from(v_ride));  -- 00739', E'''body'', CASE WHEN v_ride.scheduled_at > now() THEN ''Para las ''  -- 00739: a ride for later says its hour\n'
+        || E'                    || to_char(v_ride.scheduled_at AT TIME ZONE public.cuba_tz(v_ride.scheduled_at), ''FMHH12:MI'')\n'
+        || E'                    || CASE WHEN extract(hour FROM v_ride.scheduled_at AT TIME ZONE public.cuba_tz(v_ride.scheduled_at)) < 12\n'
+        || E'                            THEN '' a. m.'' ELSE '' p. m.'' END || '' (hora de Cuba). '' ELSE '''' END\n'
+        || E'                  || ''Recogida: ''']);
 
 -- 3d. "Sin chofer" and the automatic apology.
 SELECT pg_temp.m00739_patch('public._missed_rider_summary(uuid)',
@@ -486,7 +515,8 @@ BEGIN
   FOREACH v_fn IN ARRAY ARRAY['public.dispatch_ride(uuid,integer)', 'public.activate_scheduled_rides()',
     'public.retry_dispatch_expired_rides()', 'public.dispatch_searching_rides_for_driver(uuid)',
     'public.notify_scheduled_ride_riders()', 'public.prune_scheduled_ride_notices(integer)',
-    'public._ride_search_open(public.rides)', 'public._ride_search_started_at(public.rides)']
+    'public._ride_search_open(public.rides)', 'public._ride_search_started_at(public.rides)',
+    'public._ride_support_from(public.rides)']
   LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       RAISE EXCEPTION '00739: a client can execute %', v_fn;

@@ -12,6 +12,9 @@
  * minutes shows as without signal and cannot be assigned: the server refuses it (stale_heartbeat).
  * The dispatch never crosses a test ride with a real driver, or a real ride with a test driver
  * (00685). Here support may, so those drivers are marked and both actions ask first.
+ * A scheduled ride can be offered or assigned before its search opens (00739,
+ * scheduled_support_early_min): the card says the hour, and both actions say first that the ride is
+ * for later and holds the driver until then.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,6 +24,7 @@ import { rideAssistService, type AssistCandidate, type RideOfferStatus } from '@
 import type { VehicleType } from '@tricigo/types';
 import { hasRecentSignal, waMeLink } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
+import { formatAdminDate } from '@/lib/formatDate';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { isReasonValid } from '@/lib/actionReason';
 import { VEHICLE_TYPE_LABEL, labelFor } from '@/lib/labels';
@@ -45,6 +49,8 @@ interface Props {
   allowed?: boolean;
   /** Someone else owns the ride (00683): the offer and assign buttons stay disabled. */
   disabled?: boolean;
+  /** The hour of a scheduled ride still ahead, or null for a ride for now. */
+  scheduledFor?: string | null;
 }
 
 const CHIP = 'rounded-full px-2 py-0.5 text-xs font-semibold';
@@ -56,7 +62,7 @@ const FILTER_BTN =
 const FILTER_ON = 'border-line-strong bg-surface text-ink shadow-elev-1';
 const FILTER_OFF = 'border-transparent text-ink-muted hover:bg-surface-sunken';
 
-export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideIsTest, typeOptions, onChanged, allowed = true, disabled = false }: Props) {
+export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideIsTest, typeOptions, onChanged, allowed = true, disabled = false, scheduledFor = null }: Props) {
   const { t } = useTranslation('admin');
   const { showToast } = useToast();
   const [serviceType, setServiceType] = useState(rideServiceType);
@@ -168,8 +174,10 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideI
   };
 
   const silent = (c: AssistCandidate) => c.is_online && !hasRecentSignal(c.last_heartbeat_at, now);
+  // A ride for later: the driver who takes it is busy with it until its hour. Both actions say so first.
+  const forLater = scheduledFor ? t('ride_assist.for_later', { when: formatAdminDate(scheduledFor) }) : '';
   const askOrOffer = (c: AssistCandidate) => {
-    if (crosses(c) || silent(c)) setOfferTo(c);
+    if (crosses(c) || silent(c) || forLater) setOfferTo(c);
     else void offer(c);
   };
   const crossText = (c: AssistCandidate) =>
@@ -317,6 +325,11 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideI
         </label>
       </div>
 
+      {scheduledFor && allowed && (
+        <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-400">
+          {t('ride_assist.for_later_banner', { when: formatAdminDate(scheduledFor) })}
+        </p>
+      )}
       {otherType && allowed && (
         <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-400">
           {t('ride_assist.candidates_other_type')}
@@ -370,7 +383,7 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideI
       <AdminConfirmModal
         open={assignTo !== null}
         title={t('ride_assist.assign_title', { name: assignTo?.full_name ?? '' })}
-        message={assignTo ? [crossText(assignTo), t('ride_assist.assign_message', { name: assignTo.full_name })].filter(Boolean).join(' ') : ''}
+        message={assignTo ? [forLater, crossText(assignTo), t('ride_assist.assign_message', { name: assignTo.full_name })].filter(Boolean).join(' ') : ''}
         confirmLabel={t('ride_assist.assign_confirm')}
         cancelLabel={t('common.cancel')}
         variant="warning"
@@ -384,7 +397,7 @@ export function AssistCandidates({ rideId, rideServiceType, pickupAddress, rideI
       <AdminConfirmModal
         open={offerTo !== null}
         title={t('ride_assist.offer_confirm_title', { name: offerTo?.full_name ?? '' })}
-        message={offerTo ? [crossText(offerTo), silent(offerTo) ? t('ride_assist.offer_no_signal') : ''].filter(Boolean).join(' ') : ''}
+        message={offerTo ? [forLater, crossText(offerTo), silent(offerTo) ? t('ride_assist.offer_no_signal') : ''].filter(Boolean).join(' ') : ''}
         confirmLabel={t('ride_assist.offer_confirm')}
         cancelLabel={t('common.cancel')}
         variant="warning"

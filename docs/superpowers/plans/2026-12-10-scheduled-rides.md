@@ -46,8 +46,8 @@ ride is not swept by time there. `release_rides_from_dead_drivers` releases it w
 | `notify_support_waiting_rides`, `admin_support_waiting_rides_v2`, `_support_alert_text`, `_support_help_email` | wait measured from the search start |
 | `_missed_rider_summary`, `grant_missed_ride_apologies` | same |
 | `_fare_raise_error` | allowed while the search is open, counted from its start |
-| `admin_offer_ride_to_driver` (`1ad34cda`), `admin_assign_ride_to_driver` (`f5e0a0a6`), both as 00753 leaves them | allowed from the search start (today: from the hour) |
-| `admin_ride_assist_context` (the body 00738 leaves, `07ab8b82`) | `wait_s` from the search start, as in the support list |
+| `admin_offer_ride_to_driver` (`1ad34cda`), `admin_assign_ride_to_driver` (`f5e0a0a6`), both as 00753 leaves them | allowed from `scheduled_support_early_min` (120) minutes before the search opens (today: from the hour); the refusal says from when (`support_from`); the assignment's push says the hour of a ride for later |
+| `admin_ride_assist_context` (the body 00738 leaves, `07ab8b82`) | `wait_s` from the search start, as in the support list; also `scheduled_at`, `search_open` and `support_from` for the panel |
 | `notify_ride_status_change` (`77b86ba3`) | no generic push when `is_scheduled`, no driver and `cancellation_reason = 'searching_abandoned'`, the exact case the new notice covers. Every other cancellation keeps its push: support's, with its default reason or a written one, and any with a driver |
 
 All patched in place from the live body, with md5 before and after. 00753 (TG-65, merged to master on 2026-12-14) patched three of these bodies first: 00739 goes on top of what 00753 leaves, and its rehearsal loads those bodies from `supabase/tests/00739/after-00753.sql`. 00753's ten-minute window in `dispatch_ride` had to go: with the 20-minute lead of 00740 it deferred the first round of every early search. 00753's `cancel_ride` keeps its own ten minutes: a driver who cancels a scheduled ride more than ten minutes ahead closes its search again (`scheduled_notified = false`, `activate_scheduled_rides` reopens it at the lead); between the lead and ten minutes the search stays open and the retry of every minute offers it again. Left alone on purpose, because open PRs patch
@@ -222,3 +222,50 @@ Work id `pr1434-tg90`.
 - B2, in the app's web build, the answer about a coupon could land after the hour changed and bring back the discount of
   the previous one. An answer for another code, hour or price is dropped.
 - R1, the notices had no retention. `prune_scheduled_ride_notices` deletes them 30 days after they settle.
+
+
+## Support before the search opens (decided by Eduardo, 2026-12-18)
+
+Eduardo decided that support may offer or assign a scheduled ride before its search opens. What a ride
+taken hours ahead does today, read in the bodies 00753 and 00739 leave and in the apps:
+
+- **The driver is blocked.** An accepted ride is the driver's one active ride: `rides_one_active_per_driver`
+  refuses a second one, `find_best_drivers` skips a driver with an active ride, and the offer, the
+  assignment and `accept_ride_v2` answer `busy`. The driver app shows it as the trip in progress from the
+  start, with the banner of the hour (`home.scheduled_at`, the hour only, not the day).
+- **The rider sees a driver assigned.** The active-ride read lists a scheduled ride once it is not
+  `searching` (`status.neq.searching`), and `isLiveActiveRide` too. "Cancelar gratis" of the scheduled card
+  is refused (`ride_changed`) and the live ride's cancel follows 00726/00373: outside the 120 s window it can
+  cost the rider stars.
+- **The wait and the no-show count from the agreed hour** (00740, `_ride_wait_starts_at`), so arriving
+  early costs the rider nothing.
+- **What can take it away:** `release_rides_from_dead_drivers` releases an accepted ride after 12 minutes
+  without the driver's heartbeat; the ride goes back to searching with its search still closed
+  (`scheduled_notified` stays false) and `activate_scheduled_rides` opens it at the lead. A driver who
+  cancels gets 00753's redispatch with the same result. Support cannot release or advance it before its hour
+  (00660 answers `scheduled_not_due`); it can cancel it.
+- **Nothing opens the search of a ride that already has a driver:** `activate_scheduled_rides` only takes
+  rides still `searching`, so `search_started_at` stays empty.
+
+Not blocking the driver until the search opens would need a state other than `accepted` (or a second slot)
+across the unique index, `find_best_drivers`, `accept_ride_v2`, both busy checks, the dead-driver release and
+the driver app's single active trip. That is not a small change, so the version shipped is the bounded one:
+
+- `platform_config.scheduled_support_early_min` (120, clamped to 0..1440, editable in Settings → Platform
+  config) is how long before the search opens support may offer or assign. With the lead of 20 that is
+  2 h 20 min before the hour. 0 brings back "from the moment the search opens". The bound is what keeps the
+  driver's blocked time short.
+- `_ride_support_from(rides)` gives that moment; both RPCs refuse earlier with `scheduled_not_due` and
+  `support_from`. The offer leaves the search closed (the ride stays `searching`, not notified).
+- The assignment's push to the driver starts with "Para las H:MM a. m./p. m. (hora de Cuba)." for a ride
+  whose hour is ahead.
+- The panel (`/rides/[id]/assist`) shows "Viaje programado para el ..." above the drivers, and both "Enviar
+  oferta" and "Asignar directo" open a confirmation that says the ride is for later, that the driver is busy
+  with it until then, and that 12 minutes without signal give it back to the search.
+- Rehearsal: `supabase/tests/00739/tests.sql` C3 (offer at 130 min yes, at 150 min no, with `support_from`),
+  C3b (0 restores the old rule), C4b (assignment an hour ahead stays accepted with the search closed, the
+  push says the hour, the opening leaves it alone), C4c (a ride for now keeps its push) and C4d (the
+  context's new fields). C3, C4b and C4d fail on 00739 without this change.
+
+Left for later: support releasing an early-assigned ride before its hour, and a rider cancel of such a ride
+without the stars penalty.

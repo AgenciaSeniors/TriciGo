@@ -2022,6 +2022,8 @@
     "missed_ride_auto_apology_since_help": "Data e hora (UTC) a partir das quais as desculpas automáticas são enviadas. Definida pela migração 00681; viagens anteriores não recebem nada.",
     "scheduled_search_lead_min": "Procurar motorista antes de uma viagem agendada (minutos)",
     "scheduled_search_lead_min_help": "Minutos antes da hora em que uma viagem agendada começa a procurar motorista (padrão 0, na hora da viagem; até 120).",
+    "scheduled_support_early_min": "Oferecer ou atribuir uma viagem agendada antes da busca (minutos)",
+    "scheduled_support_early_min_help": "Quantos minutos antes de começar a busca de uma viagem agendada o suporte pode oferecê-la ou atribuí-la manualmente (padrão 120; 0, só quando a busca começa; até 1440). O motorista que a aceita fica ocupado com ela até a hora.",
     "support_alert_after_s": "Avisar o suporte depois de (segundos)",
     "support_alert_after_s_help": "Segundos sem motorista depois dos quais a viagem entra no alerta do painel e o suporte recebe o push e o e-mail (padrão 60).",
     "support_offer_ttl_s": "Duração da oferta do suporte (segundos)",
@@ -3310,6 +3312,8 @@
     "as_driver": "Como motorista ({{status}})"
   },
   "ride_assist": {
+    "for_later": "Esta viagem é para {{when}} (hora de Cuba), não para agora. O motorista que a aceitar fica ocupado com ela até essa hora e não recebe outras viagens. Se o app dele passar 12 minutos sem sinal, a viagem volta a procurar motorista.",
+    "for_later_banner": "Viagem agendada para {{when}} (hora de Cuba). Você pode oferecê-la ou atribuí-la desde já: o motorista fica ocupado com ela até essa hora.",
     "ride_ended": "Esta viagem já terminou (status: {{status}}).",
     "offer_sent_at": "Último envio: {{time}}",
     "chip_real": "Motorista real",
