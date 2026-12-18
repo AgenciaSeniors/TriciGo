@@ -19,14 +19,14 @@ describe('notification dates (TG-120)', () => {
   });
 
   it('today and yesterday keep their texts', () => {
-    expect(notificationDayLabel('2026-12-18T14:00:00Z', t, 'es', NOW)).toBe('notifications.date_today');
-    expect(notificationDayLabel('2026-12-17T14:00:00Z', t, 'es', NOW)).toBe('notifications.date_yesterday');
+    expect(notificationDayLabel('2026-12-18T14:00:00Z', t, 'es', NOW)).toBe('web:notifications.date_today');
+    expect(notificationDayLabel('2026-12-17T14:00:00Z', t, 'es', NOW)).toBe('web:notifications.date_yesterday');
   });
 
   it('an old notification time is in the page language', () => {
     expect(notificationTimeLabel(OLD, t, 'es', NOW)).toBe('6 dic');
     expect(notificationTimeLabel(OLD, t, 'en', NOW)).toBe('Dec 6');
-    expect(notificationTimeLabel('2026-12-18T14:30:00Z', t, 'es', NOW)).toBe('notifications.time_mins_ago:30');
+    expect(notificationTimeLabel('2026-12-18T14:30:00Z', t, 'es', NOW)).toBe('web:notifications.time_mins_ago:30');
   });
 });
 

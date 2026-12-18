@@ -22,10 +22,10 @@ export function notificationTimeLabel(dateStr: string, t: Translate, lang: strin
   const diffHours = Math.floor(diffMs / 3600000);
   const diffDays = Math.floor(diffMs / 86400000);
 
-  if (diffMins < 1) return t('notifications.time_now');
-  if (diffMins < 60) return t('notifications.time_mins_ago', { count: diffMins });
-  if (diffHours < 24) return t('notifications.time_hours_ago', { count: diffHours });
-  if (diffDays < 7) return t('notifications.time_days_ago', { count: diffDays });
+  if (diffMins < 1) return t('web:notifications.time_now');
+  if (diffMins < 60) return t('web:notifications.time_mins_ago', { count: diffMins });
+  if (diffHours < 24) return t('web:notifications.time_hours_ago', { count: diffHours });
+  if (diffDays < 7) return t('web:notifications.time_days_ago', { count: diffDays });
   return date.toLocaleDateString(lang, { day: 'numeric', month: 'short', timeZone: cubaTimeZone(date) }).replace(/\.$/, '');
 }
 
@@ -37,8 +37,8 @@ export function notificationTimeLabel(dateStr: string, t: Translate, lang: strin
 export function notificationDayLabel(dateStr: string, t: Translate, lang: string, now: number = Date.now()): string {
   const date = new Date(dateStr);
   const notifKey = havanaDayKey(date);
-  if (notifKey === havanaDayKey(new Date(now))) return t('notifications.date_today');
-  if (notifKey === havanaDayKey(new Date(now - 86400000))) return t('notifications.date_yesterday');
+  if (notifKey === havanaDayKey(new Date(now))) return t('web:notifications.date_today');
+  if (notifKey === havanaDayKey(new Date(now - 86400000))) return t('web:notifications.date_yesterday');
   return capitalizeFirst(
     date.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', timeZone: cubaTimeZone(date) }),
   );
