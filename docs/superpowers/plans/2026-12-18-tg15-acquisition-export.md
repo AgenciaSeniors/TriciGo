@@ -14,4 +14,13 @@ The route imports acquisition, marketing statistics and promotion services. Acce
 
 ## Publication scope
 
-[Reservation 12264](https://edua56621636.atlassian.net/browse/TG-15?focusedCommentId=12264) resumes only the acquisition and CSV tests on `fa0d993e`. The separate promotion and referral read changes belong to [PR #1646](https://github.com/AgenciaSeniors/TriciGo/pull/1646). Keep that work outside this diff. Repeat the isolated mutations and run the restored tests against the current base. Check compatibility with the two neighboring tab tests in a disposable copy.
+[Reservation 12264](https://edua56621636.atlassian.net/browse/TG-15?focusedCommentId=12264) resumes only the acquisition and CSV tests on `fa0d993e`. The separate promotion and referral read changes belong to [PR #1646](https://github.com/AgenciaSeniors/TriciGo/pull/1646). Keep that work outside this diff. Repeat the isolated mutations and run the restored tests against the current base. Check compatibility with the tests for the two neighboring tabs in a disposable copy.
+
+## Verification
+
+- In a disposable copy of `fa0d993e`, export unsorted rows, enable the empty download and send retry to the wrong query. All six screen tests failed.
+- Restore the original page. All six passed in the isolated baseline and all six passed on the publication branch.
+- In a separate compatibility run, apply only the three changed files of #1646 at `6950f7f8` to the disposable copy. All 14 tests passed across the two files. This branch contains none of that PR's files.
+- Run `pnpm --filter @tricigo/admin exec vitest run --maxWorkers=1 acquisitionExport.screen` for these six checks. With both sets present, add `codePerformanceReads.screen` to the same command.
+
+The CSV comparisons cover all 18 columns before and after a user sort. They check localized and quoted cells, linked and legacy records, both first-ride counts and the code available when the separate selector lookup fails. The remaining checks cover delayed replies, genuine zero totals and recovery from a missing or refused statistics query. No account, actual promotion or download was used.
