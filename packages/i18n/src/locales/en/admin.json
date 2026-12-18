@@ -4233,5 +4233,8 @@
     "commission_window": "{{start}} through {{end}}, Havana time",
     "commission_basis": "Final commission on completed rides",
     "lifetime_scope": "Ten currently approved drivers, ranked by lifetime gross fares. Amounts in CUP."
+  },
+  "panel_phone": {
+    "back_to_tray": "Back to the inbox"
   }
 }

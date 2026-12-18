@@ -336,7 +336,7 @@ export default function LiveMapPage() {
   );
 
   return (
-    <div className="h-[calc(100vh-80px)] flex flex-col">
+    <div className="flex h-[calc(100dvh-9.5rem)] flex-col md:h-[calc(100vh-80px)]">
       {/* Header: title + layer toggles + per-layer filter chips */}
       <div className="px-4 py-3 border-b border-line space-y-2">
         <div className="flex items-center justify-between flex-wrap gap-2">
@@ -371,7 +371,7 @@ export default function LiveMapPage() {
 
         {/* Per-layer status filter chips */}
         {(showDrivers || showRides) && (
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0">
             {showDrivers && DRIVER_STATES.map((s) => (
               <button
                 key={`d-${s}`}
@@ -494,7 +494,7 @@ export default function LiveMapPage() {
       </div>
 
       {/* Bottom panel — rides table (when rides layer on) / driver count */}
-      <div className="h-48 border-t border-line overflow-y-auto bg-surface-elevated">
+      <div className="h-40 border-t border-line overflow-y-auto bg-surface-elevated md:h-48">
         <div className="px-4 py-2">
           <p className="text-xs font-semibold text-ink-muted">
             {showRides
@@ -508,7 +508,28 @@ export default function LiveMapPage() {
               {t('live_map.no_active_rides', { defaultValue: 'No hay viajes activos' })}
             </p>
           ) : (
-            <table className="w-full text-xs">
+            <>
+            <ul data-testid="live-rides-cards" className="divide-y divide-line md:hidden">
+              {filteredRides.map((ride) => (
+                <li key={ride.id} className="space-y-1 px-4 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="inline-block shrink-0 rounded-full px-2 py-0.5 text-xs font-medium"
+                      style={{ backgroundColor: `${STATUS_COLORS[ride.status] ?? '#999'}20`, color: STATUS_COLORS[ride.status] ?? '#999' }}
+                    >
+                      {statusLabels[ride.status] ?? otherLabel(t)}
+                    </span>
+                    <span className="text-xs tabular-nums text-ink-muted">
+                      {ride.estimated_fare_cup ? `${ride.estimated_fare_cup.toLocaleString('es-CU')} CUP` : '—'}
+                    </span>
+                  </div>
+                  <p className="break-words text-xs text-ink-muted">
+                    {ride.pickup_address ?? '?'} → {ride.dropoff_address ?? '?'}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <table data-testid="live-rides-table" className="hidden w-full text-xs md:table">
               <thead>
                 <tr className="border-b border-line">
                   <th className="text-left px-4 py-2 font-semibold text-ink-muted">{t('rides.col_status')}</th>
@@ -540,6 +561,7 @@ export default function LiveMapPage() {
                 ))}
               </tbody>
             </table>
+            </>
           )
         ) : (
           <p className="px-4 py-2 text-sm text-ink-subtle">

@@ -4233,5 +4233,8 @@
     "commission_window": "Del {{start}} al {{end}}, hora de La Habana",
     "commission_basis": "Comisión final de viajes completados",
     "lifetime_scope": "Diez conductores actualmente aprobados, ordenados por facturación bruta de todos los tiempos. Importes en CUP."
+  },
+  "panel_phone": {
+    "back_to_tray": "Volver a la bandeja"
   }
 }

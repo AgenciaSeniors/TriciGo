@@ -4233,5 +4233,8 @@
     "commission_window": "De {{start}} a {{end}}, horário de Havana",
     "commission_basis": "Comissão final de viagens concluídas",
     "lifetime_scope": "Dez motoristas atualmente aprovados, classificados pelo faturamento bruto histórico. Valores em CUP."
+  },
+  "panel_phone": {
+    "back_to_tray": "Voltar à caixa de entrada"
   }
 }
