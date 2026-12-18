@@ -58,6 +58,12 @@ afterEach(() => {
   vi.useRealTimers();
   for (const req of backend.requests) {
     expect(['GET', 'HEAD']).toContain(req.method);
+    // TG-143: the one probe of whether 00777 is applied (a column read with limit=0, no rows).
+    if (req.path.split('?')[0] === '/rest/v1/panel_rides') {
+      expect(params(req).get('select')).toBe('customer_is_test');
+      expect(params(req).get('limit')).toBe('0');
+      continue;
+    }
     expect(req.path.split('?')[0]).toBe(path);
   }
 });
