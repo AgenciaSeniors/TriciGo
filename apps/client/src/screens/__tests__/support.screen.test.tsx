@@ -12,6 +12,7 @@ import { i18n } from '@tricigo/i18n';
 import { press, getByText, renderScreen, screenText } from '@tricigo/screen-test/dom';
 import { installFakeSupabase } from '@tricigo/screen-test/fakeSupabase';
 import SupportScreen from '../../../app/support';
+import { sectionLabels } from '@tricigo/screen-test/brand-layout';
 
 const SPANISH = [
   'Contáctanos',
@@ -49,5 +50,14 @@ describe.each([
     await press(getByText(question));
     expect(screenText()).toContain(answer);
     expect(screenText()).not.toContain('Abre la app');
+  });
+});
+
+describe('support screen type (TG-104)', () => {
+  it('labels its sections with the shared section label', async () => {
+    installFakeSupabase();
+    await i18n.changeLanguage('es');
+    await renderScreen(SupportScreen);
+    expect(sectionLabels()).toEqual(['Contáctanos', 'Preguntas frecuentes']);
   });
 });

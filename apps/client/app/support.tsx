@@ -9,6 +9,7 @@ import { Text } from '@tricigo/ui/Text';
 import { Card } from '@tricigo/ui/Card';
 import { Button } from '@tricigo/ui/Button';
 import { ScreenHeader } from '@tricigo/ui/ScreenHeader';
+import { SectionLabel } from '@tricigo/ui/SectionLabel';
 import { useTranslation } from '@tricigo/i18n';
 import { colors } from '@tricigo/theme';
 import { useSupportPhones } from '@tricigo/api';
@@ -59,9 +60,9 @@ export default function SupportScreen() {
           />
 
           {/* Contact methods */}
-          <Text variant="caption" color="tertiary" className="mt-5 mb-2 uppercase tracking-wider font-semibold">
+          <SectionLabel style={{ marginTop: 20 }}>
             {t('support.contact_us', { defaultValue: 'Contáctanos' })}
-          </Text>
+          </SectionLabel>
           {contactMethods.map((method) => (
             <Pressable
               key={`${method.label}-${method.description}`}
@@ -111,9 +112,9 @@ export default function SupportScreen() {
           </Pressable>
 
           {/* FAQ */}
-          <Text variant="caption" color="tertiary" className="mt-6 mb-2 uppercase tracking-wider font-semibold">
+          <SectionLabel style={{ marginTop: 24 }}>
             {t('support.faq_title', { defaultValue: 'Preguntas frecuentes' })}
-          </Text>
+          </SectionLabel>
           <Card variant="outlined" padding="none" className="overflow-hidden">
             {FAQ_ITEMS.map((item, idx) => (
               <View key={idx}>
