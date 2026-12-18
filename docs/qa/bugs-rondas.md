@@ -1067,6 +1067,15 @@ Device checks remain pending. No live account, delivery or payment was involved.
 - **Repeat locally** with `pnpm --filter @tricigo/driver test homeOfflineSheet`. The fake backend returns an online shift with no trips. At 5 h 59 min there is no reminder. At 6 h and 10 h the reminders show full hours online in Spanish, English and Portuguese. Starting a break hides the warning.
 - **Still to check on a device** with a QA driver waiting for offers. Capture the home sheet at both thresholds and after pressing “Tomar descanso”. Record the build, device and timestamps in TG-12.
 
+## Before round A · Signed-out web navigation · TG-14, item 1 (2026-12-18)
+
+Local Chromium 156 on Linux, public web build `f2cdfe01`, synthetic responses on /transporte. [Steps, viewport matrix and captures](../superpowers/plans/2026-12-18-tg14-header-zoom.md). Real device and deployed browser checks pending.
+
+| Issue | Severity | Observed | Expected |
+| --- | --- | --- | --- |
+| [TG-212](https://edua56621636.atlassian.net/browse/TG-212) | Medium | Header controls clipped in 36/180 views. With 32px text in Spanish at 320 and 360px, Blog receives focus but the text is offscreen. | Keep controls and focused text visible without horizontal scrolling. |
+| [TG-213](https://edua56621636.atlassian.net/browse/TG-213) | Medium | Footer links extend beyond the right edge in 7/90 views. At 769px with 32px text the footer needs 889px in Spanish and 818px in Portuguese. | Wrap groups and labels within the viewport. |
+
 ## Notas de la ronda 3 (2026-11-20)
 
 No son bugs todavía. Quedan anotadas para decidir.
