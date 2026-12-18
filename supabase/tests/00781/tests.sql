@@ -190,6 +190,23 @@ SELECT pg_temp.login(0);
 UPDATE public.rides SET status = 'completed' WHERE status <> 'completed';
 DELETE FROM public.dead_driver_releases;
 
+-- Support's candidate list: no bicycle on a passenger ride, whatever the filter; bicycles on a bicycle delivery.
+SELECT pg_temp.ride(334), pg_temp.ride(335, 'cargo', 'bicicleta_envio');
+CREATE FUNCTION pg_temp.candidate_types(p_ride int, p_filter text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v text;
+BEGIN
+  PERFORM pg_temp.login(91);
+  SELECT string_agg(DISTINCT vehicle_type::text, ',') INTO v FROM public.admin_ride_assist_candidates(pg_temp.u(p_ride), p_filter);
+  PERFORM pg_temp.login(0);
+  RETURN COALESCE(v, '');
+END $$;
+SELECT pg_temp.ok('AC1 a passenger ride lists no bicycle, with any filter',
+  pg_temp.candidate_types(334, NULL) NOT LIKE '%bicicleta%' AND pg_temp.candidate_types(334, 'mensajeria') NOT LIKE '%bicicleta%'
+  AND pg_temp.candidate_types(334, 'bicicleta_envio') NOT LIKE '%bicicleta%',
+  pg_temp.candidate_types(334, 'mensajeria'));
+SELECT pg_temp.ok('AC2 a bicycle delivery lists the bicycle', pg_temp.candidate_types(335, NULL) LIKE '%bicicleta%', pg_temp.candidate_types(335, NULL));
+UPDATE public.rides SET status = 'completed' WHERE status <> 'completed';
+
 -- ── The passenger's map ──
 INSERT INTO public.users (id, role) SELECT pg_temp.u(1000 + n), 'driver' FROM generate_series(1, 30) n;
 INSERT INTO public.driver_profiles (id, user_id, current_location) SELECT pg_temp.u(2000 + n), pg_temp.u(1000 + n), pg_temp.here() FROM generate_series(1, 30) n;

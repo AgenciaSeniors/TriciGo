@@ -471,6 +471,16 @@ $p$  SELECT * INTO v_ride FROM rides WHERE id = NEW.ride_id;
   END IF;
 $p$]);
 
+-- Support's candidate list: with the mensajeria filter it listed bicycles on a passenger ride. 00753 may
+-- or may not have patched it first (its own guard aborts after 00745), so both bodies are known.
+SELECT pg_temp.m00781_patch('public.admin_ride_assist_candidates(uuid,text)', ARRAY['a858e14c0195e64bceb8c77417c4e472', '354022e10fbd7fe8a3d2417c791e264b'], ARRAY['99f1c88b20e81b5db5f6e310df1014a2', '66c495c24b05844d7df34fa12479a19a'], ARRAY[
+$p$      AND (NOT v_cargo OR v2.accepts_cargo IS TRUE)
+$p$,
+$p$      AND (NOT v_cargo OR v2.accepts_cargo IS TRUE)
+      -- 00781: a bicycle only on a bicycle delivery, whatever filter support picked.
+      AND (v2.type <> 'bicicleta' OR (v_type = 'bicicleta_envio' AND v_ride.ride_mode = 'cargo'))
+$p$]);
+
 SELECT pg_temp.m00781_patch('public._md_driver_allowed(uuid,text)', ARRAY['f8e411514956d0ccaf0484363a4154f9'], ARRAY['05d838b86f232c27e1009a24400ee503'], ARRAY[
 $p$    ELSE NOT EXISTS (SELECT 1 FROM public.moto_deportiva_pilots WHERE driver_profile_id = p_driver_profile_id)
 $p$,

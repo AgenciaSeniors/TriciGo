@@ -1177,3 +1177,72 @@ EXCEPTION WHEN OTHERS THEN
   RETURN NEW;
 END;
 $function$;
+
+-- Support's candidate list after 00753 (00753's patch applied to the body in supabase/tests/00753/live-bodies.sql).
+CREATE OR REPLACE FUNCTION public.admin_ride_assist_candidates(p_ride_id uuid, p_service_type text DEFAULT NULL::text)
+ RETURNS TABLE(driver_profile_id uuid, full_name text, phone text, vehicle_type vehicle_type, vehicle_label text, is_online boolean, last_heartbeat_at timestamp with time zone, distance_m integer, busy_ride_id uuid, can_afford boolean, offer_status text, offer_expires_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_catalog'
+AS $function$
+#variable_conflict use_column
+DECLARE
+  v_ride  public.rides%ROWTYPE;
+  v_type  text;
+  v_types public.vehicle_type[];
+  v_cargo boolean;
+BEGIN
+  IF NOT public.is_ops_staff() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_ride FROM public.rides WHERE id = p_ride_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  v_type  := COALESCE(p_service_type, v_ride.service_type);
+  v_types := public._vehicle_types_for_service(v_type);
+  v_cargo := (v_ride.ride_mode = 'cargo' OR v_type = 'mensajeria');
+
+  RETURN QUERY
+  SELECT dp.id,
+         u.full_name,
+         u.phone,
+         v.type,
+         -- A NULL or blank field drops out instead of blanking the whole label.
+         concat_ws(' · ', NULLIF(concat_ws(' ', NULLIF(btrim(v.make), ''), NULLIF(btrim(v.model), '')), ''),
+                   NULLIF(btrim(v.color), ''), NULLIF(btrim(v.plate_number), '')),
+         dp.is_online,
+         dp.last_heartbeat_at,
+         ST_Distance(dp.current_location, v_ride.pickup_location)::int,
+         (SELECT a.id FROM public.rides a
+           WHERE a.driver_id = dp.id
+             AND a.status IN ('accepted', 'driver_en_route', 'arrived_at_pickup', 'in_progress', 'arrived_at_destination')
+           LIMIT 1),
+         -- 00677: on a company ride the company pays the commission, so no driver lacks the balance.
+         (v_ride.payment_method::text = 'corporate' AND v_ride.corporate_account_id IS NOT NULL)
+         OR COALESCE((public.driver_can_afford_commission(dp.id, v_ride.estimated_fare_cup)->>'ok')::boolean, false),
+         o.status,
+         o.expires_at
+  FROM public.driver_profiles dp
+  JOIN public.users u ON u.id = dp.user_id
+  JOIN LATERAL (
+    SELECT v2.* FROM public.vehicles v2
+    WHERE v2.driver_id = dp.id
+      AND v2.is_active
+      AND (v_types IS NULL OR v2.type = ANY (v_types))
+      AND (NOT v_cargo OR v2.accepts_cargo IS TRUE)
+    ORDER BY v2.created_at DESC
+    LIMIT 1
+  ) v ON true
+  LEFT JOIN public.ride_offers o ON o.ride_id = v_ride.id AND o.driver_profile_id = dp.id
+  WHERE dp.status = 'approved'
+    AND NOT EXISTS (SELECT 1 FROM public.ride_driver_exclusions x
+                     WHERE x.ride_id=p_ride_id AND x.driver_profile_id=dp.id) -- 00753
+    AND u.is_active
+    AND (dp.is_online OR dp.last_heartbeat_at > now() - interval '7 days')
+    AND NOT public._users_blocked(v_ride.customer_id, dp.user_id)
+    AND public._md_driver_allowed(dp.id, v_type)  -- 00679
+  ORDER BY dp.is_online DESC, ST_Distance(dp.current_location, v_ride.pickup_location) ASC NULLS LAST, u.full_name
+  LIMIT 60;
+END;
+$function$;

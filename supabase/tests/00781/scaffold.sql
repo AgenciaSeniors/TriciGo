@@ -176,7 +176,8 @@ BEGIN
     ('admin_incomplete_driver_signups', '8b9c5c6014c48768b51735b199d34d81'),
     ('notify_offline_drivers_for_searching_rides', '169dbc8b959c8366565eca55a08ab6fc'),
     ('get_cargo_vehicle_caps', 'e745bfcc0a1b490f412f4f8c8c3c01b7'),
-    ('notify_driver_new_offer', 'bd7465b648e1353d52dfb3fdd86cdd76')) v(fn, want)
+    ('notify_driver_new_offer', 'bd7465b648e1353d52dfb3fdd86cdd76'),
+    ('admin_ride_assist_candidates', '354022e10fbd7fe8a3d2417c791e264b')) v(fn, want)
   LOOP
     IF (SELECT md5(prosrc) FROM pg_proc WHERE proname = r.fn AND pronamespace = 'public'::regnamespace) IS DISTINCT FROM r.want THEN
       RAISE EXCEPTION 'scaffold: % is not the production body', r.fn;
