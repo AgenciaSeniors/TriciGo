@@ -127,3 +127,88 @@ it('does not append a late reply from A to B', async () => {
   expect(screenText()).not.toContain('Respuesta para A');
 });
 ```
+
+A further operator check isolated status updates after selection. Close A,
+open B and then resolve A's pending request. The single mocked POST was
+for A, yet the detail of B read closed and lost its Close button while the
+tray still showed B open. Append this additional probe to the same copy.
+With both blocks the result is four controls passing and eight probes
+failing. The earlier capture covers the first seven probes.
+
+```tsx
+
+it('does not change the open ticket when closing the previous one finishes late', async () => {
+  const late = deferred();
+  backend.onPath('/rest/v1/rpc/ops_update_ticket', () => late.promise);
+  await openFirst('operator');
+  await press(getButton(label('btn_close')));
+  await select('B');
+  await act(async () => late.release(json({ success: true })));
+  await waitFor(() => expect(screenText()).toContain(label('toast_status_updated')));
+  expect(writes()).toEqual([
+    ['POST', '/rest/v1/rpc/ops_update_ticket', {
+      p_ticket_id: 'A', p_status: 'closed', p_expected_status: 'open',
+    }],
+  ]);
+  expect(screenText()).toContain('Pregunta B');
+  expect(isDisabled(getButton(label('btn_close')))).toBe(false);
+});
+```
+
+## Proposed implementation for independent review
+
+Scope: `apps/admin/src/app/support/page.tsx` and the two support screen
+test files. Reuse the existing service and permission checks. Do not
+change the RPCs, recipients, money, notifications or database. No draft
+should be persisted to browser storage. Keep the change in one PR after
+the required plan and implementation reviews.
+
+1. Turn the eight probes into regression tests. Check that the draft and
+   history cases fail independently. Include a switch from A to B and
+   back to A with two reads of A, where the first returns last. Include
+   switching filters, a slower link-selected ticket and the same ticket
+   reopened. Keep the existing role checks and the fresh-reply controls.
+2. Bind editor state to the selected ticket. Retain unsent text only in
+   memory for that ticket during the mounted session. Use the same send
+   guard for Enter and the button, pairing the active ticket with its
+   own nonempty text. Protect against a second submit while pending.
+   On success clear only the submitted draft if it has not changed.
+   Preserve the original draft on failure. Keep a newer edit intact.
+3. Keep message history scoped to the current selection. Invalidate the
+   previous read immediately on every selection, filter change, deselection
+   and unmount. Clear the old history and show the selected ticket's
+   loading or error state. Check both selection and request order on
+   success and failure. Ignore a link lookup if manual selection won.
+   An unavailable history must not look like an empty conversation.
+   Use existing translated states or add them in all three languages.
+4. Capture the originating ticket and selection revision when replying,
+   resolving or closing. Reconcile the tray by originating ID and update
+   the detail only when still current. A late response must never close,
+   clear or append to another thread. If the original ticket was reopened,
+   refresh its latest server state without duplicating replies. Confirm
+   that stale-action errors cannot dismiss an unrelated selection. Keep
+   status checks and error handling on the server unchanged.
+5. Run the focused tests and full panel suite. Recheck roles, empty
+   drafts, whitespace, double submit, rapid switching and failure recovery
+   in an isolated browser with synthetic data. A change in permissions,
+   amount fields or the RPC contract is outside scope.
+
+## Verification commands for the reviewer
+
+Use a disposable checkout of this branch. The first command runs the
+passing controls. The temporary copy below reproduces both blocks above
+against the current page, without touching the original tests.
+
+```sh
+pnpm --filter @tricigo/admin exec vitest run supportDrafts.screen supportRoles.screen
+tests=apps/admin/src/screens/__tests__
+plan=docs/superpowers/plans/2026-12-18-tg15-support-drafts.md
+cp "$tests/supportDrafts.screen.test.tsx" "$tests/switchProbe.screen.test.tsx"
+awk '/^```tsx$/{copying=1;next} /^```$/{copying=0} copying' "$plan" >> "$tests/switchProbe.screen.test.tsx"
+pnpm --filter @tricigo/admin exec vitest run switchProbe.screen
+```
+
+## Plan review
+
+Pending independent access and money review for `tg-204-205-support-plan`.
+The change to the application has not started.
