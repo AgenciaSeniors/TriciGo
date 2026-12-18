@@ -4236,5 +4236,33 @@
   },
   "panel_phone": {
     "back_to_tray": "Back to the inbox"
+  },
+  "poi_suggestions_page": {
+    "eyebrow": "Places · suggestions",
+    "title": "Suggested places",
+    "description": "Places proposed by drivers and riders from the app. Approving adds the place to the map.",
+    "tab_pending": "Pending",
+    "tab_approved": "Approved",
+    "tab_rejected": "Rejected",
+    "tab_all": "All",
+    "empty_pending": "No pending suggestions",
+    "empty_approved": "No approved suggestions",
+    "empty_rejected": "No rejected suggestions",
+    "empty_all": "No suggestions yet",
+    "empty_body": "When someone proposes a place from the app, it shows up here.",
+    "col_name": "Name",
+    "col_category": "Category",
+    "col_location": "Location",
+    "col_by": "Suggested by",
+    "col_date": "Date",
+    "col_action": "Action",
+    "note": "Note: {{note}}",
+    "rejection": "Rejection reason: {{reason}}",
+    "approved_as": "Approved, place #{{id}}",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "toast_approved": "Approved: place #{{id}}",
+    "toast_rejected": "Suggestion rejected",
+    "toast_failed": "Could not finish: {{reason}}"
   }
 }

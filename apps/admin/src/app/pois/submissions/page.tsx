@@ -1,11 +1,14 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { MapPin, Check, X, ExternalLink, Filter } from 'lucide-react';
+import { MapPin, Check, X, ExternalLink } from 'lucide-react';
+import { DataTable, type DataColumn } from '@/components/data/DataTable';
+import { FilterBar, type StatusTab } from '@/components/data/FilterBar';
 import { PersonCell } from '@/components/data/PersonCell';
 import { useRecordSection } from '@/hooks/useRecordSection';
 import { getSupabaseClient, poiService, type PoiSubmission as Submission } from '@tricigo/api';
 import { useTranslation } from '@tricigo/i18n';
+import { getErrorMessage } from '@tricigo/utils';
 import { useToast } from '@/components/ui/AdminToast';
 import { AdminConfirmModal } from '@/components/ui/AdminConfirmModal';
 import { usePanelCan } from '@/lib/usePanelCan';
@@ -60,13 +63,13 @@ export default function PoisSubmissionsPage() {
       if (err) throw err;
       const result = data as { success?: boolean; error?: string; promoted_poi_id?: number };
       if (result?.error) {
-        showToast('error', `Error: ${result.error}`);
+        showToast('error', t('poi_suggestions_page.toast_failed', { reason: result.error }));
       } else {
-        showToast('success', `Aprobado: lugar #${result.promoted_poi_id}`);
+        showToast('success', t('poi_suggestions_page.toast_approved', { id: result.promoted_poi_id }));
         load();
       }
     } catch (e) {
-      showToast('error', e instanceof Error ? e.message : 'Falló');
+      showToast('error', t('poi_suggestions_page.toast_failed', { reason: getErrorMessage(e) }));
     } finally {
       setActingId(null);
     }
@@ -85,155 +88,154 @@ export default function PoisSubmissionsPage() {
       if (err) throw err;
       const result = data as { success?: boolean; error?: string };
       if (result?.error) {
-        showToast('error', `Error: ${result.error}`);
+        showToast('error', t('poi_suggestions_page.toast_failed', { reason: result.error }));
       } else {
-        showToast('success', 'Rechazado');
+        showToast('success', t('poi_suggestions_page.toast_rejected'));
         load();
       }
     } catch (e) {
-      showToast('error', e instanceof Error ? e.message : 'Falló');
+      showToast('error', t('poi_suggestions_page.toast_failed', { reason: getErrorMessage(e) }));
     } finally {
       setActingId(null);
     }
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-neutral-900 dark:text-white">
-            Sugerencias de lugares
-          </h1>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1">
-            Lugares propuestos por conductores y pasajeros desde la app. Aprobar agrega el lugar al mapa.
-          </p>
-        </div>
+  const tabs: StatusTab<StatusFilter>[] = [
+    { id: 'pending', label: t('poi_suggestions_page.tab_pending') },
+    { id: 'approved', label: t('poi_suggestions_page.tab_approved') },
+    { id: 'rejected', label: t('poi_suggestions_page.tab_rejected') },
+    { id: 'all', label: t('poi_suggestions_page.tab_all') },
+  ];
 
-        <div className="flex items-center gap-2">
-          <Filter size={16} className="text-neutral-500" />
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value as StatusFilter)}
-            className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm"
-          >
-            <option value="pending">Pendientes</option>
-            <option value="approved">Aprobados</option>
-            <option value="rejected">Rechazados</option>
-            <option value="all">Todos</option>
-          </select>
+  const columns: DataColumn<Submission>[] = [
+    {
+      id: 'name',
+      header: t('poi_suggestions_page.col_name'),
+      primary: true,
+      cell: (s) => (
+        <div className="min-w-0">
+          <div className="font-medium text-ink">{s.name}</div>
+          {s.notes && <div className="mt-1 text-xs text-ink-muted">{t('poi_suggestions_page.note', { note: s.notes })}</div>}
+          {s.rejection_reason && (
+            <div className="mt-1 text-xs text-red-700 dark:text-red-400">{t('poi_suggestions_page.rejection', { reason: s.rejection_reason })}</div>
+          )}
         </div>
+      ),
+    },
+    {
+      id: 'category',
+      header: t('poi_suggestions_page.col_category'),
+      secondary: true,
+      cell: (s) => <span className="text-ink-muted">{labelFor(t, POI_CATEGORY_LABEL, s.tricigo_category)}</span>,
+    },
+    {
+      id: 'location',
+      header: t('poi_suggestions_page.col_location'),
+      hideBelow: 'md',
+      cell: (s) => (
+        <div>
+          <a
+            href={`https://www.google.com/maps?q=${s.lat},${s.lng}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-mono text-xs text-primary-700 hover:underline dark:text-primary-400"
+          >
+            <MapPin size={12} aria-hidden="true" />
+            {s.lat.toFixed(5)}, {s.lng.toFixed(5)}
+            <ExternalLink size={11} aria-hidden="true" />
+          </a>
+          {s.address && <div className="mt-1 max-w-xs text-xs text-ink-muted">{s.address}</div>}
+        </div>
+      ),
+    },
+    {
+      id: 'by',
+      header: t('poi_suggestions_page.col_by'),
+      cell: (s) => (
+        <div className="flex flex-col items-start gap-1">
+          <PersonCell id={s.submitted_by} person={s.person} />
+          {s.attributionUnavailable && <p className="text-xs text-ink-muted">{t('panel_view.not_available')}</p>}
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+              s.submitter_role === 'driver'
+                ? 'bg-sky-500/10 text-sky-700 dark:text-sky-400'
+                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+            }`}
+          >
+            {labelFor(t, SUBMITTER_ROLE_LABEL, s.submitter_role)}
+          </span>
+        </div>
+      ),
+    },
+    {
+      id: 'date',
+      header: t('poi_suggestions_page.col_date'),
+      hideBelow: 'lg',
+      cell: (s) => <span className="text-xs text-ink-muted">{formatAdminDate(s.created_at)}</span>,
+    },
+    {
+      id: 'action',
+      header: t('poi_suggestions_page.col_action'),
+      align: 'right',
+      cell: (s) =>
+        s.status === 'pending' ? (
+          canAct ? (
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => { setRejectReason(''); setRejectTarget(s); }}
+                disabled={actingId === s.id}
+                className="inline-flex items-center gap-1 rounded-lg border border-red-600 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-500 dark:text-red-400 dark:hover:bg-red-900/20"
+              >
+                <X size={14} />
+                {t('poi_submissions.reject')}
+              </button>
+              <button
+                onClick={() => setApproveTarget(s)}
+                disabled={actingId === s.id}
+                className="inline-flex items-center gap-1 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-800 disabled:opacity-40"
+              >
+                <Check size={14} />
+                {t('poi_submissions.approve')}
+              </button>
+            </div>
+          ) : (
+            <span className="text-xs text-ink-muted">{t('panel_view.submission_pending', { defaultValue: 'Pendiente' })}</span>
+          )
+        ) : s.status === 'approved' ? (
+          <span className="text-xs text-emerald-700 dark:text-emerald-400">
+            {s.promoted_poi_id ? t('poi_suggestions_page.approved_as', { id: s.promoted_poi_id }) : t('poi_suggestions_page.approved')}
+          </span>
+        ) : s.status === 'rejected' ? (
+          <span className="text-xs text-red-700 dark:text-red-400">{t('poi_suggestions_page.rejected')}</span>
+        ) : (
+          <span className="text-xs text-ink-muted">{labelFor(t, POI_SUBMISSION_STATUS_LABEL, s.status)}</span>
+        ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-subtle">
+          {t('poi_suggestions_page.eyebrow')}
+        </p>
+        <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-ink md:text-[30px]">
+          {t('poi_suggestions_page.title')}
+        </h1>
+        <p className="mt-0.5 text-[12.5px] text-ink-muted">{t('poi_suggestions_page.description')}</p>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">
-          {error}
-          <button type="button" onClick={load} className="ml-3 underline">{t('records.retry')}</button>
-        </div>
-      )}
+      <FilterBar<StatusFilter> tabs={tabs} activeTab={status} onTabChange={setStatus} />
 
-      {loading ? (
-        <div className="p-8 text-center text-neutral-500">Cargando...</div>
-      ) : submissions.length === 0 ? (
-        <div className="p-8 text-center text-neutral-500">
-          No hay sugerencias {status === 'pending' ? 'pendientes' : status === 'approved' ? 'aprobadas' : status === 'rejected' ? 'rechazadas' : ''} todavía.
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-700">
-          <table className="w-full text-sm">
-            <thead className="bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
-              <tr>
-                <th className="px-4 py-3 text-left font-semibold">Nombre</th>
-                <th className="px-4 py-3 text-left font-semibold">Categoría</th>
-                <th className="px-4 py-3 text-left font-semibold">Ubicación</th>
-                <th className="px-4 py-3 text-left font-semibold">Sugerido por</th>
-                <th className="px-4 py-3 text-left font-semibold">Fecha</th>
-                <th className="px-4 py-3 text-right font-semibold">Acción</th>
-              </tr>
-            </thead>
-            <tbody>
-              {submissions.map((s) => (
-                <tr key={s.id} className="border-t border-neutral-200 dark:border-neutral-700">
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-neutral-900 dark:text-white">{s.name}</div>
-                    {s.notes && <div className="text-xs text-neutral-500 mt-1">Nota: {s.notes}</div>}
-                    {s.rejection_reason && (
-                      <div className="text-xs text-red-500 mt-1">Razón rechazo: {s.rejection_reason}</div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-neutral-600 dark:text-neutral-400">{labelFor(t, POI_CATEGORY_LABEL, s.tricigo_category)}</td>
-                  <td className="px-4 py-3">
-                    <a
-                      href={`https://www.google.com/maps?q=${s.lat},${s.lng}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-xs"
-                    >
-                      <MapPin size={12} />
-                      {s.lat.toFixed(5)}, {s.lng.toFixed(5)}
-                      <ExternalLink size={11} />
-                    </a>
-                    {s.address && (
-                      <div className="text-xs text-neutral-500 mt-1 max-w-xs">{s.address}</div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <PersonCell id={s.submitted_by} person={s.person} />
-                    {s.attributionUnavailable && <p className="text-xs text-ink-muted">{t('panel_view.not_available')}</p>}
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                        s.submitter_role === 'driver'
-                          ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-                          : 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
-                      }`}
-                    >
-                      {labelFor(t, SUBMITTER_ROLE_LABEL, s.submitter_role)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-neutral-500">
-                    {formatAdminDate(s.created_at)}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {s.status === 'pending' ? (
-                      canAct ? (
-                        <div className="flex justify-end gap-2">
-                          <button
-                            onClick={() => { setRejectReason(''); setRejectTarget(s); }}
-                            disabled={actingId === s.id}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-600 text-red-700 hover:bg-red-50 dark:border-red-500 dark:text-red-400 dark:hover:bg-red-900/20 disabled:opacity-40 text-xs font-semibold"
-                          >
-                            <X size={14} />
-                            {t('poi_submissions.reject')}
-                          </button>
-                          <button
-                            onClick={() => setApproveTarget(s)}
-                            disabled={actingId === s.id}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-700 hover:bg-green-800 disabled:opacity-40 text-white text-xs font-semibold"
-                          >
-                            <Check size={14} />
-                            {t('poi_submissions.approve')}
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-neutral-500">
-                          {t('panel_view.submission_pending', { defaultValue: 'Pendiente' })}
-                        </span>
-                      )
-                    ) : s.status === 'approved' ? (
-                      <span className="text-xs text-green-700 dark:text-green-400">
-                        ✓ Aprobado{s.promoted_poi_id ? ` (lugar #${s.promoted_poi_id})` : ''}
-                      </span>
-                    ) : s.status === 'rejected' ? (
-                      <span className="text-xs text-red-600 dark:text-red-400">✗ Rechazado</span>
-                    ) : (
-                      <span className="text-xs text-neutral-500">{labelFor(t, POI_SUBMISSION_STATUS_LABEL, s.status)}</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable<Submission>
+        columns={columns}
+        rows={submissions}
+        keyField="id"
+        loading={loading}
+        error={error}
+        onRetry={load}
+        empty={{ icon: MapPin, title: t(`poi_suggestions_page.empty_${status}`), body: t('poi_suggestions_page.empty_body') }}
+      />
 
       <AdminConfirmModal
         open={approveTarget !== null}

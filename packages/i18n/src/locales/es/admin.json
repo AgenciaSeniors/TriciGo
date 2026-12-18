@@ -4236,5 +4236,33 @@
   },
   "panel_phone": {
     "back_to_tray": "Volver a la bandeja"
+  },
+  "poi_suggestions_page": {
+    "eyebrow": "Lugares · sugerencias",
+    "title": "Sugerencias de lugares",
+    "description": "Lugares propuestos por conductores y pasajeros desde la app. Aprobar agrega el lugar al mapa.",
+    "tab_pending": "Pendientes",
+    "tab_approved": "Aprobadas",
+    "tab_rejected": "Rechazadas",
+    "tab_all": "Todas",
+    "empty_pending": "No hay sugerencias pendientes",
+    "empty_approved": "No hay sugerencias aprobadas",
+    "empty_rejected": "No hay sugerencias rechazadas",
+    "empty_all": "Todavía no hay sugerencias",
+    "empty_body": "Cuando alguien proponga un lugar desde la app, aparece aquí.",
+    "col_name": "Nombre",
+    "col_category": "Categoría",
+    "col_location": "Ubicación",
+    "col_by": "Sugerido por",
+    "col_date": "Fecha",
+    "col_action": "Acción",
+    "note": "Nota: {{note}}",
+    "rejection": "Motivo del rechazo: {{reason}}",
+    "approved_as": "Aprobada, lugar #{{id}}",
+    "approved": "Aprobada",
+    "rejected": "Rechazada",
+    "toast_approved": "Aprobada: lugar #{{id}}",
+    "toast_rejected": "Sugerencia rechazada",
+    "toast_failed": "No se pudo completar: {{reason}}"
   }
 }
